@@ -24,6 +24,9 @@ var (
 	ErrNoObjectSpec         = errors.New("agent has no spec.object")
 	ErrNoWebSource          = errors.New("connection binds no message source with receiver web")
 	ErrArchived             = errors.New("object is archived")
+	// ErrFrozen means the object left its first stage: its state went out with the transition and
+	// changes where it went (for the builder – in the MR with the brief), not here.
+	ErrFrozen = errors.New("the state is frozen after the first stage")
 )
 
 // FieldConflictError means people changed a field after the version the edit was based on.
@@ -173,6 +176,13 @@ type ObjectInput struct {
 	Rev     int64          `json:"rev"`
 	State   map[string]any `json:"state"`
 	Missing []string       `json:"missing"`
+	// Frozen: the object left its first stage, the state does not change any more (state_ops are not applied).
+	Frozen bool `json:"frozen,omitempty"`
+}
+
+// frozen says the object left its first stage: the state went out with the transition.
+func (o objectRow) frozen() bool {
+	return len(o.Spec.Stages) > 0 && o.Stage != "" && o.Stage != o.Spec.Stages[0].ID
 }
 
 // appendEvent writes an event of the object in tx: the number is issued under the object row lock,
@@ -592,6 +602,9 @@ func (e *Engine) EditState(ctx context.Context, id string, edits map[string]Fiel
 	}
 	if o.ArchivedAt != nil {
 		return ObjectView{}, ErrArchived
+	}
+	if o.frozen() {
+		return ObjectView{}, ErrFrozen
 	}
 	known := map[string]bool{}
 	for _, f := range o.Fields {
@@ -1092,7 +1105,7 @@ func (e *Engine) objectInput(ctx context.Context, id string) (*ObjectInput, erro
 		return nil, err
 	}
 	return &ObjectInput{ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
-		Missing: object.Missing(o.Fields, o.State)}, nil
+		Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
 // stateOps reads the model's operations on the object state from the output.
@@ -1131,6 +1144,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if err != nil {
 		return "object: " + err.Error()
 	}
+	if o.frozen() {
+		return "" // they will not be applied: nothing to check
+	}
 	res, problems := object.Apply(o.Fields, o.State, ops, nil)
 	if len(problems) > 0 {
 		return strings.Join(problems, "; ")
@@ -1152,6 +1168,10 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 	o, err := e.loadObject(ctx, tx, r.Env.Object.ID, true)
 	if err != nil {
 		return err
+	}
+	if o.frozen() {
+		e.log.Info("state_ops not applied: the state is frozen", "run_id", r.ID, "object", o.ID, "stage", o.Stage)
+		return nil
 	}
 	base := baseRev(r.Input)
 	rows, err := tx.Query(ctx, `SELECT path FROM object_fields WHERE object_id = $1 AND source = 'person' AND rev > $2`, o.ID, base)

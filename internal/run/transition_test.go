@@ -61,7 +61,8 @@ func fill(t *testing.T, eng *run.Engine, objID string, rev int64) run.ObjectView
 func TestTransition(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", transitionPackage())
-	eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
+	model := &stub.Model{Outputs: []string{`{"reply":"noted","state_ops":[{"op":"set","field":"work","value":"something else"}]}`}}
+	eng, tools, _, _ := startEngine(t, pool, model)
 	tools.Results = map[string]string{"platform.open_request": `{"artifacts":[
 		{"kind":"mr","title":"MR with the brief","system":"gitlab","ref":"!12","url":"https://git.example.com/mr/12"},
 		{"kind":"epic","title":"Epic","system":"jira","ref":"AG-1","url":"https://jira.example.com/AG-1"}]}`}
@@ -127,6 +128,25 @@ func TestTransition(t *testing.T) {
 		if !strings.Contains(types, want) {
 			t.Fatalf("no %s in %s", want, types)
 		}
+	}
+
+	// the state went out with the request: people and the model no longer change it here
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"x"`), Rev: got.Rev}}, "alice"); !errors.Is(err, run.ErrFrozen) {
+		t.Fatalf("an edit after the first stage: %v", err)
+	}
+	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
+	said, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "change the work")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, said); status != run.StatusOK {
+		t.Fatalf("a frozen state must not break the answer: %s", status)
+	}
+	var in run.MessageInput
+	_ = json.Unmarshal(model.Inputs[len(model.Inputs)-1], &in)
+	after, _ := eng.GetObject(ctx, obj.ID)
+	if !in.Object.Frozen || after.Rev != got.Rev || after.State["work"] != "triage alerts" {
+		t.Fatalf("frozen=%v rev %d -> %d, work %v", in.Object.Frozen, got.Rev, after.Rev, after.State["work"])
 	}
 }
 

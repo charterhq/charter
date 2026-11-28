@@ -42,6 +42,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	case errors.As(err, &invalid):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the state schema refuses the edit", "code": "invalid",
 			"problems": invalid.Problems})
+	case errors.Is(err, run.ErrFrozen):
+		writeErrCode(w, http.StatusConflict, "frozen", err.Error())
 	case errors.Is(err, run.ErrArchived):
 		writeErrCode(w, http.StatusConflict, "archived", err.Error())
 	case errors.Is(err, run.ErrNoObjectSpec), errors.Is(err, run.ErrNoWebSource):
