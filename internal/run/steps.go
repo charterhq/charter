@@ -320,6 +320,10 @@ func (e *Engine) model(ctx context.Context, r runRow) (outcome, error) {
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
 		Instructions: Prompt(r.Scn.Instructions, r.Docs, r.Params), Input: r.Input, OutputSchema: r.Scn.OutputSchema,
 		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
+		Progress: e.progress(ctx, r),
+	}
+	if err := e.resetAnswer(ctx, r); err != nil {
+		return outcome{}, err
 	}
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
 		req.Feedback = []string{r.Error[len(validationPrefix):]}

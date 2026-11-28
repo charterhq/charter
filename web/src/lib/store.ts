@@ -367,6 +367,19 @@ function apply(e: ObjectEvent) {
     case "message":
       addMessage(d);
       break;
+    case "message.part":
+      // A part of an answer being written: a tool call, its result in place of the call, reasoning.
+      updateRoom(d.conversation, (r) => ({
+        messages: r.messages.map((m) => {
+          if (m.message_id !== d.message_id) return m;
+          const parts = [...(m.parts ?? [])];
+          const i = parts.findIndex((p) => p.type === d.part.type && p.id === d.part.id);
+          if (i >= 0) parts[i] = { ...parts[i], ...d.part };
+          else parts.push(d.part);
+          return { ...m, parts };
+        }),
+      }));
+      break;
     case "run":
       if (d.conversation)
         updateRoom(d.conversation, () => ({

@@ -1,0 +1,229 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/driver"
+)
+
+// An agent's answer in a conversation about an object is written as it goes. The row appears with the
+// run (status running) and is an event of the object; tool calls and reasoning the model shares come as
+// parts while the step works ("message.part"); the final text and the brief writes close it (done), or
+// the end of the run does (failed). People see what the agent does instead of a typing dot.
+//
+// Parts carry the names of the AI SDK UI message parts, so a stream in another format is a thin
+// translation away.
+
+// Part is one piece of an answer.
+type Part struct {
+	Type string `json:"type"` // text, reasoning, tool-call
+	ID   string `json:"id,omitempty"`
+	Text string `json:"text,omitempty"`
+	// Tool is the package name "ref.function" of a called tool.
+	Tool string `json:"tool,omitempty"`
+	// State of a tool call: input-available, output-available, output-error.
+	State     string          `json:"state,omitempty"`
+	Input     json.RawMessage `json:"input,omitempty"`
+	Output    json.RawMessage `json:"output,omitempty"`
+	Error     string          `json:"error,omitempty"`
+	Truncated bool            `json:"truncated,omitempty"`
+}
+
+// partLimit caps the input and the output of a tool call in a part; the run trace keeps them whole.
+const partLimit = 64 << 10
+
+// briefWrite names the record of fields a run wrote to the object, drawn like any tool call.
+const briefWrite = "brief.write"
+
+// answerID is the message id of the answer to a run: one answer per run, the same on every retry.
+func answerID(runID uuid.UUID) string { return "run-" + runID.String() }
+
+// openAnswer writes the answer a run is about to give, empty and running, in the transaction that
+// takes the person's message.
+func openAnswer(ctx context.Context, tx pgx.Tx, agent string, env Envelope, runID uuid.UUID) error {
+	m := MessageView{MessageID: answerID(runID), Conversation: env.Conversation.ID, Role: "agent", Author: agent,
+		RunID: runID.String(), Fields: []string{}, Status: "running", Parts: []Part{}}
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, run_id, message_id, status)
+		VALUES ($1, $2, $3, 'agent', $1, '', $4, $5, 'running') RETURNING seq, created_at`,
+		agent, env.Connection, m.Conversation, runID, m.MessageID).Scan(&m.Seq, &m.At); err != nil {
+		return err
+	}
+	_, err := appendEvent(ctx, tx, uuid.MustParse(env.Object.ID), "message", m)
+	return err
+}
+
+// progress turns what a step reports into parts of the run's answer; nil when nobody watches.
+func (e *Engine) progress(ctx context.Context, r runRow) func(driver.StepEvent) {
+	if r.Env.Object.ID == "" || r.Env.Conversation == nil {
+		return nil
+	}
+	return func(ev driver.StepEvent) {
+		p, ok := stepPart(ev)
+		if !ok {
+			return
+		}
+		if err := e.putPart(ctx, r, p); err != nil {
+			slog.Warn("answer part not saved", "run_id", r.ID, "part", p.ID, "err", err)
+		}
+	}
+}
+
+func stepPart(ev driver.StepEvent) (Part, bool) {
+	switch ev.Kind {
+	case driver.ModelReasoned:
+		return Part{Type: "reasoning", ID: ev.ID, Text: ev.Text}, ev.Text != ""
+	case driver.ToolCalled:
+		p := Part{Type: "tool-call", ID: ev.ID, Tool: ev.Tool, State: "input-available"}
+		p.Input, p.Truncated = capJSON(ev.Input)
+		return p, true
+	case driver.ToolAnswered:
+		p := Part{Type: "tool-call", ID: ev.ID, Tool: ev.Tool, State: "output-available"}
+		if ev.Error != "" {
+			p.State, p.Error = "output-error", ev.Error
+		} else {
+			p.Output, p.Truncated = capJSON(ev.Output)
+		}
+		return p, true
+	}
+	return Part{}, false
+}
+
+// capJSON keeps a value under partLimit; a longer one becomes the start of its text.
+func capJSON(v json.RawMessage) (json.RawMessage, bool) {
+	if len(v) == 0 {
+		return nil, false
+	}
+	if len(v) <= partLimit && json.Valid(v) {
+		return v, false
+	}
+	s := string(v)
+	if len(s) > partLimit {
+		s = s[:partLimit]
+	}
+	b, _ := json.Marshal(s)
+	return b, len(v) > partLimit
+}
+
+// putPart adds a part to the running answer of a run, or replaces the part with the same id: a tool
+// call's result replaces the call and keeps its input.
+func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var raw []byte
+	var msgID, conv string
+	err = tx.QueryRow(ctx, `SELECT parts, message_id, conversation FROM conversation_messages
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running' FOR UPDATE`, r.ID).Scan(&raw, &msgID, &conv)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // the answer is closed already, or there is none to write to
+	}
+	if err != nil {
+		return err
+	}
+	var parts []Part
+	if err := json.Unmarshal(raw, &parts); err != nil {
+		return err
+	}
+	if i := slices.IndexFunc(parts, func(x Part) bool { return x.ID == p.ID && x.Type == p.Type }); i >= 0 {
+		if p.Input == nil {
+			p.Input, p.Truncated = parts[i].Input, p.Truncated || parts[i].Truncated
+		}
+		parts[i] = p
+	} else {
+		parts = append(parts, p)
+	}
+	b, err := json.Marshal(parts)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE conversation_messages SET parts = $2 WHERE run_id = $1 AND role = 'agent'`, r.ID, b); err != nil {
+		return err
+	}
+	if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message.part",
+		map[string]any{"message_id": msgID, "conversation": conv, "run_id": r.ID.String(), "part": p}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// resetAnswer clears the parts of an earlier attempt before the model runs again, so a retried step
+// does not show its calls twice.
+func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
+	if r.Env.Object.ID == "" || r.Env.Conversation == nil {
+		return nil
+	}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET parts = '[]'
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running' AND parts <> '[]'
+		RETURNING `+messageColumns, r.ID))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message", m); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// closeAnswer ends an answer the run left running: done after a run that finished without answering,
+// failed after one that broke. It is part of the transaction that ends the run.
+func closeAnswer(ctx context.Context, tx pgx.Tx, objectID, runID uuid.UUID, status string) error {
+	to := "failed"
+	if status == StatusOK {
+		to = "done"
+	}
+	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET status = $2
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, to))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	_, err = appendEvent(ctx, tx, objectID, "message", m)
+	return err
+}
+
+// finalParts are what the step's end adds to an answer: its text and the fields it wrote.
+func finalParts(text string, fields []string) []Part {
+	parts := []Part{{Type: "text", ID: "text", Text: text}}
+	for _, f := range fields {
+		in, _ := json.Marshal(map[string]string{"field": f})
+		parts = append(parts, Part{Type: "tool-call", ID: "brief-" + f, Tool: briefWrite, State: "output-available", Input: in, Output: json.RawMessage(`{}`)})
+	}
+	return parts
+}
+
+const messageColumns = `seq, message_id, conversation, role, author, text, coalesce(run_id::text, ''), fields, created_at, status, parts`
+
+func scanMessage(row pgx.Row) (MessageView, error) {
+	var m MessageView
+	var fields, parts []byte
+	if err := row.Scan(&m.Seq, &m.MessageID, &m.Conversation, &m.Role, &m.Author, &m.Text, &m.RunID, &fields, &m.At, &m.Status, &parts); err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(fields, &m.Fields); err != nil {
+		return m, err
+	}
+	if err := json.Unmarshal(parts, &m.Parts); err != nil {
+		return m, err
+	}
+	return m, nil
+}

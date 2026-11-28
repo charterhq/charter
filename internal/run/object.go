@@ -81,6 +81,10 @@ type MessageView struct {
 	RunID        string    `json:"run_id,omitempty"`
 	Fields       []string  `json:"fields"`
 	At           time.Time `json:"at"`
+	// An agent's answer: running while the run works on it, then done or failed; its parts when the
+	// core wrote it in parts (answers from before that have text and fields only).
+	Status string `json:"status,omitempty"`
+	Parts  []Part `json:"parts,omitempty"`
 }
 
 // ArtifactView is something an agent created for the object in an external system.
@@ -870,7 +874,7 @@ func (e *Engine) Messages(ctx context.Context, objectID, convID string, p Messag
 		order = "ASC"
 	}
 	rows, err := e.pool.Query(ctx, `
-		SELECT seq, message_id, conversation, role, author, text, coalesce(run_id::text, ''), fields, created_at
+		SELECT `+messageColumns+`
 		FROM conversation_messages
 		WHERE agent = $1 AND connection = $2 AND conversation = $3
 		  AND ($4 = 0 OR seq > $4) AND ($5 = 0 OR seq < $5)
@@ -881,12 +885,8 @@ func (e *Engine) Messages(ctx context.Context, objectID, convID string, p Messag
 	defer rows.Close()
 	out := []MessageView{}
 	for rows.Next() {
-		var m MessageView
-		var fields []byte
-		if err := rows.Scan(&m.Seq, &m.MessageID, &m.Conversation, &m.Role, &m.Author, &m.Text, &m.RunID, &fields, &m.At); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(fields, &m.Fields); err != nil {
+		m, err := scanMessage(rows)
+		if err != nil {
 			return nil, err
 		}
 		out = append(out, m)

@@ -178,7 +178,7 @@ func TestObjectsOverHTTP(t *testing.T) {
 	for _, ev := range seen {
 		types = append(types, ev.event)
 	}
-	want := "conversation message message run run state message run"
+	want := "conversation message message run message run state message run"
 	if strings.Join(types, " ") != want {
 		t.Fatalf("events %v", types)
 	}

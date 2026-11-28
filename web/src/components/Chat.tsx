@@ -94,7 +94,8 @@ const BRIEF_WRITE = "brief.write";
 
 // An answer without parts, as the core sends it today: its text and the fields it wrote.
 function partsOf(m: Message): MessagePart[] {
-  if (m.parts) return m.parts;
+  if (m.parts?.length) return m.parts;
+  if (m.status === "running") return [];
   return [
     { type: "text", text: m.text },
     ...m.fields.map((f): MessagePart => ({ type: "tool-call", id: `${m.message_id ?? m.seq}:${f}`, tool: BRIEF_WRITE, state: "output-available", input: { field: f }, output: {} })),
@@ -158,7 +159,8 @@ function RoomThread({ room }: { room: Room }) {
         <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <ThreadPrimitive.Messages>
             {({ message }) =>
-              message.role === "user" ? (
+              // An answer the run closed without saying anything: the failure note stands for it.
+              message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
                 <MessagePrimitive.Root className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5 self-end">
                   <div className="max-w-full rounded-xl rounded-br-sm border bg-surface px-3 py-2 text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">
                     <MessagePrimitive.Parts />

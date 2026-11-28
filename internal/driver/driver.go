@@ -33,7 +33,32 @@ type StepRequest struct {
 	Feedback []string
 	// Traceparent links calls made by the driver to the run trace (W3C header value).
 	Traceparent string
+	// Progress, when set, hears what the step does while it runs: tool calls and their results,
+	// reasoning the model shares. It is called from the step's goroutine and must not block for long.
+	Progress func(StepEvent) `json:"-"`
 }
+
+// StepEvent is one thing a step did, for people watching the run. The same ID marks a tool call and
+// its result.
+type StepEvent struct {
+	Kind StepEventKind
+	ID   string
+	// Tool is the package name "ref.function" of a called tool.
+	Tool   string
+	Input  json.RawMessage
+	Output json.RawMessage
+	Error  string
+	// Text is the reasoning the model shared.
+	Text string
+}
+
+type StepEventKind string
+
+const (
+	ToolCalled    StepEventKind = "tool-called"
+	ToolAnswered  StepEventKind = "tool-answered"
+	ModelReasoned StepEventKind = "reasoning"
+)
 
 // Usage is what a step consumed.
 type Usage struct {

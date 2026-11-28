@@ -58,7 +58,10 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 	if _, err := appendEvent(ctx, tx, oid, "message", m); err != nil {
 		return err
 	}
-	return runEvent(ctx, tx, oid, runID, c.ID, "accepted", "", "")
+	if err := runEvent(ctx, tx, oid, runID, c.ID, "accepted", "", ""); err != nil {
+		return err
+	}
+	return openAnswer(ctx, tx, agent, env, runID)
 }
 
 // conversationInput waits for earlier messages of the same conversation to be answered and builds
@@ -99,6 +102,7 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 			SELECT role, author, text, created_at FROM conversation_messages
 			WHERE agent = $1 AND connection = $2 AND conversation = $3
 			  AND (seq < $4 OR role = 'agent') -- turns are answered in order, so every agent reply is earlier than this turn
+			  AND status = 'done' -- not the answer this run is writing, not one that broke
 			ORDER BY seq DESC LIMIT $5`, r.Agent, r.Connection, c.ID, mySeq, historyMessages)
 		if err != nil {
 			return nil, err
@@ -129,27 +133,38 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 // saveAgentMessage records the answer people saw, in the transaction that ends step 9. In a
 // conversation about an object it carries the state paths the run changed and is an event of the object.
 func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string) error {
-	m := MessageView{Conversation: r.Env.Conversation.ID, Role: "agent", Author: r.Agent, Text: text, RunID: r.ID.String(),
-		Fields: []string{}}
+	changed := []string{}
 	if r.Env.Object.ID != "" {
 		var err error
-		if m.Fields, err = runFields(ctx, tx, r.Env.Object.ID, r.ID); err != nil {
+		if changed, err = runFields(ctx, tx, r.Env.Object.ID, r.ID); err != nil {
 			return err
 		}
 	}
-	fields, err := json.Marshal(m.Fields)
+	fields, err := json.Marshal(changed)
 	if err != nil {
 		return err
 	}
-	err = tx.QueryRow(ctx, `
-		INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, run_id, fields)
-		VALUES ($1, $2, $3, 'agent', $1, $4, $5, $6) ON CONFLICT DO NOTHING RETURNING seq, created_at`,
-		r.Agent, r.Connection, m.Conversation, text, r.ID, fields).Scan(&m.Seq, &m.At)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && r.Env.Object.ID == "" {
+	final, err := json.Marshal(finalParts(text, changed))
+	if err != nil {
+		return err
+	}
+	// The answer the run opened gets its text and closes. Otherwise the row is new: in other
+	// conversations, and for the second thing a run with an approval says (the draft, then the outcome).
+	m, err := scanMessage(tx.QueryRow(ctx, `
+		UPDATE conversation_messages SET text = $2, fields = $3, status = 'done', parts = parts || $4
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running'
+		RETURNING `+messageColumns, r.ID, text, fields, final))
+	if errors.Is(err, pgx.ErrNoRows) {
+		m, err = scanMessage(tx.QueryRow(ctx, `
+			INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, run_id, fields, status, parts)
+			VALUES ($1, $2, $3, 'agent', $1, $4, $5, $6, 'done', $7)
+			RETURNING `+messageColumns, r.Agent, r.Connection, r.Env.Conversation.ID, text, r.ID, fields, final))
+	}
+	if err != nil {
+		return err
+	}
+	if r.Env.Object.ID == "" {
 		return nil
-	}
-	if err != nil {
-		return err
 	}
 	_, err = appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message", m)
 	return err

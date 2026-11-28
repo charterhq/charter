@@ -3,6 +3,7 @@ package bifrost
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -115,6 +116,9 @@ type chatResponse struct {
 		Message struct {
 			Content   string     `json:"content"`
 			ToolCalls []toolCall `json:"tool_calls"`
+			// Reasoning the model shares, under either name gateways use for it.
+			Reasoning        string `json:"reasoning"`
+			ReasoningContent string `json:"reasoning_content"`
 		} `json:"message"`
 		FinishReason string `json:"finish_reason"`
 	} `json:"choices"`
@@ -200,20 +204,23 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		m.addUsage(&usage, cr)
 		choice := cr.Choices[0]
+		if text := cmp.Or(choice.Message.Reasoning, choice.Message.ReasoningContent); text != "" {
+			progress(req, driver.StepEvent{Kind: driver.ModelReasoned, ID: fmt.Sprintf("reasoning-%d", step), Text: text})
+		}
 		if len(choice.Message.ToolCalls) == 0 || !offer {
 			out := extractJSON(choice.Message.Content)
 			return driver.StepResult{Output: json.RawMessage(out), Usage: usage}, nil
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
 		for _, tc := range choice.Message.ToolCalls {
-			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: m.runTool(ctx, req.Agent, byFn, tc, &usage, maxCalls)})
+			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: m.runTool(ctx, req, byFn, tc, &usage, maxCalls)})
 		}
 	}
 }
 
 // runTool executes one call the model asked for and returns what the model gets back.
 // Failures go back to the model as text: it may fix the arguments or answer without the tool.
-func (m *Model) runTool(ctx context.Context, agent string, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) string {
+func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) string {
 	name, ok := byFn[tc.Function.Name]
 	if !ok {
 		usage.ToolErrors++
@@ -228,12 +235,26 @@ func (m *Model) runTool(ctx context.Context, agent string, byFn map[string]strin
 	if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {
 		args = json.RawMessage("{}")
 	}
-	res, err := m.cfg.Tools.Call(ctx, agent, name, args)
+	shown := args // what people see; broken arguments still go to the tool as the model wrote them
+	if !json.Valid(shown) {
+		shown, _ = json.Marshal(map[string]string{"raw": tc.Function.Arguments})
+	}
+	progress(req, driver.StepEvent{Kind: driver.ToolCalled, ID: tc.ID, Tool: name, Input: shown})
+	res, err := m.cfg.Tools.Call(ctx, req.Agent, name, args)
 	if err != nil {
 		usage.ToolErrors++
+		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: err.Error()})
 		return "error: " + err.Error()
 	}
+	progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Output: res})
 	return string(res)
+}
+
+// progress tells the run what the step did, when someone listens.
+func progress(req driver.StepRequest, ev driver.StepEvent) {
+	if req.Progress != nil {
+		req.Progress(ev)
+	}
 }
 
 func (m *Model) addUsage(u *driver.Usage, cr chatResponse) {

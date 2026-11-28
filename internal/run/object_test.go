@@ -122,12 +122,19 @@ func TestObjectConversation(t *testing.T) {
 		!reflect.DeepEqual(msgs[2].Fields, []string{"work", "cases/c1"}) {
 		t.Fatalf("messages %+v", msgs)
 	}
+	// the answer was opened with the run and closed by its text: one row, in parts
+	ans := msgs[2]
+	if ans.Status != "done" || ans.MessageID != "run-"+runID || len(ans.Parts) != 3 ||
+		ans.Parts[0].Type != "text" || ans.Parts[0].Text != ans.Text ||
+		ans.Parts[1].Tool != "brief.write" || ans.Parts[2].Tool != "brief.write" {
+		t.Fatalf("answer %+v", ans)
+	}
 	if ch.PostCount() != 0 {
 		t.Fatal("an object conversation must not post to a chat")
 	}
 
 	evs := events(t, eng, obj.ID)
-	want := []string{"object", "conversation", "message", "message", "run:accepted", "run:running", "state", "message", "run:done"}
+	want := []string{"object", "conversation", "message", "message", "run:accepted", "message", "run:running", "state", "message", "run:done"}
 	if types := eventTypes(evs); !reflect.DeepEqual(types, want) {
 		t.Fatalf("events %v", types)
 	}

@@ -25,6 +25,8 @@ type Model struct {
 	Tools [][]string
 	// Instructions are the instructions the model got, per call.
 	Instructions []string
+	// Steps are what each call reports through Progress before it answers, per call.
+	Steps [][]driver.StepEvent
 }
 
 func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
@@ -35,6 +37,10 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.Instructions = append(m.Instructions, req.Instructions)
 	n := m.Calls
 	block := m.Block && n == 1
+	var steps []driver.StepEvent
+	if n <= len(m.Steps) {
+		steps = m.Steps[n-1]
+	}
 	out := "{}"
 	if len(m.Outputs) > 0 {
 		out = m.Outputs[min(n, len(m.Outputs))-1]
@@ -43,6 +49,11 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	if block {
 		<-ctx.Done()
 		return driver.StepResult{}, ctx.Err()
+	}
+	for _, ev := range steps {
+		if req.Progress != nil {
+			req.Progress(ev)
+		}
 	}
 	return driver.StepResult{
 		Output: json.RawMessage(out),

@@ -85,7 +85,7 @@ func TestErrors(t *testing.T) {
 func TestToolLoop(t *testing.T) {
 	var reqs []map[string]any
 	answers := []string{
-		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"c1","type":"function","function":{"name":"jira__jira_search","arguments":"{\"jql\":\"x\"}"}},{"id":"c2","type":"function","function":{"name":"rm__rf","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+		`{"choices":[{"message":{"content":"","reasoning":"look it up","tool_calls":[{"id":"c1","type":"function","function":{"name":"jira__jira_search","arguments":"{\"jql\":\"x\"}"}},{"id":"c2","type":"function","function":{"name":"rm__rf","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
 		`{"choices":[{"message":{"content":"","tool_calls":[{"id":"c3","type":"function","function":{"name":"jira__jira_get_issue","arguments":""}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":20,"completion_tokens":2}}`,
 		`{"model":"m","choices":[{"message":{"content":"{\"ok\":true}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
 	}
@@ -99,8 +99,12 @@ func TestToolLoop(t *testing.T) {
 	defer srv.Close()
 	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}, Errors: map[string]string{"jira.jira_get_issue": "not found"}}
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: tools})
+	var seen []string
 	res, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{}`),
-		Tools: []string{"jira.jira_search", "jira.jira_get_issue"}, MaxSteps: 5})
+		Tools: []string{"jira.jira_search", "jira.jira_get_issue"}, MaxSteps: 5,
+		Progress: func(ev driver.StepEvent) {
+			seen = append(seen, strings.Join([]string{string(ev.Kind), ev.ID, ev.Tool, string(ev.Input), string(ev.Output), ev.Error, ev.Text}, "|"))
+		}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -117,6 +121,18 @@ func TestToolLoop(t *testing.T) {
 	}
 	if reqs[0]["tool_choice"] != "auto" || len(reqs[0]["tools"].([]any)) != 2 {
 		t.Fatalf("tools not offered: %v", reqs[0])
+	}
+	// people watching the run hear the reasoning and each call with its result; a call of a tool the
+	// step does not have never runs, so it is not reported
+	want := []string{
+		"reasoning|reasoning-1|||||look it up",
+		`tool-called|c1|jira.jira_search|{"jql":"x"}|||`,
+		`tool-answered|c1|jira.jira_search||{"issues":[]}||`,
+		"tool-called|c3|jira.jira_get_issue|{}|||",
+		"tool-answered|c3|jira.jira_get_issue|||not found|",
+	}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("progress\n%s", strings.Join(seen, "\n"))
 	}
 }
 
