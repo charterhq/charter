@@ -93,6 +93,8 @@ export type Field = {
   collection?: boolean;
   min_items?: number;
   readonly_model?: boolean;
+  // Where the field sits when the state is drawn as a flow (x-charter-node in the schema).
+  node?: "input" | "subject" | "limits" | "output" | "check" | "note";
 };
 
 export type FieldSource = {
