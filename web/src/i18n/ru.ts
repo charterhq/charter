@@ -70,6 +70,9 @@ export const ru: Messages = {
     language: "Язык",
   },
   chat: {
+    thinking: "Думаю…",
+    thinkingFor: (s: number) => `${s} с`,
+    waitingForPerson: "Жду решения человека",
     newRoomHint: "Новая беседа: бриф и все решения сохраняются",
     newRoom: "Беседа",
     live: "Связь с ядром есть",

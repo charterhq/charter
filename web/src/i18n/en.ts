@@ -71,6 +71,9 @@ export const en = {
     language: "Language",
   },
   chat: {
+    thinking: "Thinking…",
+    thinkingFor: (s: number) => `${s}s`,
+    waitingForPerson: "Waiting for a person",
     newRoomHint: "A new conversation: the brief and every decision are kept",
     newRoom: "Conversation",
     live: "Connected to the core",

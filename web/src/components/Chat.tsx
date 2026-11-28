@@ -11,10 +11,10 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { ArrowRight, ChevronDown, Mic, NotebookPen, Plus, Square } from "lucide-react";
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
-import { AgentRun, type RunStep } from "./blocks/AgentRun";
 import { AiComposer } from "./blocks/AiComposer";
+import { Shimmer } from "./blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "./blocks/ToolCall";
 import { Boat } from "./Mascot";
 import { locale, useT, type Messages } from "@/i18n";
@@ -132,7 +132,7 @@ function RoomThread({ room }: { room: Room }) {
                   </div>
                 </MessagePrimitive.Root>
               ) : (
-                <MessagePrimitive.Root>
+                <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
                   <Bot fields={(message.metadata.custom?.fields as string[] | undefined) ?? []}>
                     <MessagePrimitive.Parts />
                   </Bot>
@@ -140,7 +140,8 @@ function RoomThread({ room }: { room: Room }) {
               )
             }
           </ThreadPrimitive.Messages>
-          {room.running && <LiveRun run={room.run} />}
+          {/* The answer replaces the line as soon as it comes; the end of the run comes a moment later. */}
+          {room.running && room.messages.at(-1)?.role !== "agent" && <Thinking run={room.run} />}
         </ThreadPrimitive.Viewport>
         <Composer running={room.running} />
       </ThreadPrimitive.Root>
@@ -148,29 +149,27 @@ function RoomThread({ room }: { room: Room }) {
   );
 }
 
-// LiveRun shows where the builder's run is, from the phases the object's stream reports.
-function LiveRun({ run }: { run?: RoomRun }) {
+// Thinking stands for the answer while the builder works on it: a line with a light running over it,
+// and after a few seconds how long it has been. It shows only what is known: a model step has no parts
+// to show yet. Tool calls and steps get their own blocks when the core reports them.
+function Thinking({ run }: { run?: RoomRun }) {
   const t = useT();
-  const phase = run?.phase ?? "sending";
-  const order = ["sending", "accepted", "running", "waiting", "done"];
-  const at = order.indexOf(phase);
-  const step = (id: string, from: number, title: string): RunStep => ({
-    id,
-    title,
-    status: at > from ? "done" : at === from ? (id === "waiting" ? "waiting" : "running") : "todo",
-  });
-  const steps = [step("accepted", 1, t.blocks.runAccepted), step("running", 2, t.blocks.runWorking)];
-  if (phase === "waiting") steps.push(step("waiting", 3, t.blocks.runWaiting));
-  // Before the core takes the message the first step is the one under way.
-  if (at < 1) steps[0].status = "running";
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = window.setInterval(() => setSecs(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const waiting = run?.phase === "waiting";
   return (
-    <div className="flex items-start gap-2.5" aria-live="polite">
+    <div className="flex animate-[fade-in_.2s_ease-out] items-center gap-2.5" role="status">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-surface">
         <Boat size={24} />
       </span>
-      <div className="min-w-0 flex-1 rounded-xl border bg-card px-3.5 py-2.5 sm:max-w-sm">
-        <AgentRun compact title={t.blocks.runTitle} state={phase === "waiting" ? "waiting" : at < 2 ? "queued" : "working"} steps={steps} />
-      </div>
+      <span className="text-[15px]">
+        <Shimmer active={!waiting}>{waiting ? t.chat.waitingForPerson : t.chat.thinking}</Shimmer>
+        {secs >= 3 && <span className="ml-2 text-[13px] tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
+      </span>
     </div>
   );
 }
