@@ -64,6 +64,9 @@ export function useLang(): Lang {
 export const locale = () => LANGS[lang].locale;
 
 export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" });
+// A moment days away: the date and the time.
+export const formatDateTime = (iso: string) =>
+  new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
 // plural picks a form by the language's rules: one/few/many in Russian, one/other in English.
 export function plural(n: number, forms: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }) {

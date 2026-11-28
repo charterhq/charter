@@ -106,6 +106,23 @@ export type FieldSource = {
 
 export type Stage = { id: string; title: string; artifacts?: { kind: string; title: string }[] };
 export type Member = { person: string; role: "owner" | "member" };
+// A move to the next stage a person starts; people in approvers confirm its parameters.
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string };
+// Something a transition made outside: an MR, an epic.
+export type Artifact = { system: string; ref: string; run_id: string; created_at: string; kind?: string; title?: string; url?: string; stage?: string };
+// An open approval: the parameters people confirm, with the fingerprint that ties the answer to them.
+export type Wait = {
+  id: string;
+  run_id: string;
+  action: Record<string, unknown>;
+  fingerprint: string;
+  deadline: string;
+  tool?: string;
+  from?: string;
+  to?: string;
+  approvers?: string[];
+  initiator?: string;
+};
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 
 export type Message = {
@@ -153,6 +170,9 @@ export type ObjectView = {
   sources: Record<string, FieldSource>;
   stage: string;
   stages: Stage[];
+  transitions: Transition[];
+  artifacts: Artifact[];
+  waits: Wait[];
   members: Member[];
   conversations: Conversation[];
   last_seq: number;

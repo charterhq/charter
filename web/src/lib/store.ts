@@ -15,6 +15,9 @@ import {
   type ObjectSummary,
   type ObjectView,
   type Stage,
+  type Artifact,
+  type Transition,
+  type Wait,
 } from "./api";
 
 // The draft agent is a business object of the builder agent in the core; the brief is its state.
@@ -71,6 +74,11 @@ export type Draft = {
   rev: number;
   stages: Stage[];
   stage: number;
+  transitions: Transition[];
+  artifacts: Artifact[];
+  waits: Wait[];
+  // A transition asked for and not yet waiting: the run is preparing its parameters.
+  moving?: string;
   rooms: Room[];
   room: string;
   live: boolean;
@@ -97,6 +105,9 @@ const empty: Draft = {
   rev: 0,
   stages: defaultStages(),
   stage: 0,
+  transitions: [],
+  artifacts: [],
+  waits: [],
   rooms: [],
   room: "",
   live: false,
@@ -172,6 +183,9 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     rev: o.rev,
     stages,
     stage: Math.max(0, stages.findIndex((s) => s.id === o.stage)),
+    transitions: o.transitions ?? [],
+    artifacts: o.artifacts ?? [],
+    waits: o.waits ?? [],
     rooms: o.conversations.map((c) => known.get(c.id) ?? newRoom(c)),
   };
 }
@@ -311,6 +325,26 @@ export async function editField(field: BriefField, value: unknown) {
   }
 }
 
+// startTransition asks the core to move the object on: the run prepares the parameters, people
+// confirm them when the wait opens.
+export async function startTransition(to: string) {
+  draft.set({ moving: to });
+  try {
+    await api("POST", `/objects/${state.id}/transitions`, { to, rev: state.rev });
+  } catch (e) {
+    draft.set({ moving: undefined, notice: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+// answerWait confirms or refuses the parameters of a wait; the stream reports how it ended.
+export async function answerWait(w: Wait, approve: boolean) {
+  try {
+    await api("POST", `/waits/${w.id}/resolve`, { decision: approve ? "approve" : "reject", fingerprint: w.fingerprint });
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
+}
+
 export async function rename(title: string) {
   try {
     const o = await api<ObjectView>("PATCH", `/objects/${state.id}`, { title });
@@ -367,6 +401,18 @@ function apply(e: ObjectEvent) {
     case "message":
       addMessage(d);
       break;
+    case "wait.opened":
+      draft.set((s) => ({ waits: [...s.waits.filter((w) => w.id !== d.id), d], moving: undefined }));
+      break;
+    case "wait.closed":
+      draft.set((s) => ({ waits: s.waits.filter((w) => w.id !== d.wait_id) }));
+      break;
+    case "artifact":
+      draft.set((s) => ({ artifacts: [...s.artifacts, d] }));
+      break;
+    case "stage":
+      draft.set((s) => ({ stage: Math.max(0, s.stages.findIndex((x) => x.id === d.to)), moving: undefined }));
+      break;
     case "message.part":
       // A part of an answer being written: a tool call, its result in place of the call, reasoning.
       updateRoom(d.conversation, (r) => ({
@@ -381,6 +427,9 @@ function apply(e: ObjectEvent) {
       }));
       break;
     case "run":
+      // A transition's run that ended before its wait opened: say why and free the button.
+      if (!d.conversation && d.state === "done")
+        draft.set((s) => (s.moving ? { moving: undefined, notice: d.status !== "ok" ? t().store.moveFailed(d.error ?? d.status ?? "") : s.notice } : {}));
       if (d.conversation)
         updateRoom(d.conversation, () => ({
           running: d.state !== "done",

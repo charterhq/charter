@@ -131,9 +131,11 @@ type ObjectView struct {
 	Sources    map[string]FieldSource `json:"sources"`
 	Stage      string                 `json:"stage"`
 	Stages     []Stage                `json:"stages"`
-	Members    []Member               `json:"members"`
-	Artifacts  []ArtifactView         `json:"artifacts"`
-	Waits      []WaitView             `json:"waits"`
+	// Transitions people may start from one stage to the next.
+	Transitions []TransitionView `json:"transitions"`
+	Members     []Member         `json:"members"`
+	Artifacts   []ArtifactView   `json:"artifacts"`
+	Waits       []WaitView       `json:"waits"`
 	// Conversations are the open ones, newest first.
 	Conversations []ConversationView `json:"conversations"`
 	LastSeq       int64              `json:"last_seq"`
@@ -363,7 +365,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	}
 	v := ObjectView{ID: o.ID.String(), Agent: o.Agent, Connection: o.Connection, Key: o.Key, Title: o.Title, Attrs: o.Attrs,
 		State: o.State, Rev: o.Rev, Fields: o.Fields, Schema: json.RawMessage(o.Spec.Schema), Missing: object.Missing(o.Fields, o.State),
-		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Members: []Member{},
+		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Transitions: nonNilT(o.Spec.Transitions), Members: []Member{},
 		Artifacts: []ArtifactView{}, Waits: []WaitView{}, Conversations: []ConversationView{},
 		LastSeq: o.LastSeq, CreatedBy: o.CreatedBy, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, ArchivedAt: o.ArchivedAt}
 	if v.Stages == nil {
@@ -709,6 +711,13 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 		return nil
 	}
 	return e.supersedeTransitions(ctx, tx, o.ID)
+}
+
+func nonNilT(t []TransitionView) []TransitionView {
+	if t == nil {
+		return []TransitionView{}
+	}
+	return t
 }
 
 func nonNil(s []string) []string {

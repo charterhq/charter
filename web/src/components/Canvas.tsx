@@ -1,12 +1,13 @@
-import { ArrowRight, Check, CircleDashed, FileCode2, Lock, MessageSquare, Pencil } from "lucide-react";
+import { ArrowRight, Check, CircleDashed, ExternalLink, FileCode2, Lock, MessageSquare, Pencil } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "./arc/button/button";
 import { Textarea } from "./arc/textarea/textarea";
 import { Contract } from "./Contract";
 import { Boat } from "./Mascot";
-import { formatTime, useT } from "@/i18n";
-import type { Field, Stage } from "@/lib/api";
-import { counted, draft, editField, label, partTitles, question, rename, showRoom, useDraft, type Draft } from "@/lib/store";
+import { Collapse } from "./blocks/Collapse";
+import { formatDateTime, formatTime, useT } from "@/i18n";
+import type { Field, Stage, Wait } from "@/lib/api";
+import { answerWait, counted, draft, editField, label, partTitles, question, rename, showRoom, startTransition, useDraft, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -49,6 +50,7 @@ export function Canvas() {
   const owners = d.members.filter((m) => m.role === "owner").map((m) => m.person);
   const team = typeof d.attrs.team === "string" ? d.attrs.team : "";
   const kind = kindAt(d.stages, open);
+  const epic = d.artifacts.find((a) => a.kind === "epic");
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
@@ -57,7 +59,9 @@ export function Canvas() {
         <div className="min-w-0">
           <Title name={d.name} />
           <p className="truncate text-[13px] text-faint">
-            {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), t.canvas.epicLater].filter(Boolean).join(" · ")}
+            {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), epic ? t.canvas.epic(epic.ref) : t.canvas.epicLater]
+              .filter(Boolean)
+              .join(" · ")}
           </p>
         </div>
         <span className="ml-auto hidden shrink-0 rounded-full bg-surface sm:inline px-2.5 py-0.5 text-[12px] font-medium text-muted-foreground">
@@ -87,10 +91,13 @@ export function Canvas() {
         </div>
       </div>
 
+      <Confirm d={d} />
       <footer className="flex flex-wrap items-center gap-x-4 gap-y-2.5 border-t bg-surface/60 px-4 py-3 sm:px-5">
         <Progress value={filled} total={total} />
         <div className="min-w-0 flex-1 basis-48 text-[13px]">
-          {d.missing.length === 0 ? (
+          {d.stage > 0 ? (
+            <Sent d={d} />
+          ) : d.missing.length === 0 ? (
             <span className="text-muted-foreground">{t.canvas.ready}</span>
           ) : (
             <span className="text-faint">
@@ -98,12 +105,7 @@ export function Canvas() {
             </span>
           )}
         </div>
-        {/* A disabled button gets no hover, so the hint sits on a wrapper. */}
-        <span title={t.canvas.confirmHint} className="w-full shrink-0 sm:w-auto">
-          <Button disabled className="w-full sm:w-auto">
-            {t.canvas.confirm}
-          </Button>
-        </span>
+        <Move d={d} />
       </footer>
     </section>
   );
@@ -266,7 +268,7 @@ function Brief({ d, onPackage }: { d: Draft; onPackage: () => void }) {
     <article className="mx-auto max-w-2xl">
       <h2 className="text-lg font-semibold tracking-tight">{t.canvas.brief}</h2>
       <p className="mb-6 mt-1 text-[14px] text-faint">
-        {t.canvas.briefIntro}
+        {d.stage > 0 ? t.canvas.briefSent : t.canvas.briefIntro}
       </p>
       <div className="space-y-2.5">
         {d.fields
@@ -328,7 +330,8 @@ function BriefCard({ field: f, d }: { field: Field; d: Draft }) {
     .map(([, s]) => s)
     .sort((a, b) => b.rev - a.rev)[0];
   const room = source?.conversation_id ? d.rooms.find((r) => r.id === source.conversation_id) : undefined;
-  const editable = f.type === "string" && !f.collection;
+  // After the request the brief lives in its MR: the canvas shows it, edits go there.
+  const editable = f.type === "string" && !f.collection && d.stage === 0;
   const ref = useRef<HTMLElement>(null);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState("");
@@ -439,6 +442,105 @@ function BriefCard({ field: f, d }: { field: Field; d: Draft }) {
         </div>
       )}
     </section>
+  );
+}
+
+// The transition out of the current stage, if the package has one, and its open wait.
+function next(d: Draft) {
+  const here = d.stages[d.stage]?.id;
+  const tr = d.transitions.find((x) => x.from === here);
+  const wait = tr ? d.waits.find((w) => w.to === tr.to) : undefined;
+  return { tr, wait };
+}
+
+// Move starts the transition: the core prepares its parameters, people confirm them above.
+function Move({ d }: { d: Draft }) {
+  const t = useT();
+  const { tr, wait } = next(d);
+  if (!tr || wait) return null;
+  const incomplete = tr.requires === "complete" && d.missing.length > 0;
+  const preparing = d.moving === tr.to;
+  return (
+    // A disabled button gets no hover, so the hint sits on a wrapper.
+    <span title={incomplete ? t.canvas.confirmIncomplete : undefined} className="w-full shrink-0 sm:w-auto">
+      <Button disabled={incomplete || preparing} loading={preparing} onClick={() => void startTransition(tr.to)} className="w-full sm:w-auto">
+        {preparing ? t.canvas.confirmPreparing : t.canvas.confirm}
+      </Button>
+    </span>
+  );
+}
+
+// Confirm shows what the transition will do, exactly the parameters the core will send, and lets the
+// people in its approvers answer. It opens over the footer when the wait opens.
+function Confirm({ d }: { d: Draft }) {
+  const t = useT();
+  const { tr, wait } = next(d);
+  const [last, setLast] = useState<Wait | undefined>(wait);
+  useEffect(() => {
+    if (wait) setLast(wait);
+  }, [wait]);
+  const w = wait ?? last;
+  const roles = w?.approvers ?? tr?.approvers ?? ["owner"];
+  const mine = d.members.some((m) => m.person === d.me && roles.includes(m.role));
+  const to = d.stages.find((s) => s.id === w?.to)?.title ?? w?.to ?? "";
+  const [busy, setBusy] = useState(false);
+  const answer = async (approve: boolean) => {
+    if (!w) return;
+    setBusy(true);
+    await answerWait(w, approve);
+    setBusy(false);
+  };
+  return (
+    <Collapse open={!!wait}>
+      {w && (
+        <div className="border-t bg-surface/40 px-4 py-4 sm:px-5" role="region" aria-label={t.canvas.confirmTitle(to)}>
+          <h3 className="text-[15px] font-semibold">{t.canvas.confirmTitle(to)}</h3>
+          <p className="mt-0.5 text-[13px] text-faint">
+            {t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
+          </p>
+          <dl className="mt-3 max-h-56 space-y-1.5 overflow-y-auto rounded-lg border bg-card px-3.5 py-3 text-[13px]">
+            {Object.entries(w.action ?? {}).map(([k, v]) => (
+              <div key={k} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-3">
+                <dt className="truncate text-muted-foreground">{k}</dt>
+                <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
+              </div>
+            ))}
+          </dl>
+          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            {mine ? (
+              <>
+                <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
+                  {t.canvas.cancel}
+                </Button>
+                <Button loading={busy} onClick={() => void answer(true)}>
+                  {t.canvas.confirmSend}
+                </Button>
+              </>
+            ) : (
+              <span className="text-[13px] text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
+            )}
+          </div>
+        </div>
+      )}
+    </Collapse>
+  );
+}
+
+// Sent says the request left and links what it made.
+function Sent({ d }: { d: Draft }) {
+  const t = useT();
+  const here = d.stages[d.stage]?.id;
+  const made = d.artifacts.filter((a) => a.stage === here && a.url);
+  return (
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-muted-foreground">
+      <span>{t.canvas.sent(d.stages[d.stage]?.title ?? "")}</span>
+      {made.map((a) => (
+        <a key={a.system + a.ref} href={a.url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-foreground underline-offset-2 hover:underline">
+          {a.title || a.ref}
+          <ExternalLink size={12} aria-hidden />
+        </a>
+      ))}
+    </span>
   );
 }
 
