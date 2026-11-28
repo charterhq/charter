@@ -202,6 +202,9 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 	case Filtering:
 		return e.filter(ctx, r)
 	case Preparing:
+		if r.Scn.Transition != nil {
+			return e.prepareTransition(ctx, r)
+		}
 		input := r.Env.Payload
 		if r.Env.Conversation != nil {
 			var err error
@@ -438,6 +441,15 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			&river.InsertOpts{ScheduledAt: deadline}); err != nil {
 			return outcome{}, err
 		}
+		if tr := r.Scn.Transition; tr != nil {
+			// people see exactly what they confirm: the action and its parameters, with the fingerprint
+			if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "wait.opened", WaitView{
+				ID: waitID.String(), RunID: r.ID.String(), From: tr.From, To: tr.To, Tool: r.Scn.Action, Action: args,
+				Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID,
+			}); err != nil {
+				return outcome{}, err
+			}
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return outcome{}, err
 		}
@@ -447,6 +459,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 	var action json.RawMessage
 	if err := e.pool.QueryRow(ctx, `SELECT action FROM drafts WHERE id = $1`, draftID).Scan(&action); err != nil {
 		return outcome{}, err
+	}
+	if r.Scn.Transition != nil {
+		return outcome{stay: true}, nil // people answer in the UI of the object, there is no chat to ask in
 	}
 	if _, err := e.askApproval(ctx, driver.ApprovalRequest{
 		Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
@@ -514,6 +529,9 @@ func (e *Engine) execute(ctx context.Context, r runRow) (outcome, error) {
 	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2 WHERE id = $1`, d.ID, []byte(res)); err != nil {
 			return err
+		}
+		if r.Scn.Transition != nil {
+			return finishTransition(ctx, tx, r, res, d.By)
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO artifacts (id, run_id, agent, object_key, system, ref) VALUES ($1, $2, $3, $4, $5, $6)

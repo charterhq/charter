@@ -1,0 +1,64 @@
+package object
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"text/template"
+)
+
+// ParamsData is what the parameters template of a transition sees: the object on the revision the
+// person confirms, never text a model wrote. Team, agent name and paths come from attrs.
+type ParamsData struct {
+	ID        string         `json:"id"`
+	Key       string         `json:"key"`
+	Title     string         `json:"title"`
+	Rev       int64          `json:"rev"`
+	Attrs     map[string]any `json:"attrs"`
+	State     map[string]any `json:"state"`
+	From      string         `json:"from"`
+	To        string         `json:"to"`
+	Initiator string         `json:"initiator"`
+}
+
+// ParseParams parses a parameters template. A missing key is an error: a parameter must not
+// silently become empty.
+func ParseParams(name, text string) (*template.Template, error) {
+	return template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
+		"json": func(v any) (string, error) {
+			b, err := json.Marshal(v)
+			return string(b), err
+		},
+		"lower": strings.ToLower,
+	}).Parse(text)
+}
+
+// Params renders the action's parameters: one JSON object.
+func Params(name, text string, d ParamsData) (json.RawMessage, error) {
+	t, err := ParseParams(name, text)
+	if err != nil {
+		return nil, err
+	}
+	var data map[string]any
+	b, err := json.Marshal(d)
+	if err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(b, &data); err != nil {
+		return nil, err
+	}
+	var out bytes.Buffer
+	if err := t.Execute(&out, data); err != nil {
+		return nil, err
+	}
+	var obj map[string]any
+	if err := json.Unmarshal(out.Bytes(), &obj); err != nil {
+		return nil, fmt.Errorf("parameters are not a JSON object: %w", err)
+	}
+	if obj == nil {
+		return nil, errors.New("parameters are not a JSON object")
+	}
+	return json.RawMessage(bytes.TrimSpace(out.Bytes())), nil
+}

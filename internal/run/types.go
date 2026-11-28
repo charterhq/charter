@@ -120,6 +120,24 @@ type Scenario struct {
 	Params map[string]any `json:"params,omitempty"`
 	// Knowledge are the agent's knowledge files; a run adds its connection's files.
 	Knowledge []Doc `json:"knowledge,omitempty"`
+	// Transition is set on the scenario the compiler makes of a transition of the object: its run has
+	// no model step, the action's parameters come from a template over the object.
+	Transition *Transition `json:"transition,omitempty"`
+}
+
+// TransitionPrefix names the scenarios of transitions: "@transition/<to>". A package scenario
+// cannot start with "@".
+const TransitionPrefix = "@transition/"
+
+// Transition is a move of an object from one stage to the next on a person's command.
+type Transition struct {
+	From     string `json:"from"`
+	To       string `json:"to"`
+	Requires string `json:"requires,omitempty"` // complete
+	// Params is the template of the action's JSON parameters (see object.Params).
+	Params string `json:"params"`
+	// ResultArtifacts is the path in the tool's answer to the array of artifacts it made: ".artifacts".
+	ResultArtifacts string `json:"result_artifacts,omitempty"`
 }
 
 // Doc is a knowledge file that goes into the model context.
@@ -134,6 +152,8 @@ type Approval struct {
 	OnTimeout string   `json:"on_timeout"` // cancel, fallback
 	// DistinctApprover requires the approver to differ from the initiator (STD-0006, I6).
 	DistinctApprover bool `json:"distinct_approver,omitempty"`
+	// Approvers are the roles on the object that may answer a person's wait; empty means owner.
+	Approvers []string `json:"approvers,omitempty"`
 }
 
 // Package is the stored agent package as the engine reads it.
@@ -210,6 +230,17 @@ type ObjectSpec struct {
 	Schema string  `json:"schema"`
 	Opener string  `json:"opener,omitempty"`
 	Stages []Stage `json:"stages,omitempty"`
+	// Transitions people may start, for the UI; their runs follow the scenarios TransitionPrefix+To.
+	Transitions []TransitionView `json:"transitions,omitempty"`
+}
+
+// TransitionView is a transition as people see it.
+type TransitionView struct {
+	From      string   `json:"from"`
+	To        string   `json:"to"`
+	Requires  string   `json:"requires,omitempty"`
+	Approvers []string `json:"approvers"`
+	Action    string   `json:"action"`
 }
 
 // Stage is a stage of an object and the artifacts it produces.

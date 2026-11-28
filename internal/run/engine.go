@@ -64,7 +64,7 @@ var (
 	ErrSuspended    = driver.ErrSuspended
 	// ErrNotApprover means the person has no role on the object that lets them answer the wait,
 	// or the wait is not about an object (those are answered in their chat).
-	ErrNotApprover = errors.New("only an owner of the object answers this wait")
+	ErrNotApprover = errors.New("only a person with an approving role on the object answers this wait")
 )
 
 // ErrNoConnection means the agent's current version does not declare the connection.
@@ -459,10 +459,13 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 	var runID uuid.UUID
 	var agent, connection, draftFP, initiator string
 	var distinct, isOwner bool
+	// a person answers as a role on the object: the approvers of the scenario, an owner by default
 	err = tx.QueryRow(ctx, `
 		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator,
 		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
-		       EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.person = $2 AND m.role = 'owner')
+		       EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.person = $2
+		               AND m.role IN (SELECT jsonb_array_elements_text(coalesce(
+		                   v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]'))))
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
 		JOIN runs r ON r.id = w.run_id
@@ -594,6 +597,11 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 	}
 	if tag.RowsAffected() == 0 {
 		return errStale
+	}
+	if from == Approving {
+		if err := waitClosedEvent(ctx, tx, runID); err != nil {
+			return err
+		}
 	}
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO run_steps (run_id, state, attempt, outcome, started_at) VALUES ($1, $2, $3, $4, $5)`,

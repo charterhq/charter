@@ -24,7 +24,16 @@ import (
 func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var conflict *run.FieldConflictError
 	var invalid *run.InvalidError
+	var incomplete *run.IncompleteError
 	switch {
+	case errors.As(err, &incomplete):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "incomplete", "missing": incomplete.Missing})
+	case errors.Is(err, run.ErrRevConflict):
+		writeErrCode(w, http.StatusConflict, "rev_conflict", err.Error())
+	case errors.Is(err, run.ErrTransitionBusy):
+		writeErrCode(w, http.StatusConflict, "busy", err.Error())
+	case errors.Is(err, run.ErrNoTransition):
+		writeErrCode(w, http.StatusConflict, "no_transition", err.Error())
 	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrConversationNotFound):
 		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, &conflict):
@@ -256,6 +265,32 @@ func (s *Server) editState(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// startTransition: POST /v1/objects/{id}/transitions {"to", "rev"} – a person with a role on the object
+// asks to move it to the next stage; the run opens a wait people answer with /v1/waits/{id}/resolve.
+func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.visible(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		To  string `json:"to"`
+		Rev int64  `json:"rev"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.To == "" {
+		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	runID, err := s.Engine.StartTransition(r.Context(), id, req.To, req.Rev, caller(r.Context()))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"run_id": runID})
 }
 
 // setMembers: PUT /v1/objects/{id}/members [{"person", "role"}] – owners and the platform only.

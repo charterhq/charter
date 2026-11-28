@@ -32,6 +32,28 @@ func Compile(p *Package) (json.RawMessage, error) {
 			}
 			st.Object.Stages = append(st.Object.Stages, rs)
 		}
+		for _, tr := range o.Transitions {
+			approvers := tr.Approvers
+			if len(approvers) == 0 {
+				approvers = []string{"owner"}
+			}
+			ra := &run.Approval{OnTimeout: "cancel", Approvers: approvers}
+			if tr.Timeout != "" {
+				d, err := time.ParseDuration(tr.Timeout)
+				if err != nil {
+					return nil, fmt.Errorf("transition to %s: timeout: %w", tr.To, err)
+				}
+				ra.Timeout = run.Duration(d)
+			}
+			st.Scenarios[run.TransitionPrefix+tr.To] = run.Scenario{
+				Name: run.TransitionPrefix + tr.To, Level: 2, Autonomy: "act", Action: tr.Action, Approval: ra,
+				Memory: p.Agent.Spec.Memory, Instructions: "transition " + tr.From + " -> " + tr.To,
+				Transition: &run.Transition{From: tr.From, To: tr.To, Requires: tr.Requires, Params: p.TransitionParams[tr.To],
+					ResultArtifacts: tr.ResultArtifacts},
+			}
+			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
+				Approvers: approvers, Action: tr.Action})
+		}
 	}
 	for name, s := range p.Scenarios {
 		rs := run.Scenario{

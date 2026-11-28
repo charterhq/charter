@@ -93,15 +93,26 @@ type ArtifactView struct {
 	Ref       string    `json:"ref"`
 	RunID     string    `json:"run_id"`
 	CreatedAt time.Time `json:"created_at"`
+	// What it is for its stage and where to open it, when a transition made it.
+	Kind  string `json:"kind,omitempty"`
+	Title string `json:"title,omitempty"`
+	URL   string `json:"url,omitempty"`
+	Stage string `json:"stage,omitempty"`
 }
 
 // WaitView is an open approval of a run about the object.
 type WaitView struct {
 	ID          string          `json:"id"`
 	RunID       string          `json:"run_id"`
-	Action      json.RawMessage `json:"action"`
+	Action      json.RawMessage `json:"action"` // the parameters people confirm
 	Fingerprint string          `json:"fingerprint"`
 	Deadline    time.Time       `json:"deadline"`
+	// For a transition: the tool that acts, the stages, who may answer, who asked.
+	Tool      string   `json:"tool,omitempty"`
+	From      string   `json:"from,omitempty"`
+	To        string   `json:"to,omitempty"`
+	Approvers []string `json:"approvers,omitempty"`
+	Initiator string   `json:"initiator,omitempty"`
 }
 
 // ObjectView is the snapshot of an object people and the UI see.
@@ -390,20 +401,29 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		}, o.ID); err != nil {
 		return v, err
 	}
-	if v.Artifacts, err = collect(ctx, tx, `SELECT a.system, a.ref, a.run_id::text, a.created_at FROM artifacts a
-		JOIN runs r ON r.id = a.run_id WHERE r.object_id = $1 ORDER BY a.created_at`,
+	if v.Artifacts, err = collect(ctx, tx, `SELECT a.system, a.ref, a.run_id::text, a.created_at, a.kind, a.title, a.url, a.stage
+		FROM artifacts a JOIN runs r ON r.id = a.run_id WHERE r.object_id = $1 ORDER BY a.created_at`,
 		func(r pgx.Rows) (ArtifactView, error) {
 			var a ArtifactView
-			return a, r.Scan(&a.System, &a.Ref, &a.RunID, &a.CreatedAt)
+			return a, r.Scan(&a.System, &a.Ref, &a.RunID, &a.CreatedAt, &a.Kind, &a.Title, &a.URL, &a.Stage)
 		}, o.ID); err != nil {
 		return v, err
 	}
-	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline FROM waits w
-		JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
+	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, r.scenario, d.initiator
+		FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
 		WHERE r.object_id = $1 AND w.state = 'open' ORDER BY w.created_at`,
 		func(r pgx.Rows) (WaitView, error) {
 			var w WaitView
-			return w, r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline)
+			var scenario string
+			err := r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &scenario, &w.Initiator)
+			if to, ok := strings.CutPrefix(scenario, TransitionPrefix); ok {
+				for _, t := range o.Spec.Transitions {
+					if t.To == to {
+						w.Tool, w.From, w.To, w.Approvers = t.Action, t.From, t.To, t.Approvers
+					}
+				}
+			}
+			return w, err
 		}, o.ID); err != nil {
 		return v, err
 	}
@@ -682,8 +702,13 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 	if len(skipped) > 0 {
 		data["skipped"] = skipped
 	}
-	_, err = appendEvent(ctx, tx, o.ID, "state", data)
-	return err
+	if _, err := appendEvent(ctx, tx, o.ID, "state", data); err != nil {
+		return err
+	}
+	if len(changed) == 0 {
+		return nil
+	}
+	return e.supersedeTransitions(ctx, tx, o.ID)
 }
 
 func nonNil(s []string) []string {

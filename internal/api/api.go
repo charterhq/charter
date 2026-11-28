@@ -111,6 +111,7 @@ func (s *Server) Handler() http.Handler {
 		r.Delete("/v1/objects/{id}", s.archiveObject)
 		r.Patch("/v1/objects/{id}/state", s.editState)
 		r.Put("/v1/objects/{id}/members", s.setMembers)
+		r.Post("/v1/objects/{id}/transitions", s.startTransition)
 		r.Get("/v1/objects/{id}/events", s.objectEvents)
 		r.Post("/v1/objects/{id}/conversations", s.openConversation)
 		r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)

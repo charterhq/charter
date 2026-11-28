@@ -36,6 +36,8 @@ type Package struct {
 	// ObjectSchema and ObjectOpener are the files spec.object names, read.
 	ObjectSchema json.RawMessage
 	ObjectOpener string
+	// TransitionParams are the parameter templates of spec.object.transitions, read, by target stage.
+	TransitionParams map[string]string
 }
 
 type Metadata struct {
@@ -79,10 +81,28 @@ type AgentSpec struct {
 // ObjectSpec describes the business object of an agent with memory: object: the schema of its
 // state, the first message of a conversation about it and the stages people see.
 type ObjectSpec struct {
-	Schema      string           `json:"schema"`
-	Opener      string           `json:"opener,omitempty"`
-	Stages      []Stage          `json:"stages,omitempty"`
-	Transitions []map[string]any `json:"transitions,omitempty"`
+	Schema      string       `json:"schema"`
+	Opener      string       `json:"opener,omitempty"`
+	Stages      []Stage      `json:"stages,omitempty"`
+	Transitions []Transition `json:"transitions,omitempty"`
+}
+
+// Transition moves the object from one stage to the next on a person's command: the action's
+// parameters come from a template over the object, people in approvers confirm them, the action runs
+// once, its artifacts and the new stage are written with its result.
+type Transition struct {
+	From string `json:"from"`
+	To   string `json:"to"`
+	// Requires: complete – the state is complete by its schema.
+	Requires  string   `json:"requires,omitempty"`
+	Approvers []string `json:"approvers,omitempty"`
+	Timeout   string   `json:"timeout,omitempty"`
+	// Action is the tool function, "ref.function" from spec.tools.
+	Action string `json:"action"`
+	// Params is the template file of the action's JSON parameters.
+	Params string `json:"params"`
+	// ResultArtifacts is the path in the tool's answer to the array of artifacts it made.
+	ResultArtifacts string `json:"result_artifacts,omitempty"`
 }
 
 // Stage is a stage of the object and the artifacts it produces.

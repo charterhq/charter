@@ -288,6 +288,68 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 		}
 		seen[st.ID] = true
 	}
+	checkTransitions(fsys, p, seen, ps)
+}
+
+// checkTransitions: a transition joins two stages, at most one leads into a stage, its action is a
+// declared tool function, its parameters template parses, its approvers are roles of an object.
+func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Problems) {
+	a := p.Agent.Spec
+	agentTools := map[string][]string{}
+	for _, t := range a.Tools {
+		agentTools[t.Ref] = t.Functions
+	}
+	into := map[string]bool{}
+	for i, tr := range a.Object.Transitions {
+		at := fmt.Sprintf("spec.object.transitions[%d]", i)
+		switch {
+		case !stages[tr.From]:
+			ps.add("agent.yml", "%s: from %q is not a stage", at, tr.From)
+		case !stages[tr.To]:
+			ps.add("agent.yml", "%s: to %q is not a stage", at, tr.To)
+		case tr.From == tr.To:
+			ps.add("agent.yml", "%s: from and to are the same stage", at)
+		case into[tr.To]:
+			ps.add("agent.yml", "%s: another transition already leads to %q", at, tr.To)
+		}
+		into[tr.To] = true
+		if tr.Requires != "" && tr.Requires != "complete" {
+			ps.add("agent.yml", "%s: requires %q is unknown (complete)", at, tr.Requires)
+		}
+		for _, r := range tr.Approvers {
+			if r != "owner" && r != "member" {
+				ps.add("agent.yml", "%s: approver %q is not a role of an object (owner, member)", at, r)
+			}
+		}
+		if tr.Timeout != "" {
+			if _, err := time.ParseDuration(tr.Timeout); err != nil {
+				ps.add("agent.yml", "%s: timeout %q is not a duration", at, tr.Timeout)
+			}
+		}
+		ref, fn, _ := strings.Cut(tr.Action, ".")
+		if fns, ok := agentTools[ref]; tr.Action == "" || !ok {
+			ps.add("agent.yml", "%s: action %q is not a tool declared in spec.tools", at, tr.Action)
+		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
+			ps.add("agent.yml", "%s: function %q of tool %q is not allowed in spec.tools", at, fn, ref)
+		}
+		if tr.Params == "" {
+			ps.add("agent.yml", "%s: params needs the template of the action's parameters", at)
+			continue
+		}
+		b, err := fs.ReadFile(fsys, tr.Params)
+		if err != nil {
+			ps.add(tr.Params, "transition params template is missing")
+			continue
+		}
+		if _, err := object.ParseParams(tr.Params, string(b)); err != nil {
+			ps.add(tr.Params, "transition params template does not parse: %v", err)
+			continue
+		}
+		if p.TransitionParams == nil {
+			p.TransitionParams = map[string]string{}
+		}
+		p.TransitionParams[tr.To] = string(b)
+	}
 }
 
 // checkConnectionTriggers: every trigger of a connection binds a source of a scenario the connection

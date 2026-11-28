@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+	"time"
 
 	"github.com/charterhq/charter/internal/pkg"
 )
@@ -100,5 +101,87 @@ func TestWebMessageSource(t *testing.T) {
 	replace(m, "connections/support.yml", "tickets: {receiver: raw}", "tickets: {receiver: web}")
 	if _, problems := pkg.Load(m); problems != nil {
 		t.Fatalf("problems:\n%v", problems)
+	}
+}
+
+// withTransition adds a transition from request to review that opens the request with a tool.
+func withTransition(m fstest.MapFS) {
+	withObject(m)
+	replace(m, "agent.yml", "  tools: []\n", "  tools:\n    - {ref: platform, functions: [open_request]}\n")
+	replace(m, "agent.yml", "      - {id: review, title: Review}\n", `      - {id: review, title: Review}
+    transitions:
+      - {from: request, to: review, requires: complete, approvers: [owner], timeout: 168h,
+         action: platform.open_request, params: object/open_request.json.tmpl, result_artifacts: .artifacts}
+`)
+	m["object/open_request.json.tmpl"] = &fstest.MapFile{Data: []byte(`{"object": {{json .id}}, "work": {{json .state.work}}}`)}
+}
+
+// A transition compiles to a scenario of its own: no model, the action and its approval, the
+// parameters template; the object lists it for the UI.
+func TestTransitionPackage(t *testing.T) {
+	m := example(t)
+	withTransition(m)
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	s, ok := st.Scenarios["@transition/review"]
+	if !ok || s.Transition == nil || s.Action != "platform.open_request" || s.Autonomy != "act" || s.Approval == nil ||
+		s.Approval.Approvers[0] != "owner" || time.Duration(s.Approval.Timeout) != 168*time.Hour || s.Transition.ResultArtifacts != ".artifacts" ||
+		!strings.Contains(s.Transition.Params, "json .state.work") {
+		t.Fatalf("transition scenario: %+v %+v", s, s.Transition)
+	}
+	if tv := st.Object.Transitions; len(tv) != 1 || tv[0].From != "request" || tv[0].To != "review" || tv[0].Requires != "complete" {
+		t.Fatalf("object transitions: %+v", tv)
+	}
+}
+
+func TestTransitionProblems(t *testing.T) {
+	cases := []struct {
+		name string
+		edit func(m fstest.MapFS)
+		want string
+	}{
+		{"unknown stage", func(m fstest.MapFS) { withTransition(m); replace(m, "agent.yml", "to: review,", "to: nowhere,") }, `to "nowhere" is not a stage`},
+		{"undeclared tool", func(m fstest.MapFS) {
+			withTransition(m)
+			replace(m, "agent.yml", "action: platform.open_request", "action: jira.create")
+		}, `action "jira.create" is not a tool declared in spec.tools`},
+		{"function not allowed", func(m fstest.MapFS) {
+			withTransition(m)
+			replace(m, "agent.yml", "action: platform.open_request", "action: platform.delete_all")
+		}, `function "delete_all" of tool "platform" is not allowed`},
+		{"unknown requirement", func(m fstest.MapFS) {
+			withTransition(m)
+			replace(m, "agent.yml", "requires: complete", "requires: vibes")
+		}, "requires \"vibes\" is unknown"},
+		{"unknown role", func(m fstest.MapFS) {
+			withTransition(m)
+			replace(m, "agent.yml", "approvers: [owner]", "approvers: [boss]")
+		}, `approver "boss" is not a role`},
+		{"bad timeout", func(m fstest.MapFS) { withTransition(m); replace(m, "agent.yml", "timeout: 168h", "timeout: a week") }, "is not a duration"},
+		{"missing params", func(m fstest.MapFS) { withTransition(m); delete(m, "object/open_request.json.tmpl") }, "transition params template is missing"},
+		{"broken params", func(m fstest.MapFS) {
+			withTransition(m)
+			m["object/open_request.json.tmpl"] = &fstest.MapFile{Data: []byte("{{json .id")}
+		}, "transition params template does not parse"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := example(t)
+			c.edit(m)
+			_, problems := pkg.Load(m)
+			if !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want problem containing %q, got:\n%v", c.want, problems)
+			}
+		})
 	}
 }
