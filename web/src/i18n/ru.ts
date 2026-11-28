@@ -73,6 +73,7 @@ export const ru: Messages = {
     thinking: "Думаю…",
     thinkingFor: (s: number) => `${s} с`,
     waitingForPerson: "Жду решения человека",
+    thoughts: "Мысли",
     newRoomHint: "Новая беседа: бриф и все решения сохраняются",
     newRoom: "Беседа",
     live: "Связь с ядром есть",

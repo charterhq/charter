@@ -10,15 +10,17 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowRight, ChevronDown, Mic, NotebookPen, Plus, Square } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { ArrowRight, ChevronDown, Mic, NotebookPen, Plus, Square, Wrench } from "lucide-react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { AiComposer } from "./blocks/AiComposer";
+import { Collapse } from "./blocks/Collapse";
 import { Shimmer } from "./blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "./blocks/ToolCall";
+import type { StepStatus } from "./blocks/status";
 import { Boat } from "./Mascot";
 import { locale, useT, type Messages } from "@/i18n";
-import type { Message } from "@/lib/api";
+import type { Message, MessagePart } from "@/lib/api";
 import { fieldOf, focusField, label, openRoom, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -87,13 +89,45 @@ function roomTitle(t: Messages, room: Room | undefined, rooms: Room[]) {
   return room.title || t.chat.roomN(rooms.length - rooms.indexOf(room));
 }
 
+// The record of brief writes a tool-call name of its own, so it renders like any other call.
+const BRIEF_WRITE = "brief.write";
+
+// An answer without parts, as the core sends it today: its text and the fields it wrote.
+function partsOf(m: Message): MessagePart[] {
+  if (m.parts) return m.parts;
+  return [
+    { type: "text", text: m.text },
+    ...m.fields.map((f): MessagePart => ({ type: "tool-call", id: `${m.message_id ?? m.seq}:${f}`, tool: BRIEF_WRITE, state: "output-available", input: { field: f }, output: {} })),
+  ];
+}
+
+type Content = Exclude<ThreadMessageLike["content"], string>[number];
+
+function toContent(p: MessagePart): Content {
+  switch (p.type) {
+    case "text":
+    case "reasoning":
+      return { type: p.type, text: p.text };
+    case "tool-call": {
+      const failed = p.state === "output-error" || p.state === "output-denied";
+      const done = failed || p.state === "output-available";
+      return { type: "tool-call", toolCallId: p.id, toolName: p.tool, args: (p.input ?? {}) as never, result: done ? (failed ? (p.error ?? p.state) : (p.output ?? {})) : undefined, isError: failed || undefined };
+    }
+    case "source":
+      return { type: "source", sourceType: "url", id: p.id, url: p.url, title: p.title };
+    case "data":
+      return { type: "data", name: p.name, data: p.data };
+  }
+}
+
 function convert(m: Message): ThreadMessageLike {
+  if (m.role !== "agent") return { role: "user", content: [{ type: "text", text: m.text }], id: m.message_id || `seq-${m.seq}`, createdAt: new Date(m.at) };
   return {
-    role: m.role === "agent" ? "assistant" : "user",
-    content: [{ type: "text", text: m.text }],
+    role: "assistant",
+    content: partsOf(m).map(toContent),
     id: m.message_id || `seq-${m.seq}`,
     createdAt: new Date(m.at),
-    metadata: { custom: { fields: m.fields } },
+    status: m.status === "running" ? { type: "running" } : m.status === "failed" ? { type: "incomplete", reason: "error" } : { type: "complete", reason: "stop" },
   };
 }
 
@@ -124,8 +158,7 @@ function RoomThread({ room }: { room: Room }) {
         <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
           <ThreadPrimitive.Messages>
             {({ message }) =>
-              // While a run is under way the runtime adds an empty answer; the run card stands for it.
-              message.role !== "user" && !message.content.some((p) => p.type === "text" && p.text) ? null : message.role === "user" ? (
+              message.role === "user" ? (
                 <MessagePrimitive.Root className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5 self-end">
                   <div className="max-w-full rounded-xl rounded-br-sm border bg-surface px-3 py-2 text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">
                     <MessagePrimitive.Parts />
@@ -133,15 +166,13 @@ function RoomThread({ room }: { room: Room }) {
                 </MessagePrimitive.Root>
               ) : (
                 <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
-                  <Bot fields={(message.metadata.custom?.fields as string[] | undefined) ?? []}>
-                    <MessagePrimitive.Parts />
+                  <Bot>
+                    <AnswerParts run={room.run} />
                   </Bot>
                 </MessagePrimitive.Root>
               )
             }
           </ThreadPrimitive.Messages>
-          {/* The answer replaces the line as soon as it comes; the end of the run comes a moment later. */}
-          {room.running && room.messages.at(-1)?.role !== "agent" && <Thinking run={room.run} />}
         </ThreadPrimitive.Viewport>
         <Composer running={room.running} />
       </ThreadPrimitive.Root>
@@ -149,9 +180,101 @@ function RoomThread({ room }: { room: Room }) {
   );
 }
 
-// Thinking stands for the answer while the builder works on it: a line with a light running over it,
-// and after a few seconds how long it has been. It shows only what is known: a model step has no parts
-// to show yet. Tool calls and steps get their own blocks when the core reports them.
+// The parts of an answer, each drawn by its block: text, reasoning folded under "Thinking", the calls
+// of tools in a group, brief writes in theirs. While the runtime waits for an answer that has no parts
+// yet, the indicator slot says Thinking. Nothing is drawn that the core did not report.
+const groupBy = (part: { type: string; toolName?: string }) =>
+  part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
+
+function AnswerParts({ run }: { run?: RoomRun }) {
+  const t = useT();
+  const d = useDraft();
+  // Failed calls by index, for the group header: the runtime's own tally does not count isError.
+  const parts = useAuiState((s) => s.message.parts);
+  const failed = (indices: readonly number[]) => indices.filter((i) => (parts[i] as { isError?: boolean } | undefined)?.isError).length;
+  return (
+    <MessagePrimitive.GroupedParts groupBy={groupBy} indicator="empty">
+      {({ part, children }) => {
+        switch (part.type) {
+          case "indicator":
+            return <Thinking run={run} />;
+          case "text":
+            return part.text ? <div className="text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">{part.text}</div> : <></>;
+          case "group-reasoning":
+            return <Thought running={part.status.type === "running"}>{children}</Thought>;
+          case "reasoning":
+            return <div className="whitespace-pre-wrap">{part.text}</div>;
+          case "group-brief":
+            return (
+              <div className="mt-2">
+                <ToolCallGroup title={t.blocks.wroteBrief(part.indices.length)} icons={[<NotebookPen key="brief" size={11} />]}>
+                  {children}
+                </ToolCallGroup>
+              </div>
+            );
+          case "group-tool":
+            return (
+              <div className="mt-2">
+                <ToolCallGroup title={t.blocks.usedTools(part.indices.length)} failed={failed(part.indices)} icons={[<Wrench key="tool" size={11} />]}>
+                  {children}
+                </ToolCallGroup>
+              </div>
+            );
+          case "tool-call": {
+            if (part.toolName === BRIEF_WRITE) {
+              const f = fieldOf(String((part.args as { field?: string }).field ?? ""));
+              return <ToolCall icon={<ArrowRight size={13} />} title={label(d, f)} status="done" onOpen={() => focusField(f)} openLabel={t.blocks.openField(label(d, f))} />;
+            }
+            return <ToolPart part={part} />;
+          }
+          default:
+            return <></>;
+        }
+      }}
+    </MessagePrimitive.GroupedParts>
+  );
+}
+
+// A call of a tool as the core reports it: the name, what it got and what came back, all of it.
+function ToolPart({ part }: { part: { toolName: string; args: unknown; result?: unknown; isError?: boolean; status: { type: string } } }) {
+  const status: StepStatus = part.isError ? "error" : part.result !== undefined ? "done" : part.status.type === "requires-action" ? "waiting" : "running";
+  const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+  const args = (part.args ?? {}) as Record<string, unknown>;
+  return (
+    <ToolCall
+      icon={<Wrench size={13} />}
+      title={part.toolName}
+      status={status}
+      message={part.isError ? show(part.result) : undefined}
+      input={Object.fromEntries(Object.entries(args).map(([k, v]) => [k, show(v)]))}
+      inputText={show(args)}
+      output={!part.isError && part.result !== undefined ? <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{show(part.result)}</pre> : undefined}
+      outputText={part.result !== undefined ? show(part.result) : undefined}
+    />
+  );
+}
+
+// The model's reasoning, folded like in other chats: "Thinking" with a light while it goes, then a
+// line that opens to the thoughts.
+function Thought({ running, children }: { running: boolean; children: React.ReactNode }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mb-2">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+        <Shimmer active={running}>{running ? t.chat.thinking : t.chat.thoughts}</Shimmer>
+        <ChevronDown size={14} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
+      </button>
+      <Collapse id={id} open={open}>
+        <div className="mt-2 space-y-2 border-l pl-3.5 text-[13px] leading-relaxed text-muted-foreground">{children}</div>
+      </Collapse>
+    </div>
+  );
+}
+
+// Thinking stands for an answer that has no parts yet: a line with a light running over it, and after
+// a few seconds how long it has been.
 function Thinking({ run }: { run?: RoomRun }) {
   const t = useT();
   const [secs, setSecs] = useState(0);
@@ -162,14 +285,9 @@ function Thinking({ run }: { run?: RoomRun }) {
   }, []);
   const waiting = run?.phase === "waiting";
   return (
-    <div className="flex animate-[fade-in_.2s_ease-out] items-center gap-2.5" role="status">
-      <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-surface">
-        <Boat size={24} />
-      </span>
-      <span className="text-[15px]">
-        <Shimmer active={!waiting}>{waiting ? t.chat.waitingForPerson : t.chat.thinking}</Shimmer>
-        {secs >= 3 && <span className="ml-2 text-[13px] tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
-      </span>
+    <div className="text-[15px]" role="status">
+      <Shimmer active={!waiting}>{waiting ? t.chat.waitingForPerson : t.chat.thinking}</Shimmer>
+      {secs >= 3 && <span className="ml-2 text-[13px] tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
     </div>
   );
 }
@@ -212,35 +330,16 @@ function Composer({ running }: { running: boolean }) {
   );
 }
 
-function Bot({ children, fields }: { children: React.ReactNode; fields: string[] }) {
+function Bot({ children }: { children: React.ReactNode }) {
   const t = useT();
-  const d = useDraft();
-  const cards = [...new Set(fields.map(fieldOf))];
   return (
     <div className="flex items-start gap-2.5">
       <span className="grid size-8 shrink-0 place-items-center rounded-lg border bg-surface">
         <Boat size={24} />
       </span>
-      <div className="min-w-0 pt-0.5 text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+      <div className="min-w-0 flex-1 pt-0.5">
         <div className="mb-0.5 text-[12px] font-semibold text-foreground">{t.chat.builder}</div>
         {children}
-        {cards.length > 0 && (
-          // What the builder wrote to the brief with this answer, as calls of its one tool.
-          <div className="mt-2 whitespace-normal">
-            <ToolCallGroup title={t.blocks.wroteBrief(cards.length)} icons={[<NotebookPen key="brief" size={11} />]}>
-              {cards.map((f) => (
-                <ToolCall
-                  key={f}
-                  icon={<ArrowRight size={13} />}
-                  title={label(d, f)}
-                  status="done"
-                  onOpen={() => focusField(f)}
-                  openLabel={t.blocks.openField(label(d, f))}
-                />
-              ))}
-            </ToolCallGroup>
-          </div>
-        )}
       </div>
     </div>
   );

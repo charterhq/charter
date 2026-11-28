@@ -74,6 +74,7 @@ export const en = {
     thinking: "Thinking…",
     thinkingFor: (s: number) => `${s}s`,
     waitingForPerson: "Waiting for a person",
+    thoughts: "Thoughts",
     newRoomHint: "A new conversation: the brief and every decision are kept",
     newRoom: "Conversation",
     live: "Connected to the core",

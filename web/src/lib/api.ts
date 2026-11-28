@@ -118,7 +118,27 @@ export type Message = {
   run_id?: string;
   fields: string[];
   at: string;
+  // An agent's answer in parts, and whether it is still being written (.tmp design: answer in parts).
+  // Without parts the answer is its text and the fields it wrote.
+  status?: "running" | "done" | "failed";
+  parts?: MessagePart[];
 };
+
+// Parts follow the AI SDK names, so another stream format is a thin translation away.
+export type MessagePart =
+  | { type: "text"; id?: string; text: string }
+  | { type: "reasoning"; id?: string; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      tool: string;
+      state: "input-available" | "approval-requested" | "output-available" | "output-error" | "output-denied";
+      input?: Record<string, unknown>;
+      output?: unknown;
+      error?: string;
+    }
+  | { type: "source"; id: string; url: string; title?: string }
+  | { type: "data"; id?: string; name: string; data: unknown };
 
 export type ObjectView = {
   id: string;
