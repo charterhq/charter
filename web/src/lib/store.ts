@@ -211,8 +211,15 @@ function fail(e: unknown) {
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
 }
 
-// boot opens the newest draft of the person, or starts one.
-export async function boot() {
+// boot opens the newest draft of the person, or starts one. Calls while one is under way share it:
+// React runs effects twice in development, and two boots would create two drafts.
+let booting: Promise<void> | undefined;
+export function boot() {
+  booting ??= start().finally(() => (booting = undefined));
+  return booting;
+}
+
+async function start() {
   draft.set({ status: "loading", error: undefined });
   try {
     const me = await api<{ person: string; name?: string }>("GET", "/me");
@@ -242,8 +249,15 @@ export async function newAgent() {
   }
 }
 
-// A new room opens with what the brief still lacks: the core writes the first message.
-export async function openRoom() {
+// A new room opens with what the brief still lacks: the core writes the first message. A second
+// call while one is being opened gets the same room instead of another.
+let opening: Promise<void> | undefined;
+export function openRoom() {
+  opening ??= createRoom().finally(() => (opening = undefined));
+  return opening;
+}
+
+async function createRoom() {
   const { conversation, message } = await api<{ conversation: Conversation; message: Message }>(
     "POST",
     `/objects/${state.id}/conversations`,
