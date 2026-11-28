@@ -4,10 +4,12 @@
 //
 // The state schema is a JSON Schema of an object. Its top-level properties are the fields people
 // see: title is the label, description is the question an empty field asks, required and minItems
-// say when the state is complete. Two extensions:
+// say when the state is complete. Three extensions:
 //
 //	x-charter-readonly: model    the model may not change the field
 //	x-charter-collection: true   an array of objects with an id, changed one item at a time
+//	x-charter-node: <place>      where the field sits when a window draws the state as a flow:
+//	                             input, subject, limits, output, check or note (see Nodes)
 package object
 
 import (
@@ -33,7 +35,14 @@ type Field struct {
 	MinItems   int  `json:"min_items,omitempty"`
 	// ReadonlyModel: the model may not change the field.
 	ReadonlyModel bool `json:"readonly_model,omitempty"`
+	// Node: where a window drawing the state as a flow places the field; empty – in a plain list.
+	Node string `json:"node,omitempty"`
 }
+
+// Nodes are the places a field may take in a flow: what comes in, the subject of the object in the
+// middle with its limits over it, what goes out, the check below, and a note beside. The core only
+// passes them to windows; nothing in the core acts on them.
+var Nodes = map[string]bool{"input": true, "subject": true, "limits": true, "output": true, "check": true, "note": true}
 
 type propDoc struct {
 	Title       string          `json:"title"`
@@ -42,6 +51,7 @@ type propDoc struct {
 	MinItems    int             `json:"minItems"`
 	Readonly    string          `json:"x-charter-readonly"`
 	Collection  bool            `json:"x-charter-collection"`
+	Node        string          `json:"x-charter-node"`
 	Items       json.RawMessage `json:"items"`
 }
 
@@ -73,7 +83,7 @@ func Fields(schemaJSON json.RawMessage) ([]Field, error) {
 		p := props[n]
 		t, _ := p.Type.(string)
 		out = append(out, Field{Name: n, Title: p.Title, Question: p.Description, Type: t, Required: required[n],
-			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model"})
+			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node})
 	}
 	return out, nil
 }
@@ -136,10 +146,20 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 	}
 	var props map[string]propDoc
 	_ = json.Unmarshal(mustProps(schemaJSON), &props)
+	single := map[string]bool{}
 	for _, f := range fields {
 		p := props[f.Name]
 		if p.Readonly != "" && p.Readonly != "model" {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-readonly must be model", f.Name))
+		}
+		if p.Node != "" && !Nodes[p.Node] {
+			ps = append(ps, fmt.Sprintf("field %s: x-charter-node must be one of input, subject, limits, output, check, note", f.Name))
+		}
+		if p.Node == "subject" || p.Node == "limits" {
+			if single[p.Node] {
+				ps = append(ps, fmt.Sprintf("field %s: only one field may be x-charter-node %s", f.Name, p.Node))
+			}
+			single[p.Node] = true
 		}
 		if !f.Collection {
 			continue

@@ -12,8 +12,8 @@ const brief = `{
   "additionalProperties": false,
   "required": ["work", "trigger", "limits"],
   "properties": {
-    "work": {"type": "string", "title": "Work", "description": "What job does the agent do?", "minLength": 3},
-    "trigger": {"type": "string", "title": "Trigger"},
+    "work": {"type": "string", "title": "Work", "description": "What job does the agent do?", "minLength": 3, "x-charter-node": "subject"},
+    "trigger": {"type": "string", "title": "Trigger", "x-charter-node": "input"},
     "limits": {"type": "object", "properties": {"self": {"type": "string"}, "never": {"type": "string"}}},
     "owner": {"type": "string", "x-charter-readonly": "model"},
     "cases": {"type": "array", "minItems": 2, "x-charter-collection": true,
@@ -40,7 +40,7 @@ func TestFieldsInDocumentOrder(t *testing.T) {
 	}
 	f := fields(t)
 	if !f[0].Required || f[0].Title != "Work" || f[0].Question != "What job does the agent do?" || !f[3].ReadonlyModel ||
-		!f[4].Collection || f[4].MinItems != 2 {
+		!f[4].Collection || f[4].MinItems != 2 || f[0].Node != "subject" || f[1].Node != "input" || f[3].Node != "" {
 		t.Fatalf("fields %+v", f)
 	}
 }
@@ -53,6 +53,17 @@ func TestCheckSchema(t *testing.T) {
 	ps := CheckSchema(json.RawMessage(bad))
 	if len(ps) != 2 || !strings.Contains(strings.Join(ps, ";"), "need an id") {
 		t.Fatalf("bad: %v", ps)
+	}
+}
+
+// A place in the flow is one of the known ones; the subject and the limits are one field each.
+func TestCheckSchemaNodes(t *testing.T) {
+	bad := `{"type":"object","properties":{"a":{"type":"string","x-charter-node":"middle"},` +
+		`"b":{"type":"string","x-charter-node":"subject"},"c":{"type":"string","x-charter-node":"subject"},"d":{"type":"string","x-charter-node":"output"}}}`
+	ps := strings.Join(CheckSchema(json.RawMessage(bad)), ";")
+	if !strings.Contains(ps, "field a: x-charter-node must be one of") || !strings.Contains(ps, "field c: only one field may be x-charter-node subject") ||
+		strings.Contains(ps, "field b") || strings.Contains(ps, "field d") {
+		t.Fatalf("bad: %s", ps)
 	}
 }
 
@@ -158,7 +169,7 @@ func TestCompatible(t *testing.T) {
 	if ps := Compatible(json.RawMessage(brief), json.RawMessage(retitled)); len(ps) != 0 {
 		t.Fatalf("retitle: %v", ps)
 	}
-	broken := strings.Replace(strings.Replace(brief, `"trigger": {"type": "string", "title": "Trigger"},`, "", 1),
+	broken := strings.Replace(strings.Replace(brief, `"trigger": {"type": "string", "title": "Trigger", "x-charter-node": "input"},`, "", 1),
 		`"work": {"type": "string"`, `"work": {"type": "array"`, 1)
 	if ps := Compatible(json.RawMessage(brief), json.RawMessage(broken)); len(ps) != 2 {
 		t.Fatalf("broken: %v", ps)

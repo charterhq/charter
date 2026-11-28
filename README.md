@@ -105,7 +105,7 @@ spec:
       - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}]}
 ```
 
-`x-charter-readonly: model` keeps a field away from the model, `x-charter-collection: true` makes an array of objects with an `id` change one item at a time. Every change is checked against the form of the schema (types, no `required` or `minItems`), so a partial state is fine; `required` and `minItems` say what is missing. A new version may add fields to the schema, not remove or retype them: objects outlive versions.
+`x-charter-readonly: model` keeps a field away from the model, `x-charter-collection: true` makes an array of objects with an `id` change one item at a time. `x-charter-node` tells a window where the field sits when it draws the state as a flow: `input`, `subject` (one field), `limits` (one field), `output`, `check` or `note`; the core only passes it on. Every change is checked against the form of the schema (types, no `required` or `minItems`), so a partial state is fine; `required` and `minItems` say what is missing. A new version may add fields to the schema, not remove or retype them: objects outlive versions.
 
 Conversations about an object see the whole state and what it lacks, and only their own history:
 
