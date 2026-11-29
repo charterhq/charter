@@ -1,11 +1,13 @@
 import { LazyMotion, MotionConfig } from "motion/react";
-import { lazy, Suspense, useEffect, useState } from "react";
+import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "./components/arc/button/button";
 import { Input } from "./components/arc/input/input";
 import { ToastStack, ToastStackProvider, useToastStack } from "./components/arc/toast-stack/toast-stack";
 import type { Action } from "./components/CommandPalette";
 import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
+import { Hello, greeted } from "./components/Hello";
+import { Plus } from "lucide-react";
 import { useT } from "./i18n";
 import { ApiError, authConfig, login, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, newAgent, useDraft } from "./lib/store";
@@ -43,6 +45,11 @@ export default function App() {
   const [reduceMotion, setReduceMotion] = useState(readMotion);
   const d = useDraft();
 
+  // The greeting starts as soon as the core knows the person; "" once it has played.
+  const [hello, setHello] = useState<string>();
+  if (d.me && hello === undefined) setHello(greeted(d.me) ? "" : d.me);
+  const helloDone = useCallback(() => setHello(""), []);
+
   useEffect(() => {
     void boot();
   }, []);
@@ -77,7 +84,7 @@ export default function App() {
     if (palette) setPaletteUsed(true);
   }, [palette]);
   useEffect(() => {
-    if (d.status !== "ready") return;
+    if (d.status !== "ready" && d.status !== "empty") return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey)) {
         e.preventDefault();
@@ -120,7 +127,9 @@ export default function App() {
           reduceMotion={reduceMotion}
           onReduceMotion={setReduceMotion}
         />
-        {view === "builder" && d.status !== "ready" ? (
+        {view === "builder" && d.status === "empty" ? (
+          <FirstAgent />
+        ) : view === "builder" && d.status !== "ready" ? (
           <Gate />
         ) : view === "builder" ? (
           <Suspense fallback={<Loading />}>
@@ -138,6 +147,7 @@ export default function App() {
         </Suspense>
       )}
       <Notices />
+      {hello && <Hello person={hello} onDone={helloDone} />}
       </ToastStackProvider>
       </LazyMotion>
     </MotionConfig>
@@ -164,6 +174,33 @@ function Loading() {
       <div className="flex flex-col items-center gap-3">
         <Boat size={48} bob />
         {t.app.loading}
+      </div>
+    </main>
+  );
+}
+
+// FirstAgent is the builder of a person without drafts: no chat and no canvas yet, one way forward.
+function FirstAgent() {
+  const t = useT();
+  const [busy, setBusy] = useState(false);
+  return (
+    <main className="grid flex-1 place-items-center p-4">
+      <div className="flex max-w-md flex-col items-center text-center">
+        <Boat size={64} bob />
+        <h1 className="mt-6 text-2xl font-semibold tracking-tight">{t.first.title}</h1>
+        <p className="mt-2 text-[15px] text-muted-foreground">{t.first.text}</p>
+        <Button
+          size="lg"
+          className="mt-6"
+          disabled={busy}
+          onClick={() => {
+            setBusy(true);
+            void newAgent().finally(() => setBusy(false));
+          }}
+        >
+          <Plus size={18} />
+          {t.first.create}
+        </Button>
       </div>
     </main>
   );

@@ -39,6 +39,15 @@ export const en = {
     coreDown: "The core didn't answer",
     retry: "Try again",
   },
+  hello: {
+    title: "Hello",
+    skip: "Click or press any key to continue",
+  },
+  first: {
+    title: "Create your first agent",
+    text: "Describe the job in the chat – the builder asks questions and puts together the agent's brief.",
+    create: "Create an agent",
+  },
   login: {
     title: "Sign in",
     off: "Signing in to the interface is turned off on this installation.",

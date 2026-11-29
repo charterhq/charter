@@ -49,7 +49,8 @@ export type Room = {
 export type RoomRun = { id?: string; phase: "sending" | "accepted" | "running" | "waiting" | "done"; status?: string; error?: string };
 
 export type Draft = {
-  status: "loading" | "ready" | "login" | "error";
+  // empty: the person has no drafts yet, the first one starts from a button.
+  status: "loading" | "ready" | "login" | "error" | "empty";
   error?: string;
   // A short notice: an edit that lost to a newer one, a stream that dropped.
   notice?: string;
@@ -232,7 +233,8 @@ function fail(e: unknown) {
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
 }
 
-// boot opens the draft named in the address, else the newest one of the person, or starts one. Calls
+// boot opens the draft named in the address, else the newest one of the person, else shows the empty
+// screen: a draft is made by the person, not by opening the page. Calls
 // while one is under way share it: React runs effects twice in development, and two boots would create two drafts.
 let booting: Promise<void> | undefined;
 export function boot() {
@@ -256,10 +258,21 @@ async function start() {
         if (!(e instanceof ApiError) || e.status !== 404) throw e;
       }
     }
-    await load(drafts[0]?.id ?? (await createObject()).id);
+    if (drafts[0]) await load(drafts[0].id);
+    else showEmpty();
   } catch (e) {
     fail(e);
   }
+}
+
+function showEmpty() {
+  unsubscribe?.();
+  unsubscribe = undefined;
+  draft.set({ ...empty, me: state.me, meName: state.meName, pane: state.pane, drafts: [], status: "empty" });
+  const url = new URL(location.href);
+  if (!url.searchParams.has(DRAFT_PARAM)) return;
+  url.searchParams.delete(DRAFT_PARAM);
+  history.replaceState(history.state, "", url);
 }
 
 // The open draft is kept in the address, so a reload or a shared link comes back to it.
@@ -309,7 +322,7 @@ export function newAgent() {
   return openDraft(async () => (await createObject()).id);
 }
 
-// archiveDraft sends the open draft to the archive and opens the next newest, or a new one.
+// archiveDraft sends the open draft to the archive and opens the next newest, or the empty screen.
 export async function archiveDraft() {
   const id = state.id;
   try {
@@ -320,7 +333,8 @@ export async function archiveDraft() {
   }
   const next = state.drafts.find((o) => o.id !== id)?.id;
   draft.set((d) => ({ drafts: d.drafts.filter((o) => o.id !== id) }));
-  await openDraft(next ?? (async () => (await createObject()).id));
+  if (next) await openDraft(next);
+  else showEmpty();
 }
 
 // A new room opens with what the brief still lacks: the core writes the first message. A second

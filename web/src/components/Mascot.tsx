@@ -25,8 +25,11 @@ const BOAT = [
   ".ss.ss.ss.ss",
 ];
 
+// The boat assembles itself cell by cell, from the sea up to the sail tip: the greeting plays it once.
+const revealDelay = (x: number, y: number) => (11 - y) * 55 + x * 12;
+
 // Below 24px a cell is under two pixels: square cells stay crisp, rounded ones blur.
-export function Boat({ size = 20, bob = false }: { size?: number; bob?: boolean }) {
+export function Boat({ size = 20, bob = false, reveal = false }: { size?: number; bob?: boolean; reveal?: boolean }) {
   const rx = size < 24 ? 0 : 0.28;
   return (
     <svg
@@ -39,7 +42,16 @@ export function Boat({ size = 20, bob = false }: { size?: number; bob?: boolean 
     >
       {BOAT.flatMap((row, y) =>
         [...row].map((c, x) =>
-          PALETTE[c] ? <rect key={`${x}-${y}`} x={x} y={y} width={1} height={1} rx={rx} className={PALETTE[c]} /> : null,
+          PALETTE[c] ? <rect
+              key={`${x}-${y}`}
+              x={x}
+              y={y}
+              width={1}
+              height={1}
+              rx={rx}
+              className={PALETTE[c]}
+              style={reveal ? { animation: `pixel-in 420ms cubic-bezier(.2,.9,.3,1.25) ${revealDelay(x, y)}ms both` } : undefined}
+            /> : null,
         ),
       )}
     </svg>
