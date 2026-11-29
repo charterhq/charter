@@ -16,6 +16,8 @@ import {
   type ObjectView,
   type Stage,
   type Artifact,
+  type ObjectLabels,
+  type ObjectViewText,
   type Transition,
   type Wait,
 } from "./api";
@@ -24,17 +26,8 @@ import {
 // The store mirrors the object: a snapshot from GET /v1/objects/{id}, then its event stream.
 // The UI decides nothing: what is missing, where a value came from, the stages – all come from the core.
 
-// Stages of STD-0002, shown until the builder package names its own; titles follow the interface language.
-const defaultStages = (): Stage[] => {
-  const s = t().stages;
-  return [
-    { id: "request", title: s.request, artifacts: [{ kind: "brief", title: s.brief }] },
-    { id: "description", title: s.description, artifacts: [{ kind: "package", title: s.package }, { kind: "path", title: s.path }] },
-    { id: "check", title: s.check, artifacts: [{ kind: "eval", title: s.eval }] },
-    { id: "shadow", title: s.shadow, artifacts: [{ kind: "shadow", title: s.shadowReport }] },
-    { id: "work", title: s.work, artifacts: [{ kind: "card", title: s.card }] },
-  ];
-};
+// One stage with the state, shown while a package names none; its title follows the interface language.
+const defaultStages = (): Stage[] => [{ id: "", title: t().stages.draft, artifacts: [{ kind: "state", title: t().stages.state }] }];
 
 export type BriefField = string;
 
@@ -75,6 +68,8 @@ export type Draft = {
   stages: Stage[];
   stage: number;
   transitions: Transition[];
+  labels: ObjectLabels;
+  views: ObjectViewText[];
   artifacts: Artifact[];
   waits: Wait[];
   // A transition asked for and not yet waiting: the run is preparing its parameters.
@@ -106,6 +101,8 @@ const empty: Draft = {
   stages: defaultStages(),
   stage: 0,
   transitions: [],
+  labels: {},
+  views: [],
   artifacts: [],
   waits: [],
   rooms: [],
@@ -184,6 +181,8 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     stages,
     stage: Math.max(0, stages.findIndex((s) => s.id === o.stage)),
     transitions: o.transitions ?? [],
+    labels: o.labels ?? {},
+    views: o.views ?? [],
     artifacts: o.artifacts ?? [],
     waits: o.waits ?? [],
     rooms: o.conversations.map((c) => known.get(c.id) ?? newRoom(c)),
@@ -306,6 +305,18 @@ export async function say(roomId: string, text: string) {
   } catch (e) {
     updateRoom(roomId, (r) => ({ messages: r.messages.filter((m) => m.message_id !== id), running: false, run: undefined }));
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+// refreshViews reads the views again: the core renders them over the state, and the stream carries
+// the state, not the views. A shown view calls it when the revision moves.
+export async function refreshViews() {
+  if (!state.id) return;
+  try {
+    const o = await api<ObjectView>("GET", `/objects/${state.id}`);
+    draft.set({ views: o.views ?? [] });
+  } catch {
+    // the view keeps its last text
   }
 }
 

@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+
+	"github.com/charterhq/charter/internal/run"
 )
 
 // APIVersion is the package format version this code reads.
@@ -38,6 +40,8 @@ type Package struct {
 	ObjectOpener string
 	// TransitionParams are the parameter templates of spec.object.transitions, read, by target stage.
 	TransitionParams map[string]string
+	// ViewTemplates are the templates of spec.object.views, read, by view id.
+	ViewTemplates map[string]string
 }
 
 type Metadata struct {
@@ -85,6 +89,18 @@ type ObjectSpec struct {
 	Opener      string       `json:"opener,omitempty"`
 	Stages      []Stage      `json:"stages,omitempty"`
 	Transitions []Transition `json:"transitions,omitempty"`
+	// Labels are the words a window uses for the object, so the core and its UI carry none of one agent.
+	Labels run.ObjectLabels `json:"labels,omitempty"`
+	// Views are read-only renderings of the object a window shows next to it.
+	Views []View `json:"views,omitempty"`
+}
+
+// View is a read-only rendering of the object: a template over it, drawn as preformatted text. A line
+// ending in " #@<field>" leads to that field; the marker is not shown.
+type View struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Template string `json:"template"`
 }
 
 // Transition moves the object from one stage to the next on a person's command: the action's
@@ -103,6 +119,9 @@ type Transition struct {
 	Params string `json:"params"`
 	// ResultArtifacts is the path in the tool's answer to the array of artifacts it made.
 	ResultArtifacts string `json:"result_artifacts,omitempty"`
+	// Label is the button that starts the transition, Hint what happens once it is confirmed.
+	Label string `json:"label,omitempty"`
+	Hint  string `json:"hint,omitempty"`
 }
 
 // Stage is a stage of the object and the artifacts it produces.

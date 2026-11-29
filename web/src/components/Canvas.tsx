@@ -4,21 +4,23 @@ import { AgentFlow } from "./AgentFlow";
 import { Button } from "./arc/button/button";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { Collapse } from "./blocks/Collapse";
-import { Contract } from "./Contract";
 import { Boat } from "./Mascot";
+import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Stage, Wait } from "@/lib/api";
 import { answerWait, counted, label, rename, startTransition, useDraft, type Draft } from "@/lib/store";
 
-// The canvas shows one artifact of a stage at a time; the brief is drawn as the agent it describes.
-// A bar floating over the canvas holds the stage, how full the request is and the next action.
+// The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
+// describes; an artifact the package has a view for shows that view; the rest appear at their stage.
+// A bar floating over the canvas holds the stage, how full the state is and the next action.
+// Every word about the object comes from the package: stage and artifact titles, labels, transitions.
 type Open = { stage: number; artifact: number };
 
 const kindAt = (stages: Stage[], o: Open) => stages[o.stage]?.artifacts?.[o.artifact]?.kind ?? "";
 const titleAt = (stages: Stage[], o: Open) => stages[o.stage]?.artifacts?.[o.artifact]?.title ?? "";
-// The package opens as a read-only draft before its stage: what the brief already says.
-const early = (stages: Stage[], o: Open, current: number) => o.stage > current && kindAt(stages, o) === "package";
+// An artifact with a view opens before its stage too, as a read-only draft of what the state already says.
+const early = (d: Draft, o: Open) => o.stage > d.stage && d.views.some((v) => v.id === kindAt(d.stages, o));
 
 export function Canvas() {
   const t = useT();
@@ -29,7 +31,7 @@ export function Canvas() {
     content.current?.scrollTo({ top: 0 });
     setOpen(o);
   };
-  // The chat pointed at a brief field: the brief comes to the front.
+  // The chat pointed at a field: the state comes to the front.
   const focusN = d.focus?.n ?? 0;
   useEffect(() => {
     if (focusN) setOpen({ stage: 0, artifact: 0 });
@@ -37,8 +39,9 @@ export function Canvas() {
   const owners = d.members.filter((m) => m.role === "owner").map((m) => m.person);
   const team = typeof d.attrs.team === "string" ? d.attrs.team : "";
   const kind = kindAt(d.stages, open);
-  const epic = d.artifacts.find((a) => a.kind === "epic");
-  const brief = kind === "brief" || (open.stage === 0 && open.artifact === 0 && !kind);
+  const made = d.artifacts.filter((a) => a.ref).map((a) => `${a.title || a.kind || a.system} ${a.ref}`);
+  const flow = open.stage === 0 && open.artifact === 0;
+  const view = flow ? undefined : d.views.find((v) => v.id === kind);
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
@@ -47,7 +50,7 @@ export function Canvas() {
         <div className="min-w-0">
           <Title name={d.name} />
           <p className="truncate text-[13px] text-faint">
-            {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), epic ? t.canvas.epic(epic.ref) : t.canvas.epicLater]
+            {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), ...made]
               .filter(Boolean)
               .join(" · ")}
           </p>
@@ -65,11 +68,11 @@ export function Canvas() {
             backgroundSize: "18px 18px",
           }}
         >
-          {brief ? (
+          {flow ? (
             <AgentFlow d={d} />
           ) : (
             <div className="px-4 pb-6 pt-20 sm:px-8">
-              {kind === "package" ? <Contract d={d} draftOnly={open.stage > d.stage} /> : <Later artifact={titleAt(d.stages, open)} />}
+              {view ? <StateView d={d} view={view} early={open.stage > d.stage} /> : <Later artifact={titleAt(d.stages, open)} />}
             </div>
           )}
         </div>
@@ -86,7 +89,7 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
   const items = d.stages.flatMap((s, i) =>
     (s.artifacts ?? []).map((a, j) => {
       const o = { stage: i, artifact: j };
-      const draftOnly = early(d.stages, o, d.stage);
+      const draftOnly = early(d, o);
       return {
         key: s.id + a.kind + j,
         label: `${i + 1}. ${s.title} · ${a.title}`,
@@ -99,6 +102,7 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
     }),
   );
   const missing = d.missing.map((f) => label(d, f).toLowerCase()).join(", ");
+  const { tr } = next(d);
   return (
     <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center px-3">
       <div className="pointer-events-auto flex max-w-full items-center gap-1 rounded-xl border bg-popover p-1 shadow-floating">
@@ -118,7 +122,7 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
         />
         {/* After the request the count is done; on a phone its place goes to the links of what was made. */}
         <span className={cn("h-5 w-px bg-border", d.stage > 0 && "hidden sm:block")} aria-hidden />
-        <span title={missing ? `${t.canvas.missing} ${missing}` : t.canvas.ready} className={cn("shrink-0 whitespace-nowrap px-1.5", d.stage > 0 && "hidden sm:block")}>
+        <span title={missing ? `${t.canvas.missing} ${missing}` : (tr?.hint ?? t.canvas.ready)} className={cn("shrink-0 whitespace-nowrap px-1.5", d.stage > 0 && "hidden sm:block")}>
           <Progress value={filled} total={total} />
         </span>
         {d.stage > 0 ? <Sent d={d} /> : <Move d={d} />}
@@ -126,7 +130,7 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
       <div className="pointer-events-auto w-[min(560px,100%)]">
         <Confirm d={d} />
       </div>
-      {d.stage > 0 && <p className="mt-2 hidden max-w-md text-center text-[12px] text-faint sm:block">{t.canvas.briefSent}</p>}
+      {d.stage > 0 && <p className="mt-2 hidden max-w-md text-center text-[12px] text-faint sm:block">{d.labels.frozen || t.canvas.frozen}</p>}
     </div>
   );
 }
@@ -198,7 +202,7 @@ function Move({ d }: { d: Draft }) {
         ) : (
           <>
             <span className="sm:hidden">{t.graph.confirmShort}</span>
-            <span className="hidden sm:inline">{t.canvas.confirm}</span>
+            <span className="hidden sm:inline">{tr.label || t.canvas.move}</span>
           </>
         )}
       </Button>
@@ -262,7 +266,7 @@ function Confirm({ d }: { d: Draft }) {
   );
 }
 
-// Sent says the request left and links what it made.
+// Sent says the object moved on and links what the transition made.
 function Sent({ d }: { d: Draft }) {
   const t = useT();
   const here = d.stages[d.stage]?.id;

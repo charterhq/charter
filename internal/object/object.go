@@ -10,6 +10,7 @@
 //	x-charter-collection: true   an array of objects with an id, changed one item at a time
 //	x-charter-node: <place>      where the field sits when a window draws the state as a flow:
 //	                             input, subject, limits, output, check or note (see Nodes)
+//	x-charter-short: <label>     the label of the field where its title does not fit
 package object
 
 import (
@@ -37,6 +38,8 @@ type Field struct {
 	ReadonlyModel bool `json:"readonly_model,omitempty"`
 	// Node: where a window drawing the state as a flow places the field; empty – in a plain list.
 	Node string `json:"node,omitempty"`
+	// Short is the label of the field where its title does not fit, a node of a flow say.
+	Short string `json:"short,omitempty"`
 }
 
 // Nodes are the places a field may take in a flow: what comes in, the subject of the object in the
@@ -52,6 +55,7 @@ type propDoc struct {
 	Readonly    string          `json:"x-charter-readonly"`
 	Collection  bool            `json:"x-charter-collection"`
 	Node        string          `json:"x-charter-node"`
+	Short       string          `json:"x-charter-short"`
 	Items       json.RawMessage `json:"items"`
 }
 
@@ -83,7 +87,7 @@ func Fields(schemaJSON json.RawMessage) ([]Field, error) {
 		p := props[n]
 		t, _ := p.Type.(string)
 		out = append(out, Field{Name: n, Title: p.Title, Question: p.Description, Type: t, Required: required[n],
-			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node})
+			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node, Short: p.Short})
 	}
 	return out, nil
 }

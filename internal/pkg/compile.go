@@ -24,7 +24,10 @@ type Stored struct {
 func Compile(p *Package) (json.RawMessage, error) {
 	st := Stored{Agent: p.Agent, Persona: p.Persona, Scenarios: map[string]run.Scenario{}}
 	if o := p.Agent.Spec.Object; o != nil {
-		st.Object = &run.ObjectSpec{Schema: string(p.ObjectSchema), Opener: p.ObjectOpener}
+		st.Object = &run.ObjectSpec{Schema: string(p.ObjectSchema), Opener: p.ObjectOpener, Labels: o.Labels}
+		for _, v := range o.Views {
+			st.Object.Views = append(st.Object.Views, run.ViewSpec{ID: v.ID, Title: v.Title, Template: p.ViewTemplates[v.ID]})
+		}
 		for _, s := range o.Stages {
 			rs := run.Stage{ID: s.ID, Title: s.Title}
 			for _, a := range s.Artifacts {
@@ -52,7 +55,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 					ResultArtifacts: tr.ResultArtifacts},
 			}
 			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
-				Approvers: approvers, Action: tr.Action})
+				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint})
 		}
 	}
 	for name, s := range p.Scenarios {

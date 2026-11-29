@@ -185,3 +185,66 @@ func TestTransitionProblems(t *testing.T) {
 		})
 	}
 }
+
+// withViews gives the object labels, a short field label and a view.
+func withViews(m fstest.MapFS) {
+	withObject(m)
+	replace(m, "agent.yml", "      - {id: review, title: Review}\n", `      - {id: review, title: Review}
+    labels: {frozen: Sent}
+    views:
+      - {id: package, title: Package, template: object/package.yaml.tmpl}
+`)
+	m["object/package.yaml.tmpl"] = &fstest.MapFile{Data: []byte("goals:{{with .state.work}} {{.}} #@work{{else}} # empty{{end}}\n")}
+	m["object/schema.json"] = &fstest.MapFile{Data: []byte(strings.Replace(objectSchema, `"title":"Work",`, `"title":"Work","x-charter-short":"Job",`, 1))}
+}
+
+func TestObjectViews(t *testing.T) {
+	m := example(t)
+	withViews(m)
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	o := st.Object
+	if o.Labels.Frozen != "Sent" || len(o.Views) != 1 || o.Views[0].Title != "Package" ||
+		!strings.HasPrefix(o.Views[0].Template, "goals:") {
+		t.Fatalf("stored object: %+v", o)
+	}
+}
+
+func TestViewProblems(t *testing.T) {
+	cases := []struct {
+		name string
+		edit func(m fstest.MapFS)
+		want string
+	}{
+		{"missing template", func(m fstest.MapFS) { delete(m, "object/package.yaml.tmpl") }, "view template is missing"},
+		{"broken template", func(m fstest.MapFS) {
+			m["object/package.yaml.tmpl"] = &fstest.MapFile{Data: []byte("{{.state")}
+		}, "view template does not parse"},
+		{"duplicate view", func(m fstest.MapFS) {
+			replace(m, "agent.yml", "template: object/package.yaml.tmpl}\n",
+				"template: object/package.yaml.tmpl}\n      - {id: package, title: Again, template: object/package.yaml.tmpl}\n")
+		}, "duplicate view"},
+		{"no title", func(m fstest.MapFS) { replace(m, "agent.yml", "title: Package, ", "") }, "title is empty"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := example(t)
+			withViews(m)
+			c.edit(m)
+			_, problems := pkg.Load(m)
+			if problems == nil || !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, problems)
+			}
+		})
+	}
+}

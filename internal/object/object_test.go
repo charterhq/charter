@@ -192,3 +192,22 @@ func TestOpener(t *testing.T) {
 		t.Fatalf("plain %q %v", plain, err)
 	}
 }
+
+func TestRenderView(t *testing.T) {
+	text := "goals:{{with .state.work}} {{.}} #@work{{else}} # empty{{end}}\n{{range lines .state.never}}- {{.}}\n{{end}}title: {{.title}} {{.attrs.team}}"
+	got, err := RenderView("v", text, ParamsData{Title: "x", State: map[string]any{"never": "a\n\n b "}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "goals: # empty\n- a\n- b\ntitle: x "; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	got, _ = RenderView("v", `{{range sentences .state.s}}[{{.}}]{{end}}`, ParamsData{State: map[string]any{"s": "Reads logs. Writes to the thread; tags @im.\n- Never restarts."}})
+	if want := "[Reads logs][Writes to the thread][tags @im][Never restarts]"; got != want {
+		t.Fatalf("got %q, want %q", got, want)
+	}
+	got, _ = RenderView("v", text, ParamsData{State: map[string]any{"work": "triage"}})
+	if !strings.HasPrefix(got, "goals: triage #@work\n") {
+		t.Fatalf("got %q", got)
+	}
+}

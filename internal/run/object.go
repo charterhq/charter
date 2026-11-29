@@ -136,9 +136,12 @@ type ObjectView struct {
 	Stages     []Stage                `json:"stages"`
 	// Transitions people may start from one stage to the next.
 	Transitions []TransitionView `json:"transitions"`
-	Members     []Member         `json:"members"`
-	Artifacts   []ArtifactView   `json:"artifacts"`
-	Waits       []WaitView       `json:"waits"`
+	// Labels and Views come from the package: the words for the object and its read-only renderings.
+	Labels    ObjectLabels   `json:"labels"`
+	Views     []ViewText     `json:"views"`
+	Members   []Member       `json:"members"`
+	Artifacts []ArtifactView `json:"artifacts"`
+	Waits     []WaitView     `json:"waits"`
 	// Conversations are the open ones, newest first.
 	Conversations []ConversationView `json:"conversations"`
 	LastSeq       int64              `json:"last_seq"`
@@ -146,6 +149,29 @@ type ObjectView struct {
 	CreatedAt     time.Time          `json:"created_at"`
 	UpdatedAt     time.Time          `json:"updated_at"`
 	ArchivedAt    *time.Time         `json:"archived_at,omitempty"`
+}
+
+// ViewText is a view rendered over the object as it is now; Error says why it did not render.
+type ViewText struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Text  string `json:"text"`
+	Error string `json:"error,omitempty"`
+}
+
+// renderViews renders the views of the package over the object.
+func renderViews(o objectRow) []ViewText {
+	out := []ViewText{}
+	d := object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title, Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: o.Stage}
+	for _, v := range o.Spec.Views {
+		text, err := object.RenderView(v.ID, v.Template, d)
+		vt := ViewText{ID: v.ID, Title: v.Title, Text: text}
+		if err != nil {
+			vt.Error = err.Error()
+		}
+		out = append(out, vt)
+	}
+	return out
 }
 
 // ObjectSummary is a line of an object list.
@@ -375,7 +401,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	}
 	v := ObjectView{ID: o.ID.String(), Agent: o.Agent, Connection: o.Connection, Key: o.Key, Title: o.Title, Attrs: o.Attrs,
 		State: o.State, Rev: o.Rev, Fields: o.Fields, Schema: json.RawMessage(o.Spec.Schema), Missing: object.Missing(o.Fields, o.State),
-		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Transitions: nonNilT(o.Spec.Transitions), Members: []Member{},
+		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Transitions: nonNilT(o.Spec.Transitions), Labels: o.Spec.Labels, Views: renderViews(o), Members: []Member{},
 		Artifacts: []ArtifactView{}, Waits: []WaitView{}, Conversations: []ConversationView{},
 		LastSeq: o.LastSeq, CreatedBy: o.CreatedBy, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, ArchivedAt: o.ArchivedAt}
 	if v.Stages == nil {

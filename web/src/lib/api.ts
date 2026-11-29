@@ -95,6 +95,8 @@ export type Field = {
   readonly_model?: boolean;
   // Where the field sits when the state is drawn as a flow (x-charter-node in the schema).
   node?: "input" | "subject" | "limits" | "output" | "check" | "note";
+  // The label where the title does not fit (x-charter-short).
+  short?: string;
 };
 
 export type FieldSource = {
@@ -109,7 +111,12 @@ export type FieldSource = {
 export type Stage = { id: string; title: string; artifacts?: { kind: string; title: string }[] };
 export type Member = { person: string; role: "owner" | "member" };
 // A move to the next stage a person starts; people in approvers confirm its parameters.
-export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string };
+// label is the button that starts it, hint what happens once it is confirmed – both from the package.
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string };
+// The words the package uses for the object; empty ones fall back to the UI's neutral ones.
+export type ObjectLabels = { frozen?: string };
+// A read-only rendering of the object by a template of the package; a line ending in " #@<field>" leads to that field.
+export type ObjectViewText = { id: string; title: string; text: string; error?: string };
 // Something a transition made outside: an MR, an epic.
 export type Artifact = { system: string; ref: string; run_id: string; created_at: string; kind?: string; title?: string; url?: string; stage?: string };
 // An open approval: the parameters people confirm, with the fingerprint that ties the answer to them.
@@ -173,6 +180,8 @@ export type ObjectView = {
   stage: string;
   stages: Stage[];
   transitions: Transition[];
+  labels?: ObjectLabels;
+  views?: ObjectViewText[];
   artifacts: Artifact[];
   waits: Wait[];
   members: Member[];

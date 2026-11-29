@@ -68,6 +68,8 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.object.opener", Executed, "the first message of a conversation, rendered without a model"},
 	{"Agent", "spec.object.stages", Executed, "shown to people with their artifacts"},
 	{"Agent", "spec.object.transitions", Executed, ""},
+	{"Agent", "spec.object.labels.frozen", Executed, "shown once the object left its first stage"},
+	{"Agent", "spec.object.views", Executed, "read-only renderings of the object, a template over it in the snapshot"},
 	{"Agent", "spec.scenarios.name", Executed, ""},
 	{"Agent", "spec.scenarios.from", Unsupported, "no scenario templates"},
 	{"Agent", "spec.scenarios.with", Unsupported, "no scenario templates"},

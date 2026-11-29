@@ -232,6 +232,21 @@ type ObjectSpec struct {
 	Stages []Stage `json:"stages,omitempty"`
 	// Transitions people may start, for the UI; their runs follow the scenarios TransitionPrefix+To.
 	Transitions []TransitionView `json:"transitions,omitempty"`
+	Labels      ObjectLabels     `json:"labels,omitempty"`
+	Views       []ViewSpec       `json:"views,omitempty"`
+}
+
+// ObjectLabels are the words a window uses for the object; empty ones fall back to its own.
+type ObjectLabels struct {
+	// Frozen says what happened to the state once the object left its first stage and it stopped changing.
+	Frozen string `json:"frozen,omitempty"`
+}
+
+// ViewSpec is a read-only rendering of the object: a template over it.
+type ViewSpec struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Template string `json:"template"`
 }
 
 // TransitionView is a transition as people see it.
@@ -241,6 +256,8 @@ type TransitionView struct {
 	Requires  string   `json:"requires,omitempty"`
 	Approvers []string `json:"approvers"`
 	Action    string   `json:"action"`
+	Label     string   `json:"label,omitempty"`
+	Hint      string   `json:"hint,omitempty"`
 }
 
 // Stage is a stage of an object and the artifacts it produces.

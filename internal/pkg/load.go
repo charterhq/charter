@@ -289,6 +289,43 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 		seen[st.ID] = true
 	}
 	checkTransitions(fsys, p, seen, ps)
+	checkViews(fsys, p, ps)
+}
+
+// checkViews: a view has a unique id, a title and a template that parses.
+func checkViews(fsys fs.FS, p *Package, ps *Problems) {
+	ids := map[string]bool{}
+	for i, v := range p.Agent.Spec.Object.Views {
+		at := fmt.Sprintf("spec.object.views[%d]", i)
+		switch {
+		case v.ID == "":
+			ps.add("agent.yml", "%s: id is empty", at)
+			continue
+		case ids[v.ID]:
+			ps.add("agent.yml", "%s: duplicate view %q", at, v.ID)
+			continue
+		case v.Title == "":
+			ps.add("agent.yml", "%s: title is empty", at)
+		}
+		ids[v.ID] = true
+		if v.Template == "" {
+			ps.add("agent.yml", "%s: template is empty", at)
+			continue
+		}
+		b, err := fs.ReadFile(fsys, v.Template)
+		if err != nil {
+			ps.add(v.Template, "view template is missing")
+			continue
+		}
+		if _, err := object.ParseView(v.Template, string(b)); err != nil {
+			ps.add(v.Template, "view template does not parse: %v", err)
+			continue
+		}
+		if p.ViewTemplates == nil {
+			p.ViewTemplates = map[string]string{}
+		}
+		p.ViewTemplates[v.ID] = string(b)
+	}
 }
 
 // checkTransitions: a transition joins two stages, at most one leads into a stage, its action is a

@@ -1,14 +1,10 @@
 import {
-  Check,
   CircleDashed,
-  Database,
   FlaskConical,
-  Gauge,
   ListChecks,
   MessageCircleQuestion,
   Send,
   ShieldCheck,
-  TriangleAlert,
   X,
   Zap,
   type LucideIcon,
@@ -30,17 +26,6 @@ import { cn } from "@/lib/utils";
 // a field without a place goes to the shelf as a plain node.
 // An icon by place in the flow; a known field may have its own.
 const NODE_ICONS: Record<string, LucideIcon> = { input: Zap, output: Send, check: ListChecks, note: MessageCircleQuestion, limits: ShieldCheck };
-const ICONS: Record<string, LucideIcon> = {
-  trigger: Zap,
-  data: Database,
-  audience: Send,
-  result: Check,
-  failure: TriangleAlert,
-  quality: Gauge,
-  cases: ListChecks,
-  questions: MessageCircleQuestion,
-  limits: ShieldCheck,
-};
 
 type Pt = { x: number; y: number };
 type Box = { x: number; y: number; w: number; h: number };
@@ -346,7 +331,7 @@ export function AgentFlow({ d }: { d: Draft }) {
                     data-node={core.name}
                     role="button"
                     tabIndex={0}
-                    aria-label={t.graph.roles.work}
+                    aria-label={core.short || label(d, core.name)}
                     onClick={() => setOpen(core.name)}
                     onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen(core.name)}
                     onPointerEnter={(e) => e.pointerType === "mouse" && setHover(core.name)}
@@ -373,7 +358,7 @@ export function AgentFlow({ d }: { d: Draft }) {
                     className={cn("absolute z-[1] grid min-w-0 rounded-md text-center", g.stacked && "text-left")}
                     style={{ left: g.caption.x, top: g.caption.y, width: g.caption.w }}
                   >
-                    <span className="truncate text-[14px] font-semibold">{d.name || t.graph.roles.work}</span>
+                    <span className="truncate text-[14px] font-semibold">{d.name || core.short || label(d, core.name)}</span>
                     <span className={cn("line-clamp-2 text-[12px] leading-snug", filled(core.name) ? "text-muted-foreground" : "italic text-faint")}>
                       {filled(core.name) ? String(d.brief[core.name]) : question(d, core.name) || label(d, core.name)}
                     </span>
@@ -474,11 +459,11 @@ function Chip(props: {
 }) {
   const { d, f, box, stacked, active, dim, note, onOpen, onHover } = props;
   const t = useT();
-  const Icon = ICONS[f.name] ?? NODE_ICONS[f.node ?? ""] ?? CircleDashed;
+  const Icon = NODE_ICONS[f.node ?? ""] ?? CircleDashed;
   const value = d.brief[f.name];
   const full = !isEmpty(value);
   const missing = d.missing.includes(f.name);
-  const name = t.graph.roles[f.name as keyof typeof t.graph.roles] ?? label(d, f.name);
+  const name = f.short || label(d, f.name);
   const list = f.collection || Array.isArray(value);
   const style: CSSProperties = {
     borderColor: `color-mix(in oklab, var(--primary) calc(var(--hit, 0) * 45% + ${active ? 50 : 0}%), ${full ? "var(--border)" : "var(--border-strong)"})`,
@@ -586,7 +571,7 @@ function Inspector({ d, name, onClose }: { d: Draft; name?: string; onClose: () 
     if (name) setLast(name);
   }, [name]);
   const f = d.fields.find((x) => x.name === last);
-  const Icon = (last && ICONS[last]) || CircleDashed;
+  const Icon = NODE_ICONS[f?.node ?? ""] ?? CircleDashed;
   return (
     <aside
       aria-hidden={!name}
@@ -600,14 +585,14 @@ function Inspector({ d, name, onClose }: { d: Draft; name?: string; onClose: () 
       {f && (
         <>
           <header className="flex items-center gap-2.5 border-b px-4 py-3">
-            {f.name === "work" ? <Boat size={22} /> : <Icon size={15} aria-hidden className="text-muted-foreground" />}
-            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{t.graph.roles[f.name as keyof typeof t.graph.roles] ?? label(d, f.name)}</span>
+            {f.node === "subject" ? <Boat size={22} /> : <Icon size={15} aria-hidden className="text-muted-foreground" />}
+            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{f.short || label(d, f.name)}</span>
             <button type="button" onClick={onClose} aria-label={t.graph.close} className="grid size-7 place-items-center rounded-md text-faint hover:bg-surface hover:text-foreground">
               <X size={15} />
             </button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            {d.stage > 0 && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{t.canvas.briefSent}</p>}
+            {d.stage > 0 && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{d.labels.frozen || t.canvas.frozen}</p>}
             <BriefCard key={f.name} d={d} field={f} bare />
           </div>
         </>
