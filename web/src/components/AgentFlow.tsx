@@ -487,15 +487,15 @@ function Chip(props: {
         full ? "bg-card shadow-resting" : "border-dashed bg-card/40 hover:bg-card",
         active && "shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_14%,transparent)]",
         dim && "opacity-55",
-        stacked && "flex-col justify-center gap-1.5 rounded-[14px] px-2 text-center",
+        stacked && "flex-col justify-center gap-1 rounded-[14px] px-2 text-center",
       )}
     >
       <span className={cn("grid size-4 shrink-0 place-items-center", full ? "text-muted-foreground" : "text-faint")}>
-        <Icon size={16} strokeWidth={1.75} aria-hidden />
+        <Icon size={stacked ? 14 : 16} strokeWidth={1.75} aria-hidden />
       </span>
-      <span className={cn("grid min-w-0 flex-1", stacked && "justify-items-center")}>
+      <span className={cn("grid min-w-0", stacked ? "w-full justify-items-center" : "flex-1")}>
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("truncate font-medium", stacked ? "text-[12px]" : "text-[13px]", full ? "text-foreground" : "text-muted-foreground")}>{name}</span>
+          <span className={cn("truncate font-medium", stacked ? "text-[12px] leading-4" : "text-[13px]", full ? "text-foreground" : "text-muted-foreground")}>{name}</span>
           {(missing || (note && full)) && <span className="size-1.5 shrink-0 rounded-full bg-warning" title={t.graph.required} />}
         </span>
         {!stacked &&
