@@ -293,6 +293,12 @@
   }
 }
 
+/* The first screen appears whole: what fades in is done at once until the app has settled (App removes
+   .booting). A zero duration, not "animation: none" – dropping none would start every fade again. */
+.booting [class*="animate-[fade-in"] {
+  animation-duration: 0s !important;
+}
+
 @keyframes fade-in {
   from {
     opacity: 0;

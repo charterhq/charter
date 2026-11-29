@@ -162,9 +162,9 @@ export function ImageTile({ src, name, onOpen }: { src: string; name: string; on
       onClick={onOpen}
       aria-label={t.attach.openImage(name)}
       title={name}
-      className="block w-fit max-w-[min(18rem,100%)] overflow-hidden rounded-xl border bg-surface outline-offset-2 animate-[fade-in_.2s_ease-out]"
+      className="block h-40 w-fit min-w-24 max-w-[min(18rem,100%)] overflow-hidden rounded-xl border bg-surface outline-offset-2 animate-[fade-in_.2s_ease-out]"
     >
-      <img src={src} alt={name} loading="lazy" className="block h-auto max-h-56 w-auto max-w-full" draggable={false} />
+      <img src={src} alt={name} loading="lazy" className="block h-full w-auto max-w-full object-contain" draggable={false} />
     </button>
   );
 }

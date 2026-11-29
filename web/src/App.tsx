@@ -13,7 +13,11 @@ import { ApiError, authConfig, login, tokenLogin, type AuthConfig } from "./lib/
 import { boot, draft, newAgent, useDraft } from "./lib/store";
 
 // The builder (the chat runtime and the canvas) and the palette load after the first screen.
-const Builder = lazy(() => import("./components/Builder"));
+// The builder's code starts loading with the app, alongside the draft, so it is ready when the draft is.
+// It is drawn without Suspense: React holds a revealed boundary back for 300 ms, a pause on every reload.
+type BuilderView = typeof import("./components/Builder").default;
+let Builder: BuilderView | undefined;
+const builderCode = import("./components/Builder").then((m) => (Builder = m.default));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
@@ -53,6 +57,26 @@ export default function App() {
   useEffect(() => {
     void boot();
   }, []);
+
+  // The first screen waits for the draft and the messages of its open conversation, so the builder
+  // appears whole instead of panel by panel. Later loads (another draft) draw as they come.
+  const room = d.rooms.find((r) => r.id === d.room);
+  const [settled, setSettled] = useState(false);
+  const [, builderLoaded] = useState(!!Builder);
+  useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
+  if (!settled && d.status !== "loading" && (d.status !== "ready" || (room?.loaded && Builder))) setSettled(true);
+  // Messages that never come (an error is a notice) do not keep the person on the loading screen.
+  useEffect(() => {
+    if (d.status !== "ready" || settled) return;
+    const id = window.setTimeout(() => setSettled(true), 4000);
+    return () => window.clearTimeout(id);
+  }, [d.status, settled]);
+  // What is on the first screen does not fade in: entrance animations are for what arrives later.
+  useEffect(() => {
+    if (!settled) return;
+    const id = window.setTimeout(() => document.documentElement.classList.remove("booting"), 1000);
+    return () => window.clearTimeout(id);
+  }, [settled]);
 
   useEffect(() => {
     const root = document.documentElement;
@@ -132,10 +156,10 @@ export default function App() {
           <FirstAgent />
         ) : view === "builder" && d.status !== "ready" ? (
           <Gate />
+        ) : view === "builder" && !settled ? (
+          <Loading />
         ) : view === "builder" ? (
-          <Suspense fallback={<Loading />}>
-            <Builder />
-          </Suspense>
+          Builder ? <Builder /> : <Loading />
         ) : (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}

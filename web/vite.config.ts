@@ -14,10 +14,22 @@ const keepDir: Plugin = {
   },
 };
 
+// The text fonts are preloaded, so the first screen is drawn in them and does not reflow from a
+// fallback once they arrive. Only the Latin and Cyrillic files of the variable faces the UI reads.
+const preloadFonts: Plugin = {
+  name: "charter-preload-fonts",
+  apply: "build",
+  transformIndexHtml(_html, ctx) {
+    return Object.keys(ctx.bundle ?? {})
+      .filter((f) => /\/(inter|geist)-(latin|cyrillic)-wght-normal-[\w-]+\.woff2$/.test(f))
+      .map((f) => ({ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", href: `./${f}`, crossorigin: "" }, injectTo: "head" as const }));
+  },
+};
+
 export default defineConfig({
   // Relative asset paths: the core serves the UI under /ui/ and a proxy may add its own prefix.
   base: "./",
-  plugins: [react(), tailwindcss(), keepDir],
+  plugins: [react(), tailwindcss(), keepDir, preloadFonts],
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: { outDir, emptyOutDir: true },
   server: {
