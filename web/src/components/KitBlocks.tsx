@@ -5,6 +5,8 @@ import { AgentPlan, type PlanActivity, type PlanStep } from "./blocks/AgentPlan"
 import { AgentRun, RunOutput, type RunState, type RunStep } from "./blocks/AgentRun";
 import { AiAnswer, AnswerCode, AnswerTable, Claim, Cite, type AnswerSource, type Feedback } from "./blocks/AiAnswer";
 import { AiComposer, ToolToggle } from "./blocks/AiComposer";
+import { AttachmentChip, ImageTile, type AttachmentChipProps } from "./blocks/Attachment";
+import { DropZone } from "./blocks/DropZone";
 import { ResearchRun, type ResearchQuery, type ResearchSource } from "./blocks/ResearchRun";
 import { ToolCall, ToolCallGroup } from "./blocks/ToolCall";
 import { Boat } from "./Mascot";
@@ -483,6 +485,68 @@ export function KitBlocks({ Section }: { Section: (p: { title: string; children:
           />
         </div>
       </Section>
+      <Section title="Блоки: вложения">
+        <KitAttachments />
+      </Section>
     </>
+  );
+}
+
+// A picture to stand for a screenshot: drawn here, so the kit needs no files.
+const SHOT =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="320" height="180"><rect width="320" height="180" fill="#1f2937"/><rect x="16" y="16" width="120" height="12" rx="3" fill="#9ca3af"/><polyline points="16,150 70,120 120,135 170,80 220,95 270,40 304,60" fill="none" stroke="#f87171" stroke-width="4"/></svg>`,
+  );
+
+const STATES: (AttachmentChipProps & { key: string })[] = [
+  { key: "up", kind: "image", name: "grafana-5xx.png", size: 412_000, preview: SHOT, status: "uploading", progress: 0.45 },
+  { key: "img", kind: "image", name: "grafana-5xx.png", size: 412_000, preview: SHOT, status: "ready" },
+  { key: "log", kind: "text", name: "api-gateway-2026-11-29.log", size: 88_100, status: "ready" },
+  { key: "code", kind: "text", name: "values.yaml", size: 2_300, status: "ready" },
+  { key: "pdf", kind: "pdf", name: "runbook-for-the-gateway-incidents.pdf", size: 1_900_000, status: "ready" },
+  { key: "err", kind: "text", name: "dump.log", size: 0, status: "error", error: "Загрузка оборвалась." },
+  { key: "link", kind: "link", name: "grafana.example.com", href: "https://grafana.example.com/d/abc?orgId=1", status: "ready" },
+];
+
+function KitAttachments() {
+  const [text, setText] = useState("");
+  const [items, setItems] = useState(STATES.slice(1, 4));
+  const [notice, setNotice] = useState("");
+  return (
+    <div className="flex w-full max-w-2xl flex-col gap-6">
+      <div className="flex flex-wrap gap-2">
+        {STATES.map(({ key, ...p }) => (
+          <AttachmentChip key={key} {...p} onRemove={() => undefined} onRetry={p.status === "error" ? () => undefined : undefined} />
+        ))}
+      </div>
+      <div className="flex flex-col items-end gap-1.5">
+        <ImageTile src={SHOT} name="grafana-5xx.png" />
+        <AttachmentChip kind="link" name="grafana.example.com" href="https://grafana.example.com/d/abc" />
+      </div>
+      <DropZone
+        onFiles={(fs) => setItems((xs) => [...xs, ...fs.map((f) => ({ key: crypto.randomUUID(), kind: "text" as const, name: f.name, size: f.size, status: "ready" as const }))])}
+        onFolder={() => setNotice("Папку прикрепить нельзя: выберите файлы внутри.")}
+        label="Отпустите файлы здесь"
+        hint="Картинки до 5 МБ, текст и PDF до 10 МБ"
+        className="rounded-2xl"
+      >
+        <AiComposer
+          label="Сообщение"
+          placeholder="Брось файл сюда или нажми +"
+          value={text}
+          onChange={setText}
+          onSubmit={() => {
+            setText("");
+            setItems([]);
+          }}
+          onFiles={(fs) => setItems((xs) => [...xs, ...fs.map((f) => ({ key: crypto.randomUUID(), kind: "text" as const, name: f.name, size: f.size, status: "ready" as const }))])}
+          onLink={(u) => setItems((xs) => [...xs, { key: crypto.randomUUID(), kind: "link", name: new URL(u).host, href: u, status: "ready" }])}
+          hasAttachments={items.length > 0}
+          notice={notice}
+          attachments={items.length > 0 && items.map(({ key, ...p }) => <AttachmentChip key={key} {...p} onRemove={() => setItems((xs) => xs.filter((x) => x.key !== key))} />)}
+        />
+      </DropZone>
+    </div>
   );
 }
