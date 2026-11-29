@@ -248,3 +248,68 @@ func TestViewProblems(t *testing.T) {
 		})
 	}
 }
+
+// withReview makes the example scenario a critic people start over the object, and the transition
+// checks what it left.
+func withReview(m fstest.MapFS) {
+	withTransition(m)
+	replace(m, "agent.yml", "result_artifacts: .artifacts}", "result_artifacts: .artifacts, checks: object/checks.tmpl}")
+	m["object/checks.tmpl"] = &fstest.MapFile{Data: []byte(`{{if not .ran.classify}}the critic has not looked{{end}}`)}
+	replace(m, "scenarios/classify/scenario.yml", "  level: 1\n",
+		"    - {type: object, source: review}\n  object: {label: Critic, reads: [work], writes: [cases]}\n  level: 1\n")
+}
+
+func TestObjectScenario(t *testing.T) {
+	m := example(t)
+	withReview(m)
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	o := st.Object
+	if len(o.Actions) != 1 || o.Actions[0].Scenario != "classify" || o.Actions[0].Label != "Critic" ||
+		!strings.HasPrefix(o.Transitions[0].Checks, "{{if not .ran.classify}}") {
+		t.Fatalf("stored object: %+v", o)
+	}
+	if so := st.Scenarios["classify"].Object; so == nil || so.Reads[0] != "work" || so.Writes[0] != "cases" {
+		t.Fatalf("scenario object: %+v", so)
+	}
+}
+
+func TestObjectScenarioProblems(t *testing.T) {
+	cases := []struct {
+		name string
+		edit func(m fstest.MapFS)
+		want string
+	}{
+		{"unknown field", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "writes: [cases]", "writes: [nope]")
+		}, `"nope" is not a field of the object state`},
+		{"no label", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  object: {label: Critic, reads: [work], writes: [cases]}\n", "")
+		}, "a trigger of type object needs spec.object"},
+		{"missing checks", func(m fstest.MapFS) { delete(m, "object/checks.tmpl") }, "transition checks template is missing"},
+		{"broken checks", func(m fstest.MapFS) {
+			m["object/checks.tmpl"] = &fstest.MapFile{Data: []byte("{{if")}
+		}, "transition checks template does not parse"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := example(t)
+			withReview(m)
+			c.edit(m)
+			_, problems := pkg.Load(m)
+			if problems == nil || !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, problems)
+			}
+		})
+	}
+}

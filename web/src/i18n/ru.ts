@@ -90,6 +90,10 @@ export const ru: Messages = {
     builder: "Билдер",
   },
   canvas: {
+    actionRunning: "идет",
+    actionNever: "еще не запускалась",
+    actionStale: "смотрела прошлую версию – запусти снова",
+    actionFresh: "смотрела эту версию",
     team: (team) => `команда ${team}`,
     owner: (owners) => `владелец ${owners}`,
     ready: "Все нужное заполнено.",
@@ -214,6 +218,7 @@ export const ru: Messages = {
     runTitle: "Билдер отвечает",
   },
   store: {
+    actionFailed: (why) => `Проверка не закончилась: ${why}`,
     moveFailed: (why) => `Переход не начался: ${why}`,
     newAgent: "Новый агент",
     sessionEnded: "Сессия закончилась, войди еще раз",

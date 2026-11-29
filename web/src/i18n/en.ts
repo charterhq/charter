@@ -91,6 +91,10 @@ export const en = {
     builder: "Builder",
   },
   canvas: {
+    actionRunning: "running",
+    actionNever: "has not run yet",
+    actionStale: "looked at an earlier version – run again",
+    actionFresh: "looked at this version",
     team: (team: string) => `team ${team}`,
     owner: (owners: string) => `owner ${owners}`,
     ready: "Everything required is filled in.",
@@ -215,6 +219,7 @@ export const en = {
     runTitle: "The builder is answering",
   },
   store: {
+    actionFailed: (why: string) => `The check did not finish: ${why}`,
     moveFailed: (why: string) => `The transition did not start: ${why}`,
     newAgent: "New agent",
     sessionEnded: "The session ended, sign in again",

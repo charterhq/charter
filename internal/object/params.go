@@ -21,6 +21,9 @@ type ParamsData struct {
 	From      string         `json:"from"`
 	To        string         `json:"to"`
 	Initiator string         `json:"initiator"`
+	// Ran is, for checks, the revision each scenario started over the object left with its last
+	// successful run; a scenario that never ran is missing.
+	Ran map[string]int64 `json:"ran"`
 }
 
 // ParseParams parses a parameters template. A missing key is an error: a parameter must not

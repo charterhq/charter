@@ -58,7 +58,7 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 	if _, err := appendEvent(ctx, tx, oid, "message", m); err != nil {
 		return err
 	}
-	if err := runEvent(ctx, tx, oid, runID, c.ID, "accepted", "", ""); err != nil {
+	if err := runEvent(ctx, tx, oid, runID, c.ID, "", "accepted", "", ""); err != nil {
 		return err
 	}
 	return openAnswer(ctx, tx, agent, env, runID)

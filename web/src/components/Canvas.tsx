@@ -1,4 +1,4 @@
-import { Check, ChevronDown, CircleDashed, ExternalLink, Lock } from "lucide-react";
+import { Check, ChevronDown, CircleDashed, ExternalLink, Lock, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentFlow } from "./AgentFlow";
 import { Button } from "./arc/button/button";
@@ -9,7 +9,7 @@ import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Stage, Wait } from "@/lib/api";
-import { answerWait, counted, label, rename, startTransition, useDraft, type Draft } from "@/lib/store";
+import { answerWait, counted, label, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
 
 // The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
 // describes; an artifact the package has a view for shows that view; the rest appear at their stage.
@@ -71,7 +71,7 @@ export function Canvas() {
           {flow ? (
             <AgentFlow d={d} />
           ) : (
-            <div className="px-4 pb-6 pt-20 sm:px-8">
+            <div className={cn("px-4 pb-6 sm:px-8", d.stage === 0 && d.actions.length ? "pt-28" : "pt-20")}>
               {view ? <StateView d={d} view={view} early={open.stage > d.stage} /> : <Later artifact={titleAt(d.stages, open)} />}
             </div>
           )}
@@ -127,6 +127,7 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
         </span>
         {d.stage > 0 ? <Sent d={d} /> : <Move d={d} />}
       </div>
+      {d.stage === 0 && <Actions d={d} />}
       <div className="pointer-events-auto w-[min(560px,100%)]">
         <Confirm d={d} />
       </div>
@@ -192,11 +193,13 @@ function Move({ d }: { d: Draft }) {
   const { tr, wait } = next(d);
   if (!tr || wait) return null;
   const incomplete = tr.requires === "complete" && d.missing.length > 0;
+  const problems = tr.problems ?? [];
   const preparing = d.moving === tr.to;
+  const hint = incomplete ? t.canvas.confirmIncomplete : problems.length ? problems.join("\n") : undefined;
   return (
     // A disabled button gets no hover, so the hint sits on a wrapper.
-    <span title={incomplete ? t.canvas.confirmIncomplete : undefined} className="shrink-0">
-      <Button size="sm" disabled={incomplete || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
+    <span title={hint} className="shrink-0">
+      <Button size="sm" disabled={incomplete || problems.length > 0 || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
         {preparing ? (
           t.canvas.confirmPreparing
         ) : (
@@ -207,6 +210,40 @@ function Move({ d }: { d: Draft }) {
         )}
       </Button>
     </span>
+  );
+}
+
+// Actions are the scenarios of the package people start over the object, reviews say: a chip each,
+// with whether it looked at the state as it is now. What they wrote comes back as fields and views.
+function Actions({ d }: { d: Draft }) {
+  const t = useT();
+  if (!d.actions.length) return null;
+  return (
+    <div className="pointer-events-auto mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+      {d.actions.map((a) => {
+        const state = a.running ? t.canvas.actionRunning : !a.ran ? t.canvas.actionNever : a.stale ? t.canvas.actionStale : t.canvas.actionFresh;
+        const fresh = !a.running && a.ran > 0 && !a.stale;
+        return (
+          <button
+            key={a.scenario}
+            type="button"
+            disabled={a.running}
+            onClick={() => void startAction(a.scenario)}
+            title={`${a.label}: ${state}`}
+            className="flex items-center gap-1.5 rounded-full border bg-popover px-2.5 py-1 text-[12px] text-muted-foreground shadow-resting hover:text-foreground disabled:opacity-70"
+          >
+            {a.running ? (
+              <RefreshCw size={12} className="animate-spin" aria-hidden />
+            ) : fresh ? (
+              <Check size={12} className="text-success" aria-hidden />
+            ) : (
+              <CircleDashed size={12} aria-hidden />
+            )}
+            {a.label}
+          </button>
+        );
+      })}
+    </div>
   );
 }
 

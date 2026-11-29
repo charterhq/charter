@@ -16,6 +16,7 @@ const intakeSchema = `{"type":"object","additionalProperties":false,"required":[
   "work":{"type":"string","title":"Work","description":"What job does the agent do?"},
   "trigger":{"type":"string","title":"Trigger","description":"What starts it?"},
   "owner":{"type":"string","x-charter-readonly":"model"},
+  "notes":{"type":"string"},
   "cases":{"type":"array","minItems":2,"x-charter-collection":true,
     "items":{"type":"object","required":["id","came"],"properties":{"id":{"type":"string"},"came":{"type":"string"}}}}}}`
 

@@ -646,17 +646,20 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 	if obj == nil {
 		return nil
 	}
-	conv := ""
+	conv, scenario := "", ""
 	var en Envelope
 	if json.Unmarshal(env, &en) == nil && en.Conversation != nil {
 		conv = en.Conversation.ID
+	}
+	if en.Trigger.Type == TriggerObject {
+		scenario = en.Trigger.Source
 	}
 	if state != "done" {
 		status, errText = "", ""
 	} else if err := closeAnswer(ctx, tx, *obj, runID, status); err != nil {
 		return err
 	}
-	return runEvent(ctx, tx, *obj, runID, conv, state, status, errText)
+	return runEvent(ctx, tx, *obj, runID, conv, scenario, state, status, errText)
 }
 
 // minLevel drops records below a level.

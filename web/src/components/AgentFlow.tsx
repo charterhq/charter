@@ -307,7 +307,8 @@ export function AgentFlow({ d }: { d: Draft }) {
   // Not positioned on purpose: the card of a node anchors to the canvas frame, not to the scrolled content.
   return (
     <div className="min-h-full">
-      <div className="mx-auto w-full max-w-[880px] px-4 pb-10 pt-20 sm:px-8">
+      {/* The bar floats over the top; with the chips of actions under it the flow starts lower. */}
+      <div className={cn("mx-auto w-full max-w-[880px] px-4 pb-10 sm:px-8", d.stage === 0 && d.actions.length ? "pt-28" : "pt-20")}>
         <div ref={stage} className={cn("relative w-full", !flow && "hidden")} style={{ height: g?.h ?? 380 }}>
           {g && flow && (
             <div className="absolute inset-0 animate-[fade-in_.36s_var(--ease-standard)]">

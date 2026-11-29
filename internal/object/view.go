@@ -57,6 +57,9 @@ func RenderView(name, text string, d ParamsData) (string, error) {
 	if d.State == nil {
 		d.State = map[string]any{}
 	}
+	if d.Ran == nil {
+		d.Ran = map[string]int64{}
+	}
 	var data map[string]any
 	b, err := json.Marshal(d)
 	if err != nil {

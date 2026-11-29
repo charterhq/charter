@@ -25,7 +25,14 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var conflict *run.FieldConflictError
 	var invalid *run.InvalidError
 	var incomplete *run.IncompleteError
+	var notReady *run.NotReadyError
 	switch {
+	case errors.As(err, &notReady):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "not_ready", "problems": notReady.Problems})
+	case errors.Is(err, run.ErrNoAction):
+		writeErrCode(w, http.StatusNotFound, "no_action", err.Error())
+	case errors.Is(err, run.ErrActionBusy):
+		writeErrCode(w, http.StatusConflict, "busy", err.Error())
 	case errors.As(err, &incomplete):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": err.Error(), "code": "incomplete", "missing": incomplete.Missing})
 	case errors.Is(err, run.ErrRevConflict):
@@ -288,6 +295,32 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	runID, err := s.Engine.StartTransition(r.Context(), id, req.To, req.Rev, caller(r.Context()))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]string{"run_id": runID})
+}
+
+// startObjectRun: POST /v1/objects/{id}/runs {"scenario", "rev"} – a person with a role on the object
+// starts a scenario of the package over it, a review say; the run answers in the object's stream.
+func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
+	id, ok := s.visible(w, r)
+	if !ok {
+		return
+	}
+	var req struct {
+		Scenario string `json:"scenario"`
+		Rev      int64  `json:"rev"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Scenario == "" {
+		writeErr(w, http.StatusBadRequest, "scenario is required")
+		return
+	}
+	runID, err := s.Engine.StartObjectRun(r.Context(), id, req.Scenario, req.Rev, caller(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return

@@ -16,6 +16,7 @@ import {
   type ObjectView,
   type Stage,
   type Artifact,
+  type ObjectAction,
   type ObjectLabels,
   type ObjectViewText,
   type Transition,
@@ -70,6 +71,7 @@ export type Draft = {
   transitions: Transition[];
   labels: ObjectLabels;
   views: ObjectViewText[];
+  actions: ObjectAction[];
   artifacts: Artifact[];
   waits: Wait[];
   // A transition asked for and not yet waiting: the run is preparing its parameters.
@@ -103,6 +105,7 @@ const empty: Draft = {
   transitions: [],
   labels: {},
   views: [],
+  actions: [],
   artifacts: [],
   waits: [],
   rooms: [],
@@ -183,6 +186,7 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     transitions: o.transitions ?? [],
     labels: o.labels ?? {},
     views: o.views ?? [],
+    actions: o.actions ?? [],
     artifacts: o.artifacts ?? [],
     waits: o.waits ?? [],
     rooms: o.conversations.map((c) => known.get(c.id) ?? newRoom(c)),
@@ -308,15 +312,30 @@ export async function say(roomId: string, text: string) {
   }
 }
 
-// refreshViews reads the views again: the core renders them over the state, and the stream carries
-// the state, not the views. A shown view calls it when the revision moves.
-export async function refreshViews() {
-  if (!state.id) return;
+// refreshViews reads again what the core derives from the state: views, the checks of transitions and
+// when each action last ran. The stream carries the state, not these; a change of the state or the end
+// of an action asks for them, a few changes in a row ask once.
+let derivedTimer: ReturnType<typeof setTimeout> | undefined;
+export function refreshViews() {
+  clearTimeout(derivedTimer);
+  derivedTimer = setTimeout(() => {
+    if (!state.id) return;
+    api<ObjectView>("GET", `/objects/${state.id}`)
+      .then((o) => draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], actions: o.actions ?? [] }))
+      .catch(() => undefined); // they keep their last value
+  }, 300);
+}
+
+// startAction starts a scenario of the package over the object, a review: its result comes in the stream.
+export async function startAction(scenario: string) {
+  draft.set((s) => ({ actions: s.actions.map((a) => (a.scenario === scenario ? { ...a, running: true } : a)) }));
   try {
-    const o = await api<ObjectView>("GET", `/objects/${state.id}`);
-    draft.set({ views: o.views ?? [] });
-  } catch {
-    // the view keeps its last text
+    await api("POST", `/objects/${state.id}/runs`, { scenario, rev: state.rev });
+  } catch (e) {
+    draft.set((s) => ({
+      actions: s.actions.map((a) => (a.scenario === scenario ? { ...a, running: false } : a)),
+      notice: t().store.actionFailed(e instanceof Error ? e.message : String(e)),
+    }));
   }
 }
 
@@ -438,6 +457,15 @@ function apply(e: ObjectEvent) {
       }));
       break;
     case "run":
+      // An action over the object: running until it is done, then what it changed is read again.
+      if (d.scenario) {
+        draft.set((s) => ({ actions: s.actions.map((a) => (a.scenario === d.scenario ? { ...a, running: d.state !== "done" } : a)) }));
+        if (d.state === "done") {
+          if (d.status && d.status !== "ok") draft.set({ notice: t().store.actionFailed(d.error ?? d.status) });
+          refreshViews();
+        }
+        break;
+      }
       // A transition's run that ended before its wait opened: say why and free the button.
       if (!d.conversation && d.state === "done")
         draft.set((s) => (s.moving ? { moving: undefined, notice: d.status !== "ok" ? t().store.moveFailed(d.error ?? d.status ?? "") : s.notice } : {}));
@@ -474,6 +502,7 @@ function apply(e: ObjectEvent) {
         }
         return { brief, sources, missing: d.missing ?? s.missing, rev: d.rev, lastFilled: changed[0] ? fieldOf(changed[0]) : s.lastFilled };
       });
+      refreshViews();
       break;
     }
   }

@@ -42,6 +42,8 @@ type Package struct {
 	TransitionParams map[string]string
 	// ViewTemplates are the templates of spec.object.views, read, by view id.
 	ViewTemplates map[string]string
+	// TransitionChecks are the checks templates of spec.object.transitions, read, by target stage.
+	TransitionChecks map[string]string
 }
 
 type Metadata struct {
@@ -95,6 +97,15 @@ type ObjectSpec struct {
 	Views []View `json:"views,omitempty"`
 }
 
+// ScenarioObject: a scenario a person starts over an object, a review say. Label is its button; Reads
+// are the fields its input carries (all when empty), Writes the fields its state_ops may change (none
+// when empty).
+type ScenarioObject struct {
+	Label  string   `json:"label"`
+	Reads  []string `json:"reads,omitempty"`
+	Writes []string `json:"writes,omitempty"`
+}
+
 // View is a read-only rendering of the object: a template over it, drawn as preformatted text. A line
 // ending in " #@<field>" leads to that field; the marker is not shown.
 type View struct {
@@ -122,6 +133,9 @@ type Transition struct {
 	// Label is the button that starts the transition, Hint what happens once it is confirmed.
 	Label string `json:"label,omitempty"`
 	Hint  string `json:"hint,omitempty"`
+	// Checks is a template over the object that writes what keeps the transition from starting, one
+	// line each; nothing written – it may start.
+	Checks string `json:"checks,omitempty"`
 }
 
 // Stage is a stage of the object and the artifacts it produces.
@@ -213,14 +227,16 @@ type ScenarioSpec struct {
 	Action       string      `json:"action,omitempty"`
 	// ActionInput names the output field that holds the action arguments; without the field in the
 	// output there is no action, only the answer. Empty means the whole output is the arguments.
-	ActionInput string      `json:"action_input,omitempty"`
-	Approval    *Approval   `json:"approval,omitempty"`
-	Checks      []string    `json:"checks,omitempty"`
-	Idempotency Idempotency `json:"idempotency"`
-	Artifacts   []Artifact  `json:"artifacts,omitempty"`
-	OnFailure   string      `json:"on_failure"`
-	Eval        string      `json:"eval"`
-	Feedback    *Feedback   `json:"feedback,omitempty"`
+	ActionInput string    `json:"action_input,omitempty"`
+	Approval    *Approval `json:"approval,omitempty"`
+	// Object sets what a scenario started over an object (trigger type object) sees and may change.
+	Object      *ScenarioObject `json:"object,omitempty"`
+	Checks      []string        `json:"checks,omitempty"`
+	Idempotency Idempotency     `json:"idempotency"`
+	Artifacts   []Artifact      `json:"artifacts,omitempty"`
+	OnFailure   string          `json:"on_failure"`
+	Eval        string          `json:"eval"`
+	Feedback    *Feedback       `json:"feedback,omitempty"`
 	// Params are the scenario parameters: name -> JSON Schema with an optional default.
 	// A parameter without a default must be set by every connection that enables the scenario.
 	Params   map[string]json.RawMessage `json:"params,omitempty"`

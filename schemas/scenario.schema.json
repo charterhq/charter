@@ -67,7 +67,8 @@
                   "schedule",
                   "message",
                   "call",
-                  "input_change"
+                  "input_change",
+                  "object"
                 ]
               },
               "source": {
@@ -81,6 +82,16 @@
                 "type": "string"
               }
             }
+          }
+        },
+        "object": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["label"],
+          "properties": {
+            "label": {"type": "string", "minLength": 1},
+            "reads": {"type": "array", "items": {"type": "string"}},
+            "writes": {"type": "array", "items": {"type": "string"}}
           }
         },
         "level": {

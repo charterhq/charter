@@ -22,7 +22,7 @@ const parse = (text: string): Line[] =>
 export function StateView({ d, view, early }: { d: Draft; view: ObjectViewText; early: boolean }) {
   const t = useT();
   useEffect(() => {
-    void refreshViews();
+    refreshViews();
   }, [d.rev]);
   const lines = parse(view.text);
   return (

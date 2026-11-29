@@ -113,7 +113,11 @@ export type Stage = { id: string; title: string; artifacts?: { kind: string; tit
 export type Member = { person: string; role: "owner" | "member" };
 // A move to the next stage a person starts; people in approvers confirm its parameters.
 // label is the button that starts it, hint what happens once it is confirmed – both from the package.
-export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string };
+// problems: what keeps it from starting now, by the package's checks.
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[] };
+// A scenario people start over the object, a review say: ran is the revision its last successful run left (0 – never).
+// stale: a field it reads changed after that run.
+export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean };
 // The words the package uses for the object; empty ones fall back to the UI's neutral ones.
 export type ObjectLabels = { frozen?: string };
 // A read-only rendering of the object by a template of the package; a line ending in " #@<field>" leads to that field.
@@ -183,6 +187,7 @@ export type ObjectView = {
   transitions: Transition[];
   labels?: ObjectLabels;
   views?: ObjectViewText[];
+  actions?: ObjectAction[];
   artifacts: Artifact[];
   waits: Wait[];
   members: Member[];

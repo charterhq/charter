@@ -261,6 +261,11 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 		ps.add("agent.yml", "spec.object is only meaningful with memory: object")
 		return
 	case a.Object == nil:
+		for name, s := range p.Scenarios {
+			if slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
+				ps.add("scenarios/"+name+"/scenario.yml", "a trigger of type object needs memory: object")
+			}
+		}
 		return
 	}
 	o := a.Object
@@ -290,6 +295,39 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 	}
 	checkTransitions(fsys, p, seen, ps)
 	checkViews(fsys, p, ps)
+	checkObjectScenarios(p, ps)
+}
+
+// checkObjectScenarios: a scenario a person starts over an object has a label, reads and writes
+// fields of the state, and only it has spec.object.
+func checkObjectScenarios(p *Package, ps *Problems) {
+	fields, err := object.Fields(p.ObjectSchema)
+	if err != nil {
+		return // the schema problem is already reported
+	}
+	known := map[string]bool{}
+	for _, f := range fields {
+		known[f.Name] = true
+	}
+	for name, s := range p.Scenarios {
+		file := "scenarios/" + name + "/scenario.yml"
+		started := slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" })
+		switch {
+		case started && s.Spec.Object == nil:
+			ps.add(file, "a trigger of type object needs spec.object with its label")
+			continue
+		case !started && s.Spec.Object != nil:
+			ps.add(file, "spec.object is only meaningful with a trigger of type object")
+			continue
+		case !started:
+			continue
+		}
+		for _, f := range append(slices.Clone(s.Spec.Object.Reads), s.Spec.Object.Writes...) {
+			if !known[f] {
+				ps.add(file, "spec.object: %q is not a field of the object state", f)
+			}
+		}
+	}
 }
 
 // checkViews: a view has a unique id, a title and a template that parses.
@@ -386,6 +424,22 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 			p.TransitionParams = map[string]string{}
 		}
 		p.TransitionParams[tr.To] = string(b)
+		if tr.Checks == "" {
+			continue
+		}
+		cb, err := fs.ReadFile(fsys, tr.Checks)
+		if err != nil {
+			ps.add(tr.Checks, "transition checks template is missing")
+			continue
+		}
+		if _, err := object.ParseView(tr.Checks, string(cb)); err != nil {
+			ps.add(tr.Checks, "transition checks template does not parse: %v", err)
+			continue
+		}
+		if p.TransitionChecks == nil {
+			p.TransitionChecks = map[string]string{}
+		}
+		p.TransitionChecks[tr.To] = string(cb)
 	}
 }
 

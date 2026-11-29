@@ -123,7 +123,20 @@ type Scenario struct {
 	// Transition is set on the scenario the compiler makes of a transition of the object: its run has
 	// no model step, the action's parameters come from a template over the object.
 	Transition *Transition `json:"transition,omitempty"`
+	// Object is set on a scenario a person starts over an object (trigger type object).
+	Object *ScenarioObject `json:"object,omitempty"`
 }
+
+// ScenarioObject: what a scenario started over an object sees and may change. Reads are the fields
+// its input carries, all when empty; Writes the fields its state_ops may change, none when empty.
+type ScenarioObject struct {
+	Label  string   `json:"label"`
+	Reads  []string `json:"reads,omitempty"`
+	Writes []string `json:"writes,omitempty"`
+}
+
+// TriggerObject is the trigger of a run a person starts over an object; its source is the scenario.
+const TriggerObject = "object"
 
 // TransitionPrefix names the scenarios of transitions: "@transition/<to>". A package scenario
 // cannot start with "@".
@@ -234,6 +247,15 @@ type ObjectSpec struct {
 	Transitions []TransitionView `json:"transitions,omitempty"`
 	Labels      ObjectLabels     `json:"labels,omitempty"`
 	Views       []ViewSpec       `json:"views,omitempty"`
+	// Actions are the scenarios people may start over the object, in the order of the package.
+	Actions []ObjectAction `json:"actions,omitempty"`
+}
+
+// ObjectAction is a scenario people may start over the object, with its button.
+type ObjectAction struct {
+	Scenario string   `json:"scenario"`
+	Label    string   `json:"label"`
+	Reads    []string `json:"reads,omitempty"`
 }
 
 // ObjectLabels are the words a window uses for the object; empty ones fall back to its own.
@@ -258,6 +280,10 @@ type TransitionView struct {
 	Action    string   `json:"action"`
 	Label     string   `json:"label,omitempty"`
 	Hint      string   `json:"hint,omitempty"`
+	// Checks is the template of what keeps the transition from starting; the snapshot does not show it.
+	Checks string `json:"checks,omitempty"`
+	// Problems are what keeps it from starting now, in the snapshot.
+	Problems []string `json:"problems,omitempty"`
 }
 
 // Stage is a stage of an object and the artifacts it produces.

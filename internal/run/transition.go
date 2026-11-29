@@ -72,6 +72,15 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 			return "", &IncompleteError{Missing: missing}
 		}
 	}
+	if tr.Checks != "" {
+		ran, _, err := ranAt(ctx, tx, o.ID)
+		if err != nil {
+			return "", err
+		}
+		if ps := transitionProblems(o, tr, ran); len(ps) > 0 {
+			return "", &NotReadyError{Problems: ps}
+		}
+	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario LIKE '@transition/%' AND state <> 'done')`,
 		o.ID).Scan(&busy); err != nil {

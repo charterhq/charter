@@ -137,8 +137,10 @@ type ObjectView struct {
 	// Transitions people may start from one stage to the next.
 	Transitions []TransitionView `json:"transitions"`
 	// Labels and Views come from the package: the words for the object and its read-only renderings.
-	Labels    ObjectLabels   `json:"labels"`
-	Views     []ViewText     `json:"views"`
+	Labels ObjectLabels `json:"labels"`
+	Views  []ViewText   `json:"views"`
+	// Actions are the scenarios people may start over the object, with when they last ran.
+	Actions   []ActionView   `json:"actions"`
 	Members   []Member       `json:"members"`
 	Artifacts []ArtifactView `json:"artifacts"`
 	Waits     []WaitView     `json:"waits"`
@@ -406,6 +408,27 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		LastSeq: o.LastSeq, CreatedBy: o.CreatedBy, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, ArchivedAt: o.ArchivedAt}
 	if v.Stages == nil {
 		v.Stages = []Stage{}
+	}
+	ran, running, err := ranAt(ctx, tx, o.ID)
+	if err != nil {
+		return v, err
+	}
+	v.Actions = []ActionView{}
+	for _, a := range o.Spec.Actions {
+		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: ran[a.Scenario], Running: running[a.Scenario]}
+		if av.Ran > 0 {
+			if av.Stale, err = stale(ctx, tx, o.ID, av.Ran, nonNil(a.Reads)); err != nil {
+				return v, err
+			}
+		}
+		v.Actions = append(v.Actions, av)
+	}
+	v.Transitions = slices.Clone(v.Transitions)
+	for i, t := range v.Transitions {
+		if t.From == o.Stage {
+			v.Transitions[i].Problems = transitionProblems(o, t, ran)
+		}
+		v.Transitions[i].Checks = ""
 	}
 
 	rows, err := tx.Query(ctx, `SELECT path, rev, source, coalesce(conversation_id::text, ''), coalesce(run_id::text, ''), by, at
@@ -1166,6 +1189,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if len(ops) == 0 {
 		return ""
 	}
+	if p := writable(r, ops); p != "" {
+		return p
+	}
 	o, err := e.loadObject(ctx, e.pool, r.Env.Object.ID, false)
 	if err != nil {
 		return "object: " + err.Error()
@@ -1249,10 +1275,14 @@ func runFields(ctx context.Context, tx pgx.Tx, objectID string, runID uuid.UUID)
 }
 
 // runEvent writes the state of a run about an object to the object's log, for "typing…" and its outcome.
-func runEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, runID uuid.UUID, conversation, state, status, errText string) error {
+// A run started over the object names its scenario instead of a conversation.
+func runEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, runID uuid.UUID, conversation, scenario, state, status, errText string) error {
 	data := map[string]any{"run_id": runID.String(), "state": state}
 	if conversation != "" {
 		data["conversation"] = conversation
+	}
+	if scenario != "" {
+		data["scenario"] = scenario
 	}
 	if status != "" {
 		data["status"] = status

@@ -55,7 +55,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 					ResultArtifacts: tr.ResultArtifacts},
 			}
 			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
-				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint})
+				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
 		}
 	}
 	for name, s := range p.Scenarios {
@@ -83,6 +83,9 @@ func Compile(p *Package) (json.RawMessage, error) {
 		}
 		for _, t := range s.Spec.Triggers {
 			rs.Triggers = append(rs.Triggers, run.Trigger{Type: t.Type, Source: t.Source, Schedule: t.Schedule})
+		}
+		if o := s.Spec.Object; o != nil {
+			rs.Object = &run.ScenarioObject{Label: o.Label, Reads: o.Reads, Writes: o.Writes}
 		}
 		if a := s.Spec.Approval; a != nil && a.Required {
 			ra := &run.Approval{OnTimeout: a.OnTimeout, DistinctApprover: a.DistinctApprover}
@@ -135,6 +138,13 @@ func Compile(p *Package) (json.RawMessage, error) {
 			st.Connections = map[string]run.Connection{}
 		}
 		st.Connections[name] = rc
+	}
+	if st.Object != nil {
+		for _, ref := range p.Agent.Spec.Scenarios {
+			if o := st.Scenarios[ref.Name].Object; o != nil {
+				st.Object.Actions = append(st.Object.Actions, run.ObjectAction{Scenario: ref.Name, Label: o.Label, Reads: o.Reads})
+			}
+		}
 	}
 	return json.Marshal(st)
 }

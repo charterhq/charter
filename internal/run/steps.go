@@ -206,9 +206,15 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 			return e.prepareTransition(ctx, r)
 		}
 		input := r.Env.Payload
-		if r.Env.Conversation != nil {
+		switch {
+		case r.Env.Conversation != nil:
 			var err error
 			if input, err = e.conversationInput(ctx, r); err != nil {
+				return outcome{}, err
+			}
+		case r.Env.Trigger.Type == TriggerObject:
+			var err error
+			if input, err = e.objectRunInput(ctx, r); err != nil {
 				return outcome{}, err
 			}
 		}
