@@ -14,13 +14,17 @@ import { ArrowRight, ChevronDown, Mic, NotebookPen, Plus, Square, Wrench } from 
 import { useEffect, useId, useMemo, useState } from "react";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { AiComposer } from "./blocks/AiComposer";
+import { AttachmentChip, ImageTile } from "./blocks/Attachment";
+import { DropZone } from "./blocks/DropZone";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { Collapse } from "./blocks/Collapse";
 import { Shimmer } from "./blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "./blocks/ToolCall";
 import type { StepStatus } from "./blocks/status";
 import { Boat } from "./Mascot";
 import { locale, useT, type Messages } from "@/i18n";
-import type { Message, MessagePart } from "@/lib/api";
+import { fileUrl, type Message, type MessagePart } from "@/lib/api";
+import { useAttachments } from "@/lib/attachments";
 import { fieldOf, focusField, label, openRoom, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -118,11 +122,21 @@ function toContent(p: MessagePart): Content {
       return { type: "source", sourceType: "url", id: p.id, url: p.url, title: p.title };
     case "data":
       return { type: "data", name: p.name, data: p.data };
+    case "file":
+    case "link":
+      return { type: "text", text: "" }; // a person's attachments, drawn by SentAttachments
   }
 }
 
 function convert(m: Message): ThreadMessageLike {
-  if (m.role !== "agent") return { role: "user", content: [{ type: "text", text: m.text }], id: m.message_id || `seq-${m.seq}`, createdAt: new Date(m.at) };
+  if (m.role !== "agent")
+    return {
+      role: "user",
+      content: [{ type: "text", text: m.text }],
+      id: m.message_id || `seq-${m.seq}`,
+      createdAt: new Date(m.at),
+      metadata: { custom: { parts: m.parts ?? [] } },
+    };
   return {
     role: "assistant",
     content: partsOf(m).map(toContent),
@@ -141,6 +155,9 @@ function RoomThread({ room }: { room: Room }) {
     () => (WebSpeechDictationAdapter.isSupported() ? new WebSpeechDictationAdapter({ language: lang, interimResults: true }) : undefined),
     [lang],
   );
+  const d = useDraft();
+  const t = useT();
+  const att = useAttachments(d.id, room.id);
   const runtime = useExternalStoreRuntime<Message>({
     messages: room.messages,
     isRunning: room.running,
@@ -155,29 +172,40 @@ function RoomThread({ room }: { room: Room }) {
 
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
-        <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
-          <ThreadPrimitive.Messages>
-            {({ message }) =>
-              // An answer the run closed without saying anything: the failure note stands for it.
-              message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
-                <MessagePrimitive.Root className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5 self-end">
-                  <div className="max-w-full rounded-xl rounded-br-sm border bg-surface px-3 py-2 text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">
-                    <MessagePrimitive.Parts />
-                  </div>
-                </MessagePrimitive.Root>
-              ) : (
-                <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
-                  <Bot>
-                    <AnswerParts run={room.run} />
-                  </Bot>
-                </MessagePrimitive.Root>
-              )
-            }
-          </ThreadPrimitive.Messages>
-        </ThreadPrimitive.Viewport>
-        <Composer running={room.running} />
-      </ThreadPrimitive.Root>
+      <DropZone
+        onFiles={att.addFiles}
+        onFolder={() => att.setNotice(t.attach.folder)}
+        label={t.attach.drop}
+        hint={t.attach.dropHint}
+        className="flex min-h-0 flex-1 flex-col rounded-b-xl"
+      >
+        <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+          <ThreadPrimitive.Viewport className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto p-4">
+            <ThreadPrimitive.Messages>
+              {({ message }) =>
+                // An answer the run closed without saying anything: the failure note stands for it.
+                message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
+                  <MessagePrimitive.Root className="flex min-w-0 max-w-[85%] flex-col items-end gap-1.5 self-end">
+                    <SentAttachments objectId={d.id} />
+                    {message.content.some((p) => p.type === "text" && p.text) && (
+                      <div className="max-w-full rounded-xl rounded-br-sm border bg-surface px-3 py-2 text-[15px] [overflow-wrap:anywhere] whitespace-pre-wrap">
+                        <MessagePrimitive.Parts />
+                      </div>
+                    )}
+                  </MessagePrimitive.Root>
+                ) : (
+                  <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
+                    <Bot>
+                      <AnswerParts run={room.run} />
+                    </Bot>
+                  </MessagePrimitive.Root>
+                )
+              }
+            </ThreadPrimitive.Messages>
+          </ThreadPrimitive.Viewport>
+          <Composer roomId={room.id} running={room.running} att={att} />
+        </ThreadPrimitive.Root>
+      </DropZone>
     </AssistantRuntimeProvider>
   );
 }
@@ -300,7 +328,7 @@ const iconButton =
 // The chat's prompt box is the composer block; the text lives in the assistant-ui composer, so the
 // runtime sends it and dictation writes into it. Stop comes when the core can cancel a run.
 // Attachments come back when the core keeps files of an object; dictation stays in the browser.
-function Composer({ running }: { running: boolean }) {
+function Composer({ roomId, running, att }: { roomId: string; running: boolean; att: ReturnType<typeof useAttachments> }) {
   const t = useT();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
@@ -309,10 +337,40 @@ function Composer({ running }: { running: boolean }) {
       <AiComposer
         value={text}
         onChange={(v) => aui.composer().setText(v)}
-        onSubmit={() => aui.composer().send()}
+        onSubmit={(v) => {
+          if (!att.ready) return void aui.composer().send();
+          // with attachments the message goes to the core directly: the runtime knows text only
+          const { sent, shown } = att.take();
+          aui.composer().setText("");
+          void say(roomId, v, sent, shown);
+        }}
         label={t.chat.input}
         placeholder={t.chat.inputPlaceholder}
         running={running}
+        onFiles={att.addFiles}
+        onLink={att.addLink}
+        accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
+        hasAttachments={att.ready}
+        blocked={att.blocked}
+        notice={att.notice}
+        attachments={
+          att.items.length > 0 &&
+          att.items.map((a) => (
+            <AttachmentChip
+              key={a.key}
+              kind={a.kind}
+              name={a.name}
+              size={a.kind === "link" ? undefined : a.size}
+              href={a.url}
+              preview={a.preview}
+              status={a.status}
+              progress={a.progress}
+              error={a.error}
+              onRemove={() => att.remove(a.key)}
+              onRetry={a.file ? () => att.retry(a.key) : undefined}
+            />
+          ))
+        }
         trailing={
           <>
             <AuiIf condition={(s) => s.composer.dictation == null}>
@@ -345,4 +403,54 @@ function Bot({ children }: { children: React.ReactNode }) {
       </div>
     </div>
   );
+}
+
+// The files and links of a sent message: pictures open large, other files download, links open in a
+// new tab. They stand above the text bubble, as in other chats.
+function SentAttachments({ objectId }: { objectId: string }) {
+  const t = useT();
+  const parts = useAuiState((s) => (s.message.metadata?.custom?.parts ?? []) as MessagePart[]);
+  const [open, setOpen] = useState<{ src: string; name: string }>();
+  if (!parts.length) return null;
+  const images = parts.filter((p) => p.type === "file" && p.media_type.startsWith("image/")) as Extract<MessagePart, { type: "file" }>[];
+  const others = parts.filter((p) => !(p.type === "file" && p.media_type.startsWith("image/")));
+  return (
+    <>
+      {images.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {images.map((p) => (
+            <ImageTile key={p.id} src={fileUrl(objectId, p.id)} name={p.name} onOpen={() => setOpen({ src: fileUrl(objectId, p.id), name: p.name })} />
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {others.map((p) =>
+            p.type === "link" ? (
+              <AttachmentChip key={p.url} kind="link" name={hostOf(p.url)} href={p.url} />
+            ) : p.type === "file" ? (
+              <a key={p.id} href={fileUrl(objectId, p.id)} download={p.name} aria-label={t.attach.download(p.name)} className="min-w-0 rounded-xl">
+                <AttachmentChip kind={p.media_type === "application/pdf" ? "pdf" : "text"} name={p.name} size={p.size} />
+              </a>
+            ) : null,
+          )}
+        </div>
+      )}
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(undefined)}>
+        {open && (
+          <DialogContent title={open.name} closeLabel={t.attach.close} className="w-auto max-w-[min(92vw,1100px)]">
+            <img src={open.src} alt={open.name} className="block max-h-[78vh] max-w-full rounded-lg object-contain" />
+          </DialogContent>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+function hostOf(u: string) {
+  try {
+    return new URL(u).host.replace(/^www\./, "");
+  } catch {
+    return u;
+  }
 }

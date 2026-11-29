@@ -381,7 +381,7 @@ func (e *Engine) converse(ctx context.Context, m driver.Incoming, obj Object) (s
 		Connection:   m.Connection,
 		Object:       obj,
 		Initiator:    Initiator{Kind: "human", ID: m.Author},
-		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text},
+		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links},
 		Payload:      payload,
 		Trace:        telemetry.New(""),
 	}

@@ -26,7 +26,10 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var invalid *run.InvalidError
 	var incomplete *run.IncompleteError
 	var notReady *run.NotReadyError
+	var badFiles *run.FilesError
 	switch {
+	case errors.As(err, &badFiles):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the files of the message are wrong", "code": "invalid", "problems": badFiles.Problems})
 	case errors.As(err, &notReady):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "not_ready", "problems": notReady.Problems})
 	case errors.Is(err, run.ErrNoAction):
@@ -418,25 +421,33 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
-// say: POST /v1/objects/{id}/conversations/{cid}/messages {"message_id", "text"} → 202 {"run_id", "seq", "duplicate"}.
-// The author is the caller; message_id is the client's id, unique within the conversation.
+// say: POST /v1/objects/{id}/conversations/{cid}/messages {"message_id", "text", "parts"} → 202 {"run_id", "seq", "duplicate"}.
+// The author is the caller; message_id is the client's id, unique within the conversation. Parts attach
+// the caller's draft files ({"type": "file", "id"}) and links ({"type": "link", "url"}); with parts the
+// text may be empty.
 func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	id, ok := s.visible(w, r)
 	if !ok {
 		return
 	}
 	var req struct {
-		MessageID string `json:"message_id"`
-		Text      string `json:"text"`
+		MessageID string     `json:"message_id"`
+		Text      string     `json:"text"`
+		Parts     []sentPart `json:"parts"`
 	}
 	if !readJSON(w, r, &req) {
 		return
 	}
-	if req.MessageID == "" || strings.TrimSpace(req.Text) == "" {
-		writeErr(w, http.StatusBadRequest, "message_id and text are required")
+	if req.MessageID == "" || (strings.TrimSpace(req.Text) == "" && len(req.Parts) == 0) {
+		writeErr(w, http.StatusBadRequest, "message_id and text or parts are required")
 		return
 	}
-	runID, seq, dup, err := s.Engine.Say(r.Context(), id, chi.URLParam(r, "cid"), req.MessageID, caller(r.Context()), who(r.Context()).Groups, req.Text)
+	att, problems := messageParts(req.Parts)
+	if len(problems) > 0 {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the parts of the message are wrong", "code": "invalid", "problems": problems})
+		return
+	}
+	runID, seq, dup, err := s.Engine.Say(r.Context(), id, chi.URLParam(r, "cid"), req.MessageID, caller(r.Context()), who(r.Context()).Groups, req.Text, att)
 	if err != nil {
 		s.objectErr(w, err)
 		return

@@ -33,6 +33,9 @@ type StepRequest struct {
 	Feedback []string
 	// Traceparent links calls made by the driver to the run trace (W3C header value).
 	Traceparent string
+	// Attachments are files people attached to the conversation that the model should see, in the
+	// order they were sent. They stay out of Input, which is kept and journaled.
+	Attachments []Attachment `json:"-"`
 	// Progress, when set, hears what the step does while it runs: tool calls and their results,
 	// reasoning the model shares. It is called from the step's goroutine and must not block for long.
 	Progress func(StepEvent) `json:"-"`
@@ -79,6 +82,18 @@ type StepResult struct {
 	Output json.RawMessage
 	Usage  Usage
 }
+
+// Attachment is a file the model sees. An image comes as bytes; a text file or the text of a PDF comes
+// as Text, already clipped to the step budget. The driver chooses how its model gets them.
+type Attachment struct {
+	ID, Name, MediaType string
+	Data                []byte
+	Text                string
+}
+
+// ErrRejected means the model refused the request itself (a file it cannot take, a request too large):
+// asking again gets the same answer, so the core does not repeat the step. A driver wraps it.
+var ErrRejected = errors.New("the model refused the request")
 
 // ModelStep runs one model call or a model loop with tools within the step budget.
 type ModelStep interface {
@@ -152,7 +167,11 @@ type Incoming struct {
 	// Groups are the author's OIDC groups when the core knows them (people of the UI).
 	Groups []string `json:"-"`
 	Text   string
-	Reply  Target
+	// Files are ids of files the author uploaded for this message; Links are http(s) addresses they
+	// attached. Only the web receiver of the core sets them.
+	Files []string `json:",omitempty"`
+	Links []string `json:",omitempty"`
+	Reply Target
 }
 
 // Listener says that an agent hears messages through an account of a system: a channel driver

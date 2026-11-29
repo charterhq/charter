@@ -77,6 +77,9 @@ type Conversation struct {
 	MessageID string `json:"message_id"`
 	Author    string `json:"author"`
 	Text      string `json:"text"`
+	// Files and links the author attached (web conversations about an object): ids and addresses only.
+	Files []string `json:"files,omitempty"`
+	Links []string `json:"links,omitempty"`
 }
 
 type Object struct {

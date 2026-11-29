@@ -11,6 +11,8 @@ import {
   type FieldSource,
   type Member,
   type Message,
+  type MessagePart,
+  type SentPart,
   type ObjectEvent,
   type ObjectSummary,
   type ObjectView,
@@ -365,15 +367,17 @@ export async function selectRoom(id: string) {
 }
 
 // say sends a message; it shows at once and is replaced by the core's copy from the stream.
-export async function say(roomId: string, text: string) {
+// say sends a message with the files and links attached to it; shown are the parts the person saw.
+export async function say(roomId: string, text: string, sent: SentPart[] = [], shown: MessagePart[] = []) {
   const id = crypto.randomUUID();
-  const mine: Message = { seq: 0, message_id: id, conversation: roomId, role: "user", author: state.me ?? "", text, fields: [], at: new Date().toISOString() };
+  const mine: Message = { seq: 0, message_id: id, conversation: roomId, role: "user", author: state.me ?? "", text, fields: [], at: new Date().toISOString(), parts: shown };
   const room = state.rooms.find((r) => r.id === roomId);
   updateRoom(roomId, (r) => ({ messages: [...r.messages, mine], running: true, run: { phase: "sending" } }));
   try {
-    await api("POST", `/objects/${state.id}/conversations/${roomId}/messages`, { message_id: id, text });
-    if (room && !room.title) {
-      const title = text.length > 38 ? text.slice(0, 38) + "…" : text;
+    await api("POST", `/objects/${state.id}/conversations/${roomId}/messages`, sent.length ? { message_id: id, text, parts: sent } : { message_id: id, text });
+    const first = text || shown.map((p) => (p.type === "file" ? p.name : p.type === "link" ? p.url : "")).find(Boolean) || "";
+    if (room && !room.title && first) {
+      const title = first.length > 38 ? first.slice(0, 38) + "…" : first;
       updateRoom(roomId, () => ({ title }));
       void api("PATCH", `/objects/${state.id}/conversations/${roomId}`, { title }).catch(() => undefined);
     }
@@ -520,7 +524,7 @@ function apply(e: ObjectEvent) {
         messages: r.messages.map((m) => {
           if (m.message_id !== d.message_id) return m;
           const parts = [...(m.parts ?? [])];
-          const i = parts.findIndex((p) => p.type === d.part.type && p.id === d.part.id);
+          const i = parts.findIndex((p) => p.type === d.part.type && "id" in p && p.id === d.part.id);
           if (i >= 0) parts[i] = { ...parts[i], ...d.part };
           else parts.push(d.part);
           return { ...m, parts };

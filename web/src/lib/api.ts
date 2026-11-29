@@ -169,7 +169,39 @@ export type MessagePart =
       error?: string;
     }
   | { type: "source"; id: string; url: string; title?: string }
-  | { type: "data"; id?: string; name: string; data: unknown };
+  | { type: "data"; id?: string; name: string; data: unknown }
+  // In a person's message: a file they attached and a link.
+  | { type: "file"; id: string; name: string; media_type: string; size: number }
+  | { type: "link"; url: string };
+
+// What a person sends along with the text of a message.
+export type SentPart = { type: "file"; id: string } | { type: "link"; url: string };
+
+export type UploadedFile = { id: string; name: string; kind: "image" | "text" | "pdf"; media_type: string; size: number };
+
+// uploadFile sends one file as the body; XMLHttpRequest because fetch reports no upload progress.
+export function uploadFile(objectId: string, roomId: string, file: File, onProgress: (share: number) => void, signal: AbortSignal): Promise<UploadedFile> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${BASE}/objects/${objectId}/conversations/${roomId}/files?name=${encodeURIComponent(file.name)}`);
+    x.setRequestHeader("X-Charter-Request", "1");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.responseType = "json";
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      const data = (x.response ?? {}) as Record<string, unknown>;
+      if (x.status === 401) sessionEnded();
+      if (x.status >= 200 && x.status < 300) resolve(data as UploadedFile);
+      else reject(new ApiError(x.status, String(data.code ?? "internal"), String(data.error ?? x.statusText), data));
+    };
+    x.onerror = () => reject(new ApiError(0, "network", "network error"));
+    x.onabort = () => reject(new DOMException("aborted", "AbortError"));
+    signal.addEventListener("abort", () => x.abort(), { once: true });
+    x.send(file);
+  });
+}
+
+export const fileUrl = (objectId: string, fileId: string) => `${BASE}/objects/${objectId}/files/${fileId}`;
 
 export type ObjectView = {
   id: string;

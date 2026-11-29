@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,8 +105,9 @@ type toolCall struct {
 }
 
 type chatMessage struct {
-	Role       string     `json:"role"`
-	Content    string     `json:"content"`
+	Role string `json:"role"`
+	// Content is a string, or content parts when the message carries files.
+	Content    any        `json:"content"`
 	ToolCalls  []toolCall `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
@@ -158,7 +160,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	}
 	msgs := []chatMessage{
 		{Role: "system", Content: system},
-		{Role: "user", Content: string(req.Input)},
+		{Role: "user", Content: userContent(req)},
 	}
 	if len(req.Feedback) > 0 {
 		msgs = append(msgs, chatMessage{Role: "user", Content: "The previous answer failed validation:\n- " +
@@ -348,12 +350,38 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 		if cr.Error != nil {
 			msg = cr.Error.Message
 		}
+		switch resp.StatusCode {
+		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+			// the request itself is refused (a file the model cannot take, too much input): asking again won't help
+			return chatResponse{}, fmt.Errorf("bifrost: HTTP %d: %s: %w", resp.StatusCode, msg, driver.ErrRejected)
+		}
 		return chatResponse{}, fmt.Errorf("bifrost: HTTP %d: %s", resp.StatusCode, msg)
 	}
 	if len(cr.Choices) == 0 {
 		return chatResponse{}, errors.New("bifrost: response has no choices")
 	}
 	return cr, nil
+}
+
+// userContent is the input, followed by the attached files: images as data URLs, texts in a file tag
+// with the name and type, so the model can tell files apart and from the input.
+func userContent(req driver.StepRequest) any {
+	if len(req.Attachments) == 0 {
+		return string(req.Input)
+	}
+	parts := []map[string]any{{"type": "text", "text": string(req.Input)}}
+	for _, a := range req.Attachments {
+		if len(a.Data) > 0 {
+			parts = append(parts,
+				map[string]any{"type": "text", "text": fmt.Sprintf("<file id=%q name=%q type=%q/>", a.ID, a.Name, a.MediaType)},
+				map[string]any{"type": "image_url", "image_url": map[string]string{
+					"url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(a.Data)}})
+			continue
+		}
+		parts = append(parts, map[string]any{"type": "text",
+			"text": fmt.Sprintf("<file id=%q name=%q type=%q>\n%s\n</file>", a.ID, a.Name, a.MediaType, a.Text)})
+	}
+	return parts
 }
 
 // extractJSON strips a markdown code fence around the answer, if the model added one.

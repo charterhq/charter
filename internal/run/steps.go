@@ -331,13 +331,21 @@ func (e *Engine) model(ctx context.Context, r runRow) (outcome, error) {
 		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.progress(ctx, r),
 	}
-	if err := e.resetAnswer(ctx, r); err != nil {
+	err := e.resetAnswer(ctx, r)
+	if err != nil {
 		return outcome{}, err
 	}
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
 		req.Feedback = []string{r.Error[len(validationPrefix):]}
 	}
+	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
+		return outcome{}, err
+	}
 	res, err := e.drv.Model.Run(ctx, req)
+	if errors.Is(err, driver.ErrRejected) {
+		// asking again gets the same refusal: the run fails now, not after every retry
+		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err)}, nil
+	}
 	if err != nil {
 		return outcome{}, err
 	}

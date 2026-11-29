@@ -66,7 +66,7 @@ func TestAnswerParts(t *testing.T) {
 	ctx := context.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
-	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi")
+	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -106,7 +106,7 @@ func TestAnswerPartsRetry(t *testing.T) {
 	ctx := context.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
-	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi")
+	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %s", status)
 	}
@@ -134,7 +134,7 @@ func TestAnswerFailed(t *testing.T) {
 	ctx := context.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
-	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi")
+	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {
 		t.Fatalf("status %s", status)
 	}

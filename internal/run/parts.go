@@ -23,7 +23,7 @@ import (
 
 // Part is one piece of an answer.
 type Part struct {
-	Type string `json:"type"` // text, reasoning, tool-call
+	Type string `json:"type"` // text, reasoning, tool-call; file, link in a person's message
 	ID   string `json:"id,omitempty"`
 	Text string `json:"text,omitempty"`
 	// Tool is the package name "ref.function" of a called tool.
@@ -34,6 +34,11 @@ type Part struct {
 	Output    json.RawMessage `json:"output,omitempty"`
 	Error     string          `json:"error,omitempty"`
 	Truncated bool            `json:"truncated,omitempty"`
+	// A file a person attached (type file, ID is the file id) or a link (type link).
+	Name      string `json:"name,omitempty"`
+	MediaType string `json:"media_type,omitempty"`
+	Size      int64  `json:"size,omitempty"`
+	URL       string `json:"url,omitempty"`
 }
 
 // partLimit caps the input and the output of a tool call in a part; the run trace keeps them whole.

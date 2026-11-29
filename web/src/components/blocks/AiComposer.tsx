@@ -20,6 +20,19 @@ export type AiComposerProps = {
   progress?: number;
   onStop?: () => void;
   onAttach?: () => void;
+  // Files picked with "+" or pasted: with it "+" opens the file picker. accept narrows the picker.
+  onFiles?: (files: File[]) => void;
+  accept?: string;
+  // A pasted text that is one http(s) address and nothing else; other text pastes as usual.
+  onLink?: (url: string) => void;
+  // The chips of what is attached, drawn above the text.
+  attachments?: ReactNode;
+  // Something is attached and ready: the message may go without text.
+  hasAttachments?: boolean;
+  // Attachments still upload or failed: the message waits.
+  blocked?: boolean;
+  // A short note under the box: why a file was not taken.
+  notice?: string;
   // Toggles and menus between attach and send: "Web search", a model picker, dictation.
   tools?: ReactNode;
   trailing?: ReactNode;
@@ -31,7 +44,9 @@ export type AiComposerProps = {
 export function AiComposer(p: AiComposerProps) {
   const t = useT();
   const area = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const hint = useId();
+  const noticeId = useId();
   // The box grows with its text up to a limit, then scrolls. The new height is measured on auto, then
   // the box goes back to the old one for a frame so the CSS transition has somewhere to start from.
   useLayoutEffect(() => {
@@ -45,8 +60,9 @@ export function AiComposer(p: AiComposerProps) {
     void el.offsetHeight;
     el.style.height = `${to}px`;
   }, [p.value]);
-  const canSend = !p.disabled && !p.running && p.value.trim() !== "";
+  const canSend = !p.disabled && !p.running && !p.blocked && (p.value.trim() !== "" || !!p.hasAttachments);
   const send = () => canSend && p.onSubmit(p.value.trim());
+  const attach = p.onAttach ?? (p.onFiles ? () => picker.current?.click() : undefined);
 
   return (
     <div className="min-w-0">
@@ -57,15 +73,30 @@ export function AiComposer(p: AiComposerProps) {
         }}
         className="rounded-2xl border bg-card shadow-[var(--elevation-raised)] transition-[border-color] focus-within:border-border-strong"
       >
+        {p.attachments && <div className="flex flex-wrap gap-2 px-3 pt-3">{p.attachments}</div>}
         <textarea
           ref={area}
           rows={1}
           value={p.value}
           disabled={p.disabled}
           aria-label={p.label}
-          aria-describedby={hint}
+          aria-describedby={p.notice ? `${hint} ${noticeId}` : hint}
           placeholder={p.placeholder}
+          aria-invalid={p.notice ? true : undefined}
           onChange={(e) => p.onChange(e.target.value)}
+          onPaste={(e) => {
+            const files = Array.from(e.clipboardData.files);
+            if (files.length && p.onFiles) {
+              e.preventDefault();
+              p.onFiles(files);
+              return;
+            }
+            const text = e.clipboardData.getData("text/plain").trim();
+            if (p.onLink && /^https?:\/\/\S+$/i.test(text)) {
+              e.preventDefault();
+              p.onLink(text);
+            }
+          }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
               e.preventDefault();
@@ -78,10 +109,25 @@ export function AiComposer(p: AiComposerProps) {
           {t.blocks.composerHint}
         </p>
         <div className="flex items-center gap-1 p-2 pt-1">
-          {p.onAttach && (
-            <button type="button" onClick={p.onAttach} aria-label={t.blocks.attach} title={t.blocks.attach} className={tool}>
+          {attach && (
+            <button type="button" onClick={attach} disabled={p.disabled} aria-label={t.blocks.attach} title={t.blocks.attachHint} className={tool}>
               <Plus size={16} aria-hidden />
             </button>
+          )}
+          {p.onFiles && (
+            <input
+              ref={picker}
+              type="file"
+              multiple
+              hidden
+              accept={p.accept}
+              onChange={(e) => {
+                const files = Array.from(e.target.files ?? []);
+                e.target.value = ""; // the same file can be picked again
+                if (files.length) p.onFiles?.(files);
+                area.current?.focus();
+              }}
+            />
           )}
           <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{p.tools}</div>
           {p.trailing}
@@ -103,6 +149,11 @@ export function AiComposer(p: AiComposerProps) {
           )}
         </div>
       </form>
+      {p.notice && (
+        <p id={noticeId} role="alert" className="mt-1.5 px-2 text-[13px] text-destructive">
+          {p.notice}
+        </p>
+      )}
       {p.suggestions && p.suggestions.length > 0 && (
         <ul className="mt-3 flex flex-wrap justify-center gap-2">
           {p.suggestions.map((s) => (

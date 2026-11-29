@@ -252,3 +252,58 @@ func TestLiveTools(t *testing.T) {
 		t.Fatal("model answered without calling the tool")
 	}
 }
+
+func TestAttachments(t *testing.T) {
+	var got map[string]any
+	status := http.StatusOK
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &got)
+		w.WriteHeader(status)
+		if status != http.StatusOK {
+			_, _ = w.Write([]byte(`{"error":{"message":"image input is not supported"}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	req := driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{"message":{"text":"what is wrong?"}}`),
+		Attachments: []driver.Attachment{
+			{ID: "f1", Name: "shot.png", MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}},
+			{ID: "f2", Name: "app.log", MediaType: "text/plain", Text: "level=error boom"},
+		}}
+	if _, err := m.Run(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	user := got["messages"].([]any)[1].(map[string]any)["content"].([]any)
+	if len(user) != 4 || user[0].(map[string]any)["text"] != `{"message":{"text":"what is wrong?"}}` {
+		t.Fatalf("content %v", user)
+	}
+	img := user[2].(map[string]any)
+	if img["type"] != "image_url" || img["image_url"].(map[string]any)["url"] != "data:image/png;base64,iVBORw==" {
+		t.Fatalf("image part %v", img)
+	}
+	if txt := user[3].(map[string]any)["text"].(string); !strings.Contains(txt, `name="app.log"`) || !strings.Contains(txt, "level=error boom") {
+		t.Fatalf("text part %q", txt)
+	}
+
+	// without files the content stays a string
+	req.Attachments = nil
+	if _, err := m.Run(context.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := got["messages"].([]any)[1].(map[string]any)["content"].(string); !ok {
+		t.Fatalf("content %v", got["messages"])
+	}
+
+	// a refusal of the request is final; a gateway error is not
+	status = http.StatusBadRequest
+	if _, err := m.Run(context.Background(), req); !errors.Is(err, driver.ErrRejected) || !strings.Contains(err.Error(), "image input") {
+		t.Fatalf("400: %v", err)
+	}
+	status = http.StatusBadGateway
+	if _, err := m.Run(context.Background(), req); err == nil || errors.Is(err, driver.ErrRejected) {
+		t.Fatalf("502: %v", err)
+	}
+}

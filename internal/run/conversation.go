@@ -23,14 +23,20 @@ type Turn struct {
 	Author string    `json:"author,omitempty"`
 	Text   string    `json:"text"`
 	At     time.Time `json:"at"`
+	// Files and links of the message, with memory: object.
+	Files []FileRef `json:"files,omitempty"`
+	Links []string  `json:"links,omitempty"`
+	seq   int64
 }
 
 // MessageInput is the run input of a message trigger. The scenario input schema describes this shape.
 type MessageInput struct {
 	Conversation string `json:"conversation"`
 	Message      struct {
-		Author string `json:"author"`
-		Text   string `json:"text"`
+		Author string    `json:"author"`
+		Text   string    `json:"text"`
+		Files  []FileRef `json:"files,omitempty"`
+		Links  []string  `json:"links,omitempty"`
 	} `json:"message"`
 	// History holds earlier messages of the conversation, oldest first; with memory: thread or object.
 	History []Turn `json:"history"`
@@ -50,6 +56,20 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 		VALUES ($1, $2, $3, 'user', $4, $5, $6, $7) RETURNING seq, created_at`,
 		agent, env.Connection, c.ID, c.Author, c.Text, runID, c.MessageID).Scan(&m.Seq, &m.At); err != nil {
 		return err
+	}
+	if len(c.Files) > 0 || len(c.Links) > 0 {
+		parts, err := bindFiles(ctx, tx, c, m.Seq)
+		if err != nil {
+			return err
+		}
+		b, err := json.Marshal(parts)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE conversation_messages SET parts = $2 WHERE seq = $1`, m.Seq, b); err != nil {
+			return err
+		}
+		m.Parts = parts
 	}
 	if env.Object.ID == "" {
 		return nil
@@ -89,7 +109,7 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 	}
 
 	in := MessageInput{Conversation: c.ID, History: []Turn{}}
-	in.Message.Author, in.Message.Text = c.Author, c.Text
+	in.Message.Author, in.Message.Text, in.Message.Links = c.Author, c.Text, c.Links
 	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
 		obj, err := e.objectInput(ctx, r.Env.Object.ID)
 		if err != nil {
@@ -99,7 +119,7 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 	}
 	if r.Scn.Memory == "thread" || r.Scn.Memory == "object" {
 		rows, err := e.pool.Query(ctx, `
-			SELECT role, author, text, created_at FROM conversation_messages
+			SELECT seq, role, author, text, created_at, parts FROM conversation_messages
 			WHERE agent = $1 AND connection = $2 AND conversation = $3
 			  AND (seq < $4 OR role = 'agent') -- turns are answered in order, so every agent reply is earlier than this turn
 			  AND status = 'done' -- not the answer this run is writing, not one that broke
@@ -110,9 +130,13 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		total := 0
 		for rows.Next() {
 			var t Turn
-			if err := rows.Scan(&t.Role, &t.Author, &t.Text, &t.At); err != nil {
+			var parts []byte
+			if err := rows.Scan(&t.seq, &t.Role, &t.Author, &t.Text, &t.At, &parts); err != nil {
 				rows.Close()
 				return nil, err
+			}
+			if t.Role == "user" {
+				t.Links = partLinks(parts)
 			}
 			if total += len(t.Text); total > historyChars {
 				break
@@ -125,6 +149,17 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		}
 		for i, j := 0, len(in.History)-1; i < j; i, j = i+1, j-1 {
 			in.History[i], in.History[j] = in.History[j], in.History[i]
+		}
+	}
+	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
+		var seqs []int64
+		for _, t := range in.History {
+			if t.Role == "user" {
+				seqs = append(seqs, t.seq)
+			}
+		}
+		if err := e.attachFiles(ctx, &in, mySeq, seqs); err != nil {
+			return nil, err
 		}
 	}
 	return json.Marshal(in)

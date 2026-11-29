@@ -135,7 +135,7 @@ func TestTransition(t *testing.T) {
 		t.Fatalf("an edit after the first stage: %v", err)
 	}
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
-	said, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "change the work")
+	said, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "change the work", run.Attachments{})
 	if err != nil {
 		t.Fatal(err)
 	}
