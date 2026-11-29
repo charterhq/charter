@@ -5,6 +5,7 @@ export const ru: Messages = {
     builder: "Создать агента",
     agents: "Агенты",
     journal: "Журнал",
+    analytics: "Аналитика",
     settings: "Настройки",
     search: "Найти или сделать…",
     toggleTheme: "Сменить тему",
@@ -12,6 +13,7 @@ export const ru: Messages = {
   placeholder: {
     agents: "Каталог агентов появится, когда ядро отдаст его API",
     journal: "Журнал прогонов – следующий шаг",
+    analytics: "Здесь будут использование агентов, метрики и дашборды",
     settings: "Настройки платформы появятся, когда ядро отдаст их API",
   },
   palette: {
@@ -23,6 +25,7 @@ export const ru: Messages = {
     newDraft: "Новый черновик агента",
     agents: "Все агенты",
     journal: "Журнал прогонов",
+    analytics: "Аналитика: использование, метрики, дашборды",
     settings: "Настройки платформы",
     light: "Светлая тема",
     dark: "Темная тема",

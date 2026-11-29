@@ -107,6 +107,7 @@ export default function App() {
     },
     { id: "agents", label: t.palette.agents, run: () => setView("agents") },
     { id: "journal", label: t.palette.journal, run: () => setView("journal") },
+    { id: "analytics", label: t.palette.analytics, run: () => setView("analytics") },
     { id: "settings", label: t.palette.settings, run: () => setView("settings") },
     { id: "theme", label: dark ? t.palette.light : t.palette.dark, run: () => setDark(!dark) },
   ];

@@ -6,6 +6,7 @@ export const en = {
     builder: "Create agent",
     agents: "Agents",
     journal: "Journal",
+    analytics: "Analytics",
     settings: "Settings",
     search: "Search or do…",
     toggleTheme: "Toggle theme",
@@ -13,6 +14,7 @@ export const en = {
   placeholder: {
     agents: "The agent catalog appears once the core exposes its API",
     journal: "The run journal is the next step",
+    analytics: "Usage of agents, metrics and dashboards will live here",
     settings: "Platform settings appear once the core exposes their API",
   },
   palette: {
@@ -24,6 +26,7 @@ export const en = {
     newDraft: "New agent draft",
     agents: "All agents",
     journal: "Run journal",
+    analytics: "Analytics: usage, metrics, dashboards",
     settings: "Platform settings",
     light: "Light theme",
     dark: "Dark theme",

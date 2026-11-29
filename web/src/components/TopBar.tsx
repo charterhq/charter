@@ -7,9 +7,9 @@ import { cn } from "@/lib/utils";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export type View = "builder" | "agents" | "journal" | "settings";
+export type View = "builder" | "agents" | "journal" | "analytics" | "settings";
 
-const NAV: View[] = ["builder", "agents", "journal", "settings"];
+const NAV: View[] = ["builder", "agents", "journal", "analytics", "settings"];
 const navLabel = (t: Messages, v: View) => t.nav[v];
 
 // Below sm the sections do not fit next to the logo and move into the avatar menu.
