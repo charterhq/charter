@@ -85,6 +85,8 @@ export type Draft = {
   focus?: { field: BriefField; n: number };
   // Below lg the chat and the agent are tabs: which one is open.
   pane: "chat" | "agent";
+  // The person's other drafts, newest first: the menu of the draft name switches between them.
+  drafts: ObjectSummary[];
 };
 
 export const CANVAS = "canvas";
@@ -112,6 +114,7 @@ const empty: Draft = {
   room: "",
   live: false,
   pane: "chat",
+  drafts: [],
 };
 
 let state: Draft = empty;
@@ -204,6 +207,7 @@ async function load(id: string) {
   unsubscribe?.();
   const o = await api<ObjectView>("GET", `/objects/${id}`);
   draft.set({ ...fromSnapshot(o), status: "ready", error: undefined });
+  remember(o.id);
   unsubscribe = subscribe(o.id, o.last_seq, {
     event: apply,
     reset: () => void load(o.id).catch(fail),
@@ -228,8 +232,8 @@ function fail(e: unknown) {
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
 }
 
-// boot opens the newest draft of the person, or starts one. Calls while one is under way share it:
-// React runs effects twice in development, and two boots would create two drafts.
+// boot opens the draft named in the address, else the newest one of the person, or starts one. Calls
+// while one is under way share it: React runs effects twice in development, and two boots would create two drafts.
 let booting: Promise<void> | undefined;
 export function boot() {
   booting ??= start().finally(() => (booting = undefined));
@@ -241,29 +245,82 @@ async function start() {
   try {
     const me = await api<{ person: string; name?: string }>("GET", "/me");
     draft.set({ me: me.person, meName: me.name });
-    const { objects } = await api<{ objects: ObjectSummary[] }>(
-      "GET",
-      `/agents/${BUILDER.agent}/objects?connection=${BUILDER.connection}&mine=1&limit=1`,
-    );
-    const id = objects[0]?.id ?? (await createObject()).id;
-    await load(id);
+    const drafts = await refreshDrafts();
+    const asked = new URL(location.href).searchParams.get(DRAFT_PARAM);
+    if (asked) {
+      try {
+        await load(asked);
+        return;
+      } catch (e) {
+        // a draft archived or not shared with this person: the newest one opens instead
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+      }
+    }
+    await load(drafts[0]?.id ?? (await createObject()).id);
   } catch (e) {
     fail(e);
   }
+}
+
+// The open draft is kept in the address, so a reload or a shared link comes back to it.
+const DRAFT_PARAM = "draft";
+function remember(id: string) {
+  const url = new URL(location.href);
+  if (url.searchParams.get(DRAFT_PARAM) === id) return;
+  url.searchParams.set(DRAFT_PARAM, id);
+  history.replaceState(history.state, "", url);
+}
+
+// refreshDrafts reads the list of the person's drafts again; the menu calls it when it opens.
+export async function refreshDrafts(): Promise<ObjectSummary[]> {
+  const { objects } = await api<{ objects: ObjectSummary[] }>(
+    "GET",
+    `/agents/${BUILDER.agent}/objects?connection=${BUILDER.connection}&mine=1&limit=20`,
+  );
+  draft.set({ drafts: objects });
+  return objects;
 }
 
 async function createObject(): Promise<ObjectView> {
   return api<ObjectView>("POST", `/agents/${BUILDER.agent}/objects`, { connection: BUILDER.connection, title: t().store.newAgent });
 }
 
-// newAgent starts another draft.
-export async function newAgent() {
+// openDraft switches to another draft: its rooms, its brief, its stream. A draft that cannot be made
+// leaves the open one as it was and says why.
+export async function openDraft(id: string | (() => Promise<string>)) {
+  let target: string;
   try {
-    draft.set({ ...empty, me: state.me, pane: state.pane });
-    await load((await createObject()).id);
+    target = typeof id === "string" ? id : await id();
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  try {
+    draft.set({ ...empty, me: state.me, meName: state.meName, pane: state.pane, drafts: state.drafts });
+    await load(target);
+    void refreshDrafts().catch(() => undefined);
   } catch (e) {
     fail(e);
   }
+}
+
+// newAgent starts another draft.
+export function newAgent() {
+  return openDraft(async () => (await createObject()).id);
+}
+
+// archiveDraft sends the open draft to the archive and opens the next newest, or a new one.
+export async function archiveDraft() {
+  const id = state.id;
+  try {
+    await api("DELETE", `/objects/${id}`);
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  const next = state.drafts.find((o) => o.id !== id)?.id;
+  draft.set((d) => ({ drafts: d.drafts.filter((o) => o.id !== id) }));
+  await openDraft(next ?? (async () => (await createObject()).id));
 }
 
 // A new room opens with what the brief still lacks: the core writes the first message. A second
@@ -378,7 +435,7 @@ export async function answerWait(w: Wait, approve: boolean) {
 export async function rename(title: string) {
   try {
     const o = await api<ObjectView>("PATCH", `/objects/${state.id}`, { title });
-    draft.set({ name: o.title });
+    draft.set((d) => ({ name: o.title, drafts: d.drafts.map((x) => (x.id === o.id ? { ...x, title: o.title } : x)) }));
   } catch (e) {
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
   }

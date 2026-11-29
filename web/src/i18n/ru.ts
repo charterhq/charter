@@ -89,6 +89,16 @@ export const ru: Messages = {
     send: "Отправить",
     builder: "Билдер",
   },
+  drafts: {
+    menu: "Черновики",
+    mine: "Мои черновики",
+    new: "Новый агент",
+    rename: "Переименовать",
+    archive: "В архив",
+    archiveTitle: (name: string) => `Убрать "${name}" в архив?`,
+    archiveText: "Черновик и его беседы уйдут из списка. Вернуть его из интерфейса пока нельзя.",
+    left: (n: number) => (n ? `осталось ${n}` : "заполнен"),
+  },
   canvas: {
     actionRunning: "идет",
     actionNever: "еще не запускалась",

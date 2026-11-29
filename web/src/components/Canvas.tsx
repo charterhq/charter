@@ -1,7 +1,8 @@
-import { Check, ChevronDown, CircleDashed, ExternalLink, Lock, RefreshCw } from "lucide-react";
+import { Archive, Check, ChevronDown, CircleDashed, ExternalLink, Lock, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentFlow } from "./AgentFlow";
 import { Button } from "./arc/button/button";
+import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { Collapse } from "./blocks/Collapse";
 import { Boat } from "./Mascot";
@@ -9,11 +10,11 @@ import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { Stage, Wait } from "@/lib/api";
-import { answerWait, counted, label, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
+import { answerWait, archiveDraft, counted, label, newAgent, openDraft, refreshDrafts, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
 
 // The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
 // describes; an artifact the package has a view for shows that view; the rest appear at their stage.
-// A bar floating over the canvas holds the stage, how full the state is and the next action.
+// The header holds the draft (its menu switches drafts), the stage, how full the state is and the next action.
 // Every word about the object comes from the package: stage and artifact titles, labels, transitions.
 type Open = { stage: number; artifact: number };
 
@@ -45,20 +46,23 @@ export function Canvas() {
 
   return (
     <section className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
-      <header className="flex items-center gap-3 border-b px-4 py-3 sm:px-5">
-        <Boat size={30} bob />
-        <div className="min-w-0">
-          <Title name={d.name} />
-          <p className="truncate text-[13px] text-faint">
-            {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), ...made]
-              .filter(Boolean)
-              .join(" · ")}
-          </p>
-        </div>
+      {/* The same height as the header of the chat next to it: the two panels line up. */}
+      <header className="flex h-11 shrink-0 items-center gap-2 border-b px-2 sm:px-3">
+        <DraftMenu d={d} />
+        <p className="hidden min-w-0 truncate text-[12px] text-faint xl:block">
+          {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", ")), ...made].filter(Boolean).join(" · ")}
+        </p>
+        <Bar d={d} open={open} onOpen={show} />
       </header>
 
       <div className="relative min-h-0 flex-1">
-        <Bar d={d} open={open} onOpen={show} />
+        <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center px-3">
+          <div className="pointer-events-auto w-[min(560px,100%)]">
+            <Confirm d={d} />
+          </div>
+          {d.stage === 0 && <Actions d={d} />}
+          {d.stage > 0 && <p className="hidden max-w-md text-center text-[12px] text-faint sm:block">{d.labels.frozen || t.canvas.frozen}</p>}
+        </div>
         <div
           ref={content}
           className="h-full overflow-y-auto"
@@ -71,7 +75,7 @@ export function Canvas() {
           {flow ? (
             <AgentFlow d={d} />
           ) : (
-            <div className={cn("px-4 pb-6 sm:px-8", d.stage === 0 && d.actions.length ? "pt-28" : "pt-20")}>
+            <div className={cn("px-4 pb-6 sm:px-8", d.stage === 0 && d.actions.length ? "pt-16" : "pt-12")}>
               {view ? <StateView d={d} view={view} early={open.stage > d.stage} /> : <Later artifact={titleAt(d.stages, open)} />}
             </div>
           )}
@@ -104,78 +108,128 @@ function Bar({ d, open, onOpen }: { d: Draft; open: Open; onOpen: (o: Open) => v
   const missing = d.missing.map((f) => label(d, f).toLowerCase()).join(", ");
   const { tr } = next(d);
   return (
-    <div className="pointer-events-none absolute inset-x-0 top-3 z-10 flex flex-col items-center px-3">
-      <div className="pointer-events-auto flex max-w-full items-center gap-1 rounded-xl border bg-popover p-1 shadow-floating">
-        <DropdownMenu
-          label={t.canvas.stages}
-          align="start"
-          width="280px"
-          items={items}
-          trigger={
-            <button type="button" className="flex min-w-0 items-center gap-2 rounded-lg px-2.5 py-1.5 text-[13px] font-medium hover:bg-surface">
-              <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] text-primary-foreground tabular-nums">{d.stage + 1}</span>
-              <span className="truncate">{d.stages[open.stage]?.title}</span>
-              <span className="hidden truncate text-faint sm:inline">· {titleAt(d.stages, open)}</span>
-              <ChevronDown size={14} className="shrink-0 text-faint" aria-hidden />
-            </button>
-          }
-        />
-        {/* After the request the count is done; on a phone its place goes to the links of what was made. */}
-        <span className={cn("h-5 w-px bg-border", d.stage > 0 && "hidden sm:block")} aria-hidden />
-        <span title={missing ? `${t.canvas.missing} ${missing}` : (tr?.hint ?? t.canvas.ready)} className={cn("shrink-0 whitespace-nowrap px-1.5", d.stage > 0 && "hidden sm:block")}>
-          <Progress value={filled} total={total} />
-        </span>
-        {d.stage > 0 ? <Sent d={d} /> : <Move d={d} />}
-      </div>
-      {d.stage === 0 && <Actions d={d} />}
-      <div className="pointer-events-auto w-[min(560px,100%)]">
-        <Confirm d={d} />
-      </div>
-      {d.stage > 0 && <p className="mt-2 hidden max-w-md text-center text-[12px] text-faint sm:block">{d.labels.frozen || t.canvas.frozen}</p>}
+    <div className="ml-auto flex shrink-0 items-center gap-1">
+      <DropdownMenu
+        label={t.canvas.stages}
+        align="end"
+        width="280px"
+        items={items}
+        trigger={
+          <button
+            type="button"
+            className="flex h-8 min-w-0 items-center gap-2 rounded-lg px-2 text-[13px] font-medium hover:bg-surface data-[state=open]:bg-surface"
+          >
+            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[11px] text-primary-foreground tabular-nums">{d.stage + 1}</span>
+            <span className="hidden truncate md:inline">{d.stages[open.stage]?.title}</span>
+            <span className="hidden truncate text-faint 2xl:inline">· {titleAt(d.stages, open)}</span>
+            <ChevronDown size={14} className="shrink-0 text-faint" aria-hidden />
+          </button>
+        }
+      />
+      {/* After the request the count is done; on a phone the tab already shows it. */}
+      <span className={cn("hidden h-5 w-px bg-border sm:block", d.stage > 0 && "sm:hidden")} aria-hidden />
+      <span title={missing ? `${t.canvas.missing} ${missing}` : (tr?.hint ?? t.canvas.ready)} className={cn("hidden shrink-0 whitespace-nowrap px-1.5 sm:block", d.stage > 0 && "sm:hidden")}>
+        <Progress value={filled} total={total} />
+      </span>
+      {d.stage > 0 ? <Sent d={d} /> : <Move d={d} />}
     </div>
   );
 }
 
-// The name of the draft: click to rename.
-function Title({ name }: { name: string }) {
+// The menu gives focus back to its button as it closes; what an item opens takes focus after that,
+// or the closing menu would blur the name field and close the dialog at once.
+const afterMenu = (f: () => void) => setTimeout(f, 50);
+
+// The draft: its name opens the menu of the person's drafts – switch, start another, rename, archive.
+function DraftMenu({ d }: { d: Draft }) {
   const t = useT();
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(name);
-  if (editing)
-    return (
-      <input
-        autoFocus
-        value={text}
-        aria-label={t.canvas.agentName}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={() => {
-          setEditing(false);
-          if (text.trim() && text.trim() !== name) void rename(text.trim());
-        }}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") e.currentTarget.blur();
-          if (e.key === "Escape") {
-            setText(name);
-            setEditing(false);
-          }
-        }}
-        className="w-full rounded-md border bg-surface px-1.5 text-[22px] font-semibold tracking-tight outline-none focus:border-primary"
-      />
-    );
+  const [renaming, setRenaming] = useState(false);
+  const [archiving, setArchiving] = useState(false);
+  const [busy, setBusy] = useState(false);
+  if (renaming) return <Title name={d.name} onDone={() => setRenaming(false)} />;
+  const others = d.drafts.some((o) => o.id === d.id) ? d.drafts : [{ id: d.id, title: d.name, stage: "", missing: d.missing.length, updated_at: "" }, ...d.drafts];
+  const items = [
+    ...others.map((o) => ({
+      key: o.id,
+      label: o.title || t.store.newAgent,
+      hint: <span className="tabular-nums">{t.drafts.left(o.id === d.id ? d.missing.length : o.missing)}</span>,
+      checked: o.id === d.id,
+      onSelect: () => o.id !== d.id && void openDraft(o.id),
+    })),
+    { key: "new", label: t.drafts.new, icon: <Plus size={14} />, separatorBefore: true, onSelect: () => void newAgent() },
+    { key: "rename", label: t.drafts.rename, icon: <Pencil size={14} />, onSelect: () => afterMenu(() => setRenaming(true)) },
+    { key: "archive", label: t.drafts.archive, icon: <Archive size={14} />, destructive: true, onSelect: () => afterMenu(() => setArchiving(true)) },
+  ];
   return (
-    <h1 className="truncate text-[22px] font-semibold tracking-tight">
-      <button
-        type="button"
-        onClick={() => {
-          setText(name);
-          setEditing(true);
-        }}
-        title={t.canvas.rename}
-        className="max-w-full truncate rounded-md text-left hover:bg-surface"
-      >
-        {name}
-      </button>
-    </h1>
+    <>
+      <DropdownMenu
+        label={t.drafts.menu}
+        align="start"
+        width="18rem"
+        header={<span className="text-[12px] text-faint">{t.drafts.mine}</span>}
+        items={items}
+        trigger={
+          <button
+            type="button"
+            onPointerDown={() => void refreshDrafts().catch(() => undefined)}
+            className="flex h-8 min-w-0 items-center gap-2 rounded-lg px-1.5 hover:bg-surface data-[state=open]:bg-surface"
+          >
+            <Boat size={22} />
+            <span className="min-w-0 truncate text-[15px] font-semibold tracking-tight">{d.name}</span>
+            <ChevronDown size={14} className="shrink-0 text-faint" aria-hidden />
+          </button>
+        }
+      />
+      <Dialog open={archiving} onOpenChange={setArchiving}>
+        <DialogContent title={t.drafts.archiveTitle(d.name)} description={t.drafts.archiveText} closeLabel={t.graph.close} className="w-[min(440px,calc(100vw-2rem))]">
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" disabled={busy} onClick={() => setArchiving(false)}>
+              {t.canvas.cancel}
+            </Button>
+            <Button
+              variant="danger"
+              loading={busy}
+              onClick={async () => {
+                setBusy(true);
+                await archiveDraft();
+                setBusy(false);
+                setArchiving(false);
+              }}
+            >
+              {t.drafts.archive}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}
+
+// Renaming the draft in place of its name: Enter saves, Escape leaves it as it was.
+function Title({ name, onDone }: { name: string; onDone: () => void }) {
+  const t = useT();
+  const [text, setText] = useState(name);
+  const cancelled = useRef(false);
+  return (
+    <input
+      autoFocus
+      value={text}
+      aria-label={t.canvas.agentName}
+      onFocus={(e) => e.currentTarget.select()}
+      onChange={(e) => setText(e.target.value)}
+      onBlur={() => {
+        if (!cancelled.current && text.trim() && text.trim() !== name) void rename(text.trim());
+        onDone();
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
+        if (e.key === "Escape") {
+          cancelled.current = true;
+          e.currentTarget.blur();
+        }
+      }}
+      className="h-8 min-w-0 max-w-sm flex-1 rounded-lg border bg-surface px-2 text-[15px] font-semibold tracking-tight outline-none focus:border-primary"
+    />
   );
 }
 
@@ -219,7 +273,7 @@ function Actions({ d }: { d: Draft }) {
   const t = useT();
   if (!d.actions.length) return null;
   return (
-    <div className="pointer-events-auto mt-2 flex max-w-full flex-wrap items-center justify-center gap-1.5">
+    <div className="pointer-events-auto flex max-w-full flex-wrap items-center justify-center gap-1.5">
       {d.actions.map((a) => {
         const state = a.running ? t.canvas.actionRunning : !a.ran ? t.canvas.actionNever : a.stale ? t.canvas.actionStale : t.canvas.actionFresh;
         const fresh = !a.running && a.ran > 0 && !a.stale;
@@ -248,7 +302,7 @@ function Actions({ d }: { d: Draft }) {
 }
 
 // Confirm shows what the transition will do, exactly the parameters the core will send, and lets the
-// people in its approvers answer. It opens under the bar when the wait opens, like the details of a pending change.
+// people in its approvers answer. It opens at the top of the canvas when the wait opens, like the details of a pending change.
 function Confirm({ d }: { d: Draft }) {
   const t = useT();
   const { tr, wait } = next(d);
@@ -270,7 +324,7 @@ function Confirm({ d }: { d: Draft }) {
   return (
     <Collapse open={!!wait}>
       {w && (
-        <div className="mt-2 rounded-xl border bg-popover px-4 py-4 shadow-floating" role="region" aria-label={t.canvas.confirmTitle(to)}>
+        <div className="mb-2 rounded-xl border bg-popover px-4 py-4 shadow-floating" role="region" aria-label={t.canvas.confirmTitle(to)}>
           <h3 className="text-[15px] font-semibold">{t.canvas.confirmTitle(to)}</h3>
           <p className="mt-0.5 text-[13px] text-faint">
             {t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}

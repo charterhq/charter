@@ -155,8 +155,8 @@ export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?
           ) : (
             <span>{t.canvas.editedBy(source.by)}</span>
           )}
-          <span aria-hidden>·</span>
-          <time className="tabular-nums" dateTime={source.at}>
+          <span aria-hidden className="shrink-0">·</span>
+          <time className="shrink-0 whitespace-nowrap tabular-nums" dateTime={source.at}>
             {formatTime(source.at)}
           </time>
         </div>

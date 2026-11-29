@@ -14,8 +14,8 @@ export default function CommandPalette(props: { open: boolean; onOpenChange: (o:
       open={open}
       onOpenChange={onOpenChange}
       label={t.palette.label}
-      overlayClassName="fixed inset-0 bg-black/40 backdrop-blur-[2px]"
-      contentClassName="fixed left-1/2 top-[18%] w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-xl border bg-popover shadow-floating"
+      overlayClassName="fixed inset-0 z-50 bg-black/40 backdrop-blur-[2px]"
+      contentClassName="fixed left-1/2 z-50 top-[18%] w-[min(560px,92vw)] -translate-x-1/2 overflow-hidden rounded-xl border bg-popover shadow-floating"
     >
       <Command.Input
         placeholder={t.palette.placeholder}

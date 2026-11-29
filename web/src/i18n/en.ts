@@ -90,6 +90,16 @@ export const en = {
     send: "Send",
     builder: "Builder",
   },
+  drafts: {
+    menu: "Drafts",
+    mine: "My drafts",
+    new: "New agent",
+    rename: "Rename",
+    archive: "Archive",
+    archiveTitle: (name: string) => `Archive "${name}"?`,
+    archiveText: "The draft and its conversations leave the list. The interface cannot bring it back yet.",
+    left: (n: number) => (n ? `${n} left` : "filled in"),
+  },
   canvas: {
     actionRunning: "running",
     actionNever: "has not run yet",

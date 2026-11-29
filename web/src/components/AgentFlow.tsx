@@ -189,6 +189,8 @@ export function AgentFlow({ d }: { d: Draft }) {
 
   const [open, setOpen] = useState<string>();
   const [hover, setHover] = useState<string>();
+  // A second click on the node whose card is open closes the card.
+  const toggle = (name: string) => setOpen((o) => (o === name ? undefined : name));
   // The chat pointed at a field ("Записал в бриф" → a field): its card opens.
   const focusN = d.focus?.n ?? 0;
   useEffect(() => {
@@ -301,14 +303,14 @@ export function AgentFlow({ d }: { d: Draft }) {
   const lit = (a: string, b?: string) => !!hover && (hover === a || hover === b);
   const chip = (f: Field, b: Box, side: "in" | "out") => (
     <Chip key={f.name} d={d} f={f} box={b} side={side} stacked={!!g?.stacked} active={open === f.name} dim={!!hover && hover !== f.name}
-      onOpen={() => setOpen(f.name)} onHover={(on) => setHover(on ? f.name : undefined)} />
+      onOpen={() => toggle(f.name)} onHover={(on) => setHover(on ? f.name : undefined)} />
   );
 
   // Not positioned on purpose: the card of a node anchors to the canvas frame, not to the scrolled content.
   return (
     <div className="min-h-full">
-      {/* The bar floats over the top; with the chips of actions under it the flow starts lower. */}
-      <div className={cn("mx-auto w-full max-w-[880px] px-4 pb-10 sm:px-8", d.stage === 0 && d.actions.length ? "pt-28" : "pt-20")}>
+      {/* The chips of actions sit at the top of the canvas; with them the flow starts lower. */}
+      <div className={cn("mx-auto w-full max-w-[880px] px-4 pb-10 sm:px-8", d.stage === 0 && d.actions.length ? "pt-16" : "pt-12")}>
         <div ref={stage} className={cn("relative w-full", !flow && "hidden")} style={{ height: g?.h ?? 380 }}>
           {g && flow && (
             <div className="absolute inset-0 animate-[fade-in_.36s_var(--ease-standard)]">
@@ -333,8 +335,8 @@ export function AgentFlow({ d }: { d: Draft }) {
                     role="button"
                     tabIndex={0}
                     aria-label={core.short || label(d, core.name)}
-                    onClick={() => setOpen(core.name)}
-                    onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && setOpen(core.name)}
+                    onClick={() => toggle(core.name)}
+                    onKeyDown={(e) => (e.key === "Enter" || e.key === " ") && toggle(core.name)}
                     onPointerEnter={(e) => e.pointerType === "mouse" && setHover(core.name)}
                     onPointerLeave={() => setHover(undefined)}
                     className={cn(
@@ -355,7 +357,7 @@ export function AgentFlow({ d }: { d: Draft }) {
                   </div>
                   <button
                     type="button"
-                    onClick={() => setOpen(core.name)}
+                    onClick={() => toggle(core.name)}
                     className={cn("absolute z-[1] grid min-w-0 rounded-md text-center", g.stacked && "text-left")}
                     style={{ left: g.caption.x, top: g.caption.y, width: g.caption.w }}
                   >
@@ -367,7 +369,7 @@ export function AgentFlow({ d }: { d: Draft }) {
                 </>
               )}
 
-              {limits && <Limits d={d} f={limits} box={g.limits} compact={g.stacked} active={open === limits.name} onOpen={() => setOpen(limits.name)} onHover={(on) => setHover(on ? limits.name : undefined)} />}
+              {limits && <Limits d={d} f={limits} box={g.limits} compact={g.stacked} active={open === limits.name} onOpen={() => toggle(limits.name)} onHover={(on) => setHover(on ? limits.name : undefined)} />}
 
               <svg className="pointer-events-none absolute inset-0 z-[2] overflow-visible" width={g.w} height={g.h} aria-hidden>
                 <g transform={`translate(${g.c.x} ${g.c.y})`}>
@@ -396,10 +398,10 @@ export function AgentFlow({ d }: { d: Draft }) {
             </legend>
             <div className="grid gap-2.5 sm:grid-cols-2">
               {shelf.map((f) => (
-                <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => setOpen(f.name)} />
+                <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => toggle(f.name)} />
               ))}
               {notes.map((f) => (
-                <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => setOpen(f.name)} note />
+                <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => toggle(f.name)} note />
               ))}
             </div>
           </fieldset>
@@ -579,7 +581,7 @@ function Inspector({ d, name, onClose }: { d: Draft; name?: string; onClose: () 
       inert={!name}
       className={cn(
         "absolute z-20 flex flex-col border bg-popover shadow-floating transition-transform duration-200 ease-[var(--ease-enter)]",
-        "inset-x-2 bottom-2 max-h-[75%] rounded-xl sm:inset-x-auto sm:bottom-3 sm:right-3 sm:top-[68px] sm:max-h-none sm:w-[380px]",
+        "inset-x-2 bottom-2 max-h-[75%] rounded-xl sm:inset-x-auto sm:bottom-3 sm:right-3 sm:top-3 sm:max-h-none sm:w-[380px]",
         name ? "translate-y-0 sm:translate-x-0" : "translate-y-[110%] sm:translate-x-[calc(100%+24px)] sm:translate-y-0",
       )}
     >
