@@ -94,7 +94,8 @@ export type Field = {
   min_items?: number;
   readonly_model?: boolean;
   // Where the field sits when the state is drawn as a flow (x-charter-node in the schema).
-  node?: "input" | "subject" | "limits" | "output" | "check" | "note";
+  // "none": not drawn in the flow; a view of the object leads to it.
+  node?: "input" | "subject" | "limits" | "output" | "check" | "note" | "none";
   // The label where the title does not fit (x-charter-short).
   short?: string;
 };

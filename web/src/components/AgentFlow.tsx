@@ -161,7 +161,7 @@ const reducedMotion = () =>
 
 export function AgentFlow({ d }: { d: Draft }) {
   const t = useT();
-  const fields = d.fields.filter((f) => !f.readonly_model);
+  const fields = d.fields.filter((f) => !f.readonly_model && f.node !== "none");
   const by = (n: NonNullable<Field["node"]>) => fields.filter((f) => f.node === n);
   // Without a subject there is nothing to draw a flow around: every field stands on the shelf.
   const core = by("subject")[0];

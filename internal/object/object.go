@@ -9,7 +9,7 @@
 //	x-charter-readonly: model    the model may not change the field
 //	x-charter-collection: true   an array of objects with an id, changed one item at a time
 //	x-charter-node: <place>      where the field sits when a window draws the state as a flow:
-//	                             input, subject, limits, output, check or note (see Nodes)
+//	                             input, subject, limits, output, check, note or none (see Nodes)
 //	x-charter-short: <label>     the label of the field where its title does not fit
 package object
 
@@ -45,7 +45,8 @@ type Field struct {
 // Nodes are the places a field may take in a flow: what comes in, the subject of the object in the
 // middle with its limits over it, what goes out, the check below, and a note beside. The core only
 // passes them to windows; nothing in the core acts on them.
-var Nodes = map[string]bool{"input": true, "subject": true, "limits": true, "output": true, "check": true, "note": true}
+// A field with "none" is not drawn in the flow at all: a view of the object leads to it.
+var Nodes = map[string]bool{"input": true, "subject": true, "limits": true, "output": true, "check": true, "note": true, "none": true}
 
 type propDoc struct {
 	Title       string          `json:"title"`
@@ -157,7 +158,7 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-readonly must be model", f.Name))
 		}
 		if p.Node != "" && !Nodes[p.Node] {
-			ps = append(ps, fmt.Sprintf("field %s: x-charter-node must be one of input, subject, limits, output, check, note", f.Name))
+			ps = append(ps, fmt.Sprintf("field %s: x-charter-node must be one of input, subject, limits, output, check, note, none", f.Name))
 		}
 		if p.Node == "subject" || p.Node == "limits" {
 			if single[p.Node] {
