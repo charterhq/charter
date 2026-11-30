@@ -74,6 +74,14 @@ agentctl runs ticket-triage           # CHARTER_URL, CHARTER_TOKEN
 
 See `deploy/compose/charter.env.example` for driver settings.
 
+## Journal
+
+Every run records its stages and the steps inside them: calls of the model and of tools, the action, the delivery of the answer. A step has its status, error, time and, for a model call, tokens and cost. Errors are masked: the keys, tokens and passwords of the settings never reach the journal.
+
+- The usage of a run (`usage` in `GET /v1/runs/{id}`) is the sum over all attempts, failed ones included, settled against the total the model driver reports.
+- `GET /v1/journal/runs` and `GET /v1/journal/runs/{id}` are for the platform team (`CHARTER_PLATFORM`, `CHARTER_PLATFORM_GROUP`); the web UI shows them in the "Journal" tab. The journal reads through a pool of its own and answers `503 unavailable` when the database is busy.
+- A run records at most 10 000 steps. A write of a step that does not finish in 2 s stops the writes of that attempt; the run goes on, and the journal notes how many steps it missed.
+
 ## Launches
 
 A scenario names logical sources in `spec.triggers`; a team's connection (`connections/<team>.yml`) binds them to its events. A source the connection does not list does not launch the agent for that team.
