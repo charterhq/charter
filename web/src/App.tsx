@@ -19,6 +19,7 @@ type BuilderView = typeof import("./components/Builder").default;
 let Builder: BuilderView | undefined;
 const builderCode = import("./components/Builder").then((m) => (Builder = m.default));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
+const Journal = lazy(() => import("./components/journal/Journal"));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -140,7 +141,7 @@ export default function App() {
       },
     },
     { id: "agents", label: t.palette.agents, run: () => setView("agents") },
-    { id: "journal", label: t.palette.journal, run: () => setView("journal") },
+    ...(d.platform ? [{ id: "journal", label: t.palette.journal, run: () => setView("journal") }] : []),
     { id: "analytics", label: t.palette.analytics, run: () => setView("analytics") },
     { id: "settings", label: t.palette.settings, run: () => setView("settings") },
     { id: "theme", label: dark ? t.palette.light : t.palette.dark, run: () => setDark(!dark) },
@@ -162,6 +163,7 @@ export default function App() {
           reduceMotion={reduceMotion}
           onReduceMotion={setReduceMotion}
           modelMissing={inside ? modelMissing : undefined}
+          platform={d.platform}
         />
         {view === "builder" && d.status === "empty" ? (
           <FirstAgent />
@@ -171,11 +173,15 @@ export default function App() {
           <Loading />
         ) : view === "builder" ? (
           Builder ? <Builder /> : <Loading />
-        ) : (
+        ) : view === "journal" && d.platform ? (
+          <Suspense fallback={<Loading />}>
+            <Journal />
+          </Suspense>
+        ) : view !== "journal" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}
           </main>
-        )}
+        ) : null}
       </div>
       {paletteUsed && (
         <Suspense>

@@ -32,15 +32,18 @@ export function TopBar(
     onPalette: () => void;
     // Settings the model driver needs, when the platform sees it is off.
     modelMissing?: string[];
+    // The journal is for the platform team only.
+    platform?: boolean;
   },
 ) {
   const t = useT();
+  const nav = NAV.filter((v) => v !== "journal" || props.platform);
   const narrow = useNarrow();
   // One pill slides under the active item instead of each item lighting up on its own.
-  const nav = useRef<HTMLElement>(null);
+  const navEl = useRef<HTMLElement>(null);
   const [pill, setPill] = useState<{ x: number; w: number; animate: boolean } | null>(null);
   useLayoutEffect(() => {
-    const el = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    const el = navEl.current?.querySelector<HTMLElement>('[aria-current="page"]');
     if (!el) return;
     // The first placement and resizes jump; only a change of view slides.
     const place = (animate: boolean) => setPill({ x: el.offsetLeft, w: el.offsetWidth, animate });
@@ -50,7 +53,7 @@ export function TopBar(
     const ro = new ResizeObserver(() => (subscribed ? place(false) : (subscribed = true)));
     ro.observe(el);
     return () => ro.disconnect();
-  }, [props.view, props.signedIn, t]);
+  }, [props.view, props.signedIn, props.platform, t]);
 
   return (
     <>
@@ -62,7 +65,7 @@ export function TopBar(
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
         {props.signedIn && <span className="min-w-0 truncate text-[15px] font-semibold sm:hidden">{navLabel(t, props.view)}</span>}
         {props.signedIn && (
-          <nav ref={nav} className="relative hidden min-w-0 gap-0.5 sm:ml-2 sm:flex">
+          <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 sm:ml-2 sm:flex">
             {pill && (
               <span
                 aria-hidden
@@ -73,7 +76,7 @@ export function TopBar(
                 style={{ transform: `translateX(${pill.x}px)`, width: pill.w }}
               />
             )}
-            {NAV.map((n) => (
+            {nav.map((n) => (
               <button
                 key={n}
                 onClick={() => props.onView(n)}
@@ -105,7 +108,7 @@ export function TopBar(
               {...props}
               extra={
                 narrow
-                  ? NAV.map((n) => ({ key: `nav-${n}`, label: navLabel(t, n), checked: props.view === n, onSelect: () => props.onView(n) }))
+                  ? nav.map((n) => ({ key: `nav-${n}`, label: navLabel(t, n), checked: props.view === n, onSelect: () => props.onView(n) }))
                   : undefined
               }
             />

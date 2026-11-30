@@ -1,0 +1,149 @@
+import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Skeleton } from "../arc/skeleton/skeleton";
+import { useT } from "@/i18n";
+import { journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type RunDetail } from "@/lib/journal";
+import { StepDetail } from "./StepDetail";
+import { StepTree } from "./StepTree";
+import { money, runMs, seconds, shown, tokens } from "./format";
+import { StatusBadge } from "./StatusBadge";
+
+// A running run is polled this often for the steps that changed.
+const POLL_MS = 5000;
+
+export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
+  const n = Number(e.data.count ?? 0);
+  if (e.kind === "step.dropped") return t.journal.event.dropped(n);
+  if (e.kind === "steps.truncated") return t.journal.event.truncated(n);
+  if (e.kind === "usage.reconciled") return t.journal.event.reconciled;
+  return e.kind;
+}
+
+export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: () => void; onStep: (d: -1 | 1) => void }) {
+  const t = useT();
+  const p = t.journal.panel;
+  const [detail, setDetail] = useState<RunDetail>();
+  const [failed, setFailed] = useState(false);
+  const [sel, setSel] = useState<number>();
+  const [now, setNow] = useState(() => Date.now());
+  const asOf = useRef<string>(undefined);
+
+  useEffect(() => {
+    let live = true;
+    let timer = 0;
+    setDetail(undefined);
+    setFailed(false);
+    setSel(undefined);
+    asOf.current = undefined;
+    const load = () => {
+      journalRun(run.id, asOf.current)
+        .then((d) => {
+          if (!live) return;
+          setDetail((old) => (old && asOf.current ? { ...d, steps: mergeSteps(old.steps, d.steps), events: mergeEvents(old.events, d.events) } : d));
+          asOf.current = d.as_of;
+          setNow(Date.parse(d.as_of));
+          // a run still going is asked again; a hidden tab waits until it is shown
+          if (d.run.state !== "done") timer = window.setTimeout(load, POLL_MS);
+        })
+        .catch(() => live && setFailed(true));
+    };
+    load();
+    return () => {
+      live = false;
+      window.clearTimeout(timer);
+    };
+  }, [run.id]);
+
+  const r = detail?.run ?? run;
+  const step = detail?.steps.find((s) => s.seq === sel);
+  const stages = detail?.steps.filter((s) => s.kind === "stage") ?? [];
+  const repeated = [...new Set(stages.filter((s) => s.attempt > 1 || s.status !== "ok").map((s) => s.state))]
+    .map((state) => [state, stages.filter((s) => s.state === state).length] as const)
+    .filter(([, n]) => n > 1);
+  const noSteps = detail && !detail.legacy && r.state === "done" && shown(r) !== "ok" && !detail.steps.some((s) => s.kind !== "stage");
+
+  return (
+    <aside
+      aria-label={r.id}
+      className="flex min-h-0 flex-col overflow-hidden bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 lg:sticky lg:top-3 lg:max-h-[calc(100vh-88px)] lg:rounded-xl lg:border lg:shadow-panel"
+    >
+      <header className="flex items-center gap-2 border-b px-4 py-3">
+        <StatusBadge s={shown(r)} />
+        <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground">{r.id}</span>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <button aria-label={p.prev} onClick={() => onStep(-1)} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface">
+            <ChevronLeft size={16} />
+          </button>
+          <button aria-label={p.next} onClick={() => onStep(1)} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface">
+            <ChevronRight size={16} />
+          </button>
+          <button aria-label={p.close} onClick={onClose} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface">
+            <X size={16} />
+          </button>
+        </div>
+      </header>
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-[13px] sm:grid-cols-4">
+          {[
+            [p.agent, `${r.agent} · ${r.scenario}`],
+            [p.trigger, r.trigger || "–"],
+            [p.duration, seconds(runMs(r, now)) + (r.wait_ms ? ` (${p.waited(seconds(r.wait_ms))})` : "")],
+            [p.usage, `${tokens(r.tokens_in + r.tokens_out) || 0} · ${money(r.cost, r.cost_unknown)}`],
+          ].map(([k, v]) => (
+            <div key={k} className="min-w-0">
+              <div className="text-[11px] text-faint">{k}</div>
+              <div className="truncate">{v}</div>
+            </div>
+          ))}
+        </div>
+        {detail?.run.error && (
+          <div className="border-b px-4 py-3 text-[13px]">
+            <div className="mb-1 text-[11px] text-faint">{p.error}</div>
+            <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
+          </div>
+        )}
+        {detail?.wait && detail.wait.state === "open" && (
+          <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
+        )}
+        <div className="px-4 py-3">
+          <div className="mb-2 flex items-center gap-2">
+            <span className="text-[13px] font-medium">{p.steps}</span>
+            {repeated.length > 0 && <span className="ml-auto text-[12px] text-faint">{repeated.map(([s, n]) => p.attempts(s, n)).join(" · ")}</span>}
+          </div>
+          {failed ? (
+            <div className="text-[13px] text-destructive">{t.journal.failed}</div>
+          ) : !detail ? (
+            <Skeleton lines={6} label={p.steps} />
+          ) : (
+            <>
+              {detail.legacy && (
+                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">
+                  <span className="font-medium text-foreground">{p.legacy}.</span> {p.legacyHint}
+                </div>
+              )}
+              {noSteps && <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.noSteps}</div>}
+              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} now={now} />
+            </>
+          )}
+        </div>
+        {detail && (
+          <div className="border-t px-4 py-3">
+            {step ? <StepDetail step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
+          </div>
+        )}
+        {detail && detail.events.length > 0 && (
+          <div className="border-t px-4 py-3 text-[13px]">
+            <div className="mb-1.5 text-[11px] text-faint">{p.events}</div>
+            <ul className="space-y-1">
+              {detail.events.map((e) => (
+                <li key={e.id} className="text-muted-foreground">
+                  {eventText(e, t)}
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
+      </div>
+    </aside>
+  );
+}
