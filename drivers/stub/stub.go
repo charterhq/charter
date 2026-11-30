@@ -31,6 +31,11 @@ type Model struct {
 	// Pause waits before an event of the kind, as the work it stands for would take; it waits even
 	// when nobody listens to Progress.
 	Pause map[driver.StepEventKind]time.Duration
+	// Errors fail the calls in order, after their Steps, with the usage of the attempt; a nil entry
+	// lets that call answer.
+	Errors []error
+	// Usage is what each call consumed instead of the fixed usage of the stub.
+	Usage *driver.Usage
 }
 
 func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
@@ -49,6 +54,14 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	if len(m.Outputs) > 0 {
 		out = m.Outputs[min(n, len(m.Outputs))-1]
 	}
+	var fail error
+	if n <= len(m.Errors) {
+		fail = m.Errors[n-1]
+	}
+	usage := driver.Usage{InputTokens: 100, OutputTokens: 20, Model: "stub", Provider: "stub", FinishReason: "stop"}
+	if m.Usage != nil {
+		usage = *m.Usage
+	}
 	m.mu.Unlock()
 	if block {
 		<-ctx.Done()
@@ -66,10 +79,10 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			req.Progress(ev)
 		}
 	}
-	return driver.StepResult{
-		Output: json.RawMessage(out),
-		Usage:  driver.Usage{InputTokens: 100, OutputTokens: 20, Model: "stub", Provider: "stub", FinishReason: "stop"},
-	}, nil
+	if fail != nil {
+		return driver.StepResult{Usage: usage}, fail
+	}
+	return driver.StepResult{Output: json.RawMessage(out), Usage: usage}, nil
 }
 
 // InputAt returns the input of the i-th call (0-based).
