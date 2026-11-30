@@ -80,7 +80,7 @@ func exists(t *testing.T, pool *pgxpool.Pool, id string) bool {
 // refs counts what points at a run.
 func refs(t *testing.T, pool *pgxpool.Pool, id string) int {
 	n := 0
-	for _, table := range []string{"waits", "drafts", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
 		n += count(t, pool, `SELECT count(*) FROM `+table+` WHERE run_id = $1`, id)
 	}
 	return n
@@ -232,5 +232,29 @@ func TestRetentionSkipsLockedAndForgetsDeliveries(t *testing.T) {
 	id, dup, err := eng.Accept(ctx, "alert-triage", "triage", envelope("d0", "fp0"))
 	if err != nil || dup || id == ids[0] {
 		t.Fatalf("a repeated delivery after retention: %s dup %v err %v", id, dup, err)
+	}
+}
+
+// Runs of many steps: a batch deletes no more than 50 000 steps, but always one run, and the budget
+// is checked after each batch. The events of a run go with it.
+func TestRetentionBatchBySteps(t *testing.T) {
+	pool := newDB(t)
+	ids := finishedRuns(t, pool, 6)
+	age(t, pool, 100, ids...)
+	exec(t, pool, `INSERT INTO run_steps (run_id, state, attempt, kind, parent_seq, status, started_at, finished_at)
+		SELECT r.id, 'model', 1, 'tool_call', 1, 'ok', now(), now() FROM runs r, generate_series(1, 10000) WHERE r.id = ANY($1::uuid[])`, ids)
+	exec(t, pool, `UPDATE runs SET steps = 10000 WHERE id = ANY($1::uuid[])`, ids)
+	exec(t, pool, `INSERT INTO journal_events (kind, run_id, data) SELECT 'step.dropped', id, '{"count": 1}' FROM runs WHERE id = ANY($1::uuid[])`, ids)
+	eng := retainer(t, pool, 30, false, time.Nanosecond)
+	if n, done, err := eng.Retain(context.Background()); err != nil || n != 5 || done {
+		t.Fatalf("first Retain (%d, %v, %v), want (5, false)", n, done, err)
+	}
+	if n, done, err := eng.Retain(context.Background()); err != nil || n != 1 || !done {
+		t.Fatalf("second Retain (%d, %v, %v), want (1, true)", n, done, err)
+	}
+	for _, id := range ids {
+		if exists(t, pool, id) || refs(t, pool, id) != 0 {
+			t.Fatalf("run %s left with %d references", id, refs(t, pool, id))
+		}
 	}
 }

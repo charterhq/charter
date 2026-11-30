@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
 )
@@ -49,61 +48,97 @@ func (w *retentionWorker) Work(ctx context.Context, _ *river.Job[retentionArgs])
 	return nil
 }
 
-// Retain deletes finished runs without an object and a conversation that finished more than
-// RetentionDays ago, with everything that points at them, in batches of one transaction each. It
-// stops when nothing is left (done) or its time budget is spent. Runs being worked on are skipped,
-// not waited for.
-func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err error) {
-	if e.retentionDays <= 0 {
-		return 0, true, nil
-	}
-	stop := time.Now().Add(e.retainBudget)
-	cutoff := e.now().AddDate(0, 0, -e.retentionDays)
-	for {
-		n, err := e.retainBatch(ctx, cutoff)
-		deleted += n
-		if err != nil || n < retentionBatch {
-			return deleted, err == nil, err
-		}
-		if !time.Now().Before(stop) {
-			return deleted, false, nil
-		}
-	}
+// retainStep is one kind of what retention deletes: a batch deletes some in one transaction and says
+// whether more is left.
+type retainStep struct {
+	days  int // 0 – the step does not run
+	batch func(ctx context.Context, cutoff time.Time) (n int64, more bool, err error)
 }
 
-// retainBatch deletes up to one batch of runs. A run an object field still points at stays: its
-// reference has no cascade. With ClickHouse a run whose record is not shipped yet stays too.
-func (e *Engine) retainBatch(ctx context.Context, cutoff time.Time) (int64, error) {
+// Retain deletes, step by step, what is older than its retention: for now finished runs without an
+// object and a conversation that finished more than RetentionDays ago, with everything that points
+// at them. Each batch is one transaction; the time budget is checked after each, and what is left
+// waits for the next job (done is false). Runs being worked on are skipped, not waited for.
+func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err error) {
+	stop := time.Now().Add(e.retainBudget)
+	for _, s := range []retainStep{{days: e.retentionDays, batch: e.retainRuns}} {
+		if s.days <= 0 {
+			continue
+		}
+		cutoff := e.now().AddDate(0, 0, -s.days)
+		for {
+			n, more, err := s.batch(ctx, cutoff)
+			deleted += n
+			if err != nil {
+				return deleted, false, err
+			}
+			if !more {
+				break
+			}
+			if !time.Now().Before(stop) {
+				return deleted, false, nil
+			}
+		}
+	}
+	return deleted, true, nil
+}
+
+// retainStepsBatch bounds the steps one batch of runs deletes: a run of 10 000 steps does not turn a
+// batch into millions of rows.
+const retainStepsBatch = 50000
+
+// retainRuns deletes up to one batch of runs: at most 500, and no more than 50 000 steps between
+// them, but always one. A run an object field still points at stays: its reference has no cascade.
+// With ClickHouse a run whose record is not shipped yet stays too.
+func (e *Engine) retainRuns(ctx context.Context, cutoff time.Time) (int64, bool, error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, `
-		SELECT r.id FROM runs r
-		WHERE r.state = 'done' AND r.object_id IS NULL AND r.finished_at < $1
-		  AND NOT EXISTS (SELECT 1 FROM conversation_messages m WHERE m.run_id = r.id)
-		  AND NOT EXISTS (SELECT 1 FROM object_fields f WHERE f.run_id = r.id)
-		  AND NOT EXISTS (SELECT 1 FROM waits w WHERE w.run_id = r.id AND w.resolved_at IS NULL)
-		  AND (NOT $2 OR NOT EXISTS (SELECT 1 FROM journal_outbox j WHERE j.run_id = r.id AND j.shipped_at IS NULL))
-		ORDER BY r.finished_at LIMIT $3
-		FOR UPDATE OF r SKIP LOCKED`, cutoff, e.drv.Journal != nil, retentionBatch)
+		WITH picked AS (
+			SELECT r.id, r.finished_at, coalesce(r.steps, 0) AS steps FROM runs r
+			WHERE r.state = 'done' AND r.object_id IS NULL AND r.finished_at < $1
+			  AND NOT EXISTS (SELECT 1 FROM conversation_messages m WHERE m.run_id = r.id)
+			  AND NOT EXISTS (SELECT 1 FROM object_fields f WHERE f.run_id = r.id)
+			  AND NOT EXISTS (SELECT 1 FROM waits w WHERE w.run_id = r.id AND w.resolved_at IS NULL)
+			  AND (NOT $2 OR NOT EXISTS (SELECT 1 FROM journal_outbox j WHERE j.run_id = r.id AND j.shipped_at IS NULL))
+			ORDER BY r.finished_at LIMIT $3
+			FOR UPDATE OF r SKIP LOCKED),
+		counted AS (
+			SELECT id, sum(steps) OVER (ORDER BY finished_at, id) AS total,
+			       row_number() OVER (ORDER BY finished_at, id) AS n, count(*) OVER () AS picked
+			FROM picked)
+		SELECT id, picked FROM counted WHERE total <= $4 OR n = 1 ORDER BY n`,
+		cutoff, e.drv.Journal != nil, retentionBatch, retainStepsBatch)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
-	if err != nil || len(ids) == 0 {
-		return 0, err
+	var ids []uuid.UUID
+	var picked int64
+	for rows.Next() {
+		var id uuid.UUID
+		if err := rows.Scan(&id, &picked); err != nil {
+			rows.Close()
+			return 0, false, err
+		}
+		ids = append(ids, id)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil || len(ids) == 0 {
+		return 0, false, err
 	}
 	// what points at a run goes first: none of these references cascades
-	for _, table := range []string{"waits", "drafts", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
 		col := "run_id"
 		if table == "runs" {
 			col = "id"
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM `+table+` WHERE `+col+` = ANY($1)`, ids); err != nil {
-			return 0, err
+			return 0, false, err
 		}
 	}
-	return int64(len(ids)), tx.Commit(ctx)
+	more := picked == retentionBatch || int64(len(ids)) < picked
+	return int64(len(ids)), more, tx.Commit(ctx)
 }
