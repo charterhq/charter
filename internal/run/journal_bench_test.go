@@ -13,7 +13,8 @@ import (
 )
 
 // SC-004: how much writing the steps of a run costs. 200 runs one after another, three series; a run
-// is three model calls and five tool calls of the stub with their pauses. Compare the medians with the
+// is three model calls and five tool calls of the stub with their pauses, and the delivery of the
+// answer to the stub chat: nine substeps. Compare the medians with the
 // same test on the core before the journal (spec 004, research R21).
 //
 //	CHARTER_BENCH=1 CHARTER_TEST_DATABASE_URL=... go test -run SC004 -timeout 30m ./internal/run
@@ -59,9 +60,13 @@ func TestSC004Bench(t *testing.T) {
 		sort.Float64s(ms)
 		dropped := 0
 		var exists bool
-		_ = pool.QueryRow(ctx, `SELECT to_regclass('journal_events') IS NOT NULL`).Scan(&exists)
-		if exists {
-			_ = pool.QueryRow(ctx, `SELECT count(*) FROM journal_events WHERE type = 'step.dropped'`).Scan(&dropped)
+		if err := pool.QueryRow(ctx, `SELECT to_regclass('journal_events') IS NOT NULL`).Scan(&exists); err != nil {
+			t.Fatal(err)
+		}
+		if exists { // the core before the journal has no events: nothing is dropped there
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM journal_events WHERE kind = 'step.dropped'`).Scan(&dropped); err != nil {
+				t.Fatal(err)
+			}
 		}
 		t.Logf("SC004 series=%d median_ms=%.1f dropped=%d", series, ms[len(ms)/2], dropped)
 	}
