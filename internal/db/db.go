@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"fmt"
 	"io/fs"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -17,9 +18,17 @@ import (
 	"github.com/charterhq/charter/migrations"
 )
 
-// Open connects to PostgreSQL and checks the connection.
-func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, url)
+// Open connects to PostgreSQL and checks the connection. The pool has at least atLeast connections
+// unless the URL sets pool_max_conns; 0 keeps the default of pgxpool.
+func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	if !strings.Contains(url, "pool_max_conns") && int32(atLeast) > cfg.MaxConns {
+		cfg.MaxConns = int32(atLeast)
+	}
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}

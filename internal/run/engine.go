@@ -17,10 +17,14 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 )
 
-// Config tunes the engine. Zero values mean production defaults.
+// Config tunes the engine. Zero values mean production defaults – Workers DefaultWorkers, StepTimeout
+// 10m, RescueAfter StepTimeout + 5m, ShipInterval 10s, ScheduleInterval 1m, ScheduleLookback 10m,
+// ScheduleLocation UTC, RetentionBudget 4m, the retry policy of River – except Masker: nil masks
+// nothing, which only tests do.
 type Config struct {
 	Workers           int
 	FetchPollInterval time.Duration
@@ -44,7 +48,15 @@ type Config struct {
 	BodyRetentionDays int
 	// RetentionBudget is how long one retention job deletes before it waits its turn again (4m).
 	RetentionBudget time.Duration
+	// Masker masks the secrets of the installation in errors of steps and runs and in journal events.
+	Masker *secret.Masker
+	// RetryPolicy is when River repeats a failed step; nil is the policy of River.
+	RetryPolicy river.ClientRetryPolicy
 }
+
+// DefaultWorkers is how many steps run at once by default; the main pool of the database is sized
+// for them.
+const DefaultWorkers = 20
 
 // Engine owns runs: it accepts launches, drives the state machine and resolves waits.
 type Engine struct {
@@ -60,6 +72,9 @@ type Engine struct {
 
 	retentionDays int
 	retainBudget  time.Duration
+	rescueAfter   time.Duration
+
+	mask *secret.Masker
 }
 
 // ErrNoVersion means the agent has no applied package version.
@@ -91,7 +106,7 @@ var errStale = errors.New("run state changed concurrently")
 // New builds an engine with a River client on the same database.
 func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	if cfg.Workers == 0 {
-		cfg.Workers = 20
+		cfg.Workers = DefaultWorkers
 	}
 	if cfg.StepTimeout == 0 {
 		cfg.StepTimeout = 10 * time.Minute
@@ -118,7 +133,8 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 		cfg.RetentionBudget = defaultRetainTime
 	}
 	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
-		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget}
+		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
+		rescueAfter: cfg.RescueAfter, mask: cfg.Masker}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &stepWorker{e: e})
@@ -161,6 +177,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 		// River reports every poll at INFO; the core keeps only its warnings and errors.
 		Logger:       slog.New(minLevel{h: cfg.Logger.Handler(), min: slog.LevelWarn}),
 		PeriodicJobs: periodic,
+		RetryPolicy:  cfg.RetryPolicy,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("river client: %w", err)
@@ -183,6 +200,10 @@ func (e *Engine) Start(ctx context.Context) error {
 	}
 	return e.client.Start(ctx)
 }
+
+// RescueAfter is how long a step of a crashed process stays taken before River returns it to the
+// queue: a run open longer than that is stuck.
+func (e *Engine) RescueAfter() time.Duration { return e.rescueAfter }
 
 // Stop waits for running steps to finish.
 func (e *Engine) Stop(ctx context.Context) error { return e.client.Stop(ctx) }

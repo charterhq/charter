@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 )
 
@@ -45,7 +46,7 @@ func runMain(log *slog.Logger, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.Open(ctx, url)
+	pool, err := db.Open(ctx, url, run.DefaultWorkers+5) // the workers and the API share the pool
 	if err != nil {
 		return err
 	}
@@ -123,7 +124,12 @@ func runMain(log *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
-		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention})
+		secrets, err := config.Secrets()
+		if err != nil {
+			return err
+		}
+		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
+			Masker: secret.New(secrets)})
 		if err != nil {
 			return err
 		}
