@@ -74,7 +74,7 @@ func startWith(t *testing.T, pool *pgxpool.Pool, drv driver.Set, log *warnings) 
 func attempts(t *testing.T, pool *pgxpool.Pool, id string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT coalesce(max(attempt), 0) FROM run_steps WHERE run_id = $1`, id).Scan(&n); err != nil {
+	if err := pool.QueryRow(context.Background(), `SELECT coalesce(max(attempt), 0) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n

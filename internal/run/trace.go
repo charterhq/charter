@@ -15,7 +15,7 @@ func (e *Engine) exportTrace(ctx context.Context, r runRow, status string, finis
 		return
 	}
 	rows, err := e.pool.Query(ctx, `
-		SELECT state, outcome, attempt, started_at, finished_at FROM run_steps WHERE run_id = $1 ORDER BY seq`, r.ID)
+		SELECT state, outcome, attempt, started_at, finished_at FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL ORDER BY seq`, r.ID)
 	if err != nil {
 		e.log.Warn("trace: read steps", "run_id", r.ID, "err", err)
 		return

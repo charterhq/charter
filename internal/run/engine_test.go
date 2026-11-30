@@ -115,7 +115,7 @@ func TestHappyPath(t *testing.T) {
 		t.Fatalf("posts %d", ch.PostCount())
 	}
 	var steps int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1`, id).Scan(&steps)
+	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&steps)
 	if steps != 8 { // accepted..responding, recording -> done; no approval, no execution
 		t.Fatalf("steps %d", steps)
 	}
