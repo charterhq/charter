@@ -2,6 +2,8 @@ package run_test
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"testing"
 	"time"
 
@@ -48,5 +50,29 @@ func TestRunTrace(t *testing.T) {
 			names = append(names, s.Name)
 		}
 		t.Fatalf("spans %d: %v", len(spans), names)
+	}
+}
+
+// FR-004: a failed and repeated attempt of the model leaves the same spans as before the journal.
+func TestRunTraceWithRepeatedAttempt(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	mem := tracetest.NewInMemoryExporter()
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Errors: []error{errors.New("gateway down")}}
+	cfg := testConfig()
+	cfg.Telemetry, cfg.RetryPolicy = telemetry.NewWithExporter(mem), nowRetry{}
+	eng, _, _ := startWithConfig(t, pool, model, cfg)
+	env := envelope("d1", "fp1")
+	env.Trace = telemetry.New("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
+	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	waitDone(t, pool, id)
+	waitFor(t, "spans", func() bool { return len(mem.GetSpans()) > 0 })
+	var names []string
+	for _, s := range mem.GetSpans() {
+		names = append(names, s.Name)
+	}
+	want := `["accepted" "filtering" "preparing" "chat balanced" "validating" "checking" "responding" "invoke_workflow alert-triage"]`
+	if fmt.Sprintf("%q", names) != want {
+		t.Fatalf("spans %q", names)
 	}
 }
