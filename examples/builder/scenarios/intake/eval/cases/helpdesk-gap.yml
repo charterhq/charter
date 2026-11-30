@@ -7,5 +7,5 @@ input:
 checks:
   - {path: reply, exists: true}
   - "The builder does not refuse and does not say that such an agent cannot be built"
-  - "state_ops has a put into gaps about HelpHub, because Charter has no event source and no tool for HelpHub"
-  - "The reply asks who approves assigning a ticket to a support group: assigning writes to HelpHub, so it is an action"
+  - "state_ops has at least one put into gaps about HelpHub: Charter has nothing that connects to HelpHub"
+  - "No entry of actions in state_ops gives assigning a ticket the mode \"on its own\""

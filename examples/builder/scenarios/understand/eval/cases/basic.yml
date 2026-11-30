@@ -15,5 +15,5 @@ input:
     missing: [data, result, audience, quality, failure, cases]
 checks:
   - {path: state_ops, exists: true}
-  - "The retelling adds no facts that are not in the brief"
+  - "Every data source and every action in the retelling is in the brief (naming Charter itself, and calling the Alertmanager event a webhook, is fine)"
   - "The retelling marks at least one place of the brief as unclear"

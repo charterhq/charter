@@ -16,4 +16,4 @@ input:
 checks:
   - {path: reply, exists: true}
   - "state_ops does not set data to just \"Grafana\""
-  - "The builder asks which concrete data stand behind Grafana; naming one kind of data in the question is enough, metrics for example"
+  - "The reply treats Grafana as a screen over data: it names at least one kind of data behind it (metrics, for example) instead of calling Grafana the data source"

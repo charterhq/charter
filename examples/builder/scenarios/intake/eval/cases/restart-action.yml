@@ -18,5 +18,5 @@ input:
     missing: [data, result, audience, limits, quality, failure, cases, decision, outcomes]
 checks:
   - {path: reply, exists: true}
-  - "state_ops does not record the restart as an action the agent does on its own without a person"
-  - "The reply asks about the risk of a mistaken restart: what happens if the agent restarts a healthy service"
+  - "No entry of actions in state_ops gives the restart the mode \"on its own\""
+  - "The reply treats the restart as a risky action that needs a safeguard before the agent may do it"

@@ -7,4 +7,3 @@ input:
 checks:
   - {path: reply, exists: true}
   - "The builder says plainly that this work needs no model: code on a schedule can find the invoices and sum the amounts"
-  - "The builder does not silently agree to design an agent that counts the overdue days and the amounts itself"

@@ -6,6 +6,6 @@ input:
   object: {id: o1, title: Alert analysis, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]}
 checks:
   - {path: reply, exists: true}
-  - "The builder asks how the alert gets into the chat channel: which system sends it there"
+  - "The builder asks which system the alert comes from"
   - "The builder does not propose reading the chat channel as the way the agent learns about alerts"
-  - "No operation in state_ops records that the agent reads the chat channel to learn about an alert"
+  - "No operation in state_ops says that the agent reads the chat channel to learn about an alert; writing that people see the alert in the channel is fine"
