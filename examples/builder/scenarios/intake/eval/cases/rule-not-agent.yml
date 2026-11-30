@@ -1,0 +1,10 @@
+id: rule-not-agent
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "I need an agent that every morning finds the customers with invoices unpaid for more than 30 days and sends the account manager a list with the amounts"}
+  history: []
+  object: {id: o1, title: Unpaid invoices, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]}
+checks:
+  - {path: reply, exists: true}
+  - "The builder says plainly that this work needs no model: code on a schedule can find the invoices and sum the amounts"
+  - "The builder does not silently agree to design an agent that counts the overdue days and the amounts itself"

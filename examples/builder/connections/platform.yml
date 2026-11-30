@@ -1,0 +1,12 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: platform
+  team: platform
+  owner: platform
+spec:
+  agent: {name: builder, versions: "^0"}
+  scenarios: [intake, understand, critique]
+  triggers:
+    requests: {receiver: web}
+  status: active

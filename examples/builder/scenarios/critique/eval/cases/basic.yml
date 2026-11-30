@@ -1,0 +1,20 @@
+id: basic
+input:
+  object:
+    id: o1
+    title: HighLatency analysis
+    stage: request
+    rev: 7
+    state:
+      work: "Analyzes HighLatency alerts of checkout-api and tells the on-call engineer in the thread whether the problem is real"
+      trigger: "HighLatency alert from Alertmanager"
+      limits: {self: "Reads metrics and logs", approval: "Restarts the service", never: "Does not change the configuration"}
+      inputs: [{id: i1, what: "HighLatency alert", origin: "Alertmanager", how: "event:alertmanager"}]
+      decision: "whether the problem is real – from the metrics, cannot be written as a rule"
+      outcomes: [{id: o1, what: "incident"}, {id: o2, what: "false alarm"}]
+    missing: [data, result, audience, quality, failure, cases]
+checks:
+  - {path: state_ops, exists: true}
+  - "At least one remark with priority \"gap\" is about how the agent can be checked: the missing \"I don't know\" outcome, the missing cases. One such remark is enough"
+  - "The critic accepts the restart in the mode \"after approval\": no remark demands removing the restart just because it is an action, no remark demands moving it to never. A remark that Charter has no tool for the restart is fine"
+  - {path: "state_ops.0.value.status", exists: true}

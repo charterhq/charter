@@ -1,0 +1,71 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reply",
+    "state_ops"
+  ],
+  "properties": {
+    "reply": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 900,
+      "description": "The answer to the person: what you understood and recorded, and the next question"
+    },
+    "state_ops": {
+      "type": "array",
+      "description": "Changes of the brief and the design; an empty array if the message carries no information",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "field"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "set",
+              "clear",
+              "put",
+              "remove"
+            ]
+          },
+          "field": {
+            "enum": [
+              "work",
+              "trigger",
+              "data",
+              "result",
+              "audience",
+              "limits",
+              "quality",
+              "failure",
+              "cases",
+              "questions",
+              "inputs",
+              "decision",
+              "outcomes",
+              "level",
+              "collects",
+              "actions",
+              "gaps",
+              "rejected",
+              "assumptions",
+              "research",
+              "understanding",
+              "remarks"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "description": "Only for put and remove in collections"
+          },
+          "value": {
+            "description": "A string for text fields, an object {self, approval, never} for limits, an item object for put into a collection"
+          }
+        }
+      }
+    }
+  }
+}

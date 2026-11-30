@@ -1,0 +1,361 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "work",
+    "trigger",
+    "data",
+    "result",
+    "audience",
+    "limits",
+    "quality",
+    "failure",
+    "inputs",
+    "decision",
+    "outcomes"
+  ],
+  "properties": {
+    "work": {
+      "type": "string",
+      "x-charter-node": "subject",
+      "x-charter-short": "Agent",
+      "title": "What work the agent does",
+      "description": "One job, in one or two sentences. Who does it now and what happens without the agent?"
+    },
+    "trigger": {
+      "type": "string",
+      "x-charter-node": "input",
+      "x-charter-short": "Start",
+      "title": "When it takes up the work",
+      "description": "What starts the agent: an event, a schedule, a message from a person? How often?"
+    },
+    "data": {
+      "type": "string",
+      "x-charter-node": "input",
+      "x-charter-short": "Data",
+      "title": "What information it needs and where it lives",
+      "description": "Which systems and data does it read? Is there personal data or trade secrets?"
+    },
+    "result": {
+      "type": "string",
+      "x-charter-node": "output",
+      "x-charter-short": "Result",
+      "title": "What a good result looks like",
+      "description": "What does the agent give back and in what form? Best is an example of a good answer on a real case."
+    },
+    "audience": {
+      "type": "string",
+      "x-charter-node": "output",
+      "x-charter-short": "Audience",
+      "title": "Whom the agent answers",
+      "description": "Where and to whom does it write? Who may talk to it?"
+    },
+    "limits": {
+      "type": "object",
+      "x-charter-node": "limits",
+      "x-charter-short": "Limits",
+      "title": "What the agent does on its own and what it never does",
+      "description": "What does it do on its own, what after a person approves, and what never?",
+      "additionalProperties": false,
+      "properties": {
+        "self": {
+          "type": "string",
+          "title": "on its own"
+        },
+        "approval": {
+          "type": "string",
+          "title": "after approval"
+        },
+        "never": {
+          "type": "string",
+          "title": "never"
+        }
+      }
+    },
+    "quality": {
+      "type": "string",
+      "x-charter-node": "check",
+      "x-charter-short": "Quality",
+      "title": "How we know the agent works well",
+      "description": "Quality measures and the criterion for leaving shadow mode: period, number of runs, thresholds."
+    },
+    "failure": {
+      "type": "string",
+      "x-charter-node": "output",
+      "x-charter-short": "On failure",
+      "title": "If something goes wrong",
+      "description": "What happens if the agent is wrong, silent or down? How does the process live without it?"
+    },
+    "cases": {
+      "type": "array",
+      "x-charter-node": "check",
+      "x-charter-short": "Cases",
+      "title": "Real cases",
+      "description": "5–10 cases from the past: what came in, what actually happened, what the right answer is.",
+      "minItems": 5,
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "came": {
+            "type": "string",
+            "title": "What came in"
+          },
+          "actual": {
+            "type": "string",
+            "title": "What actually happened"
+          },
+          "answer": {
+            "type": "string",
+            "title": "The right answer of the agent"
+          }
+        }
+      }
+    },
+    "questions": {
+      "type": "string",
+      "x-charter-node": "note",
+      "x-charter-short": "Open questions",
+      "title": "Open questions"
+    },
+    "inputs": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Inputs",
+      "title": "Inputs",
+      "description": "What comes to the agent, where does it originate and how does it reach the agent?",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "title": "What"
+          },
+          "origin": {
+            "type": "string",
+            "title": "Where it originates"
+          },
+          "how": {
+            "type": "string",
+            "title": "How it reaches the agent"
+          }
+        }
+      },
+      "minItems": 1
+    },
+    "decision": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Decision",
+      "title": "What decision the model makes",
+      "description": "At which fork is the model needed and why can it not be written as a rule?"
+    },
+    "outcomes": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Outcomes",
+      "title": "Outcomes",
+      "description": "Which answers can the agent give, including \"I don't know\"? Which cases cover them?",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "title": "Outcome"
+          },
+          "cases": {
+            "type": "string",
+            "title": "Cases"
+          }
+        }
+      },
+      "minItems": 2
+    },
+    "level": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Level",
+      "title": "Level",
+      "description": "A model call, a process with steps or an agent with tools – and why not lower?"
+    },
+    "collects": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Facts",
+      "title": "What code collects, what the agent looks for",
+      "description": "Which facts are known in advance and come in the input, and what does the agent look for itself?"
+    },
+    "actions": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Actions",
+      "title": "Actions",
+      "description": "What does the agent do: on its own, after approval, never; what is the risk?",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "title": "Action"
+          },
+          "mode": {
+            "type": "string",
+            "title": "Mode"
+          },
+          "risk": {
+            "type": "string",
+            "title": "Risk"
+          }
+        }
+      }
+    },
+    "gaps": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Gaps",
+      "title": "What Charter lacks",
+      "description": "What does Charter lack for this agent: an event source, tools, access, a data class?",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "what": {
+            "type": "string",
+            "title": "What is missing"
+          },
+          "kind": {
+            "type": "string",
+            "title": "Kind"
+          },
+          "blocking": {
+            "type": "string",
+            "title": "Blocking"
+          }
+        }
+      }
+    },
+    "rejected": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Rejected",
+      "title": "Rejected options",
+      "description": "Which designs were rejected and why?",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "option": {
+            "type": "string",
+            "title": "Option"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why not"
+          }
+        }
+      }
+    },
+    "assumptions": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Assumptions",
+      "title": "Assumptions",
+      "description": "What in the design is assumed but not confirmed by a person?"
+    },
+    "research": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Research",
+      "title": "Research request",
+      "description": "What to pull up and count in the history of systems: past alerts, threads, tickets?"
+    },
+    "understanding": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Retelling",
+      "title": "How the expert understood the agent",
+      "description": "The retelling of an expert who saw only the brief: what the agent does, when it starts, what it does not do."
+    },
+    "remarks": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Remarks",
+      "title": "Critic remarks",
+      "description": "What the design critic found: gaps and doubts.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "title": "Priority"
+          },
+          "about": {
+            "type": "string",
+            "title": "About"
+          },
+          "text": {
+            "type": "string",
+            "title": "Remark"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        }
+      }
+    }
+  }
+}

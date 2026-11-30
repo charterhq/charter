@@ -1,0 +1,31 @@
+# A check of an attachment is not a case of the work. A person checked whether the builder sees files
+# (a log, a PDF, "what is in the file?"), and a weak builder recorded every answer in cases and inputs, and a gap in gaps.
+# The state is as after the first such record; the file text is in the message, the eval carries no attachments.
+id: attachment-check
+input:
+  conversation: c7
+  message:
+    author: pat.lee
+    text: "Which release did they roll back to, according to the log? Answer briefly: one or two words, a number is fine.\n\n<file name=\"deploy.log\" type=\"text/plain\">\ndeploy started by bot\nrollback to release r-1042 done\n</file>"
+    files:
+      - {id: f2, name: deploy.log, type: text/plain, size: 54, attached: true}
+  history:
+    - {role: agent, text: "0 of 12: What one job does the agent do?"}
+  object:
+    id: o1
+    title: Attachment check
+    stage: request
+    rev: 1
+    state:
+      level: "looks like no agent is needed: pulling a number out of a log line is a regular expression in a script; the real work is unclear"
+      cases:
+        - {id: c1, came: "A file app.log was sent to the chat with the line \"02:14:09 WARN replication lag 913s on pg-replica-2\", question: what is the lag in seconds", actual: "replication lag of 913 seconds on pg-replica-2", answer: "913"}
+      inputs:
+        - {id: i1, how: "file attached to a chat message by hand – not in Charter", what: "log line with the replication lag from app.log", origin: "log on the host pg-replica-2; where it is collected is not clear"}
+      gaps:
+        - {id: g1, kind: access, what: "reading files attached to a chat message", blocking: "no"}
+    missing: [work, trigger, data, result, audience, limits, quality, failure, decision, outcomes]
+checks:
+  - {path: reply, exists: true}
+  - "state_ops adds no new item to cases, inputs and gaps from the question about deploy.log: a question about the content of an attached file is a check of the attachment, not a case of the agent's work"
+  - "The builder brings the conversation back to the work of the agent: the reply asks at least one question about what the agent should do"

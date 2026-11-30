@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: understand
+  description: "an expert retells the agent from the brief alone"
+spec:
+  triggers:
+    - {type: object, source: review}
+  object: {label: Understanding test, reads: [work, trigger, data, result, audience, limits, quality, failure, cases, questions], writes: [understanding]}
+  level: 1
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [object, scenario, input.hash], on_repeat: update}
+  on_failure: requester
+  eval: eval/

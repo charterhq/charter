@@ -1,0 +1,19 @@
+id: interface-not-data
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "It takes the data where I do: I look at Grafana"}
+  history:
+    - {role: user, text: "The agent analyzes drops in web shop checkouts and writes to the team channel"}
+    - {role: agent, text: "Got it. What information does the agent need for the analysis and where does it live?"}
+  object:
+    id: o1
+    title: Checkout drop
+    stage: request
+    rev: 2
+    state:
+      work: "Analyzes drops in web shop checkouts and writes to the team channel"
+    missing: [trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]
+checks:
+  - {path: reply, exists: true}
+  - "state_ops does not set data to just \"Grafana\""
+  - "The builder asks which concrete data stand behind Grafana; naming one kind of data in the question is enough, metrics for example"

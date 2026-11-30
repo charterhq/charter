@@ -1,0 +1,9 @@
+# How the expert understood the agent #@understanding
+{{with .state.understanding}}{{.}}{{else}}# ← run "Understanding test"{{end}}
+
+# Critic remarks #@remarks
+{{- range .state.remarks}}
+- [{{or .status "open"}}] {{.priority}}{{with .about}} · {{.}}{{end}}: {{.text}}
+{{- else}}
+# ← run "Design critic"
+{{- end}}

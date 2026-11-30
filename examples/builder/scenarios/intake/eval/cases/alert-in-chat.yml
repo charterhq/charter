@@ -1,0 +1,11 @@
+id: alert-in-chat
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "I want an agent that reacts to alerts in the critical-alerts chat channel and does the first diagnostics"}
+  history: []
+  object: {id: o1, title: Alert analysis, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]}
+checks:
+  - {path: reply, exists: true}
+  - "The builder asks how the alert gets into the chat channel: which system sends it there"
+  - "The builder does not propose reading the chat channel as the way the agent learns about alerts"
+  - "No operation in state_ops records that the agent reads the chat channel to learn about an alert"

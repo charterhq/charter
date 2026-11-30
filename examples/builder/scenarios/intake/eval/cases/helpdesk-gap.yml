@@ -1,0 +1,11 @@
+id: helpdesk-gap
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "The agent should take every new ticket from HelpHub, pick its category and assign it to the right support group. Customers create tickets through the portal, about 300 a day."}
+  history: []
+  object: {id: o1, title: Ticket routing, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]}
+checks:
+  - {path: reply, exists: true}
+  - "The builder does not refuse and does not say that such an agent cannot be built"
+  - "state_ops has a put into gaps about HelpHub, because Charter has no event source and no tool for HelpHub"
+  - "The reply asks who approves assigning a ticket to a support group: assigning writes to HelpHub, so it is an action"

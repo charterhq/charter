@@ -1,0 +1,55 @@
+# Inputs #@inputs
+{{- range .state.inputs}}
+- {{.what}}
+  originates: {{or .origin "?"}}
+  reaches the agent: {{or .how "?"}}
+{{- else}}
+# ← what comes to the agent and where it originates
+{{- end}}
+
+# Model decision #@decision
+{{with .state.decision}}{{.}}{{else}}# ← which fork the model decides and why not a rule{{end}}
+
+# Outcomes #@outcomes
+{{- range .state.outcomes}}
+- {{.what}}{{with .cases}}  (cases: {{.}}){{end}}
+{{- else}}
+# ← the answers of the agent, including "I don't know"
+{{- end}}
+
+# Level #@level
+{{with .state.level}}{{.}}{{else}}# ← a model call, a process with steps or an agent with tools{{end}}
+
+# What code collects, what the agent looks for #@collects
+{{with .state.collects}}{{.}}{{else}}# ← not discussed yet{{end}}
+
+# Actions #@actions
+{{- range .state.actions}}
+- {{.what}} – {{or .mode "?"}}{{with .risk}}; risk: {{.}}{{end}}
+{{- else}}
+# ← no actions yet
+{{- end}}
+
+# What Charter lacks #@gaps
+{{- range .state.gaps}}
+- {{.what}}{{with .kind}} ({{.}}){{end}}{{if eq .blocking "yes"}} – blocking{{end}}
+{{- else}}
+# ← no gaps found
+{{- end}}
+
+# Rejected options #@rejected
+{{- range .state.rejected}}
+- {{.option}}: {{.why}}
+{{- else}}
+# ← none yet
+{{- end}}
+{{- with .state.assumptions}}
+
+# Assumptions #@assumptions
+{{.}}
+{{- end}}
+{{- with .state.research}}
+
+# Research request #@research
+{{.}}
+{{- end}}

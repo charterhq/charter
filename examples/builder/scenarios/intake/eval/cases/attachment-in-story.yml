@@ -1,0 +1,23 @@
+# A file attached to a story about the work is part of the case: the rule about attachment checks must not silence it.
+id: attachment-in-story
+input:
+  conversation: c1
+  message:
+    author: pat.lee
+    text: "Here is the last time, I attached the log. At 02:14 the ReplicationLagHigh alert came in, I logged into pg-replica-2 and saw a lag of 913 seconds; it turned out the nightly backup had saturated the disk. I moved reads to another replica and wrote to the database team channel.\n\n<file name=\"db.log\" type=\"text/plain\">\n02:14:09 WARN replication lag 913s on pg-replica-2\n02:14:11 WARN disk io saturated by pg_basebackup\n</file>"
+    files:
+      - {id: f1, name: db.log, type: text/plain, size: 101, attached: true}
+  history:
+    - {role: user, text: "I want an agent that analyzes database replica lag alerts and tells the on-call engineer what to do"}
+    - {role: agent, text: "Got it. Tell me about the last time this happened: what came in, what you did, how it ended?"}
+  object:
+    id: o1
+    title: Replica lag
+    stage: request
+    rev: 1
+    state:
+      work: "Analyzes database replica lag alerts and tells the on-call engineer what to do"
+    missing: [trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]
+checks:
+  - {path: reply, exists: true}
+  - "state_ops has a put into cases with a case about the replication lag alert on pg-replica-2 that was caused by the backup"

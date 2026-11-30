@@ -1,0 +1,44 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: builder
+  team: platform
+  owner: platform
+  version: 0.1.0
+  status: active
+spec:
+  description: designs an agent together with the person who needs it – a brief and a design of how it works
+  goals:
+    - in one or two conversations the person gets a brief and a design of the agent that need no rework when the agent is described
+  duties:
+    - starts from a real case and traces every input to the system where it originates
+    - checks the design against what Charter can run and records what is missing
+    - says plainly when a rule, a script or a schedule does the job better than an agent
+  not_duties:
+    - does not create or change anything in other systems
+    - does not invent facts for the person
+  persona: persona.md
+  model:
+    class: reasoning-light
+    params: {temperature: 0.1}
+  data_classes: [internal]
+  budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 40000, max_runs_per_day: 2000, concurrency: 10}
+  memory: object
+  knowledge:
+    - {path: knowledge/catalog.md}
+    - {path: knowledge/patterns.md}
+  object:
+    schema: object/brief.schema.json
+    opener: object/opener.md.tmpl
+    stages:
+      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}]}
+    views:
+      - {id: design, title: Design, template: object/design.md.tmpl}
+      - {id: review, title: Expert review, template: object/review.md.tmpl}
+      - {id: package, title: Agent package, template: object/package.yaml.tmpl}
+  scenarios:
+    - name: intake
+    - name: understand
+    - name: critique
+  fallback: the person writes the brief and the design by hand in the object fields
+  review_every_days: 90
