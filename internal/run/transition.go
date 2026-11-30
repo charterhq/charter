@@ -103,10 +103,9 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		return "", err
 	}
 	id := uuid.New()
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, state, received_at, object_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		id, versionID, o.Agent, TransitionPrefix+to, o.Connection, envJSON, o.Key, Accepted, env.ReceivedAt, o.ID); err != nil {
+	oid := o.ID
+	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: TransitionPrefix + to, Env: env,
+		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
 	if err := audit(ctx, tx, by, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {

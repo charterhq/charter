@@ -66,6 +66,10 @@ type runRow struct {
 	// connection and the knowledge files of the agent and the connection.
 	Params map[string]any
 	Docs   []Doc
+	// StageSeq, StageAttempt and StageEntry are the open row of the stage in run_steps; zero without one.
+	StageSeq     int64
+	StageAttempt int
+	StageEntry   int
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -76,10 +80,14 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.object_key, r.idempotency_key, r.input, r.output, r.usage, r.error,
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
-		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb)
+		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
+		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0)
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
+		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
+		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
-		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output, &usage, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn)
+		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output, &usage, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry)
 	if err != nil {
 		return r, err
 	}
@@ -157,6 +165,11 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	if r.State == Done {
 		return nil
 	}
+	if r.StageSeq == 0 || r.StageAttempt != job.Attempt {
+		if err := e.openStage(ctx, &r, job.Attempt); err != nil {
+			return err
+		}
+	}
 	started := e.now()
 	out, stepErr := e.step(ctx, r)
 	var snooze *river.JobSnoozeError
@@ -165,6 +178,7 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	}
 	if stepErr != nil {
 		if job.Attempt < job.MaxAttempts || r.State == Recording {
+			e.closeStage(ctx, r, stepErr)
 			return stepErr
 		}
 		// Out of attempts: the run fails and still reaches the journal.
@@ -191,6 +205,56 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	}
 	return tx.Commit(ctx)
 }
+
+// openStage starts the row of the stage for this attempt: the first attempt of a stage has it from
+// the transition into it; a repeated attempt, or an attempt after a crashed process, gets a new row of
+// the same entry, and whatever the crashed attempt left open is interrupted.
+func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_steps SET status = 'interrupted', finished_at = now(), updated_at = now()
+		WHERE run_id = $1 AND status = 'running'`, r.ID); err != nil {
+		return err
+	}
+	entry := r.StageEntry
+	err = tx.QueryRow(ctx, `
+		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+		SELECT $1, $2, $3, CASE WHEN $4 > 0 THEN $4 ELSE coalesce(max(entry), 1) END, 'running', now(), NULL
+		FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2
+		RETURNING seq, entry`, r.ID, r.State, attempt, entry).Scan(&r.StageSeq, &r.StageEntry)
+	if err != nil {
+		return err
+	}
+	r.StageAttempt = attempt
+	return tx.Commit(ctx)
+}
+
+// closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
+// attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s.
+func (e *Engine) closeStage(ctx context.Context, r runRow, stepErr error) {
+	status := stepFailed
+	if ctx.Err() != nil {
+		status = stepInterrupted
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
+	defer cancel()
+	_, err := e.pool.Exec(wctx, `
+		UPDATE run_steps
+		SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
+		    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
+		    finished_at = now(), updated_at = now()
+		WHERE run_id = $1 AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error()))
+	if err != nil {
+		e.log.Warn("journal: close the stage of a failed attempt", "run_id", r.ID, "state", r.State, "err", err)
+	}
+}
+
+// stepWriteTimeout bounds a write of the journal outside the transition, waiting for a connection included.
+const stepWriteTimeout = 2 * time.Second
 
 func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 	switch r.State {

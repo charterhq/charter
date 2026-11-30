@@ -118,10 +118,9 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		return "", err
 	}
 	id := uuid.New()
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, state, received_at, object_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
-		id, versionID, o.Agent, scenario, o.Connection, envJSON, o.Key, Accepted, env.ReceivedAt, o.ID); err != nil {
+	oid := o.ID
+	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: scenario, Env: env,
+		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
 	if err := audit(ctx, tx, by, "object.run", o.ID.String(), map[string]any{"scenario": scenario, "rev": rev, "run_id": id}); err != nil {

@@ -253,12 +253,8 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 
 	id := uuid.New()
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key,
-		                  idempotency_key, state, received_at, object_id)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
-		id, versionID, agent, scenario, env.Connection, envJSON, env.Object.Key,
-		idempotencyKey(agent, scenario, env), Accepted, env.ReceivedAt, objectID(env)); err != nil {
+	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
+		EnvJSON: envJSON, IdemKey: idempotencyKey(agent, scenario, env), ObjectID: objectID(env)}); err != nil {
 		return "", false, err
 	}
 	if env.DeliveryID != "" {
@@ -641,11 +637,33 @@ func (e *Engine) cancelOne(ctx context.Context, waitID, by string) (bool, error)
 // transition moves a run from one state to the next in tx and enqueues the next step.
 func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, from, to State,
 	status, errText string, started time.Time, attempt int) error {
+	errText = e.mask.String(errText)
+	stage := stageStatus(from, to, status, errText)
+	stageErr := ""
+	if stage != stepOK {
+		stageErr = errText
+	}
+	// run_steps first, then runs: the same order as a late write of a call
 	tag, err := tx.Exec(ctx, `
+		UPDATE run_steps
+		SET status = CASE WHEN kind = 'stage' THEN $2 ELSE 'interrupted' END,
+		    outcome = CASE WHEN kind = 'stage' THEN $3 END,
+		    error = CASE WHEN kind = 'stage' AND $4 <> '' THEN $4 ELSE error END,
+		    finished_at = now(), updated_at = now()
+		WHERE run_id = $1 AND status = 'running'`, runID, stage, string(to), stageErr)
+	if err != nil {
+		return err
+	}
+	closed := tag.RowsAffected() > 0
+	tag, err = tx.Exec(ctx, `
 		UPDATE runs
 		SET state = $3,
 		    status = CASE WHEN $4 <> '' THEN $4 ELSE status END,
 		    error = CASE WHEN $5 <> '' THEN $5 ELSE error END,
+		    wait_ms = wait_ms + CASE WHEN $2 = 'approving' THEN coalesce((
+		        SELECT (extract(epoch FROM coalesce(w.resolved_at, now()) - w.created_at) * 1000)::bigint
+		        FROM waits w WHERE w.run_id = $1 AND w.kind = 'approval' ORDER BY w.created_at DESC LIMIT 1), 0) ELSE 0 END,
+		    state_changed_at = now(),
 		    updated_at = now()
 		WHERE id = $1 AND state = $2`, runID, from, to, status, errText)
 	if err != nil {
@@ -659,10 +677,22 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO run_steps (run_id, state, attempt, outcome, started_at) VALUES ($1, $2, $3, $4, $5)`,
-		runID, from, attempt, string(to), started); err != nil {
-		return err
+	if !closed {
+		// a run in flight across the upgrade has no open row: its stage is recorded closed, as before
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO run_steps (run_id, state, attempt, outcome, status, error, started_at, finished_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
+			runID, from, attempt, string(to), stage, stageErr, started); err != nil {
+			return err
+		}
+	}
+	if to != Done {
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+			SELECT $1, $2, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
+			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2`, runID, to); err != nil {
+			return err
+		}
 	}
 	if err := e.runStateEvent(ctx, tx, runID, to); err != nil {
 		return err
@@ -671,6 +701,54 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 		return nil
 	}
 	_, err = e.client.InsertTx(ctx, tx, stepArgs{RunID: runID.String()}, nil)
+	return err
+}
+
+// Statuses of a row of run_steps.
+const (
+	stepRunning     = "running"
+	stepOK          = "ok"
+	stepFailed      = "failed"
+	stepInterrupted = "interrupted"
+)
+
+// stageStatus is how the stage the run leaves ended: failed when the run fails or the answer goes
+// back to the model after validation, interrupted when the run is cancelled.
+func stageStatus(from, to State, status, errText string) string {
+	switch {
+	case status == StatusFailed || status == StatusInvalid:
+		return stepFailed
+	case from == Validating && to == Modeling && errText != "":
+		return stepFailed
+	case status == StatusCancelled:
+		return stepInterrupted
+	}
+	return stepOK
+}
+
+// newRun is a run to insert, with the first row of its journal.
+type newRun struct {
+	ID, VersionID   uuid.UUID
+	Agent, Scenario string
+	Env             Envelope
+	EnvJSON         []byte
+	IdemKey         string
+	ObjectID        *uuid.UUID
+}
+
+// insertRun inserts a run in accepted with the open row of that stage.
+func insertRun(ctx context.Context, tx pgx.Tx, n newRun) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
+		                  state, received_at, object_id, trigger_type, shadow, steps, state_changed_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, now())`,
+		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
+		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+		VALUES ($1, $2, 1, 1, 'running', now(), NULL)`, n.ID, Accepted)
 	return err
 }
 

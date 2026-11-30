@@ -15,7 +15,31 @@ import (
 	"github.com/charterhq/charter/internal/testdb"
 )
 
-func newDB(t *testing.T) *pgxpool.Pool { return testdb.New(t) }
+// newDB is a migrated database; after the test the journal of every run holds its invariants.
+func newDB(t *testing.T) *pgxpool.Pool {
+	pool := testdb.New(t)
+	t.Cleanup(func() { checkJournal(t, pool) })
+	return pool
+}
+
+// checkJournal checks what every path of the engine keeps in run_steps: a closed row has an end, an
+// open one has none, a finished run has no open rows, a closed stage without the next stage failed.
+func checkJournal(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	for what, q := range map[string]string{
+		"closed rows without an end":              `SELECT count(*) FROM run_steps WHERE status <> 'running' AND finished_at IS NULL`,
+		"open rows with an end":                   `SELECT count(*) FROM run_steps WHERE status = 'running' AND (finished_at IS NOT NULL OR outcome IS NOT NULL)`,
+		"open rows of finished runs":              `SELECT count(*) FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE r.state = 'done' AND s.status = 'running'`,
+		"closed ok stages without the next stage": `SELECT count(*) FROM run_steps WHERE kind = 'stage' AND status = 'ok' AND outcome IS NULL`,
+	} {
+		var n int
+		if err := pool.QueryRow(context.Background(), q).Scan(&n); err != nil {
+			t.Errorf("journal check %s: %v", what, err)
+		} else if n > 0 {
+			t.Errorf("journal: %d %s", n, what)
+		}
+	}
+}
 
 func testConfig() run.Config {
 	return run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, ShipInterval: 200 * time.Millisecond,
