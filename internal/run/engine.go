@@ -75,6 +75,10 @@ type Engine struct {
 	rescueAfter   time.Duration
 
 	mask *secret.Masker
+
+	// hooks of tests (export_test.go); nil in production
+	stepWriteHook func(context.Context) error
+	callCloseHook func()
 }
 
 // ErrNoVersion means the agent has no applied package version.

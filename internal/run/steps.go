@@ -171,20 +171,23 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		}
 	}
 	started := e.now()
-	out, stepErr := e.step(ctx, r)
+	sw := e.newStepWriter(r)
+	out, stepErr := e.step(ctx, r, sw)
 	var snooze *river.JobSnoozeError
 	if errors.As(stepErr, &snooze) {
+		sw.warnUnflushed()
 		return stepErr // waiting its turn is not a failed attempt
 	}
 	if stepErr != nil {
 		if job.Attempt < job.MaxAttempts || r.State == Recording {
-			e.closeStage(ctx, r, stepErr)
+			e.closeStage(ctx, r, sw, stepErr)
 			return stepErr
 		}
 		// Out of attempts: the run fails and still reaches the journal.
 		out = outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, stepErr)}
 	}
 	if out.stay {
+		sw.warnUnflushed()
 		return nil
 	}
 	tx, err := e.pool.Begin(ctx)
@@ -196,6 +199,9 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		if err := out.apply(ctx, tx); err != nil {
 			return err
 		}
+	}
+	if err := sw.flush(ctx, tx); err != nil {
+		return err
 	}
 	if err := e.transition(ctx, tx, r.ID, r.State, out.next, out.status, out.errText, started, job.Attempt); err != nil {
 		if errors.Is(err, errStale) {
@@ -235,19 +241,24 @@ func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
 
 // closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
 // attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s.
-func (e *Engine) closeStage(ctx context.Context, r runRow, stepErr error) {
+func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
 	status := stepFailed
 	if ctx.Err() != nil {
 		status = stepInterrupted
 	}
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
 	defer cancel()
-	_, err := e.pool.Exec(wctx, `
-		UPDATE run_steps
-		SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
-		    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
-		    finished_at = now(), updated_at = now()
-		WHERE run_id = $1 AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error()))
+	err := pgx.BeginFunc(wctx, e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(wctx, `
+			UPDATE run_steps
+			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
+			    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
+			    finished_at = now(), updated_at = now()
+			WHERE run_id = $1 AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
+			return err
+		}
+		return w.flush(wctx, tx)
+	})
 	if err != nil {
 		e.log.Warn("journal: close the stage of a failed attempt", "run_id", r.ID, "state", r.State, "err", err)
 	}
@@ -256,7 +267,7 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, stepErr error) {
 // stepWriteTimeout bounds a write of the journal outside the transition, waiting for a connection included.
 const stepWriteTimeout = 2 * time.Second
 
-func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
+func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
 	switch r.State {
 	case Accepted:
 		return outcome{next: Filtering, apply: func(ctx context.Context, tx pgx.Tx) error {
@@ -293,7 +304,7 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 			return err
 		}}, nil
 	case Modeling:
-		return e.model(ctx, r)
+		return e.model(ctx, r, w)
 	case Validating:
 		return e.validate(ctx, r), nil
 	case Checking:
@@ -319,7 +330,7 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 	case Approving:
 		return e.approve(ctx, r)
 	case Executing:
-		return e.execute(ctx, r)
+		return e.execute(ctx, r, w)
 	case Responding:
 		m := e.answer(r)
 		if om, ok, err := e.outcomeMessage(ctx, r); err != nil {
@@ -341,13 +352,17 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 		if r.Env.Reply == nil && len(e.drv.Channels) == 0 {
 			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run
 		}
+		// the delivery of the answer is a step; a failure notice or an approval request is not
+		w.start(ctx, kindDelivery, "delivery", m.Target.System, time.Time{})
 		if _, err := e.post(ctx, m); err != nil {
+			w.end(ctx, kindDelivery, "delivery", m.Target.System, stepFailed, err.Error(), time.Time{})
 			var nc *driver.ErrNotConfigured
 			if errors.As(err, &nc) {
 				return notConfigured(r.State, nc), nil
 			}
 			return outcome{}, err
 		}
+		w.end(ctx, kindDelivery, "delivery", m.Target.System, stepOK, "", time.Time{})
 		return out, nil
 	case Recording:
 		return e.record(ctx, r)
@@ -398,12 +413,12 @@ func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
 	return outcome{next: Preparing}, nil
 }
 
-func (e *Engine) model(ctx context.Context, r runRow) (outcome, error) {
+func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
 		Instructions: Prompt(r.Scn.Instructions, r.Docs, r.Params), Input: r.Input, OutputSchema: r.Scn.OutputSchema,
 		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
-		Progress: e.progress(ctx, r),
+		Progress: e.observe(ctx, r, w),
 	}
 	err := e.resetAnswer(ctx, r)
 	if err != nil {
@@ -576,7 +591,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 // execute calls the action at most once (STD-0006, I4). The call is marked in the database before
 // it starts; a repeated step that finds the mark does not call again: the outcome is unknown and
 // goes to people. Only a call the driver reports as not sent is repeated.
-func (e *Engine) execute(ctx context.Context, r runRow) (outcome, error) {
+func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
 	if out, off, err := e.suspended(ctx, r, " before the action"); err != nil || off {
 		return out, err
 	}
@@ -608,19 +623,26 @@ func (e *Engine) execute(ctx context.Context, r runRow) (outcome, error) {
 			return unknownOutcome("the previous attempt was interrupted"), nil
 		}
 	}
+	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{})
 	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), r.Agent, r.Scn.Action, d.Action)
 	var te *driver.ToolError
 	switch {
 	case err == nil:
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{})
 	case errors.Is(err, driver.ErrNotSent):
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{})
 		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
 		return outcome{}, err // nothing left the core: the step may run again
 	case errors.As(err, &te):
-		return outcome{next: Recording, status: StatusFailed, errText: "action failed, the tool answered: " + te.Text}, nil
+		out := outcome{next: Recording, status: StatusFailed, errText: "action failed, the tool answered: " + te.Text}
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{})
+		return out, nil
 	default:
-		return unknownOutcome(err.Error()), nil
+		out := unknownOutcome(err.Error())
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{})
+		return out, nil
 	}
 	var ref struct {
 		Ref string `json:"ref"`
