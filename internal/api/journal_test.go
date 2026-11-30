@@ -123,8 +123,8 @@ func TestJournalFeedAndDetail(t *testing.T) {
 	if r := rows[0].(map[string]any); r["status"] != run.StatusOK || r["trigger"] == nil || r["duration_ms"] == nil || r["has_error"] != false {
 		t.Fatalf("row %v", r)
 	}
-	if _, ok := rows[0].(map[string]any)["category"]; ok {
-		t.Fatal("category comes with S1b")
+	if rows[0].(map[string]any)["category"] != "undeclared" {
+		t.Fatalf("category %v", rows[0].(map[string]any)["category"])
 	}
 
 	id := ids[0]

@@ -115,6 +115,7 @@ func (s *Server) Handler() http.Handler {
 			r.Use(s.platformOnly)
 			r.Get("/v1/journal/runs", s.journalRuns)
 			r.Get("/v1/journal/runs/{id}", s.journalRun)
+			r.Get("/v1/journal/facets", s.journalFacets)
 		})
 
 		r.Get("/v1/me", s.me)

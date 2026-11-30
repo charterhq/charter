@@ -39,6 +39,8 @@ type Options struct {
 type Reader struct {
 	pool *pgxpool.Pool
 	opt  Options
+
+	stuckIDs stuckList
 }
 
 // New is a reader over the pool of the journal.
@@ -48,6 +50,9 @@ func New(pool *pgxpool.Pool, opt Options) *Reader {
 	}
 	if opt.QueryTimeout == 0 {
 		opt.QueryTimeout = 10 * time.Second
+	}
+	if opt.RescueAfter == 0 {
+		opt.RescueAfter = 15 * time.Minute // the default of the engine: a step of 10m plus 5m
 	}
 	return &Reader{pool: pool, opt: opt}
 }

@@ -103,10 +103,16 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 			return err
 		}
 		r := &d.Run
+		stuck, err := j.stuck(ctx, tx)
+		if err != nil {
+			return err
+		}
+		q := &query{args: []any{id}}
+		cols := runColumns(q, stuck)
 		run, err := scanRun(tx.QueryRow(ctx, `
-			SELECT `+runColumns+`, r.error, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.provider,
+			SELECT `+cols+`, r.error, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.provider,
 			       r.finish_reason, v.version, r.object_key, r.steps
-			FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id WHERE r.id::text = $1`, id),
+			FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id WHERE r.id::text = $1`, q.args...),
 			&r.Error, &r.TokensCached, &r.TokensReasoning, &r.ToolCalls, &r.ToolErrors, &r.Provider, &r.FinishReason,
 			&r.Version, &r.ObjectKey, &r.StepCount)
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -158,12 +164,12 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 			}
 		}
 
-		q, args := `SELECT id, at, kind, step_seq, data FROM journal_events WHERE run_id = $1::uuid ORDER BY id`, []any{id}
+		eq, args := `SELECT id, at, kind, step_seq, data FROM journal_events WHERE run_id = $1::uuid ORDER BY id`, []any{id}
 		if since != nil {
-			q, args = `SELECT id, at, kind, step_seq, data FROM journal_events WHERE run_id = $1::uuid AND at > $2 ORDER BY id`,
+			eq, args = `SELECT id, at, kind, step_seq, data FROM journal_events WHERE run_id = $1::uuid AND at > $2 ORDER BY id`,
 				[]any{id, since.Add(-sinceOverlap)}
 		}
-		evs, err := tx.Query(ctx, q, args...)
+		evs, err := tx.Query(ctx, eq, args...)
 		if err != nil {
 			return err
 		}

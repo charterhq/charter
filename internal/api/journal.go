@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -11,23 +12,57 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 )
 
-// GET /v1/journal/runs: the latest runs.
+// GET /v1/journal/runs: a page of the runs of the window with the filters; since – what changed.
 func (s *Server) journalRuns(w http.ResponseWriter, r *http.Request) {
-	limit := 50
-	if v := r.URL.Query().Get("limit"); v != "" {
+	q := r.URL.Query()
+	f, err := journal.ParseFilter(q, time.Now())
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	req := journal.FeedRequest{Filter: f, Limit: 50, Cursor: q.Get("cursor")}
+	if v := q.Get("limit"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil {
 			writeErrCode(w, http.StatusBadRequest, "bad_limit", journal.ErrBadLimit.Error())
 			return
 		}
-		limit = n
+		req.Limit = n
 	}
-	feed, err := s.Journal.Feed(r.Context(), limit)
+	if v := q.Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339Nano, v)
+		if err != nil {
+			writeErrCode(w, http.StatusBadRequest, "bad_request", "since is a time in RFC 3339")
+			return
+		}
+		req.Since = &t
+	}
+	feed, err := s.Journal.Feed(r.Context(), req)
 	if err != nil {
 		s.journalErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, feed)
+}
+
+// GET /v1/journal/facets: the values of the filter fields with their counts.
+func (s *Server) journalFacets(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f, err := journal.ParseFilter(q, time.Now())
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	req := journal.FacetsRequest{Filter: f, Q: q.Get("q")}
+	if v := q.Get("fields"); v != "" {
+		req.Fields = strings.Split(v, ",")
+	}
+	out, err := s.Journal.Facets(r.Context(), req)
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // GET /v1/journal/runs/{id}: a run with its steps; since – only what changed after it.
@@ -50,7 +85,10 @@ func (s *Server) journalRun(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) journalErr(w http.ResponseWriter, err error) {
+	var br *journal.BadRequest
 	switch {
+	case errors.As(err, &br):
+		writeErrCode(w, http.StatusBadRequest, br.Code, br.Msg)
 	case errors.Is(err, journal.ErrBadLimit):
 		writeErrCode(w, http.StatusBadRequest, "bad_limit", err.Error())
 	case errors.Is(err, journal.ErrNotFound):
