@@ -1,0 +1,175 @@
+// Command journalgen fills a database with made-up runs for measuring the journal (spec 004, SC-001,
+// SC-002) and measures its reads. A tool of development: it is not in the image.
+//
+//	journalgen -url postgres://... [-runs 1000000] [-days 90] [-steps 20] [-agents 20] [-models 5] [-big]
+//	journalgen -url postgres://... -measure
+package main
+
+import (
+	"context"
+	"flag"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"slices"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/db"
+	"github.com/charterhq/charter/internal/journal"
+)
+
+func main() {
+	dbURL := flag.String("url", os.Getenv("CHARTER_DATABASE_URL"), "database")
+	runs := flag.Int("runs", 1_000_000, "runs")
+	days := flag.Int("days", 90, "the window the runs spread over, days")
+	steps := flag.Int("steps", 20, "steps under the stages per run")
+	agents := flag.Int("agents", 20, "agents")
+	models := flag.Int("models", 5, "models")
+	big := flag.Bool("big", false, "add one run of 5000 steps (SC-002)")
+	measure := flag.Bool("measure", false, "measure the reads of the journal instead of filling")
+	flag.Parse()
+	ctx := context.Background()
+	pool, err := db.Open(ctx, *dbURL, 8)
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer pool.Close()
+	if *measure {
+		if err := measureReads(ctx, pool); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
+	if err := db.Migrate(ctx, pool); err != nil {
+		log.Fatal(err)
+	}
+	start := time.Now()
+	if err := fill(ctx, pool, *runs, *days, *steps, *agents, *models, *big); err != nil {
+		log.Fatal(err)
+	}
+	log.Printf("filled in %v", time.Since(start).Round(time.Second))
+}
+
+// fill makes the agents and the runs: spread evenly over the window with a daily wave (more by day
+// than by night), most ok, some failed, a few running; every run has its stages and steps.
+func fill(ctx context.Context, pool *pgxpool.Pool, runs, days, steps, agents, models int, big bool) error {
+	exec := func(what, sql string, args ...any) error {
+		t := time.Now()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			return fmt.Errorf("%s: %w", what, err)
+		}
+		log.Printf("%s: %v", what, time.Since(t).Round(time.Millisecond))
+		return nil
+	}
+	if err := exec("agents", `
+		INSERT INTO agents (name, team, owner) SELECT 'agent-' || lpad(i::text, 2, '0'), 'team', 'owner' FROM generate_series(1, $1) i
+		ON CONFLICT DO NOTHING`, agents); err != nil {
+		return err
+	}
+	if err := exec("versions", `
+		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+		SELECT gen_random_uuid(), name, '1.0.0', 'gen', 'gen-' || name, '{"scenarios": {}}', now() FROM agents
+		ON CONFLICT DO NOTHING`); err != nil {
+		return err
+	}
+	const batch = 100_000
+	for from := 0; from < runs; from += batch {
+		n := min(batch, runs-from)
+		if err := exec(fmt.Sprintf("runs %d–%d", from, from+n), `
+			WITH v AS (SELECT id, agent, row_number() OVER (ORDER BY agent) - 1 AS k FROM agent_versions),
+			g AS (
+				SELECT i, random() AS p,
+				       -- a daily wave: the hour of a run is pulled toward the afternoon
+				       now() - make_interval(secs => ($2::float8 * 86400 * (i::float8 / $3::float8)) ) AS at
+				FROM generate_series($1::int, $1::int + $4::int - 1) i)
+			INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, started_at, finished_at,
+			                  trigger_type, shadow, steps, state_changed_at, updated_at, tokens_in, tokens_out, cost, cost_unknown,
+			                  model, provider, finish_reason, tool_calls, failed_steps)
+			SELECT gen_random_uuid(), v.id, v.agent, 'scenario-' || (i % 3), 'conn-' || (i % 4), '{"trigger": {"type": "event"}}',
+			       CASE WHEN i < 50 THEN 'model' ELSE 'done' END,
+			       CASE WHEN i < 50 THEN '' WHEN g.p < 0.85 THEN 'ok' WHEN g.p < 0.93 THEN 'failed' WHEN g.p < 0.97 THEN 'invalid' ELSE 'skipped' END,
+			       g.at - make_interval(hours => (6 * sin(extract(hour FROM g.at) / 24.0 * 2 * pi()))::int), g.at,
+			       CASE WHEN i >= 50 THEN g.at + make_interval(secs => 1 + (i % 30)) END,
+			       (ARRAY['event', 'message', 'schedule', 'call', 'object'])[1 + i % 5], i % 50 = 0, $5::int, g.at, g.at,
+			       800 + i % 4000, 100 + i % 900, (i % 100) / 10000.0, i % 97 = 0,
+			       'model-' || (i % $6::int), 'provider', 'stop', i % 6, CASE WHEN g.p >= 0.85 AND g.p < 0.93 THEN 1 ELSE 0 END
+			FROM g JOIN v ON v.k = g.i % (SELECT count(*) FROM v)`, from, days, runs, n, steps, models); err != nil {
+			return err
+		}
+	}
+	// stages and steps: seven stages per run, the steps under the model stage
+	if err := exec("stages", `
+		INSERT INTO run_steps (run_id, state, attempt, outcome, status, started_at, finished_at)
+		SELECT r.id, s.state, 1, s.next, 'ok', r.started_at, coalesce(r.finished_at, r.started_at)
+		FROM runs r, (VALUES ('accepted', 'filtering'), ('filtering', 'preparing'), ('preparing', 'model'), ('model', 'validating'),
+		                     ('validating', 'checking'), ('checking', 'responding'), ('responding', 'recording')) s(state, next)`); err != nil {
+		return err
+	}
+	if err := exec("steps", `
+		INSERT INTO run_steps (run_id, state, attempt, kind, parent_seq, status, name, model, tokens_in, tokens_out, cost, started_at, finished_at)
+		SELECT p.run_id, 'model', 1, CASE WHEN k % 3 = 0 THEN 'model_call' ELSE 'tool_call' END, p.seq, 'ok',
+		       CASE WHEN k % 3 = 0 THEN '' ELSE 'tool.f' || (k % 7) END, CASE WHEN k % 3 = 0 THEN 'model-1' END,
+		       CASE WHEN k % 3 = 0 THEN 300 END, CASE WHEN k % 3 = 0 THEN 40 END, CASE WHEN k % 3 = 0 THEN 0.0003 END,
+		       p.started_at, p.finished_at
+		FROM run_steps p, generate_series(1, $1) k WHERE p.kind = 'stage' AND p.state = 'model'`, steps); err != nil {
+		return err
+	}
+	if big {
+		if err := exec("a run of 5000 steps", `
+			INSERT INTO run_steps (run_id, state, attempt, kind, parent_seq, status, name, started_at, finished_at)
+			SELECT p.run_id, 'model', 1, 'tool_call', p.seq, 'ok', 'tool.big', p.started_at, p.finished_at
+			FROM (SELECT * FROM run_steps WHERE kind = 'stage' AND state = 'model' ORDER BY seq DESC LIMIT 1) p, generate_series(1, 5000)`); err != nil {
+			return err
+		}
+	}
+	return exec("vacuum", `VACUUM (ANALYZE) runs`)
+}
+
+// measureReads runs each read of the journal 10 times to warm up, then 100 times, and prints the p95
+// and the plan of one run, for 24 hours and for 90 days.
+func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
+	jp, err := db.OpenJournal(ctx, pool.Config().ConnString())
+	if err != nil {
+		return err
+	}
+	defer jp.Close()
+	j := journal.New(jp, journal.Options{})
+	for _, period := range []string{"24h", "90d"} {
+		f, err := journal.ParseFilter(url.Values{"period": {period}}, time.Now())
+		if err != nil {
+			return err
+		}
+		reads := map[string]func() error{
+			"feed": func() error {
+				_, err := j.Feed(ctx, journal.FeedRequest{Filter: f, Limit: 50})
+				return err
+			},
+			"facets": func() error {
+				_, err := j.Facets(ctx, journal.FacetsRequest{Filter: f})
+				return err
+			},
+		}
+		for _, name := range []string{"feed", "facets"} {
+			read := reads[name]
+			for range 10 {
+				if err := read(); err != nil {
+					return fmt.Errorf("%s %s: %w", name, period, err)
+				}
+			}
+			var ms []float64
+			for range 100 {
+				t := time.Now()
+				if err := read(); err != nil {
+					return fmt.Errorf("%s %s: %w", name, period, err)
+				}
+				ms = append(ms, float64(time.Since(t).Microseconds())/1000)
+			}
+			slices.Sort(ms)
+			fmt.Printf("SC001 %s %s p50=%.1fms p95=%.1fms max=%.1fms\n", name, period, ms[50], ms[94], ms[99])
+		}
+	}
+	return nil
+}
