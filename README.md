@@ -24,6 +24,24 @@ Status: early development, not ready for use.
 | `migrations/` | PostgreSQL schema |
 | `deploy/` | compose and systemd |
 
+## Quick start
+
+Charter needs only Postgres and an OpenAI-compatible model provider. The quick start runs both in Docker and applies the reference builder, an agent that designs agents together with you.
+
+```sh
+git clone https://github.com/charterhq/charter && cd charter
+cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
+# fill in quickstart.env: the provider address, key and model, an API token of 16+ characters,
+# a Postgres password (the same one in CHARTER_DATABASE_URL)
+docker compose -f deploy/compose/quickstart.yml up -d
+```
+
+Open the address of `CHARTER_PUBLIC_URL` (`http://127.0.0.1:8080/ui/` by default; the core refuses a login from another host with `cross_site`), sign in with the API token, press "Create an agent" and describe the job. Runs are listed by `GET /v1/runs` and `agentctl runs`.
+
+The provider needs an OpenAI-compatible `chat/completions` with the JSON response format and tool calls. `CHARTER_MODEL_URL` is its base address with the version path, as in the OpenAI SDK (`https://api.example.com/v1`); a local provider without a key takes any string as the key. Until the image is released, `CHARTER_IMAGE=charter:local` builds it from the checkout. `deploy/compose/quickstart-check.sh` checks the whole path, from `up` to an answer of the builder.
+
+Without ClickHouse, a chat or tools the core starts with a warning per missing driver. A run that needs one fails at once and names the settings to set; `GET /v1/status` (platform callers) shows what is configured.
+
 ## Validate a package
 
 ```sh
@@ -168,9 +186,23 @@ Drivers, CI and `agentctl` call the API with bearer tokens from `CHARTER_API_TOK
 
 A person is `preferred_username`; groups come from the `groups` claim (Keycloak's group membership mapper, a leading `/` is dropped). A session lives in the database, the browser holds its id in an HttpOnly cookie; it ends after 8 hours without use, and every 15 minutes the core takes the groups again with the refresh token, so a person removed or blocked at the provider loses access; while the provider is down sessions keep their last groups. An open event stream checks the session and the role again every 15 seconds. A login is bound to the browser that started it, and a person named like an API token cannot log in. A request with the cookie that changes something must come from the origin of `CHARTER_PUBLIC_URL` with `X-Charter-Request: 1`. Endpoints of drivers and pipelines (launches, hooks, chat conversations, runs, packages, eval, switches) take bearer tokens only. A person answers a wait only as an owner of the object the run is about; waits of chat conversations are answered with the chat buttons.
 
-A caller named in `CHARTER_PLATFORM` may also trade its bearer token for the same browser session (`POST /v1/auth/token`, from the UI only): a way into the UI before the provider client exists or while the provider is down. `GET /v1/auth/config` says which logins the UI offers, `GET /v1/auth/login?return_to=/path` starts a login, `POST /v1/auth/logout` ends it and returns the provider's `logout_url`, `GET /v1/me` says who the caller is.
+A caller named in `CHARTER_PLATFORM` may also trade its bearer token for the same browser session (`POST /v1/auth/token`, from the UI only): a way into the UI before the provider client exists or while the provider is down. `GET /v1/auth/config` says which logins the UI offers (without `CHARTER_PUBLIC_URL` none, and `missing` names the variable), `GET /v1/auth/login?return_to=/path` starts a login, `POST /v1/auth/logout` ends it and returns the provider's `logout_url`, `GET /v1/me` says who the caller is.
 
 ## Drivers
+
+The model driver takes one of two families of settings, never both:
+
+| Variables | What |
+|---|---|
+| `CHARTER_MODEL_URL`, `CHARTER_MODEL_KEY` | an OpenAI-compatible provider called directly: requests go to `<url>/chat/completions` |
+| `CHARTER_BIFROST_URL`, `CHARTER_BIFROST_KEY` | a Bifrost gateway: requests go to `<url>/v1/chat/completions` with `x-bf-*` attribution headers |
+| `CHARTER_MODEL` | the model for classes `CHARTER_MODEL_CLASSES` does not name; without that map, for every class |
+| `CHARTER_MODEL_CLASSES`, `CHARTER_MODEL_PARAMS` | model and request parameters per class |
+| `CHARTER_MODEL_PRICES` | USD per 1M tokens by `provider/model`, `provider` or, for a direct provider, the model name; a call without a price has no cost in the run record (`null`), not 0 |
+
+A missing driver is not replaced by a stub: without a model every run fails, without tools an action or a step with tools fails, without a chat a run that should answer in a chat fails, all at once and with the settings to set. A run with no place to answer (a scenario call, a webhook without a reply address) keeps its answer in the run. Without `CHARTER_CH_URL` the journal is Postgres: the runs themselves.
+
+`CHARTER_JOURNAL_RETENTION_DAYS` deletes finished runs without an object and a conversation older than that many days, with their steps, drafts, waits, deliveries, idempotency keys, artifacts and journal records: in batches at start and every 6 hours, skipping runs in work and records not yet shipped to ClickHouse. Unset or `0` keeps everything. A delivery repeated after its run is deleted starts a new run.
 
 The core never names a tool. Packages name logical systems (`chat` in `spec.identities`), the installation maps them to channel drivers, and tool formats stay in drivers: a webhook format of an event source is a format driver (`alertmanager`; `raw` is built in), chat button presses come to the channel driver under `/v1/drivers/<name>/` and reach the core as a neutral decision. The Mattermost texts for a pressed button are `CHARTER_MM_APPROVED_TEXT`, `CHARTER_MM_REJECTED_TEXT`, `CHARTER_MM_CLOSED_TEXT`, `CHARTER_MM_CHANGED_TEXT`, `CHARTER_MM_SAME_APPROVER_TEXT`, `CHARTER_MM_SUSPENDED_TEXT`.
 
