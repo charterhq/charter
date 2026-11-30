@@ -1,6 +1,6 @@
 import { LazyMotion, domMax } from "motion/react";
 import { Bell, Bold, Italic, Pencil, Trash2, Underline } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { lazy, Suspense, useState, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import { Checkbox } from "./arc/checkbox/checkbox";
 import { Dialog, DialogClose, DialogContent, DialogTrigger } from "./arc/dialog/dialog";
@@ -20,7 +20,16 @@ import { KitBlocks } from "./KitBlocks";
 // A development page with every base component in our theme: open the UI with ?kit.
 // It is loaded lazily and only in development, so it never reaches the build.
 
+const JournalProto = lazy(() => import("./journal/JournalProto"));
+
 export default function Kit() {
+  // ?kit=journal: the prototype of the Journal screen (spec 004) on its own page
+  if (new URLSearchParams(location.search).get("kit") === "journal")
+    return (
+      <Suspense>
+        <JournalProto />
+      </Suspense>
+    );
   return (
     <LazyMotion features={domMax}>
       <ToastStackProvider>
