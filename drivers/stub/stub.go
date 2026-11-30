@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"sync"
+	"time"
 
 	"github.com/charterhq/charter/drivers/alertmanager"
 	"github.com/charterhq/charter/internal/driver"
@@ -27,6 +28,9 @@ type Model struct {
 	Instructions []string
 	// Steps are what each call reports through Progress before it answers, per call.
 	Steps [][]driver.StepEvent
+	// Pause waits before an event of the kind, as the work it stands for would take; it waits even
+	// when nobody listens to Progress.
+	Pause map[driver.StepEventKind]time.Duration
 }
 
 func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
@@ -51,6 +55,13 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		return driver.StepResult{}, ctx.Err()
 	}
 	for _, ev := range steps {
+		if d := m.Pause[ev.Kind]; d > 0 {
+			select {
+			case <-ctx.Done():
+				return driver.StepResult{}, ctx.Err()
+			case <-time.After(d):
+			}
+		}
 		if req.Progress != nil {
 			req.Progress(ev)
 		}
