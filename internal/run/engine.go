@@ -169,7 +169,20 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	return e, nil
 }
 
-func (e *Engine) Start(ctx context.Context) error { return e.client.Start(ctx) }
+// Start starts the workers. Without a journal store besides Postgres the outbox of an earlier
+// configuration is dropped: nothing ships it, and a store connected later gets no history.
+func (e *Engine) Start(ctx context.Context) error {
+	if e.drv.Journal == nil {
+		tag, err := e.pool.Exec(ctx, `DELETE FROM journal_outbox`)
+		if err != nil {
+			return err
+		}
+		if n := tag.RowsAffected(); n > 0 {
+			e.log.Info("journal outbox dropped: CHARTER_CH_URL is not set", "records", n)
+		}
+	}
+	return e.client.Start(ctx)
+}
 
 // Stop waits for running steps to finish.
 func (e *Engine) Stop(ctx context.Context) error { return e.client.Stop(ctx) }

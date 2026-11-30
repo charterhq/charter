@@ -2,7 +2,10 @@ package run_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"os"
+	"runtime"
 	"strings"
 	"sync"
 	"testing"
@@ -219,4 +222,90 @@ func TestNoJournalStore(t *testing.T) {
 	if n := count(t, pool, `SELECT count(*) FROM journal_outbox WHERE run_id = $1`, id); n != 0 {
 		t.Fatalf("outbox rows %d", n)
 	}
+}
+
+// With ClickHouse the outbox keeps a week of shipped records; without it the outbox of an earlier
+// configuration is dropped at start.
+func TestOutboxCleanup(t *testing.T) {
+	pool := newDB(t)
+	ids := finishedRuns(t, pool, 3)
+	exec(t, pool, `UPDATE journal_outbox SET shipped_at = now() - interval '8 days' WHERE run_id = $1`, ids[0])
+	exec(t, pool, `UPDATE journal_outbox SET shipped_at = now() - interval '1 day' WHERE run_id = $1`, ids[1])
+	exec(t, pool, `UPDATE journal_outbox SET shipped_at = NULL WHERE run_id = $1`, ids[2])
+	outbox := func(id string) int {
+		return count(t, pool, `SELECT count(*) FROM journal_outbox WHERE run_id = $1`, id)
+	}
+
+	drv, _, _, j := stub.Set(&stub.Model{})
+	startWith(t, pool, drv, nil)
+	waitFor(t, "old shipped records deleted", func() bool { return outbox(ids[0]) == 0 && j.Count() >= 1 })
+	if outbox(ids[1]) != 1 || outbox(ids[2]) != 1 {
+		t.Fatal("a young or just shipped record is deleted")
+	}
+
+	drv.Journal = nil
+	startWith(t, pool, drv, nil)
+	var n int
+	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM journal_outbox`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("outbox rows %d after a start without ClickHouse: %v", n, err)
+	}
+}
+
+// SC-005: without ClickHouse the core keeps nothing per run in memory. CHARTER_TEST_LOAD=1 runs it.
+func TestMemoryWithoutJournal(t *testing.T) {
+	if os.Getenv("CHARTER_TEST_LOAD") == "" {
+		t.Skip("CHARTER_TEST_LOAD is not set")
+	}
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	drv, _, _, _ := stub.Set(&stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	drv.Journal = nil
+	cfg := testConfig()
+	cfg.Workers = 50
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	heap := func() uint64 {
+		runtime.GC()
+		var m runtime.MemStats
+		runtime.ReadMemStats(&m)
+		return m.HeapAlloc
+	}
+	batch := func(from, n int) {
+		for i := from; i < from+n; i++ {
+			if _, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("m%d", i), fmt.Sprintf("o%d", i))); err != nil {
+				t.Fatal(err)
+			}
+		}
+		waitLong(t, "runs done", func() bool {
+			var left int
+			_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM runs WHERE state <> 'done'`).Scan(&left)
+			return left == 0
+		})
+	}
+	batch(0, 2000)
+	before := heap()
+	batch(2000, 8000)
+	after := heap()
+	t.Logf("heap after 2000 runs %d KiB, after 10000 %d KiB", before/1024, after/1024)
+	if after > before+8<<20 {
+		t.Fatalf("heap grew by %d KiB over 8000 runs", (after-before)/1024)
+	}
+}
+
+func waitLong(t *testing.T, what string, cond func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Minute)
+	for time.Now().Before(deadline) {
+		if cond() {
+			return
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+	t.Fatalf("timeout waiting for %s", what)
 }

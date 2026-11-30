@@ -753,13 +753,16 @@ func (w *shipWorker) Work(ctx context.Context, _ *river.Job[shipArgs]) error {
 	if err := rows.Err(); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
-		return nil
+	if len(ids) > 0 {
+		if err := e.drv.Journal.Write(ctx, recs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE journal_outbox SET shipped_at = now() WHERE run_id = ANY($1)`, ids); err != nil {
+			return err
+		}
 	}
-	if err := e.drv.Journal.Write(ctx, recs); err != nil {
-		return err
-	}
-	if _, err := tx.Exec(ctx, `UPDATE journal_outbox SET shipped_at = now() WHERE run_id = ANY($1)`, ids); err != nil {
+	// shipped records are in ClickHouse: a week of them is enough to look into a shipping problem
+	if _, err := tx.Exec(ctx, `DELETE FROM journal_outbox WHERE shipped_at < now() - interval '7 days'`); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
