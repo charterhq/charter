@@ -18,7 +18,8 @@ var sc004Pause = map[driver.StepEventKind]time.Duration{sc004CallEnded: 200 * ti
 
 func sc004Events() []driver.StepEvent {
 	call := func(n string) []driver.StepEvent {
-		return []driver.StepEvent{{Kind: sc004CallStarted, ID: "call-" + n}, {Kind: sc004CallEnded, ID: "call-" + n}}
+		return []driver.StepEvent{{Kind: sc004CallStarted, ID: "call-" + n}, {Kind: sc004CallEnded, ID: "call-" + n,
+			Call: &driver.ModelCall{Usage: driver.Usage{InputTokens: 1000, OutputTokens: 100, Cost: 0.001, Model: "m", Provider: "p"}}}}
 	}
 	tool := func(n string) []driver.StepEvent {
 		return []driver.StepEvent{{Kind: driver.ToolCalled, ID: "tool-" + n, Tool: "metrics.query"}, {Kind: driver.ToolAnswered, ID: "tool-" + n, Tool: "metrics.query"}}

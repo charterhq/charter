@@ -54,6 +54,17 @@ type StepEvent struct {
 	Error  string
 	// Text is the reasoning the model shared.
 	Text string
+	// At is when it happened by the clock of the driver; zero lets the core stamp it.
+	At time.Time
+	// Call is set on model-call-started and model-call-ended.
+	Call *ModelCall
+}
+
+// ModelCall is one call of the model within a step.
+type ModelCall struct {
+	// Usage is what this call alone consumed, on model-call-ended: tokens, cost (CostUnknown without
+	// a price), model, provider and finish reason.
+	Usage Usage
 }
 
 type StepEventKind string
@@ -62,6 +73,10 @@ const (
 	ToolCalled    StepEventKind = "tool-called"
 	ToolAnswered  StepEventKind = "tool-answered"
 	ModelReasoned StepEventKind = "reasoning"
+	// ModelCallStarted comes before each call of the model, ModelCallEnded after it, also when the call
+	// fails (with Error); the pair shares an ID unique within Run.
+	ModelCallStarted StepEventKind = "model-call-started"
+	ModelCallEnded   StepEventKind = "model-call-ended"
 )
 
 // Usage is what a step consumed.
@@ -191,7 +206,9 @@ func StatusOf(s Set) Status {
 	return st
 }
 
-// ModelStep runs one model call or a model loop with tools within the step budget.
+// ModelStep runs one model call or a model loop with tools within the step budget. On an error Run
+// still returns the usage of every call it made in this attempt; an error before the first call has
+// zero usage.
 type ModelStep interface {
 	Run(ctx context.Context, req StepRequest) (StepResult, error)
 }

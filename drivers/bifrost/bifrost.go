@@ -217,11 +217,16 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
+		id := fmt.Sprintf("model-%d", step)
+		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{}})
 		cr, err := m.call(ctx, req, model, msgs, tools, offer)
 		if err != nil {
+			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), At: time.Now(), Call: &driver.ModelCall{}})
 			return driver.StepResult{Usage: usage}, err
 		}
-		m.addUsage(&usage, cr)
+		call := m.callUsage(cr)
+		addUsage(&usage, call)
+		progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, At: time.Now(), Call: &driver.ModelCall{Usage: call}})
 		choice := cr.Choices[0]
 		if text := cmp.Or(choice.Message.Reasoning, choice.Message.ReasoningContent); text != "" {
 			progress(req, driver.StepEvent{Kind: driver.ModelReasoned, ID: fmt.Sprintf("reasoning-%d", step), Text: text})
@@ -240,16 +245,6 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 // runTool executes one call the model asked for and returns what the model gets back.
 // Failures go back to the model as text: it may fix the arguments or answer without the tool.
 func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) string {
-	name, ok := byFn[tc.Function.Name]
-	if !ok {
-		usage.ToolErrors++
-		return fmt.Sprintf("error: tool %q is not available in this step", tc.Function.Name)
-	}
-	if usage.ToolCalls >= maxCalls {
-		usage.ToolErrors++
-		return "error: tool call budget of the run is spent, answer with what you have"
-	}
-	usage.ToolCalls++
 	args := json.RawMessage(tc.Function.Arguments)
 	if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {
 		args = json.RawMessage("{}")
@@ -258,14 +253,31 @@ func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[st
 	if !json.Valid(shown) {
 		shown, _ = json.Marshal(map[string]string{"raw": tc.Function.Arguments})
 	}
-	progress(req, driver.StepEvent{Kind: driver.ToolCalled, ID: tc.ID, Tool: name, Input: shown})
+	name, ok := byFn[tc.Function.Name]
+	if !ok {
+		name = tc.Function.Name
+	}
+	progress(req, driver.StepEvent{Kind: driver.ToolCalled, ID: tc.ID, Tool: name, Input: shown, At: time.Now()})
+	// a refused call never runs and does not count against the budget, but people see it failed
+	refuse := func(text string) string {
+		usage.ToolErrors++
+		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: text, At: time.Now()})
+		return "error: " + text
+	}
+	if !ok {
+		return refuse(fmt.Sprintf("tool %q is not available in this step", tc.Function.Name))
+	}
+	if usage.ToolCalls >= maxCalls {
+		return refuse("tool call budget of the run is spent, answer with what you have")
+	}
+	usage.ToolCalls++
 	res, err := m.cfg.Tools.Call(ctx, req.Agent, name, args)
 	if err != nil {
 		usage.ToolErrors++
-		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: err.Error()})
+		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: err.Error(), At: time.Now()})
 		return "error: " + err.Error()
 	}
-	progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Output: res})
+	progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Output: res, At: time.Now()})
 	return string(res)
 }
 
@@ -276,7 +288,8 @@ func progress(req driver.StepRequest, ev driver.StepEvent) {
 	}
 }
 
-func (m *Model) addUsage(u *driver.Usage, cr chatResponse) {
+// callUsage is what one call consumed, priced by the gateway, else by the configured prices.
+func (m *Model) callUsage(cr chatResponse) driver.Usage {
 	call := driver.Usage{
 		InputTokens:     cr.Usage.PromptTokens,
 		OutputTokens:    cr.Usage.CompletionTokens,
@@ -284,6 +297,7 @@ func (m *Model) addUsage(u *driver.Usage, cr chatResponse) {
 		ReasoningTokens: cr.Usage.CompletionTokensDetails.ReasoningTokens,
 		Model:           cr.Model,
 		Provider:        cr.ExtraFields.Provider,
+		FinishReason:    cr.Choices[0].FinishReason,
 	}
 	if c, ok := gatewayCost(cr.Usage.Cost); ok {
 		call.Cost = c
@@ -292,14 +306,18 @@ func (m *Model) addUsage(u *driver.Usage, cr chatResponse) {
 	} else {
 		call.CostUnknown = true
 	}
+	return call
+}
+
+// addUsage adds a call to the usage of the step; the model, provider and finish reason are the last call's.
+func addUsage(u *driver.Usage, call driver.Usage) {
 	u.InputTokens += call.InputTokens
 	u.OutputTokens += call.OutputTokens
 	u.CachedTokens += call.CachedTokens
 	u.ReasoningTokens += call.ReasoningTokens
 	u.Cost += call.Cost
 	u.CostUnknown = u.CostUnknown || call.CostUnknown
-	u.Model, u.Provider = call.Model, call.Provider
-	u.FinishReason = cr.Choices[0].FinishReason
+	u.Model, u.Provider, u.FinishReason = call.Model, call.Provider, call.FinishReason
 }
 
 // call makes one chat completion request.

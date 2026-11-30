@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -102,9 +103,7 @@ func TestToolLoop(t *testing.T) {
 	var seen []string
 	res, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{}`),
 		Tools: []string{"jira.jira_search", "jira.jira_get_issue"}, MaxSteps: 5,
-		Progress: func(ev driver.StepEvent) {
-			seen = append(seen, strings.Join([]string{string(ev.Kind), ev.ID, ev.Tool, string(ev.Input), string(ev.Output), ev.Error, ev.Text}, "|"))
-		}})
+		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -122,17 +121,82 @@ func TestToolLoop(t *testing.T) {
 	if reqs[0]["tool_choice"] != "auto" || len(reqs[0]["tools"].([]any)) != 2 {
 		t.Fatalf("tools not offered: %v", reqs[0])
 	}
-	// people watching the run hear the reasoning and each call with its result; a call of a tool the
-	// step does not have never runs, so it is not reported
+	// people watching the run hear each model call with what it alone consumed, the reasoning and each
+	// tool call with its result; a call of a tool the step does not have never runs, people see it failed
 	want := []string{
+		"model-call-started|model-1|||||",
+		"model-call-ended|model-1|||||in=10 out=2 cost_unknown finish=tool_calls",
 		"reasoning|reasoning-1|||||look it up",
 		`tool-called|c1|jira.jira_search|{"jql":"x"}|||`,
 		`tool-answered|c1|jira.jira_search||{"issues":[]}||`,
+		"tool-called|c2|rm__rf|{}|||",
+		`tool-answered|c2|rm__rf|||tool "rm__rf" is not available in this step|`,
+		"model-call-started|model-2|||||",
+		"model-call-ended|model-2|||||in=20 out=2 cost_unknown finish=tool_calls",
 		"tool-called|c3|jira.jira_get_issue|{}|||",
 		"tool-answered|c3|jira.jira_get_issue|||not found|",
+		"model-call-started|model-3|||||",
+		"model-call-ended|model-3|||||in=30 out=4 cost_unknown model=m finish=stop",
 	}
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("progress\n%s", strings.Join(seen, "\n"))
+	}
+}
+
+// event is one progress event as a line; every event carries the time of the driver.
+func event(t *testing.T, ev driver.StepEvent) string {
+	t.Helper()
+	if ev.At.IsZero() && ev.Kind != driver.ModelReasoned {
+		t.Errorf("%s %s without time", ev.Kind, ev.ID)
+	}
+	text := ev.Text
+	if ev.Kind == driver.ModelCallEnded {
+		u := ev.Call.Usage
+		text = fmt.Sprintf("in=%d out=%d", u.InputTokens, u.OutputTokens)
+		if u.Cost != 0 {
+			text += fmt.Sprintf(" cost=%g", u.Cost)
+		}
+		if u.CostUnknown {
+			text += " cost_unknown"
+		}
+		if u.Model != "" {
+			text += " model=" + u.Model
+		}
+		if u.FinishReason != "" {
+			text += " finish=" + u.FinishReason
+		}
+	}
+	return strings.Join([]string{string(ev.Kind), ev.ID, ev.Tool, string(ev.Input), string(ev.Output), ev.Error, text}, "|")
+}
+
+// A failed call of the model still ends its pair; the usage of the attempt so far comes with the error.
+func TestCallEventsOnError(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":7,"completion_tokens":1,"cost":0.25}}`))
+			return
+		}
+		http.Error(w, "upstream down", http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: &stub.Tools{}})
+	var seen []string
+	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3,
+		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
+	if err == nil {
+		t.Fatal("no error")
+	}
+	if res.Usage.InputTokens != 7 || res.Usage.Cost != 0.25 || res.Usage.ToolCalls != 1 {
+		t.Fatalf("usage of the attempt %+v", res.Usage)
+	}
+	if len(seen) != 6 || seen[4] != "model-call-started|model-2|||||" ||
+		!strings.HasPrefix(seen[5], "model-call-ended|model-2||||") || strings.Count(seen[5], "|") != 6 ||
+		strings.Split(seen[5], "|")[5] == "" || !strings.HasSuffix(seen[5], "|in=0 out=0") {
+		t.Fatalf("progress\n%s", strings.Join(seen, "\n"))
+	}
+	if seen[1] != "model-call-ended|model-1|||||in=7 out=1 cost=0.25 finish=tool_calls" {
+		t.Fatalf("priced call %q", seen[1])
 	}
 }
 
@@ -158,6 +222,37 @@ func TestToolLoopBudget(t *testing.T) {
 	}
 	if len(choices) != 3 || choices[2] != "none" {
 		t.Fatalf("tool_choice per step %v", choices)
+	}
+}
+
+// A call over the budget is refused: a pair of events with the error, the count of calls stays.
+func TestToolRefusedOverBudget(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n == 1 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"t__f","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: &stub.Tools{}})
+	var seen []string
+	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, MaxToolCalls: 1,
+		Progress: func(ev driver.StepEvent) {
+			if ev.Kind == driver.ToolCalled || ev.Kind == driver.ToolAnswered {
+				seen = append(seen, event(t, ev))
+			}
+		}})
+	if err != nil || res.Usage.ToolCalls != 1 || res.Usage.ToolErrors != 1 {
+		t.Fatalf("budget %+v %v", res.Usage, err)
+	}
+	want := []string{
+		"tool-called|a|t.f|{}|||", `tool-answered|a|t.f||{"ref":"stub-1"}||`,
+		"tool-called|b|t.f|{}|||", "tool-answered|b|t.f|||tool call budget of the run is spent, answer with what you have|",
+	}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("progress\n%s", strings.Join(seen, "\n"))
 	}
 }
 
