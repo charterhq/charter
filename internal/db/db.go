@@ -5,6 +5,7 @@ import (
 	"context"
 	"database/sql"
 	"fmt"
+	"io/fs"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -41,18 +42,28 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 
 	sqlDB := stdlib.OpenDBFromPool(pool)
 	defer func(d *sql.DB) { _ = d.Close() }(sqlDB)
-	// one core migrates at a time: two cores starting together would race on CREATE INDEX
-	// CONCURRENTLY, and a failed one leaves an invalid index that IF NOT EXISTS never rebuilds
-	locker, err := lock.NewPostgresSessionLocker()
+	provider, err := NewProvider(sqlDB, migrations.FS)
 	if err != nil {
-		return fmt.Errorf("goose locker: %w", err)
-	}
-	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS, goose.WithSessionLocker(locker))
-	if err != nil {
-		return fmt.Errorf("goose provider: %w", err)
+		return err
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("core migrate: %w", err)
 	}
 	return nil
+}
+
+// NewProvider is the goose provider of the core schema: the SQL migrations of fsys and the Go
+// migrations, under a session lock. One core migrates at a time: two cores starting together would
+// race on CREATE INDEX CONCURRENTLY, and a failed one leaves an invalid index behind.
+func NewProvider(sqlDB *sql.DB, fsys fs.FS) (*goose.Provider, error) {
+	locker, err := lock.NewPostgresSessionLocker()
+	if err != nil {
+		return nil, fmt.Errorf("goose locker: %w", err)
+	}
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, fsys,
+		goose.WithSessionLocker(locker), goose.WithGoMigrations(migrations.Go...))
+	if err != nil {
+		return nil, fmt.Errorf("goose provider: %w", err)
+	}
+	return provider, nil
 }

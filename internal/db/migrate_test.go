@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
 
@@ -14,16 +15,22 @@ import (
 	"github.com/charterhq/charter/migrations"
 )
 
+func provider(t *testing.T, pool *pgxpool.Pool) *goose.Provider {
+	t.Helper()
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	p, err := db.NewProvider(sqlDB, migrations.FS)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
 // The retention indexes build on a database with data and roll back.
 func TestRetentionMigration(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer func(d *sql.DB) { _ = d.Close() }(sqlDB)
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
+	p := provider(t, pool)
 	index := func() int {
 		var n int
 		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_retention_idx'`).Scan(&n); err != nil {
@@ -61,13 +68,8 @@ func TestRetentionMigration(t *testing.T) {
 func TestConcurrentMigrate(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	sqlDB := stdlib.OpenDBFromPool(pool)
-	defer func(d *sql.DB) { _ = d.Close() }(sqlDB)
-	p, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := p.DownTo(ctx, 10); err != nil { // the retention indexes are built again, by three cores at once
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 10); err != nil { // the retention and journal indexes are built again, by three cores at once
 		t.Fatal(err)
 	}
 	errs := make(chan error, 3)
@@ -82,5 +84,146 @@ func TestConcurrentMigrate(t *testing.T) {
 	var invalid int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_index WHERE NOT indisvalid`).Scan(&invalid); err != nil || invalid != 0 {
 		t.Fatalf("invalid indexes %d: %v", invalid, err)
+	}
+}
+
+// Runs recorded before the journal: old steps read as closed stages, the summary columns of runs
+// are filled from usage, envelope and waits, a second fill keeps what is filled, and an index a
+// killed build left invalid is built again.
+func TestJournalMigration(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 11); err != nil {
+		t.Fatal(err)
+	}
+	exec := func(q string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, q, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	const (
+		full = "00000000-0000-0000-0000-00000000000a" // usage with every key, two waits
+		open = "00000000-0000-0000-0000-00000000000b" // empty usage, the approval still open
+	)
+	exec(`INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, usage, received_at, updated_at)
+		SELECT $1::uuid, v.id, 'a', 's', 'c',
+		       '{"trigger": {"type": "message"}, "shadow": true}', 'done',
+		       '{"input_tokens": 10, "output_tokens": 5, "cached_tokens": 2, "reasoning_tokens": 1, "tool_calls": 3,
+		         "tool_errors": 1, "cost": 0.5, "cost_unknown": true, "model": "m", "provider": "p", "finish_reason": "stop"}',
+		       now(), '2026-01-02 03:04:05+00'
+		FROM agent_versions v`, full)
+	exec(`INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
+		SELECT $1::uuid, v.id, 'a', 's', 'c', '{}', 'approving', now() FROM agent_versions v`, open)
+	// more runs than one batch of the fill
+	exec(`INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, usage, received_at)
+		SELECT gen_random_uuid(), v.id, 'a', 's', 'c', '{}', 'done', '{"input_tokens": 7}', now()
+		FROM agent_versions v, generate_series(1, 10050)`)
+	exec(`INSERT INTO run_steps (run_id, state, attempt, outcome, started_at) VALUES ($1, 'modeling', 1, 'responding', now())`, full)
+	exec(`INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state, resolved_at, created_at) VALUES
+		(gen_random_uuid(), $1, 'approval', now(), 'cancel', 'approved', '2026-01-01 00:00:01.5+00', '2026-01-01 00:00:00+00'),
+		(gen_random_uuid(), $1, 'answer', now(), 'cancel', 'answered', '2026-01-01 00:00:09+00', '2026-01-01 00:00:00+00')`, full)
+	exec(`INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state) VALUES (gen_random_uuid(), $1, 'approval', now(), 'cancel', 'open')`, open)
+
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var kind, status string
+	if err := pool.QueryRow(ctx, `SELECT kind, status FROM run_steps WHERE run_id = $1`, full).Scan(&kind, &status); err != nil {
+		t.Fatal(err)
+	}
+	if kind != "stage" || status != "ok" {
+		t.Fatalf("old step: kind %q, status %q", kind, status)
+	}
+	type summary struct {
+		in, out, cached, reasoning, waitMS int64
+		toolCalls, toolErrors              int
+		cost                               float64
+		costUnknown, shadow, legacy, set   bool
+		model, provider, finish, trigger   string
+		changed                            sql.NullTime
+	}
+	read := func(id string) summary {
+		t.Helper()
+		var s summary
+		err := pool.QueryRow(ctx, `
+			SELECT tokens_in, tokens_out, tokens_cached, tokens_reasoning, wait_ms, tool_calls, tool_errors, cost,
+			       cost_unknown, shadow, steps IS NULL, state_changed_at IS NOT NULL, model, provider, finish_reason,
+			       trigger_type, state_changed_at
+			FROM runs WHERE id = $1`, id).Scan(&s.in, &s.out, &s.cached, &s.reasoning, &s.waitMS, &s.toolCalls, &s.toolErrors,
+			&s.cost, &s.costUnknown, &s.shadow, &s.legacy, &s.set, &s.model, &s.provider, &s.finish, &s.trigger, &s.changed)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	got := read(full)
+	want := summary{in: 10, out: 5, cached: 2, reasoning: 1, waitMS: 1500, toolCalls: 3, toolErrors: 1, cost: 0.5,
+		costUnknown: true, shadow: true, legacy: true, set: true, model: "m", provider: "p", finish: "stop", trigger: "message"}
+	want.changed = got.changed
+	if got != want {
+		t.Fatalf("filled run:\n got %+v\nwant %+v", got, want)
+	}
+	if got.changed.Time.UTC().Format("2006-01-02 15:04:05") != "2026-01-02 03:04:05" {
+		t.Fatalf("state_changed_at %v, want updated_at", got.changed.Time)
+	}
+	if s := read(open); s.waitMS != 0 || !s.set || s.in != 0 || s.trigger != "" || s.shadow || !s.legacy {
+		t.Fatalf("run with an open approval: %+v", s)
+	}
+	count := func(q string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, q).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if n := count(`SELECT count(*) FROM runs WHERE tokens_in = 7 AND state_changed_at IS NOT NULL AND steps IS NULL`); n != 10050 {
+		t.Fatalf("filled %d runs of 10050", n)
+	}
+
+	if _, err := p.DownTo(ctx, 10); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	// a second fill: Down of 00013 keeps the columns; the filled rows stay as they are
+	if _, err := p.DownTo(ctx, 12); err != nil {
+		t.Fatal(err)
+	}
+	exec(`UPDATE waits SET state = 'approved', resolved_at = created_at + interval '2 seconds' WHERE run_id = $1`, open)
+	exec(`UPDATE runs SET tokens_in = 999 WHERE id = $1`, full)
+	exec(`UPDATE runs SET state_changed_at = NULL, tokens_in = 0 WHERE id NOT IN ($1, $2)`, full, open)
+	if _, err := p.UpTo(ctx, 13); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(`SELECT count(*) FROM runs WHERE tokens_in = 7 AND state_changed_at IS NOT NULL`); n != 10050 {
+		t.Fatalf("filled again %d runs of 10050", n)
+	}
+	if s := read(full); s.in != 999 {
+		t.Fatalf("filled run overwritten: tokens_in %d", s.in)
+	}
+	if s := read(open); s.waitMS != 0 {
+		t.Fatalf("the approval resolved after the fill counted twice: wait_ms %d", s.waitMS)
+	}
+
+	// an index a killed build left invalid is dropped and built again
+	exec(`CREATE INDEX runs_updated_idx ON runs (updated_at)`)
+	exec(`UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'runs_updated_idx'::regclass`)
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(`SELECT count(*) FROM pg_index WHERE NOT indisvalid`); n != 0 {
+		t.Fatalf("%d invalid indexes after up", n)
+	}
+	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_idx', 'runs_updated_idx', 'runs_open_idx',
+		'run_steps_one_running_idx', 'journal_events_run_idx', 'journal_events_at_idx')`); n != 6 {
+		t.Fatalf("%d journal indexes of 6", n)
 	}
 }
