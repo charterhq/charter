@@ -1,43 +1,109 @@
-import { RefreshCw, ScrollText } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { Filter, ScrollText } from "lucide-react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { EmptyState } from "../arc/empty-state/empty-state";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { ApiError } from "@/lib/api";
-import { journalRuns, type JournalRun } from "@/lib/journal";
+import { journalFacets, journalRuns, type Facets as FacetData, type JournalRun, type Period, type Query } from "@/lib/journal";
 import { cn } from "@/lib/utils";
+import { Facets, FacetsRail, picked } from "./Facets";
+import { Feed } from "./Feed";
 import { RunPanel } from "./RunPanel";
-import { StatusBadge } from "./StatusBadge";
-import { money, runMs, seconds, shown, when } from "./format";
 
-// The journal of runs for the platform team: the latest runs, and the run panel with its steps.
-// Filters, numbers and the histogram come with the next slices (spec 004).
+// The journal of runs for the platform team: the runs of a window with filters, and the run panel
+// with its steps. The numbers and the histogram come with a later slice (spec 004).
 
-const LIMIT = 50;
-const COLS = "grid-cols-[minmax(84px,auto)_104px_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)_minmax(0,1fr)_72px_80px]";
-// with the run panel open the feed keeps the columns that tell runs apart
-const COMPACT = "grid-cols-[minmax(84px,auto)_104px_minmax(0,1fr)_72px_80px]";
+const PAGE = 50;
+const FACETS_KEY = "journal.facets";
+
+function readCollapsed(): boolean {
+  try {
+    return localStorage.getItem(FACETS_KEY) === "collapsed";
+  } catch {
+    return false;
+  }
+}
 
 export default function Journal() {
   const t = useT();
-  const c = t.journal.cols;
+  const [query, setQuery] = useState<Query>({ period: "24h", keep: {}, drop: {} });
   const [runs, setRuns] = useState<JournalRun[]>();
+  const [cursor, setCursor] = useState<string | null>(null);
+  const [facets, setFacets] = useState<FacetData>();
   const [error, setError] = useState<string>();
-  const [loading, setLoading] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [sel, setSel] = useState<string>();
+  const [collapsed, setCollapsed] = useState(readCollapsed);
+  const [sheet, setSheet] = useState(false);
+  const [now, setNow] = useState(() => Date.now());
+  const asked = useRef(0);
 
+  const fail = useCallback((e: unknown) => setError(e instanceof ApiError && e.code === "unavailable" ? t.journal.busy : t.journal.failed), [t]);
+
+  // a new window or filter: the first page and the counts, an answer to an older query is dropped
   const load = useCallback(() => {
-    setLoading(true);
-    journalRuns(LIMIT)
+    const n = ++asked.current;
+    setRefreshing(true);
+    journalRuns(query, { limit: PAGE })
       .then((f) => {
+        if (n !== asked.current) return;
         setRuns(f.runs);
+        setCursor(f.next_cursor);
+        setNow(Date.parse(f.as_of));
         setError(undefined);
       })
-      .catch((e) => setError(e instanceof ApiError && e.code === "unavailable" ? t.journal.busy : t.journal.failed))
-      .finally(() => setLoading(false));
-  }, [t]);
+      .catch((e) => n === asked.current && fail(e))
+      .finally(() => n === asked.current && setRefreshing(false));
+    journalFacets(query)
+      .then((f) => n === asked.current && setFacets(f))
+      .catch(() => {});
+  }, [query, fail]);
   useEffect(load, [load]);
+
+  // the first row: runs newer than the top one join the feed
+  const refresh = () => {
+    const n = asked.current;
+    setRefreshing(true);
+    journalRuns(query, { limit: PAGE })
+      .then((f) => {
+        if (n !== asked.current) return;
+        setRuns((old) => {
+          const known = new Map(f.runs.map((r) => [r.id, r]));
+          const rest = (old ?? []).filter((r) => !known.has(r.id)).map((r) => known.get(r.id) ?? r);
+          return [...f.runs, ...rest];
+        });
+        setNow(Date.parse(f.as_of));
+      })
+      .catch(fail)
+      .finally(() => setRefreshing(false));
+    journalFacets(query).then((f) => n === asked.current && setFacets(f)).catch(() => {});
+  };
+
+  const more = useCallback(() => {
+    if (!cursor || loadingMore) return;
+    const n = asked.current;
+    setLoadingMore(true);
+    journalRuns(query, { limit: PAGE, cursor })
+      .then((f) => {
+        if (n !== asked.current) return;
+        setRuns((old) => [...(old ?? []), ...f.runs.filter((r) => !old?.some((o) => o.id === r.id))]);
+        setCursor(f.next_cursor);
+      })
+      .catch(fail)
+      .finally(() => setLoadingMore(false));
+  }, [cursor, loadingMore, query, fail]);
+
+  const collapse = (c: boolean) => {
+    setCollapsed(c);
+    try {
+      localStorage.setItem(FACETS_KEY, c ? "collapsed" : "open");
+    } catch {
+      // the choice holds for this visit
+    }
+  };
 
   const run = runs?.find((r) => r.id === sel);
   const step = (d: -1 | 1) => {
@@ -45,20 +111,48 @@ export default function Journal() {
     const i = runs.findIndex((r) => r.id === sel);
     setSel(runs[Math.min(runs.length - 1, Math.max(0, i + d))].id);
   };
-  const compact = !!run;
-  const cols = compact ? COMPACT : COLS;
-  const now = Date.now();
+  const count = picked(query);
+  const periods: Period[] = ["1h", "24h", "7d", "30d", "90d"];
 
   return (
-    <main className="min-h-0 flex-1 overflow-y-auto">
-      <div className={cn("grid gap-3 p-3 sm:p-4", run && "lg:grid-cols-[minmax(0,1fr)_minmax(0,560px)]")}>
+    <main className="flex min-h-0 flex-1 flex-col">
+      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5 sm:px-4">
+        <h1 className="mr-1 text-[15px] font-semibold">{t.journal.title}</h1>
+        <span className="lg:hidden">
+          <Button variant="secondary" size="sm" onClick={() => setSheet(true)}>
+            <Filter size={14} /> {t.journal.filters.title}
+            {count > 0 ? ` · ${count}` : ""}
+          </Button>
+        </span>
+        <div className="ml-auto">
+          <SegmentedControl
+            label={t.journal.window}
+            value={query.period}
+            onValueChange={(v) => setQuery({ ...query, period: v as Period })}
+            options={periods.map((p) => ({ value: p, label: t.journal.periods[p as keyof typeof t.journal.periods] }))}
+          />
+        </div>
+      </div>
+      <div
+        className={cn(
+          "grid min-h-0 flex-1 gap-3 p-3 sm:p-4",
+          collapsed
+            ? run
+              ? "lg:grid-cols-[40px_minmax(0,1fr)_minmax(0,560px)]"
+              : "lg:grid-cols-[40px_minmax(0,1fr)]"
+            : run
+              ? "lg:grid-cols-[208px_minmax(0,1fr)_minmax(0,560px)]"
+              : "lg:grid-cols-[208px_minmax(0,1fr)]",
+        )}
+      >
+        {collapsed ? (
+          <FacetsRail count={count} onOpen={() => collapse(false)} />
+        ) : (
+          <aside className="hidden h-fit rounded-xl border bg-card p-3 shadow-panel lg:block">
+            <Facets data={facets} query={query} onQuery={setQuery} onCollapse={() => collapse(true)} />
+          </aside>
+        )}
         <section className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <div className="flex items-center gap-2 border-b px-3 py-2.5">
-            <h1 className="text-[14px] font-semibold">{t.journal.latest(LIMIT)}</h1>
-            <Button variant="ghost" size="sm" className="ml-auto" onClick={load} disabled={loading} aria-label={t.journal.refresh}>
-              <RefreshCw size={14} className={cn(loading && "animate-spin")} /> {t.journal.refresh}
-            </Button>
-          </div>
           {error ? (
             <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-[14px] text-muted-foreground">
               {error}
@@ -68,64 +162,32 @@ export default function Journal() {
             </div>
           ) : !runs ? (
             <div className="p-4">
-              <Skeleton lines={8} label={t.journal.latest(LIMIT)} />
+              <Skeleton lines={8} label={t.journal.title} />
             </div>
           ) : runs.length === 0 ? (
-            <EmptyState icon={<ScrollText />} title={t.journal.empty} description={t.journal.emptyHint} className="m-4" />
+            <EmptyState icon={<ScrollText />} title={t.journal.empty} description={count ? t.journal.emptyFiltered : t.journal.emptyHint} className="m-4" />
           ) : (
-            <>
-              <div className={cn("hidden gap-3 border-b px-3 py-2 text-[12px] text-faint md:grid", cols)}>
-                <span>{c.time}</span>
-                <span>{c.status}</span>
-                <span>{c.agent}</span>
-                {!compact && <span>{c.scenario}</span>}
-                {!compact && <span>{c.trigger}</span>}
-                {!compact && <span>{c.model}</span>}
-                <span className="text-right">{c.duration}</span>
-                <span className="text-right">{c.cost}</span>
-              </div>
-              {runs.map((r) => (
-                <button
-                  key={r.id}
-                  onClick={() => setSel(r.id)}
-                  aria-current={sel === r.id || undefined}
-                  className={cn(
-                    "w-full border-b text-left last:border-b-0 hover:bg-surface",
-                    sel === r.id && "bg-surface shadow-[inset_2px_0_0_var(--primary)]",
-                  )}
-                >
-                  <div className={cn("hidden items-center gap-3 px-3 py-2 text-[13px] md:grid", cols)}>
-                    <span className="tabular-nums text-muted-foreground">{when(r.received_at)}</span>
-                    <StatusBadge s={shown(r)} />
-                    <span className="truncate font-medium">{r.agent}</span>
-                    {!compact && <span className="truncate text-muted-foreground">{r.scenario}</span>}
-                    {!compact && <span className="truncate text-muted-foreground">{r.trigger}</span>}
-                    {!compact && <span className="truncate text-muted-foreground">{r.model || "–"}</span>}
-                    <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>
-                    <span className="text-right tabular-nums">{money(r.cost, r.cost_unknown)}</span>
-                  </div>
-                  {/* narrow: two lines a run */}
-                  <div className="px-3 py-2.5 md:hidden">
-                    <div className="flex items-center gap-2 text-[14px]">
-                      <StatusBadge s={shown(r)} />
-                      <span className="min-w-0 flex-1 truncate font-medium">{r.agent}</span>
-                      <span className="tabular-nums text-muted-foreground">{money(r.cost, r.cost_unknown)}</span>
-                    </div>
-                    <div className="mt-0.5 flex items-center gap-2 text-[12px] text-faint">
-                      <span className="shrink-0 tabular-nums">{when(r.received_at)}</span>
-                      <span className="min-w-0 truncate">
-                        {r.scenario} · {r.trigger}
-                      </span>
-                      <span className="ml-auto shrink-0 tabular-nums">{seconds(runMs(r, now))}</span>
-                    </div>
-                  </div>
-                </button>
-              ))}
-            </>
+            <Feed
+              runs={runs}
+              selected={sel}
+              onSelect={setSel}
+              compact={!!run}
+              more={!!cursor}
+              loadingMore={loadingMore}
+              onMore={more}
+              refreshing={refreshing}
+              onRefresh={refresh}
+              now={now}
+            />
           )}
         </section>
         {run && <RunPanel run={run} onClose={() => setSel(undefined)} onStep={step} />}
       </div>
+      {sheet && (
+        <div className="fixed inset-0 z-30 overflow-y-auto bg-card p-4 lg:hidden">
+          <Facets data={facets} query={query} onQuery={setQuery} onClose={() => setSheet(false)} />
+        </div>
+      )}
     </main>
   );
 }

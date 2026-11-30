@@ -11,6 +11,7 @@ export type JournalRun = {
   finished_at: string | null;
   state: string;
   status: RunStatus;
+  category: Category;
   agent: string;
   scenario: string;
   connection: string;
@@ -87,8 +88,36 @@ export type RunDetail = {
   as_of: string;
 };
 
-export function journalRuns(limit = 50): Promise<Feed> {
-  return api<Feed>("GET", `/journal/runs?limit=${limit}`);
+export type Category = "running" | "stuck" | "failed" | "conversation" | "undeclared";
+export type Period = "15m" | "1h" | "24h" | "7d" | "30d" | "90d";
+export const FIELDS = ["status", "category", "agent", "scenario", "connection", "trigger", "model", "error"] as const;
+export type Field = (typeof FIELDS)[number];
+
+// The window and the filters of the journal: kept values and excluded ones per field.
+export type Query = { period: Period; keep: Partial<Record<Field, string[]>>; drop: Partial<Record<Field, string[]>> };
+
+export function queryString(q: Query, extra: Record<string, string> = {}): string {
+  const p = new URLSearchParams({ period: q.period, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+  for (const f of FIELDS) {
+    if (q.keep[f]?.length) p.set(f, q.keep[f]!.join(","));
+    if (q.drop[f]?.length) p.set(`${f}!`, q.drop[f]!.join(","));
+  }
+  for (const [k, v] of Object.entries(extra)) p.set(k, v);
+  return p.toString();
+}
+
+export function journalRuns(q: Query, page: { limit?: number; cursor?: string; since?: string } = {}): Promise<Feed> {
+  const extra: Record<string, string> = { limit: String(page.limit ?? 50) };
+  if (page.cursor) extra.cursor = page.cursor;
+  if (page.since) extra.since = page.since;
+  return api<Feed>("GET", `/journal/runs?${queryString(q, extra)}`);
+}
+
+export type FacetValue = { value: string; count: number; label: string | null };
+export type Facets = { fields: Partial<Record<Field, { values: FacetValue[]; other: number }>> };
+
+export function journalFacets(q: Query, fields?: Field[]): Promise<Facets> {
+  return api<Facets>("GET", `/journal/facets?${queryString(q, fields ? { fields: fields.join(",") } : {})}`);
 }
 
 // since: only the steps and events that changed after it (a poll of a running run).
