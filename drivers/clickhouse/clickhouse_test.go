@@ -46,4 +46,12 @@ func TestWrite(t *testing.T) {
 	if strings.TrimSpace(string(b)) != "ok\t100\talert-triage" {
 		t.Fatalf("row: %q", b)
 	}
+	// a run with a call nobody priced has a null cost: ClickHouse keeps 0, the record keeps null
+	unpriced, _ := json.Marshal(map[string]any{
+		"agentic.run.id": id[:len(id)-1] + "f", "gen_ai.agent.name": "alert-triage", "agentic.run.status": "ok",
+		"agentic.run.received_at": time.Now().UTC(), "agentic.run.finished_at": time.Now().UTC(), "agentic.usage.cost": nil,
+	})
+	if err := j.Write(ctx, []json.RawMessage{unpriced}); err != nil {
+		t.Fatalf("a null cost: %v", err)
+	}
 }
