@@ -45,7 +45,17 @@ type stepWriter struct {
 	truncCost float64
 	seqs      map[string]int64 // StepEvent.ID → seq of its row; 0 – the start was not written
 	over      map[string]bool  // ids whose start was over the limit: the end adds its cost only
-	calls     int              // model-call events of the attempt
+	sawCall   bool             // the driver reported calls of the model in this attempt
+}
+
+// hadCalls says whether the driver reported any call of the model in the attempt.
+func (w *stepWriter) hadCalls() bool {
+	if w == nil {
+		return false
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.sawCall
 }
 
 // newStepWriter is the writer of an attempt of a stage that records steps.
@@ -117,15 +127,8 @@ func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.T
 		return
 	}
 	var seq int64
-	ok := w.write(ctx, func(ctx context.Context) error {
-		err := w.e.pool.QueryRow(ctx, `
-			INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, started_at, finished_at)
-			SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, 'running', $4, coalesce($5, now()), NULL
-			FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE
-			RETURNING seq`, w.runID, w.parent, kind, name, atArg(at)).Scan(&seq)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // the stage is closed already: a late step records nothing
-		}
+	ok := w.write(ctx, func(ctx context.Context) (err error) {
+		seq, err = insertStarted(ctx, w.e.pool, w.runID, w.parent, kind, name, at)
 		return err
 	})
 	if !ok {
@@ -150,6 +153,23 @@ func (w *stepWriter) skip(id string) {
 	if !w.broken {
 		w.over[id] = true
 	}
+}
+
+// insertStarted records the start of a step under the open stage parent; under a closed stage it
+// records nothing and returns 0.
+func insertStarted(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, runID uuid.UUID, parent int64, kind, name string, at time.Time) (int64, error) {
+	var seq int64
+	err := q.QueryRow(ctx, `
+		INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, started_at, finished_at)
+		SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, 'running', $4, coalesce($5, now()), NULL
+		FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE
+		RETURNING seq`, runID, parent, kind, name, atArg(at)).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // the stage is closed already: a late step records nothing
+	}
+	return seq, err
 }
 
 // drop counts a step that is not written because of a failed write; one over the limit is counted
@@ -216,7 +236,6 @@ func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.U
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.calls++
 	if seq, ok := w.seqs[id]; ok && id != "" {
 		if seq == 0 {
 			if w.over[id] {
@@ -294,6 +313,11 @@ func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driv
 		return parts
 	}
 	return func(ev driver.StepEvent) {
+		if ev.Kind == driver.ModelCallStarted || ev.Kind == driver.ModelCallEnded {
+			w.mu.Lock()
+			w.sawCall = true
+			w.mu.Unlock()
+		}
 		switch ev.Kind {
 		case driver.ModelCallStarted:
 			w.start(ctx, kindModelCall, ev.ID, "", ev.At)

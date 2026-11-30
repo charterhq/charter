@@ -74,10 +74,12 @@ type runRow struct {
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	var r runRow
-	var env, scn, usage, ids, conn []byte
+	var env, scn, ids, conn []byte
 	err := e.pool.QueryRow(ctx, `
 		SELECT r.id, r.agent, v.version, r.scenario, r.connection, r.state, r.status, r.envelope,
-		       r.object_key, r.idempotency_key, r.input, r.output, r.usage, r.error,
+		       r.object_key, r.idempotency_key, r.input, r.output,
+		       r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.cost,
+		       r.cost_unknown, r.model, r.provider, r.finish_reason, r.error,
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
@@ -86,7 +88,9 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
-		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output, &usage, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
+		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
+		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
+		&r.Usage.ToolErrors, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
 		&r.StageSeq, &r.StageAttempt, &r.StageEntry)
 	if err != nil {
 		return r, err
@@ -103,9 +107,6 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	}
 	if err := json.Unmarshal(env, &r.Env); err != nil {
 		return r, fmt.Errorf("decode envelope: %w", err)
-	}
-	if err := json.Unmarshal(usage, &r.Usage); err != nil {
-		return r, fmt.Errorf("decode usage: %w", err)
 	}
 	if err := json.Unmarshal(scn, &r.Scn); err != nil {
 		return r, fmt.Errorf("decode scenario: %w", err)
@@ -145,6 +146,8 @@ type outcome struct {
 	errText string
 	apply   func(ctx context.Context, tx pgx.Tx) error
 	stay    bool // the step parked the run itself (approval wait)
+	// usage is what a model stage that ends without apply consumed: settled before the transition
+	usage *stepError
 }
 
 type stepWorker struct {
@@ -185,6 +188,10 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		}
 		// Out of attempts: the run fails and still reaches the journal.
 		out = outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, stepErr)}
+		var se *stepError
+		if errors.As(stepErr, &se) {
+			out.usage = se
+		}
 	}
 	if out.stay {
 		sw.warnUnflushed()
@@ -197,6 +204,11 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	defer func() { _ = tx.Rollback(ctx) }()
 	if out.apply != nil {
 		if err := out.apply(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if out.usage != nil {
+		if err := e.reconcile(ctx, tx, r, sw, out.usage.usage, out.usage.err); err != nil {
 			return err
 		}
 	}
@@ -249,6 +261,12 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
 	defer cancel()
 	err := pgx.BeginFunc(wctx, e.pool, func(tx pgx.Tx) error {
+		var se *stepError
+		if errors.As(stepErr, &se) {
+			if err := e.reconcile(wctx, tx, r, w, se.usage, se.err); err != nil {
+				return err
+			}
+		}
 		if _, err := tx.Exec(wctx, `
 			UPDATE run_steps
 			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
@@ -260,7 +278,14 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 		return w.flush(wctx, tx)
 	})
 	if err != nil {
-		e.log.Warn("journal: close the stage of a failed attempt", "run_id", r.ID, "state", r.State, "err", err)
+		var se *stepError
+		errors.As(stepErr, &se)
+		var u driver.Usage
+		if se != nil {
+			u = se.usage
+		}
+		e.log.Warn("journal: close the stage of a failed attempt", "run_id", r.ID, "state", r.State, "err", err,
+			"input_tokens", u.InputTokens, "output_tokens", u.OutputTokens, "cost", u.Cost)
 	}
 }
 
@@ -437,18 +462,18 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	if errors.Is(err, driver.ErrRejected) {
 		// asking again gets the same refusal: the run fails now, not after every retry
-		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err)}, nil
+		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err),
+			usage: &stepError{err: err, usage: res.Usage}}, nil
 	}
 	if err != nil {
-		return outcome{}, err
-	}
-	usage := addUsage(r.Usage, res.Usage)
-	usageJSON, err := json.Marshal(usage)
-	if err != nil {
-		return outcome{}, err
+		return outcome{}, &stepError{err: err, usage: res.Usage}
 	}
 	return outcome{next: Validating, apply: func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, usage = $3 WHERE id = $1`, r.ID, []byte(res.Output), usageJSON)
+		// first: the lock of the stage row comes before the lock of the run
+		if err := e.reconcile(ctx, tx, r, w, res.Usage, nil); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2 WHERE id = $1`, r.ID, []byte(res.Output))
 		return err
 	}}, nil
 }
@@ -698,7 +723,11 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 				return err
 			}
 		}
-		_, err := tx.Exec(ctx, `UPDATE runs SET finished_at = now() WHERE id = $1`, r.ID)
+		_, err := tx.Exec(ctx, `
+			UPDATE runs SET finished_at = now(),
+			       steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'),
+			       failed_steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND status IN ('failed', 'interrupted'))
+			WHERE id = $1`, r.ID)
 		return err
 	}}, nil
 }

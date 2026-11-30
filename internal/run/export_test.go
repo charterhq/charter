@@ -1,6 +1,14 @@
 package run
 
-import "context"
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/driver"
+)
 
 // SetStepWriteHook runs f before each write of a step and before counting the steps of a run; an
 // error from f fails that write. Set it before Start.
@@ -9,3 +17,17 @@ func SetStepWriteHook(e *Engine, f func(context.Context) error) { e.stepWriteHoo
 // SetBeforeCallClose runs f before a call of the model closes and before a closed call is inserted.
 // Set it before Start.
 func SetBeforeCallClose(e *Engine, f func()) { e.callCloseHook = f }
+
+// LateWrites runs the statements of the writer of steps that may come after the stage closed: the
+// close of the call callSeq, the insert of a closed call and the insert of a started step under the
+// stage parent.
+func LateWrites(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, parent, callSeq int64, u driver.Usage) error {
+	if err := closeCall(ctx, pool, runID, callSeq, stepOK, "", u, time.Time{}); err != nil {
+		return err
+	}
+	if err := insertClosedCall(ctx, pool, runID, parent, stepOK, "", u, time.Time{}); err != nil {
+		return err
+	}
+	_, err := insertStarted(ctx, pool, runID, parent, kindToolCall, "late.tool", time.Time{})
+	return err
+}

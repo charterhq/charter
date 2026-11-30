@@ -95,7 +95,11 @@ func TestLivePackage(t *testing.T) {
 	var state, status, errText string
 	var output, usage []byte
 	for time.Now().Before(deadline) {
-		if err := pool.QueryRow(ctx, `SELECT state, status, error, coalesce(output, 'null'), usage FROM runs WHERE id = $1`, id).
+		if err := pool.QueryRow(ctx, `
+			SELECT state, status, error, coalesce(output, 'null'),
+			       jsonb_build_object('input_tokens', tokens_in, 'output_tokens', tokens_out, 'cost', cost,
+			                          'cost_unknown', cost_unknown, 'model', model, 'tool_calls', tool_calls)
+			FROM runs WHERE id = $1`, id).
 			Scan(&state, &status, &errText, &output, &usage); err != nil {
 			t.Fatal(err)
 		}

@@ -426,11 +426,31 @@ func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	var doc []byte
+	// usage is what the columns of the run sum up, in the shape of driver.Usage
+	var u driver.Usage
 	err := s.Pool.QueryRow(r.Context(), `
+		SELECT tokens_in, tokens_out, tokens_cached, tokens_reasoning, tool_calls, tool_errors, cost, cost_unknown,
+		       model, provider, finish_reason
+		FROM runs WHERE id::text = $1`, id).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.ReasoningTokens,
+		&u.ToolCalls, &u.ToolErrors, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FinishReason)
+	if errors.Is(err, pgx.ErrNoRows) {
+		writeErr(w, http.StatusNotFound, "run not found")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	usage, err := json.Marshal(u)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	var doc []byte
+	err = s.Pool.QueryRow(r.Context(), `
 		SELECT jsonb_build_object(
 			'id', r.id, 'agent', r.agent, 'version', v.version, 'scenario', r.scenario, 'connection', r.connection,
-			'state', r.state, 'status', r.status, 'envelope', r.envelope, 'output', r.output, 'usage', r.usage,
+			'state', r.state, 'status', r.status, 'envelope', r.envelope, 'output', r.output, 'usage', $2::jsonb,
 			'error', r.error, 'received_at', r.received_at, 'started_at', r.started_at, 'finished_at', r.finished_at,
 			'steps', coalesce((SELECT jsonb_agg(jsonb_build_object('state', s.state, 'attempt', s.attempt,
 				'outcome', s.outcome, 'started_at', s.started_at, 'finished_at', s.finished_at) ORDER BY s.seq)
@@ -438,7 +458,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 			'waits', coalesce((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'kind', w.kind, 'state', w.state,
 				'deadline', w.deadline, 'resolved_by', w.resolved_by)) FROM waits w WHERE w.run_id = r.id), '[]'::jsonb))
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
-		WHERE r.id::text = $1`, id).Scan(&doc)
+		WHERE r.id::text = $1`, id, usage).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		writeErr(w, http.StatusNotFound, "run not found")
 		return

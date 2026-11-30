@@ -124,8 +124,10 @@ func TestStepsOfRepeatedAttempt(t *testing.T) {
 	if err := pool.QueryRow(context.Background(), `SELECT cost, tokens_in FROM runs WHERE id = $1`, id).Scan(&cost, &in); err != nil {
 		t.Fatal(err)
 	}
-	if cost != 1.5 || in != 30 {
-		t.Fatalf("usage of the run: cost %v, tokens in %d; want the three calls", cost, in)
+	// the cost is the three calls; the tokens are what the stub reports for each attempt (100), beyond
+	// the calls it told of
+	if cost != 1.5 || in != 200 {
+		t.Fatalf("usage of the run: cost %v, tokens in %d", cost, in)
 	}
 }
 
@@ -163,7 +165,7 @@ func TestActionAndDeliverySteps(t *testing.T) {
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	ok, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, ok)
-	if got := kinds(subSteps(t, pool, ok)); got != "action:ok:jira.create_issue delivery:ok:chat" {
+	if got := kinds(subSteps(t, pool, ok)); got != "model_call:ok action:ok:jira.create_issue delivery:ok:chat" {
 		t.Fatalf("steps %s", got)
 	}
 
@@ -173,11 +175,11 @@ func TestActionAndDeliverySteps(t *testing.T) {
 		t.Fatalf("status %q", status)
 	}
 	steps := subSteps(t, pool, failed)
-	if got := kinds(steps); got != "action:failed:jira.create_issue" { // the failure notice is no step
+	if got := kinds(steps); got != "model_call:ok action:failed:jira.create_issue" { // the failure notice is no step
 		t.Fatalf("steps %s", got)
 	}
-	if !strings.Contains(steps[0].Error, "project does not exist") {
-		t.Fatalf("error of the action %q", steps[0].Error)
+	if !strings.Contains(steps[1].Error, "project does not exist") {
+		t.Fatalf("error of the action %q", steps[1].Error)
 	}
 }
 
@@ -209,7 +211,7 @@ func TestDeliveryNotConfigured(t *testing.T) {
 	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
 	waitDone(t, pool, id)
 	steps := subSteps(t, pool, id)
-	if got := kinds(steps); got != "delivery:failed:chat" || !strings.Contains(steps[0].Error, "not configured") {
+	if got := kinds(steps); got != "model_call:ok delivery:failed:chat" || !strings.Contains(steps[1].Error, "not configured") {
 		t.Fatalf("steps %s %q", got, fmt.Sprint(steps))
 	}
 }

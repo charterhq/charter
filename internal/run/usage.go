@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/charterhq/charter/internal/driver"
@@ -77,4 +78,86 @@ func atArg(at time.Time) *time.Time {
 		return nil
 	}
 	return &at
+}
+
+// stepError is an error of the model step with what the attempt consumed: the run pays for the calls
+// of a failed attempt too.
+type stepError struct {
+	err   error
+	usage driver.Usage
+}
+
+func (e *stepError) Error() string { return e.err.Error() }
+func (e *stepError) Unwrap() error { return e.err }
+
+// usageDiff is what the driver reported beyond the recorded calls, by field.
+type usageDiff struct {
+	InputTokens     int     `json:"input_tokens,omitempty"`
+	OutputTokens    int     `json:"output_tokens,omitempty"`
+	CachedTokens    int     `json:"cached_tokens,omitempty"`
+	ReasoningTokens int     `json:"reasoning_tokens,omitempty"`
+	Cost            float64 `json:"cost,omitempty"`
+}
+
+// reconcile settles the usage of an attempt of the model stage against the total of the driver, in
+// the transaction that ends the stage: the row of the stage is locked first, so a late write of a
+// call either committed before and is in the sum, or waits and then finds the stage closed. Steps
+// still open are interrupted; without any event of a call the attempt gets one call from the total;
+// what the driver reported beyond the recorded calls is added to the run, with a usage.reconciled
+// event. The counts of tools, the model, the provider and the finish reason come from the total.
+func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWriter, total driver.Usage, callErr error) error {
+	stage := r.StageSeq
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM run_steps WHERE run_id = $1 AND seq = $2 FOR UPDATE`, r.ID, stage); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_steps SET status = 'interrupted', finished_at = now(), updated_at = now()
+		WHERE run_id = $1 AND parent_seq = $2 AND status = 'running'`, r.ID, stage); err != nil {
+		return err
+	}
+	consumed := total.InputTokens+total.OutputTokens+total.CachedTokens+total.ReasoningTokens > 0 || total.Cost > 0
+	if !w.hadCalls() && (callErr == nil || consumed) {
+		status, errText := stepOK, ""
+		if callErr != nil {
+			status, errText = stepFailed, e.mask.String(callErr.Error())
+		}
+		call := total
+		call.ToolCalls, call.ToolErrors = 0, 0
+		if err := insertClosedCall(ctx, tx, r.ID, stage, status, errText, call, time.Time{}); err != nil {
+			return err
+		}
+	}
+	var rec driver.Usage
+	if err := tx.QueryRow(ctx, `
+		SELECT coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0), coalesce(sum(tokens_cached), 0),
+		       coalesce(sum(tokens_reasoning), 0), coalesce(sum(cost), 0)
+		FROM run_steps WHERE run_id = $1 AND parent_seq = $2 AND kind = 'model_call'`, r.ID, stage).
+		Scan(&rec.InputTokens, &rec.OutputTokens, &rec.CachedTokens, &rec.ReasoningTokens, &rec.Cost); err != nil {
+		return err
+	}
+	d := usageDiff{
+		InputTokens: max(0, total.InputTokens-rec.InputTokens), OutputTokens: max(0, total.OutputTokens-rec.OutputTokens),
+		CachedTokens: max(0, total.CachedTokens-rec.CachedTokens), ReasoningTokens: max(0, total.ReasoningTokens-rec.ReasoningTokens),
+		Cost: max(0, total.Cost-rec.Cost),
+	}
+	if d.Cost < 1e-12 {
+		d.Cost = 0 // a sum of floats, not a call
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE runs SET tokens_in = tokens_in + $2, tokens_out = tokens_out + $3, tokens_cached = tokens_cached + $4,
+		       tokens_reasoning = tokens_reasoning + $5, cost = cost + $6, cost_unknown = cost_unknown OR $7,
+		       tool_calls = tool_calls + $8, tool_errors = tool_errors + $9,
+		       model = CASE WHEN $10 <> '' THEN $10 ELSE model END,
+		       provider = CASE WHEN $11 <> '' THEN $11 ELSE provider END,
+		       finish_reason = CASE WHEN $12 <> '' THEN $12 ELSE finish_reason END,
+		       updated_at = now()
+		WHERE id = $1`, r.ID, d.InputTokens, d.OutputTokens, d.CachedTokens, d.ReasoningTokens, d.Cost, total.CostUnknown,
+		total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason); err != nil {
+		return err
+	}
+	if d != (usageDiff{}) {
+		return e.writeEvent(ctx, tx, journalEvent{Kind: eventUsageReconciled, RunID: &r.ID, StepSeq: &stage,
+			Agent: r.Agent, Scenario: r.Scenario, Data: d})
+	}
+	return nil
 }
