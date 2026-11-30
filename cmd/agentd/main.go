@@ -18,6 +18,7 @@ import (
 	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -95,13 +96,13 @@ func runMain(log *slog.Logger, args []string) error {
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
-		drv, journal, err := config.Drivers(log)
+		drv, store, err := config.Drivers(log)
 		if err != nil {
 			return err
 		}
 		// Where the platform owns the journal schema (migrations elsewhere), set CHARTER_CH_ENSURE_SCHEMA=false.
-		if journal != nil && config.Env("CHARTER_CH_ENSURE_SCHEMA") != "false" {
-			if err := journal.EnsureSchema(ctx); err != nil {
+		if store != nil && config.Env("CHARTER_CH_ENSURE_SCHEMA") != "false" {
+			if err := store.EnsureSchema(ctx); err != nil {
 				return err
 			}
 		}
@@ -155,7 +156,13 @@ func runMain(log *slog.Logger, args []string) error {
 		if listen == "" {
 			listen = ":8080"
 		}
+		journalPool, err := db.OpenJournal(ctx, url)
+		if err != nil {
+			return err
+		}
+		defer journalPool.Close()
 		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens,
+			Journal:    journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention}),
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: driver.StatusOf(drv), RetentionDays: retention, Log: log}

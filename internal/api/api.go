@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -55,6 +56,8 @@ type Server struct {
 	Status        driver.Status
 	RetentionDays int
 	Log           *slog.Logger
+	// Journal reads the journal of runs for the platform, through a pool of its own.
+	Journal *journal.Reader
 
 	hubOnce sync.Once
 	events  *hub
@@ -107,6 +110,12 @@ func (s *Server) Handler() http.Handler {
 		})
 		r.Get("/v1/agents", s.listAgents)
 		r.Post("/v1/waits/{id}/resolve", s.resolve)
+		// the journal shows every run of the installation: the platform only
+		r.Group(func(r chi.Router) {
+			r.Use(s.platformOnly)
+			r.Get("/v1/journal/runs", s.journalRuns)
+			r.Get("/v1/journal/runs/{id}", s.journalRun)
+		})
 
 		r.Get("/v1/me", s.me)
 		r.Get("/v1/status", s.status)
@@ -182,6 +191,18 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		default:
 			with(c)
 		}
+	})
+}
+
+// platformOnly lets in the platform team only: its tokens, sessions and group. A system token
+// outside CHARTER_PLATFORM is turned away too.
+func (s *Server) platformOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.platform(r.Context()) {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "the journal is for the platform team")
+			return
+		}
+		next.ServeHTTP(w, r)
 	})
 }
 

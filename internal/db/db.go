@@ -39,6 +39,21 @@ func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
+// OpenJournal is the pool the screen of the journal reads through: up to 4 connections, so reading
+// the journal never takes connections from runs. Each read sets its own statement timeout.
+func OpenJournal(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open journal pool: %w", err)
+	}
+	cfg.MaxConns = 4
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open journal pool: %w", err)
+	}
+	return pool, nil
+}
+
 // Migrate applies the River queue schema and the core schema.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
