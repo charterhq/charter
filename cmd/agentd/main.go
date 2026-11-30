@@ -86,6 +86,11 @@ func runMain(log *slog.Logger, args []string) error {
 		log.Info("package applied", "agent", m.Name, "version", m.Version, "version_id", id)
 		return nil
 	case "serve":
+		// a token from an example or a broken list stops the start before anything runs
+		tokens, err := config.Tokens()
+		if err != nil {
+			return err
+		}
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
@@ -139,10 +144,6 @@ func runMain(log *slog.Logger, args []string) error {
 			if cb, ok := ch.(driver.Callbacks); ok {
 				callbacks = append(callbacks, cb)
 			}
-		}
-		tokens, err := config.Tokens()
-		if err != nil {
-			return err
 		}
 		listen := config.Env("CHARTER_LISTEN")
 		if listen == "" {

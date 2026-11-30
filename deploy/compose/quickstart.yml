@@ -1,0 +1,43 @@
+# Charter with only Postgres and a model provider: the quick start of the README.
+#   cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env   # then fill it in
+#   docker compose -f deploy/compose/quickstart.yml up -d
+# The core listens on 127.0.0.1:8080; open it at the address of CHARTER_PUBLIC_URL.
+# Before a release has the image, CHARTER_IMAGE=charter:local builds it from this checkout.
+name: charter-quickstart
+
+x-charter: &charter
+  image: ${CHARTER_IMAGE:-ghcr.io/charterhq/charter:latest}
+  build: ../..
+  env_file: quickstart.env
+
+services:
+  postgres:
+    image: postgres:17
+    env_file: quickstart.env
+    environment:
+      POSTGRES_USER: charter
+      POSTGRES_DB: charter
+    volumes: [postgres:/var/lib/postgresql/data]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U charter -d charter"]
+      interval: 2s
+      retries: 30
+
+  # Applies the reference builder once (and migrates the database), then exits.
+  builder:
+    <<: *charter
+    command: ["apply", "/examples/builder"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  agentd:
+    <<: *charter
+    command: ["serve"]
+    restart: unless-stopped
+    ports: ["127.0.0.1:8080:8080"]
+    depends_on:
+      builder: {condition: service_completed_successfully}
+
+volumes:
+  postgres:

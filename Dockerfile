@@ -23,6 +23,8 @@ ENTRYPOINT []
 
 FROM gcr.io/distroless/static-debian12:nonroot
 COPY --from=build /out/agentd /out/agentctl /usr/local/bin/
+# Example packages: the quick start applies the reference builder from here.
+COPY examples /examples
 USER nonroot
 EXPOSE 8080
 ENTRYPOINT ["/usr/local/bin/agentd"]

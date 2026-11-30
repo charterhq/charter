@@ -173,3 +173,33 @@ func replace(m fstest.MapFS, file, old, new string) {
 	}
 	m[file] = &fstest.MapFile{Data: []byte(strings.Replace(s, old, new, 1))}
 }
+
+// The reference builder loads clean: the names the web UI expects by default.
+func TestBuilderExampleIsValid(t *testing.T) {
+	p, problems := pkg.Load(os.DirFS("../../examples/builder"))
+	if problems != nil {
+		t.Fatalf("builder example has problems:\n%v", problems)
+	}
+	if p.Agent.Metadata.Name != "builder" || len(p.Connections) != 1 || len(p.Scenarios) != 3 {
+		t.Fatalf("unexpected package: %+v, %d connections, %d scenarios", p.Agent.Metadata, len(p.Connections), len(p.Scenarios))
+	}
+	raw, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(raw, &st); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Connections["platform"]; !ok {
+		t.Fatal("no platform connection")
+	}
+	for _, s := range []string{"intake", "understand", "critique"} {
+		if _, ok := st.Scenarios[s]; !ok {
+			t.Fatalf("no scenario %s", s)
+		}
+	}
+	if st.Object == nil || len(st.Object.Stages) != 1 {
+		t.Fatalf("object %+v", st.Object)
+	}
+}
