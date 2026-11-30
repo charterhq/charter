@@ -146,7 +146,8 @@ func runMain(log *slog.Logger, args []string) error {
 		}
 		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens,
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
-			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"), Log: log}
+			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
+			Version: version, Status: driver.StatusOf(drv), Log: log}
 		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
 		if pub := config.Env("CHARTER_PUBLIC_URL"); pub != "" {
 			apiSrv.OIDC = &api.OIDC{Issuer: config.Env("CHARTER_OIDC_ISSUER"), ClientID: config.Env("CHARTER_OIDC_CLIENT_ID"),
@@ -155,9 +156,15 @@ func runMain(log *slog.Logger, args []string) error {
 			if err := apiSrv.OIDC.Validate(); err != nil {
 				return err
 			}
-			log.Info("browser login", "public_url", pub, "oidc_issuer", apiSrv.OIDC.Issuer)
+			if apiSrv.OIDC.Issuer == "" {
+				log.Warn("OIDC is off: only platform tokens log in", "public_url", pub)
+			} else {
+				log.Info("browser login", "public_url", pub, "oidc_issuer", apiSrv.OIDC.Issuer)
+			}
 		} else if config.Env("CHARTER_OIDC_ISSUER") != "" {
 			return fmt.Errorf("CHARTER_OIDC_ISSUER needs CHARTER_PUBLIC_URL, where the browser reaches the core")
+		} else {
+			log.Warn("browser login is off: set CHARTER_PUBLIC_URL")
 		}
 		srv := &http.Server{
 			Addr:              listen,

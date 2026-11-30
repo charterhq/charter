@@ -22,11 +22,24 @@ export function login() {
   location.href = `${BASE}/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`;
 }
 
-export type AuthConfig = { oidc: boolean; token: boolean };
+// missing names the settings that would open a login when the core offers none.
+export type AuthConfig = { oidc: boolean; token: boolean; missing?: string[] };
 
 // authConfig says which logins the core offers.
 export async function authConfig(): Promise<AuthConfig> {
   return api<AuthConfig>("GET", "/auth/config");
+}
+
+// Status is what the installation runs with (GET /v1/status, for the platform only).
+export type PortStatus = { configured: boolean; missing: string[] };
+export type Status = {
+  version: string;
+  drivers: { model: PortStatus; tools: PortStatus; channels: PortStatus; journal: { store: "postgres" | "postgres+clickhouse" } };
+  retention_days: number;
+};
+
+export async function status(): Promise<Status> {
+  return api<Status>("GET", "/status");
 }
 
 // tokenLogin trades a platform token for a session cookie; the token is not kept anywhere.

@@ -307,3 +307,90 @@ func TestAttachments(t *testing.T) {
 		t.Fatalf("502: %v", err)
 	}
 }
+
+// A provider named by CHARTER_MODEL_URL gets the base address plus /chat/completions and no gateway
+// headers; a gateway keeps /v1/chat/completions and x-bf-*.
+func TestDirectProvider(t *testing.T) {
+	for _, c := range []struct {
+		name    string
+		direct  bool
+		path    string
+		gateway bool
+	}{
+		{"direct", true, "/v1/chat/completions", false},
+		{"gateway", false, "/v1/chat/completions", true},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			var path, model string
+			var hdr http.Header
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				path, hdr = r.URL.Path, r.Header
+				var body map[string]any
+				b, _ := io.ReadAll(r.Body)
+				_ = json.Unmarshal(b, &body)
+				model, _ = body["model"].(string)
+				_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{}}`))
+			}))
+			defer srv.Close()
+			url := srv.URL
+			if c.direct {
+				url += "/v1" // the base address of an OpenAI-compatible provider carries the version
+			}
+			m := bifrost.New(bifrost.Config{URL: url, Key: "k", Direct: c.direct, Default: "default-model",
+				Classes: map[string]string{"fast": "fast-model"}})
+			if _, err := m.Run(context.Background(), driver.StepRequest{RunID: "r1", Agent: "a", Scenario: "s",
+				ModelClass: "balanced", Input: json.RawMessage(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+			if path != c.path {
+				t.Fatalf("path %q, want %q", path, c.path)
+			}
+			if model != "default-model" {
+				t.Fatalf("a class without a model goes to the default one, got %q", model)
+			}
+			for _, h := range []string{"x-bf-session-id", "x-bf-lh-agent", "x-bf-lh-scenario"} {
+				if (hdr.Get(h) != "") != c.gateway {
+					t.Fatalf("header %s = %q, gateway %v", h, hdr.Get(h), c.gateway)
+				}
+			}
+		})
+	}
+}
+
+// A direct provider names no provider in its answer: the price is found by the model name, and a call
+// without a price is marked unknown instead of costing 0.
+func TestCostByModel(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"model":"gpt-x","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],
+			"usage":{"prompt_tokens":1000,"completion_tokens":500}}`))
+	}))
+	defer srv.Close()
+	priced := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Direct: true, Default: "gpt-x",
+		Prices: map[string]bifrost.Price{"gpt-x": {Input: 1, Output: 2}}})
+	res, err := priced.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := (1000*1.0 + 500*2.0) / 1e6; res.Usage.Cost != want || res.Usage.CostUnknown {
+		t.Fatalf("usage %+v, want cost %v", res.Usage, want)
+	}
+	unpriced := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Direct: true, Default: "gpt-x"})
+	res, err = unpriced.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !res.Usage.CostUnknown || res.Usage.Cost != 0 {
+		t.Fatalf("usage %+v, want cost unknown", res.Usage)
+	}
+}
+
+// Without a tools driver a step with tools fails as not configured: the core does not repeat it.
+func TestNoToolsIsNotConfigured(t *testing.T) {
+	m := bifrost.New(bifrost.Config{URL: "http://127.0.0.1:1", Key: "k", Default: "m",
+		Tools: driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}})
+	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, Input: json.RawMessage(`{}`)})
+	var nc *driver.ErrNotConfigured
+	if !errors.As(err, &nc) || nc.Port != "tools" {
+		t.Fatalf("err %v", err)
+	}
+}

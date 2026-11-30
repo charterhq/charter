@@ -23,6 +23,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/api"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -499,7 +500,8 @@ func TestTokenLogin(t *testing.T) {
 	e := base
 	e.srv, e.s = srv, s
 
-	if code, out := call(t, e, "GET", "/v1/auth/config", "", nil); code != http.StatusOK || out["oidc"] != false || out["token"] != true {
+	if code, out := call(t, e, "GET", "/v1/auth/config", "", nil); code != http.StatusOK || out["oidc"] != false || out["token"] != true ||
+		len(out["missing"].([]any)) != 0 {
 		t.Fatalf("config: %d %v", code, out)
 	}
 	if resp, _ := http.Get(srv.URL + "/v1/auth/login"); resp.StatusCode != http.StatusNotFound {
@@ -539,10 +541,65 @@ func TestTokenLogin(t *testing.T) {
 	if code, me := b.do(t, "GET", "/v1/me", nil, false); code != http.StatusOK || me["person"] != "ops" || me["kind"] != "person" || me["platform"] != true {
 		t.Fatalf("me: %d %v", code, me)
 	}
+	if code, st := b.do(t, "GET", "/v1/status", nil, false); code != http.StatusOK || st["drivers"] == nil {
+		t.Fatalf("status for a platform person: %d %v", code, st)
+	}
 	if code, out := b.do(t, "POST", "/v1/auth/logout", nil, true); code != http.StatusOK || out["logout_url"] != nil {
 		t.Fatalf("logout: %d %v", code, out)
 	}
 	if code, _ := b.do(t, "GET", "/v1/me", nil, false); code != http.StatusUnauthorized {
 		t.Fatalf("after logout: %d", code)
+	}
+}
+
+// Without CHARTER_PUBLIC_URL there is no UI login: the login page learns what is missing.
+func TestAuthConfigWithoutPublicURL(t *testing.T) {
+	e := setup(t, advise)
+	code, out := call(t, e, "GET", "/v1/auth/config", "", nil)
+	if code != http.StatusOK || out["oidc"] != false || out["token"] != false {
+		t.Fatalf("config: %d %v", code, out)
+	}
+	if m, _ := out["missing"].([]any); len(m) != 1 || m[0] != "CHARTER_PUBLIC_URL" {
+		t.Fatalf("missing %v", out["missing"])
+	}
+	if code, _ := call(t, e, "POST", "/v1/auth/token", "kestra-token", nil); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Fatalf("token login without a public URL: %d", code)
+	}
+}
+
+// The status of the installation is for the platform and systems; a person without the role is refused.
+func TestStatus(t *testing.T) {
+	base, _ := setupObjects(t)
+	base.s.Version = "v9.9.9"
+	base.s.Status = driver.StatusOf(driver.Set{Model: driver.NotConfiguredModel{Missing: []string{"CHARTER_MODEL_KEY"}},
+		Tools: driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}})
+	p := newIDP(t)
+	e := withOIDC(t, base, p)
+	e.s.Version, e.s.Status = base.s.Version, base.s.Status
+
+	code, st := call(t, e, "GET", "/v1/status", "platform-token", nil)
+	if code != http.StatusOK || st["version"] != "v9.9.9" || st["retention_days"] != float64(0) {
+		t.Fatalf("status: %d %v", code, st)
+	}
+	drv := st["drivers"].(map[string]any)
+	model := drv["model"].(map[string]any)
+	if model["configured"] != false || model["missing"].([]any)[0] != "CHARTER_MODEL_KEY" {
+		t.Fatalf("model %v", model)
+	}
+	if ch := drv["channels"].(map[string]any); ch["configured"] != false || len(ch["missing"].([]any)) != 2 {
+		t.Fatalf("channels %v", ch)
+	}
+	if j := drv["journal"].(map[string]any); j["store"] != "postgres" {
+		t.Fatalf("journal %v", j)
+	}
+	if code, _ := call(t, e, "GET", "/v1/status", "", nil); code != http.StatusUnauthorized {
+		t.Fatalf("without login: %d", code)
+	}
+	p.groups["pat.lee"] = []string{"charter-platform"}
+	if code, _ := login(t, e, p, "pat.lee", "/").do(t, "GET", "/v1/status", nil, false); code != http.StatusOK {
+		t.Fatalf("a person of the platform group: %d", code)
+	}
+	if code, _ := login(t, e, p, "jane.doe", "/").do(t, "GET", "/v1/status", nil, false); code != http.StatusForbidden {
+		t.Fatalf("a person without the platform role: %d", code)
 	}
 }

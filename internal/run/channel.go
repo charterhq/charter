@@ -17,6 +17,9 @@ func (e *Engine) channelFor(m *driver.Message) (driver.Channel, error) {
 		ids = append(ids, sys)
 	}
 	sort.Strings(ids)
+	if len(e.drv.Channels) == 0 {
+		return nil, &driver.ErrNotConfigured{Port: "channels", Missing: driver.ChannelSettings}
+	}
 	c, sys := e.drv.Channel(append(systems, ids...)...)
 	if c == nil {
 		return nil, fmt.Errorf("no channel driver for systems %v", append(systems, ids...))

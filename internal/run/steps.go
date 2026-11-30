@@ -240,6 +240,9 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 			if _, ok := actionArgs(r); !ok {
 				return outcome{next: Responding}, nil // no draft in the output: an answer, no action
 			}
+			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
+				return notConfigured(r.State, nc), nil // nothing to act with: no draft, no wait, no artifact
+			}
 			if r.Scn.Approval != nil {
 				return outcome{next: Approving}, nil
 			}
@@ -271,7 +274,14 @@ func (e *Engine) step(ctx context.Context, r runRow) (outcome, error) {
 		if r.Env.Object.ID != "" && r.Env.Reply == nil {
 			return out, nil // a conversation about an object: people read the answer from the object's stream
 		}
+		if r.Env.Reply == nil && len(e.drv.Channels) == 0 {
+			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run
+		}
 		if _, err := e.post(ctx, m); err != nil {
+			var nc *driver.ErrNotConfigured
+			if errors.As(err, &nc) {
+				return notConfigured(r.State, nc), nil
+			}
 			return outcome{}, err
 		}
 		return out, nil
@@ -342,6 +352,10 @@ func (e *Engine) model(ctx context.Context, r runRow) (outcome, error) {
 		return outcome{}, err
 	}
 	res, err := e.drv.Model.Run(ctx, req)
+	var nc *driver.ErrNotConfigured
+	if errors.As(err, &nc) {
+		return notConfigured(r.State, nc), nil
+	}
 	if errors.Is(err, driver.ErrRejected) {
 		// asking again gets the same refusal: the run fails now, not after every retry
 		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err)}, nil
@@ -417,6 +431,14 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		WHERE w.run_id = $1 AND w.state = 'open'`, r.ID).Scan(&waitID, &draftID, &fp, &deadline)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		if r.Scn.Transition == nil {
+			// people answer in a chat: without one nobody could, so no draft and no wait
+			m := driver.Message{Identities: r.Identities, Target: r.target()}
+			var nc *driver.ErrNotConfigured
+			if _, err := e.channelFor(&m); errors.As(err, &nc) {
+				return notConfigured(r.State, nc), nil
+			}
+		}
 		args, _ := actionArgs(r)
 		fp, err = Fingerprint(args)
 		if err != nil {
@@ -494,6 +516,9 @@ func (e *Engine) execute(ctx context.Context, r runRow) (outcome, error) {
 	if out, off, err := e.suspended(ctx, r, " before the action"); err != nil || off {
 		return out, err
 	}
+	if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return notConfigured(r.State, nc), nil // tools went away while people approved: nothing is called
+	}
 	// with an approval the action runs with the approved draft, exactly; without one, with the output
 	d, hasDraft, err := e.loadDraft(ctx, r.ID)
 	if err != nil {
@@ -554,6 +579,11 @@ func (e *Engine) execute(ctx context.Context, r runRow) (outcome, error) {
 	}}, nil
 }
 
+// notConfigured ends a run that needs a driver the installation has not: repeating cannot help.
+func notConfigured(state State, nc *driver.ErrNotConfigured) outcome {
+	return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", state, nc)}
+}
+
 // unknownOutcome ends a run whose action may or may not have happened: people check by hand.
 func unknownOutcome(why string) outcome {
 	return outcome{next: Recording, status: StatusFailed,
@@ -575,9 +605,12 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	}
 	e.exportTrace(ctx, r, status, finished)
 	return outcome{next: Done, status: status, apply: func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO journal_outbox (run_id, record) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
-			r.ID, rec); err != nil {
-			return err
+		// the outbox feeds ClickHouse only; without it the run itself is the journal
+		if e.drv.Journal != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO journal_outbox (run_id, record) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+				r.ID, rec); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `UPDATE runs SET finished_at = now() WHERE id = $1`, r.ID)
 		return err
@@ -616,13 +649,21 @@ func Record(r runRow, status string, finished time.Time) map[string]any {
 		"gen_ai.usage.output_tokens":           r.Usage.OutputTokens,
 		"gen_ai.usage.cache_read.input_tokens": r.Usage.CachedTokens,
 		"agentic.usage.reasoning_tokens":       r.Usage.ReasoningTokens,
-		"agentic.usage.cost":                   r.Usage.Cost,
+		"agentic.usage.cost":                   cost(r.Usage),
 		"agentic.run.tool_calls":               r.Usage.ToolCalls,
 		"agentic.run.tool_errors":              r.Usage.ToolErrors,
 		"agentic.error":                        r.Error,
 		"trace_id":                             r.Env.Trace.TraceID,
 	}
 	return rec
+}
+
+// cost of a run for its record: null when a call had no price, so nobody reads a partial sum as the cost.
+func cost(u driver.Usage) any {
+	if u.CostUnknown {
+		return nil
+	}
+	return u.Cost
 }
 
 func addUsage(a, b driver.Usage) driver.Usage {
@@ -633,6 +674,7 @@ func addUsage(a, b driver.Usage) driver.Usage {
 	a.ToolCalls += b.ToolCalls
 	a.ToolErrors += b.ToolErrors
 	a.Cost += b.Cost
+	a.CostUnknown = a.CostUnknown || b.CostUnknown
 	if b.Model != "" {
 		a.Model, a.Provider, a.FinishReason = b.Model, b.Provider, b.FinishReason
 	}

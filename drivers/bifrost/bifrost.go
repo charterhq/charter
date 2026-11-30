@@ -1,4 +1,5 @@
-// Package bifrost runs model steps through a Bifrost gateway (OpenAI-compatible API).
+// Package bifrost runs model steps through an OpenAI-compatible API: a Bifrost gateway or a provider
+// called directly.
 package bifrost
 
 import (
@@ -19,13 +20,20 @@ import (
 
 // Config of the driver. Classes maps a platform model class to a gateway model or alias.
 type Config struct {
-	URL     string
-	Key     string
+	URL string
+	Key string
+	// Direct means URL is the base address of a provider (with its version path, as in the OpenAI
+	// SDK): requests go to URL/chat/completions without gateway headers. Otherwise URL is a Bifrost
+	// gateway: URL/v1/chat/completions with x-bf-* attribution headers.
+	Direct  bool
 	Classes map[string]string
+	// Default is the model for classes Classes does not name; empty means such classes fail.
+	Default string
 	// Params are extra request fields per class, e.g. max_tokens or reasoning settings.
 	Params map[string]map[string]any
-	// Prices price a call when the gateway does not return its cost, keyed by "provider/model"
-	// or by "provider". Without a price the cost stays 0 and the run record shows it.
+	// Prices price a call when the gateway does not return its cost, keyed by "provider/model",
+	// "provider" or, for a direct provider that names none, the model. Without a price the call is
+	// marked CostUnknown.
 	Prices map[string]Price
 	// Tools runs the tool calls of steps that have tools; without it such steps fail.
 	Tools driver.Tools
@@ -49,8 +57,14 @@ func (m *Model) price(provider, model string) (Price, bool) {
 	if p, ok := m.cfg.Prices[provider+"/"+model]; ok {
 		return p, true
 	}
-	p, ok := m.cfg.Prices[provider]
-	return p, ok
+	if p, ok := m.cfg.Prices[provider]; ok && provider != "" {
+		return p, true
+	}
+	if m.cfg.Direct {
+		p, ok := m.cfg.Prices[model]
+		return p, ok
+	}
+	return Price{}, false
 }
 
 // gatewayCost reads usage.cost, which the gateway returns either as a number or as {"total_cost": n},
@@ -72,7 +86,7 @@ func gatewayCost(raw json.RawMessage) (float64, bool) {
 	return 0, false
 }
 
-// Model is a driver.ModelStep backed by Bifrost.
+// Model is a driver.ModelStep backed by an OpenAI-compatible API.
 type Model struct {
 	cfg Config
 }
@@ -87,7 +101,7 @@ func New(cfg Config) *Model {
 }
 
 // ErrNoTools means a step asks for tools but the core runs without a tools driver.
-var ErrNoTools = errors.New("bifrost driver: the step needs tools, but no tools driver is configured (CHARTER_MCP_URL)")
+var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"CHARTER_MCP_URL"}}
 
 // Default step budget of the tool loop when the package sets none.
 const (
@@ -150,6 +164,9 @@ func fnName(pkgName string) string { return strings.ReplaceAll(pkgName, ".", "__
 // It returns the JSON the model produced.
 func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
 	model, ok := m.cfg.Classes[req.ModelClass]
+	if !ok && m.cfg.Default != "" {
+		model, ok = m.cfg.Default, true
+	}
 	if !ok {
 		return driver.StepResult{}, fmt.Errorf("bifrost driver: no model for class %q", req.ModelClass)
 	}
@@ -272,12 +289,15 @@ func (m *Model) addUsage(u *driver.Usage, cr chatResponse) {
 		call.Cost = c
 	} else if p, ok := m.price(call.Provider, call.Model); ok {
 		call.Cost = p.cost(call)
+	} else {
+		call.CostUnknown = true
 	}
 	u.InputTokens += call.InputTokens
 	u.OutputTokens += call.OutputTokens
 	u.CachedTokens += call.CachedTokens
 	u.ReasoningTokens += call.ReasoningTokens
 	u.Cost += call.Cost
+	u.CostUnknown = u.CostUnknown || call.CostUnknown
 	u.Model, u.Provider = call.Model, call.Provider
 	u.FinishReason = cr.Choices[0].FinishReason
 }
@@ -318,16 +338,22 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 		return chatResponse{}, err
 	}
 
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, m.cfg.URL+"/v1/chat/completions", bytes.NewReader(payload))
+	url := m.cfg.URL + "/v1/chat/completions"
+	if m.cfg.Direct {
+		url = m.cfg.URL + "/chat/completions"
+	}
+	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return chatResponse{}, err
 	}
 	hreq.Header.Set("Authorization", "Bearer "+m.cfg.Key)
 	hreq.Header.Set("Content-Type", "application/json")
-	// Attribution of the call to the run in gateway logs.
-	hreq.Header.Set("x-bf-session-id", req.RunID)
-	hreq.Header.Set("x-bf-lh-agent", req.Agent)
-	hreq.Header.Set("x-bf-lh-scenario", req.Scenario)
+	if !m.cfg.Direct {
+		// Attribution of the call to the run in gateway logs.
+		hreq.Header.Set("x-bf-session-id", req.RunID)
+		hreq.Header.Set("x-bf-lh-agent", req.Agent)
+		hreq.Header.Set("x-bf-lh-scenario", req.Scenario)
+	}
 	if req.Traceparent != "" {
 		hreq.Header.Set("traceparent", req.Traceparent)
 	}

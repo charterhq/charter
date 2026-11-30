@@ -451,9 +451,14 @@ func (o *OIDC) sameSite(r *http.Request) bool {
 	return r.Header.Get("Origin") == o.origin() && r.Header.Get("X-Charter-Request") == "1"
 }
 
-// authConfig: GET /v1/auth/config → {"oidc", "token"} – which logins the UI offers.
+// authConfig: GET /v1/auth/config → {"oidc", "token", "missing"} – which logins the UI offers and,
+// when it offers none, the settings that would open one.
 func (s *Server) authConfig(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"oidc": s.OIDC.Issuer != "", "token": true})
+	if s.OIDC == nil {
+		writeJSON(w, http.StatusOK, map[string]any{"oidc": false, "token": false, "missing": []string{"CHARTER_PUBLIC_URL"}})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"oidc": s.OIDC.Issuer != "", "token": true, "missing": []string{}})
 }
 
 // tokenLogin: POST /v1/auth/token with a bearer token of the platform – opens a browser session named

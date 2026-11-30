@@ -10,6 +10,7 @@ export const en = {
     settings: "Settings",
     search: "Search or do…",
     toggleTheme: "Toggle theme",
+    modelOff: "The model is not configured: runs fail until the core gets",
   },
   placeholder: {
     agents: "The agent catalog appears once the core exposes its API",
@@ -54,6 +55,7 @@ export const en = {
   login: {
     title: "Sign in",
     off: "Signing in to the interface is turned off on this installation.",
+    missing: "To sign in, set on the core:",
     sso: "Sign in with your company account through single sign-on.",
     signIn: "Sign in",
     withToken: "Sign in with a platform token",

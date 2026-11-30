@@ -9,7 +9,7 @@ import { Boat } from "./components/Mascot";
 import { Hello, greeted } from "./components/Hello";
 import { Plus } from "lucide-react";
 import { useT } from "./i18n";
-import { ApiError, authConfig, login, tokenLogin, type AuthConfig } from "./lib/api";
+import { ApiError, authConfig, login, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, newAgent, useDraft } from "./lib/store";
 
 // The builder (the chat runtime and the canvas) and the palette load after the first screen.
@@ -102,6 +102,16 @@ export default function App() {
     }
   }, [reduceMotion]);
 
+  // The platform sees what the installation is missing; others get 403 and see nothing.
+  const [modelMissing, setModelMissing] = useState<string[]>();
+  const inside = d.status === "ready" || d.status === "empty";
+  useEffect(() => {
+    if (!inside) return;
+    status()
+      .then((s) => setModelMissing(s.drivers.model.configured ? undefined : s.drivers.model.missing))
+      .catch(() => setModelMissing(undefined));
+  }, [inside]);
+
   // ⌘K opens the palette from anywhere, before its code is loaded too.
   const [paletteUsed, setPaletteUsed] = useState(false);
   useEffect(() => {
@@ -151,6 +161,7 @@ export default function App() {
           onDark={setDark}
           reduceMotion={reduceMotion}
           onReduceMotion={setReduceMotion}
+          modelMissing={inside ? modelMissing : undefined}
         />
         {view === "builder" && d.status === "empty" ? (
           <FirstAgent />
@@ -277,6 +288,17 @@ function Login({ error }: { error?: string }) {
         <Boat size={36} />
         <h1 className="mt-3 text-lg font-semibold">{t.login.title}</h1>
         {cfg && !cfg.oidc && !cfg.token && <p className="mt-1 text-[14px] text-faint">{t.login.off}</p>}
+        {cfg?.missing && cfg.missing.length > 0 && (
+          <p className="mt-2 text-[14px] text-faint">
+            {t.login.missing}{" "}
+            {cfg.missing.map((m, i) => (
+              <span key={m}>
+                {i > 0 && ", "}
+                <code className="rounded bg-surface px-1 font-mono text-[13px] text-foreground">{m}</code>
+              </span>
+            ))}
+          </p>
+        )}
         {error && <p className="mt-2 text-[13px] text-destructive">{error}</p>}
         {cfg?.oidc && (
           <>

@@ -1,8 +1,19 @@
 package config
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/charterhq/charter/drivers/bifrost"
+	"github.com/charterhq/charter/internal/driver"
 )
 
 func TestTokens(t *testing.T) {
@@ -33,5 +44,160 @@ func TestTokens(t *testing.T) {
 				t.Errorf("%q: %s -> %q, want %q", tc.env, k, got[k], v)
 			}
 		}
+	}
+}
+
+// clearDrivers unsets every driver variable so a test sees only its own.
+func clearDrivers(t *testing.T) {
+	t.Helper()
+	for _, n := range []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY", "CHARTER_BIFROST_URL", "CHARTER_BIFROST_KEY",
+		"CHARTER_MODEL", "CHARTER_MODEL_CLASSES", "CHARTER_MODEL_PARAMS", "CHARTER_MODEL_PRICES", "CHARTER_MCP_URL",
+		"CHARTER_MCP_KEYS", "CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL"} {
+		t.Setenv(n, "")
+		t.Setenv(n+"_FILE", "")
+	}
+}
+
+// logLines collects what the drivers log.
+type logLines struct{ warn []string }
+
+func (l *logLines) Enabled(context.Context, slog.Level) bool { return true }
+func (l *logLines) Handle(_ context.Context, r slog.Record) error {
+	if r.Level == slog.LevelWarn {
+		l.warn = append(l.warn, r.Message)
+	}
+	return nil
+}
+func (l *logLines) WithAttrs([]slog.Attr) slog.Handler { return l }
+func (l *logLines) WithGroup(string) slog.Handler      { return l }
+
+func TestModelFamilies(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "key")
+	if err := os.WriteFile(file, []byte("k\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		name string
+		env  map[string]string
+		err  string
+		off  []string
+	}{
+		{name: "direct", env: map[string]string{"CHARTER_MODEL_URL": "http://p/v1", "CHARTER_MODEL_KEY": "k", "CHARTER_MODEL": "m"}},
+		{name: "gateway", env: map[string]string{"CHARTER_BIFROST_URL": "http://g", "CHARTER_BIFROST_KEY": "k",
+			"CHARTER_MODEL_CLASSES": `{"fast":"a"}`}},
+		{name: "mixed", err: "one family", env: map[string]string{"CHARTER_MODEL_URL": "http://p/v1", "CHARTER_BIFROST_KEY": "k"}},
+		{name: "mixed through a file", err: "one family", env: map[string]string{"CHARTER_MODEL_KEY_FILE": file, "CHARTER_BIFROST_URL": "http://g"}},
+		{name: "nothing", off: []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY"}},
+		{name: "no key", off: []string{"CHARTER_MODEL_KEY"}, env: map[string]string{"CHARTER_MODEL_URL": "http://p/v1"}},
+		{name: "no model", err: "CHARTER_MODEL_CLASSES", env: map[string]string{"CHARTER_MODEL_URL": "http://p/v1", "CHARTER_MODEL_KEY": "k"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			clearDrivers(t)
+			for k, v := range c.env {
+				t.Setenv(k, v)
+			}
+			set, _, err := Drivers(slog.New(&logLines{}))
+			if c.err != "" {
+				if err == nil || !strings.Contains(err.Error(), c.err) {
+					t.Fatalf("err %v, want %q", err, c.err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			nc, off := driver.NotConfigured("model", set.Model)
+			if off != (c.off != nil) || off && strings.Join(nc.Missing, ",") != strings.Join(c.off, ",") {
+				t.Fatalf("model %T %v, want missing %v", set.Model, nc, c.off)
+			}
+		})
+	}
+}
+
+// CHARTER_MODEL serves every class without CHARTER_MODEL_CLASSES, and the classes it does not name with it.
+func TestDefaultModel(t *testing.T) {
+	for _, c := range []struct {
+		classes string
+		want    map[string]string
+	}{
+		{"", map[string]string{"fast": "m", "balanced": "m"}},
+		{`{"fast":"small"}`, map[string]string{"fast": "small", "balanced": "m"}},
+	} {
+		var got string
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body struct{ Model string }
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			got = body.Model
+			_, _ = w.Write([]byte(`{"model":"x","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{}}`))
+		}))
+		clearDrivers(t)
+		t.Setenv("CHARTER_MODEL_URL", srv.URL)
+		t.Setenv("CHARTER_MODEL_KEY", "k")
+		t.Setenv("CHARTER_MODEL", "m")
+		t.Setenv("CHARTER_MODEL_CLASSES", c.classes)
+		set, _, err := Drivers(slog.New(&logLines{}))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for class, want := range c.want {
+			if _, err := set.Model.Run(context.Background(), driver.StepRequest{ModelClass: class, Input: json.RawMessage(`{}`)}); err != nil {
+				t.Fatal(err)
+			}
+			if got != want {
+				t.Fatalf("classes %q: class %s went to %q, want %q", c.classes, class, got, want)
+			}
+		}
+		srv.Close()
+	}
+}
+
+// An installation of old settings (gateway, classes, ClickHouse) gets the same drivers as before.
+func TestOldSettings(t *testing.T) {
+	clearDrivers(t)
+	t.Setenv("CHARTER_BIFROST_URL", "http://g")
+	t.Setenv("CHARTER_BIFROST_KEY", "k")
+	t.Setenv("CHARTER_MODEL_CLASSES", `{"fast":"a","balanced":"b"}`)
+	t.Setenv("CHARTER_CH_URL", "http://ch:8123")
+	set, journal, err := Drivers(slog.New(&logLines{}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := set.Model.(*bifrost.Model); !ok {
+		t.Fatalf("model %T", set.Model)
+	}
+	if journal == nil || set.Journal == nil {
+		t.Fatal("no journal")
+	}
+}
+
+// Without ClickHouse, a chat and tools the core starts with one warning per driver that is off, and
+// none of the drivers is a stub that answers with success.
+func TestDriversOff(t *testing.T) {
+	clearDrivers(t)
+	logs := &logLines{}
+	set, journal, err := Drivers(slog.New(logs))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(logs.warn) != 4 {
+		t.Fatalf("warnings %q, want one per driver: tools, model, channels, journal", logs.warn)
+	}
+	if len(set.Channels) != 0 || set.Journal != nil || journal != nil {
+		t.Fatalf("channels %v, journal %v", set.Channels, set.Journal)
+	}
+	if _, off := driver.NotConfigured("tools", set.Tools); !off {
+		t.Fatalf("tools %T", set.Tools)
+	}
+	if _, off := driver.NotConfigured("model", set.Model); !off {
+		t.Fatalf("model %T", set.Model)
+	}
+	for _, d := range []any{set.Model, set.Tools} {
+		if strings.Contains(fmt.Sprintf("%T", d), "stub.") {
+			t.Fatalf("stub driver %T", d)
+		}
+	}
+	st := driver.StatusOf(set)
+	if st.Model.Configured || st.Tools.Configured || st.Channels.Configured || st.Journal.Store != "postgres" {
+		t.Fatalf("status %+v", st)
 	}
 }

@@ -11,6 +11,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -72,9 +73,11 @@ type Usage struct {
 	ToolCalls       int     `json:"tool_calls"`
 	ToolErrors      int     `json:"tool_errors"`
 	Cost            float64 `json:"cost"`
-	Model           string  `json:"model,omitempty"`
-	Provider        string  `json:"provider,omitempty"`
-	FinishReason    string  `json:"finish_reason,omitempty"`
+	// CostUnknown means at least one call had no price: Cost covers only the priced ones.
+	CostUnknown  bool   `json:"cost_unknown,omitempty"`
+	Model        string `json:"model,omitempty"`
+	Provider     string `json:"provider,omitempty"`
+	FinishReason string `json:"finish_reason,omitempty"`
 }
 
 // StepResult is the raw model output and its usage.
@@ -94,6 +97,99 @@ type Attachment struct {
 // ErrRejected means the model refused the request itself (a file it cannot take, a request too large):
 // asking again gets the same answer, so the core does not repeat the step. A driver wraps it.
 var ErrRejected = errors.New("the model refused the request")
+
+// ErrNotConfigured means the installation has no driver for a port: the run cannot do this step at
+// all, so the core fails it at once instead of repeating, as with ErrRejected. Missing names the
+// settings that would turn the driver on.
+type ErrNotConfigured struct {
+	Port    string
+	Missing []string
+}
+
+func (e *ErrNotConfigured) Error() string {
+	if len(e.Missing) == 0 {
+		return e.Port + " not configured"
+	}
+	return e.Port + " not configured: set " + strings.Join(e.Missing, ", ")
+}
+
+// NotConfigured returns the error of a driver that stands in for a missing one, if v is such a driver
+// or nil.
+func NotConfigured(port string, v any) (*ErrNotConfigured, bool) {
+	switch d := v.(type) {
+	case nil:
+		return &ErrNotConfigured{Port: port}, true
+	case interface{ NotConfigured() *ErrNotConfigured }:
+		return d.NotConfigured(), true
+	}
+	return nil, false
+}
+
+// NotConfiguredModel is the model driver of an installation without model settings: every step fails.
+type NotConfiguredModel struct{ Missing []string }
+
+func (m NotConfiguredModel) NotConfigured() *ErrNotConfigured {
+	return &ErrNotConfigured{Port: "model", Missing: m.Missing}
+}
+
+func (m NotConfiguredModel) Run(context.Context, StepRequest) (StepResult, error) {
+	return StepResult{}, m.NotConfigured()
+}
+
+// NotConfiguredTools is the tools driver of an installation without tools: listing and calls fail.
+type NotConfiguredTools struct{ Missing []string }
+
+func (t NotConfiguredTools) NotConfigured() *ErrNotConfigured {
+	return &ErrNotConfigured{Port: "tools", Missing: t.Missing}
+}
+
+func (t NotConfiguredTools) List(context.Context, string, []string) ([]ToolDef, error) {
+	return nil, t.NotConfigured()
+}
+
+func (t NotConfiguredTools) Call(context.Context, string, string, json.RawMessage) (json.RawMessage, error) {
+	return nil, t.NotConfigured()
+}
+
+// ChannelSettings turn the built-in chat driver on; an installation without channels misses them.
+var ChannelSettings = []string{"CHARTER_MM_URL", "CHARTER_MM_TOKEN"}
+
+// PortStatus says whether a port has a driver and, if not, which settings are missing.
+type PortStatus struct {
+	Configured bool     `json:"configured"`
+	Missing    []string `json:"missing"`
+}
+
+// Status is what the installation runs with, for the platform.
+type Status struct {
+	Model    PortStatus `json:"model"`
+	Tools    PortStatus `json:"tools"`
+	Channels PortStatus `json:"channels"`
+	Journal  struct {
+		Store string `json:"store"`
+	} `json:"journal"`
+}
+
+// StatusOf reads the status of a driver set.
+func StatusOf(s Set) Status {
+	port := func(name string, v any) PortStatus {
+		if e, ok := NotConfigured(name, v); ok {
+			return PortStatus{Missing: append([]string{}, e.Missing...)}
+		}
+		return PortStatus{Configured: true, Missing: []string{}}
+	}
+	var st Status
+	st.Model, st.Tools = port("model", s.Model), port("tools", s.Tools)
+	st.Channels = PortStatus{Configured: true, Missing: []string{}}
+	if len(s.Channels) == 0 {
+		st.Channels = PortStatus{Missing: append([]string{}, ChannelSettings...)}
+	}
+	st.Journal.Store = "postgres"
+	if s.Journal != nil {
+		st.Journal.Store = "postgres+clickhouse"
+	}
+	return st
+}
 
 // ModelStep runs one model call or a model loop with tools within the step budget.
 type ModelStep interface {

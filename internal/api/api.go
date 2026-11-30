@@ -50,6 +50,10 @@ type Server struct {
 	Platform map[string]bool
 	// PlatformGroup is the OIDC group of the platform team: its members are Platform too.
 	PlatformGroup string
+	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
+	Version       string
+	Status        driver.Status
+	RetentionDays int
 	Log           *slog.Logger
 
 	hubOnce sync.Once
@@ -74,8 +78,9 @@ func (s *Server) Handler() http.Handler {
 		prefix := "/v1/drivers/" + cb.Name()
 		r.Handle(prefix+"/*", http.StripPrefix(prefix, cb.Handler(s.Engine)))
 	}
+	// the login page asks which logins there are, and what is missing when there are none
+	r.Get("/v1/auth/config", s.authConfig)
 	if s.OIDC != nil {
-		r.Get("/v1/auth/config", s.authConfig)
 		r.Post("/v1/auth/token", s.tokenLogin)
 		r.Post("/v1/auth/logout", s.logout)
 		if s.OIDC.Issuer != "" {
@@ -104,6 +109,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/v1/waits/{id}/resolve", s.resolve)
 
 		r.Get("/v1/me", s.me)
+		r.Get("/v1/status", s.status)
 		r.Post("/v1/agents/{agent}/objects", s.createObject)
 		r.Get("/v1/agents/{agent}/objects", s.listObjects)
 		r.Get("/v1/objects/{id}", s.getObject)

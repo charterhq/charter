@@ -13,7 +13,6 @@ import (
 	"github.com/charterhq/charter/drivers/clickhouse"
 	"github.com/charterhq/charter/drivers/mattermost"
 	"github.com/charterhq/charter/drivers/mcp"
-	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 )
 
@@ -111,15 +110,9 @@ func MMBots() (map[string]string, error) {
 	return out, nil
 }
 
-// modelTools hands the model driver a real tools driver only: with the stub, steps with tools fail loudly.
-func modelTools(t driver.Tools) driver.Tools {
-	if _, isStub := t.(*stub.Tools); isStub {
-		return nil
-	}
-	return t
-}
-
-// Drivers builds the driver set. A driver whose settings are missing falls back to a stub, with a warning.
+// Drivers builds the driver set. A driver whose settings are missing is left out with one warning:
+// a model or tools driver that fails every call with the missing settings, no channels, no journal
+// store besides Postgres.
 func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
 	var set driver.Set
 	var journal *clickhouse.Journal
@@ -131,31 +124,17 @@ func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
 		}
 		set.Tools = mcp.New(mcp.Config{URL: url, Keys: keys, Sep: Env("CHARTER_MCP_TOOL_SEPARATOR")})
 	} else {
-		log.Warn("tools driver is a stub: CHARTER_MCP_URL is not set, steps with tools will fail")
-		set.Tools = &stub.Tools{}
+		log.Warn("tools driver is off: CHARTER_MCP_URL is not set, actions and steps with tools fail")
+		set.Tools = driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}
 	}
 
-	if url, key := Env("CHARTER_BIFROST_URL"), Env("CHARTER_BIFROST_KEY"); url != "" && key != "" {
-		var classes map[string]string
-		if err := json.Unmarshal([]byte(Env("CHARTER_MODEL_CLASSES")), &classes); err != nil {
-			return set, nil, fmt.Errorf("CHARTER_MODEL_CLASSES must be a JSON map of class to gateway model: %w", err)
-		}
-		var params map[string]map[string]any
-		if p := Env("CHARTER_MODEL_PARAMS"); p != "" {
-			if err := json.Unmarshal([]byte(p), &params); err != nil {
-				return set, nil, fmt.Errorf("CHARTER_MODEL_PARAMS: %w", err)
-			}
-		}
-		var prices map[string]bifrost.Price
-		if p := Env("CHARTER_MODEL_PRICES"); p != "" {
-			if err := json.Unmarshal([]byte(p), &prices); err != nil {
-				return set, nil, fmt.Errorf("CHARTER_MODEL_PRICES must map provider[/model] to {input, cached_input, output} USD per 1M tokens: %w", err)
-			}
-		}
-		set.Model = bifrost.New(bifrost.Config{URL: url, Key: key, Classes: classes, Params: params, Prices: prices, Tools: modelTools(set.Tools)})
-	} else {
-		log.Warn("model driver is a stub: CHARTER_BIFROST_URL or CHARTER_BIFROST_KEY is not set")
-		set.Model = &stub.Model{}
+	model, err := modelDriver(set.Tools)
+	if err != nil {
+		return set, nil, err
+	}
+	set.Model = model
+	if e, off := driver.NotConfigured("model", model); off {
+		log.Warn("model driver is off: runs fail until the model is configured", "missing", e.Missing)
 	}
 
 	if url, token := Env("CHARTER_MM_URL"), Env("CHARTER_MM_TOKEN"); url != "" && token != "" {
@@ -181,8 +160,8 @@ func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
 			ClosedText: Env("CHARTER_MM_CLOSED_TEXT"), ChangedText: Env("CHARTER_MM_CHANGED_TEXT"),
 			SameApproverText: Env("CHARTER_MM_SAME_APPROVER_TEXT"), SuspendedText: Env("CHARTER_MM_SUSPENDED_TEXT")})}
 	} else {
-		log.Warn("channel driver is a stub: CHARTER_MM_URL or CHARTER_MM_TOKEN is not set")
-		set.Channels = map[string]driver.Channel{mattermost.DefaultSystem: &stub.Channel{}}
+		log.Warn("channel driver is off: CHARTER_MM_URL or CHARTER_MM_TOKEN is not set, answers to a chat fail")
+		set.Channels = map[string]driver.Channel{}
 	}
 	set.Formats = map[string]driver.Format{}
 	for _, f := range []driver.Format{alertmanager.Format{}} {
@@ -197,8 +176,66 @@ func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
 		journal = clickhouse.New(clickhouse.Config{URL: url, User: Env("CHARTER_CH_USER"), Password: Env("CHARTER_CH_PASSWORD"), Database: db})
 		set.Journal = journal
 	} else {
-		log.Warn("journal driver is a stub: CHARTER_CH_URL is not set")
-		set.Journal = &stub.Journal{}
+		log.Warn("journal store is Postgres only: CHARTER_CH_URL is not set, run records are not shipped to ClickHouse")
 	}
 	return set, journal, nil
+}
+
+// model settings of the two families: a provider called directly, or a Bifrost gateway.
+var (
+	directModel  = []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY"}
+	gatewayModel = []string{"CHARTER_BIFROST_URL", "CHARTER_BIFROST_KEY"}
+)
+
+// modelDriver builds the model driver from one family of settings. Settings of both families stop the
+// start; without a URL or key the driver fails every step and names what is missing.
+func modelDriver(tools driver.Tools) (driver.ModelStep, error) {
+	set := func(names []string) (vals []string, has bool, missing []string) {
+		for _, n := range names {
+			v := Env(n)
+			vals = append(vals, v)
+			if v == "" {
+				missing = append(missing, n)
+			} else {
+				has = true
+			}
+		}
+		return vals, has, missing
+	}
+	direct, anyDirect, missDirect := set(directModel)
+	gateway, anyGateway, missGateway := set(gatewayModel)
+	vals, missing, isDirect := direct, missDirect, true
+	switch {
+	case anyDirect && anyGateway:
+		return nil, fmt.Errorf("set one family of model settings: CHARTER_MODEL_URL and CHARTER_MODEL_KEY, or CHARTER_BIFROST_URL and CHARTER_BIFROST_KEY")
+	case anyGateway:
+		vals, missing, isDirect = gateway, missGateway, false
+	case !anyDirect:
+		missing = directModel
+	}
+	if len(missing) > 0 {
+		return driver.NotConfiguredModel{Missing: missing}, nil
+	}
+
+	def := strings.TrimSpace(Env("CHARTER_MODEL"))
+	var classes map[string]string
+	if c := Env("CHARTER_MODEL_CLASSES"); c != "" || def == "" {
+		if err := json.Unmarshal([]byte(c), &classes); err != nil {
+			return nil, fmt.Errorf("CHARTER_MODEL_CLASSES must be a JSON map of class to model (or set CHARTER_MODEL for every class): %w", err)
+		}
+	}
+	var params map[string]map[string]any
+	if p := Env("CHARTER_MODEL_PARAMS"); p != "" {
+		if err := json.Unmarshal([]byte(p), &params); err != nil {
+			return nil, fmt.Errorf("CHARTER_MODEL_PARAMS: %w", err)
+		}
+	}
+	var prices map[string]bifrost.Price
+	if p := Env("CHARTER_MODEL_PRICES"); p != "" {
+		if err := json.Unmarshal([]byte(p), &prices); err != nil {
+			return nil, fmt.Errorf("CHARTER_MODEL_PRICES must map provider[/model] or model to {input, cached_input, output} USD per 1M tokens: %w", err)
+		}
+	}
+	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
+		Params: params, Prices: prices, Tools: tools}), nil
 }

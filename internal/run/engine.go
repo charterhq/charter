@@ -111,16 +111,19 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &stepWorker{e: e})
 	river.AddWorker(workers, &deadlineWorker{e: e})
-	river.AddWorker(workers, &shipWorker{e: e})
 	river.AddWorker(workers, &scheduleWorker{e: e})
 	river.AddWorker(workers, &objectCleanupWorker{e: e})
 
 	periodic := []*river.PeriodicJob{
-		river.NewPeriodicJob(river.PeriodicInterval(cfg.ShipInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return shipArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true}),
 		river.NewPeriodicJob(river.PeriodicInterval(6*time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) { return objectCleanupArgs{}, nil }, nil),
+	}
+	// run records go to a journal store besides Postgres only when there is one
+	if drv.Journal != nil {
+		river.AddWorker(workers, &shipWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.ShipInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return shipArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
 	// Periodic jobs run on the River leader only: with several cores one of them schedules.
 	if cfg.ScheduleInterval > 0 {
