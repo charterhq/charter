@@ -70,6 +70,8 @@ type runRow struct {
 	StageSeq     int64
 	StageAttempt int
 	StageEntry   int
+	// SubSteps is how many steps under the stages the run has recorded: its limit is 10 000.
+	SubSteps int
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -83,7 +85,8 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
-		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0)
+		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0),
+		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage')
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
@@ -91,7 +94,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry)
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps)
 	if err != nil {
 		return r, err
 	}
@@ -176,6 +179,7 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	started := e.now()
 	sw := e.newStepWriter(r)
 	out, stepErr := e.step(ctx, r, sw)
+	sw.drain(ctx) // the ends of the last steps, before anything settles the stage
 	var snooze *river.JobSnoozeError
 	if errors.As(stepErr, &snooze) {
 		sw.warnUnflushed()

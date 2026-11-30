@@ -15,15 +15,19 @@ import (
 // SC-004: how much writing the steps of a run costs. 200 runs one after another, three series; a run
 // is three model calls and five tool calls of the stub with their pauses, and the delivery of the
 // answer to the stub chat: nine substeps. Compare the medians with the
-// same test on the core before the journal (spec 004, research R21).
+// same test on the core before the journal (spec 004, research R21). SC004_QUICK=1 runs one series
+// of 40 to compare changes quickly.
 //
 //	CHARTER_BENCH=1 CHARTER_TEST_DATABASE_URL=... go test -run SC004 -timeout 30m ./internal/run
 func TestSC004Bench(t *testing.T) {
 	if os.Getenv("CHARTER_BENCH") == "" {
 		t.Skip("CHARTER_BENCH is not set")
 	}
-	const runs = 200
-	for series := 1; series <= 3; series++ {
+	runs, last := 200, 3
+	if os.Getenv("SC004_QUICK") != "" {
+		runs, last = 40, 1
+	}
+	for series := 1; series <= last; series++ {
 		pool := newDB(t)
 		applyAgent(t, pool, advise)
 		steps := make([][]driver.StepEvent, runs)

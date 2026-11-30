@@ -648,18 +648,27 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 		stageErr = errText
 	}
 	// run_steps first, then runs: the same order as a late write of a call
-	tag, err := tx.Exec(ctx, `
-		UPDATE run_steps
-		SET status = CASE WHEN kind = 'stage' THEN $2 ELSE 'interrupted' END,
-		    outcome = CASE WHEN kind = 'stage' THEN $3 END,
-		    error = CASE WHEN kind = 'stage' AND $4 <> '' THEN $4 ELSE error END,
-		    finished_at = now(), updated_at = now()
-		WHERE run_id = $1 AND status = 'running'`, runID, stage, string(to), stageErr)
+	// one statement closes what is open and opens the next stage (not after done): the closed rows
+	// and the new one are of different stages, and entry counts the closed ones
+	var closed bool
+	err := tx.QueryRow(ctx, `
+		WITH closed AS (
+			UPDATE run_steps
+			SET status = CASE WHEN kind = 'stage' THEN $2 ELSE 'interrupted' END,
+			    outcome = CASE WHEN kind = 'stage' THEN $3 END,
+			    error = CASE WHEN kind = 'stage' AND $4 <> '' THEN $4 ELSE error END,
+			    finished_at = now(), updated_at = now()
+			WHERE run_id = $1 AND status = 'running' RETURNING 1),
+		next AS (
+			INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+			SELECT $1, $3, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
+			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $3 AND $3 <> 'done'
+			HAVING $3 <> 'done')
+		SELECT EXISTS (SELECT 1 FROM closed)`, runID, stage, string(to), stageErr).Scan(&closed)
 	if err != nil {
 		return err
 	}
-	closed := tag.RowsAffected() > 0
-	tag, err = tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		UPDATE runs
 		SET state = $3,
 		    status = CASE WHEN $4 <> '' THEN $4 ELSE status END,
@@ -687,14 +696,6 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 			INSERT INTO run_steps (run_id, state, attempt, outcome, status, error, started_at, finished_at)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
 			runID, from, attempt, string(to), stage, stageErr, started); err != nil {
-			return err
-		}
-	}
-	if to != Done {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
-			SELECT $1, $2, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
-			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2`, runID, to); err != nil {
 			return err
 		}
 	}

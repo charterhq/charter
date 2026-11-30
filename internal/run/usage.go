@@ -38,23 +38,32 @@ const addCallToRun = `
 
 // closeCall closes the open row of a call with its usage and adds the usage to the run.
 func closeCall(ctx context.Context, q execer, runID uuid.UUID, seq int64, status, errText string, u driver.Usage, at time.Time) error {
-	args := append([]any{runID, seq}, callArgs(status, errText, u, at)...)
-	_, err := q.Exec(ctx, `
+	sql, args := closeCallSQL(runID, seq, status, errText, u, at)
+	_, err := q.Exec(ctx, sql, args...)
+	return err
+}
+
+func closeCallSQL(runID uuid.UUID, seq int64, status, errText string, u driver.Usage, at time.Time) (string, []any) {
+	return `
 		WITH closed AS (
 			UPDATE run_steps SET status = $3, error = $4, cost = $5, tokens_in = $6, tokens_out = $7, tokens_cached = $8,
 			       tokens_reasoning = $9, model = nullif($10, ''), provider = nullif($11, ''),
 			       finished_at = coalesce($14, now()), updated_at = now()
 			WHERE run_id = $1 AND seq = $2 AND status = 'running' RETURNING 1)
-		`+addCallToRun+`
-		WHERE id = $1 AND EXISTS (SELECT 1 FROM closed)`, args...)
-	return err
+		` + addCallToRun + `
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM closed)`, append([]any{runID, seq}, callArgs(status, errText, u, at)...)
 }
 
 // insertClosedCall records a call that ended without a recorded start, under the open stage parent,
 // and adds its usage to the run in the same statement. Under a closed stage it records nothing.
 func insertClosedCall(ctx context.Context, q execer, runID uuid.UUID, parent int64, status, errText string, u driver.Usage, at time.Time) error {
-	args := append([]any{runID, parent}, callArgs(status, errText, u, at)...)
-	_, err := q.Exec(ctx, `
+	sql, args := insertClosedCallSQL(runID, parent, status, errText, u, at)
+	_, err := q.Exec(ctx, sql, args...)
+	return err
+}
+
+func insertClosedCallSQL(runID uuid.UUID, parent int64, status, errText string, u driver.Usage, at time.Time) (string, []any) {
+	return `
 		WITH ins AS (
 			INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, error, cost, tokens_in, tokens_out,
 			                       tokens_cached, tokens_reasoning, model, provider, started_at, finished_at)
@@ -62,9 +71,8 @@ func insertClosedCall(ctx context.Context, q execer, runID uuid.UUID, parent int
 			       nullif($10, ''), nullif($11, ''), coalesce($14, now()), coalesce($14, now())
 			FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE
 			RETURNING 1)
-		`+addCallToRun+`
-		WHERE id = $1 AND EXISTS (SELECT 1 FROM ins)`, args...)
-	return err
+		` + addCallToRun + `
+		WHERE id = $1 AND EXISTS (SELECT 1 FROM ins)`, append([]any{runID, parent}, callArgs(status, errText, u, at)...)
 }
 
 // execer is a pool, a connection or a transaction.
@@ -127,32 +135,27 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 			return err
 		}
 	}
-	var rec driver.Usage
+	// what the recorded calls sum to, the difference by field, added to the run – one statement
+	var d usageDiff
 	if err := tx.QueryRow(ctx, `
-		SELECT coalesce(sum(tokens_in), 0), coalesce(sum(tokens_out), 0), coalesce(sum(tokens_cached), 0),
-		       coalesce(sum(tokens_reasoning), 0), coalesce(sum(cost), 0)
-		FROM run_steps WHERE run_id = $1 AND parent_seq = $2 AND kind = 'model_call'`, r.ID, stage).
-		Scan(&rec.InputTokens, &rec.OutputTokens, &rec.CachedTokens, &rec.ReasoningTokens, &rec.Cost); err != nil {
-		return err
-	}
-	d := usageDiff{
-		InputTokens: max(0, total.InputTokens-rec.InputTokens), OutputTokens: max(0, total.OutputTokens-rec.OutputTokens),
-		CachedTokens: max(0, total.CachedTokens-rec.CachedTokens), ReasoningTokens: max(0, total.ReasoningTokens-rec.ReasoningTokens),
-		Cost: max(0, total.Cost-rec.Cost),
-	}
-	if d.Cost < 1e-12 {
-		d.Cost = 0 // a sum of floats, not a call
-	}
-	if _, err := tx.Exec(ctx, `
-		UPDATE runs SET tokens_in = tokens_in + $2, tokens_out = tokens_out + $3, tokens_cached = tokens_cached + $4,
-		       tokens_reasoning = tokens_reasoning + $5, cost = cost + $6, cost_unknown = cost_unknown OR $7,
+		WITH rec AS (
+			SELECT coalesce(sum(tokens_in), 0) AS ti, coalesce(sum(tokens_out), 0) AS tout, coalesce(sum(tokens_cached), 0) AS tc,
+			       coalesce(sum(tokens_reasoning), 0) AS tr, coalesce(sum(cost), 0) AS c
+			FROM run_steps WHERE run_id = $1 AND parent_seq = $13 AND kind = 'model_call'),
+		d AS (
+			SELECT greatest(0, $2 - ti)::int AS ti, greatest(0, $3 - tout)::int AS tout, greatest(0, $4 - tc)::int AS tc,
+			       greatest(0, $5 - tr)::int AS tr, CASE WHEN $6 - c > 1e-12 THEN $6 - c ELSE 0 END AS c FROM rec)
+		UPDATE runs SET tokens_in = tokens_in + d.ti, tokens_out = tokens_out + d.tout, tokens_cached = tokens_cached + d.tc,
+		       tokens_reasoning = tokens_reasoning + d.tr, cost = cost + d.c, cost_unknown = cost_unknown OR $7,
 		       tool_calls = tool_calls + $8, tool_errors = tool_errors + $9,
 		       model = CASE WHEN $10 <> '' THEN $10 ELSE model END,
 		       provider = CASE WHEN $11 <> '' THEN $11 ELSE provider END,
 		       finish_reason = CASE WHEN $12 <> '' THEN $12 ELSE finish_reason END,
 		       updated_at = now()
-		WHERE id = $1`, r.ID, d.InputTokens, d.OutputTokens, d.CachedTokens, d.ReasoningTokens, d.Cost, total.CostUnknown,
-		total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason); err != nil {
+		FROM d WHERE id = $1
+		RETURNING d.ti, d.tout, d.tc, d.tr, d.c`, r.ID, total.InputTokens, total.OutputTokens, total.CachedTokens, total.ReasoningTokens,
+		total.Cost, total.CostUnknown, total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason, stage).
+		Scan(&d.InputTokens, &d.OutputTokens, &d.CachedTokens, &d.ReasoningTokens, &d.Cost); err != nil {
 		return err
 	}
 	if d != (usageDiff{}) {

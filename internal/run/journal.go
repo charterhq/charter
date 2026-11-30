@@ -39,8 +39,8 @@ type stepWriter struct {
 	mu        sync.Mutex
 	broken    bool
 	dropped   int
-	counted   bool
-	steps     int // steps of the run when the attempt started writing, then plus each written
+	queue     []queued
+	steps     int // steps of the run when the attempt loaded it, then plus each written
 	truncated int
 	truncCost float64
 	seqs      map[string]int64 // StepEvent.ID → seq of its row; 0 – the start was not written
@@ -68,14 +68,31 @@ func (e *Engine) newStepWriter(r runRow) *stepWriter {
 	if r.StageSeq == 0 {
 		return nil
 	}
-	return &stepWriter{e: e, runID: r.ID, parent: r.StageSeq, agent: r.Agent, scn: r.Scenario, seqs: map[string]int64{}, over: map[string]bool{}}
+	return &stepWriter{e: e, runID: r.ID, parent: r.StageSeq, agent: r.Agent, scn: r.Scenario, steps: r.SubSteps,
+		seqs: map[string]int64{}, over: map[string]bool{}}
 }
 
-// write runs one write of the journal within the timeout; false when the writer is broken or the
-// write failed, which breaks it.
-func (w *stepWriter) write(ctx context.Context, f func(ctx context.Context) error) bool {
+// queued is a write the writer sends with the next one: the end of a step waits for the start of the
+// next step, or for the attempt to end (drain), so a step costs one round trip, not two.
+type queued struct {
+	sql  string
+	args []any
+	call bool // closes a call of the model or inserts a closed one
+}
+
+// send sends what is queued and then tail, if any, in one batch within the timeout; read gets the row
+// of tail. False when the writer is broken or the batch failed, which breaks it.
+func (w *stepWriter) send(ctx context.Context, tail *queued, read func(pgx.Row) error) bool {
+	items := w.queue
+	w.queue = nil
+	if tail != nil {
+		items = append(items, *tail)
+	}
 	if w.broken {
 		return false
+	}
+	if len(items) == 0 {
+		return true
 	}
 	wctx, cancel := context.WithTimeout(ctx, stepWriteTimeout)
 	defer cancel()
@@ -84,7 +101,48 @@ func (w *stepWriter) write(ctx context.Context, f func(ctx context.Context) erro
 		err = h(wctx)
 	}
 	if err == nil {
-		err = f(wctx)
+		for _, q := range items {
+			if q.call {
+				w.e.beforeCallClose()
+				break
+			}
+		}
+		// one transaction without waiting for the disk: a step lost in a crash within the last fraction
+		// of a second is the price; the commit of the stage flushes the log with the steps before it
+		b := &pgx.Batch{}
+		b.Queue("BEGIN")
+		b.Queue("SET LOCAL synchronous_commit TO off")
+		for _, q := range items {
+			b.Queue(q.sql, q.args...)
+		}
+		b.Queue("COMMIT")
+		br := w.e.pool.SendBatch(wctx, b)
+		for range 2 {
+			if _, eerr := br.Exec(); eerr != nil && err == nil {
+				err = eerr
+			}
+		}
+		for i := range items {
+			if err != nil {
+				break
+			}
+			if i == len(items)-1 && tail != nil {
+				if rerr := read(br.QueryRow()); rerr != nil && !errors.Is(rerr, pgx.ErrNoRows) {
+					err = rerr
+				}
+				break
+			}
+			if _, eerr := br.Exec(); eerr != nil {
+				err = eerr
+				break
+			}
+		}
+		if err == nil {
+			_, err = br.Exec() // COMMIT
+		}
+		if cerr := br.Close(); err == nil {
+			err = cerr
+		}
 	}
 	if err != nil {
 		w.broken = true
@@ -94,17 +152,21 @@ func (w *stepWriter) write(ctx context.Context, f func(ctx context.Context) erro
 	return true
 }
 
-// room says whether one more step fits the limit of the run; the first call counts the steps already
-// written. A step over the limit is counted with its cost.
-func (w *stepWriter) room(ctx context.Context, cost float64) bool {
-	if !w.counted {
-		ok := w.write(ctx, func(ctx context.Context) error {
-			return w.e.pool.QueryRow(ctx, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'`, w.runID).Scan(&w.steps)
-		})
-		if !ok {
-			return false
-		}
-		w.counted = true
+// drain sends the ends still queued: the attempt is over, nothing comes after them.
+func (w *stepWriter) drain(ctx context.Context) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.send(ctx, nil, nil)
+}
+
+// room says whether one more step fits the limit of the run (the steps of the run are counted when
+// the attempt loads it). A step over the limit is counted with its cost.
+func (w *stepWriter) room(cost float64) bool {
+	if w.broken {
+		return false
 	}
 	if w.steps >= maxSteps {
 		w.truncated++
@@ -114,23 +176,21 @@ func (w *stepWriter) room(ctx context.Context, cost float64) bool {
 	return true
 }
 
-// start records the start of a step and remembers its row by id.
+// start records the start of a step, with the ends queued before it, and remembers its row by id.
 func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.Time) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if !w.room(ctx, 0) {
+	if !w.room(0) {
 		w.drop()
 		w.skip(id)
 		return
 	}
 	var seq int64
-	ok := w.write(ctx, func(ctx context.Context) (err error) {
-		seq, err = insertStarted(ctx, w.e.pool, w.runID, w.parent, kind, name, at)
-		return err
-	})
+	ok := w.send(ctx, &queued{sql: insertStartedSQL, args: []any{w.runID, w.parent, kind, name, atArg(at)}},
+		func(row pgx.Row) error { return row.Scan(&seq) })
 	if !ok {
 		w.drop()
 		w.skip(id)
@@ -144,6 +204,27 @@ func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.T
 	}
 }
 
+// insertStartedSQL records the start of a step under the open stage parent; under a closed stage it
+// records nothing.
+const insertStartedSQL = `
+	INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, started_at, finished_at)
+	SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, 'running', $4, coalesce($5, now()), NULL
+	FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE
+	RETURNING seq`
+
+// insertStarted records the start of a step under the open stage parent; under a closed stage it
+// records nothing and returns 0.
+func insertStarted(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, runID uuid.UUID, parent int64, kind, name string, at time.Time) (int64, error) {
+	var seq int64
+	err := q.QueryRow(ctx, insertStartedSQL, runID, parent, kind, name, atArg(at)).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil // the stage is closed already: a late step records nothing
+	}
+	return seq, err
+}
+
 // skip remembers a start that was not written, so its end is not counted again.
 func (w *stepWriter) skip(id string) {
 	if id == "" {
@@ -155,23 +236,6 @@ func (w *stepWriter) skip(id string) {
 	}
 }
 
-// insertStarted records the start of a step under the open stage parent; under a closed stage it
-// records nothing and returns 0.
-func insertStarted(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, runID uuid.UUID, parent int64, kind, name string, at time.Time) (int64, error) {
-	var seq int64
-	err := q.QueryRow(ctx, `
-		INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, started_at, finished_at)
-		SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, 'running', $4, coalesce($5, now()), NULL
-		FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE
-		RETURNING seq`, runID, parent, kind, name, atArg(at)).Scan(&seq)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, nil // the stage is closed already: a late step records nothing
-	}
-	return seq, err
-}
-
 // drop counts a step that is not written because of a failed write; one over the limit is counted
 // as truncated by room.
 func (w *stepWriter) drop() {
@@ -180,8 +244,8 @@ func (w *stepWriter) drop() {
 	}
 }
 
-// end records the end of a step started with the id; a step that ended without a recorded start is
-// recorded closed.
+// end queues the end of a step started with the id; a step that ended without a recorded start is
+// queued as a closed row.
 func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText string, at time.Time) {
 	if w == nil {
 		return
@@ -190,41 +254,27 @@ func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText st
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if seq, ok := w.seqs[id]; ok && id != "" {
-		if seq == 0 {
-			return // not written, counted at the start
+		if seq == 0 || w.broken {
+			return // not written, counted at the start; or nothing is written any more
 		}
-		w.write(ctx, func(ctx context.Context) error {
-			_, err := w.e.pool.Exec(ctx, `
-				UPDATE run_steps SET status = $3, error = $4, finished_at = coalesce($5, now()), updated_at = now()
-				WHERE run_id = $1 AND seq = $2 AND status = 'running'`, w.runID, seq, status, errText, atArg(at))
-			return err
-		})
+		w.queue = append(w.queue, queued{sql: `
+			UPDATE run_steps SET status = $3, error = $4, finished_at = coalesce($5, now()), updated_at = now()
+			WHERE run_id = $1 AND seq = $2 AND status = 'running'`, args: []any{w.runID, seq, status, errText, atArg(at)}})
 		return
 	}
-	if w.broken {
-		return // its start was counted, or the writer broke before it
-	}
-	if !w.room(ctx, 0) {
+	if !w.room(0) {
 		w.drop()
 		return
 	}
-	ok := w.write(ctx, func(ctx context.Context) error {
-		tag, err := w.e.pool.Exec(ctx, `
-			INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, error, started_at, finished_at)
-			SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, $4, $5, $6, coalesce($7, now()), coalesce($7, now())
-			FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE`,
-			w.runID, w.parent, kind, status, name, errText, atArg(at))
-		if err == nil && tag.RowsAffected() > 0 {
-			w.steps++
-		}
-		return err
-	})
-	if !ok {
-		w.drop()
-	}
+	w.steps++
+	w.queue = append(w.queue, queued{sql: `
+		INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, error, started_at, finished_at)
+		SELECT p.run_id, p.state, p.attempt, p.entry, $3, p.seq, $4, $5, $6, coalesce($7, now()), coalesce($7, now())
+		FROM run_steps p WHERE p.run_id = $1 AND p.seq = $2 AND p.status = 'running' FOR SHARE`,
+		args: []any{w.runID, w.parent, kind, status, name, errText, atArg(at)}})
 }
 
-// endCall records the end of a call of the model with what it consumed, adding it to the run once.
+// endCall queues the end of a call of the model with what it consumed; it adds to the run once.
 func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.Usage, at time.Time) {
 	if w == nil {
 		return
@@ -243,28 +293,20 @@ func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.U
 			}
 			return
 		}
-		w.write(ctx, func(ctx context.Context) error {
-			w.e.beforeCallClose()
-			return closeCall(ctx, w.e.pool, w.runID, seq, status, errText, u, at)
-		})
+		if w.broken {
+			return
+		}
+		sql, args := closeCallSQL(w.runID, seq, status, errText, u, at)
+		w.queue = append(w.queue, queued{sql: sql, args: args, call: true})
 		return
 	}
-	if w.broken {
-		return
-	}
-	if !w.room(ctx, u.Cost) {
+	if !w.room(u.Cost) {
 		w.drop()
 		return
 	}
-	ok := w.write(ctx, func(ctx context.Context) error {
-		w.e.beforeCallClose()
-		return insertClosedCall(ctx, w.e.pool, w.runID, w.parent, status, errText, u, at)
-	})
-	if ok {
-		w.steps++
-	} else {
-		w.drop()
-	}
+	w.steps++
+	sql, args := insertClosedCallSQL(w.runID, w.parent, status, errText, u, at)
+	w.queue = append(w.queue, queued{sql: sql, args: args, call: true})
 }
 
 // flush writes, in the transaction that ends the stage, what the attempt could not record.

@@ -51,7 +51,10 @@ func dropped(t *testing.T, pool *pgxpool.Pool, id string) (events, count int) {
 func TestStepWriteFails(t *testing.T) {
 	u := driver.Usage{InputTokens: 1}
 	steps := cat(call("1", u, ""), tool("1", "a.b", ""), tool("2", "a.b", ""), call("2", u, ""))
-	for name, failAt := range map[string]int32{"count": 1, "first write": 2} {
+	// written before the failure: nothing when the first write fails; the start of the first call
+	// when the second does (it is left open and interrupted when the stage ends)
+	for name, c := range map[string]struct{ failAt, written, dropped int32 }{"first write": {1, 0, 4}, "second write": {2, 1, 3}} {
+		failAt := c.failAt
 		t.Run(name, func(t *testing.T) {
 			pool := newDB(t)
 			applyAgent(t, pool, advise)
@@ -79,11 +82,11 @@ func TestStepWriteFails(t *testing.T) {
 			// the model stage writes nothing after the failure; the delivery is a new attempt of its own stage
 			var modelSteps int
 			_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind IN ('model_call', 'tool_call')`, id).Scan(&modelSteps)
-			if modelSteps != 0 {
-				t.Fatalf("%d steps of the model written after the failure", modelSteps)
+			if modelSteps != int(c.written) {
+				t.Fatalf("%d steps of the model written, want %d", modelSteps, c.written)
 			}
-			if events, count := dropped(t, pool, id); events != 1 || count != 4 {
-				t.Fatalf("step.dropped: %d events, count %d; want one of 4", events, count)
+			if events, count := dropped(t, pool, id); events != 1 || count != int(c.dropped) {
+				t.Fatalf("step.dropped: %d events, count %d; want one of %d", events, count, c.dropped)
 			}
 			if log.count("journal: steps of the attempt are not written") != 1 {
 				t.Fatalf("warnings %v", log.msgs)
