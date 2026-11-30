@@ -42,10 +42,13 @@
   --arc-ease-enter: var(--ease-enter);
   --arc-ease-standard: var(--ease-standard);
   --arc-ease-spring: var(--ease-spring);
+  --arc-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --arc-duration-considered: var(--duration-considered);
 
   --arc-font-body: var(--font-sans);
   --arc-text-xs: 0.75rem;
   --arc-text-sm: 0.8125rem;
+  --arc-text-base: 0.875rem;
   --arc-text-lg: 1.0625rem;
   --arc-text-field: 0.875rem;
   --arc-tracking-body: -0.01em;
@@ -58,6 +61,14 @@
   --arc-space-5: 1.125rem;
   --arc-space-6: 1.25rem;
   --arc-space-8: 1.5rem;
+  --arc-space-12: 2.5rem;
+
+  --arc-tone-teal: var(--tone-teal);
+  --arc-tone-sky: var(--tone-sky);
+  --arc-tone-orchid: var(--tone-orchid);
+  --arc-tone-violet: var(--tone-violet);
+  --arc-tone-rose: var(--tone-rose);
+  --arc-tone-amber: var(--tone-amber);
 
   --arc-radius-control: var(--radius-lg);
   --arc-radius-panel: var(--radius-xl);
