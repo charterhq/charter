@@ -80,6 +80,8 @@ Every run records its stages and the steps inside them: calls of the model and o
 
 - The usage of a run (`usage` in `GET /v1/runs/{id}`) is the sum over all attempts, failed ones included, settled against the total the model driver reports.
 - `GET /v1/journal/runs` and `GET /v1/journal/runs/{id}` are for the platform team (`CHARTER_PLATFORM`, `CHARTER_PLATFORM_GROUP`); the web UI shows them in the "Journal" tab. The journal reads through a pool of its own and answers `503 unavailable` when the database is busy.
+- The feed takes a window (`period` from `15m` to `90d`, or `from` and `to`) and filters by status, category, agent, scenario, connection, trigger, model and errors: values by comma (`status=failed,invalid`), an exclusion with `!` (`agent!=builder`). It pages by `cursor` and polls with `since`. `GET /v1/journal/facets` counts the values of each field over the window and the other filters.
+- A category tells a run apart before its result is known: running, stuck (an approval more than 60 s past its deadline, or no change of stage and no job for longer than the rescue time), not successful, a conversation turn, no results declared.
 - A run records at most 10 000 steps. A write of a step that does not finish in 2 s stops the writes of that attempt; the run goes on, and the journal notes how many steps it missed.
 
 ## Launches
