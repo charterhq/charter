@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"strconv"
 	"strings"
 
 	"github.com/charterhq/charter/drivers/alertmanager"
@@ -55,6 +56,20 @@ func Tokens() (map[string]string, error) {
 		out[tok] = name
 	}
 	return out, nil
+}
+
+// RetentionDays reads CHARTER_JOURNAL_RETENTION_DAYS: how many days finished runs without an object
+// and a conversation are kept. Unset or 0 keeps them forever.
+func RetentionDays() (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_JOURNAL_RETENTION_DAYS"))
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 3650 {
+		return 0, fmt.Errorf("CHARTER_JOURNAL_RETENTION_DAYS must be a number of days from 0 (keep forever) to 3650, got %q", v)
+	}
+	return n, nil
 }
 
 // Platform reads CHARTER_PLATFORM: API caller names, separated by commas, who see and change every

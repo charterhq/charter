@@ -38,6 +38,12 @@ type Config struct {
 	ScheduleLookback time.Duration
 	// ScheduleLocation is the time zone of crons without CRON_TZ (UTC).
 	ScheduleLocation *time.Location
+	// RetentionDays deletes finished runs without an object and a conversation older than that; 0 keeps
+	// them. BodyRetentionDays is the step of the same job for bodies of steps (spec 004), 0 for now.
+	RetentionDays     int
+	BodyRetentionDays int
+	// RetentionBudget is how long one retention job deletes before it waits its turn again (4m).
+	RetentionBudget time.Duration
 }
 
 // Engine owns runs: it accepts launches, drives the state machine and resolves waits.
@@ -51,6 +57,9 @@ type Engine struct {
 
 	lookback time.Duration
 	loc      *time.Location
+
+	retentionDays int
+	retainBudget  time.Duration
 }
 
 // ErrNoVersion means the agent has no applied package version.
@@ -105,8 +114,11 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	if cfg.ScheduleLocation == nil {
 		cfg.ScheduleLocation = time.UTC
 	}
+	if cfg.RetentionBudget == 0 {
+		cfg.RetentionBudget = defaultRetainTime
+	}
 	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
-		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation}
+		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &stepWorker{e: e})
@@ -123,6 +135,13 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 		river.AddWorker(workers, &shipWorker{e: e})
 		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.ShipInterval),
 			func() (river.JobArgs, *river.InsertOpts) { return shipArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
+	// retention runs at start too: a core that restarts more often than every 6 hours still cleans
+	if cfg.RetentionDays > 0 || cfg.BodyRetentionDays > 0 {
+		river.AddWorker(workers, &retentionWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(retentionInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return retentionArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
 	// Periodic jobs run on the River leader only: with several cores one of them schedules.

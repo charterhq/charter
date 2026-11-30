@@ -201,3 +201,17 @@ func TestDriversOff(t *testing.T) {
 		t.Fatalf("status %+v", st)
 	}
 }
+
+func TestRetentionDays(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want int
+		err  bool
+	}{{"", 0, false}, {"0", 0, false}, {"90", 90, false}, {"3650", 3650, false}, {"x", 0, true}, {"-1", 0, true}, {"3651", 0, true}} {
+		t.Setenv("CHARTER_JOURNAL_RETENTION_DAYS", c.env)
+		got, err := RetentionDays()
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %d %v", c.env, got, err)
+		}
+	}
+}

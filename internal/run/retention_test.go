@@ -1,0 +1,236 @@
+package run_test
+
+import (
+	"context"
+	"fmt"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/run"
+)
+
+// finishedRuns makes n finished event runs with an action (a draft, an artifact), a delivery, an
+// idempotency key, steps and a journal record, then stops the engine that made them.
+func finishedRuns(t *testing.T, pool *pgxpool.Pool, n int) []string {
+	t.Helper()
+	applyAgent(t, pool, actNow())
+	drv, _, _, _ := stub.Set(&stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
+	eng, err := run.New(pool, drv, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	ids := make([]string, n)
+	for i := range ids {
+		if ids[i], _, err = eng.Accept(context.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("d%d", i), fmt.Sprintf("fp%d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, id := range ids {
+		if status := waitDone(t, pool, id); status != run.StatusOK {
+			t.Fatalf("status %q", status)
+		}
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := eng.Stop(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return ids
+}
+
+// retainer is an engine that is not started: the test calls Retain itself.
+func retainer(t *testing.T, pool *pgxpool.Pool, days int, journal bool, budget time.Duration) *run.Engine {
+	t.Helper()
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	if !journal {
+		drv.Journal = nil
+	}
+	cfg := testConfig()
+	cfg.RetentionDays, cfg.RetentionBudget = days, budget
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return eng
+}
+
+func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+		t.Fatalf("%s: %v", sql, err)
+	}
+}
+
+func age(t *testing.T, pool *pgxpool.Pool, days int, ids ...string) {
+	t.Helper()
+	exec(t, pool, `UPDATE runs SET finished_at = now() - make_interval(days => $2) WHERE id = ANY($1::uuid[])`, ids, days)
+}
+
+func exists(t *testing.T, pool *pgxpool.Pool, id string) bool {
+	return count(t, pool, `SELECT count(*) FROM runs WHERE id = $1`, id) == 1
+}
+
+// refs counts what points at a run.
+func refs(t *testing.T, pool *pgxpool.Pool, id string) int {
+	n := 0
+	for _, table := range []string{"waits", "drafts", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
+		n += count(t, pool, `SELECT count(*) FROM `+table+` WHERE run_id = $1`, id)
+	}
+	return n
+}
+
+// Scenario 2.1: old finished runs without an object and a conversation go with everything that
+// points at them; runs of an object, of a conversation, young ones, ones with an open wait or an
+// object field pointing at them stay.
+func TestRetention(t *testing.T) {
+	pool := newDB(t)
+	ids := finishedRuns(t, pool, 7)
+	old, object, conv, field, young, waiting, unshipped := ids[0], ids[1], ids[2], ids[3], ids[4], ids[5], ids[6]
+	if refs(t, pool, old) < 6 {
+		t.Fatalf("the run has too few references to test: %d", refs(t, pool, old))
+	}
+	age(t, pool, 100, old, object, conv, field, waiting, unshipped)
+	age(t, pool, 10, young)
+
+	objID := uuid.New()
+	exec(t, pool, `INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		SELECT $1, agent, connection, 'k', agent_version_id, 'alice' FROM runs WHERE id = $2`, objID, object)
+	exec(t, pool, `UPDATE runs SET object_id = $1 WHERE id = $2`, objID, object)
+	exec(t, pool, `INSERT INTO conversation_messages (agent, connection, conversation, role, text, run_id)
+		VALUES ('alert-triage', 'sre', 'c1', 'user', 'hi', $1)`, conv)
+	exec(t, pool, `INSERT INTO object_fields (object_id, path, rev, source, run_id) VALUES ($1, 'work', 1, 'conversation', $2)`, objID, field)
+	exec(t, pool, `INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state, resolved_at)
+		VALUES ($1, $2, 'answer', now(), 'cancel', 'answered', now())`, uuid.New(), waiting)
+	exec(t, pool, `UPDATE journal_outbox SET shipped_at = now()`)
+	exec(t, pool, `UPDATE journal_outbox SET shipped_at = NULL WHERE run_id = $1`, unshipped)
+
+	// with ClickHouse a record not shipped yet keeps its run
+	deleted, done, err := retainer(t, pool, 90, true, time.Minute).Retain(context.Background())
+	if err != nil || !done || deleted != 2 {
+		t.Fatalf("deleted %d done %v err %v, want the old run and the one with a resolved wait", deleted, done, err)
+	}
+	if exists(t, pool, old) || refs(t, pool, old) != 0 || exists(t, pool, waiting) || refs(t, pool, waiting) != 0 {
+		t.Fatal("an old run or what points at it is left")
+	}
+	for name, id := range map[string]string{"object": object, "conversation": conv, "field": field, "young": young, "unshipped": unshipped} {
+		if !exists(t, pool, id) {
+			t.Fatalf("the %s run is deleted", name)
+		}
+	}
+
+	// without ClickHouse the outbox does not hold anything
+	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(context.Background()); err != nil || deleted != 1 || exists(t, pool, unshipped) {
+		t.Fatalf("without ClickHouse: deleted %d err %v", deleted, err)
+	}
+}
+
+// An open wait keeps its run, even a finished one.
+func TestRetentionKeepsOpenWait(t *testing.T) {
+	pool := newDB(t)
+	id := finishedRuns(t, pool, 1)[0]
+	age(t, pool, 100, id)
+	exec(t, pool, `INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state) VALUES ($1, $2, 'answer', now(), 'cancel', 'open')`, uuid.New(), id)
+	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(context.Background()); err != nil || deleted != 0 {
+		t.Fatalf("deleted %d err %v", deleted, err)
+	}
+}
+
+// Scenario 2.2: without the setting, or with 0, nothing is deleted and no job is scheduled.
+func TestRetentionOff(t *testing.T) {
+	pool := newDB(t)
+	id := finishedRuns(t, pool, 1)[0]
+	age(t, pool, 5000, id)
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	eng, err := run.New(pool, drv, testConfig()) // RetentionDays 0: unset and 0 read the same
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(time.Second)
+	_ = eng.StopAndCancel(context.Background())
+	if deleted, _, _ := eng.Retain(context.Background()); deleted != 0 || !exists(t, pool, id) {
+		t.Fatal("a run is deleted with retention off")
+	}
+	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE kind = $1`, "charter_retention"); n != 0 {
+		t.Fatalf("retention jobs %d", n)
+	}
+}
+
+// Scenario 2.4: retention runs at start, one job however many cores start; many runs go in batches,
+// and a spent budget leaves the rest for the next turn.
+func TestRetentionAtStartAndInBatches(t *testing.T) {
+	pool := newDB(t)
+	id := finishedRuns(t, pool, 1)[0]
+	age(t, pool, 100, id)
+	// 1200 more old runs, cloned from the first
+	exec(t, pool, `INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, finished_at)
+		SELECT gen_random_uuid(), agent_version_id, agent, scenario, connection, envelope, state, status, received_at, finished_at
+		FROM runs, generate_series(1, 1200) WHERE id = $1`, id)
+
+	deleted, done, err := retainer(t, pool, 90, false, time.Nanosecond).Retain(context.Background())
+	if err != nil || done || deleted != 500 {
+		t.Fatalf("a spent budget: deleted %d done %v err %v, want one batch and more to do", deleted, done, err)
+	}
+
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	cfg := testConfig()
+	cfg.RetentionDays = 90
+	for range 2 {
+		eng, err := run.New(pool, drv, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	}
+	waitFor(t, "retention at start", func() bool {
+		var n int
+		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM runs WHERE finished_at < now() - interval '90 days'`).Scan(&n)
+		return n == 0
+	})
+	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`, "charter_retention"); n > 1 {
+		t.Fatalf("open retention jobs %d", n)
+	}
+}
+
+// A run being worked on is skipped, not waited for; a delivery whose key is gone starts a new run.
+func TestRetentionSkipsLockedAndForgetsDeliveries(t *testing.T) {
+	pool := newDB(t)
+	ids := finishedRuns(t, pool, 2)
+	age(t, pool, 100, ids...)
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM runs WHERE id = $1 FOR UPDATE`, ids[1]); err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(ctx)
+	if err != nil || deleted != 1 || time.Since(start) > 5*time.Second {
+		t.Fatalf("deleted %d err %v in %v", deleted, err, time.Since(start))
+	}
+	_ = tx.Rollback(ctx)
+	if !exists(t, pool, ids[1]) {
+		t.Fatal("the locked run is deleted")
+	}
+
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
+	id, dup, err := eng.Accept(ctx, "alert-triage", "triage", envelope("d0", "fp0"))
+	if err != nil || dup || id == ids[0] {
+		t.Fatalf("a repeated delivery after retention: %s dup %v err %v", id, dup, err)
+	}
+}

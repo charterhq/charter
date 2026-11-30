@@ -114,7 +114,11 @@ func runMain(log *slog.Logger, args []string) error {
 				return fmt.Errorf("CHARTER_SCHEDULE_TZ: %w", err)
 			}
 		}
-		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc})
+		retention, err := config.RetentionDays()
+		if err != nil {
+			return err
+		}
+		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention})
 		if err != nil {
 			return err
 		}
@@ -147,7 +151,7 @@ func runMain(log *slog.Logger, args []string) error {
 		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens,
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
-			Version: version, Status: driver.StatusOf(drv), Log: log}
+			Version: version, Status: driver.StatusOf(drv), RetentionDays: retention, Log: log}
 		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
 		if pub := config.Env("CHARTER_PUBLIC_URL"); pub != "" {
 			apiSrv.OIDC = &api.OIDC{Issuer: config.Env("CHARTER_OIDC_ISSUER"), ClientID: config.Env("CHARTER_OIDC_CLIENT_ID"),
