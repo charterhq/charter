@@ -6,6 +6,10 @@ import {
   CircleAlert,
   Columns3,
   Filter,
+  Loader2,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
   Pause,
   RefreshCw,
   Sparkles,
@@ -16,7 +20,7 @@ import {
   X,
   Zap,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Button } from "../arc/button/button";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { cn } from "@/lib/utils";
@@ -60,18 +64,22 @@ function rng(seed: number) {
   return () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
 }
 
-function makeRuns(): Run[] {
-  const r = rng(7);
+// page p of the feed: 40 runs, older than the page before (the API pages by a cursor)
+const PAGE = 40;
+const PAGES = 10;
+function makeRuns(page = 0): Run[] {
+  const r = rng(7 + page * 31);
   const out: Run[] = [];
-  for (let i = 0; i < 40; i++) {
+  for (let j = 0; j < PAGE; j++) {
+    const i = page * PAGE + j;
     const agent = AGENTS[Math.floor(r() * AGENTS.length)];
     const p = r();
     const status: Status = i === 2 ? "running" : p < 0.78 ? "ok" : p < 0.88 ? "failed" : p < 0.93 ? "invalid" : p < 0.97 ? "skipped" : "cancelled";
     const o = r();
-    const min = 14 * 60 + 32 - i * 7;
+    const min = (((14 * 60 + 32 - i * 3) % 1440) + 1440) % 1440;
     out.push({
       id: Math.floor(r() * 0xffffffff).toString(16).padStart(8, "0"),
-      at: `${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:${String(Math.floor(r() * 60)).padStart(2, "0")}`,
+      at: `${i * 3 > 14 * 60 + 32 ? "Nov 29 " : ""}${String(Math.floor(min / 60)).padStart(2, "0")}:${String(min % 60).padStart(2, "0")}:${String(Math.floor(r() * 60)).padStart(2, "0")}`,
       status,
       category:
         status === "running" ? "running" : status !== "ok" ? "not successful" : agent === "builder" ? "conversation turn" : o < 0.7 ? "with result" : "no result",
@@ -148,21 +156,36 @@ function NumberStrip() {
   );
 }
 
-// Runs over time in bars by status; dragging selects a range (FR-040).
-function Histogram() {
+// Runs over time in bars by status; hovering a bar shows its counts, dragging selects a range (FR-040).
+const HIST = (() => {
   const r = rng(3);
-  const buckets = Array.from({ length: 48 }, (_, i) => {
+  return Array.from({ length: 48 }, (_, i) => {
     const base = 12 + Math.round(18 * Math.sin(i / 7) ** 2 + r() * 10);
     return { ok: base, failed: Math.round(r() * (i > 30 && i < 35 ? 9 : 2)), invalid: Math.round(r() * 1.5), other: Math.round(r() * 1.2) };
   });
+})();
+const KINDS = ["ok", "failed", "invalid", "other"] as const;
+const KIND_TEXT: Record<string, string> = { ok: "text-success", failed: "text-destructive", invalid: "text-warning", other: "text-muted-foreground" };
+
+function bucketTime(i: number) {
+  const m = 15 * 60 + i * 30; // the window starts Nov 29 15:00, a bar is 30 min
+  const day = m >= 24 * 60 ? "Nov 30" : "Nov 29";
+  const mm = m % (24 * 60);
+  return `${day}, ${String(Math.floor(mm / 60)).padStart(2, "0")}:${String(mm % 60).padStart(2, "0")}`;
+}
+
+function Histogram() {
+  const buckets = HIST;
   const max = Math.max(...buckets.map((b) => b.ok + b.failed + b.invalid + b.other));
   const [sel] = useState<[number, number]>([31, 35]);
+  const [hover, setHover] = useState<number>();
   const W = 100 / buckets.length;
+  const h = hover === undefined ? undefined : buckets[hover];
   return (
     <div className="rounded-xl border bg-card p-3">
       <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
         <span className="font-medium text-foreground">Runs over time</span>
-        {(["ok", "failed", "invalid", "other"] as const).map((k) => (
+        {KINDS.map((k) => (
           <button key={k} className="inline-flex items-center gap-1.5 hover:text-foreground">
             <svg width="8" height="8" aria-hidden>
               <rect width="8" height="8" rx="2" className={STATUS_BAR[k]} />
@@ -172,17 +195,46 @@ function Histogram() {
         ))}
         <span className="ml-auto text-faint">bar = 30 min · drag to zoom</span>
       </div>
-      <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-24 w-full" role="img" aria-label="Runs over time">
-        <rect x={sel[0] * W} width={(sel[1] - sel[0]) * W} y="0" height="40" className="fill-foreground/[0.06]" />
-        {buckets.map((b, i) => {
-          let y = 40;
-          return (["ok", "failed", "invalid", "other"] as const).map((k) => {
-            const h = (b[k] / max) * 38;
-            y -= h;
-            return h > 0 ? <rect key={k + i} x={i * W + W * 0.12} width={W * 0.76} y={y} height={h} className={STATUS_BAR[k]} /> : null;
-          });
-        })}
-      </svg>
+      <div className="relative" onMouseLeave={() => setHover(undefined)}>
+        <svg viewBox="0 0 100 40" preserveAspectRatio="none" className="h-24 w-full" role="img" aria-label="Runs over time">
+          <rect x={sel[0] * W} width={(sel[1] - sel[0]) * W} y="0" height="40" className="fill-foreground/[0.06]" />
+          {hover !== undefined && <rect x={hover * W} width={W} y="0" height="40" className="fill-foreground/[0.08]" />}
+          {buckets.map((b, i) => {
+            let y = 40;
+            return KINDS.map((k) => {
+              const bh = (b[k] / max) * 38;
+              y -= bh;
+              return bh > 0 ? <rect key={k + i} x={i * W + W * 0.12} width={W * 0.76} y={y} height={bh} className={STATUS_BAR[k]} /> : null;
+            });
+          })}
+          {buckets.map((_, i) => (
+            <rect key={"hit" + i} x={i * W} width={W} y="0" height="40" fill="transparent" onMouseEnter={() => setHover(i)} />
+          ))}
+        </svg>
+        {h && hover !== undefined && (
+          <div
+            className="pointer-events-none absolute top-0 z-10 w-44 rounded-lg border bg-popover p-2.5 text-[12px] shadow-floating"
+            style={hover > buckets.length / 2 ? { right: `${100 - hover * W + 1}%` } : { left: `${(hover + 1) * W + 1}%` }}
+          >
+            <div className="mb-1.5 text-faint">{bucketTime(hover)}</div>
+            <div className="flex justify-between font-medium">
+              <span>Total</span>
+              <span className="tabular-nums">{h.ok + h.failed + h.invalid + h.other}</span>
+            </div>
+            {KINDS.map((k) => (
+              <div key={k} className="mt-0.5 flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-muted-foreground">
+                  <svg width="7" height="7" aria-hidden>
+                    <rect width="7" height="7" rx="3.5" className={STATUS_BAR[k]} />
+                  </svg>
+                  {k}
+                </span>
+                <span className={cn("tabular-nums", h[k] > 0 && KIND_TEXT[k])}>{h[k]}</span>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
       <div className="mt-1 flex justify-between text-[11px] tabular-nums text-faint">
         <span>Nov 29 15:00</span>
         <span>21:00</span>
@@ -202,9 +254,15 @@ const FACETS: { title: string; values: [string, number, boolean?][] }[] = [
   { title: "Model", values: [["gpt-x-mini", 702], ["coding", 388], ["reasoning-l", 194]] },
 ];
 
-function Facets() {
+function Facets({ onCollapse }: { onCollapse: () => void }) {
   return (
     <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <span className="text-[13px] font-semibold">Filters</span>
+        <button aria-label="Collapse filters" onClick={onCollapse} className="hidden rounded-md p-1 text-muted-foreground hover:bg-surface hover:text-foreground lg:block">
+          <PanelLeftClose size={15} />
+        </button>
+      </div>
       {FACETS.map((f) => (
         <div key={f.title}>
           <button className="mb-1 flex w-full items-center justify-between text-[12px] font-medium text-muted-foreground">
@@ -227,6 +285,20 @@ function Facets() {
   );
 }
 
+// The collapsed filters: a narrow strip with the name written along it.
+function FacetsRail({ onOpen }: { onOpen: () => void }) {
+  return (
+    <button
+      onClick={onOpen}
+      aria-label="Open filters"
+      className="hidden h-fit flex-col items-center gap-3 rounded-xl border bg-card px-2 py-3 text-muted-foreground hover:text-foreground lg:flex"
+    >
+      <PanelLeftOpen size={15} />
+      <span className="text-[13px] font-medium [writing-mode:vertical-rl] rotate-180">Filters · 1</span>
+    </button>
+  );
+}
+
 function Toolbar({ onFilters }: { onFilters: () => void }) {
   const [win, setWin] = useState("24h");
   return (
@@ -237,6 +309,13 @@ function Toolbar({ onFilters }: { onFilters: () => void }) {
           <Filter size={14} /> Filters · 1
         </Button>
       </span>
+      <label className="order-last flex h-9 w-full min-w-0 items-center gap-2 rounded-md border px-3 text-[13px] text-faint focus-within:border-border-strong sm:order-none sm:ml-2 sm:w-auto sm:flex-1 sm:max-w-md">
+        <Search size={14} className="shrink-0" />
+        <input
+          className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint"
+          placeholder='agent:builder status:failed "timeout"'
+        />
+      </label>
       <div className="ml-auto flex items-center gap-2">
         <SegmentedControl
           label="Window"
@@ -255,9 +334,6 @@ function Toolbar({ onFilters }: { onFilters: () => void }) {
         <button aria-label="Pause" className="hidden rounded-md border p-1.5 text-muted-foreground sm:block">
           <Pause size={14} />
         </button>
-        <button aria-label="Refresh" className="rounded-md border p-1.5 text-muted-foreground">
-          <RefreshCw size={14} />
-        </button>
         <button aria-label="Columns" className="hidden rounded-md border p-1.5 text-muted-foreground sm:block">
           <Columns3 size={14} />
         </button>
@@ -270,10 +346,42 @@ const COLS = "grid-cols-[72px_96px_minmax(0,1.1fr)_minmax(0,1.1fr)_minmax(0,1fr)
 // with the run panel open the feed keeps the columns that tell runs apart
 const COMPACT = "grid-cols-[72px_96px_minmax(0,1fr)_minmax(0,1fr)_64px_72px]";
 
-function Feed({ runs, selected, onSelect, compact }: { runs: Run[]; selected?: string; onSelect: (id: string) => void; compact: boolean }) {
+function Feed({
+  runs,
+  selected,
+  onSelect,
+  compact,
+  more,
+  onMore,
+}: {
+  runs: Run[];
+  selected?: string;
+  onSelect: (id: string) => void;
+  compact: boolean;
+  more: boolean;
+  onMore: () => void;
+}) {
   const cols = compact ? COMPACT : COLS;
+  // the next page loads when the end of the feed comes into view
+  const end = useRef<HTMLDivElement>(null);
+  const [loading, setLoading] = useState(false);
+  useEffect(() => {
+    if (!more || !end.current) return;
+    const io = new IntersectionObserver((es) => {
+      if (es[0].isIntersecting && !loading) {
+        setLoading(true);
+        window.setTimeout(() => {
+          onMore();
+          setLoading(false);
+        }, 600);
+      }
+    });
+    io.observe(end.current);
+    return () => io.disconnect();
+  }, [more, loading, onMore]);
+  const [spin, setSpin] = useState(false);
   return (
-    <div className="min-w-0 overflow-hidden rounded-xl border bg-card">
+    <div className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card">
       {/* wide: a table */}
       <div className={cn("hidden gap-3 border-b px-3 py-2 text-[12px] text-faint md:grid", cols)}>
         <span>Time</span>
@@ -286,6 +394,16 @@ function Feed({ runs, selected, onSelect, compact }: { runs: Run[]; selected?: s
         <span className="text-right">Duration</span>
         <span className="text-right">Cost</span>
       </div>
+      {/* refresh where the newest runs appear; in live mode the row says how many new ones wait */}
+      <button
+        onClick={() => {
+          setSpin(true);
+          window.setTimeout(() => setSpin(false), 700);
+        }}
+        className="flex w-full items-center justify-center gap-2 border-b py-2 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground"
+      >
+        <RefreshCw size={14} className={cn(spin && "animate-spin")} /> Refresh
+      </button>
       {runs.map((r) => (
         <button
           key={r.id}
@@ -327,6 +445,15 @@ function Feed({ runs, selected, onSelect, compact }: { runs: Run[]; selected?: s
           </div>
         </button>
       ))}
+      <div ref={end} className="flex items-center justify-center gap-2 py-3 text-[12px] text-faint">
+        {more ? (
+          <>
+            <Loader2 size={13} className="animate-spin" /> loading older runs…
+          </>
+        ) : (
+          `all ${runs.length} runs of the window`
+        )}
+      </div>
     </div>
   );
 }
@@ -475,7 +602,7 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
   const [mode, setMode] = useState("tree");
   const [body, setBody] = useState("chat");
   return (
-    <aside className="flex min-h-0 flex-col overflow-hidden border-l bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 max-lg:border-l-0 lg:rounded-xl lg:border">
+    <aside className="flex min-h-0 flex-col overflow-hidden border-l bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 max-lg:border-l-0 lg:sticky lg:top-3 lg:max-h-[calc(100vh-24px)] lg:rounded-xl lg:border">
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <StatusBadge s={run.status} />
         <span className="font-mono text-[13px] text-muted-foreground">{run.id}</span>
@@ -558,9 +685,15 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
 }
 
 export default function JournalProto() {
-  const runs = useMemo(makeRuns, []);
+  const [pages, setPages] = useState(1);
+  const [runs, setRuns] = useState(() => makeRuns(0));
   const [sel, setSel] = useState<string | undefined>(runs[4].id);
   const [filters, setFilters] = useState(false);
+  const [collapsed, setCollapsed] = useState(false);
+  const more = () => {
+    setRuns((rs) => [...rs, ...makeRuns(pages)]);
+    setPages((p) => p + 1);
+  };
   const run = runs.find((r) => r.id === sel);
   const step = (d: -1 | 1) => {
     const i = runs.findIndex((r) => r.id === sel);
@@ -576,13 +709,23 @@ export default function JournalProto() {
       <div
         className={cn(
           "grid min-h-0 flex-1 gap-3 p-3 sm:p-4",
-          run ? "lg:grid-cols-[208px_minmax(0,1fr)_minmax(0,560px)]" : "lg:grid-cols-[208px_minmax(0,1fr)]",
+          collapsed
+            ? run
+              ? "lg:grid-cols-[40px_minmax(0,1fr)_minmax(0,560px)]"
+              : "lg:grid-cols-[40px_minmax(0,1fr)]"
+            : run
+              ? "lg:grid-cols-[208px_minmax(0,1fr)_minmax(0,560px)]"
+              : "lg:grid-cols-[208px_minmax(0,1fr)]",
         )}
       >
-        <div className={cn("lg:block", filters ? "block" : "hidden")}>
-          <Facets />
-        </div>
-        <Feed runs={runs} selected={sel} onSelect={setSel} compact={!!run} />
+        {collapsed ? (
+          <FacetsRail onOpen={() => setCollapsed(false)} />
+        ) : (
+          <div className={cn("lg:block", filters ? "block" : "hidden")}>
+            <Facets onCollapse={() => setCollapsed(true)} />
+          </div>
+        )}
+        <Feed runs={runs} selected={sel} onSelect={setSel} compact={!!run} more={pages < PAGES} onMore={more} />
         {run && <RunPanel run={run} onClose={() => setSel(undefined)} onStep={step} />}
       </div>
     </div>
