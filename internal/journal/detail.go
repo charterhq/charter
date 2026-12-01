@@ -162,6 +162,7 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 		}
 		sums(steps)
 		d.StepsTotal = len(steps)
+		steps, d.StepsTruncated = shown(steps)
 		for _, s := range steps {
 			if since == nil || s.updated.After(since.Add(-sinceOverlap)) {
 				d.Steps = append(d.Steps, s)
@@ -221,4 +222,55 @@ func sums(steps []Step) {
 			ps.CostUnknown = ps.CostUnknown || s.Sum.CostUnknown
 		}
 	}
+}
+
+// Limits of the display rule: a run with more steps shows its stages, its failed steps with their
+// ancestors and the last steps.
+const (
+	showAll  = 5000
+	showLast = 1000
+)
+
+// shown applies the display rule to the steps of a run in seq order; the sums are already counted
+// over all of them. It says whether steps were left out.
+func shown(steps []Step) ([]Step, bool) {
+	if len(steps) <= showAll {
+		return steps, false
+	}
+	at := make(map[int64]int, len(steps))
+	for i, s := range steps {
+		at[s.Seq] = i
+	}
+	keep := make([]bool, len(steps))
+	for i := len(steps) - showLast; i < len(steps); i++ {
+		keep[i] = true
+	}
+	for i, s := range steps {
+		if s.Kind == "stage" {
+			keep[i] = true
+		}
+		if s.Status != "failed" {
+			continue
+		}
+		// the step and every step above it; a parent is written before its child
+		for j := i; ; {
+			keep[j] = true
+			p := steps[j].ParentSeq
+			if p == nil {
+				break
+			}
+			k, ok := at[*p]
+			if !ok || k >= j {
+				break
+			}
+			j = k
+		}
+	}
+	out := make([]Step, 0, showLast+64)
+	for i, s := range steps {
+		if keep[i] {
+			out = append(out, s)
+		}
+	}
+	return out, true
 }
