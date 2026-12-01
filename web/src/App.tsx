@@ -22,7 +22,12 @@ type BuilderView = typeof import("./components/Builder").default;
 let Builder: BuilderView | undefined;
 const builderCode = import("./components/Builder").then((m) => (Builder = m.default));
 const CommandPalette = lazy(() => import("./components/CommandPalette"));
-const Journal = lazy(() => import("./components/journal/Journal"));
+// The journal's code loads in the background once the person is known to see it, and is drawn without
+// Suspense for the same reason as the builder.
+type JournalView = typeof import("./components/journal/Journal").default;
+let Journal: JournalView | undefined;
+let journalCode: Promise<unknown> | undefined;
+const loadJournal = () => (journalCode ??= import("./components/journal/Journal").then((m) => (Journal = m.default)));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -78,6 +83,10 @@ export default function App() {
   const [settled, setSettled] = useState(false);
   const [, builderLoaded] = useState(!!Builder);
   useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
+  const [, journalLoaded] = useState(!!Journal);
+  useEffect(() => {
+    if (d.platform) void loadJournal().then(() => journalLoaded(true));
+  }, [d.platform]);
   if (!settled && d.status !== "loading" && (d.status !== "ready" || (room?.loaded && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
   useEffect(() => {
@@ -187,9 +196,7 @@ export default function App() {
         ) : view === "builder" ? (
           Builder ? <Builder /> : <Loading />
         ) : view === "journal" && d.platform ? (
-          <Suspense fallback={<Loading />}>
-            <Journal />
-          </Suspense>
+          Journal ? <Journal /> : <Loading />
         ) : view !== "journal" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}

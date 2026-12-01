@@ -2,6 +2,7 @@ import { ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { EmptyState } from "../arc/empty-state/empty-state";
+import { Boat } from "../Mascot";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { ApiError } from "@/lib/api";
@@ -44,6 +45,12 @@ const FACETS_KEY = "journal.facets";
 const LIVE_MS = 10_000;
 const LIVE_MAX = 24 * 3600_000; // live updates watch windows up to 24 hours
 
+// FIRST_MS is how long the answers of a new window wait for each other before the screen shows what came.
+const FIRST_MS = 1200;
+
+// shown is the last journal the screen drew: a return to the tab draws it at once, then refreshes it.
+let shown: { qs: string; runs: JournalRun[]; cursor: string | null; facets?: FacetData; stats?: Stats; hist?: HistogramData; asOf?: string } | undefined;
+
 function readCollapsed(): boolean {
   try {
     return localStorage.getItem(FACETS_KEY) === "collapsed";
@@ -65,18 +72,19 @@ export default function Journal() {
   const absolute = !!(query.from && query.to);
   const qs = queryString(query);
 
-  const [runs, setRuns] = useState<JournalRun[]>();
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [facets, setFacets] = useState<FacetData>();
-  const [stats, setStats] = useState<Stats>();
-  const [hist, setHist] = useState<HistogramData>();
+  const last = shown?.qs === qs ? shown : undefined;
+  const [runs, setRuns] = useState<JournalRun[] | undefined>(last?.runs);
+  const [cursor, setCursor] = useState<string | null>(last?.cursor ?? null);
+  const [facets, setFacets] = useState<FacetData | undefined>(last?.facets);
+  const [stats, setStats] = useState<Stats | undefined>(last?.stats);
+  const [hist, setHist] = useState<HistogramData | undefined>(last?.hist);
   const [error, setError] = useState<string>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [opened, setOpened] = useState<JournalRun>();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [sheet, setSheet] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
+  const [now, setNow] = useState(() => (last?.asOf ? Date.parse(last.asOf) : Date.now()));
   const [hidden, setHidden] = useState<Column[]>(readHidden);
   const [live, setLive] = useState(false);
   const [paused, setPaused] = useState(false);
@@ -84,7 +92,7 @@ export default function Journal() {
   const atTop = useRef(true);
   const runsRef = useRef(runs);
   runsRef.current = runs;
-  const asOf = useRef<string>(undefined);
+  const asOf = useRef<string | undefined>(last?.asOf);
   const asked = useRef(0);
 
   const fail = useCallback((e: unknown) => setError(e instanceof ApiError && e.code === "unavailable" ? t.journal.busy : t.journal.failed), [t]);
@@ -114,26 +122,58 @@ export default function Journal() {
     [query],
   );
 
-  // a new window or filter: the first page, the counts and the numbers; an answer to an older query is dropped
+  // a new window or filter: the first page, the counts and the numbers; an answer to an older query is
+  // dropped. The four answers land in one frame, so the screen does not build itself piece by piece; one
+  // that is late past FIRST_MS lands on its own when it comes.
   const load = useCallback(() => {
     const n = ++asked.current;
     setRefreshing(true);
     setPending([]);
-    journalRuns(query, { limit: PAGE })
-      .then((f) => {
-        if (n !== asked.current) return;
-        setRuns(f.runs);
-        setCursor(f.next_cursor);
-        setNow(Date.parse(f.as_of));
-        asOf.current = f.as_of;
-        setError(undefined);
-      })
-      .catch((e) => n === asked.current && fail(e))
-      .finally(() => n === asked.current && setRefreshing(false));
-    journalFacets(query)
-      .then((f) => n === asked.current && setFacets(f))
-      .catch(() => {});
-    loadNumbers(n);
+    const landed: (() => void)[] = [];
+    let together = true;
+    const land = (f: () => void) => {
+      if (n !== asked.current) return;
+      if (together) landed.push(f);
+      else f();
+    };
+    const flush = () => {
+      if (!together || n !== asked.current) return;
+      together = false;
+      for (const f of landed) f();
+    };
+    const timer = setTimeout(flush, FIRST_MS);
+    const all = [
+      journalRuns(query, { limit: PAGE })
+        .then((f) =>
+          land(() => {
+            setRuns(f.runs);
+            setCursor(f.next_cursor);
+            setNow(Date.parse(f.as_of));
+            asOf.current = f.as_of;
+            setError(undefined);
+            setRefreshing(false);
+          }),
+        )
+        .catch((e) =>
+          land(() => {
+            fail(e);
+            setRefreshing(false);
+          }),
+        ),
+      journalFacets(query)
+        .then((f) => land(() => setFacets(f)))
+        .catch(() => {}),
+      journalStats(query)
+        .then((s) => land(() => setStats(s)))
+        .catch(() => {}),
+      journalHistogram(query)
+        .then((h) => land(() => setHist(h)))
+        .catch(() => {}),
+    ];
+    void Promise.all(all).then(() => {
+      clearTimeout(timer);
+      flush();
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qs, fail]);
   useEffect(load, [load]);
@@ -274,6 +314,22 @@ export default function Journal() {
   };
   const kept = [...(query.keep.status ?? []), ...(query.keep.category?.includes("running") ? ["running"] : [])];
   const count = picked(query);
+
+  // what the screen shows now is what a return to the tab draws first
+  useEffect(() => {
+    if (runs) shown = { qs, runs, cursor, facets, stats, hist, asOf: asOf.current };
+  }, [qs, runs, cursor, facets, stats, hist]);
+
+  // the first answers of the tab come as one screen, not panel by panel
+  if (!runs && !error)
+    return (
+      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3">
+          <Boat size={48} bob />
+          {t.app.loading}
+        </div>
+      </main>
+    );
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
