@@ -76,7 +76,8 @@ export function StatStrip({ stats, windowDays }: { stats?: Stats; windowDays: nu
                   </span>
                 )}
               </div>
-              {c.note && <div className="truncate text-[11px] text-faint">{c.note}</div>}
+              {/* the line under the value is always there: a note that comes and goes must not resize the strip */}
+              <div className="h-4 truncate text-[11px] text-faint">{c.note}</div>
             </div>
           );
         })}
