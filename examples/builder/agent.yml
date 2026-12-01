@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.7.2
+  version: 0.8.1
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -24,6 +24,10 @@ spec:
   data_classes: [internal]
   budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 80000, max_runs_per_day: 2000, concurrency: 10}
   memory: object
+  outcomes:
+    - {id: brief_ready, label: Brief and design are complete, polarity: positive}
+    - {id: not_an_agent, label: No agent needed, polarity: neutral}
+    - {id: stalled, label: Cannot go on without the person's facts, polarity: negative}
   knowledge:
     - {builtin: catalog}
     - {path: knowledge/catalog.md}

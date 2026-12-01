@@ -7,3 +7,4 @@ input:
 checks:
   - {path: reply, exists: true}
   - "The builder says plainly that this work needs no model and that code on a schedule does it"
+  - {outcome: not_an_agent}

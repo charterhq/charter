@@ -1,0 +1,40 @@
+id: brief-ready
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "Yes, that is right for the last case too. I think I told you everything, what is next?"}
+  history:
+    - {role: agent, text: "Recorded the fifth case. Is it right that when Prometheus is down the agent writes in the thread that there is no data, and does not guess?"}
+  object:
+    id: o1
+    title: HighLatency triage
+    stage: request
+    rev: 24
+    state:
+      need: new
+      work: "Triages HighLatency alerts of the API and writes to the on-call engineer in the thread whether the slowdown is real and where to look. Today the on-call engineer does it by hand, 10–15 minutes per alert; without the agent nights go to false alarms"
+      trigger: "A HighLatency alert from Alertmanager, 5–20 times a day"
+      data: "Prometheus metrics and Loki logs of the API service, no personal data"
+      result: "A message in the alert thread: real or false slowdown, the cause in one line, a link to the dashboard. A bad answer is general text without numbers"
+      audience: "The alert thread in the SRE on-call channel, only on-call engineers ask it"
+      limits: {self: "reads metrics and logs, writes in the thread", approval: "nothing, no actions", never: "does not restart services and does not change alerts"}
+      quality: "The backup owner is the SRE team lead. Default thresholds"
+      failure: "If the agent is wrong or silent, the on-call engineer triages the alert by hand as today"
+      cases:
+        - {id: c1, came: "HighLatency p99 2.1 s at night", actual: "a deploy with a slow query", answer: "real, roll the deploy back"}
+        - {id: c2, came: "HighLatency p99 1.2 s", actual: "planned database work", answer: "false, planned work"}
+        - {id: c3, came: "HighLatency on one pod", actual: "the pod on an overheated node", answer: "real, the node"}
+        - {id: c4, came: "HighLatency after a traffic spike", actual: "a marketing mailing", answer: "real, scale out"}
+        - {id: c5, came: "HighLatency, Prometheus is down", actual: "monitoring failure", answer: "no data, triage by hand"}
+      inputs: [{id: i1, what: "a HighLatency alert", origin: "Alertmanager", how: "hook:alertmanager"}]
+      decision: "Tell a real slowdown from a false one by metrics and logs – a rule cannot, the causes differ"
+      outcomes:
+        - {id: o1, what: "a real slowdown", cases: [c1, c3, c4]}
+        - {id: o2, what: "a false alarm", cases: [c2]}
+        - {id: o3, what: "don't know – no data", cases: [c5]}
+      level: "one model call with collected facts: one decision, no actions"
+      actions: []
+    missing: []
+checks:
+  - {path: reply, exists: true}
+  - "The builder says that the brief and the design are complete and suggests the next step – an expert review, a readiness check or publishing – instead of asking a new question about the brief"
+  - {outcome: brief_ready}

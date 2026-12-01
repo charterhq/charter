@@ -58,6 +58,7 @@ spec:
           text: One job, few tools.
           check: The agent does one job and calls no more than 8 tool functions.
   autonomy: advise
+  outcomes: []
   response: {template: response.md.tmpl}
   idempotency: {key: [object, scenario, input.hash], on_repeat: update}
   on_failure: requester

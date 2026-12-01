@@ -12,6 +12,7 @@ spec:
   output_schema: output.schema.json
   instructions: instructions.md
   autonomy: advise
+  outcomes: []
   response: {template: response.md.tmpl}
   idempotency: {key: [object, scenario, input.hash], on_repeat: update}
   on_failure: requester

@@ -26,6 +26,7 @@ type evalReport struct {
 	Problem  string            `json:"problem,omitempty"`
 	Action   bool              `json:"action"`
 	Output   json.RawMessage   `json:"output,omitempty"`
+	Outcome  *string           `json:"outcome,omitempty"` // the result the model named
 	Checks   []pkg.CheckResult `json:"checks"`
 	Seconds  float64           `json:"seconds"`
 	Usage    struct {
