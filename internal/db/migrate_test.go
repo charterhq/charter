@@ -227,3 +227,53 @@ func TestJournalMigration(t *testing.T) {
 		t.Fatalf("%d journal indexes of 6", n)
 	}
 }
+
+// The bodies tables come and go with their migration; a body goes with its step.
+func TestBodiesMigration(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	tables := func() int {
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename IN ('run_step_bodies', 'run_instructions')`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if tables() != 2 {
+		t.Fatal("no bodies tables after migrate")
+	}
+	if _, err := p.DownTo(ctx, 14); err != nil {
+		t.Fatal(err)
+	}
+	if tables() != 0 {
+		t.Fatal("bodies tables left after down")
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	var id string
+	if err := pool.QueryRow(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
+		SELECT gen_random_uuid(), v.id, 'a', 's', 'c', '{}', 'done', now() FROM agent_versions v RETURNING id`).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	var seq int64
+	if err := pool.QueryRow(ctx, `INSERT INTO run_steps (run_id, state, attempt, outcome, started_at, has_body)
+		VALUES ($1, 'modeling', 1, 'done', now(), true) RETURNING seq`, id).Scan(&seq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO run_step_bodies (run_id, seq, input, output) VALUES ($1, $2, '[]', '{}')`, id, seq); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM run_steps WHERE run_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM run_step_bodies`).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("body left after its step: %d %v", n, err)
+	}
+}
