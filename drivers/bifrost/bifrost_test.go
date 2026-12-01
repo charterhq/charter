@@ -489,3 +489,73 @@ func TestNoToolsIsNotConfigured(t *testing.T) {
 		t.Fatalf("err %v", err)
 	}
 }
+
+// Each call tells what it added to the conversation and what the model answered, in the neutral form
+// of the port: the input with its files and the feedback first, then only the tool results.
+func TestCallMessages(t *testing.T) {
+	answers := []string{
+		`{"choices":[{"message":{"content":"","reasoning":"look it up","tool_calls":[{"id":"c1","type":"function","function":{"name":"jira__jira_search","arguments":"{\"jql\":\"x\"}"}},{"id":"c2","type":"function","function":{"name":"rm__rf","arguments":""}}]},"finish_reason":"tool_calls"}],"usage":{"prompt_tokens":10,"completion_tokens":2}}`,
+		`{"choices":[{"message":{"content":"{\"ok\":true}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":30,"completion_tokens":4}}`,
+	}
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.ReadAll(r.Body)
+		n++
+		_, _ = w.Write([]byte(answers[n-1]))
+	}))
+	defer srv.Close()
+	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}}
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: tools})
+	var seen []string
+	_, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{"q":1}`),
+		Instructions: "secret rules", Feedback: []string{"missing field"}, Tools: []string{"jira.jira_search"}, MaxSteps: 5,
+		Attachments: []driver.Attachment{{ID: "f1", Name: "shot.png", MediaType: "image/png", Data: []byte{1}}},
+		Progress: func(ev driver.StepEvent) {
+			if ev.Call == nil {
+				return
+			}
+			b, _ := json.Marshal(struct {
+				M []driver.CallMessage `json:"m,omitempty"`
+				R *driver.CallMessage  `json:"r,omitempty"`
+			}{ev.Call.Messages, ev.Call.Response})
+			seen = append(seen, string(ev.Kind)+" "+string(b))
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []string{
+		`model-call-started {"m":[{"role":"user","source":"input","text":"{\"q\":1}","files":[{"id":"f1","name":"shot.png","media_type":"image/png"}]},` +
+			`{"role":"user","source":"feedback","text":"The previous answer failed validation:\n- missing field\nReturn the corrected JSON only."}]}`,
+		`model-call-ended {"r":{"role":"assistant","source":"model","reasoning":"look it up","tool_calls":[{"id":"c1","tool":"jira.jira_search","input":{"jql":"x"}},{"id":"c2","tool":"rm__rf","input":{}}]}}`,
+		`model-call-started {"m":[{"role":"tool","source":"tool","text":"{\"issues\":[]}","tool_call_id":"c1"},` +
+			`{"role":"tool","source":"tool","text":"error: tool \"rm__rf\" is not available in this step","tool_call_id":"c2"}]}`,
+		`model-call-ended {"r":{"role":"assistant","source":"model","text":"{\"ok\":true}"}}`,
+	}
+	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
+		t.Fatalf("calls\n%s", strings.Join(seen, "\n"))
+	}
+	for _, s := range seen {
+		if strings.Contains(s, "secret rules") {
+			t.Fatalf("instructions in the call messages: %s", s)
+		}
+	}
+}
+
+// A failed call has no response.
+func TestCallMessagesOnError(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	var ended *driver.ModelCall
+	_, _ = m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`),
+		Progress: func(ev driver.StepEvent) {
+			if ev.Kind == driver.ModelCallEnded {
+				ended = ev.Call
+			}
+		}})
+	if ended == nil || ended.Response != nil {
+		t.Fatalf("ended %+v", ended)
+	}
+}

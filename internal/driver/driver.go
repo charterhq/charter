@@ -65,6 +65,48 @@ type ModelCall struct {
 	// Usage is what this call alone consumed, on model-call-ended: tokens, cost (CostUnknown without
 	// a price), model, provider and finish reason.
 	Usage Usage
+	// Messages are what this call added to the conversation, on model-call-started: the input (with
+	// its files) and the feedback on the first call, the tool results on the next ones. Instructions
+	// are not among them: the core keeps those itself.
+	Messages []CallMessage
+	// Response is what the model answered, on model-call-ended; nil when the call failed.
+	Response *CallMessage
+}
+
+// CallMessage is one message of a model call in a neutral form, not the format of a gateway.
+type CallMessage struct {
+	// Role is user, assistant or tool.
+	Role string `json:"role"`
+	// Source says where the message comes from: input (the run input), feedback (validation errors
+	// of the previous attempt), tool (a tool result) or model (the model's answer).
+	Source     string     `json:"source"`
+	Text       string     `json:"text,omitempty"`
+	Reasoning  string     `json:"reasoning,omitempty"`
+	ToolCalls  []CallTool `json:"tool_calls,omitempty"`
+	ToolCallID string     `json:"tool_call_id,omitempty"`
+	Files      []CallFile `json:"files,omitempty"`
+}
+
+// Sources of a CallMessage.
+const (
+	SourceInput    = "input"
+	SourceFeedback = "feedback"
+	SourceTool     = "tool"
+	SourceModel    = "model"
+)
+
+// CallTool is a tool call the model asked for; Tool is the package name "ref.function".
+type CallTool struct {
+	ID    string          `json:"id"`
+	Tool  string          `json:"tool"`
+	Input json.RawMessage `json:"input,omitempty"`
+}
+
+// CallFile names a file the call carried, without its bytes.
+type CallFile struct {
+	ID        string `json:"id"`
+	Name      string `json:"name"`
+	MediaType string `json:"media_type"`
 }
 
 type StepEventKind string

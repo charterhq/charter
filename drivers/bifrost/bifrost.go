@@ -179,9 +179,12 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		{Role: "system", Content: system},
 		{Role: "user", Content: userContent(req)},
 	}
+	// added is what the next call adds to the conversation, for people reading the run
+	added := []driver.CallMessage{{Role: "user", Source: driver.SourceInput, Text: string(req.Input), Files: callFiles(req)}}
 	if len(req.Feedback) > 0 {
-		msgs = append(msgs, chatMessage{Role: "user", Content: "The previous answer failed validation:\n- " +
-			strings.Join(req.Feedback, "\n- ") + "\nReturn the corrected JSON only."})
+		text := "The previous answer failed validation:\n- " + strings.Join(req.Feedback, "\n- ") + "\nReturn the corrected JSON only."
+		msgs = append(msgs, chatMessage{Role: "user", Content: text})
+		added = append(added, driver.CallMessage{Role: "user", Source: driver.SourceFeedback, Text: text})
 	}
 
 	var tools []map[string]any
@@ -218,7 +221,8 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
 		id := fmt.Sprintf("model-%d", step)
-		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{}})
+		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{Messages: added}})
+		added = nil
 		cr, err := m.call(ctx, req, model, msgs, tools, offer)
 		if err != nil {
 			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), At: time.Now(), Call: &driver.ModelCall{}})
@@ -226,10 +230,12 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		call := m.callUsage(cr)
 		addUsage(&usage, call)
-		progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, At: time.Now(), Call: &driver.ModelCall{Usage: call}})
 		choice := cr.Choices[0]
-		if text := cmp.Or(choice.Message.Reasoning, choice.Message.ReasoningContent); text != "" {
-			progress(req, driver.StepEvent{Kind: driver.ModelReasoned, ID: fmt.Sprintf("reasoning-%d", step), Text: text})
+		reasoning := cmp.Or(choice.Message.Reasoning, choice.Message.ReasoningContent)
+		progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, At: time.Now(),
+			Call: &driver.ModelCall{Usage: call, Response: response(choice.Message.Content, reasoning, choice.Message.ToolCalls, byFn)}})
+		if reasoning != "" {
+			progress(req, driver.StepEvent{Kind: driver.ModelReasoned, ID: fmt.Sprintf("reasoning-%d", step), Text: reasoning})
 		}
 		if len(choice.Message.ToolCalls) == 0 || !offer {
 			out := extractJSON(choice.Message.Content)
@@ -237,7 +243,9 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
 		for _, tc := range choice.Message.ToolCalls {
-			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: m.runTool(ctx, req, byFn, tc, &usage, maxCalls)})
+			res := m.runTool(ctx, req, byFn, tc, &usage, maxCalls)
+			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: res})
+			added = append(added, driver.CallMessage{Role: "tool", Source: driver.SourceTool, ToolCallID: tc.ID, Text: res})
 		}
 	}
 }
@@ -426,6 +434,34 @@ func userContent(req driver.StepRequest) any {
 			"text": fmt.Sprintf("<file id=%q name=%q type=%q>\n%s\n</file>", a.ID, a.Name, a.MediaType, a.Text)})
 	}
 	return parts
+}
+
+// callFiles names the attached files the input message carries, without their bytes.
+func callFiles(req driver.StepRequest) []driver.CallFile {
+	var files []driver.CallFile
+	for _, a := range req.Attachments {
+		files = append(files, driver.CallFile{ID: a.ID, Name: a.Name, MediaType: a.MediaType})
+	}
+	return files
+}
+
+// response is the model's answer in the neutral form of the port, tools by their package names.
+func response(content, reasoning string, calls []toolCall, byFn map[string]string) *driver.CallMessage {
+	msg := &driver.CallMessage{Role: "assistant", Source: driver.SourceModel, Text: content, Reasoning: reasoning}
+	for _, tc := range calls {
+		name, ok := byFn[tc.Function.Name]
+		if !ok {
+			name = tc.Function.Name
+		}
+		in := json.RawMessage(tc.Function.Arguments)
+		if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {
+			in = json.RawMessage("{}")
+		} else if !json.Valid(in) {
+			in, _ = json.Marshal(map[string]string{"raw": tc.Function.Arguments})
+		}
+		msg.ToolCalls = append(msg.ToolCalls, driver.CallTool{ID: tc.ID, Tool: name, Input: in})
+	}
+	return msg
 }
 
 // extractJSON strips a markdown code fence around the answer, if the model added one.
