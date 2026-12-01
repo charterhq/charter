@@ -193,3 +193,62 @@ func TestTransitionSuperseded(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A change of the state while somebody answers the wait of a transition: the wait being answered is
+// left to the answer – the edit neither waits for it nor writes rejected over it, and the run gets no
+// half of a cancelled transition.
+func TestSupersedeSkipsWaitBeingAnswered(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", transitionPackage())
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
+	ctx := context.Background()
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
+	v := fill(t, eng, obj.ID, 0)
+	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	opened := waitEvent(t, eng, obj.ID, "wait.opened")
+	var w run.WaitView
+	_ = json.Unmarshal(opened.Data, &w)
+	stages := func() int {
+		var n int
+		_ = pool.QueryRow(ctx, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage'`, runID).Scan(&n)
+		return n
+	}
+	before := stages()
+
+	// the answer holds the wait, as resolve does between taking it and its commit
+	answer, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = answer.Rollback(ctx) }()
+	if _, err := answer.Exec(ctx, `UPDATE waits SET state = 'approved', resolved_by = 'alice', resolved_at = now() WHERE id = $1`, w.ID); err != nil {
+		t.Fatal(err)
+	}
+	edited := make(chan error, 1)
+	go func() {
+		_, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"triage and page"`), Rev: v.Rev}}, "alice")
+		edited <- err
+	}()
+	select {
+	case err := <-edited:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the edit waits for the wait being answered")
+	}
+	if err := answer.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var state, by string
+	_ = pool.QueryRow(ctx, `SELECT state, resolved_by FROM waits WHERE id = $1`, w.ID).Scan(&state, &by)
+	if state != "approved" || by != "alice" {
+		t.Fatalf("the answer is overwritten: %s by %s", state, by)
+	}
+	if n := stages(); n != before {
+		t.Fatalf("stages of the run %d, were %d", n, before)
+	}
+}

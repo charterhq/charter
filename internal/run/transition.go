@@ -165,9 +165,12 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 // supersedeTransitions closes the open waits of the object's transitions after its state changed:
 // people confirmed parameters made of the old state. Part of the transaction that changed it.
 func (e *Engine) supersedeTransitions(ctx context.Context, tx pgx.Tx, objectID uuid.UUID) error {
+	// a wait somebody is answering right now is skipped: their answer stands, and the edit does not
+	// take the wait after the object while the answer takes the object after the wait
 	rows, err := tx.Query(ctx, `
 		SELECT w.id, w.run_id FROM waits w JOIN runs r ON r.id = w.run_id
-		WHERE r.object_id = $1 AND r.scenario LIKE '@transition/%' AND w.state = 'open'`, objectID)
+		WHERE r.object_id = $1 AND r.scenario LIKE '@transition/%' AND w.state = 'open'
+		FOR UPDATE OF w SKIP LOCKED`, objectID)
 	if err != nil {
 		return err
 	}
@@ -186,12 +189,26 @@ func (e *Engine) supersedeTransitions(ctx context.Context, tx pgx.Tx, objectID u
 		return err
 	}
 	for _, p := range ps {
-		if _, err := tx.Exec(ctx, `UPDATE waits SET state = 'rejected', resolved_by = 'superseded', resolved_at = now() WHERE id = $1`,
+		// a run that already left the approval leaves no half of a transition behind
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		if _, err := sp.Exec(ctx, `UPDATE waits SET state = 'rejected', resolved_by = 'superseded', resolved_at = now() WHERE id = $1`,
 			p.wait); err != nil {
 			return err
 		}
-		if err := e.transition(ctx, tx, p.run, Approving, Recording, StatusCancelled, "superseded: the state changed", e.now(), 1); err != nil &&
-			!errors.Is(err, errStale) {
+		err = e.transition(ctx, sp, p.run, Approving, Recording, StatusCancelled, "superseded: the state changed", e.now(), 1)
+		if errors.Is(err, errStale) {
+			if err := sp.Rollback(ctx); err != nil {
+				return err
+			}
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		if err := sp.Commit(ctx); err != nil {
 			return err
 		}
 	}
