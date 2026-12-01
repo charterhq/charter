@@ -88,6 +88,8 @@ type MessageView struct {
 	// core wrote it in parts (answers from before that have text and fields only).
 	Status string `json:"status,omitempty"`
 	Parts  []Part `json:"parts,omitempty"`
+	// Rating is the reader's own rating of an agent's answer: up, down or empty.
+	Rating string `json:"rating,omitempty"`
 }
 
 // ArtifactView is something an agent created for the object in an external system.
@@ -957,6 +959,8 @@ func (e *Engine) UpdateConversation(ctx context.Context, objectID, convID string
 type MessagePage struct {
 	Before, After int64
 	Limit         int
+	// Person gets their own rating on the agent's answers; empty – none.
+	Person string
 }
 
 // Messages returns a page of a conversation's messages, oldest first.
@@ -999,7 +1003,54 @@ func (e *Engine) Messages(ctx context.Context, objectID, convID string, p Messag
 	if order == "DESC" {
 		slices.Reverse(out)
 	}
+	if err := e.ownRatings(ctx, out, p.Person); err != nil {
+		return nil, err
+	}
 	return out, nil
+}
+
+// ownRatings fills in the current rating a person gave each agent's answer of the page.
+func (e *Engine) ownRatings(ctx context.Context, msgs []MessageView, person string) error {
+	var runs []string
+	for _, m := range msgs {
+		if m.Role == "agent" && m.RunID != "" {
+			runs = append(runs, m.RunID)
+		}
+	}
+	if person == "" || len(runs) == 0 {
+		return nil
+	}
+	rows, err := e.pool.Query(ctx, `
+		SELECT DISTINCT ON (run_id) run_id::text, value FROM run_ratings
+		WHERE run_id = ANY($1::uuid[]) AND person = $2 ORDER BY run_id, id DESC`, runs, person)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	own := map[string]string{}
+	for rows.Next() {
+		var id string
+		var v *int16
+		if err := rows.Scan(&id, &v); err != nil {
+			return err
+		}
+		switch {
+		case v == nil:
+		case *v > 0:
+			own[id] = RatingUp
+		default:
+			own[id] = RatingDown
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for i := range msgs {
+		if msgs[i].Role == "agent" {
+			msgs[i].Rating = own[msgs[i].RunID]
+		}
+	}
+	return nil
 }
 
 // Say takes a person's message in a conversation about an object and starts the run that answers it.

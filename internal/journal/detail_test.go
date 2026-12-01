@@ -109,3 +109,27 @@ func TestDetailOutcome(t *testing.T) {
 		t.Fatalf("history %+v", h)
 	}
 }
+
+// The ratings of a run come as their history, oldest first; a rating taken back is a row with no
+// value, revoked.
+func TestDetailRatings(t *testing.T) {
+	s := newStand(t, journal.Options{})
+	ctx := context.Background()
+	id := s.add(run{})
+	if d, err := s.j.Detail(ctx, id, nil); err != nil || d.Ratings == nil || len(d.Ratings) != 0 {
+		t.Fatalf("no ratings: %+v %v", d.Ratings, err)
+	}
+	if _, err := s.pool.Exec(ctx, `INSERT INTO run_ratings (run_id, person, value) VALUES
+		($1::uuid, 'alice', 1), ($1::uuid, 'bob', -1), ($1::uuid, 'bob', NULL)`, id); err != nil {
+		t.Fatal(err)
+	}
+	d, err := s.j.Detail(ctx, id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := d.Ratings
+	if len(r) != 3 || r[0].Person != "alice" || r[0].Value == nil || *r[0].Value != "up" || r[0].Revoked ||
+		r[1].Value == nil || *r[1].Value != "down" || r[2].Person != "bob" || r[2].Value != nil || !r[2].Revoked || r[2].At.IsZero() {
+		t.Fatalf("ratings %+v", r)
+	}
+}

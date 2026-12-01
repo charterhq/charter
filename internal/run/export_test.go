@@ -37,3 +37,6 @@ func LateWrites(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, parent
 func SetOutcomeForTest(ctx context.Context, pool *pgxpool.Pool, id string, o Outcome, source string) error {
 	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return setOutcome(ctx, tx, uuid.MustParse(id), o, source) })
 }
+
+// PoolForTest is the pool of the engine.
+func PoolForTest(e *Engine) *pgxpool.Pool { return e.pool }

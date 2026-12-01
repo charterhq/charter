@@ -121,7 +121,9 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.on_failure=requester", Executed, ""},
 	{"Scenario", "spec.on_failure=owner", Unsupported, "failures go to the place the run answers in"},
 	{"Scenario", "spec.eval", Executed, "agentctl eval runs the cases through the core steps, without the action and the answer"},
-	{"Scenario", "spec.feedback", Unsupported, "no feedback collection"},
+	{"Scenario", "spec.feedback.unit=response", Executed, "people rate an agent's answer in a web conversation, on by default"},
+	{"Scenario", "spec.feedback.unit=item", Unsupported, "ratings of items of an answer are not collected"},
+	{"Scenario", "spec.feedback.items_path", Unsupported, "ratings of items of an answer are not collected"},
 	{"Scenario", "spec.params", Executed, "JSON Schema per parameter; values go into the model context and the response template as .params"},
 	{"Scenario", "spec.response", Executed, ""},
 
@@ -199,7 +201,8 @@ func checkSupport(p *Package, ps, ws *Problems) {
 		unsupported(file, "Scenario", "spec.checks", len(s.Checks) > 0)
 		unsupported(file, "Scenario", "spec.artifacts", len(s.Artifacts) > 0)
 		unsupported(file, "Scenario", "spec.on_failure=owner", s.OnFailure == "owner")
-		unsupported(file, "Scenario", "spec.feedback", s.Feedback != nil)
+		unsupported(file, "Scenario", "spec.feedback.unit=item", s.Feedback != nil && s.Feedback.Unit == "item")
+		unsupported(file, "Scenario", "spec.feedback.items_path", s.Feedback != nil && s.Feedback.ItemsPath != "")
 		unenforced(file, "Scenario", "spec.idempotency.key", len(s.Idempotency.Key) > 0)
 	}
 

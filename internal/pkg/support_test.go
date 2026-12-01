@@ -102,7 +102,7 @@ func TestUnsupportedFields(t *testing.T) {
 		{"checks", add(scn, "  level: 1\n", "  checks: [links-in-input]\n"), "spec.checks is not supported"},
 		{"artifacts", add(scn, "  level: 1\n", "  artifacts:\n    - {system: tracker, on_close: close}\n"), "spec.artifacts"},
 		{"on_failure owner", func(m fstest.MapFS) { replace(m, scn, "on_failure: requester", "on_failure: owner") }, "spec.on_failure=owner"},
-		{"feedback", add(scn, "  level: 1\n", "  feedback: {unit: response}\n"), "spec.feedback"},
+		{"feedback of items", add(scn, "  level: 1\n", "  feedback: {unit: item, items_path: findings}\n"), "spec.feedback.unit=item"},
 		{"approvers", func(m fstest.MapFS) {
 			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n  approval: {required: true, approvers: [lead]}\n")
 			replace(m, "agent.yml", "  tools: []\n", "  tools:\n    - {ref: tracker}\n")
@@ -138,6 +138,22 @@ func TestUnenforcedFieldsWarn(t *testing.T) {
 	for _, want := range []string{"spec.data_classes", "spec.budgets.timeout", "spec.budgets.max_runs_per_day", "spec.idempotency.key"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("no warning for %s in:\n%s", want, got)
+		}
+	}
+}
+
+// A rating of the answer is what the core collects: spec.feedback with unit response loads, with
+// unit item it does not.
+func TestFeedbackOfResponse(t *testing.T) {
+	m := example(t)
+	replace(m, "scenarios/classify/scenario.yml", "  level: 1\n", "  level: 1\n  feedback: {unit: response}\n")
+	if _, problems := pkg.Load(m); problems != nil {
+		t.Fatalf("unit response: %v", problems)
+	}
+	table := pkg.SupportTable()
+	for _, row := range []string{"spec.feedback.unit=response", "spec.feedback.unit=item", "spec.feedback.items_path"} {
+		if !strings.Contains(table, row) {
+			t.Errorf("no row %s", row)
 		}
 	}
 }

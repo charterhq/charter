@@ -357,3 +357,27 @@ func TestOutcomeSaidMigration(t *testing.T) {
 		t.Fatal("outcome_said left after down")
 	}
 }
+
+// Ratings of answers: their table, gone after Down.
+func TestRatingsMigration(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	table := func() int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM pg_tables WHERE tablename = 'run_ratings'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if table() != 1 {
+		t.Fatal("no run_ratings after migrate")
+	}
+	if _, err := p.DownTo(ctx, 19); err != nil {
+		t.Fatal(err)
+	}
+	if table() != 0 {
+		t.Fatal("run_ratings left after down")
+	}
+}

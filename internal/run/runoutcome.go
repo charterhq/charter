@@ -44,10 +44,16 @@ func setOutcome(ctx context.Context, tx pgx.Tx, runID uuid.UUID, o Outcome, sour
 	return recomputeEffective(ctx, tx, runID)
 }
 
-// recomputeEffective sets the effective polarity of a locked run: the polarity of its result. The
-// ratings of people (a later slice) come before it.
+// recomputeEffective sets the effective polarity of a locked run: the last current rating of anybody
+// (a person's current rating is their last row; taken back – none), else the polarity of its result.
 func recomputeEffective(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
-	_, err := tx.Exec(ctx, `UPDATE runs SET eff_polarity = outcome_polarity WHERE id = $1`, runID)
+	_, err := tx.Exec(ctx, `
+		UPDATE runs SET updated_at = now(), eff_polarity = coalesce(
+		    (SELECT CASE WHEN cur.value = 1 THEN 'positive' ELSE 'negative' END
+		     FROM (SELECT DISTINCT ON (person) id, value FROM run_ratings WHERE run_id = $1 ORDER BY person, id DESC) cur
+		     WHERE cur.value IS NOT NULL ORDER BY cur.id DESC LIMIT 1),
+		    outcome_polarity)
+		WHERE id = $1`, runID)
 	return err
 }
 

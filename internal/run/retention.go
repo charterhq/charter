@@ -181,7 +181,7 @@ func (e *Engine) retainRuns(ctx context.Context, cutoff time.Time) (int64, bool,
 		return 0, false, err
 	}
 	// what points at a run goes first: none of these references cascades
-	for _, table := range []string{"waits", "drafts", "journal_events", "run_outcomes", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_ratings", "run_outcomes", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
 		col := "run_id"
 		if table == "runs" {
 			col = "id"

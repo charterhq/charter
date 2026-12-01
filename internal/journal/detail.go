@@ -90,13 +90,22 @@ type OutcomeView struct {
 	At       time.Time `json:"at"`
 }
 
+// RatingView is a row of the history of ratings: a person's thumb up or down, or a rating taken back
+// (value null, revoked).
+type RatingView struct {
+	Person  string    `json:"person"`
+	Value   *string   `json:"value"`
+	At      time.Time `json:"at"`
+	Revoked bool      `json:"revoked"`
+}
+
 // Detail is a run with its steps and the events of its journal.
 type Detail struct {
 	Run            RunDetail     `json:"run"`
 	Wait           *Wait         `json:"wait"`
 	Outcome        *OutcomeView  `json:"outcome"`
 	OutcomeHistory []OutcomeView `json:"outcome_history"`
-	Ratings        []any         `json:"ratings"` // S4
+	Ratings        []RatingView  `json:"ratings"`
 	Steps          []Step        `json:"steps"`
 	StepsTotal     int           `json:"steps_total"`
 	StepsTruncated bool          `json:"steps_truncated"`
@@ -108,7 +117,7 @@ type Detail struct {
 // Detail reads a run. With since only steps and events changed after since − 15s come; the sums
 // still cover the whole run.
 func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detail, error) {
-	d := Detail{OutcomeHistory: []OutcomeView{}, Ratings: []any{}, Steps: []Step{}, Events: []Event{}}
+	d := Detail{OutcomeHistory: []OutcomeView{}, Ratings: []RatingView{}, Steps: []Step{}, Events: []Event{}}
 	err := j.read(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&d.AsOf); err != nil {
 			return err
@@ -134,6 +143,9 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 		}
 		r.Run = run
 		d.Legacy = r.StepCount == nil
+		if err := j.ratings(ctx, tx, id, &d); err != nil {
+			return err
+		}
 		if err := j.outcomes(ctx, tx, id, &d); err != nil {
 			return err
 		}
@@ -287,6 +299,26 @@ func shown(steps []Step) ([]Step, bool) {
 		}
 	}
 	return out, true
+}
+
+// ratings reads the history of the ratings of the run, oldest first.
+func (j *Reader) ratings(ctx context.Context, tx pgx.Tx, id string, d *Detail) error {
+	rows, err := tx.Query(ctx, `
+		SELECT person, CASE value WHEN 1 THEN 'up' WHEN -1 THEN 'down' END, at
+		FROM run_ratings WHERE run_id = $1::uuid ORDER BY id`, id)
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var v RatingView
+		if err := rows.Scan(&v.Person, &v.Value, &v.At); err != nil {
+			return err
+		}
+		v.Revoked = v.Value == nil
+		d.Ratings = append(d.Ratings, v)
+	}
+	return rows.Err()
 }
 
 // outcomes reads the result of the run and its history, oldest first.

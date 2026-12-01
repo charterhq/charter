@@ -250,3 +250,74 @@ func TestObjectEventsResume(t *testing.T) {
 		t.Fatalf("reset: %+v", got)
 	}
 }
+
+// Rating an answer over HTTP: a person who may talk rates, gets their rating and the polarity back and
+// sees the rating on the answer; a token, a person without a role and a person outside the group of
+// the source are turned away; a person's message and a wrong value are refused.
+func TestRateOverHTTP(t *testing.T) {
+	p := newIDP(t)
+	p.groups["jane.doe"] = []string{"agent-builders"}
+	base, _ := setupObjectsWith(t, []string{"agent-builders"}, `{"reply":"ok"}`)
+	e := withOIDC(t, base, p)
+	jane, john, mike := login(t, e, p, "jane.doe", "/"), login(t, e, p, "john.roe", "/"), login(t, e, p, "mike.poe", "/")
+
+	_, obj := jane.do(t, "POST", "/v1/agents/builder/objects", map[string]any{"connection": "platform"}, true)
+	id := obj["id"].(string)
+	if code, out := jane.do(t, "PUT", "/v1/objects/"+id+"/members", []map[string]any{{"person": "jane.doe", "role": "owner"}, {"person": "john.roe", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("members: %d %v", code, out)
+	}
+	_, conv := jane.do(t, "POST", "/v1/objects/"+id+"/conversations", map[string]any{}, true)
+	cid := conv["conversation"].(map[string]any)["id"].(string)
+	msgs := "/v1/objects/" + id + "/conversations/" + cid + "/messages"
+	if code, _ := jane.do(t, "POST", msgs, map[string]any{"message_id": "m1", "text": "hi"}, true); code != http.StatusAccepted {
+		t.Fatalf("say: %d", code)
+	}
+	var answer, asked float64
+	deadline := time.Now().Add(10 * time.Second)
+	for answer == 0 && time.Now().Before(deadline) {
+		_, out := jane.do(t, "GET", msgs, nil, false)
+		for _, m := range out["messages"].([]any) {
+			m := m.(map[string]any)
+			if m["role"] == "user" {
+				asked = m["seq"].(float64)
+			}
+			if m["role"] == "agent" && m["run_id"] != nil && m["status"] == "done" {
+				answer = m["seq"].(float64)
+			}
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	if answer == 0 {
+		t.Fatal("no answer")
+	}
+	rating := fmt.Sprintf("%s/%d/rating", msgs, int(answer))
+
+	code, out := jane.do(t, "PUT", rating, map[string]any{"value": "down"}, true)
+	if code != http.StatusOK || out["rating"] != "down" || out["polarity"] != "negative" {
+		t.Fatalf("rate: %d %v", code, out)
+	}
+	_, list := jane.do(t, "GET", msgs, nil, false)
+	for _, m := range list["messages"].([]any) {
+		if m := m.(map[string]any); m["seq"].(float64) == answer && m["rating"] != "down" {
+			t.Fatalf("own rating on the answer: %v", m)
+		}
+	}
+	if code, out := jane.do(t, "PUT", rating, map[string]any{"value": nil}, true); code != http.StatusOK || out["rating"] != nil || out["polarity"] != nil {
+		t.Fatalf("take back: %d %v", code, out)
+	}
+	if code, out := jane.do(t, "PUT", rating, map[string]any{"value": "meh"}, true); code != http.StatusBadRequest || out["code"] != "bad_value" {
+		t.Fatalf("bad value: %d %v", code, out)
+	}
+	if code, out := jane.do(t, "PUT", fmt.Sprintf("%s/%d/rating", msgs, int(asked)), map[string]any{"value": "up"}, true); code != http.StatusConflict || out["code"] != "not_rated" {
+		t.Fatalf("a person's message: %d %v", code, out)
+	}
+	if code, _ := john.do(t, "PUT", rating, map[string]any{"value": "up"}, true); code != http.StatusForbidden {
+		t.Fatalf("outside the group: %d", code)
+	}
+	if code, _ := mike.do(t, "PUT", rating, map[string]any{"value": "up"}, true); code != http.StatusNotFound {
+		t.Fatalf("without a role: %d", code)
+	}
+	if code, out := call(t, e, http.MethodPut, rating, "platform-token", map[string]any{"value": "up"}); code != http.StatusForbidden || out["code"] != "forbidden" {
+		t.Fatalf("token: %d %v", code, out)
+	}
+}

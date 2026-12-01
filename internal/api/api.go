@@ -139,6 +139,7 @@ func (s *Server) Handler() http.Handler {
 		r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)
 		r.Get("/v1/objects/{id}/conversations/{cid}/messages", s.listMessages)
 		r.Post("/v1/objects/{id}/conversations/{cid}/messages", s.say)
+		r.Put("/v1/objects/{id}/conversations/{cid}/messages/{seq}/rating", s.rateMessage)
 		r.Post("/v1/objects/{id}/conversations/{cid}/files", s.uploadFile)
 		r.Get("/v1/objects/{id}/files/{fid}", s.getFile)
 		r.Delete("/v1/objects/{id}/files/{fid}", s.deleteFile)

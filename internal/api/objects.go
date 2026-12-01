@@ -55,7 +55,9 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusConflict, "busy", err.Error())
 	case errors.Is(err, run.ErrNoTransition):
 		writeErrCode(w, http.StatusConflict, "no_transition", err.Error())
-	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrConversationNotFound):
+	case errors.Is(err, run.ErrNotRated):
+		writeErrCode(w, http.StatusConflict, "not_rated", err.Error())
+	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrConversationNotFound), errors.Is(err, run.ErrMessageNotFound):
 		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "field_conflict",
@@ -432,12 +434,65 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	p.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
 	p.After, _ = strconv.ParseInt(q.Get("after"), 10, 64)
 	p.Limit, _ = strconv.Atoi(q.Get("limit"))
+	if who(r.Context()).Kind == KindPerson {
+		p.Person = caller(r.Context())
+	}
 	msgs, err := s.Engine.Messages(r.Context(), id, chi.URLParam(r, "cid"), p)
 	if err != nil {
 		s.objectErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
+}
+
+// rateMessage: PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating {"value": "up"|"down"|null}
+// → {"rating", "polarity"}. Only a person rates, one who may talk to the agent; a repeated rating
+// replaces the earlier one, null takes it back.
+func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
+	if who(r.Context()).Kind != KindPerson {
+		writeErrCode(w, http.StatusForbidden, "forbidden", "only a person rates an answer")
+		return
+	}
+	id, ok := s.visible(w, r)
+	if !ok {
+		return
+	}
+	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
+	if err != nil {
+		writeErrCode(w, http.StatusNotFound, "not_found", run.ErrMessageNotFound.Error())
+		return
+	}
+	var req struct {
+		Value *string `json:"value"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	value := ""
+	if req.Value != nil {
+		value = *req.Value
+		if value != run.RatingUp && value != run.RatingDown {
+			writeErrCode(w, http.StatusBadRequest, "bad_value", `value is "up", "down" or null`)
+			return
+		}
+	}
+	if !s.mayTalkOn(w, r, id) {
+		return
+	}
+	rating, polarity, err := s.Engine.RateMessage(r.Context(), id, chi.URLParam(r, "cid"), seq, caller(r.Context()), value)
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	var out struct {
+		Rating   *string `json:"rating"`
+		Polarity *string `json:"polarity"`
+	}
+	if rating != "" {
+		out.Rating = &rating
+	}
+	out.Polarity = polarity
+	writeJSON(w, http.StatusOK, out)
 }
 
 // say: POST /v1/objects/{id}/conversations/{cid}/messages {"message_id", "text", "parts"} → 202 {"run_id", "seq", "duplicate"}.
