@@ -230,6 +230,8 @@ export const en = {
       truncated: (n: number) => `${n} steps over the limit of a run are not recorded`,
       reconciled: "Usage added from the total of the model driver",
       bodiesLimit: "Bodies of this run hit their limit: later steps are recorded without them",
+      outcomeUnknown: (id: string) => `The agent named the result "${id}", which is not among the scenario's: not recorded`,
+      outcomeNotOk: (id: string) => `The agent named the result "${id}", but the run did not end ok: not recorded`,
     },
   },
   palette: {

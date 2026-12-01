@@ -19,6 +19,8 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "steps.truncated") return t.journal.event.truncated(n);
   if (e.kind === "usage.reconciled") return t.journal.event.reconciled;
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
+  if (e.kind === "run.warning" && e.data.reason === "outcome_unknown") return t.journal.event.outcomeUnknown(String(e.data.outcome));
+  if (e.kind === "run.warning" && e.data.reason === "outcome_not_ok") return t.journal.event.outcomeNotOk(String(e.data.outcome));
   return e.kind;
 }
 
