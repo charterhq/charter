@@ -65,7 +65,7 @@ export function Feed({
   const cols = compact ? COMPACT : COLS;
 
   return (
-    <div ref={box} className="h-[calc(100dvh-148px)] min-h-80 overflow-y-auto overscroll-contain">
+    <div ref={box} className="h-[calc(100dvh-148px)] min-h-80 overflow-y-auto overscroll-contain lg:h-auto lg:min-h-0 lg:flex-1">
       <div className={cn("sticky top-0 z-10 hidden gap-3 border-b bg-card px-3 py-2 text-[12px] text-faint md:grid", cols)}>
         <span>{c.time}</span>
         <span>{c.status}</span>

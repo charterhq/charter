@@ -80,7 +80,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
   return (
     <aside
       aria-label={r.id}
-      className="flex min-h-0 flex-col overflow-hidden bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 lg:sticky lg:top-3 lg:max-h-[calc(100vh-88px)] lg:rounded-xl lg:border lg:shadow-panel"
+      className="flex min-h-0 flex-col overflow-hidden bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 lg:min-h-0 lg:rounded-xl lg:border lg:shadow-panel"
     >
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <StatusBadge s={shown(r)} />

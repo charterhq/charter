@@ -136,7 +136,7 @@ export function FacetsRail({ count, onOpen }: { count: number; onOpen: () => voi
     <button
       onClick={onOpen}
       aria-label={t.journal.filters.expand}
-      className="hidden h-fit flex-col items-center gap-3 rounded-xl border bg-card px-2 py-3 text-muted-foreground shadow-panel hover:text-foreground lg:flex"
+      className="hidden min-h-0 flex-col items-center gap-3 rounded-xl border bg-card px-2 py-3 text-muted-foreground shadow-panel hover:text-foreground lg:flex"
     >
       <PanelLeftOpen size={15} />
       <span className="rotate-180 text-[13px] font-medium [writing-mode:vertical-rl]">
