@@ -37,7 +37,9 @@ export function TopBar(
   },
 ) {
   const t = useT();
-  const nav = NAV.filter((v) => v !== "journal" || props.platform);
+  // Until the core says who signed in, no item is drawn: the journal would come in later and push
+  // the items after it aside.
+  const nav = props.platform === undefined ? [] : NAV.filter((v) => v !== "journal" || props.platform);
   const narrow = useNarrow();
   // One pill slides under the active item instead of each item lighting up on its own.
   const navEl = useRef<HTMLElement>(null);
