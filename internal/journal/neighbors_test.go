@@ -45,6 +45,9 @@ func TestNeighbors(t *testing.T) {
 			}
 		}
 	}
+	if n.By == nil || *n.By != (journal.NeighborKey{Kind: "object", Key: "o1"}) {
+		t.Fatalf("by %+v", n.By)
+	}
 	want("before", n.Before, obj[6], obj[5], obj[4], obj[3], obj[2])
 	want("after", n.After, obj[8], obj[9], obj[10], obj[11], obj[12])
 
@@ -60,12 +63,15 @@ func TestNeighbors(t *testing.T) {
 	if n, err = s.j.Neighbors(ctx, conv[1]); err != nil {
 		t.Fatal(err)
 	}
+	if n.By == nil || *n.By != (journal.NeighborKey{Kind: "conversation", Key: "c1"}) {
+		t.Fatalf("by %+v", n.By)
+	}
 	want("conversation before", n.Before, conv[0])
 	want("conversation after", n.After, conv[2])
 
 	// a run of neither has none
 	alone := s.add(run{})
-	if n, err = s.j.Neighbors(ctx, alone); err != nil || len(n.Before)+len(n.After) != 0 {
+	if n, err = s.j.Neighbors(ctx, alone); err != nil || len(n.Before)+len(n.After) != 0 || n.By != nil {
 		t.Fatalf("alone: %+v %v", n, err)
 	}
 	if _, err = s.j.Neighbors(ctx, "00000000-0000-4000-8000-999999999999"); err != journal.ErrNotFound {

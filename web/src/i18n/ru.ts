@@ -83,6 +83,7 @@ export const ru: Messages = {
       heavy: "Больше 75% времени или стоимости прогона",
       gap: (s: string) => `${s} без шагов`,
       neighbors: "Соседи",
+      neighborsBy: (kind: "object" | "conversation", key: string) => (kind === "object" ? `Соседи · ${key}` : `Соседи · разговор ${key}`),
       neighborsHint: "Прогоны до и после этого по тому же объекту или разговору",
       before: "До",
       after: "После",

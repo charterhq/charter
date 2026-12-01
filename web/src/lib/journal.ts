@@ -156,7 +156,7 @@ export function journalContext(id: string, seq: number): Promise<CallContext> {
   return api<CallContext>("GET", `/journal/runs/${encodeURIComponent(id)}/steps/${seq}/context`);
 }
 
-export type Neighbors = { before: JournalRun[]; after: JournalRun[] };
+export type Neighbors = { by: { kind: "object" | "conversation"; key: string } | null; before: JournalRun[]; after: JournalRun[] };
 
 // The runs just before and after a run of the same object or conversation, nearest first.
 export function journalNeighbors(id: string): Promise<Neighbors> {

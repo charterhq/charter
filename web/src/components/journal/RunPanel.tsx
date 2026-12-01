@@ -57,10 +57,24 @@ function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun)
       live = false;
     };
   }, [id]);
-  if (!n.id) return <Skeleton lines={1} label={p.neighbors} />;
+  const by = n.v?.by;
+  const head = (
+    <>
+      <div className="truncate text-[13px] font-medium">{by ? p.neighborsBy(by.kind, by.key) : p.neighbors}</div>
+      <div className="mb-2 text-[12px] text-faint">{p.neighborsHint}</div>
+    </>
+  );
+  if (!n.id)
+    return (
+      <>
+        {head}
+        <Skeleton lines={1} label={p.neighbors} />
+      </>
+    );
   const stale = n.id !== id;
   const wrap = (body: React.ReactNode) => (
     <div className="transition-opacity duration-150" style={{ opacity: stale ? 0.5 : 1 }} aria-busy={stale}>
+      {head}
       {body}
     </div>
   );
@@ -206,8 +220,6 @@ export function RunPanel({
         </div>
         {neighbors && (
           <div className="border-b px-4 py-3">
-            <div className="text-[13px] font-medium">{p.neighbors}</div>
-            <div className="mb-2 text-[12px] text-faint">{p.neighborsHint}</div>
             <NeighborList id={run.id} onOpen={onOpen} now={now} />
           </div>
         )}

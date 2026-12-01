@@ -14,8 +14,15 @@ const neighborCount = 5
 // Neighbors are the runs just before and just after a run that share its conversation or, without
 // one, its object; both lists go nearest first.
 type Neighbors struct {
-	Before []Run `json:"before"`
-	After  []Run `json:"after"`
+	By     *NeighborKey `json:"by"`
+	Before []Run        `json:"before"`
+	After  []Run        `json:"after"`
+}
+
+// NeighborKey is what the neighbors share: a conversation by its id or an object by its key.
+type NeighborKey struct {
+	Kind string `json:"kind"`
+	Key  string `json:"key"`
 }
 
 // Neighbors reads the neighbors of run id. A run of neither an object nor a conversation has none.
@@ -41,11 +48,13 @@ func (j *Reader) Neighbors(ctx context.Context, id string) (Neighbors, error) {
 		switch {
 		case conversation != nil && *conversation != "":
 			same += " AND r.connection = " + q.arg(connection) + " AND r.envelope -> 'conversation' ->> 'id' = " + q.arg(*conversation)
+			n.By = &NeighborKey{Kind: "conversation", Key: *conversation}
 			if objectKey != "" { // the runs of a conversation share its object: the index of objects narrows them
 				same += " AND r.object_key = " + q.arg(objectKey)
 			}
 		case objectKey != "":
 			same += " AND r.object_key = " + q.arg(objectKey)
+			n.By = &NeighborKey{Kind: "object", Key: objectKey}
 		default:
 			return nil
 		}

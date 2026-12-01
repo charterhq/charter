@@ -84,6 +84,7 @@ export const en = {
       heavy: "Over 75% of the time or the cost of the run",
       gap: (s: string) => `${s} without steps`,
       neighbors: "Neighbors",
+      neighborsBy: (kind: "object" | "conversation", key: string) => (kind === "object" ? `Neighbors · ${key}` : `Neighbors · conversation ${key}`),
       neighborsHint: "Runs before and after this one of the same object or conversation",
       before: "Before",
       after: "After",
