@@ -222,7 +222,7 @@ func TestJournalMigration(t *testing.T) {
 	if n := count(`SELECT count(*) FROM pg_index WHERE NOT indisvalid`); n != 0 {
 		t.Fatalf("%d invalid indexes after up", n)
 	}
-	// the covering index of 00014 is swapped for the one with results by 00018
+	// the covering index of 00014 is swapped for the one with results by 00017
 	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_v2_idx', 'runs_updated_idx', 'runs_open_idx',
 		'run_steps_one_running_idx', 'journal_events_run_idx', 'journal_events_at_idx')`); n != 6 {
 		t.Fatalf("%d journal indexes of 6", n)
@@ -304,7 +304,7 @@ func TestOutcomesMigration(t *testing.T) {
 	if valid("runs_journal_v2_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_idx'`) != 0 {
 		t.Fatal("the covering index is not swapped")
 	}
-	if _, err := p.DownTo(ctx, 16); err != nil {
+	if _, err := p.DownTo(ctx, 15); err != nil {
 		t.Fatal(err)
 	}
 	if valid("runs_journal_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_v2_idx'`) != 0 || count(cols) != 0 {

@@ -21,7 +21,7 @@ const (
 		         outcome_id, outcome_polarity, outcome_source, eff_polarity, outcomes_declared)`
 )
 
-var outcomesIndex = goose.NewGoMigration(18,
+var outcomesIndex = goose.NewGoMigration(17,
 	&goose.GoFunc{RunDB: func(ctx context.Context, db *sql.DB) error {
 		return swapIndex(ctx, db, "runs_journal_v2_idx", journalV2, "runs_journal_idx")
 	}},
