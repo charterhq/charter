@@ -5,13 +5,24 @@ import { useT } from "@/i18n";
 import type { JournalRun } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "./StatusBadge";
+import type { Column } from "./Toolbar";
 import { money, runMs, seconds, shown, when } from "./format";
 
 // The feed of the journal: a scroll box with only the rows in view in the DOM; the pages loaded stay
 // in memory. The first row loads the runs newer than the top one; the end of the feed loads older pages.
 
-const COLS = "grid-cols-[minmax(84px,auto)_104px_minmax(0,1fr)_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,0.8fr)_72px_80px]";
-const COMPACT = "grid-cols-[minmax(84px,auto)_104px_minmax(0,1fr)_72px_80px]";
+// the width of each column of a wide feed; the time and the outcome always show
+const WIDTH: Record<"time" | "status" | Column, string> = {
+  time: "minmax(84px,auto)",
+  status: "104px",
+  category: "minmax(0,1fr)",
+  agent: "minmax(0,1.2fr)",
+  scenario: "minmax(0,1fr)",
+  trigger: "minmax(0,0.8fr)",
+  duration: "72px",
+  cost: "80px",
+};
+const COMPACT_SHOWN: Column[] = ["agent", "duration", "cost"];
 
 const wideQuery = typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)") : null;
 const useWide = () =>
@@ -33,6 +44,9 @@ export function Feed({
   onMore,
   refreshing,
   onRefresh,
+  newer,
+  hidden,
+  onAtTop,
   now,
 }: {
   runs: JournalRun[];
@@ -44,6 +58,9 @@ export function Feed({
   onMore: () => void;
   refreshing: boolean;
   onRefresh: () => void;
+  newer: number;
+  hidden: Column[];
+  onAtTop?: (top: boolean) => void;
   now: number;
 }) {
   const t = useT();
@@ -62,27 +79,37 @@ export function Feed({
   useEffect(() => {
     if (more && !loadingMore && runs.length > 0 && last >= runs.length - 8) onMore();
   }, [last, more, loadingMore, runs.length, onMore]);
-  const cols = compact ? COMPACT : COLS;
+  const show = (c: Column) => !hidden.includes(c) && (!compact || COMPACT_SHOWN.includes(c));
+  const shownCols = (["time", "status", "category", "agent", "scenario", "trigger", "duration", "cost"] as const).filter(
+    (c) => c === "time" || c === "status" || show(c),
+  );
+  const template = { gridTemplateColumns: shownCols.map((c) => WIDTH[c]).join(" ") };
 
   return (
-    <div ref={box} className="no-scrollbar relative h-[calc(100dvh-148px)] min-h-80 overflow-y-auto overscroll-contain lg:h-auto lg:min-h-0 lg:flex-1">
-      <div className={cn("sticky top-0 z-10 hidden gap-3 border-b bg-card px-3 py-2 text-[12px] text-faint md:grid", cols)}>
-        <span>{c.time}</span>
-        <span>{c.status}</span>
-        {!compact && <span>{c.category}</span>}
-        <span>{c.agent}</span>
-        {!compact && <span>{c.scenario}</span>}
-        {!compact && <span>{c.trigger}</span>}
-        <span className="text-right">{c.duration}</span>
-        <span className="text-right">{c.cost}</span>
+    <div
+      ref={box}
+      onScroll={(e) => onAtTop?.(e.currentTarget.scrollTop < 8)}
+      className="no-scrollbar relative h-[calc(100dvh-148px)] min-h-80 overflow-y-auto overscroll-contain lg:h-auto lg:min-h-0 lg:flex-1">
+      <div className="sticky top-0 z-10 hidden gap-3 border-b bg-card px-3 py-2 text-[12px] text-faint md:grid" style={template}>
+        {shownCols.map((k) => (
+          <span key={k} className={k === "duration" || k === "cost" ? "text-right" : undefined}>
+            {c[k]}
+          </span>
+        ))}
       </div>
-      {/* where the newest runs appear */}
+      {/* where the newest runs appear; in live mode the runs that came while the feed was scrolled */}
       <button
-        onClick={onRefresh}
+        onClick={() => {
+          box.current?.scrollTo({ top: 0 });
+          onRefresh();
+        }}
         disabled={refreshing}
-        className="flex w-full items-center justify-center gap-2 border-b py-2 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground"
+        className={cn(
+          "flex w-full items-center justify-center gap-2 border-b py-2 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground",
+          newer > 0 && "font-medium text-info",
+        )}
       >
-        <RefreshCw size={14} className={cn(refreshing && "animate-spin")} /> {t.journal.refresh}
+        <RefreshCw size={14} className={cn(refreshing && "animate-spin")} /> {newer > 0 ? t.journal.toolbar.newer(newer) : t.journal.refresh}
       </button>
       <div className="relative" style={{ height: rows.getTotalSize() }}>
         {items.map((it) => {
@@ -103,15 +130,15 @@ export function Feed({
               style={{ transform: `translateY(${it.start}px)` }}
             >
               {wide ? (
-                <div className={cn("grid h-9 items-center gap-3 px-3 text-[13px]", cols)}>
+                <div className="grid h-9 items-center gap-3 px-3 text-[13px]" style={template}>
                   <span className="tabular-nums text-muted-foreground">{when(r.received_at)}</span>
                   <StatusBadge s={shown(r)} />
-                  {!compact && <span className={cn("truncate", stuck ? "text-warning" : "text-muted-foreground")}>{t.journal.category[r.category]}</span>}
-                  <span className="truncate font-medium">{r.agent}</span>
-                  {!compact && <span className="truncate text-muted-foreground">{r.scenario}</span>}
-                  {!compact && <span className="truncate text-muted-foreground">{r.trigger}</span>}
-                  <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>
-                  <span className="text-right tabular-nums">{money(r.cost, r.cost_unknown)}</span>
+                  {show("category") && <span className={cn("truncate", stuck ? "text-warning" : "text-muted-foreground")}>{t.journal.category[r.category]}</span>}
+                  {show("agent") && <span className="truncate font-medium">{r.agent}</span>}
+                  {show("scenario") && <span className="truncate text-muted-foreground">{r.scenario}</span>}
+                  {show("trigger") && <span className="truncate text-muted-foreground">{r.trigger}</span>}
+                  {show("duration") && <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>}
+                  {show("cost") && <span className="text-right tabular-nums">{money(r.cost, r.cost_unknown)}</span>}
                 </div>
               ) : (
                 <div className="px-3 py-2.5">

@@ -1,22 +1,46 @@
-import { Filter, ScrollText } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { ScrollText } from "lucide-react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { EmptyState } from "../arc/empty-state/empty-state";
-import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { ApiError } from "@/lib/api";
-import { journalFacets, journalRuns, type Facets as FacetData, type JournalRun, type Period, type Query } from "@/lib/journal";
+import {
+  journalFacets,
+  journalHistogram,
+  journalRun,
+  journalRuns,
+  journalStats,
+  journalParam,
+  queryString,
+  readQuery,
+  rememberPeriod,
+  windowMs,
+  writeQuery,
+  type Facets as FacetData,
+  type Histogram as HistogramData,
+  type JournalRun,
+  type Period,
+  type Query,
+  type Stats,
+} from "@/lib/journal";
+import { replaceParams, setParams, useSearch } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import { Facets, FacetsRail, picked } from "./Facets";
 import { Feed } from "./Feed";
+import { Histogram } from "./Histogram";
 import { RunPanel } from "./RunPanel";
+import { StatStrip } from "./StatStrip";
+import { readHidden, saveHidden, Toolbar, type Column } from "./Toolbar";
 
-// The journal of runs for the platform team: the runs of a window with filters, and the run panel
-// with its steps. The numbers and the histogram come with a later slice (spec 004).
+// The journal of runs for the platform team: the numbers and the histogram of a window, the runs with
+// filters, and the run panel with its steps. The window, the filters, the open run and step are in the
+// address: a link opens the same view.
 
 const PAGE = 50;
 const FACETS_KEY = "journal.facets";
+const LIVE_MS = 10_000;
+const LIVE_MAX = 24 * 3600_000; // live updates watch windows up to 24 hours
 
 function readCollapsed(): boolean {
   try {
@@ -28,33 +52,78 @@ function readCollapsed(): boolean {
 
 export default function Journal() {
   const t = useT();
-  const [query, setQuery] = useState<Query>({ period: "24h", keep: {}, drop: {} });
+  const sp = useSearch();
+  const key = sp.toString();
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  const query = useMemo(() => readQuery(sp), [key]);
+  const explicit = sp.has("period");
+  const sel = sp.get("run") ?? undefined;
+  const stepSeq = sp.get("step") ? Number(sp.get("step")) : undefined;
+  const stepsView = sp.get("steps") === "waterfall" ? "waterfall" : "tree";
+  const absolute = !!(query.from && query.to);
+  const qs = queryString(query);
+
   const [runs, setRuns] = useState<JournalRun[]>();
   const [cursor, setCursor] = useState<string | null>(null);
   const [facets, setFacets] = useState<FacetData>();
+  const [stats, setStats] = useState<Stats>();
+  const [hist, setHist] = useState<HistogramData>();
   const [error, setError] = useState<string>();
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
-  const [sel, setSel] = useState<string>();
-  // a run opened from the neighbors of another may be outside the feed
   const [opened, setOpened] = useState<JournalRun>();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [sheet, setSheet] = useState(false);
   const [now, setNow] = useState(() => Date.now());
+  const [hidden, setHidden] = useState<Column[]>(readHidden);
+  const [live, setLive] = useState(false);
+  const [paused, setPaused] = useState(false);
+  const [pending, setPending] = useState<JournalRun[]>([]);
+  const atTop = useRef(true);
+  const runsRef = useRef(runs);
+  runsRef.current = runs;
+  const asOf = useRef<string>(undefined);
   const asked = useRef(0);
 
   const fail = useCallback((e: unknown) => setError(e instanceof ApiError && e.code === "unavailable" ? t.journal.busy : t.journal.failed), [t]);
 
-  // a new window or filter: the first page and the counts, an answer to an older query is dropped
+  const setQuery = useCallback(
+    (q: Query, explicitPeriod = explicit) => {
+      const next = writeQuery(q, explicitPeriod);
+      for (const k of ["run", "step", "steps"]) {
+        const v = new URLSearchParams(location.search).get(k);
+        if (v) next.set(k, v);
+      }
+      replaceParams(journalParam, next);
+    },
+    [explicit],
+  );
+
+  // the numbers and the histogram of the window
+  const loadNumbers = useCallback(
+    (n: number) => {
+      journalStats(query)
+        .then((s) => n === asked.current && setStats(s))
+        .catch(() => {});
+      journalHistogram(query)
+        .then((h) => n === asked.current && setHist(h))
+        .catch(() => {});
+    },
+    [query],
+  );
+
+  // a new window or filter: the first page, the counts and the numbers; an answer to an older query is dropped
   const load = useCallback(() => {
     const n = ++asked.current;
     setRefreshing(true);
+    setPending([]);
     journalRuns(query, { limit: PAGE })
       .then((f) => {
         if (n !== asked.current) return;
         setRuns(f.runs);
         setCursor(f.next_cursor);
         setNow(Date.parse(f.as_of));
+        asOf.current = f.as_of;
         setError(undefined);
       })
       .catch((e) => n === asked.current && fail(e))
@@ -62,27 +131,91 @@ export default function Journal() {
     journalFacets(query)
       .then((f) => n === asked.current && setFacets(f))
       .catch(() => {});
-  }, [query, fail]);
+    loadNumbers(n);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [qs, fail]);
   useEffect(load, [load]);
 
-  // the first row: runs newer than the top one join the feed
+  // join runs at the top of the feed, newer than what it shows
+  const join = useCallback((fresh: JournalRun[]) => {
+    setRuns((old) => {
+      const known = new Map(fresh.map((r) => [r.id, r]));
+      const rest = (old ?? []).filter((r) => !known.has(r.id));
+      return [...fresh, ...rest].sort((a, b) => Date.parse(b.received_at) - Date.parse(a.received_at));
+    });
+  }, []);
+
+  // the first row: the runs that waited, or the runs newer than the top one
   const refresh = () => {
+    if (pending.length) {
+      join(pending);
+      setPending([]);
+      return;
+    }
     const n = asked.current;
     setRefreshing(true);
     journalRuns(query, { limit: PAGE })
       .then((f) => {
         if (n !== asked.current) return;
-        setRuns((old) => {
-          const known = new Map(f.runs.map((r) => [r.id, r]));
-          const rest = (old ?? []).filter((r) => !known.has(r.id)).map((r) => known.get(r.id) ?? r);
-          return [...f.runs, ...rest];
-        });
+        join(f.runs);
         setNow(Date.parse(f.as_of));
+        asOf.current = f.as_of;
       })
       .catch(fail)
       .finally(() => setRefreshing(false));
     journalFacets(query).then((f) => n === asked.current && setFacets(f)).catch(() => {});
+    loadNumbers(n);
   };
+
+  // live updates: every 10 s while the tab is shown, only what changed since the last answer. New runs
+  // join the top when the feed is at its top and no run is open; else they wait in "N new".
+  const canLive = windowMs({ ...query, from: undefined, to: undefined }) <= LIVE_MAX;
+  const liveOn = live && canLive && !absolute;
+  useEffect(() => {
+    if (!liveOn) return;
+    let timer = 0;
+    let stopped = false;
+    const tick = () => {
+      if (stopped || document.visibilityState !== "visible" || !asOf.current) return;
+      const n = asked.current;
+      journalRuns(query, { limit: 200, since: asOf.current })
+        .then((f) => {
+          if (stopped || n !== asked.current) return;
+          asOf.current = f.as_of;
+          setNow(Date.parse(f.as_of));
+          const old = runsRef.current ?? [];
+          const have = new Set(old.map((r) => r.id));
+          const changed = new Map(f.runs.filter((r) => have.has(r.id)).map((r) => [r.id, r]));
+          const fresh = f.runs.filter((r) => !have.has(r.id));
+          const updated = old.map((r) => changed.get(r.id) ?? r);
+          // the feed moves only when the person is at its top with no run open; else the runs wait
+          if (fresh.length && !paused && atTop.current && !new URLSearchParams(location.search).get("run")) setRuns([...fresh, ...updated]);
+          else {
+            if (changed.size) setRuns(updated);
+            if (fresh.length) setPending((p) => [...fresh, ...p.filter((x) => !fresh.some((r) => r.id === x.id))]);
+          }
+          if (!paused) loadNumbers(n);
+        })
+        .catch(() => {})
+        .finally(() => {
+          if (!stopped) timer = window.setTimeout(tick, LIVE_MS);
+        });
+    };
+    // a hidden tab asks nothing; shown again, it asks at once
+    const shown = () => {
+      if (document.visibilityState !== "visible") return;
+      window.clearTimeout(timer);
+      tick();
+    };
+    timer = window.setTimeout(tick, LIVE_MS);
+    document.addEventListener("visibilitychange", shown);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      document.removeEventListener("visibilitychange", shown);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [liveOn, qs, paused, loadNumbers]);
 
   const more = useCallback(() => {
     if (!cursor || loadingMore) return;
@@ -107,35 +240,73 @@ export default function Journal() {
     }
   };
 
-  const run = runs?.find((r) => r.id === sel) ?? (opened?.id === sel ? opened : undefined);
+  // a run opened by a link or from the neighbors may be outside the feed: its row comes with its detail
+  const inFeed = runs?.find((r) => r.id === sel);
+  useEffect(() => {
+    if (!sel || inFeed || opened?.id === sel || !runs) return;
+    let live = true;
+    journalRun(sel)
+      .then((d) => live && setOpened(d.run))
+      .catch(() => live && setParams({ run: null, step: null }));
+    return () => {
+      live = false;
+    };
+  }, [sel, inFeed, opened, runs]);
+  const run = inFeed ?? (opened?.id === sel ? opened : undefined);
+
+  const select = (id?: string) => setParams({ run: id ?? null, step: null, steps: null }, true);
   const step = (d: -1 | 1) => {
-    if (!runs) return;
+    if (!runs?.length) return;
     const i = runs.findIndex((r) => r.id === sel);
-    if (i < 0 && !runs.length) return;
-    setSel(runs[Math.min(runs.length - 1, Math.max(0, i + d))].id);
+    select(runs[Math.min(runs.length - 1, Math.max(0, i + d))].id);
   };
+  const toggleStatus = (s: string) => {
+    // running runs have no status of their own: they are the category of running and stuck runs
+    if (s === "running") {
+      const on = query.keep.category?.includes("running");
+      setQuery({ ...query, keep: { ...query.keep, category: on ? [] : ["running", "stuck"] } });
+      return;
+    }
+    const keep = query.keep.status ?? [];
+    setQuery({ ...query, keep: { ...query.keep, status: keep.includes(s) ? keep.filter((x) => x !== s) : [...keep, s] } });
+  };
+  const kept = [...(query.keep.status ?? []), ...(query.keep.category?.includes("running") ? ["running"] : [])];
   const count = picked(query);
-  const periods: Period[] = ["1h", "24h", "7d", "30d", "90d"];
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5 sm:px-4">
-        <h1 className="mr-1 text-[15px] font-semibold">{t.journal.title}</h1>
-        <span className="lg:hidden">
-          <Button variant="secondary" size="sm" onClick={() => setSheet(true)}>
-            <Filter size={14} /> {t.journal.filters.title}
-            {count > 0 ? ` · ${count}` : ""}
-          </Button>
-        </span>
-        <div className="ml-auto">
-          <SegmentedControl
-            label={t.journal.window}
-            value={query.period}
-            onValueChange={(v) => setQuery({ ...query, period: v as Period })}
-            options={periods.map((p) => ({ value: p, label: t.journal.periods[p as keyof typeof t.journal.periods] }))}
-          />
-        </div>
-      </div>
+      <Toolbar
+        period={query.period}
+        absolute={absolute}
+        onPeriod={(p: Period) => {
+          rememberPeriod(p);
+          setQuery({ ...query, period: p, from: undefined, to: undefined }, true);
+        }}
+        live={liveOn}
+        canLive={canLive}
+        onLive={(on) => {
+          setLive(on);
+          setPaused(false);
+          // live updates watch the window up to now: a picked stretch goes back to the period
+          if (on && absolute) setQuery({ ...query, from: undefined, to: undefined });
+        }}
+        paused={paused}
+        pending={pending.length}
+        onPause={(p) => {
+          setPaused(p);
+          if (!p && pending.length && atTop.current && !sel) {
+            join(pending);
+            setPending([]);
+          }
+        }}
+        hidden={hidden}
+        onHidden={(c) => {
+          setHidden(c);
+          saveHidden(c);
+        }}
+        filters={count}
+        onFilters={() => setSheet(true)}
+      />
       <div
         className={cn(
           // on a desktop the three columns fill the window to one bottom line, each scrolls inside itself
@@ -153,51 +324,74 @@ export default function Journal() {
           <FacetsRail count={count} onOpen={() => collapse(false)} />
         ) : (
           <aside className="no-scrollbar relative hidden min-h-0 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-panel lg:block">
-            <Facets data={facets} query={query} onQuery={setQuery} onCollapse={() => collapse(true)} />
+            <Facets data={facets} query={query} onQuery={(q) => setQuery(q)} onCollapse={() => collapse(true)} />
           </aside>
         )}
-        <section className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel lg:flex lg:h-auto lg:min-h-0 lg:flex-col">
-          {error ? (
-            <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-[14px] text-muted-foreground">
-              {error}
-              <Button variant="secondary" size="sm" onClick={load}>
-                {t.journal.retry}
-              </Button>
-            </div>
-          ) : !runs ? (
-            <div className="p-4">
-              <Skeleton lines={8} label={t.journal.title} />
-            </div>
-          ) : runs.length === 0 ? (
-            <EmptyState icon={<ScrollText />} title={t.journal.empty} description={count ? t.journal.emptyFiltered : t.journal.emptyHint} className="m-4" />
-          ) : (
-            <Feed
-              runs={runs}
-              selected={sel}
-              onSelect={setSel}
-              compact={!!run}
-              more={!!cursor}
-              loadingMore={loadingMore}
-              onMore={more}
-              refreshing={refreshing}
-              onRefresh={refresh}
-              now={now}
-            />
-          )}
-        </section>
-        {run && <RunPanel
+        <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
+          <StatStrip stats={stats} windowDays={windowMs(query) / 864e5} />
+          <Histogram
+            data={hist}
+            kept={kept}
+            absolute={absolute}
+            onWindow={(from, to) => {
+              setLive(false);
+              setQuery({ ...query, from, to });
+            }}
+            onReset={() => setQuery({ ...query, from: undefined, to: undefined })}
+            onStatus={toggleStatus}
+          />
+          <section className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel lg:flex lg:h-auto lg:min-h-0 lg:flex-1 lg:flex-col">
+            {error ? (
+              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-[14px] text-muted-foreground">
+                {error}
+                <Button variant="secondary" size="sm" onClick={load}>
+                  {t.journal.retry}
+                </Button>
+              </div>
+            ) : !runs ? (
+              <div className="p-4">
+                <Skeleton lines={8} label={t.journal.title} />
+              </div>
+            ) : runs.length === 0 && !pending.length ? (
+              <EmptyState icon={<ScrollText />} title={t.journal.empty} description={count ? t.journal.emptyFiltered : t.journal.emptyHint} className="m-4" />
+            ) : (
+              <Feed
+                runs={runs}
+                selected={sel}
+                onSelect={(id) => select(id)}
+                compact={!!run}
+                more={!!cursor}
+                loadingMore={loadingMore}
+                onMore={more}
+                refreshing={refreshing}
+                onRefresh={refresh}
+                newer={pending.length}
+                hidden={hidden}
+                onAtTop={(top) => (atTop.current = top)}
+                now={now}
+              />
+            )}
+          </section>
+        </div>
+        {run && (
+          <RunPanel
             run={run}
-            onClose={() => setSel(undefined)}
+            onClose={() => select(undefined)}
             onStep={step}
             onOpen={(r) => {
               setOpened(r);
-              setSel(r.id);
+              select(r.id);
             }}
-          />}
+            step={stepSeq}
+            onStepSelect={(seq) => setParams({ step: String(seq) })}
+            view={stepsView}
+            onView={(v) => setParams({ steps: v === "tree" ? null : v })}
+          />
+        )}
       </div>
       {sheet && (
         <div className="fixed inset-0 z-30 overflow-y-auto bg-card p-4 lg:hidden">
-          <Facets data={facets} query={query} onQuery={setQuery} onClose={() => setSheet(false)} />
+          <Facets data={facets} query={query} onQuery={(q) => setQuery(q)} onClose={() => setSheet(false)} />
         </div>
       )}
     </main>

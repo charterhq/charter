@@ -93,11 +93,78 @@ export type Period = "15m" | "1h" | "24h" | "7d" | "30d" | "90d";
 export const FIELDS = ["status", "category", "agent", "scenario", "connection", "trigger", "model", "error"] as const;
 export type Field = (typeof FIELDS)[number];
 
-// The window and the filters of the journal: kept values and excluded ones per field.
-export type Query = { period: Period; keep: Partial<Record<Field, string[]>>; drop: Partial<Record<Field, string[]>> };
+// The window and the filters of the journal: kept values and excluded ones per field. from and to – an
+// absolute window picked on the histogram, in place of the period.
+export type Query = {
+  period: Period;
+  from?: string;
+  to?: string;
+  keep: Partial<Record<Field, string[]>>;
+  drop: Partial<Record<Field, string[]>>;
+};
+
+export const PERIODS: Period[] = ["15m", "1h", "24h", "7d", "30d", "90d"];
+const PERIOD_MS: Record<Period, number> = { "15m": 9e5, "1h": 36e5, "24h": 864e5, "7d": 6048e5, "30d": 2592e6, "90d": 7776e6 };
+
+// windowMs is how long the window of a query is.
+export function windowMs(q: Query): number {
+  return q.from && q.to ? Date.parse(q.to) - Date.parse(q.from) : PERIOD_MS[q.period];
+}
+
+// The default window lives in the browser, never in the address.
+const PERIOD_KEY = "journal.period";
+export function defaultPeriod(): Period {
+  try {
+    const v = localStorage.getItem(PERIOD_KEY) as Period | null;
+    return v && PERIODS.includes(v) ? v : "24h";
+  } catch {
+    return "24h";
+  }
+}
+export function rememberPeriod(p: Period) {
+  try {
+    localStorage.setItem(PERIOD_KEY, p);
+  } catch {
+    // the choice holds for this visit
+  }
+}
+
+// The parameters of the address that belong to the journal.
+const OWN = new Set<string>(["period", "from", "to", "run", "step", "steps", "error", ...FIELDS.flatMap((f) => [f, `${f}!`])]);
+export const journalParam = (k: string) => OWN.has(k);
+
+// readQuery reads the window and the filters from the address.
+export function readQuery(sp: URLSearchParams): Query {
+  const p = sp.get("period") as Period | null;
+  const q: Query = { period: p && PERIODS.includes(p) ? p : defaultPeriod(), keep: {}, drop: {} };
+  const from = sp.get("from"), to = sp.get("to");
+  if (from && to && !isNaN(Date.parse(from)) && Date.parse(from) < Date.parse(to)) Object.assign(q, { from, to });
+  for (const f of FIELDS) {
+    const keep = sp.get(f), drop = sp.get(`${f}!`);
+    if (keep) q.keep[f] = keep.split(",");
+    if (drop) q.drop[f] = drop.split(",");
+  }
+  return q;
+}
+
+// writeQuery is the window and the filters as parameters of the address; a period that is the
+// default stays out of it.
+export function writeQuery(q: Query, explicitPeriod: boolean): URLSearchParams {
+  const p = new URLSearchParams();
+  if (q.from && q.to) {
+    p.set("from", q.from);
+    p.set("to", q.to);
+  } else if (explicitPeriod) p.set("period", q.period);
+  for (const f of FIELDS) {
+    if (q.keep[f]?.length) p.set(f, q.keep[f]!.join(","));
+    if (q.drop[f]?.length) p.set(`${f}!`, q.drop[f]!.join(","));
+  }
+  return p;
+}
 
 export function queryString(q: Query, extra: Record<string, string> = {}): string {
-  const p = new URLSearchParams({ period: q.period, tz: Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC" });
+  const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
+  const p = new URLSearchParams(q.from && q.to ? { from: q.from, to: q.to, tz } : { period: q.period, tz });
   for (const f of FIELDS) {
     if (q.keep[f]?.length) p.set(f, q.keep[f]!.join(","));
     if (q.drop[f]?.length) p.set(`${f}!`, q.drop[f]!.join(","));
@@ -111,6 +178,31 @@ export function journalRuns(q: Query, page: { limit?: number; cursor?: string; s
   if (page.cursor) extra.cursor = page.cursor;
   if (page.since) extra.since = page.since;
   return api<Feed>("GET", `/journal/runs?${queryString(q, extra)}`);
+}
+
+export type Numbers = {
+  runs: number;
+  finished: number;
+  ok: number;
+  p50_ms: number;
+  p95_ms: number;
+  tokens_in: number;
+  tokens_out: number;
+  cost: number;
+  cost_unknown_runs: number;
+  stuck: number;
+};
+export type Stats = { window: Numbers; previous: Numbers; retention_days: number; as_of: string };
+
+// The numbers of the window and of the window of the same length before it.
+export function journalStats(q: Query): Promise<Stats> {
+  return api<Stats>("GET", `/journal/stats?${queryString(q)}`);
+}
+
+export type Histogram = { bucket: number; buckets: { t: string; by: Record<string, number> }[] };
+
+export function journalHistogram(q: Query): Promise<Histogram> {
+  return api<Histogram>("GET", `/journal/histogram?${queryString(q, { group: "status" })}`);
 }
 
 export type FacetValue = { value: string; count: number; label: string | null };

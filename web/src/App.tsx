@@ -11,6 +11,9 @@ import { Plus } from "lucide-react";
 import { useT } from "./i18n";
 import { ApiError, authConfig, login, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, newAgent, useDraft } from "./lib/store";
+import { replaceParams, useSearch } from "./lib/url";
+
+const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings"];
 
 // The builder (the chat runtime and the canvas) and the palette load after the first screen.
 // The builder's code starts loading with the app, alongside the draft, so it is ready when the draft is.
@@ -44,7 +47,17 @@ function readTheme(): boolean {
 
 export default function App() {
   const t = useT();
-  const [view, setView] = useState<View>("builder");
+  // the section is in the address: a reload or a shared link opens the same one
+  const search = useSearch();
+  const asked = search.get("view") as View | null;
+  const view: View = asked && VIEWS.includes(asked) ? asked : "builder";
+  const setView = useCallback((v: View) => {
+    if (v === view) return;
+    // the state of the journal belongs to the journal: it goes with it
+    const next = new URLSearchParams();
+    if (v !== "builder") next.set("view", v);
+    replaceParams((k) => k !== "draft" && k !== "kit", next, true);
+  }, [view]);
   const [palette, setPalette] = useState(false);
   const [dark, setDark] = useState(readTheme);
   const [reduceMotion, setReduceMotion] = useState(readMotion);

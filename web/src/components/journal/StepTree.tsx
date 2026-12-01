@@ -1,6 +1,6 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ChevronRight, Sparkles, TriangleAlert, Wrench, Zap } from "lucide-react";
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore, type KeyboardEvent, type ReactNode } from "react";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useT } from "@/i18n";
 import type { JournalEvent, Step, StepKind } from "@/lib/journal";
@@ -73,6 +73,8 @@ export function StepTree({
   onSelect,
   onRun,
   now,
+  view = "tree",
+  onView,
 }: {
   steps: Step[];
   events: JournalEvent[];
@@ -80,11 +82,12 @@ export function StepTree({
   onSelect: (seq: number) => void;
   onRun?: (d: -1 | 1) => void;
   now: number;
+  view?: "tree" | "waterfall";
+  onView?: (v: "tree" | "waterfall") => void;
 }) {
   const t = useT();
   const p = t.journal.panel;
   const wide = useWide();
-  const [view, setView] = useState<"tree" | "waterfall">("tree");
   const rows = useMemo(() => ordered(steps), [steps]);
   const sc = useMemo(() => scale(steps, now), [steps, now]);
   const flagged = useMemo(() => new Set(events.map((e) => e.step_seq)), [events]);
@@ -139,7 +142,7 @@ export function StepTree({
         <SegmentedControl
           label={p.views}
           value={view}
-          onValueChange={(v) => setView(v as "tree" | "waterfall")}
+          onValueChange={(v) => onView?.(v as "tree" | "waterfall")}
           options={[
             { value: "tree", label: p.tree },
             { value: "waterfall", label: p.waterfall },

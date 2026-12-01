@@ -114,11 +114,19 @@ export function RunPanel({
   onClose,
   onStep,
   onOpen,
+  step: sel,
+  onStepSelect: setSel,
+  view,
+  onView,
 }: {
   run: JournalRun;
   onClose: () => void;
   onStep: (d: -1 | 1) => void;
   onOpen: (r: JournalRun) => void;
+  step?: number;
+  onStepSelect: (seq: number) => void;
+  view: "tree" | "waterfall";
+  onView: (v: "tree" | "waterfall") => void;
 }) {
   const t = useT();
   const p = t.journal.panel;
@@ -127,7 +135,6 @@ export function RunPanel({
   const [shownDetail, setDetail] = useState<RunDetail>();
   const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [sel, setSel] = useState<number>();
   const [neighbors, setNeighbors] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const asOf = useRef<string>(undefined);
@@ -139,7 +146,6 @@ export function RunPanel({
     const slowTimer = window.setTimeout(() => live && setSlow(true), 400);
     setSlow(false);
     setFailed(false);
-    setSel(undefined);
     asOf.current = undefined;
     const load = () => {
       journalRun(run.id, asOf.current)
@@ -256,7 +262,7 @@ export function RunPanel({
               {detail.steps_truncated && (
                 <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
               )}
-              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} />
+              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
             </>
           )}
         </div>

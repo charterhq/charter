@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { onLang, t } from "@/i18n";
+import { param, setParams } from "./url";
 import {
   ApiError,
   BUILDER,
@@ -252,7 +253,7 @@ async function start() {
     const me = await api<{ person: string; name?: string; platform?: boolean }>("GET", "/me");
     draft.set({ me: me.person, meName: me.name, platform: !!me.platform });
     const drafts = await refreshDrafts();
-    const asked = new URL(location.href).searchParams.get(DRAFT_PARAM);
+    const asked = param(DRAFT_PARAM);
     if (asked) {
       try {
         await load(asked);
@@ -273,19 +274,13 @@ function showEmpty() {
   unsubscribe?.();
   unsubscribe = undefined;
   draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, pane: state.pane, drafts: [], status: "empty" });
-  const url = new URL(location.href);
-  if (!url.searchParams.has(DRAFT_PARAM)) return;
-  url.searchParams.delete(DRAFT_PARAM);
-  history.replaceState(history.state, "", url);
+  setParams({ [DRAFT_PARAM]: null });
 }
 
 // The open draft is kept in the address, so a reload or a shared link comes back to it.
 const DRAFT_PARAM = "draft";
 function remember(id: string) {
-  const url = new URL(location.href);
-  if (url.searchParams.get(DRAFT_PARAM) === id) return;
-  url.searchParams.set(DRAFT_PARAM, id);
-  history.replaceState(history.state, "", url);
+  setParams({ [DRAFT_PARAM]: id });
 }
 
 // refreshDrafts reads the list of the person's drafts again; the menu calls it when it opens.
