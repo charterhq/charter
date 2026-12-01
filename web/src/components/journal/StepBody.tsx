@@ -1,10 +1,24 @@
 import { Download } from "lucide-react";
-import { lazy, Suspense, useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/i18n";
 import { journalBody, type Step, type StepBodyDoc } from "@/lib/journal";
 import { Skeleton } from "../arc/skeleton/skeleton";
 
-const JsonViewer = lazy(() => import("../arc/json-viewer/json-viewer"));
+type Viewer = typeof import("../arc/json-viewer/json-viewer").JsonViewer;
+let viewer: Viewer | undefined;
+
+// loadViewer loads the JSON tree once; the run panel calls it when it opens, so a body never waits for it.
+export function loadViewer(): Promise<Viewer> {
+  return import("../arc/json-viewer/json-viewer").then((m) => (viewer = m.JsonViewer));
+}
+
+// Bodies of finished steps do not change: a step shown again comes from here, without a request.
+const cache = new Map<string, StepBodyDoc>();
+function remember(key: string, doc: StepBodyDoc) {
+  cache.delete(key);
+  cache.set(key, doc);
+  if (cache.size > 100) cache.delete(cache.keys().next().value!);
+}
 
 // size is a number of bytes for people.
 function size(n: number): string {
@@ -37,6 +51,10 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
   const t = useT();
   const b = t.journal.body;
   const parsed = text ? parse(text, clipped) : null;
+  const [V, setV] = useState<Viewer | undefined>(() => viewer);
+  useEffect(() => {
+    if (!V && parsed) loadViewer().then((v) => setV(() => v));
+  }, [V, parsed]);
   return (
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
@@ -55,10 +73,10 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
       </div>
       {!text ? (
         <div className="text-[12px] text-faint">{b.empty}</div>
+      ) : parsed && V ? (
+        <V key={name} strings={b.json} data={parsed.json} label={title} rootName={name.endsWith("input") ? "input" : "output"} maxHeight={320} defaultExpandDepth={2} showPath={false} />
       ) : parsed ? (
-        <Suspense fallback={<Skeleton className="h-24 w-full" />}>
-          <JsonViewer strings={b.json} data={parsed.json} label={title} rootName={name.endsWith("input") ? "input" : "output"} maxHeight={320} defaultExpandDepth={2} showPath={false} />
-        </Suspense>
+        <Skeleton className="h-24 w-full" />
       ) : (
         <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-surface px-3 py-2 font-mono text-[12px]">{text}</pre>
       )}
@@ -68,24 +86,33 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
 }
 
 // StepBody loads the body of a step when it is shown: what the model got and answered, a tool's
-// arguments and result. Each load is a read the core records in its audit.
+// arguments and result. Each load is a read the core records in its audit. While the body of a newly
+// selected step loads, the previous one stays, dimmed: the panel keeps its height and does not jump.
 export function StepBody({ runId, step }: { runId: string; step: Step }) {
   const t = useT();
   const b = t.journal.body;
-  const [doc, setDoc] = useState<StepBodyDoc>();
-  const [failed, setFailed] = useState(false);
+  const key = `${runId}/${step.seq}`;
+  const [loaded, setLoaded] = useState<{ key: string; doc: StepBodyDoc }>();
+  const [failed, setFailed] = useState<string>();
+  const cached = cache.get(key);
   const load = useCallback(() => {
-    setFailed(false);
-    journalBody(runId, step.seq).then(setDoc, () => setFailed(true));
-  }, [runId, step.seq]);
+    setFailed(undefined);
+    journalBody(runId, step.seq).then(
+      (doc) => {
+        if (step.status !== "running") remember(key, doc);
+        setLoaded({ key, doc });
+      },
+      () => setFailed(key),
+    );
+  }, [runId, step.seq, step.status, key]);
   // a running step may get its output later: load again when it ends
   useEffect(() => {
-    if (step.body === "stored") load();
-  }, [load, step.body, step.status]);
+    if (step.body === "stored" && !(cached && step.status !== "running")) load();
+  }, [load, step.body, step.status, cached]);
 
   if (step.body === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
   if (step.body === "none") return <div className="text-[12px] text-faint">{b.none}</div>;
-  if (failed)
+  if (failed === key)
     return (
       <div className="flex items-center gap-2 text-[12px] text-destructive">
         {b.failed}
@@ -94,13 +121,15 @@ export function StepBody({ runId, step }: { runId: string; step: Step }) {
         </button>
       </div>
     );
+  const doc = cached ?? loaded?.doc;
+  const stale = !cached && loaded?.key !== key;
   if (!doc) return <Skeleton className="h-24 w-full" aria-label={b.loading} />;
   if (doc.state === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
   const [inTitle, outTitle] = b.sides[step.kind] ?? b.sides.stage;
   return (
-    <div className="space-y-3">
-      <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${step.seq}-input`} />
-      <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${step.seq}-output`} />
+    <div className="space-y-3 transition-opacity duration-150" style={{ opacity: stale ? 0.5 : 1 }} aria-busy={stale}>
+      <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${stale ? "prev" : step.seq}-input`} />
+      <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${stale ? "prev" : step.seq}-output`} />
       <div className="text-[11px] text-faint">{b.masked}</div>
     </div>
   );

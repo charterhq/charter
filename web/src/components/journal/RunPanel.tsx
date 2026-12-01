@@ -2,7 +2,9 @@ import { ChevronLeft, ChevronRight, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
 import { journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type RunDetail } from "@/lib/journal";
+import { loadViewer } from "./StepBody";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
 import { money, runMs, seconds, shown, tokens } from "./format";
@@ -23,7 +25,10 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
 export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: () => void; onStep: (d: -1 | 1) => void }) {
   const t = useT();
   const p = t.journal.panel;
-  const [detail, setDetail] = useState<RunDetail>();
+  // the last loaded detail, possibly of the previous run: it stays, dimmed, until the next one comes,
+  // so switching runs redraws once instead of blinking through a skeleton
+  const [shownDetail, setDetail] = useState<RunDetail>();
+  const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sel, setSel] = useState<number>();
   const [now, setNow] = useState(() => Date.now());
@@ -32,7 +37,9 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
   useEffect(() => {
     let live = true;
     let timer = 0;
-    setDetail(undefined);
+    // a skeleton only when the next run takes long; a quick answer swaps the runs in one frame
+    const slowTimer = window.setTimeout(() => live && setSlow(true), 400);
+    setSlow(false);
     setFailed(false);
     setSel(undefined);
     asOf.current = undefined;
@@ -40,7 +47,8 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
       journalRun(run.id, asOf.current)
         .then((d) => {
           if (!live) return;
-          setDetail((old) => (old && asOf.current ? { ...d, steps: mergeSteps(old.steps, d.steps), events: mergeEvents(old.events, d.events) } : d));
+          window.clearTimeout(slowTimer);
+          setDetail((old) => (old && asOf.current && old.run.id === d.run.id ? { ...d, steps: mergeSteps(old.steps, d.steps), events: mergeEvents(old.events, d.events) } : d));
           asOf.current = d.as_of;
           setNow(Date.parse(d.as_of));
           // a run still going is asked again; a hidden tab waits until it is shown
@@ -52,10 +60,16 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
     return () => {
       live = false;
       window.clearTimeout(timer);
+      window.clearTimeout(slowTimer);
     };
   }, [run.id]);
+  useEffect(() => {
+    void loadViewer();
+  }, []);
+  const fresh = shownDetail?.run.id === run.id;
+  const detail = fresh || !slow ? shownDetail : undefined;
 
-  const r = detail?.run ?? run;
+  const r = fresh ? shownDetail!.run : run;
   const step = detail?.steps.find((s) => s.seq === sel);
   const stages = detail?.steps.filter((s) => s.kind === "stage") ?? [];
   const repeated = [...new Set(stages.filter((s) => s.attempt > 1 || s.status !== "ok").map((s) => s.state))]
@@ -97,16 +111,19 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
             </div>
           ))}
         </div>
-        {detail?.run.error && (
+        {fresh && detail?.run.error && (
           <div className="border-b px-4 py-3 text-[13px]">
             <div className="mb-1 text-[11px] text-faint">{p.error}</div>
             <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
           </div>
         )}
-        {detail?.wait && detail.wait.state === "open" && (
+        {fresh && detail?.wait && detail.wait.state === "open" && (
           <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
         )}
-        <div className="px-4 py-3">
+        <div
+          className={cn("px-4 py-3 transition-opacity duration-150", detail && !fresh && "pointer-events-none opacity-50")}
+          aria-busy={!!detail && !fresh}
+        >
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[13px] font-medium">{p.steps}</span>
             {repeated.length > 0 && <span className="ml-auto text-[12px] text-faint">{repeated.map(([s, n]) => p.attempts(s, n)).join(" · ")}</span>}
@@ -129,7 +146,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
         </div>
         {detail && (
           <div className="border-t px-4 py-3">
-            {step ? <StepDetail key={step.seq} runId={run.id} step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
+            {step ? <StepDetail runId={run.id} step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
           </div>
         )}
         {detail && detail.events.length > 0 && (
