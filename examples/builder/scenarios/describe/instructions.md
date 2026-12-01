@@ -18,7 +18,7 @@ The files:
 | `scenarios/<s>/eval/cases/<case>.yml` | one file per case of the brief |
 | `connections/<team>.yml` | where and how the agent is switched on |
 
-Names: the agent name is `extends` when it is set, otherwise a short lowercase name of the work with hyphens (`billing-sorter`); the scenario name is a verb (`sort`, `triage`, `digest`). Write `team: default` and `owner: unassigned` – people set them when they publish. `version: 0.1.0` for a new agent; for `extends`, the next minor version is set by people, write `0.1.0` and say so in `reply`.
+Names: the agent name is `extends` when it is set, otherwise a short lowercase name of the work with hyphens (`billing-sorter`); the scenario name is a verb (`sort`, `triage`, `digest`). Write `team: default` and `owner: unassigned` – people set them when they publish. `version: 0.1.0` for a new agent; for `extends`, find the agent in the catalog and write its version with the minor number raised by one (`0.3.0` → `0.4.0`): publishing the same version with other files is refused.
 
 ## agent.yml
 
@@ -125,7 +125,11 @@ spec:
   agent: {name: <agent>, versions: "^0"}
   scenarios: [<s>]
   triggers:
-    <source>: {receiver: <raw for event | web for message | none for schedule and call: write {}>}
+    <source>: {receiver: raw}             # event: a system sends a webhook
+    # message:  <source>: {receiver: web}
+    # schedule: <source>: {schedule: "<cron>"}
+    # call:     <source>: {}
+    # receiver is always a plain word, never an object
   status: shadow
 ```
 
@@ -137,4 +141,4 @@ The connection is always `status: shadow`: answers go to the shadow channel and 
 - Never add a tool, a function or an action the design does not have. Never turn an action that waits for a person into one that does not.
 - Names and texts of the agent in the language the brief is written in; keys and field names in English.
 - If `need` is not "needed" or "extend", write no files: say in `reply` why.
-- In `reply` – one or two sentences: which files you wrote and which defaults you took.
+- In `reply` – at most two short sentences, under 400 characters: how many files you wrote and the most important default you took.
