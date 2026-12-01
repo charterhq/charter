@@ -531,6 +531,70 @@
           }
         }
       }
+    },
+    "package": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Package",
+      "title": "Agent package",
+      "description": "The files of the agent package the builder wrote from the design.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        }
+      }
+    },
+    "package_remarks": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Package check",
+      "title": "Package against the design",
+      "description": "Where the package departs from the design.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "title": "Priority"
+          },
+          "about": {
+            "type": "string",
+            "title": "About"
+          },
+          "text": {
+            "type": "string",
+            "title": "Remark"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          }
+        }
+      }
     }
   }
 }

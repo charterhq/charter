@@ -1,0 +1,15 @@
+id: message-release-notes
+input:
+  object:
+    id: o1
+    title: Release notes helper
+    stage: request
+    rev: 20
+    state: {"work": "Answers questions of support engineers about the release notes of our product in the Charter web chat; today they search the notes by hand", "trigger": "A support engineer writes a question in the web chat, about 30 a day", "data": "The release notes, kept as knowledge of the agent; no personal data", "result": "A short answer with the version where the change shipped. Good: 'SSO for teams came in 4.2'. Bad: an answer without a version", "audience": "Support engineers in the web chat", "limits": {"self": "Answers from the release notes", "approval": "nothing, no actions", "never": "Never promises dates of future releases"}, "quality": "Backup owner: the support lead. Leaves shadow when 9 of 10 sampled answers name the right version", "failure": "Engineers search the release notes by hand as today", "cases": [{"id": "c1", "came": "When did SSO for teams ship?", "actual": "4.2", "answer": "4.2"}, {"id": "c2", "came": "Is dark mode out?", "actual": "5.0", "answer": "5.0"}, {"id": "c3", "came": "Which version fixed CSV export?", "actual": "4.7", "answer": "4.7"}, {"id": "c4", "came": "When is 6.0 coming?", "actual": "no date: I don't know", "answer": "no date: I don't know"}, {"id": "c5", "came": "Did 3.1 add webhooks?", "actual": "yes, 3.1", "answer": "yes, 3.1"}], "inputs": [{"id": "i1", "what": "a question of a support engineer", "origin": "the Charter web chat", "how": "message", "launch": "message"}], "decision": "Which release note answers the question – people ask in their own words", "outcomes": [{"id": "o1", "what": "answer with a version", "kind": "result", "value": "answered", "cases": "c1, c2, c3, c5"}, {"id": "o2", "what": "I don't know", "kind": "unknown", "value": "unknown", "cases": "c4"}], "level": "A model call: the notes come as knowledge, no tools", "need": "needed", "data_class": "internal", "model_class": "fast", "memory": "thread", "identity": "its own account", "load": {"runs_per_day": "30", "answer_within": "a minute"}, "collects": "The release notes are knowledge of the agent; the question comes with the conversation", "actions": [], "tools": [], "gaps": [], "understanding": "Answers release note questions"}
+    missing: []
+checks:
+  - {"path": "state_ops", "exists": true}
+  - "The scenario.yml put in state_ops has a trigger of type message"
+  - "The agent.yml put in state_ops has memory thread"
+  - "No file put in state_ops declares tools or an action"
+  - "The output.schema.json put in state_ops has an enum with exactly the values answered and unknown"

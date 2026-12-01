@@ -1,0 +1,13 @@
+{{- range .state.package}}
+# {{.path}} #@package
+{{.content}}
+{{else}}
+# ← run "Build the package" once the design is ready #@package
+{{- end}}
+{{- with .state.package_remarks}}
+
+# Package against the design #@package_remarks
+{{- range .}}
+- [{{or .status "open"}}] {{.priority}}{{with .about}} · {{.}}{{end}}: {{.text}}
+{{- end}}
+{{- end}}

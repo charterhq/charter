@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.2.11
+  version: 0.3.4
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -22,7 +22,7 @@ spec:
     class: reasoning-light
     params: {temperature: 0.1}
   data_classes: [internal]
-  budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 40000, max_runs_per_day: 2000, concurrency: 10}
+  budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 80000, max_runs_per_day: 2000, concurrency: 10}
   memory: object
   knowledge:
     - {path: knowledge/catalog.md}
@@ -31,15 +31,17 @@ spec:
     schema: object/brief.schema.json
     opener: object/opener.md.tmpl
     stages:
-      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}, {kind: readiness, title: Readiness}]}
+      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}, {kind: readiness, title: Readiness}, {kind: package, title: Agent package}]}
     views:
       - {id: design, title: Design, template: object/design.md.tmpl}
       - {id: readiness, title: Readiness, template: object/readiness.md.tmpl}
       - {id: review, title: Expert review, template: object/review.md.tmpl}
-      - {id: package, title: Agent package, template: object/package.yaml.tmpl}
+      - {id: package, title: Agent package, template: object/package.md.tmpl}
   scenarios:
     - name: intake
     - name: understand
     - name: critique
+    - name: describe
+    - name: conform
   fallback: the person writes the brief and the design by hand in the object fields
   review_every_days: 90

@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: conform
+  description: "an expert checks that the package does what the design says"
+spec:
+  triggers:
+    - {type: object, source: review}
+  object: {label: Check the package, reads: [work, trigger, data, result, audience, limits, quality, failure, cases, questions, inputs, decision, outcomes, level, need, extends, data_class, model_class, memory, identity, load, tools, collects, actions, gaps, assumptions, package, package_remarks], writes: [package_remarks]}
+  level: 1
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [object, scenario, input.hash], on_repeat: update}
+  on_failure: requester
+  eval: eval/
