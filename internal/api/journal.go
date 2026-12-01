@@ -84,6 +84,23 @@ func (s *Server) journalRun(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, d)
 }
 
+// GET /v1/journal/runs/{id}/steps/{seq}/body: the body of a step; the read goes to the audit.
+func (s *Server) journalBody(w http.ResponseWriter, r *http.Request) {
+	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
+	if err != nil {
+		writeErrCode(w, http.StatusNotFound, "not_found", journal.ErrStepNotFound.Error())
+		return
+	}
+	b, err := s.Journal.Body(r.Context(), caller(r.Context()), chi.URLParam(r, "id"), seq)
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	// a body is what a model or a tool wrote: never let a browser guess it is a page
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(w, http.StatusOK, b)
+}
+
 func (s *Server) journalErr(w http.ResponseWriter, err error) {
 	var br *journal.BadRequest
 	switch {
@@ -91,7 +108,7 @@ func (s *Server) journalErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusBadRequest, br.Code, br.Msg)
 	case errors.Is(err, journal.ErrBadLimit):
 		writeErrCode(w, http.StatusBadRequest, "bad_limit", err.Error())
-	case errors.Is(err, journal.ErrNotFound):
+	case errors.Is(err, journal.ErrNotFound), errors.Is(err, journal.ErrStepNotFound):
 		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
 	case errors.Is(err, journal.ErrUnavailable):
 		writeErrCode(w, http.StatusServiceUnavailable, "unavailable", err.Error())

@@ -147,7 +147,7 @@ func TestJournalFeedAndDetail(t *testing.T) {
 	var stage, callStep map[string]any
 	for _, s := range steps {
 		m := s.(map[string]any)
-		if m["body"] != "none" {
+		if m["body"] != "none" && m["body"] != "stored" {
 			t.Fatalf("body %v", m["body"])
 		}
 		switch {

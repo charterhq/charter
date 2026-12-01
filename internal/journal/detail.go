@@ -44,7 +44,7 @@ type Sum struct {
 	CostUnknown bool    `json:"cost_unknown"`
 }
 
-// Step is a row of run_steps without its body.
+// Step is a row of run_steps without its body; Body is the state of the body: stored, expired, none.
 type Step struct {
 	Seq             int64      `json:"seq"`
 	ParentSeq       *int64     `json:"parent_seq"`
@@ -135,21 +135,25 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 		}
 
 		rows, err := tx.Query(ctx, `
-			SELECT seq, parent_seq, kind, state, entry, attempt, status, name, error, model, provider, started_at, finished_at,
-			       tokens_in, tokens_out, tokens_cached, tokens_reasoning, cost, updated_at
-			FROM run_steps WHERE run_id = $1::uuid ORDER BY seq`, id)
+			SELECT s.seq, s.parent_seq, s.kind, s.state, s.entry, s.attempt, s.status, s.name, s.error, s.model, s.provider,
+			       s.started_at, s.finished_at, s.tokens_in, s.tokens_out, s.tokens_cached, s.tokens_reasoning, s.cost, s.updated_at,
+			       s.has_body, b.run_id IS NOT NULL
+			FROM run_steps s LEFT JOIN run_step_bodies b ON b.run_id = s.run_id AND b.seq = s.seq
+			WHERE s.run_id = $1::uuid ORDER BY s.seq`, id)
 		if err != nil {
 			return err
 		}
 		var steps []Step
 		for rows.Next() {
-			s := Step{Body: "none"}
+			var s Step
+			var has, stored bool
 			if err := rows.Scan(&s.Seq, &s.ParentSeq, &s.Kind, &s.State, &s.Entry, &s.Attempt, &s.Status, &s.Name, &s.Error,
 				&s.Model, &s.Provider, &s.StartedAt, &s.FinishedAt, &s.TokensIn, &s.TokensOut, &s.TokensCached,
-				&s.TokensReasoning, &s.Cost, &s.updated); err != nil {
+				&s.TokensReasoning, &s.Cost, &s.updated, &has, &stored); err != nil {
 				rows.Close()
 				return err
 			}
+			s.Body = bodyState(has, stored)
 			steps = append(steps, s)
 		}
 		rows.Close()
