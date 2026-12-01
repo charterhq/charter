@@ -10,7 +10,7 @@ input:
     stage: request
     rev: 24
     state:
-      need: new
+      need: needed
       work: "Triages HighLatency alerts of the API and writes to the on-call engineer in the thread whether the slowdown is real and where to look. Today the on-call engineer does it by hand, 10–15 minutes per alert; without the agent nights go to false alarms"
       trigger: "A HighLatency alert from Alertmanager, 5–20 times a day"
       data: "Prometheus metrics and Loki logs of the API service, no personal data"
