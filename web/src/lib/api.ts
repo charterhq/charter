@@ -180,6 +180,8 @@ export type Message = {
   // Without parts the answer is its text and the fields it wrote.
   status?: "running" | "done" | "failed";
   parts?: MessagePart[];
+  // The reader's own rating of an agent's answer.
+  rating?: "up" | "down";
 };
 
 // Parts follow the AI SDK names, so another stream format is a thin translation away.

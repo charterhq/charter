@@ -1,9 +1,9 @@
-import { ChevronLeft, ChevronRight, Rows3, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Rows3, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RunDetail } from "@/lib/journal";
+import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RatingView, type RunDetail } from "@/lib/journal";
 import { loadViewer } from "./StepBody";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
@@ -156,6 +156,55 @@ function OutcomeBlock({ outcome, history }: { outcome: OutcomeView | null; histo
   );
 }
 
+// RatingsBlock is the current rating of every person who rated the answer, and all their ratings.
+function RatingsBlock({ ratings }: { ratings: RatingView[] }) {
+  const t = useT();
+  const p = t.journal.panel;
+  const current = new Map<string, RatingView>();
+  for (const r of ratings) current.set(r.person, r);
+  const thumb = (v: RatingView["value"]) =>
+    v === "up" ? (
+      <ThumbsUp size={12} className="shrink-0 text-success" aria-label={t.blocks.goodResponse} />
+    ) : v === "down" ? (
+      <ThumbsDown size={12} className="shrink-0 text-destructive" aria-label={t.blocks.badResponse} />
+    ) : null;
+  const shown = [...current.values()].filter((r) => r.value);
+  return (
+    <div className="border-b px-4 py-3 text-[13px]">
+      <div className="mb-1 text-[11px] text-faint" title={p.ratingsHint}>
+        {p.ratings}
+      </div>
+      {shown.length > 0 ? (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5">
+          {shown.map((r) => (
+            <span key={r.person} className="flex min-w-0 items-center gap-1.5">
+              {thumb(r.value)}
+              <span className="truncate">{r.person}</span>
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div className="text-faint">{p.noRatings}</div>
+      )}
+      {ratings.length > 1 && (
+        <details className="mt-1.5">
+          <summary className="cursor-pointer select-none text-[12px] text-muted-foreground">{p.ratingsHistory}</summary>
+          <ul className="mt-1 space-y-0.5">
+            {ratings.map((r, i) => (
+              <li key={i} className={cn("flex items-center gap-2 text-[12px]", r.revoked && "text-faint")}>
+                {thumb(r.value)}
+                <span className="truncate">{r.person}</span>
+                {r.revoked && <span className="text-faint">{p.revoked}</span>}
+                <span className="ml-auto shrink-0 tabular-nums text-faint">{when(r.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function RunPanel({
   run,
   onClose,
@@ -277,6 +326,7 @@ export function RunPanel({
           </div>
         )}
         {fresh && detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
+        {fresh && detail && detail.ratings.length > 0 && <RatingsBlock ratings={detail.ratings} />}
         {fresh && detail?.run.error && (
           <div className="border-b px-4 py-3 text-[13px]">
             <div className="mb-1 text-[11px] text-faint">{p.error}</div>

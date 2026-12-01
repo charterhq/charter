@@ -3,7 +3,8 @@ import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "./arc/button/button";
 import { AgentPlan, type PlanActivity, type PlanStep } from "./blocks/AgentPlan";
 import { AgentRun, RunOutput, type RunState, type RunStep } from "./blocks/AgentRun";
-import { AiAnswer, AnswerCode, AnswerTable, Claim, Cite, type AnswerSource, type Feedback } from "./blocks/AiAnswer";
+import { AiAnswer, AnswerCode, AnswerTable, Claim, Cite, type AnswerSource, type Feedback as AnswerFeedback } from "./blocks/AiAnswer";
+import { Feedback, type Rating } from "./blocks/Feedback";
 import { AiComposer, ToolToggle } from "./blocks/AiComposer";
 import { AttachmentChip, ImageTile, type AttachmentChipProps } from "./blocks/Attachment";
 import { DropZone } from "./blocks/DropZone";
@@ -213,7 +214,8 @@ export function KitBlocks({ Section }: { Section: (p: { title: string; children:
     const id = window.setTimeout(() => setCallFailed(true), 1500);
     return () => window.clearTimeout(id);
   }, [callFailed]);
-  const [feedback, setFeedback] = useState<Feedback | undefined>();
+  const [feedback, setFeedback] = useState<AnswerFeedback | undefined>();
+  const [rating, setRating] = useState<Rating | undefined>("up");
   const [text, setText] = useState("");
   const [running, setRunning] = useState(false);
   const [web, setWeb] = useState(true);
@@ -443,6 +445,12 @@ export function KitBlocks({ Section }: { Section: (p: { title: string; children:
               code={"echo | openssl s_client -connect api.example.com:443 2>/dev/null \\\n  | openssl x509 -noout -enddate"}
             />
           </AiAnswer>
+        </div>
+      </Section>
+
+      <Section title="Блоки: feedback">
+        <div className="flex gap-0.5">
+          <Feedback value={rating} onChange={setRating} />
         </div>
       </Section>
 

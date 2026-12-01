@@ -68,6 +68,9 @@ export type OutcomeView = { id: string; label: string | null; polarity: "positiv
 
 export type JournalEvent = { id: number; at: string; kind: string; step_seq: number | null; data: Record<string, unknown> };
 
+// RatingView is a row of the history of ratings: a thumb up or down, or a rating taken back.
+export type RatingView = { person: string; value: "up" | "down" | null; at: string; revoked: boolean };
+
 export type RunDetail = {
   run: JournalRun & {
     error: string;
@@ -84,6 +87,7 @@ export type RunDetail = {
   wait: { id: string; kind: string; deadline: string; state: string } | null;
   outcome: OutcomeView | null;
   outcome_history: OutcomeView[];
+  ratings: RatingView[];
   steps: Step[];
   steps_total: number;
   steps_truncated: boolean;

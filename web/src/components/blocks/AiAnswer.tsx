@@ -1,8 +1,9 @@
 import * as TooltipPrimitive from "@radix-ui/react-tooltip";
-import { ArrowUpRight, ChevronDown, Link2, RotateCcw, ThumbsDown, ThumbsUp } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Link2, RotateCcw } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { Collapse } from "./Collapse";
 import { CopyButton } from "./CopyButton";
+import { Action, Feedback as FeedbackButtons } from "./Feedback";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -118,14 +119,10 @@ export function AiAnswer(p: AiAnswerProps) {
             </Action>
           )}
           {onFeedback && (
-            <>
-              <Action label={t.blocks.goodResponse} pressed={feedback === "good"} onClick={() => onFeedback(feedback === "good" ? undefined : "good")}>
-                <ThumbsUp size={14} aria-hidden className={cn(feedback === "good" && "fill-current")} />
-              </Action>
-              <Action label={t.blocks.badResponse} pressed={feedback === "bad"} onClick={() => onFeedback(feedback === "bad" ? undefined : "bad")}>
-                <ThumbsDown size={14} aria-hidden className={cn(feedback === "bad" && "fill-current")} />
-              </Action>
-            </>
+            <FeedbackButtons
+              value={feedback === "good" ? "up" : feedback === "bad" ? "down" : undefined}
+              onChange={(v) => onFeedback(v === "up" ? "good" : v === "down" ? "bad" : undefined)}
+            />
           )}
           {shareLink && <CopyButton text={shareLink} label={t.blocks.copyLink} icon={<Link2 size={14} aria-hidden />} />}
         </div>
@@ -154,20 +151,6 @@ export function AiAnswer(p: AiAnswerProps) {
   );
 }
 
-function Action({ label, pressed, onClick, children }: { label: string; pressed?: boolean; onClick: () => void; children: ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={label}
-      aria-pressed={pressed}
-      title={label}
-      className={cn("grid size-8 place-items-center rounded-md transition-colors hover:bg-surface hover:text-foreground", pressed ? "text-foreground" : "text-muted-foreground")}
-    >
-      {children}
-    </button>
-  );
-}
 
 const badge = "grid size-[18px] shrink-0 place-items-center rounded-full bg-surface text-[10px] tabular-nums text-muted-foreground";
 

@@ -494,7 +494,28 @@ function merge(core: Message[], local: Message[]): Message[] {
 }
 
 function addMessage(m: Message) {
-  updateRoom(m.conversation, (r) => ({ messages: merge([m], r.messages) }));
+  // the stream does not carry the reader's rating: the copy here keeps it
+  updateRoom(m.conversation, (r) => {
+    const had = r.messages.find((x) => x.seq && x.seq === m.seq);
+    return { messages: merge([had?.rating && !("rating" in m) ? { ...m, rating: had.rating } : m], r.messages) };
+  });
+}
+
+// rate gives the reader's rating to an agent's answer, or takes it back; on a refusal the rating
+// goes back to what it was and the reason comes as a notice.
+export async function rate(roomId: string, seq: number, value: "up" | "down" | undefined) {
+  const id = draft.get().id;
+  const room = draft.get().rooms.find((r) => r.id === roomId);
+  const before = room?.messages.find((m) => m.seq === seq)?.rating;
+  const set = (v: "up" | "down" | undefined) =>
+    updateRoom(roomId, (r) => ({ messages: r.messages.map((m) => (m.seq === seq ? { ...m, rating: v } : m)) }));
+  set(value);
+  try {
+    await api("PUT", `/objects/${id}/conversations/${roomId}/messages/${seq}/rating`, { value: value ?? null });
+  } catch (e) {
+    set(before);
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 // apply folds an event of the object into the store.

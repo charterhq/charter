@@ -25,7 +25,8 @@ import { Boat } from "./Mascot";
 import { locale, useT, type Messages } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
-import { fieldOf, focusField, label, openRoom, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { fieldOf, focusField, label, openRoom, rate, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { Feedback } from "@/components/blocks/Feedback";
 import { cn } from "@/lib/utils";
 
 export function Chat() {
@@ -143,6 +144,7 @@ function convert(m: Message): ThreadMessageLike {
     id: m.message_id || `seq-${m.seq}`,
     createdAt: new Date(m.at),
     status: m.status === "running" ? { type: "running" } : m.status === "failed" ? { type: "incomplete", reason: "error" } : { type: "complete", reason: "stop" },
+    metadata: { custom: { seq: m.seq, rated: Boolean(m.run_id) && m.status !== "running", rating: m.rating } },
   };
 }
 
@@ -197,6 +199,7 @@ function RoomThread({ room }: { room: Room }) {
                   <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
                     <Bot>
                       <AnswerParts run={room.run} />
+                      <AnswerRating roomId={room.id} />
                     </Bot>
                   </MessagePrimitive.Root>
                 )
@@ -386,6 +389,18 @@ function Composer({ roomId, running, att }: { roomId: string; running: boolean; 
           </>
         }
       />
+    </div>
+  );
+}
+
+// AnswerRating is the thumb up and down under an answer of the agent with its run, once it is written.
+function AnswerRating({ roomId }: { roomId: string }) {
+  const meta = useAuiState((s) => s.message.metadata.custom) as { seq?: number; rated?: boolean; rating?: "up" | "down" };
+  if (!meta.rated || !meta.seq) return null;
+  const seq = meta.seq;
+  return (
+    <div className="mt-1 flex gap-0.5">
+      <Feedback value={meta.rating} onChange={(v) => void rate(roomId, seq, v)} />
     </div>
   );
 }
