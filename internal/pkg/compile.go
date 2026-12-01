@@ -50,7 +50,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			}
 			st.Scenarios[run.TransitionPrefix+tr.To] = run.Scenario{
 				Name: run.TransitionPrefix + tr.To, Level: 2, Autonomy: "act", Action: tr.Action, Approval: ra,
-				Memory: p.Agent.Spec.Memory, Instructions: "transition " + tr.From + " -> " + tr.To,
+				Memory: p.Agent.Spec.Memory, Instructions: "transition " + tr.From + " -> " + tr.To, NoJournalBodies: p.Agent.Spec.NoBodies(),
 				Transition: &run.Transition{From: tr.From, To: tr.To, Requires: tr.Requires, Params: p.TransitionParams[tr.To],
 					ResultArtifacts: tr.ResultArtifacts},
 			}
@@ -60,23 +60,24 @@ func Compile(p *Package) (json.RawMessage, error) {
 	}
 	for name, s := range p.Scenarios {
 		rs := run.Scenario{
-			Name:         name,
-			Level:        s.Spec.Level,
-			ModelClass:   p.Agent.Spec.Model.Class,
-			ModelParams:  p.Agent.Spec.Model.Params,
-			Instructions: p.Persona + "\n\n" + s.Instructions,
-			InputSchema:  s.InputSchema,
-			OutputSchema: s.OutputSchema,
-			Tools:        expandTools(p.Agent.Spec.Tools, s.Spec.Tools),
-			MaxSteps:     p.Agent.Spec.Budgets.MaxSteps,
-			MaxToolCalls: p.Agent.Spec.Budgets.MaxToolCalls,
-			Autonomy:     s.Spec.Autonomy,
-			Action:       s.Spec.Action,
-			ActionInput:  s.Spec.ActionInput,
-			Idempotency:  s.Spec.Idempotency.OnRepeat,
-			Template:     s.Template,
-			Memory:       p.Agent.Spec.Memory,
-			Knowledge:    knowledgeDocs(p, p.Agent.Spec.Knowledge),
+			Name:            name,
+			Level:           s.Spec.Level,
+			ModelClass:      p.Agent.Spec.Model.Class,
+			ModelParams:     p.Agent.Spec.Model.Params,
+			Instructions:    p.Persona + "\n\n" + s.Instructions,
+			InputSchema:     s.InputSchema,
+			OutputSchema:    s.OutputSchema,
+			Tools:           expandTools(p.Agent.Spec.Tools, s.Spec.Tools),
+			MaxSteps:        p.Agent.Spec.Budgets.MaxSteps,
+			MaxToolCalls:    p.Agent.Spec.Budgets.MaxToolCalls,
+			Autonomy:        s.Spec.Autonomy,
+			Action:          s.Spec.Action,
+			ActionInput:     s.Spec.ActionInput,
+			Idempotency:     s.Spec.Idempotency.OnRepeat,
+			Template:        s.Template,
+			Memory:          p.Agent.Spec.Memory,
+			Knowledge:       knowledgeDocs(p, p.Agent.Spec.Knowledge),
+			NoJournalBodies: p.Agent.Spec.NoBodies(),
 		}
 		if len(s.Spec.Params) > 0 {
 			rs.Params = ParamDefaults(s.Spec.Params)

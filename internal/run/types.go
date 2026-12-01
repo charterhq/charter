@@ -128,6 +128,9 @@ type Scenario struct {
 	Transition *Transition `json:"transition,omitempty"`
 	// Object is set on a scenario a person starts over an object (trigger type object).
 	Object *ScenarioObject `json:"object,omitempty"`
+	// NoJournalBodies keeps the steps of its runs without bodies (spec.journal.bodies: false of the
+	// agent). Inverted so that versions stored before the field keep their bodies.
+	NoJournalBodies bool `json:"no_journal_bodies,omitempty"`
 }
 
 // ScenarioObject: what a scenario started over an object sees and may change. Reads are the fields

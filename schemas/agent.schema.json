@@ -144,6 +144,11 @@
         },
         "fallback": {"type": "string", "minLength": 1},
         "review_every_days": {"type": "integer", "minimum": 1, "maximum": 365},
+        "journal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"bodies": {"type": "boolean"}}
+        },
         "exceptions": {
           "type": "array",
           "items": {

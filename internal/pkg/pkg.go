@@ -81,7 +81,19 @@ type AgentSpec struct {
 	Fallback        string         `json:"fallback"`
 	ReviewEveryDays int            `json:"review_every_days"`
 	Exceptions      []Exception    `json:"exceptions,omitempty"`
+	Journal         *AgentJournal  `json:"journal,omitempty"`
 	Extra           map[string]any `json:"-"`
+}
+
+// AgentJournal is how the journal keeps the runs of the agent. Bodies false keeps the steps without
+// their bodies (what the model got and answered, tool inputs and outputs); unset means true.
+type AgentJournal struct {
+	Bodies *bool `json:"bodies,omitempty"`
+}
+
+// NoBodies says the journal keeps no bodies of the agent's steps.
+func (s AgentSpec) NoBodies() bool {
+	return s.Journal != nil && s.Journal.Bodies != nil && !*s.Journal.Bodies
 }
 
 // ObjectSpec describes the business object of an agent with memory: object: the schema of its

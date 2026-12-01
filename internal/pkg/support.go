@@ -75,6 +75,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.scenarios.with", Unsupported, "no scenario templates"},
 	{"Agent", "spec.fallback", Described, ""},
 	{"Agent", "spec.review_every_days", Described, ""},
+	{"Agent", "spec.journal.bodies", Executed, "false – steps without bodies"},
 	{"Agent", "spec.exceptions", Described, ""},
 
 	{"Scenario", "metadata.name", Executed, ""},
