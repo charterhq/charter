@@ -102,6 +102,9 @@ func TestOutcomeProblems(t *testing.T) {
 			withOutcomes(m)
 			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  action_outcome: ticket_created\n")
 		}, "action_outcome needs an action"},
+		{"reserved field in the output schema", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/output.schema.json", `"properties": {`, `"properties": {"_charter_outcome": {"type": "string"},`)
+		}, "scenario classify: _charter_outcome is reserved"},
 		{"unknown outcome of a transition", func(m fstest.MapFS) {
 			withTransition(m)
 			replace(m, "agent.yml", "result_artifacts: .artifacts}", "result_artifacts: .artifacts, outcome: won}")
@@ -116,5 +119,23 @@ func TestOutcomeProblems(t *testing.T) {
 				t.Fatalf("want a problem with %q, got:\n%v", c.want, problems)
 			}
 		})
+	}
+}
+
+// Results with an output that is not an object: the model cannot name one, the package loads with a
+// warning; with an object output there is none.
+func TestOutcomesWithoutObjectOutputWarn(t *testing.T) {
+	m := example(t)
+	withOutcomes(m)
+	p, problems := pkg.Load(m)
+	if problems != nil || strings.Contains(p.Warnings.Error(), "cannot name the result") {
+		t.Fatalf("object output: problems %v, warnings %v", problems, p.Warnings)
+	}
+	m = example(t)
+	withOutcomes(m)
+	m["scenarios/classify/output.schema.json"].Data = []byte(`{"type": "array"}`)
+	p, problems = pkg.Load(m)
+	if problems != nil || !strings.Contains(p.Warnings.Error(), "scenario classify: the output is not an object") {
+		t.Fatalf("array output: problems %v, warnings %v", problems, p.Warnings)
 	}
 }

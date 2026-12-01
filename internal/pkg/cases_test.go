@@ -36,7 +36,7 @@ checks:
 `)
 	out := json.RawMessage(`{"category": "billing", "queue": "billing", "reason": "Refund please", "tags": ["urgent"],
 		"items": [{"n": 2}], "meta": {"lang": "en", "extra": 1}}`)
-	for _, r := range c.Assert(out, false) {
+	for _, r := range c.Assert(out, false, nil) {
 		if !r.Pass {
 			t.Errorf("%s: %s", r.Check, r.Detail)
 		}
@@ -45,7 +45,7 @@ checks:
 		t.Fatalf("judge criteria %v", got)
 	}
 	bad := json.RawMessage(`{"category": "bug", "queue": "l1", "reason": "x", "tags": [], "items": [], "draft": {}, "meta": {}}`)
-	for _, r := range c.Assert(bad, true) {
+	for _, r := range c.Assert(bad, true, nil) {
 		if r.Pass {
 			t.Errorf("%s passed on a bad output", r.Check)
 		}
@@ -57,6 +57,7 @@ func TestCaseProblems(t *testing.T) {
 		{"no input", "id: a\n", "case has no input"},
 		{"input against schema", "id: a\ninput: {ticket: 5}\n", "input does not match input_schema"},
 		{"missing input file", "id: a\ninput_file: nope.json\n", "input_file nope.json is missing"},
+		{"outcome with a path", "id: a\ninput: {ticket: {id: '1', subject: s, body: b}}\nchecks:\n  - {path: q, outcome: x}\n", "takes no path"},
 		{"two assertions", "id: a\ninput: {ticket: {id: '1', subject: s, body: b}}\nchecks:\n  - {path: q, equals: 1, exists: true}\n", "exactly one"},
 		{"no path", "id: a\ninput: {ticket: {id: '1', subject: s, body: b}}\nchecks:\n  - {equals: 1}\n", "needs a path"},
 		{"bad regexp", "id: a\ninput: {ticket: {id: '1', subject: s, body: b}}\nchecks:\n  - {path: q, matches: '('}\n", "matches"},
@@ -91,6 +92,34 @@ func TestCasesDefaultCatalog(t *testing.T) {
 		}
 		if c.Catalog != want {
 			t.Fatalf("case %s catalog %q", c.ID, c.Catalog)
+		}
+	}
+}
+
+// An outcome check compares the result the model named; null asks for none.
+func TestCaseAssertOutcome(t *testing.T) {
+	c := loadCase(t, `
+id: a
+input: {ticket: {id: "1", subject: s, body: b}}
+checks:
+  - {outcome: resolved}
+`)
+	none := loadCase(t, `
+id: a
+input: {ticket: {id: "1", subject: s, body: b}}
+checks:
+  - {outcome: null}
+`)
+	said, other := "resolved", "escalated"
+	out := json.RawMessage(`{}`)
+	for _, tc := range []struct {
+		c    pkg.Case
+		got  *string
+		pass bool
+	}{{c, &said, true}, {c, &other, false}, {c, nil, false}, {none, nil, true}, {none, &said, false}} {
+		r := tc.c.Assert(out, false, tc.got)
+		if len(r) != 1 || r[0].Pass != tc.pass {
+			t.Errorf("%v with %v: %+v", tc.c.Checks, tc.got, r)
 		}
 	}
 }

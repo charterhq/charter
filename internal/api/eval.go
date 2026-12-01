@@ -98,7 +98,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	}{Agent: agent, Version: p.Agent.Metadata.Version, Scenario: scenario, Case: caseID, EvalResult: res, Checks: []pkg.CheckResult{}}
 
 	if res.Problem == "" {
-		out.Checks = c.Assert(res.Output, res.Action)
+		out.Checks = c.Assert(res.Output, res.Action, res.Outcome)
 		if criteria := c.JudgeCriteria(); len(criteria) > 0 {
 			class := s.JudgeClass
 			if class == "" {

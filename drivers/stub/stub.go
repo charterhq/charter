@@ -26,6 +26,8 @@ type Model struct {
 	Tools [][]string
 	// Instructions are the instructions the model got, per call.
 	Instructions []string
+	// Schemas are the output schemas the model got, per call.
+	Schemas []json.RawMessage
 	// Steps are what each call reports through Progress before it answers, per call.
 	Steps [][]driver.StepEvent
 	// Pause waits before an event of the kind, as the work it stands for would take; it waits even
@@ -44,6 +46,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.Inputs = append(m.Inputs, req.Input)
 	m.Tools = append(m.Tools, req.Tools)
 	m.Instructions = append(m.Instructions, req.Instructions)
+	m.Schemas = append(m.Schemas, req.OutputSchema)
 	n := m.Calls
 	block := m.Block && n == 1
 	var steps []driver.StepEvent

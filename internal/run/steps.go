@@ -76,6 +76,8 @@ type runRow struct {
 	// BodiesFull says an earlier stage hit that limit and warned: nothing more is kept.
 	BodyBytes  int64
 	BodiesFull bool
+	// OutcomeSaid is the result the model named in its last attempt; nil when it named none.
+	OutcomeSaid *string
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -94,7 +96,8 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       (SELECT coalesce(sum(octet_length(coalesce(b.input, '')) + octet_length(coalesce(b.output, ''))), 0)
 		        FROM run_step_bodies b WHERE b.run_id = r.id),
 		       EXISTS (SELECT 1 FROM journal_events j WHERE j.run_id = r.id AND j.kind = 'run.warning'
-		               AND j.data ->> 'reason' = 'bodies_limit')
+		               AND j.data ->> 'reason' = 'bodies_limit'),
+		       r.outcome_said
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
@@ -102,7 +105,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull)
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid)
 	if err != nil {
 		return r, err
 	}
@@ -460,8 +463,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	r.Docs = docs
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
-		Instructions: Prompt(r.Scn.Instructions, r.Docs, r.Params), Input: r.Input, OutputSchema: r.Scn.OutputSchema,
-		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
+		Instructions: outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params)), Input: r.Input,
+		OutputSchema: outcomeSchema(r.Scn),
+		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
 	err = e.resetAnswer(ctx, r)
@@ -493,7 +497,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		if err := e.reconcile(ctx, tx, r, w, res.Usage, nil); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2 WHERE id = $1`, r.ID, []byte(res.Output))
+		// what the model said the result was is not the output: every attempt writes it, the record reads it
+		output, said := takeOutcome(r.Scn, res.Output)
+		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3 WHERE id = $1`, r.ID, []byte(output), said)
 		return err
 	}}, nil
 }
@@ -755,6 +761,9 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 				r.ID, rec); err != nil {
 				return err
 			}
+		}
+		if err := e.agentOutcome(ctx, tx, r, status); err != nil {
+			return err
 		}
 		_, err := tx.Exec(ctx, `
 			UPDATE runs SET finished_at = now(),

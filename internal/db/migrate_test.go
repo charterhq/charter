@@ -332,3 +332,28 @@ func TestOutcomesMigration(t *testing.T) {
 		t.Fatal("the invalid index is not built again")
 	}
 }
+
+// What the model said the result was: a column of runs, gone after Down.
+func TestOutcomeSaidMigration(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	col := func() int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns
+			WHERE table_name = 'runs' AND column_name = 'outcome_said'`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	if col() != 1 {
+		t.Fatal("no outcome_said after migrate")
+	}
+	if _, err := p.DownTo(ctx, 17); err != nil {
+		t.Fatal(err)
+	}
+	if col() != 0 {
+		t.Fatal("outcome_said left after down")
+	}
+}

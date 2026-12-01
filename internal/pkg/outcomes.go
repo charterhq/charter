@@ -8,8 +8,9 @@ import (
 
 // checkOutcomes checks the results of the agent and their use: an id once, a scenario narrows the list
 // of the agent only to its ids, the result of an action is among the scenario's and needs an action,
-// the result of a transition is one of the agent's. The polarity is checked by the schema.
-func checkOutcomes(p *Package, ps *Problems) {
+// the result of a transition is one of the agent's. The polarity is checked by the schema. The field
+// the model names the result in is the core's; without an object output the model cannot name one.
+func checkOutcomes(p *Package, ps, warns *Problems) {
 	a := p.Agent.Spec
 	known := map[string]bool{}
 	for _, o := range a.Outcomes {
@@ -21,6 +22,11 @@ func checkOutcomes(p *Package, ps *Problems) {
 	for name, s := range p.Scenarios {
 		file := "scenarios/" + name + "/scenario.yml"
 		ids := declared(a.Outcomes, s.Spec.Outcomes)
+		if schemaHasProperty(s.OutputSchema, run.OutcomeField) {
+			ps.add(file, "scenario %s: %s is reserved", name, run.OutcomeField)
+		} else if len(ids) > 0 && !run.ObjectRoot(s.OutputSchema) {
+			warns.add(file, "scenario %s: the output is not an object, the model cannot name the result of a run", name)
+		}
 		if s.Spec.Outcomes != nil {
 			for _, id := range *s.Spec.Outcomes {
 				if !known[id] {

@@ -32,6 +32,7 @@ import (
 //	  - {path: labels, contains: urgent}
 //	  - {path: draft, exists: false}
 //	  - {action: false}                                whether the run would perform the action
+//	  - {outcome: resolved}                            the result the model named; null – none
 type Case struct {
 	ID        string          `json:"id"`
 	Input     json.RawMessage `json:"input,omitempty"`
@@ -48,15 +49,16 @@ type Case struct {
 
 // Check is one check of a case: a criterion for the judge model, or one code assertion on the output.
 type Check struct {
-	Judge    string `json:"judge,omitempty"`
-	Path     string `json:"path,omitempty"`
-	Equals   any    `json:"equals,omitempty"`
-	Matches  string `json:"matches,omitempty"`
-	Contains any    `json:"contains,omitempty"`
-	Exists   *bool  `json:"exists,omitempty"`
-	Action   *bool  `json:"action,omitempty"`
+	Judge    string  `json:"judge,omitempty"`
+	Path     string  `json:"path,omitempty"`
+	Equals   any     `json:"equals,omitempty"`
+	Matches  string  `json:"matches,omitempty"`
+	Contains any     `json:"contains,omitempty"`
+	Exists   *bool   `json:"exists,omitempty"`
+	Action   *bool   `json:"action,omitempty"`
+	Outcome  *string `json:"outcome,omitempty"`
 
-	hasEquals bool
+	hasEquals, hasOutcome bool
 }
 
 // UnmarshalJSON reads a plain string as a judge criterion.
@@ -77,6 +79,7 @@ func (c *Check) UnmarshalJSON(b []byte) error {
 	var keys map[string]json.RawMessage
 	_ = json.Unmarshal(b, &keys)
 	_, c.hasEquals = keys["equals"]
+	_, c.hasOutcome = keys["outcome"]
 	return nil
 }
 
@@ -96,6 +99,8 @@ func (c Check) String() string {
 		return c.Judge
 	case c.Action != nil:
 		return fmt.Sprintf("action %v", *c.Action)
+	case c.hasOutcome:
+		return "outcome " + describeOutcome(c.Outcome)
 	case c.hasEquals:
 		return fmt.Sprintf("%s equals %s", c.Path, compact(c.Equals))
 	case c.Matches != "":
@@ -110,18 +115,18 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action")
-	case c.Judge == "" && c.Action == nil && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome")
+	case c.Judge == "" && c.Action == nil && !c.hasOutcome && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case c.Action != nil && c.Path != "":
-		return fmt.Errorf("check action takes no path")
+	case (c.Action != nil || c.hasOutcome) && c.Path != "":
+		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
 			return fmt.Errorf("matches: %v", err)
@@ -232,8 +237,9 @@ type CheckResult struct {
 }
 
 // Assert runs the code checks and the expected fields of the case on an output.
-// action says whether the run would perform the scenario action. Judge criteria are left to the caller.
-func (c Case) Assert(output json.RawMessage, action bool) []CheckResult {
+// action says whether the run would perform the scenario action, outcome is the result the model
+// named (nil for none). Judge criteria are left to the caller.
+func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []CheckResult {
 	var out any
 	_ = json.Unmarshal(output, &out)
 	var res []CheckResult
@@ -256,6 +262,9 @@ func (c Case) Assert(output json.RawMessage, action bool) []CheckResult {
 		case ch.Action != nil:
 			r.Pass = action == *ch.Action
 			r.Detail = fmt.Sprintf("action would run: %v", action)
+		case ch.hasOutcome:
+			r.Pass = describeOutcome(ch.Outcome) == describeOutcome(outcome)
+			r.Detail = "the model named " + describeOutcome(outcome)
 		case ch.hasEquals:
 			r.Pass = ok && reflect.DeepEqual(normalize(ch.Equals), got)
 		case ch.Matches != "":
@@ -373,4 +382,12 @@ func describe(v any, ok bool) string {
 		return "nothing"
 	}
 	return compact(v)
+}
+
+// describeOutcome is a result the model named, null for none.
+func describeOutcome(o *string) string {
+	if o == nil {
+		return "null"
+	}
+	return *o
 }

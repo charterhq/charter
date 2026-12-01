@@ -2,6 +2,9 @@ package run
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -63,4 +66,132 @@ func actionOutcome(ctx context.Context, tx pgx.Tx, r runRow) error {
 		return nil // the package checks this on load; a version stored before cannot name it
 	}
 	return setOutcome(ctx, tx, r.ID, o, source)
+}
+
+// OutcomeField is the field the model names the result of its run in. The core adds it to the output
+// schema and takes it out of the output; a package cannot declare it.
+const OutcomeField = "_charter_outcome"
+
+// ObjectRoot says whether a schema describes an object: only there the core can add its field.
+func ObjectRoot(schema json.RawMessage) bool {
+	var s struct {
+		Type any `json:"type"`
+	}
+	return json.Unmarshal(schema, &s) == nil && s.Type == "object"
+}
+
+// saysOutcome: the model of a run names its result. A transition has no model; an output that is not
+// an object has no place for the field.
+func (s Scenario) saysOutcome() bool {
+	return len(s.Outcomes) > 0 && s.Transition == nil && ObjectRoot(s.OutputSchema)
+}
+
+// outcomeSchema is the output schema the model gets: the scenario's with the field of the result, an
+// id of the scenario's results or null, required so the model always answers it.
+func outcomeSchema(s Scenario) json.RawMessage {
+	if !s.saysOutcome() {
+		return s.OutputSchema
+	}
+	var root map[string]json.RawMessage
+	if json.Unmarshal(s.OutputSchema, &root) != nil {
+		return s.OutputSchema
+	}
+	props := map[string]json.RawMessage{}
+	if p, ok := root["properties"]; ok && json.Unmarshal(p, &props) != nil {
+		return s.OutputSchema
+	}
+	var required []string
+	if r, ok := root["required"]; ok && json.Unmarshal(r, &required) != nil {
+		return s.OutputSchema
+	}
+	enum := make([]any, 0, len(s.Outcomes)+1)
+	for _, o := range s.Outcomes {
+		enum = append(enum, o.ID)
+	}
+	field, _ := json.Marshal(map[string]any{"type": []string{"string", "null"}, "enum": append(enum, nil),
+		"description": "The result of this run, one of the ids in the instructions; null when none fits."})
+	props[OutcomeField] = field
+	root["properties"], _ = json.Marshal(props)
+	root["required"], _ = json.Marshal(append(required, OutcomeField))
+	out, err := json.Marshal(root)
+	if err != nil {
+		return s.OutputSchema
+	}
+	return out
+}
+
+// outcomeInstructions adds to the instructions a line for every result the model may name.
+func outcomeInstructions(s Scenario, instructions string) string {
+	if !s.saysOutcome() {
+		return instructions
+	}
+	var b strings.Builder
+	b.WriteString(instructions)
+	b.WriteString("\n\nIn the field " + OutcomeField + " name what this run came to: one of the ids below, or null when none fits.\n")
+	for _, o := range s.Outcomes {
+		fmt.Fprintf(&b, "- %s: %s\n", o.ID, o.Label)
+	}
+	return b.String()
+}
+
+// takeOutcome takes the field of the result out of the output: the rest is the output of the run, the
+// field is what the model said, nil for null or nothing. A value that is not a string is kept as JSON,
+// so the recording stage warns about it.
+func takeOutcome(s Scenario, output json.RawMessage) (json.RawMessage, *string) {
+	if !s.saysOutcome() {
+		return output, nil
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(output, &obj) != nil {
+		return output, nil
+	}
+	v, ok := obj[OutcomeField]
+	if !ok {
+		return output, nil
+	}
+	delete(obj, OutcomeField)
+	rest, err := json.Marshal(obj)
+	if err != nil {
+		return output, nil
+	}
+	var said *string
+	var str string
+	switch {
+	case string(v) == "null":
+	case json.Unmarshal(v, &str) == nil:
+		said = &str
+	default:
+		raw := string(v)
+		said = &raw
+	}
+	return rest, said
+}
+
+// agentOutcome records what the model said the result was, when the run ended ok and the result is
+// one of its scenario's; otherwise the run gets a warning and keeps no result from the words.
+func (e *Engine) agentOutcome(ctx context.Context, tx pgx.Tx, r runRow, status string) error {
+	if r.OutcomeSaid == nil {
+		return nil
+	}
+	said := *r.OutcomeSaid
+	warn := func(reason string) error {
+		return e.writeEvent(ctx, tx, journalEvent{Kind: eventRunWarning, RunID: &r.ID, StepSeq: stageSeq(r), Agent: r.Agent, Scenario: r.Scenario,
+			Data: map[string]any{"reason": reason, "outcome": said, "status": status}})
+	}
+	if status != StatusOK {
+		return warn("outcome_not_ok")
+	}
+	o, ok := r.Scn.outcome(said)
+	if !ok {
+		return warn("outcome_unknown")
+	}
+	return setOutcome(ctx, tx, r.ID, o, SourceAgent)
+}
+
+// stageSeq is the row of the stage the run is in, for an event about it; nil without one.
+func stageSeq(r runRow) *int64 {
+	if r.StageSeq == 0 {
+		return nil
+	}
+	return &r.StageSeq
 }

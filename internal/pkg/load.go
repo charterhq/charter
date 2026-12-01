@@ -146,7 +146,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 
 	loadKnowledge(fsys, p, &ps)
 	loadObject(fsys, p, &ps)
-	checkOutcomes(p, &ps)
+	checkOutcomes(p, &ps, &p.Warnings)
 	checkParams(p, &ps)
 	checkSupport(p, &ps, &p.Warnings)
 

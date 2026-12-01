@@ -28,7 +28,10 @@ type EvalResult struct {
 	Action     bool            `json:"action"`
 	ActionArgs json.RawMessage `json:"action_args,omitempty"`
 	Attempts   int             `json:"attempts"`
-	Usage      driver.Usage    `json:"usage"`
+	// Outcome is the result the model named in the last output, nil when none; a live run records it
+	// only when it ends ok and the result is one of the scenario's.
+	Outcome *string      `json:"outcome,omitempty"`
+	Usage   driver.Usage `json:"usage"`
 }
 
 // Evaluate runs the model part of a scenario over an input, the way a live run does it: the input is
@@ -52,24 +55,25 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	tools := slices.DeleteFunc(slices.Clone(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
 	req := driver.StepRequest{
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
-		Instructions: "", Input: input, OutputSchema: scn.OutputSchema,
+		Instructions: "", Input: input, OutputSchema: outcomeSchema(scn),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
 	}
 	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog)
 	if err != nil {
 		return res, err
 	}
-	req.Instructions = prompt
+	req.Instructions = outcomeInstructions(scn, prompt)
 	for res.Attempts < 2 {
 		res.Attempts++
 		out, err := e.drv.Model.Run(ctx, req)
 		if err != nil {
 			return res, err
 		}
-		res.Output, res.Usage = out.Output, addUsage(res.Usage, out.Usage)
-		res.Problem = checkOutput(out.Output, scn.OutputSchema)
+		res.Output, res.Outcome = takeOutcome(scn, out.Output)
+		res.Usage = addUsage(res.Usage, out.Usage)
+		res.Problem = checkOutput(res.Output, scn.OutputSchema)
 		if res.Problem == "" && len(objectSchema) > 0 {
-			res.Problem = e.evalStateOps(scn, objectSchema, input, out.Output)
+			res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output)
 		}
 		if res.Problem == "" {
 			break
