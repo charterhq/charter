@@ -65,6 +65,42 @@ func (s *Server) journalFacets(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// GET /v1/journal/stats: the numbers of the window and of the window before it.
+func (s *Server) journalStats(w http.ResponseWriter, r *http.Request) {
+	f, err := journal.ParseFilter(r.URL.Query(), time.Now())
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	st, err := s.Journal.Stats(r.Context(), f)
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, st)
+}
+
+// GET /v1/journal/histogram: the runs of the window by time and group.
+func (s *Server) journalHistogram(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f, err := journal.ParseFilter(q, time.Now())
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	req, err := journal.ParseHistogram(f, q.Get("group"), q.Get("bucket"))
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	h, err := s.Journal.Histogram(r.Context(), req)
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, h)
+}
+
 // GET /v1/journal/runs/{id}: a run with its steps; since – only what changed after it.
 func (s *Server) journalRun(w http.ResponseWriter, r *http.Request) {
 	var since *time.Time

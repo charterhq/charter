@@ -118,6 +118,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/runs/{id}/steps/{seq}/body", s.journalBody)
 			r.Get("/v1/journal/runs/{id}/steps/{seq}/context", s.journalContext)
 			r.Get("/v1/journal/runs/{id}/neighbors", s.journalNeighbors)
+			r.Get("/v1/journal/stats", s.journalStats)
+			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
 		})
 

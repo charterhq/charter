@@ -137,8 +137,15 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	defer jp.Close()
 	j := journal.New(jp, journal.Options{})
+	// the windows end at the newest run: a stand filled days ago still has full windows
+	var end time.Time
+	if err := pool.QueryRow(ctx, `SELECT max(received_at) FROM runs`).Scan(&end); err != nil {
+		return err
+	}
+	end = end.Add(time.Second)
 	for _, period := range []string{"24h", "90d"} {
-		f, err := journal.ParseFilter(url.Values{"period": {period}}, time.Now())
+		d := map[string]time.Duration{"24h": 24 * time.Hour, "90d": 90 * 24 * time.Hour}[period]
+		f, err := journal.ParseFilter(url.Values{"from": {end.Add(-d).Format(time.RFC3339)}, "to": {end.Format(time.RFC3339)}}, time.Now())
 		if err != nil {
 			return err
 		}
@@ -151,8 +158,16 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 				_, err := j.Facets(ctx, journal.FacetsRequest{Filter: f})
 				return err
 			},
+			"stats": func() error {
+				_, err := j.Stats(ctx, f)
+				return err
+			},
+			"histogram": func() error {
+				_, err := j.Histogram(ctx, journal.HistogramRequest{Filter: f, Group: "status"})
+				return err
+			},
 		}
-		for _, name := range []string{"feed", "facets"} {
+		for _, name := range []string{"feed", "facets", "stats", "histogram"} {
 			read := reads[name]
 			for range 10 {
 				if err := read(); err != nil {
