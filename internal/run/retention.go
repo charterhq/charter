@@ -37,7 +37,8 @@ type retentionWorker struct {
 func (w *retentionWorker) Work(ctx context.Context, _ *river.Job[retentionArgs]) error {
 	deleted, done, err := w.e.Retain(ctx)
 	if deleted > 0 {
-		w.e.log.Info("old runs deleted", "runs", deleted, "retention_days", w.e.retentionDays, "done", done)
+		w.e.log.Info("old journal records deleted", "rows", deleted, "retention_days", w.e.retentionDays,
+			"body_retention_days", w.e.bodyRetentionDays, "done", done)
 	}
 	if err != nil {
 		return err
@@ -55,13 +56,20 @@ type retainStep struct {
 	batch func(ctx context.Context, cutoff time.Time) (n int64, more bool, err error)
 }
 
-// Retain deletes, step by step, what is older than its retention: for now finished runs without an
-// object and a conversation that finished more than RetentionDays ago, with everything that points
-// at them. Each batch is one transaction; the time budget is checked after each, and what is left
-// waits for the next job (done is false). Runs being worked on are skipped, not waited for.
+// Retain deletes, step by step, what is older than its retention: bodies of steps of every run older
+// than BodyRetentionDays (their step rows stay), instructions unused for that long plus a day, then
+// finished runs without an object and a conversation that finished more than RetentionDays ago, with
+// everything that points at them. Bodies go first: their age is a promise of privacy, and a long tail
+// of runs must not spend the budget before them. Each batch is one transaction; the time budget is
+// checked after each, and what is left waits for the next job (done is false). Runs being worked on
+// are skipped, not waited for.
 func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err error) {
 	stop := time.Now().Add(e.retainBudget)
-	for _, s := range []retainStep{{days: e.retentionDays, batch: e.retainRuns}} {
+	for _, s := range []retainStep{
+		{days: e.bodyRetentionDays, batch: e.retainBodies},
+		{days: e.bodyRetentionDays, batch: e.retainInstructions},
+		{days: e.retentionDays, batch: e.retainRuns},
+	} {
 		if s.days <= 0 {
 			continue
 		}
@@ -81,6 +89,35 @@ func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err erro
 		}
 	}
 	return deleted, true, nil
+}
+
+// retainBodiesBatch is how many bodies of steps one batch deletes.
+const retainBodiesBatch = 5000
+
+// retainBodies deletes a batch of bodies of steps older than the cutoff, of any run; the step rows
+// keep has_body, so people see the body expired.
+func (e *Engine) retainBodies(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM run_step_bodies WHERE (run_id, seq) IN (
+			SELECT run_id, seq FROM run_step_bodies WHERE created_at < $1 ORDER BY created_at LIMIT $2
+			FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
+}
+
+// retainInstructions deletes a batch of instructions older than the cutoff and a day: those in use get
+// younger once a day, so age alone tells the unused ones.
+func (e *Engine) retainInstructions(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM run_instructions WHERE hash IN (
+			SELECT hash FROM run_instructions WHERE created_at < $1 ORDER BY created_at LIMIT $2
+			FOR UPDATE SKIP LOCKED)`, cutoff.AddDate(0, 0, -1), retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
 }
 
 // retainStepsBatch bounds the steps one batch of runs deletes: a run of 10 000 steps does not turn a
@@ -130,7 +167,7 @@ func (e *Engine) retainRuns(ctx context.Context, cutoff time.Time) (int64, bool,
 		return 0, false, err
 	}
 	// what points at a run goes first: none of these references cascades
-	for _, table := range []string{"waits", "drafts", "journal_events", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox", "runs"} {
 		col := "run_id"
 		if table == "runs" {
 			col = "id"

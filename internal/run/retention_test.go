@@ -61,6 +61,19 @@ func retainer(t *testing.T, pool *pgxpool.Pool, days int, journal bool, budget t
 	return eng
 }
 
+// bodyRetainer is a retainer that also deletes bodies of steps and instructions older than bodyDays.
+func bodyRetainer(t *testing.T, pool *pgxpool.Pool, days, bodyDays int) *run.Engine {
+	t.Helper()
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	cfg := testConfig()
+	cfg.RetentionDays, cfg.BodyRetentionDays = days, bodyDays
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return eng
+}
+
 func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
 	if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
@@ -80,7 +93,7 @@ func exists(t *testing.T, pool *pgxpool.Pool, id string) bool {
 // refs counts what points at a run.
 func refs(t *testing.T, pool *pgxpool.Pool, id string) int {
 	n := 0
-	for _, table := range []string{"waits", "drafts", "journal_events", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
 		n += count(t, pool, `SELECT count(*) FROM `+table+` WHERE run_id = $1`, id)
 	}
 	return n
@@ -256,5 +269,39 @@ func TestRetentionBatchBySteps(t *testing.T) {
 		if exists(t, pool, id) || refs(t, pool, id) != 0 {
 			t.Fatalf("run %s left with %d references", id, refs(t, pool, id))
 		}
+	}
+}
+
+// Bodies older than their retention go from every run, also without a retention of runs; the step rows stay and say the body expired. Instructions go a day after their
+// retention, those in use stay.
+func TestBodyRetention(t *testing.T) {
+	pool := newDB(t)
+	ids := finishedRuns(t, pool, 2)
+	old, young := ids[0], ids[1]
+	age(t, pool, 100, old) // a run old enough to go if runs had a retention: without one it stays
+	bodies := func(id string) int { return count(t, pool, `SELECT count(*) FROM run_step_bodies WHERE run_id = $1`, id) }
+	if bodies(old) == 0 || bodies(young) == 0 {
+		t.Fatalf("runs without bodies to test: %d %d", bodies(old), bodies(young))
+	}
+	exec(t, pool, `UPDATE run_step_bodies SET created_at = now() - interval '31 days' WHERE run_id = $1`, old)
+	exec(t, pool, `INSERT INTO run_instructions (hash, text, created_at) VALUES
+		('stale', 'old rules', now() - interval '32 days'), ('edge', 'rules in use', now() - interval '30 days 12 hours'),
+		('fresh', 'new rules', now())`)
+	steps := count(t, pool, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND has_body`, old)
+
+	eng := bodyRetainer(t, pool, 0, 30)
+	deleted, done, err := eng.Retain(context.Background())
+	if err != nil || !done || deleted == 0 {
+		t.Fatalf("retain: %d %v %v", deleted, done, err)
+	}
+	if bodies(old) != 0 || bodies(young) == 0 {
+		t.Fatalf("bodies left: old %d, young %d", bodies(old), bodies(young))
+	}
+	if !exists(t, pool, old) || count(t, pool, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND has_body`, old) != steps {
+		t.Fatal("the run or its step rows went with the bodies")
+	}
+	if got := count(t, pool, `SELECT count(*) FROM run_instructions WHERE hash IN ('stale', 'edge', 'fresh') AND $1 = $1`, ""); got != 2 ||
+		count(t, pool, `SELECT count(*) FROM run_instructions WHERE hash = $1`, "stale") != 0 {
+		t.Fatalf("instructions left: %d", got)
 	}
 }
