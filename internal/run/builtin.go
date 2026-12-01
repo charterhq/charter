@@ -172,6 +172,9 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(res)); err != nil {
 			return err
 		}
+		if err := actionOutcome(ctx, tx, r); err != nil {
+			return err // the result the package names for the transition, as for any action
+		}
 		return finishTransition(ctx, tx, r, res, d.By)
 	}}, nil
 }

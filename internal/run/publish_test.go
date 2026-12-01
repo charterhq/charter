@@ -28,7 +28,8 @@ func publishPackage() run.Package {
 	p.Scenarios[run.TransitionPrefix+"published"] = run.Scenario{
 		Name: run.TransitionPrefix + "published", Level: 2, Autonomy: "act", Action: run.ActionPublish, Memory: "object",
 		Approval:   &run.Approval{Timeout: run.Duration(time.Hour), OnTimeout: "cancel", Approvers: []string{"owner"}},
-		Transition: &run.Transition{From: "request", To: "published", ResultArtifacts: ".artifacts", Params: params},
+		Transition: &run.Transition{From: "request", To: "published", ResultArtifacts: ".artifacts", Params: params, Outcome: "published"},
+		Outcomes:   []run.Outcome{{ID: "published", Label: "Published", Polarity: "positive"}},
 	}
 	return p
 }
@@ -162,6 +163,11 @@ func TestPublish(t *testing.T) {
 	}
 	if source != obj.ID || by != "alice" || owner != "alice" {
 		t.Fatalf("version from %s by %s, owner %s", source, by, owner)
+	}
+	var outcome string
+	_ = pool.QueryRow(ctx, `SELECT coalesce(outcome_id, '') FROM runs WHERE id = $1`, runID).Scan(&outcome)
+	if outcome != "published" {
+		t.Fatalf("the result of the transition: %q", outcome)
 	}
 	var audits int
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'package.publish' AND target = 'ticket-triage'`).Scan(&audits)
