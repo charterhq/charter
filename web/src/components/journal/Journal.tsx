@@ -136,7 +136,7 @@ export default function Journal() {
       <div
         className={cn(
           // on a desktop the three columns fill the window to one bottom line, each scrolls inside itself
-          "grid min-h-0 flex-1 gap-3 p-3 sm:p-4 lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden",
+          "grid min-h-0 flex-1 gap-3 p-3 sm:p-4 lg:grid-rows-[minmax(0,1fr)] lg:overflow-clip",
           collapsed
             ? run
               ? "lg:grid-cols-[40px_minmax(0,1fr)_minmax(0,560px)]"
@@ -149,7 +149,7 @@ export default function Journal() {
         {collapsed ? (
           <FacetsRail count={count} onOpen={() => collapse(false)} />
         ) : (
-          <aside className="hidden min-h-0 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-panel lg:block">
+          <aside className="no-scrollbar relative hidden min-h-0 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-panel lg:block">
             <Facets data={facets} query={query} onQuery={setQuery} onCollapse={() => collapse(true)} />
           </aside>
         )}

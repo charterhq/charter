@@ -410,3 +410,11 @@
     background-color: var(--background);
   }
 }
+
+/* A scroll area without a visible bar: it still scrolls by wheel, touch and keys (the journal columns). */
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}

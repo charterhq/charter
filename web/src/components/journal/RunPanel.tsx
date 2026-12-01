@@ -97,7 +97,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
           </button>
         </div>
       </header>
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      <div className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-[13px] sm:grid-cols-4">
           {[
             [p.agent, `${r.agent} · ${r.scenario}`],

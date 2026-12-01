@@ -74,7 +74,7 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
       {!text ? (
         <div className="text-[12px] text-faint">{b.empty}</div>
       ) : parsed && V ? (
-        <V key={name} strings={b.json} data={parsed.json} label={title} rootName={name.endsWith("input") ? "input" : "output"} maxHeight={320} defaultExpandDepth={2} showPath={false} />
+        <V key={name} className="[&_[role=tree]]:no-scrollbar" strings={b.json} data={parsed.json} label={title} rootName={name.endsWith("input") ? "input" : "output"} maxHeight={320} defaultExpandDepth={2} showPath={false} />
       ) : parsed ? (
         <Skeleton className="h-24 w-full" />
       ) : (
