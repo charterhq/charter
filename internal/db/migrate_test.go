@@ -350,7 +350,7 @@ func TestOutcomeSaidMigration(t *testing.T) {
 	if col() != 1 {
 		t.Fatal("no outcome_said after migrate")
 	}
-	if _, err := p.DownTo(ctx, 17); err != nil {
+	if _, err := p.DownTo(ctx, 18); err != nil {
 		t.Fatal(err)
 	}
 	if col() != 0 {
