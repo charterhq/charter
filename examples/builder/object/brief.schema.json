@@ -12,7 +12,8 @@
     "failure",
     "inputs",
     "decision",
-    "outcomes"
+    "outcomes",
+    "need"
   ],
   "properties": {
     "work": {
@@ -153,6 +154,14 @@
           "how": {
             "type": "string",
             "title": "How it reaches the agent"
+          },
+          "launch": {
+            "type": "string",
+            "title": "Launch from the catalog"
+          },
+          "receiver": {
+            "type": "string",
+            "title": "Receiver"
           }
         }
       },
@@ -189,6 +198,18 @@
           "cases": {
             "type": "string",
             "title": "Cases"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "result",
+              "unknown"
+            ],
+            "title": "Kind"
+          },
+          "value": {
+            "type": "string",
+            "title": "Value in the answer"
           }
         }
       },
@@ -200,6 +221,118 @@
       "x-charter-short": "Level",
       "title": "Level",
       "description": "A model call, a process with steps or an agent with tools – and why not lower?"
+    },
+    "need": {
+      "type": "string",
+      "enum": [
+        "needed",
+        "extend",
+        "not_needed",
+        "impossible"
+      ],
+      "x-charter-node": "note",
+      "x-charter-short": "Need",
+      "title": "Is an agent needed",
+      "description": "Needed, extend an existing agent, not needed (a rule, a script or a schedule does it), or impossible (no way to check its quality, or an error is unacceptable without a person)."
+    },
+    "extends": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Extends",
+      "title": "Agent to extend",
+      "description": "The name of the published agent this draft changes."
+    },
+    "data_class": {
+      "type": "string",
+      "enum": [
+        "public",
+        "internal",
+        "confidential",
+        "personal"
+      ],
+      "x-charter-node": "none",
+      "x-charter-short": "Data class",
+      "title": "Data class",
+      "description": "The most sensitive class of data the agent reads or writes."
+    },
+    "model_class": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Model",
+      "title": "Model class",
+      "description": "fast, reasoning-light or reasoning – and why."
+    },
+    "memory": {
+      "type": "string",
+      "enum": [
+        "none",
+        "thread",
+        "object"
+      ],
+      "x-charter-node": "none",
+      "x-charter-short": "Memory",
+      "title": "Memory",
+      "description": "Nothing between runs, the conversation thread, or a business object the agent keeps."
+    },
+    "identity": {
+      "type": "string",
+      "x-charter-node": "none",
+      "x-charter-short": "Identity",
+      "title": "Identity",
+      "description": "Whose name the agent acts under in other systems: its own account, never a person's."
+    },
+    "load": {
+      "type": "object",
+      "x-charter-node": "none",
+      "x-charter-short": "Load",
+      "title": "Load and answer time",
+      "description": "How many runs a day and how fast an answer is needed.",
+      "additionalProperties": false,
+      "properties": {
+        "runs_per_day": {
+          "type": "string",
+          "title": "Runs a day"
+        },
+        "answer_within": {
+          "type": "string",
+          "title": "Answer within"
+        }
+      }
+    },
+    "tools": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Tools",
+      "title": "Tools",
+      "description": "Which tools from the catalog the agent calls, which functions, and why.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
+          },
+          "functions": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "title": "Functions"
+          },
+          "why": {
+            "type": "string",
+            "title": "Why"
+          }
+        }
+      }
     },
     "collects": {
       "type": "string",
@@ -236,6 +369,32 @@
           "risk": {
             "type": "string",
             "title": "Risk"
+          },
+          "risk_class": {
+            "type": "string",
+            "enum": [
+              "read",
+              "reversible",
+              "irreversible"
+            ],
+            "title": "Risk class"
+          },
+          "rollback": {
+            "type": "string",
+            "title": "How to undo"
+          },
+          "approval": {
+            "type": "string",
+            "enum": [
+              "self",
+              "approval",
+              "never"
+            ],
+            "title": "Who decides"
+          },
+          "tool": {
+            "type": "string",
+            "title": "Tool"
           }
         }
       }
@@ -268,6 +427,10 @@
           "blocking": {
             "type": "string",
             "title": "Blocking"
+          },
+          "ref": {
+            "type": "string",
+            "title": "What the catalog lacks"
           }
         }
       }
@@ -353,6 +516,18 @@
           "status": {
             "type": "string",
             "title": "Status"
+          },
+          "rule": {
+            "type": "string",
+            "title": "Rule"
+          },
+          "to": {
+            "type": "string",
+            "enum": [
+              "person",
+              "platform"
+            ],
+            "title": "Who answers"
           }
         }
       }

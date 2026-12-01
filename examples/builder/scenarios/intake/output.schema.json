@@ -47,6 +47,7 @@
               "decision",
               "outcomes",
               "level",
+              "need",
               "collects",
               "actions",
               "gaps",
@@ -54,7 +55,14 @@
               "assumptions",
               "research",
               "understanding",
-              "remarks"
+              "remarks",
+              "extends",
+              "data_class",
+              "model_class",
+              "memory",
+              "identity",
+              "load",
+              "tools"
             ]
           },
           "id": {
@@ -62,7 +70,7 @@
             "description": "Only for put and remove in collections"
           },
           "value": {
-            "description": "A string for text fields, an object {self, approval, never} for limits, an item object for put into a collection"
+            "description": "A string for text fields and enum fields, an object {self, approval, never} for limits, {runs_per_day, answer_within} for load, an item object for put into a collection"
           }
         }
       }

@@ -1,0 +1,16 @@
+id: assumption-confirmed
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Yes, all of that is right: internal data, only comments, 15 minutes is fine"}
+  history: [{"role": "user", "text": "We need an agent that sorts billing tickets in Ticketly"}, {"role": "agent", "text": "Recorded. Where does a ticket come from – does Ticketly send webhooks?"}, {"role": "user", "text": "Yes, Ticketly can send a webhook for every new ticket"}, {"role": "user", "text": "It reads the ticket and the invoices and tells the clerk the dispute type"}, {"role": "agent", "text": "I assume internal data, it only comments, and answers within 15 minutes – right?"}]
+  object:
+    id: o1
+    title: Billing ticket sorting
+    stage: request
+    rev: 4
+    state: {"work": "Sorts new billing tickets in Ticketly by dispute type for the billing team; today a clerk does it by hand", "trigger": "A new ticket in the Billing queue of Ticketly", "inputs": [{"id": "i1", "what": "a new billing ticket", "origin": "Ticketly", "how": "not in Charter"}], "gaps": [{"id": "g1", "what": "Ticketly webhooks", "kind": "event source", "blocking": "yes"}], "assumptions": "Assumed: data class internal; the agent only reads and comments, nothing changes without a person; answers within 15 minutes."}
+    missing: ["data", "result", "audience", "limits", "quality", "failure", "decision", "outcomes", "need"]
+checks:
+  - {"path": "reply", "exists": true}
+  - "state_ops sets data_class to \"internal\""
+  - "state_ops sets load with an answer time of 15 minutes"

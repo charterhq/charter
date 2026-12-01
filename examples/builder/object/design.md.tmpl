@@ -1,8 +1,12 @@
+# Is an agent needed #@need
+{{with .state.need}}{{.}}{{with $.state.extends}} – extends {{.}}{{end}}{{else}}# ← needed, extend an existing agent, not needed or impossible{{end}}
+
 # Inputs #@inputs
 {{- range .state.inputs}}
 - {{.what}}
   originates: {{or .origin "?"}}
-  reaches the agent: {{or .how "?"}}
+  reaches the agent: {{or .how "?"}}{{with .launch}}
+  starts it: {{.}}{{end}}
 {{- else}}
 # ← what comes to the agent and where it originates
 {{- end}}
@@ -12,7 +16,7 @@
 
 # Outcomes #@outcomes
 {{- range .state.outcomes}}
-- {{.what}}{{with .cases}}  (cases: {{.}}){{end}}
+- {{.what}}{{with .value}} `{{.}}`{{end}}{{if eq .kind "unknown"}} – "I don't know"{{end}}{{with .cases}}  (cases: {{.}}){{end}}
 {{- else}}
 # ← the answers of the agent, including "I don't know"
 {{- end}}
@@ -25,9 +29,22 @@
 
 # Actions #@actions
 {{- range .state.actions}}
-- {{.what}} – {{or .mode "?"}}{{with .risk}}; risk: {{.}}{{end}}
+- {{.what}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}
 {{- else}}
 # ← no actions yet
+{{- end}}
+
+# Data, model, memory #@data_class
+data: {{or .state.data_class "?"}} · model: {{or .state.model_class "?"}} · memory: {{or .state.memory "?"}}{{with .state.identity}} · acts as: {{.}}{{end}}
+{{- with .state.load}}
+load: {{or .runs_per_day "?"}} runs a day, answer within {{or .answer_within "?"}}
+{{- end}}
+
+# Tools #@tools
+{{- range .state.tools}}
+- {{.tool}}{{with .functions}}: {{range $i, $f := .}}{{if $i}}, {{end}}{{$f}}{{end}}{{end}}{{with .why}} – {{.}}{{end}}
+{{- else}}
+# ← no tools
 {{- end}}
 
 # What Charter lacks #@gaps

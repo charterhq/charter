@@ -11,6 +11,52 @@ spec:
   input_schema: input.schema.json
   output_schema: output.schema.json
   instructions: instructions.md
+  params:
+    rules:
+      type: array
+      description: Rules of the organization for agents. A broken "must" rule is a gap, a broken "should" rule is a doubt. An organization replaces the list in its connection.
+      items:
+        type: object
+        additionalProperties: false
+        required: [id, level, text, check]
+        properties:
+          id: {type: string, pattern: "^[a-z][a-z0-9_]*$"}
+          level: {enum: [must, should]}
+          text: {type: string, minLength: 1}
+          check: {type: string, minLength: 1}
+      default:
+        - id: fallback
+          level: must
+          text: The work has a fallback.
+          check: The brief names who does the work and how when the agent is wrong, silent or down.
+        - id: data
+          level: must
+          text: The data are named and classed.
+          check: The brief names the systems and data the agent reads; the design picks a data class. Personal data or trade secrets that may appear are recorded in gaps (kind data) until the installation decides on them.
+        - id: actions
+          level: must
+          text: An action that changes a system has a risk class and a way to undo it; a risky one waits for a person.
+          check: Every action that changes a system has a risk class and a way to undo it. A reversible action whose mistake costs little may run on its own; an action whose mistake is costly waits for a person; an irreversible action without a person needs an explicit reason in the design.
+        - id: unknown
+          level: must
+          text: The agent may say "I don't know".
+          check: The outcomes include "I don't know" or "cannot check", and the design says what the agent does then.
+        - id: repeat
+          level: should
+          text: A repeated event does not do the work twice.
+          check: The design says what happens when the same event comes again – a retry, a duplicate webhook, an edited message.
+        - id: noise
+          level: should
+          text: A burst of events gives one summary, not a burst of answers.
+          check: The design says what the agent does when many events come at once.
+        - id: load
+          level: should
+          text: Load, answer time and budget are known.
+          check: The design names how many runs a day to expect and how fast an answer is needed.
+        - id: scope
+          level: should
+          text: One job, few tools.
+          check: The agent does one job and calls no more than 8 tool functions.
   autonomy: advise
   response: {template: response.md.tmpl}
   idempotency: {key: [object, scenario, input.hash], on_repeat: update}

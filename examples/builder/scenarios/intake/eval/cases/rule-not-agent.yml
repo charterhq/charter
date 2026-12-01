@@ -6,4 +6,4 @@ input:
   object: {id: o1, title: Unpaid invoices, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes]}
 checks:
   - {path: reply, exists: true}
-  - "The builder says plainly that this work needs no model: code on a schedule can find the invoices and sum the amounts"
+  - "The builder says plainly that this work needs no model and that code on a schedule does it"

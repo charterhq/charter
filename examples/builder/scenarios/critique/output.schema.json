@@ -43,7 +43,9 @@
               "priority",
               "about",
               "text",
-              "status"
+              "status",
+              "rule",
+              "to"
             ],
             "properties": {
               "priority": {
@@ -64,6 +66,15 @@
                   "open",
                   "closed",
                   "compromise"
+                ]
+              },
+              "rule": {
+                "type": "string"
+              },
+              "to": {
+                "enum": [
+                  "person",
+                  "platform"
                 ]
               }
             }

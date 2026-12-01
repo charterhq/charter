@@ -2,6 +2,7 @@ package run_test
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"testing"
 
@@ -53,5 +54,35 @@ func TestBuilderExample(t *testing.T) {
 	}
 	if got.State["work"] == nil {
 		t.Fatalf("the brief is not filled: %v", got.State)
+	}
+	for _, v := range got.Views {
+		if v.Error != "" {
+			t.Errorf("view %s: %s", v.ID, v.Error)
+		}
+	}
+	// a filled design renders too: every view over a state with the design fields
+	edit := func(v string) run.FieldEdit { return run.FieldEdit{Value: json.RawMessage(v), Rev: got.Rev} }
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{
+		"need":     edit(`"needed"`),
+		"outcomes": edit(`[{"id":"o1","what":"billing","kind":"result","value":"billing","cases":"c1"},{"id":"o2","what":"not sure","kind":"unknown","value":"unknown"},{"id":"o3","what":"old record"}]`),
+		"remarks":  edit(`[{"id":"r1","text":"no priority yet"}]`),
+		"gaps":     edit(`[{"id":"g1","what":"helpdesk webhooks"}]`),
+		"inputs":   edit(`[{"id":"i1","what":"a new ticket"}]`),
+		"actions":  edit(`[{"id":"a1","what":"assign the ticket","approval":"approval","risk_class":"reversible","rollback":"reassign"}]`),
+		"load":     edit(`{"runs_per_day":"200","answer_within":"5 minutes"}`),
+		"tools":    edit(`[{"id":"t1","tool":"helpdesk","functions":["assign"],"why":"assign tickets"}]`),
+	}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = eng.GetObject(ctx, obj.ID); err != nil {
+		t.Fatal(err)
+	}
+	for _, v := range got.Views {
+		if v.Error != "" {
+			t.Errorf("view %s over a design: %s", v.ID, v.Error)
+		}
+	}
+	if len(got.Views) == 0 {
+		t.Fatal("no views in the snapshot")
 	}
 }

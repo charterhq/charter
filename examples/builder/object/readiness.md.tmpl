@@ -1,0 +1,34 @@
+{{- $s := .state -}}
+# Ready to build the package?
+{{- $ok := true}}
+{{- if not $s.need}}{{$ok = false}}
+- whether an agent is needed is not decided #@need
+{{- else if eq $s.need "not_needed"}}{{$ok = false}}
+- the design says no agent is needed #@need
+{{- else if eq $s.need "impossible"}}{{$ok = false}}
+- the design says the agent is impossible #@need
+{{- end}}
+{{- range $s.inputs}}{{if not .origin}}{{$ok = false}}
+- input {{.id}} has no source #@inputs
+{{- end}}{{else}}{{$ok = false}}
+- no inputs #@inputs
+{{- end}}
+{{- if not $s.decision}}{{$ok = false}}
+- the model decision is not named #@decision
+{{- end}}
+{{- $unknown := false}}
+{{- range $s.outcomes}}{{if eq .kind "unknown"}}{{$unknown = true}}{{end}}{{if not .cases}}{{$ok = false}}
+- outcome {{.id}} has no case #@outcomes
+{{- end}}{{end}}
+{{- if not $unknown}}{{$ok = false}}
+- no "I don't know" outcome #@outcomes
+{{- end}}
+{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{$ok = false}}
+- open gap: {{.text}} #@remarks
+{{- end}}{{end}}
+{{- if not $s.understanding}}{{$ok = false}}
+- the understanding test has not run #@understanding
+{{- end}}
+{{- if $ok}}
+Yes: the design is complete, no open gaps.
+{{- end}}

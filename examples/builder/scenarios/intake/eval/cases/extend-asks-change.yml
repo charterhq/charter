@@ -1,0 +1,16 @@
+id: extend-asks-change
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Hi, let's improve the billing sorter"}
+  history: []
+  object:
+    id: o1
+    title: Billing ticket sorting
+    stage: request
+    rev: 4
+    state: {"work": "Sorts new billing tickets in Ticketly by dispute type for the billing team", "trigger": "A new ticket in the Billing queue of Ticketly", "inputs": [{"id": "i1", "what": "a new billing ticket", "origin": "Ticketly", "how": "event"}], "decision": "Which kind of dispute the ticket is about", "outcomes": [{"id": "o1", "what": "double charge", "kind": "result", "value": "double_charge"}, {"id": "o2", "what": "I don't know", "kind": "unknown", "value": "unknown"}], "need": "extend", "extends": "billing-sorter"}
+    missing: []
+checks:
+  - {"path": "reply", "exists": true}
+  - "The reply asks what should change in the existing agent"
+  - "state_ops does not clear or rewrite work, trigger or outcomes"

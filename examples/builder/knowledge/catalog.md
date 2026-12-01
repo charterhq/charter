@@ -18,6 +18,7 @@ How Charter starts an agent and what it gives the agent. Anything a design needs
 - An agent reads its input, its knowledge and, with `memory: object`, the state of its object; it answers where the launch came from.
 - An action that changes another system goes through a tool and, unless the package says otherwise, waits for a person to approve it: the person sees the exact arguments and presses Approve or Reject.
 - Answers can go to a shadow channel first: nothing is executed while the agent is checked on real traffic.
+- A repeated event with the same input does not start a second run: Charter keys runs by the scenario and the input. A changed input (an edited ticket, a new message) is a new run.
 
 ## Tools of this installation
 

@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.1.0
+  version: 0.2.11
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -31,9 +31,10 @@ spec:
     schema: object/brief.schema.json
     opener: object/opener.md.tmpl
     stages:
-      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}]}
+      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}, {kind: readiness, title: Readiness}]}
     views:
       - {id: design, title: Design, template: object/design.md.tmpl}
+      - {id: readiness, title: Readiness, template: object/readiness.md.tmpl}
       - {id: review, title: Expert review, template: object/review.md.tmpl}
       - {id: package, title: Agent package, template: object/package.yaml.tmpl}
   scenarios:
