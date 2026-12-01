@@ -147,7 +147,11 @@ func Compile(p *Package) (json.RawMessage, error) {
 	if st.Object != nil {
 		for _, ref := range p.Agent.Spec.Scenarios {
 			if o := st.Scenarios[ref.Name].Object; o != nil {
-				st.Object.Actions = append(st.Object.Actions, run.ObjectAction{Scenario: ref.Name, Label: o.Label, Reads: o.Reads})
+				var checks string
+				if ps := p.Scenarios[ref.Name]; ps != nil {
+					checks = ps.ObjectChecks
+				}
+				st.Object.Actions = append(st.Object.Actions, run.ObjectAction{Scenario: ref.Name, Label: o.Label, Reads: o.Reads, Checks: checks})
 			}
 		}
 	}

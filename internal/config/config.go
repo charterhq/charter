@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -267,4 +268,16 @@ func modelDriver(tools driver.Tools) (driver.ModelStep, error) {
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
 		Params: params, Prices: prices, Tools: tools}), nil
+}
+
+// ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a
+// default model serves every other class (CHARTER_MODEL). Only names: never the models behind them.
+func ModelClasses() (classes []string, any bool) {
+	var m map[string]string
+	_ = json.Unmarshal([]byte(Env("CHARTER_MODEL_CLASSES")), &m)
+	for c := range m {
+		classes = append(classes, c)
+	}
+	sort.Strings(classes)
+	return classes, strings.TrimSpace(Env("CHARTER_MODEL")) != ""
 }

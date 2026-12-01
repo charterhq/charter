@@ -73,11 +73,11 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		}
 	}
 	if tr.Checks != "" {
-		ran, _, err := ranAt(ctx, tx, o.ID)
+		cc, err := e.checkContext(ctx, tx, o)
 		if err != nil {
 			return "", err
 		}
-		if ps := transitionProblems(o, tr, ran); len(ps) > 0 {
+		if ps := transitionProblems(o, tr, cc); len(ps) > 0 {
 			return "", &NotReadyError{Problems: ps}
 		}
 	}

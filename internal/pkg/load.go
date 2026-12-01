@@ -296,12 +296,12 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 	}
 	checkTransitions(fsys, p, seen, ps)
 	checkViews(fsys, p, ps)
-	checkObjectScenarios(p, ps)
+	checkObjectScenarios(fsys, p, ps)
 }
 
 // checkObjectScenarios: a scenario a person starts over an object has a label, reads and writes
 // fields of the state, and only it has spec.object.
-func checkObjectScenarios(p *Package, ps *Problems) {
+func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 	fields, err := object.Fields(p.ObjectSchema)
 	if err != nil {
 		return // the schema problem is already reported
@@ -327,6 +327,19 @@ func checkObjectScenarios(p *Package, ps *Problems) {
 			if !known[f] {
 				ps.add(file, "spec.object: %q is not a field of the object state", f)
 			}
+		}
+		if c := s.Spec.Object.Checks; c != "" {
+			at := path.Join("scenarios", name, c)
+			b, err := fs.ReadFile(fsys, at)
+			if err != nil {
+				ps.add(at, "checks template is missing")
+				continue
+			}
+			if _, err := object.ParseView(at, string(b)); err != nil {
+				ps.add(at, "checks template does not parse: %v", err)
+				continue
+			}
+			s.ObjectChecks = string(b)
 		}
 	}
 }

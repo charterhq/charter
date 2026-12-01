@@ -318,6 +318,15 @@ export async function openDraft(id: string | (() => Promise<string>)) {
   }
 }
 
+// newFromThis starts another draft as a copy of the open one; what is copied the package's schema says.
+export function newFromThis() {
+  const from = state.id;
+  return openDraft(async () => {
+    const o = await api<ObjectView>("POST", `/agents/${BUILDER.agent}/objects`, { connection: BUILDER.connection, title: state.name, from });
+    return o.id;
+  });
+}
+
 // newAgent starts another draft.
 export function newAgent() {
   return openDraft(async () => (await createObject()).id);

@@ -453,13 +453,18 @@ func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
 }
 
 func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	docs, err := e.fillDocs(ctx, r.Docs, "")
+	if err != nil {
+		return outcome{}, err
+	}
+	r.Docs = docs
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
 		Instructions: Prompt(r.Scn.Instructions, r.Docs, r.Params), Input: r.Input, OutputSchema: r.Scn.OutputSchema,
 		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
-	err := e.resetAnswer(ctx, r)
+	err = e.resetAnswer(ctx, r)
 	if err != nil {
 		return outcome{}, err
 	}

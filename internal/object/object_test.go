@@ -211,3 +211,30 @@ func TestRenderView(t *testing.T) {
 		t.Fatalf("got %q", got)
 	}
 }
+
+// x-charter-check names a check the core knows, on a collection.
+func TestCheckSchemaCheck(t *testing.T) {
+	ps := strings.Join(CheckSchema(json.RawMessage(`{"type":"object","properties":{
+		"a":{"type":"string","x-charter-check":"package"},
+		"b":{"type":"array","x-charter-collection":true,"x-charter-check":"spell","items":{"type":"object","properties":{"id":{"type":"string"}}}},
+		"c":{"type":"array","x-charter-collection":true,"x-charter-check":"package","items":{"type":"object","properties":{"id":{"type":"string"}}}}}}`)), "; ")
+	if !strings.Contains(ps, "field a: x-charter-check") || !strings.Contains(ps, "field b: x-charter-check") || strings.Contains(ps, "field c") {
+		t.Fatalf("problems: %s", ps)
+	}
+	f, _ := Fields(json.RawMessage(`{"type":"object","properties":{"c":{"type":"array","x-charter-collection":true,"x-charter-check":"package"}}}`))
+	if f[0].Check != CheckPackage {
+		t.Fatalf("field %+v", f[0])
+	}
+}
+
+// x-charter-clone is skip or {set: <value>}.
+func TestCheckSchemaClone(t *testing.T) {
+	ps := strings.Join(CheckSchema(json.RawMessage(`{"type":"object","properties":{
+		"a":{"type":"string","x-charter-clone":"drop"},
+		"b":{"type":"string","x-charter-clone":{"put":1}},
+		"c":{"type":"string","x-charter-clone":"skip"},
+		"d":{"type":"string","x-charter-clone":{"set":"x"}}}}`)), "; ")
+	if !strings.Contains(ps, "field a: x-charter-clone") || !strings.Contains(ps, "field b: x-charter-clone") || strings.Contains(ps, "field c") || strings.Contains(ps, "field d") {
+		t.Fatalf("problems: %s", ps)
+	}
+}

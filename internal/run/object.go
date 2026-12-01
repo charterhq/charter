@@ -165,9 +165,9 @@ type ViewText struct {
 }
 
 // renderViews renders the views of the package over the object.
-func renderViews(o objectRow) []ViewText {
+func renderViews(o objectRow, cc checkContext) []ViewText {
 	out := []ViewText{}
-	d := object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title, Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: o.Stage}
+	d := cc.data(o)
 	for _, v := range o.Spec.Views {
 		text, err := object.RenderView(v.ID, v.Template, d)
 		vt := ViewText{ID: v.ID, Title: v.Title, Text: text}
@@ -406,30 +406,29 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	}
 	v := ObjectView{ID: o.ID.String(), Agent: o.Agent, Connection: o.Connection, Key: o.Key, Title: o.Title, Attrs: o.Attrs,
 		State: o.State, Rev: o.Rev, Fields: o.Fields, Schema: json.RawMessage(o.Spec.Schema), Missing: object.Missing(o.Fields, o.State),
-		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Transitions: nonNilT(o.Spec.Transitions), Labels: o.Spec.Labels, Views: renderViews(o), Members: []Member{},
+		Sources: map[string]FieldSource{}, Stage: o.Stage, Stages: o.Spec.Stages, Transitions: nonNilT(o.Spec.Transitions), Labels: o.Spec.Labels, Members: []Member{},
 		Artifacts: []ArtifactView{}, Waits: []WaitView{}, Conversations: []ConversationView{},
 		LastSeq: o.LastSeq, CreatedBy: o.CreatedBy, CreatedAt: o.CreatedAt, UpdatedAt: o.UpdatedAt, ArchivedAt: o.ArchivedAt}
 	if v.Stages == nil {
 		v.Stages = []Stage{}
 	}
-	ran, running, err := ranAt(ctx, tx, o.ID)
+	cc, err := e.checkContext(ctx, tx, o)
 	if err != nil {
 		return v, err
 	}
+	v.Views = renderViews(o, cc)
 	v.Actions = []ActionView{}
 	for _, a := range o.Spec.Actions {
-		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: ran[a.Scenario], Running: running[a.Scenario]}
-		if av.Ran > 0 {
-			if av.Stale, err = stale(ctx, tx, o.ID, av.Ran, nonNil(a.Reads)); err != nil {
-				return v, err
-			}
+		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: cc.ran[a.Scenario], Running: cc.running[a.Scenario], Stale: cc.stale[a.Scenario]}
+		if !o.frozen() {
+			av.Problems = actionProblems(o, a, cc)
 		}
 		v.Actions = append(v.Actions, av)
 	}
 	v.Transitions = slices.Clone(v.Transitions)
 	for i, t := range v.Transitions {
 		if t.From == o.Stage {
-			v.Transitions[i].Problems = transitionProblems(o, t, ran)
+			v.Transitions[i].Problems = transitionProblems(o, t, cc)
 		}
 		v.Transitions[i].Checks = ""
 		v.Transitions[i].Params = ""
@@ -719,6 +718,9 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 		return err
 	}
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
+		return &InvalidError{Problems: ps}
+	}
+	if ps := e.fieldChecks(o.Fields, state, changed); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
 	if len(changed) == 0 && len(skipped) == 0 {
@@ -1220,7 +1222,19 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
+	if ps := e.fieldChecks(o.Fields, res.State, opFields(ops)); len(ps) > 0 {
+		return "state after state_ops: " + strings.Join(ps, "; ")
+	}
 	return ""
+}
+
+// opFields are the fields the operations touch.
+func opFields(ops []object.Op) []string {
+	out := make([]string, 0, len(ops))
+	for _, op := range ops {
+		out = append(out, op.Field)
+	}
+	return out
 }
 
 // applyStateOps saves the model's operations in tx under the object lock. A path people changed
@@ -1305,4 +1319,44 @@ func runEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, runID uuid.UUI
 	}
 	_, err := appendEvent(ctx, tx, objectID, "run", data)
 	return err
+}
+
+// ErrCloneOther means the object to clone belongs to another agent.
+var ErrCloneOther = errors.New("the object to clone belongs to another agent")
+
+// CloneObject makes a new object of the agent from another one: the state as it is, except the fields
+// the schema marks with x-charter-clone (skipped or set to a value). The caller needs a role on the
+// source object or the platform; the new object is the caller's.
+func (e *Engine) CloneObject(ctx context.Context, agent, connection, title, from, by string, platform bool) (ObjectView, error) {
+	src, err := e.loadObject(ctx, e.pool, from, false)
+	if err != nil {
+		return ObjectView{}, err
+	}
+	if src.Agent != agent {
+		return ObjectView{}, ErrCloneOther
+	}
+	if !platform {
+		ok, err := e.HasRole(ctx, from, by)
+		if err != nil {
+			return ObjectView{}, err
+		}
+		if !ok {
+			return ObjectView{}, ErrObjectNotFound
+		}
+	}
+	v, err := e.CreateObject(ctx, agent, connection, title, src.Attrs, by)
+	if err != nil {
+		return ObjectView{}, err
+	}
+	edits := map[string]FieldEdit{}
+	for name, val := range object.CloneState(v.Fields, src.State) {
+		edits[name] = FieldEdit{Value: val, Rev: v.Rev}
+	}
+	if len(edits) == 0 {
+		return v, nil
+	}
+	if v, err = e.EditState(ctx, v.ID, edits, by); err != nil {
+		return v, fmt.Errorf("clone %s: %w", from, err)
+	}
+	return v, nil
 }

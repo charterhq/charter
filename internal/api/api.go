@@ -518,6 +518,8 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 			'name', a.name, 'team', a.team, 'owner', a.owner,
 			'version', (SELECT version FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
 			            ORDER BY applied_at DESC LIMIT 1),
+			'source_object', (SELECT source_object FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
+			            ORDER BY applied_at DESC LIMIT 1),
 			'switches', coalesce((SELECT jsonb_agg(jsonb_build_object('connection', s.connection, 'state', s.state,
 				'reason', s.reason, 'changed_by', s.changed_by, 'changed_at', s.changed_at))
 				FROM switches s WHERE s.agent = a.name), '[]'::jsonb)) ORDER BY a.name), '[]'::jsonb)

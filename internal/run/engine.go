@@ -58,6 +58,8 @@ type Config struct {
 	Masker *secret.Masker
 	// Packages publishes packages made of an object's files (@publish); nil switches the action off.
 	Packages Packages
+	// Catalog is what the catalog of the installation takes from its settings.
+	Catalog CatalogBase
 	// RetryPolicy is when River repeats a failed step; nil is the policy of River.
 	RetryPolicy river.ClientRetryPolicy
 }
@@ -87,8 +89,9 @@ type Engine struct {
 	bodiesOff    bool
 	rescueAfter  time.Duration
 
-	mask *secret.Masker
-	pkgs Packages
+	mask    *secret.Masker
+	pkgs    Packages
+	catalog CatalogBase
 
 	// hooks of tests (export_test.go); nil in production
 	stepWriteHook func(context.Context) error
@@ -158,7 +161,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	}
 	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
-		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, bodyRetentionDays: cfg.BodyRetentionDays,
+		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
 		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff}
 
 	workers := river.NewWorkers()

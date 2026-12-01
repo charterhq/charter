@@ -11,6 +11,9 @@
 //	x-charter-node: <place>      where the field sits when a window draws the state as a flow:
 //	                             input, subject, limits, output, check, note or none (see Nodes)
 //	x-charter-short: <label>     the label of the field where its title does not fit
+//	x-charter-check: package     a collection of {path, content} that must load as an agent package
+//	x-charter-clone: skip        a new object made from this one does not take the field;
+//	x-charter-clone: {set: <v>}  it takes <v> instead
 package object
 
 import (
@@ -40,12 +43,20 @@ type Field struct {
 	Node string `json:"node,omitempty"`
 	// Short is the label of the field where its title does not fit, a node of a flow say.
 	Short string `json:"short,omitempty"`
+	// Check names a check of the value beyond the schema: "package" – the files load as an agent package.
+	Check string `json:"check,omitempty"`
+	// Clone says what a new object made from this one takes: "skip" – nothing, "set" – CloneSet; empty – the value.
+	Clone    string          `json:"clone,omitempty"`
+	CloneSet json.RawMessage `json:"clone_set,omitempty"`
 }
 
 // Nodes are the places a field may take in a flow: what comes in, the subject of the object in the
 // middle with its limits over it, what goes out, the check below, and a note beside. The core only
 // passes them to windows; nothing in the core acts on them.
 // A field with "none" is not drawn in the flow at all: a view of the object leads to it.
+// CheckPackage is the check of a collection of {path, content} that must load as an agent package.
+const CheckPackage = "package"
+
 var Nodes = map[string]bool{"input": true, "subject": true, "limits": true, "output": true, "check": true, "note": true, "none": true}
 
 type propDoc struct {
@@ -57,6 +68,8 @@ type propDoc struct {
 	Collection  bool            `json:"x-charter-collection"`
 	Node        string          `json:"x-charter-node"`
 	Short       string          `json:"x-charter-short"`
+	Check       string          `json:"x-charter-check"`
+	Clone       json.RawMessage `json:"x-charter-clone"`
 	Items       json.RawMessage `json:"items"`
 }
 
@@ -88,7 +101,8 @@ func Fields(schemaJSON json.RawMessage) ([]Field, error) {
 		p := props[n]
 		t, _ := p.Type.(string)
 		out = append(out, Field{Name: n, Title: p.Title, Question: p.Description, Type: t, Required: required[n],
-			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node, Short: p.Short})
+			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node, Short: p.Short, Check: p.Check})
+		out[len(out)-1].Clone, out[len(out)-1].CloneSet, _ = parseClone(p.Clone)
 	}
 	return out, nil
 }
@@ -159,6 +173,12 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 		}
 		if p.Node != "" && !Nodes[p.Node] {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-node must be one of input, subject, limits, output, check, note, none", f.Name))
+		}
+		if p.Check != "" && (p.Check != CheckPackage || !f.Collection) {
+			ps = append(ps, fmt.Sprintf("field %s: x-charter-check must be package, on a collection", f.Name))
+		}
+		if _, _, err := parseClone(p.Clone); err != nil {
+			ps = append(ps, fmt.Sprintf("field %s: %v", f.Name, err))
 		}
 		if p.Node == "subject" || p.Node == "limits" {
 			if single[p.Node] {
@@ -493,4 +513,43 @@ func Compatible(oldSchema, newSchema json.RawMessage) []string {
 	}
 	sort.Strings(ps)
 	return ps
+}
+
+// parseClone reads x-charter-clone: "skip" or {"set": <value>}.
+func parseClone(raw json.RawMessage) (string, json.RawMessage, error) {
+	if len(raw) == 0 {
+		return "", nil, nil
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		if s == "skip" {
+			return "skip", nil, nil
+		}
+		return "", nil, fmt.Errorf("x-charter-clone must be skip or {set: <value>}, not %q", s)
+	}
+	var o map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &o); err != nil || len(o) != 1 || o["set"] == nil {
+		return "", nil, errors.New("x-charter-clone must be skip or {set: <value>}")
+	}
+	return "set", o["set"], nil
+}
+
+// CloneState is the state a new object made from another one starts with: every field as it is,
+// except the fields the schema marks with x-charter-clone.
+func CloneState(fields []Field, state map[string]any) map[string]json.RawMessage {
+	out := map[string]json.RawMessage{}
+	for _, f := range fields {
+		switch f.Clone {
+		case "skip":
+			continue
+		case "set":
+			out[f.Name] = f.CloneSet
+		default:
+			if v, ok := state[f.Name]; ok && v != nil {
+				b, _ := json.Marshal(v)
+				out[f.Name] = b
+			}
+		}
+	}
+	return out
 }

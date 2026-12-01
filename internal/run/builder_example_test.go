@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
@@ -84,5 +86,23 @@ func TestBuilderExample(t *testing.T) {
 	}
 	if len(got.Views) == 0 {
 		t.Fatal("no views in the snapshot")
+	}
+	// the checks of building the package and of publishing it render: they say what is missing, not a template error
+	for _, a := range got.Actions {
+		for _, p := range a.Problems {
+			if strings.HasPrefix(p, "checks:") {
+				t.Errorf("checks of %s: %s", a.Scenario, p)
+			}
+		}
+		if a.Scenario == "describe" && !slices.Contains(a.Problems, `run "Design critic" first`) {
+			t.Errorf("describe problems %q", a.Problems)
+		}
+	}
+	for _, tr := range got.Transitions {
+		for _, p := range tr.Problems {
+			if strings.HasPrefix(p, "checks:") {
+				t.Errorf("checks of the transition to %s: %s", tr.To, p)
+			}
+		}
 	}
 }

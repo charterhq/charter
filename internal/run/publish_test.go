@@ -61,7 +61,12 @@ func exampleFiles(t *testing.T, dir string, fix func(path, content string) strin
 
 func startPublisher(t *testing.T, pool *pgxpool.Pool) *run.Engine {
 	t.Helper()
-	drv, _, _, _ := stub.Set(&stub.Model{})
+	return startPublisherWith(t, pool, &stub.Model{})
+}
+
+func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *run.Engine {
+	t.Helper()
+	drv, _, _, _ := stub.Set(model)
 	cfg := testConfig()
 	cfg.Packages = &publish.Publisher{Pool: pool, ToolKeys: map[string]bool{"keyed-agent": true}, URL: "https://charter.example.com/"}
 	eng, err := run.New(pool, drv, cfg)

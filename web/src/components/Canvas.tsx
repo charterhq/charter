@@ -1,4 +1,4 @@
-import { Archive, Check, ChevronDown, CircleDashed, ExternalLink, Lock, Pencil, Plus, RefreshCw } from "lucide-react";
+import { Archive, Check, ChevronDown, CircleDashed, Copy, ExternalLink, Lock, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentFlow } from "./AgentFlow";
 import { Button } from "./arc/button/button";
@@ -10,7 +10,7 @@ import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { PublishSummary, Stage, Wait } from "@/lib/api";
-import { answerWait, archiveDraft, counted, label, newAgent, openDraft, refreshDrafts, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
+import { answerWait, archiveDraft, counted, label, newAgent, newFromThis, openDraft, refreshDrafts, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
 
 // The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
 // describes; an artifact the package has a view for shows that view; the rest appear at their stage.
@@ -157,6 +157,7 @@ function DraftMenu({ d }: { d: Draft }) {
       onSelect: () => o.id !== d.id && void openDraft(o.id),
     })),
     { key: "new", label: t.drafts.new, icon: <Plus size={14} />, separatorBefore: true, onSelect: () => void newAgent() },
+    { key: "copy", label: t.drafts.copy, icon: <Copy size={14} />, onSelect: () => void newFromThis() },
     { key: "rename", label: t.drafts.rename, icon: <Pencil size={14} />, onSelect: () => afterMenu(() => setRenaming(true)) },
     { key: "archive", label: t.drafts.archive, icon: <Archive size={14} />, destructive: true, onSelect: () => afterMenu(() => setArchiving(true)) },
   ];

@@ -35,6 +35,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 			status = http.StatusConflict
 		}
 		writeJSON(w, status, map[string]any{"error": refused.Error(), "code": refused.Code, "problems": refused.Problems})
+	case errors.Is(err, run.ErrCloneOther):
+		writeErrCode(w, http.StatusUnprocessableEntity, "other_agent", err.Error())
 	case errors.Is(err, run.ErrPublishOff):
 		writeErrCode(w, http.StatusConflict, "not_enabled", err.Error())
 	case errors.As(err, &badFiles):
@@ -138,12 +140,14 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	return true
 }
 
-// createObject: POST /v1/agents/{agent}/objects {"connection", "title", "attrs"}
+// createObject: POST /v1/agents/{agent}/objects {"connection", "title", "attrs", "from"}
+// With from the new object starts as a copy of that one, by the x-charter-clone marks of the schema.
 func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Connection string         `json:"connection"`
 		Title      string         `json:"title"`
 		Attrs      map[string]any `json:"attrs"`
+		From       string         `json:"from"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -159,7 +163,13 @@ func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	v, err := s.Engine.CreateObject(r.Context(), chi.URLParam(r, "agent"), req.Connection, req.Title, req.Attrs, c.Name)
+	var v run.ObjectView
+	var err error
+	if req.From != "" {
+		v, err = s.Engine.CloneObject(r.Context(), chi.URLParam(r, "agent"), req.Connection, req.Title, req.From, c.Name, s.platform(r.Context()))
+	} else {
+		v, err = s.Engine.CreateObject(r.Context(), chi.URLParam(r, "agent"), req.Connection, req.Title, req.Attrs, c.Name)
+	}
 	if err != nil {
 		s.objectErr(w, err)
 		return

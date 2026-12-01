@@ -226,7 +226,7 @@ func TestEvaluateWritesNoSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	scn := run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise", OutputSchema: json.RawMessage(`{"type":"object"}`)}
-	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`)); err != nil {
+	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var n int

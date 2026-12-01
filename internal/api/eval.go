@@ -57,6 +57,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	var st struct {
 		Scenarios   map[string]run.Scenario   `json:"scenarios"`
 		Connections map[string]run.Connection `json:"connections"`
+		Object      *run.ObjectSpec           `json:"object"`
 	}
 	if err := json.Unmarshal(raw, &st); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -74,7 +75,12 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	}
 
 	started := time.Now()
-	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input)
+	var objectSchema json.RawMessage
+	if st.Object != nil {
+		objectSchema = json.RawMessage(st.Object.Schema)
+	}
+	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input,
+		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "model step: "+err.Error())
 		return

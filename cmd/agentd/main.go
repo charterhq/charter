@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sort"
 	"strings"
 	"syscall"
 	"time"
@@ -137,7 +138,7 @@ func runMain(log *slog.Logger, args []string) error {
 		masker := secret.New(secrets)
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: publisher(pool, drv)})
+			Masker: masker, Packages: publisher(pool, drv), Catalog: catalogBase(drv)})
 		if err != nil {
 			return err
 		}
@@ -231,4 +232,19 @@ func publisher(pool *pgxpool.Pool, drv driver.Set) *publish.Publisher {
 		}
 	}
 	return &publish.Publisher{Pool: pool, Formats: formats, ToolKeys: keys, URL: config.Env("CHARTER_PUBLIC_URL")}
+}
+
+// catalogBase is what the catalog of the installation takes from its settings: names, never addresses.
+func catalogBase(drv driver.Set) run.CatalogBase {
+	var b run.CatalogBase
+	for name := range drv.Formats {
+		b.Receivers = append(b.Receivers, name)
+	}
+	for name := range drv.Channels {
+		b.Channels = append(b.Channels, name)
+	}
+	sort.Strings(b.Receivers)
+	sort.Strings(b.Channels)
+	b.ModelClasses, b.AnyModel = config.ModelClasses()
+	return b
 }

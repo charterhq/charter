@@ -73,8 +73,9 @@
           "items": {
             "type": "object",
             "additionalProperties": false,
-            "required": ["path"],
-            "properties": {"repo": {"type": "string"}, "path": {"type": "string", "minLength": 1}, "ref": {"type": "string"}}
+            "oneOf": [{"required": ["path"]}, {"required": ["builtin"]}],
+            "properties": {"repo": {"type": "string"}, "path": {"type": "string", "minLength": 1}, "ref": {"type": "string"},
+              "builtin": {"enum": ["catalog"], "description": "A document the core writes: catalog – what this installation can run, read when the model step starts."}}
           }
         },
         "budgets": {

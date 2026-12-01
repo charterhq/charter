@@ -24,6 +24,11 @@ type ParamsData struct {
 	// Ran is, for checks, the revision each scenario started over the object left with its last
 	// successful run; a scenario that never ran is missing.
 	Ran map[string]int64 `json:"ran"`
+	// Stale is, for checks and views, the scenarios over the object that ran before a person or a
+	// conversation changed a field they read.
+	Stale map[string]bool `json:"stale"`
+	// Catalog is what the installation can run (run.Catalog), for checks and views; nil for parameters.
+	Catalog any `json:"catalog,omitempty"`
 }
 
 // ParseParams parses a parameters template. A missing key is an error: a parameter must not

@@ -91,7 +91,8 @@
           "properties": {
             "label": {"type": "string", "minLength": 1},
             "reads": {"type": "array", "items": {"type": "string"}},
-            "writes": {"type": "array", "items": {"type": "string"}}
+            "writes": {"type": "array", "items": {"type": "string"}},
+            "checks": {"type": "string", "minLength": 1, "description": "A template over the object, like the checks of a transition: one line for each thing that keeps the scenario from starting."}
           }
         },
         "level": {

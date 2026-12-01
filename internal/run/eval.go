@@ -8,8 +8,16 @@ import (
 	"strings"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/schema"
 )
+
+// EvalOptions are what a case brings beyond its input: the state schema of the agent's object, to
+// check state_ops, and a catalog that stands in for the catalog of the installation.
+type EvalOptions struct {
+	ObjectSchema json.RawMessage
+	Catalog      string
+}
 
 // EvalResult is what one evaluation case produced.
 type EvalResult struct {
@@ -29,7 +37,11 @@ type EvalResult struct {
 // the action function is withheld from the model, so a case cannot write through it.
 //
 // With a connection the case runs with that team's parameters and knowledge; params override parameters.
-func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn *Connection, params map[string]any, input json.RawMessage) (EvalResult, error) {
+// With the state schema of the agent's object, the state_ops of the output are applied to the state of
+// the input and checked as a live run checks them: an operation the schema refuses fails the case.
+func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn *Connection, params map[string]any, input json.RawMessage,
+	opts EvalOptions) (EvalResult, error) {
+	objectSchema := opts.ObjectSchema
 	var res EvalResult
 	if len(scn.InputSchema) > 0 {
 		if problems := schema.Check(scn.InputSchema, input); len(problems) > 0 {
@@ -40,9 +52,14 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	tools := slices.DeleteFunc(slices.Clone(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
 	req := driver.StepRequest{
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
-		Instructions: evalPrompt(scn, conn, params), Input: input, OutputSchema: scn.OutputSchema,
+		Instructions: "", Input: input, OutputSchema: scn.OutputSchema,
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
 	}
+	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog)
+	if err != nil {
+		return res, err
+	}
+	req.Instructions = prompt
 	for res.Attempts < 2 {
 		res.Attempts++
 		out, err := e.drv.Model.Run(ctx, req)
@@ -51,6 +68,9 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 		res.Output, res.Usage = out.Output, addUsage(res.Usage, out.Usage)
 		res.Problem = checkOutput(out.Output, scn.OutputSchema)
+		if res.Problem == "" && len(objectSchema) > 0 {
+			res.Problem = e.evalStateOps(scn, objectSchema, input, out.Output)
+		}
 		if res.Problem == "" {
 			break
 		}
@@ -128,8 +148,12 @@ func (e *Engine) Judge(ctx context.Context, agent, modelClass string, criteria [
 	return out, usage, nil
 }
 
-func evalPrompt(scn Scenario, conn *Connection, override map[string]any) string {
+func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection, override map[string]any, catalog string) (string, error) {
 	params, docs := runContext(scn, conn)
+	docs, err := e.fillDocs(ctx, docs, catalog)
+	if err != nil {
+		return "", err
+	}
 	if len(override) > 0 {
 		merged := map[string]any{}
 		for k, v := range params {
@@ -140,5 +164,44 @@ func evalPrompt(scn Scenario, conn *Connection, override map[string]any) string 
 		}
 		params = merged
 	}
-	return Prompt(scn.Instructions, docs, params)
+	return Prompt(scn.Instructions, docs, params), nil
+}
+
+// evalStateOps applies the output's state_ops to the state of the case input, like step 5 of a run.
+func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.RawMessage) string {
+	ops, err := stateOps(output)
+	if err != nil || len(ops) == 0 {
+		return ""
+	}
+	if p := writable(runRow{Scn: scn}, ops); p != "" {
+		return p
+	}
+	var in struct {
+		Object *struct {
+			State  map[string]any `json:"state"`
+			Frozen bool           `json:"frozen"`
+		} `json:"object"`
+	}
+	if json.Unmarshal(input, &in) != nil || in.Object == nil || in.Object.Frozen {
+		return ""
+	}
+	fields, err := object.Fields(objectSchema)
+	if err != nil {
+		return "object schema: " + err.Error()
+	}
+	if in.Object.State == nil {
+		in.Object.State = map[string]any{}
+	}
+	res, problems := object.Apply(fields, in.Object.State, ops, nil)
+	if len(problems) > 0 {
+		return strings.Join(problems, "; ")
+	}
+	b, _ := json.Marshal(res.State)
+	if ps := object.CheckForm(objectSchema, b); len(ps) > 0 {
+		return "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	if ps := e.fieldChecks(fields, res.State, opFields(ops)); len(ps) > 0 {
+		return "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	return ""
 }

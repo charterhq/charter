@@ -325,6 +325,7 @@ export const ru: Messages = {
     menu: "Черновики",
     mine: "Мои черновики",
     new: "Новый агент",
+    copy: "Новый из этого",
     rename: "Переименовать",
     archive: "В архив",
     archiveTitle: (name: string) => `Убрать "${name}" в архив?`,

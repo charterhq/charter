@@ -19,6 +19,16 @@ func ParseView(name, text string) (*template.Template, error) {
 			return string(b), err
 		},
 		"lower": strings.ToLower,
+		// has says whether a list holds a value: has .catalog.models.classes "fast".
+		"has": func(list any, v any) bool {
+			xs, _ := list.([]any)
+			for _, x := range xs {
+				if x == v {
+					return true
+				}
+			}
+			return false
+		},
 		// lines splits a text into its non-empty lines, trimmed.
 		"lines": func(v any) []string {
 			s, _ := v.(string)
@@ -59,6 +69,9 @@ func RenderView(name, text string, d ParamsData) (string, error) {
 	}
 	if d.Ran == nil {
 		d.Ran = map[string]int64{}
+	}
+	if d.Stale == nil {
+		d.Stale = map[string]bool{}
 	}
 	var data map[string]any
 	b, err := json.Marshal(d)

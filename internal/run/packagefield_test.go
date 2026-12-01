@@ -1,0 +1,107 @@
+package run_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/run"
+)
+
+// packageSchema is the intake schema with a field that holds a package: x-charter-check: package.
+var packageSchema = strings.Replace(intakeSchema, `"notes":{"type":"string"},`,
+	`"notes":{"type":"string"},
+  "package":{"type":"array","x-charter-collection":true,"x-charter-check":"package",
+    "items":{"type":"object","required":["id"],"properties":{"id":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"}}}},`, 1)
+
+func packageFieldPackage() run.Package {
+	p := builderPackage()
+	p.Object.Schema = packageSchema
+	scn := p.Scenarios["intake"]
+	scn.OutputSchema = json.RawMessage(`{"type":"object","required":["reply"]}`)
+	p.Scenarios["intake"] = scn
+	return p
+}
+
+// packageItems turns files into items of the package collection.
+func packageItems(files []run.PublishFile) []map[string]any {
+	out := []map[string]any{}
+	for i, f := range files {
+		out = append(out, map[string]any{"id": fmt.Sprintf("f%d", i+1), "path": f.Path, "content": f.Content})
+	}
+	return out
+}
+
+var badPackage = `[{"id":"f1","path":"agent.yml","content":"kind: Agent\nmetadata: {name: x}"}]`
+
+// A field marked as a package is checked as a package whenever people or the model write it: a broken
+// package is refused, the model gets the problems once more; a draft that held a broken package
+// before the mark still takes edits of its other fields.
+func TestPackageField(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", packageFieldPackage())
+	good, _ := json.Marshal(packageItems(exampleFiles(t, "ticket-triage", nil)))
+	model := &stub.Model{Outputs: []string{
+		`{"reply":"built","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
+		`{"reply":"built again","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
+		`{"reply":"fixed","state_ops":[{"op":"set","field":"work","value":"sort tickets"}]}`,
+	}}
+	eng := startPublisherWith(t, pool, model)
+	ctx := context.Background()
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var invalid *run.InvalidError
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"package": {Value: json.RawMessage(badPackage), Rev: 0}}, "alice"); !errors.As(err, &invalid) ||
+		!strings.Contains(strings.Join(invalid.Problems, " "), "package") {
+		t.Fatalf("a broken package from a person: %v", err)
+	}
+	v, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"package": {Value: good, Rev: 0}}, "alice")
+	if err != nil {
+		t.Fatalf("a package that loads: %v", err)
+	}
+
+	// the model writes a broken package twice: the run is invalid and the state keeps the good one
+	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
+	runID, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "build it", run.Attachments{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, runID); status != run.StatusInvalid || !strings.Contains(runError(t, pool, runID), "package") {
+		t.Fatalf("status %s: %s", status, runError(t, pool, runID))
+	}
+	got, _ := eng.GetObject(ctx, obj.ID)
+	if b, _ := json.Marshal(got.State["package"]); !same(b, string(good)) || got.Rev != v.Rev {
+		t.Fatalf("a refused package changed the state: rev %d", got.Rev)
+	}
+
+	// a draft that held a broken package before the check still takes edits of other fields
+	if _, err := pool.Exec(ctx, `UPDATE objects SET state = jsonb_set(state, '{package}', $2::jsonb) WHERE id = $1`, obj.ID, badPackage); err != nil {
+		t.Fatal(err)
+	}
+	got, _ = eng.GetObject(ctx, obj.ID)
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"notes": {Value: json.RawMessage(`"later"`), Rev: got.Rev}}, "alice"); err != nil {
+		t.Fatalf("an edit of another field of an old draft: %v", err)
+	}
+
+	// evaluation applies the state_ops of a case as a run does
+	scn := packageFieldPackage().Scenarios["intake"]
+	scn.Object = &run.ScenarioObject{Writes: []string{"package"}}
+	model.Outputs = append(model.Outputs,
+		`{"reply":"x","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
+		`{"reply":"x","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`)
+	res, err := eng.Evaluate(ctx, "alert-triage", scn, nil, nil, json.RawMessage(`{"object":{"state":{}}}`),
+		run.EvalOptions{ObjectSchema: json.RawMessage(packageSchema)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Attempts != 2 || !strings.Contains(res.Problem, "state after state_ops: package:") {
+		t.Fatalf("a case with a broken package: %+v", res)
+	}
+}

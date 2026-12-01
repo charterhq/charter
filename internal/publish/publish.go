@@ -240,6 +240,12 @@ func registryErr(err error) error {
 	return err
 }
 
+// Check says whether the files load as a package; the registry is not read.
+func (p *Publisher) Check(files []run.PublishFile) error {
+	_, err := p.load(files)
+	return err
+}
+
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, objectAgent string) (run.PublishSummary, error) {
 	l, err := p.load(files)

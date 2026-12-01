@@ -125,6 +125,8 @@ type ScenarioObject struct {
 	Label  string   `json:"label"`
 	Reads  []string `json:"reads,omitempty"`
 	Writes []string `json:"writes,omitempty"`
+	// Checks is the path of a template over the object that writes what keeps the scenario from starting.
+	Checks string `json:"checks,omitempty"`
 }
 
 // View is a read-only rendering of the object: a template over it, drawn as preformatted text. A line
@@ -198,6 +200,8 @@ type Knowledge struct {
 	Repo string `json:"repo"`
 	Path string `json:"path"`
 	Ref  string `json:"ref,omitempty"`
+	// Builtin names a document the core writes when the model step starts: catalog.
+	Builtin string `json:"builtin,omitempty"`
 }
 
 type Budgets struct {
@@ -234,8 +238,10 @@ type Scenario struct {
 	InputSchema  json.RawMessage `json:"-"`
 	OutputSchema json.RawMessage `json:"-"`
 	Template     string          `json:"-"`
-	EvalCases    int             `json:"-"`
-	Cases        []Case          `json:"-"`
+	// ObjectChecks is the text of the spec.object.checks template.
+	ObjectChecks string `json:"-"`
+	EvalCases    int    `json:"-"`
+	Cases        []Case `json:"-"`
 }
 
 type ScenarioSpec struct {

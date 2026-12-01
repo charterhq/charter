@@ -46,6 +46,8 @@ type ActionView struct {
 	Ran      int64  `json:"ran"`
 	Running  bool   `json:"running"`
 	Stale    bool   `json:"stale"`
+	// Problems are what keeps the scenario from starting now, by the checks of the package.
+	Problems []string `json:"problems,omitempty"`
 }
 
 // stale says whether a field the scenario reads changed after rev other than by a run over the object.
@@ -95,6 +97,15 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	}
 	if !slices.Contains(conn.Scenarios, scenario) {
 		return "", fmt.Errorf("%s in %s: %w", scenario, o.Connection, ErrNotEnabled)
+	}
+	if i := slices.IndexFunc(o.Spec.Actions, func(a ObjectAction) bool { return a.Scenario == scenario }); o.Spec.Actions[i].Checks != "" {
+		cc, err := e.checkContext(ctx, tx, o)
+		if err != nil {
+			return "", err
+		}
+		if ps := actionProblems(o, o.Spec.Actions[i], cc); len(ps) > 0 {
+			return "", &NotReadyError{Problems: ps}
+		}
 	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario = $2 AND state <> 'done')`,
@@ -232,13 +243,85 @@ func ranAt(ctx context.Context, q interface {
 	return ran, running, ok.Err()
 }
 
+// checkContext is what templates of checks and views see beyond the object: the revisions scenarios
+// over the object left, which of them ran before a change of what they read, and the catalog of the
+// installation when a template asks for it.
+type checkContext struct {
+	ran     map[string]int64
+	running map[string]bool
+	stale   map[string]bool
+	catalog any
+}
+
+func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (checkContext, error) {
+	ran, running, err := ranAt(ctx, tx, o.ID)
+	if err != nil {
+		return checkContext{}, err
+	}
+	cc := checkContext{ran: ran, running: running, stale: map[string]bool{}}
+	for _, a := range o.Spec.Actions {
+		if ran[a.Scenario] == 0 {
+			continue
+		}
+		s, err := stale(ctx, tx, o.ID, ran[a.Scenario], nonNil(a.Reads))
+		if err != nil {
+			return cc, err
+		}
+		cc.stale[a.Scenario] = s
+	}
+	if o.Spec.usesCatalog() {
+		c, err := e.Catalog(ctx)
+		if err != nil {
+			return cc, err
+		}
+		cc.catalog = c
+	}
+	return cc, nil
+}
+
+// usesCatalog: a template of the object reads .catalog, so the catalog is worth reading.
+func (s ObjectSpec) usesCatalog() bool {
+	has := func(t string) bool { return strings.Contains(t, ".catalog") }
+	for _, v := range s.Views {
+		if has(v.Template) {
+			return true
+		}
+	}
+	for _, t := range s.Transitions {
+		if has(t.Checks) {
+			return true
+		}
+	}
+	for _, a := range s.Actions {
+		if has(a.Checks) {
+			return true
+		}
+	}
+	return false
+}
+
+func (cc checkContext) data(o objectRow) object.ParamsData {
+	return object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title, Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: o.Stage,
+		Ran: cc.ran, Stale: cc.stale, Catalog: cc.catalog}
+}
+
 // transitionProblems renders the checks of a transition over the object: one problem a line.
-func transitionProblems(o objectRow, tr TransitionView, ran map[string]int64) []string {
-	if tr.Checks == "" {
+func transitionProblems(o objectRow, tr TransitionView, cc checkContext) []string {
+	d := cc.data(o)
+	d.From, d.To = tr.From, tr.To
+	return renderProblems("checks "+tr.To, tr.Checks, d)
+}
+
+// actionProblems renders the checks of a scenario over the object.
+func actionProblems(o objectRow, a ObjectAction, cc checkContext) []string {
+	return renderProblems("checks "+a.Scenario, a.Checks, cc.data(o))
+}
+
+func renderProblems(name, text string, d object.ParamsData) []string {
+	if text == "" {
 		return nil
 	}
-	out, err := object.RenderView("checks "+tr.To, tr.Checks, object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title,
-		Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: tr.From, To: tr.To, Ran: ran})
+	out, err := object.RenderView(name, text, d)
 	if err != nil {
 		return []string{"checks: " + err.Error()}
 	}

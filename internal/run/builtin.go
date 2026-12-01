@@ -74,6 +74,8 @@ func (e *PublishError) Error() string {
 // Packages publishes packages made of an object's files. The implementation lives outside the engine
 // (internal/publish), which loads packages with the code that loads them from Git.
 type Packages interface {
+	// Check says whether the files load as a package, without the registry.
+	Check(files []PublishFile) error
 	// Prepare checks the files and what the registry holds now, without writing, and says what the
 	// publication will do. objectAgent is the agent of the object: it may not publish over itself.
 	Prepare(ctx context.Context, files []PublishFile, objectAgent string) (PublishSummary, error)
@@ -218,4 +220,33 @@ func (e *Engine) CheckPublisher(ctx context.Context, waitID, by string, publishe
 		return err
 	}
 	return e.pkgs.MayPublish(ctx, files, by, platform)
+}
+
+// fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a
+// package field must load as a package. Without a publisher nothing checks packages.
+func (e *Engine) fieldChecks(fields []object.Field, state map[string]any, changed []string) []string {
+	if e.pkgs == nil {
+		return nil
+	}
+	touched := map[string]bool{}
+	for _, c := range changed {
+		f, _, _ := strings.Cut(c, "/")
+		touched[f] = true
+	}
+	var ps []string
+	for _, f := range fields {
+		if f.Check != object.CheckPackage || !touched[f.Name] {
+			continue
+		}
+		b, _ := json.Marshal(state[f.Name])
+		var files []PublishFile
+		_ = json.Unmarshal(b, &files)
+		if len(files) == 0 {
+			continue // an emptied package is no package to check
+		}
+		if err := e.pkgs.Check(files); err != nil {
+			ps = append(ps, f.Name+": "+err.Error())
+		}
+	}
+	return ps
 }

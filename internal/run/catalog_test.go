@@ -1,0 +1,106 @@
+package run_test
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/run"
+)
+
+// The catalog names what the installation can run and the agents published here, never addresses or
+// settings; a model reads it as knowledge, templates read it as .catalog.
+func TestCatalog(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", builderPackage())
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	cfg := testConfig()
+	cfg.Catalog = run.CatalogBase{Receivers: []string{"alertmanager"}, ModelClasses: []string{"fast"}, Channels: []string{"chat"}}
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	c, err := eng.Catalog(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(c)
+	s := string(b)
+	for _, want := range []string{`"alertmanager"`, `"fast"`, `"chat"`, `"alert-triage"`, `"message:requests"`, `"launch_types":["event","schedule","message","call","object"]`} {
+		if !strings.Contains(s, want) {
+			t.Fatalf("no %s in %s", want, s)
+		}
+	}
+	for _, never := range []string{"http", "CHARTER_", "token", "@transition"} {
+		if strings.Contains(s, never) {
+			t.Fatalf("the catalog shows %s: %s", never, s)
+		}
+	}
+}
+
+// A scenario over the object waits for its checks: the snapshot shows what keeps it, the command is
+// refused with not_ready; a person's edit after a run makes that scenario stale for the templates.
+func TestObjectRunChecks(t *testing.T) {
+	pool := newDB(t)
+	p := builderPackage()
+	review := intake
+	review.Name, review.Triggers = "review", []run.Trigger{{Type: "object", Source: "review"}}
+	review.Object = &run.ScenarioObject{Label: "Review", Reads: []string{"work"}}
+	p.Scenarios["review"] = review
+	build := intake
+	build.Name, build.Triggers = "build", []run.Trigger{{Type: "object", Source: "review"}}
+	build.Object = &run.ScenarioObject{Label: "Build", Writes: []string{"notes"}}
+	p.Scenarios["build"] = build
+	p.Object.Actions = []run.ObjectAction{{Scenario: "review", Label: "Review", Reads: []string{"work"}},
+		{Scenario: "build", Label: "Build", Checks: `{{if not .state.work}}no work yet{{end}}
+{{if not .ran.review}}review first{{else if .stale.review}}review again{{end}}
+{{if not (has .catalog.launch_types "object")}}no object launches{{end}}`}}
+	conn := p.Connections["platform"]
+	conn.Scenarios = []string{"intake", "review", "build"}
+	p.Connections["platform"] = conn
+	applyPackage(t, pool, "1.0.0", p)
+	model := &stub.Model{Outputs: []string{`{"reply":"looks fine"}`, `{"reply":"built"}`}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	ctx := context.Background()
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, "alice")
+
+	problems := func() []string {
+		v, err := eng.GetObject(ctx, obj.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, a := range v.Actions {
+			if a.Scenario == "build" {
+				return a.Problems
+			}
+		}
+		t.Fatal("no build action")
+		return nil
+	}
+	if ps := problems(); strings.Join(ps, "|") != "no work yet|review first" {
+		t.Fatalf("problems %q", ps)
+	}
+	var notReady *run.NotReadyError
+	if _, err := eng.StartObjectRun(ctx, obj.ID, "build", 0, "alice"); !errors.As(err, &notReady) {
+		t.Fatalf("a scenario that is not ready: %v", err)
+	}
+	v, _ := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"triage"`), Rev: 0}}, "alice")
+	id, err := eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	if ps := problems(); len(ps) != 0 {
+		t.Fatalf("ready to build: %q", ps)
+	}
+	v, _ = eng.GetObject(ctx, obj.ID)
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"triage alerts"`), Rev: v.Rev}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	if ps := problems(); strings.Join(ps, "|") != "review again" {
+		t.Fatalf("after a person's edit: %q", ps)
+	}
+}

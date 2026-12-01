@@ -21,6 +21,9 @@ func loadKnowledge(fsys fs.FS, p *Package, ps *Problems) {
 	p.Knowledge = map[string]string{}
 	total := 0
 	read := func(file string, k Knowledge) {
+		if k.Builtin != "" {
+			return // the core writes it at the model step
+		}
 		if k.Repo != "" {
 			ps.add(file, "knowledge %s: sources in other repositories are not supported by this core: put the file into knowledge/ or give the agent a tool that searches it", k.Path)
 			return
@@ -161,6 +164,10 @@ func knowledgeDocs(p *Package, ks []Knowledge) []run.Doc {
 	var out []run.Doc
 	seen := map[string]bool{}
 	for _, k := range ks {
+		if k.Builtin != "" {
+			out = append(out, run.Doc{Path: run.BuiltinDoc + k.Builtin})
+			continue
+		}
 		f := path.Clean(k.Path)
 		if seen[f] {
 			continue

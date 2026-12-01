@@ -322,6 +322,7 @@ export const en = {
     menu: "Drafts",
     mine: "My drafts",
     new: "New agent",
+    copy: "New from this one",
     rename: "Rename",
     archive: "Archive",
     archiveTitle: (name: string) => `Archive "${name}"?`,
