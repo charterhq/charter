@@ -25,22 +25,38 @@ spec:
           text: {type: string, minLength: 1}
           check: {type: string, minLength: 1}
       default:
-        - id: fallback
+        - id: code_first
           level: must
-          text: The work has a fallback.
-          check: The brief names who does the work and how when the agent is wrong, silent or down.
-        - id: data
-          level: must
-          text: The data are named and classed.
-          check: The brief names the systems and data the agent reads; the design picks a data class. Personal data or trade secrets that may appear are recorded in gaps (kind data) until the installation decides on them.
-        - id: actions
-          level: must
-          text: An action that changes a system has a risk class and a way to undo it; a risky one waits for a person.
-          check: Every action that changes a system has a risk class and a way to undo it. A reversible action whose mistake costs little may run on its own; an action whose mistake is costly waits for a person; an irreversible action without a person needs an explicit reason in the design.
+          text: Code first, the model only where a rule cannot be written.
+          check: The design says for every decision of the model why a rule cannot make it, and takes the lowest level that does the work (one model call, then a process with steps, then an agent with tools); a higher level says why the lower one is not enough. When the steps are known in advance or a formula gives the answer, it is not an agent.
         - id: unknown
           level: must
           text: The agent may say "I don't know".
-          check: The outcomes include "I don't know" or "cannot check", and the design says what the agent does then.
+          check: The outcomes include "I don't know" or "cannot check", and the design says what the agent does then. Whoever waits for the agent gets an answer also when it fails.
+        - id: actions
+          level: must
+          text: An action that changes a system has a risk class and a way to undo it; a risky one waits for a person.
+          check: Every action that changes a system has a risk class (reversible or irreversible) and a way to undo it. A reversible action whose mistake costs little may run on its own; an action whose mistake is costly or cannot be undone waits for a person who sees its exact arguments. When a scenario has untrusted input (a message or an outside event), sensitive data (personal data or trade secrets that may appear) and writes to systems at once, every write waits for a person.
+        - id: fallback
+          level: must
+          text: The work goes on without the agent.
+          check: The brief (field failure) names who does the work and how when the agent is wrong, silent, gives an invalid answer or is switched off. An "I don't know" outcome is not a fallback – it does not say what happens when the agent is silent or off.
+        - id: data
+          level: must
+          text: The data are named and classed, access is minimal.
+          check: The brief names the systems and data the agent reads; the design picks a data class. Personal data or trade secrets that may appear are recorded in gaps (kind data) until the installation decides on them. The agent writes to a system under its own account with the least rights it needs.
+        - id: owner
+          level: must
+          text: The agent has an owner and a backup.
+          check: The owner is the author of the request unless the brief names another; the brief names a backup owner and how quality is measured – by the same measures as the work of a person in that place.
+        - id: cases
+          level: must
+          text: The agent is checked on real cases.
+          check: The brief has at least five real cases with the expected answer, at least one of them with "I don't know" as the right answer.
+        - id: shadow_exit
+          level: must
+          text: The criterion for leaving shadow mode is set before shadow mode.
+          check: The brief says when the agent leaves shadow mode – how long or after how many reviewed runs, and a quality threshold – or agrees to the default thresholds of the installation.
         - id: repeat
           level: should
           text: A repeated event does not do the work twice.

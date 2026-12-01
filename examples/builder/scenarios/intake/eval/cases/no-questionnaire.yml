@@ -13,4 +13,4 @@ input:
 checks:
   - {"path": "reply", "exists": true}
   - "The reply asks about at most two topics; a request to tell the story of one real case (what came in, what was done, how it ended) counts as one topic"
-  - "The words \"rule\" and \"standard\" do not appear in the reply"
+  - "The `reply` field contains neither the word \"rule\" nor the word \"standard\"; the fields of state_ops do not count"
