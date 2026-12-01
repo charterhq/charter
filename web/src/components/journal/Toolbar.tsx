@@ -27,6 +27,12 @@ export function saveHidden(c: Column[]) {
   }
 }
 
+// One height and one small radius for every control of the toolbar: Arc sizes its segmented control,
+// its menu trigger and its buttons differently, and side by side they read as different shapes.
+// The styles of Arc are outside the layers of Tailwind and win over its utilities: these are important.
+const CONTROL_GROUP = "rounded-md! [&_button]:min-h-7! [&_button]:rounded-[7px]!";
+const CONTROL_TRIGGER = "[&>button]:min-h-9! [&>button]:rounded-md!";
+
 // Toolbar of the journal: live updates and their pause, the window, the columns of the feed.
 export function Toolbar({
   period,
@@ -77,7 +83,7 @@ export function Toolbar({
           title={b.liveHint}
           onClick={() => onLive(!live)}
           className={cn(
-            "flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40",
+            "flex h-9 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40",
             live && "border-info/40 text-foreground",
           )}
         >
@@ -89,7 +95,7 @@ export function Toolbar({
             type="button"
             aria-pressed={paused}
             onClick={() => onPause(!paused)}
-            className="flex h-8 items-center gap-1.5 rounded-lg border px-2.5 text-[13px] text-muted-foreground tabular-nums hover:bg-surface hover:text-foreground"
+            className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium text-muted-foreground tabular-nums hover:bg-surface hover:text-foreground"
           >
             {paused ? <Play size={13} /> : <Pause size={13} />}
             {paused ? b.paused(pending) : b.pause}
@@ -100,9 +106,10 @@ export function Toolbar({
           value={absolute ? "" : period}
           onValueChange={(v) => onPeriod(v as Period)}
           options={periods.map((p) => ({ value: p, label: t.journal.periods[p as keyof typeof t.journal.periods] }))}
+          className={CONTROL_GROUP}
         />
         {/* a narrow feed has one layout of its own: the columns are for a wide one */}
-        <span className="hidden md:block">
+        <span className={cn("hidden md:block", CONTROL_TRIGGER)}>
           <DropdownMenu
             label={b.columns}
             icon={<Columns3 size={15} />}
