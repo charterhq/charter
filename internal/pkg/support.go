@@ -76,6 +76,8 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.fallback", Described, ""},
 	{"Agent", "spec.review_every_days", Described, ""},
 	{"Agent", "spec.journal.bodies", Executed, "false – steps without bodies"},
+	{"Agent", "spec.outcomes", Executed, "results of runs in the journal"},
+	{"Agent", "spec.object.transitions.outcome", Executed, "the result a transition sets on its run"},
 	{"Agent", "spec.exceptions", Described, ""},
 
 	{"Scenario", "metadata.name", Executed, ""},
@@ -101,6 +103,8 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.autonomy", Executed, "advise never runs an action"},
 	{"Scenario", "spec.action", Executed, "runs once, after checks and approval"},
 	{"Scenario", "spec.action_input", Executed, "no field in the output means an answer without an action"},
+	{"Scenario", "spec.outcomes", Executed, "narrows the results of the agent; [] – none declared"},
+	{"Scenario", "spec.action_outcome", Executed, "the result a successful action sets"},
 	{"Scenario", "spec.approval.required", Executed, ""},
 	{"Scenario", "spec.approval.approvers", Unsupported, "anyone the channel lets press the button approves"},
 	{"Scenario", "spec.approval.timeout", Executed, ""},

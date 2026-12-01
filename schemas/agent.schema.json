@@ -149,6 +149,19 @@
           "additionalProperties": false,
           "properties": {"bodies": {"type": "boolean"}}
         },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "polarity"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+              "label": {"type": "string", "minLength": 1},
+              "polarity": {"enum": ["positive", "negative", "neutral"]}
+            }
+          }
+        },
         "exceptions": {
           "type": "array",
           "items": {

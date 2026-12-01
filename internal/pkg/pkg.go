@@ -82,7 +82,16 @@ type AgentSpec struct {
 	ReviewEveryDays int            `json:"review_every_days"`
 	Exceptions      []Exception    `json:"exceptions,omitempty"`
 	Journal         *AgentJournal  `json:"journal,omitempty"`
+	Outcomes        []Outcome      `json:"outcomes,omitempty"`
 	Extra           map[string]any `json:"-"`
+}
+
+// Outcome is a result a run of the agent may come to (spec.outcomes): the core knows its polarity,
+// the words are the package's.
+type Outcome struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Polarity string `json:"polarity"`
 }
 
 // AgentJournal is how the journal keeps the runs of the agent. Bodies false keeps the steps without
@@ -148,6 +157,8 @@ type Transition struct {
 	// Checks is a template over the object that writes what keeps the transition from starting, one
 	// line each; nothing written – it may start.
 	Checks string `json:"checks,omitempty"`
+	// Outcome is the result of the agent the transition sets on its run.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // Stage is a stage of the object and the artifacts it produces.
@@ -253,6 +264,10 @@ type ScenarioSpec struct {
 	// A parameter without a default must be set by every connection that enables the scenario.
 	Params   map[string]json.RawMessage `json:"params,omitempty"`
 	Response *Response                  `json:"response,omitempty"`
+	// Outcomes narrow the results of the agent for the scenario: nil – all of them, empty – none
+	// declared. ActionOutcome is the result a successful action sets.
+	Outcomes      *[]string `json:"outcomes,omitempty"`
+	ActionOutcome string    `json:"action_outcome,omitempty"`
 }
 
 // Response says how the answer is shown to people.

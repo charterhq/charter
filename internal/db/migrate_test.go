@@ -222,7 +222,8 @@ func TestJournalMigration(t *testing.T) {
 	if n := count(`SELECT count(*) FROM pg_index WHERE NOT indisvalid`); n != 0 {
 		t.Fatalf("%d invalid indexes after up", n)
 	}
-	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_idx', 'runs_updated_idx', 'runs_open_idx',
+	// the covering index of 00014 is swapped for the one with results by 00018
+	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_v2_idx', 'runs_updated_idx', 'runs_open_idx',
 		'run_steps_one_running_idx', 'journal_events_run_idx', 'journal_events_at_idx')`); n != 6 {
 		t.Fatalf("%d journal indexes of 6", n)
 	}
@@ -275,5 +276,59 @@ func TestBodiesMigration(t *testing.T) {
 	var n int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM run_step_bodies`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("body left after its step: %d %v", n, err)
+	}
+}
+
+// The results of runs: their table and columns, and the covering index of the journal swapped for one
+// with the columns of results; Down brings the old index back.
+func TestOutcomesMigration(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	count := func(sql string) int {
+		t.Helper()
+		var n int
+		if err := pool.QueryRow(ctx, sql).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	valid := func(name string) int {
+		return count(`SELECT count(*) FROM pg_index WHERE indexrelid = to_regclass('` + name + `') AND indisvalid`)
+	}
+	cols := `SELECT count(*) FROM information_schema.columns WHERE table_name = 'runs'
+		AND column_name IN ('outcomes_declared', 'outcome_id', 'outcome_polarity', 'outcome_source', 'outcome_at', 'eff_polarity')`
+	if count(cols) != 6 || count(`SELECT count(*) FROM pg_tables WHERE tablename = 'run_outcomes'`) != 1 {
+		t.Fatal("no columns or table of results after migrate")
+	}
+	if valid("runs_journal_v2_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_idx'`) != 0 {
+		t.Fatal("the covering index is not swapped")
+	}
+	if _, err := p.DownTo(ctx, 16); err != nil {
+		t.Fatal(err)
+	}
+	if valid("runs_journal_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_v2_idx'`) != 0 || count(cols) != 0 {
+		t.Fatal("down does not bring the old index and schema back")
+	}
+	// a build killed half way leaves an invalid index: the next run drops and builds it again
+	if _, err := pool.Exec(ctx, `ALTER TABLE runs ADD COLUMN outcomes_declared boolean NOT NULL DEFAULT false, ADD COLUMN outcome_id text,
+		ADD COLUMN outcome_polarity text, ADD COLUMN outcome_source text, ADD COLUMN eff_polarity text`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `CREATE INDEX runs_journal_v2_idx ON runs (received_at)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE pg_index SET indisvalid = false WHERE indexrelid = 'runs_journal_v2_idx'::regclass`); err != nil {
+		t.Skip("cannot mark an index invalid here:", err)
+	}
+	if _, err := pool.Exec(ctx, `ALTER TABLE runs DROP COLUMN outcomes_declared, DROP COLUMN outcome_id, DROP COLUMN outcome_polarity,
+		DROP COLUMN outcome_source, DROP COLUMN eff_polarity`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if valid("runs_journal_v2_idx") != 1 {
+		t.Fatal("the invalid index is not built again")
 	}
 }

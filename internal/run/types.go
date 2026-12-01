@@ -131,6 +131,27 @@ type Scenario struct {
 	// NoJournalBodies keeps the steps of its runs without bodies (spec.journal.bodies: false of the
 	// agent). Inverted so that versions stored before the field keep their bodies.
 	NoJournalBodies bool `json:"no_journal_bodies,omitempty"`
+	// Outcomes are the results a run of the scenario may come to, as the package declares them; none –
+	// results are not declared. ActionOutcome is the result a successful action sets.
+	Outcomes      []Outcome `json:"outcomes,omitempty"`
+	ActionOutcome string    `json:"action_outcome,omitempty"`
+}
+
+// Outcome is a result a run may come to: its id, its words for people and whether it is good.
+type Outcome struct {
+	ID       string `json:"id"`
+	Label    string `json:"label"`
+	Polarity string `json:"polarity"` // positive, negative, neutral
+}
+
+// outcome finds a declared result by id.
+func (s Scenario) outcome(id string) (Outcome, bool) {
+	for _, o := range s.Outcomes {
+		if o.ID == id {
+			return o, true
+		}
+	}
+	return Outcome{}, false
 }
 
 // ScenarioObject: what a scenario started over an object sees and may change. Reads are the fields
@@ -157,6 +178,8 @@ type Transition struct {
 	Params string `json:"params"`
 	// ResultArtifacts is the path in the tool's answer to the array of artifacts it made: ".artifacts".
 	ResultArtifacts string `json:"result_artifacts,omitempty"`
+	// Outcome is the result the transition sets on its run once it is done; empty – none.
+	Outcome string `json:"outcome,omitempty"`
 }
 
 // Doc is a knowledge file that goes into the model context.

@@ -27,25 +27,33 @@ var indexes = goose.NewGoMigration(14,
 	&goose.GoFunc{RunDB: createJournalIndexes},
 	&goose.GoFunc{RunDB: dropJournalIndexes})
 
-// createJournalIndexes drops an index a killed build left invalid – IF NOT EXISTS would keep it as it
-// is – and builds the missing ones.
+// createJournalIndexes builds the indexes of the journal that are missing.
 func createJournalIndexes(ctx context.Context, db *sql.DB) error {
 	for _, ix := range journalIndexes {
-		var invalid bool
-		err := db.QueryRowContext(ctx, `
-			SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass($1) AND NOT indisvalid)`,
-			ix.name).Scan(&invalid)
-		if err != nil {
-			return fmt.Errorf("check index %s: %w", ix.name, err)
+		if err := concurrently(ctx, db, ix.name, ix.create); err != nil {
+			return err
 		}
-		if invalid {
-			if _, err := db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+ix.name); err != nil {
-				return fmt.Errorf("drop invalid index %s: %w", ix.name, err)
-			}
+	}
+	return nil
+}
+
+// concurrently builds an index without locking writes; an index a killed build left invalid is dropped
+// first – IF NOT EXISTS would keep it as it is.
+func concurrently(ctx context.Context, db *sql.DB, name, create string) error {
+	var invalid bool
+	err := db.QueryRowContext(ctx, `
+		SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass($1) AND NOT indisvalid)`,
+		name).Scan(&invalid)
+	if err != nil {
+		return fmt.Errorf("check index %s: %w", name, err)
+	}
+	if invalid {
+		if _, err := db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
+			return fmt.Errorf("drop invalid index %s: %w", name, err)
 		}
-		if _, err := db.ExecContext(ctx, ix.create); err != nil {
-			return fmt.Errorf("create index %s: %w", ix.name, err)
-		}
+	}
+	if _, err := db.ExecContext(ctx, create); err != nil {
+		return fmt.Errorf("create index %s: %w", name, err)
 	}
 	return nil
 }

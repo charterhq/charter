@@ -52,7 +52,8 @@ func Compile(p *Package) (json.RawMessage, error) {
 				Name: run.TransitionPrefix + tr.To, Level: 2, Autonomy: "act", Action: tr.Action, Approval: ra,
 				Memory: p.Agent.Spec.Memory, Instructions: "transition " + tr.From + " -> " + tr.To, NoJournalBodies: p.Agent.Spec.NoBodies(),
 				Transition: &run.Transition{From: tr.From, To: tr.To, Requires: tr.Requires, Params: p.TransitionParams[tr.To],
-					ResultArtifacts: tr.ResultArtifacts},
+					ResultArtifacts: tr.ResultArtifacts, Outcome: tr.Outcome},
+				Outcomes: transitionOutcomes(p, tr),
 			}
 			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
 				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
@@ -78,6 +79,8 @@ func Compile(p *Package) (json.RawMessage, error) {
 			Memory:          p.Agent.Spec.Memory,
 			Knowledge:       knowledgeDocs(p, p.Agent.Spec.Knowledge),
 			NoJournalBodies: p.Agent.Spec.NoBodies(),
+			Outcomes:        scenarioOutcomes(p, s),
+			ActionOutcome:   s.Spec.ActionOutcome,
 		}
 		if len(s.Spec.Params) > 0 {
 			rs.Params = ParamDefaults(s.Spec.Params)

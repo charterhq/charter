@@ -149,6 +149,8 @@
             "act"
           ]
         },
+        "outcomes": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}},
+        "action_outcome": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
         "action_input": {
           "type": "string",
           "minLength": 1,
