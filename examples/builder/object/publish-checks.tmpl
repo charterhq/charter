@@ -6,6 +6,11 @@ the package was not built by "Build the package"
 the package is not checked yet: run "Check the package"
 {{- else if lt .ran.conform .ran.describe}}
 the package changed after the check: run "Check the package" again
+{{- else if .stale.conform}}
+the package or the design changed after the check: run "Check the package" again
+{{- end}}
+{{- if and .ran.describe .stale.describe}}
+the design changed after the package was built: run "Build the package" again
 {{- end}}
 {{- range .state.package_remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
 open gap in the package: {{.text}}

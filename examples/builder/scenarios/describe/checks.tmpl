@@ -1,0 +1,39 @@
+{{- $s := .state -}}
+{{- if not $s.need}}
+decide first whether an agent is needed
+{{- else if eq $s.need "not_needed"}}
+the design says no agent is needed
+{{- else if eq $s.need "impossible"}}
+the design says the agent is impossible
+{{- end}}
+{{- range $s.inputs}}{{if not .origin}}
+input {{.id}} has no source
+{{- end}}{{else}}
+no inputs yet
+{{- end}}
+{{- if not $s.decision}}
+the model decision is not named
+{{- end}}
+{{- $unknown := false}}
+{{- range $s.outcomes}}{{if eq .kind "unknown"}}{{$unknown = true}}{{end}}{{if not .cases}}
+outcome {{.id}} has no case
+{{- end}}{{end}}
+{{- if not $unknown}}
+no "I don't know" outcome
+{{- end}}
+{{- if not .ran.understand}}
+run "Understanding test" first
+{{- else if .stale.understand}}
+the brief changed after "Understanding test": run it again
+{{- end}}
+{{- if not .ran.critique}}
+run "Design critic" first
+{{- else if .stale.critique}}
+the design changed after "Design critic": run it again
+{{- end}}
+{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
+open gap of the critic: {{.text}}
+{{- end}}{{end}}
+{{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}
+model class {{.}} is not in this installation
+{{- end}}{{end}}

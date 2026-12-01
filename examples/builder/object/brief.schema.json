@@ -231,6 +231,9 @@
         "impossible"
       ],
       "x-charter-node": "note",
+      "x-charter-clone": {
+        "set": "extend"
+      },
       "x-charter-short": "Need",
       "title": "Is an agent needed",
       "description": "Needed, extend an existing agent, not needed (a rule, a script or a schedule does it), or impossible (no way to check its quality, or an error is unacceptable without a person)."
@@ -480,6 +483,7 @@
     "understanding": {
       "type": "string",
       "x-charter-node": "none",
+      "x-charter-clone": "skip",
       "x-charter-short": "Retelling",
       "title": "How the expert understood the agent",
       "description": "The retelling of an expert who saw only the brief: what the agent does, when it starts, what it does not do."
@@ -487,6 +491,7 @@
     "remarks": {
       "type": "array",
       "x-charter-node": "none",
+      "x-charter-clone": "skip",
       "x-charter-short": "Remarks",
       "title": "Critic remarks",
       "description": "What the design critic found: gaps and doubts.",
@@ -535,10 +540,12 @@
     "package": {
       "type": "array",
       "x-charter-node": "none",
+      "x-charter-clone": "skip",
       "x-charter-short": "Package",
       "title": "Agent package",
       "description": "The files of the agent package the builder wrote from the design.",
       "x-charter-collection": true,
+      "x-charter-check": "package",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -563,6 +570,7 @@
     "package_remarks": {
       "type": "array",
       "x-charter-node": "none",
+      "x-charter-clone": "skip",
       "x-charter-short": "Package check",
       "title": "Package against the design",
       "description": "Where the package departs from the design.",

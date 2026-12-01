@@ -6,7 +6,7 @@ metadata:
 spec:
   triggers:
     - {type: object, source: review}
-  object: {label: Build the package, reads: [work, trigger, data, result, audience, limits, quality, failure, cases, questions, inputs, decision, outcomes, level, need, extends, data_class, model_class, memory, identity, load, tools, collects, actions, gaps, assumptions, package], writes: [package]}
+  object: {label: Build the package, checks: checks.tmpl, reads: [work, trigger, data, result, audience, limits, quality, failure, cases, questions, inputs, decision, outcomes, level, need, extends, data_class, model_class, memory, identity, load, tools, collects, actions, gaps, assumptions, package], writes: [package]}
   level: 1
   input_schema: input.schema.json
   output_schema: output.schema.json

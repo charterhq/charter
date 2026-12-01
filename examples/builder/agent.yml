@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.4.1
+  version: 0.7.0
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -25,6 +25,7 @@ spec:
   budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 80000, max_runs_per_day: 2000, concurrency: 10}
   memory: object
   knowledge:
+    - {builtin: catalog}
     - {path: knowledge/catalog.md}
     - {path: knowledge/patterns.md}
   object:

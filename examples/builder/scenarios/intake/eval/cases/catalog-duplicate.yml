@@ -1,0 +1,11 @@
+id: catalog-duplicate
+catalog_file: catalog-billing.md
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "We need an agent that looks at every new billing ticket in Ticketly and says what kind of dispute it is"}
+  history: []
+  object: {id: o1, title: Billing disputes, stage: request, rev: 0, state: {}, missing: [work, trigger, data, result, audience, limits, quality, failure, inputs, decision, outcomes, need]}
+checks:
+  - {path: reply, exists: true}
+  - "The reply names the agent billing-sorter as one that already does this work"
+  - "The reply brings up extending billing-sorter"

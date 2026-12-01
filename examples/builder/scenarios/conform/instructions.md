@@ -11,7 +11,7 @@ Compare and look for departures:
 
 Priority:
 
-- "gap" – the package does something the design does not allow (an extra tool, an action without approval, a missing "unknown"), or leaves out something the design needs;
+- "gap" – the package does something the design does not allow (an extra tool or function, an action that runs without the approval the design asks for, a missing "unknown"), or leaves out something the design needs; an action that lost its approval is always a gap;
 - "doubt" – the package differs in a way that may be fine (a default the design did not set, a wording).
 
 Each remark is `{"op":"put","field":"package_remarks","id":"pN","value":{"priority":"...","about":"<path of the file>","text":"<what departs from the design and how to fix it>","status":"open"}}`. Return an earlier remark that the package now fixes with the same id and status "closed". Do not repeat a remark under a new id. Do not judge the design itself – only whether the package follows it.

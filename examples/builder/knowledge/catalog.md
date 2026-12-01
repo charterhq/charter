@@ -1,4 +1,4 @@
-# What Charter can run
+# How Charter runs agents
 
 How Charter starts an agent and what it gives the agent. Anything a design needs that is not here is a gap (the `gaps` field), not a reason to refuse the agent or to bend it to what exists.
 
@@ -20,9 +20,9 @@ How Charter starts an agent and what it gives the agent. Anything a design needs
 - Answers can go to a shadow channel first: nothing is executed while the agent is checked on real traffic.
 - A repeated event with the same input does not start a second run: Charter keys runs by the scenario and the input. A changed input (an edited ticket, a new message) is a new run.
 
-## Tools of this installation
+## What this installation has
 
-None yet. An agent that has to read or change another system needs a tool for it: record it as a gap.
+The catalog document lists what this installation has right now: the receivers of events, the model classes, the tools and the agents already working. Check every input, tool and model class against it; what it does not list is a gap.
 
 ## Model and data classes
 

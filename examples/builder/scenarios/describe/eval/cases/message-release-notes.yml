@@ -11,5 +11,6 @@ checks:
   - {"path": "state_ops", "exists": true}
   - "The scenario.yml put in state_ops has a trigger of type message"
   - "The agent.yml put in state_ops has memory thread"
-  - "No file put in state_ops declares tools or an action"
+  - "The agent.yml put in state_ops lists no tool with functions"
   - "The output.schema.json put in state_ops has an enum with exactly the values answered and unknown"
+  - "The scenario.yml put in state_ops has no action field"
