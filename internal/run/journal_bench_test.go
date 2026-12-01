@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"sort"
+	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
@@ -29,7 +30,9 @@ func TestSC004Bench(t *testing.T) {
 	}
 	for series := 1; series <= last; series++ {
 		pool := newDB(t)
-		applyAgent(t, pool, advise)
+		scn := advise
+		scn.Instructions = strings.Repeat("Triage alerts of the SRE team: say whether the alert is noise. ", 40)
+		applyAgent(t, pool, scn)
 		steps := make([][]driver.StepEvent, runs)
 		for i := range steps {
 			steps[i] = sc004Events()
@@ -72,6 +75,16 @@ func TestSC004Bench(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		t.Logf("SC004 series=%d median_ms=%.1f dropped=%d", series, ms[len(ms)/2], dropped)
+		// sizes on disk (bodies are compressed by TOAST) and the raw size of the kept text
+		var bodies, instructions, raw int64
+		if exists {
+			if err := pool.QueryRow(ctx, `SELECT pg_total_relation_size('run_step_bodies'), pg_total_relation_size('run_instructions'),
+				(SELECT coalesce(sum(octet_length(coalesce(input, '')) + octet_length(coalesce(output, ''))), 0) FROM run_step_bodies)`).
+				Scan(&bodies, &instructions, &raw); err != nil {
+				t.Fatal(err)
+			}
+		}
+		t.Logf("SC004 series=%d median_ms=%.1f dropped=%d runs=%d bodies_disk=%d bodies_raw=%d instructions_disk=%d", series, ms[len(ms)/2],
+			dropped, runs, bodies, raw, instructions)
 	}
 }
