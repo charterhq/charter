@@ -91,3 +91,32 @@ func TestJournalBody(t *testing.T) {
 		t.Fatalf("outside the platform %d", code)
 	}
 }
+
+// The context of a model call and the neighbors of a run go through their routes; the context of a
+// step that is not a model call is 409 not_model_call.
+func TestJournalContextRoutes(t *testing.T) {
+	e, _ := journalEnv(t, journal.Options{})
+	ctx := context.Background()
+	_, out := call(t, e, "POST", "/v1/launches/raw?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",
+		map[string]any{"labels": map[string]string{"n": "1"}})
+	id := out["runs"].([]any)[0].(map[string]any)["run_id"].(string)
+	waitStatus(t, e, id)
+
+	var callSeq, stage int64
+	if err := e.pool.QueryRow(ctx, `SELECT min(seq) FILTER (WHERE kind = 'model_call'), min(seq) FILTER (WHERE kind = 'stage')
+		FROM run_steps WHERE run_id = $1`, id).Scan(&callSeq, &stage); err != nil {
+		t.Fatal(err)
+	}
+	path := func(seq int64) string { return fmt.Sprintf("/v1/journal/runs/%s/steps/%d/context", id, seq) }
+	code, c := call(t, e, "GET", path(callSeq), "kestra-token", nil)
+	if code != http.StatusOK || c["partial"] != true || len(c["calls"].([]any)) == 0 {
+		t.Fatalf("context %d %v", code, c)
+	}
+	if code, c = call(t, e, "GET", path(stage), "kestra-token", nil); code != http.StatusConflict || c["code"] != "not_model_call" {
+		t.Fatalf("context of a stage %d %v", code, c)
+	}
+	code, n := call(t, e, "GET", "/v1/journal/runs/"+id+"/neighbors", "kestra-token", nil)
+	if code != http.StatusOK || n["before"] == nil || n["after"] == nil {
+		t.Fatalf("neighbors %d %v", code, n)
+	}
+}

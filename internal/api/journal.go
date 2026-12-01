@@ -101,6 +101,32 @@ func (s *Server) journalBody(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, b)
 }
 
+// GET /v1/journal/runs/{id}/steps/{seq}/context: what a model call saw; the read goes to the audit.
+func (s *Server) journalContext(w http.ResponseWriter, r *http.Request) {
+	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
+	if err != nil {
+		writeErrCode(w, http.StatusNotFound, "not_found", journal.ErrStepNotFound.Error())
+		return
+	}
+	c, err := s.Journal.Context(r.Context(), caller(r.Context()), chi.URLParam(r, "id"), seq)
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	writeJSON(w, http.StatusOK, c)
+}
+
+// GET /v1/journal/runs/{id}/neighbors: the runs before and after it of the same object or conversation.
+func (s *Server) journalNeighbors(w http.ResponseWriter, r *http.Request) {
+	n, err := s.Journal.Neighbors(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		s.journalErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, n)
+}
+
 func (s *Server) journalErr(w http.ResponseWriter, err error) {
 	var br *journal.BadRequest
 	switch {
@@ -110,6 +136,8 @@ func (s *Server) journalErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusBadRequest, "bad_limit", err.Error())
 	case errors.Is(err, journal.ErrNotFound), errors.Is(err, journal.ErrStepNotFound):
 		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
+	case errors.Is(err, journal.ErrNotModelCall):
+		writeErrCode(w, http.StatusConflict, "not_model_call", err.Error())
 	case errors.Is(err, journal.ErrUnavailable):
 		writeErrCode(w, http.StatusServiceUnavailable, "unavailable", err.Error())
 	default:

@@ -137,9 +137,10 @@ func runMain(log *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
+		masker := secret.New(secrets)
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: secret.New(secrets)})
+			Masker: masker})
 		if err != nil {
 			return err
 		}
@@ -171,7 +172,8 @@ func runMain(log *slog.Logger, args []string) error {
 		}
 		defer journalPool.Close()
 		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens,
-			Journal:    journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention}),
+			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
+				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: driver.StatusOf(drv), RetentionDays: retention, Log: log}

@@ -13,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/secret"
 )
 
 // Errors of a read.
@@ -30,6 +32,10 @@ type Options struct {
 	// kept (S2).
 	RescueAfter   time.Duration
 	RetentionDays int
+	// Masker hides the secrets in the run input a context shows (S1c); nil – nothing to hide.
+	// MaxBody clips that input as a body is clipped; zero – 256 KiB.
+	Masker  *secret.Masker
+	MaxBody int
 
 	AcquireTimeout time.Duration
 	QueryTimeout   time.Duration
@@ -50,6 +56,9 @@ func New(pool *pgxpool.Pool, opt Options) *Reader {
 	}
 	if opt.QueryTimeout == 0 {
 		opt.QueryTimeout = 10 * time.Second
+	}
+	if opt.MaxBody == 0 {
+		opt.MaxBody = 262144
 	}
 	if opt.RescueAfter == 0 {
 		opt.RescueAfter = 15 * time.Minute // the default of the engine: a step of 10m plus 5m
@@ -82,4 +91,12 @@ func (j *Reader) read(ctx context.Context, f func(tx pgx.Tx) error) error {
 		return ErrUnavailable
 	}
 	return err
+}
+
+// mask hides the secrets of the installation in text.
+func (j *Reader) mask(text string) string {
+	if j.opt.Masker == nil {
+		return text
+	}
+	return j.opt.Masker.String(text)
 }
