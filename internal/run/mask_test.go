@@ -16,8 +16,10 @@ import (
 	"github.com/charterhq/charter/internal/secret"
 )
 
-// SC-006, the part of S1a: a secret of any setting, in any of its encodings, never reaches the errors
-// of steps and runs – whether it comes from a tool answer, an error of the model or a failed action.
+// SC-006: a secret of any setting, in any of its encodings, never reaches the errors of steps and runs,
+// the journal events (S1a), the bodies of steps and the instructions (S1t) – whether it comes from a
+// tool answer, a model call, an error of the model or a failed action, also when it sits on the edge
+// where a body is clipped.
 func TestSecretsNeverReachTheJournal(t *testing.T) {
 	canary := func(n int) string { return fmt.Sprintf("Canary%02d-x/y+z=w&q", n) } // 16+ characters, no colon
 	settings := []struct{ name, value, secret string }{
@@ -47,6 +49,7 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 
 	pool := newDB(t)
 	scn := actNow()
+	scn.Instructions = "rules " + strings.Join(forms(canary(7)), " ")
 	applyAgent(t, pool, scn)
 	ctx := context.Background()
 	var ids []string
@@ -57,8 +60,16 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 		model := &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}
 		drv, tools, _, _ := stub.Set(model)
 		switch i % 3 {
-		case 0: // the answer of a tool the model called
-			model.Steps = [][]driver.StepEvent{tool("1", "metrics.query", text)}
+		case 0: // the answer of a tool the model called, what a model call added and answered, a body clipped at the secret
+			q, _ := json.Marshal(text)
+			edge, _ := json.Marshal(strings.Repeat("p", 1024-len(`"`)-len("leak ")-4) + text)
+			model.Steps = [][]driver.StepEvent{cat(
+				[]driver.StepEvent{{Kind: driver.ModelCallStarted, ID: "m1", Call: &driver.ModelCall{Messages: []driver.CallMessage{
+					{Role: "user", Source: driver.SourceFeedback, Text: text}}}},
+					{Kind: driver.ModelCallEnded, ID: "m1", Call: &driver.ModelCall{Response: &driver.CallMessage{Role: "assistant", Source: driver.SourceModel, Text: text}}}},
+				tool("1", "metrics.query", text),
+				toolOut("2", "logs.search", `{"q":`+string(q)+`}`, string(q)),
+				toolOut("3", "logs.search", `{}`, string(edge)))}
 		case 1: // the model fails, then answers
 			model.Errors = []error{fmt.Errorf("%w: %s", driver.ErrRejected, text)}
 		case 2: // the action fails
@@ -66,6 +77,7 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 		}
 		cfg := testConfig()
 		cfg.Masker = secret.New(secrets)
+		cfg.MaxBody = 1024
 		eng, err := run.New(pool, drv, cfg)
 		if err != nil {
 			t.Fatal(err)
@@ -86,13 +98,20 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 			t.Fatalf("run %d (path %d): the secret was not masked anywhere; run error %q", i, i%3, runErr)
 		}
 	}
+	var bodies, masked int
+	if err := pool.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE strpos(coalesce(input, '') || coalesce(output, ''), '[masked]') > 0)
+		FROM run_step_bodies`).Scan(&bodies, &masked); err != nil || bodies == 0 || masked == 0 {
+		t.Fatalf("bodies %d, masked %d, %v", bodies, masked, err)
+	}
 	for _, s := range settings {
 		for _, f := range forms(s.secret) {
 			var n int
 			if err := pool.QueryRow(ctx, `
 				SELECT (SELECT count(*) FROM run_steps WHERE strpos(error, $1) > 0) +
 				       (SELECT count(*) FROM runs WHERE strpos(error, $1) > 0) +
-				       (SELECT count(*) FROM journal_events WHERE strpos(data::text, $1) > 0)`, f).Scan(&n); err != nil {
+				       (SELECT count(*) FROM journal_events WHERE strpos(data::text, $1) > 0) +
+				       (SELECT count(*) FROM run_step_bodies WHERE strpos(coalesce(input, '') || coalesce(output, ''), $1) > 0) +
+				       (SELECT count(*) FROM run_instructions WHERE strpos(text, $1) > 0)`, f).Scan(&n); err != nil {
 				t.Fatal(err)
 			}
 			if n > 0 {
