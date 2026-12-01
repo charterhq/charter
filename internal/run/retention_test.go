@@ -307,3 +307,32 @@ func TestBodyRetention(t *testing.T) {
 		t.Fatalf("instructions left: %d", got)
 	}
 }
+
+// FR-010: journal events go by their own age, also those of a live run of an object, which itself
+// is never deleted; events without a run go the same way.
+func TestRetentionEventsByAge(t *testing.T) {
+	pool := newDB(t)
+	id := finishedRuns(t, pool, 1)[0]
+	objID := uuid.New()
+	exec(t, pool, `INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		SELECT $1, agent, connection, 'k', agent_version_id, 'alice' FROM runs WHERE id = $2`, objID, id)
+	exec(t, pool, `UPDATE runs SET object_id = $1, state = 'working', finished_at = NULL WHERE id = $2`, objID, id)
+	exec(t, pool, `DELETE FROM journal_events`)
+	exec(t, pool, `INSERT INTO journal_events (at, kind, run_id, data) VALUES
+		(now() - interval '40 days', 'usage.reconciled', $1, '{"old":true}'),
+		(now() - interval '40 days', 'tool.failed', NULL, '{"old":true}'),
+		(now() - interval '2 days', 'usage.reconciled', $1, '{}')`, id)
+
+	if _, done, err := retainer(t, pool, 30, true, 0).Retain(context.Background()); err != nil || !done {
+		t.Fatalf("retain: %v %v", done, err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE data ->> 'old' = $1`, "true"); n != 0 {
+		t.Fatalf("%d old events stay", n)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE run_id = $1`, id); n != 1 {
+		t.Fatalf("young events of the run: %d", n)
+	}
+	if !exists(t, pool, id) {
+		t.Fatal("the run of the object is deleted")
+	}
+}

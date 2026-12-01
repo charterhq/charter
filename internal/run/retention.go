@@ -59,7 +59,8 @@ type retainStep struct {
 // Retain deletes, step by step, what is older than its retention: bodies of steps of every run older
 // than BodyRetentionDays (their step rows stay), instructions unused for that long plus a day, then
 // finished runs without an object and a conversation that finished more than RetentionDays ago, with
-// everything that points at them. Bodies go first: their age is a promise of privacy, and a long tail
+// everything that points at them, and journal events older than RetentionDays of any run, a live run
+// of an object too. Bodies go first: their age is a promise of privacy, and a long tail
 // of runs must not spend the budget before them. Each batch is one transaction; the time budget is
 // checked after each, and what is left waits for the next job (done is false). Runs being worked on
 // are skipped, not waited for.
@@ -69,6 +70,7 @@ func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err erro
 		{days: e.bodyRetentionDays, batch: e.retainBodies},
 		{days: e.bodyRetentionDays, batch: e.retainInstructions},
 		{days: e.retentionDays, batch: e.retainRuns},
+		{days: e.retentionDays, batch: e.retainEvents},
 	} {
 		if s.days <= 0 {
 			continue
@@ -114,6 +116,18 @@ func (e *Engine) retainInstructions(ctx context.Context, cutoff time.Time) (int6
 		DELETE FROM run_instructions WHERE hash IN (
 			SELECT hash FROM run_instructions WHERE created_at < $1 ORDER BY created_at LIMIT $2
 			FOR UPDATE SKIP LOCKED)`, cutoff.AddDate(0, 0, -1), retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
+}
+
+// retainEvents deletes a batch of journal events older than the cutoff, whatever run they are of: a
+// run of an object lives for ever, its events do not.
+func (e *Engine) retainEvents(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM journal_events WHERE id IN (
+			SELECT id FROM journal_events WHERE at < $1 ORDER BY at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
 	if err != nil {
 		return 0, false, err
 	}
