@@ -151,7 +151,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 				if ps := p.Scenarios[ref.Name]; ps != nil {
 					checks = ps.ObjectChecks
 				}
-				st.Object.Actions = append(st.Object.Actions, run.ObjectAction{Scenario: ref.Name, Label: o.Label, Reads: o.Reads, Checks: checks})
+				st.Object.Actions = append(st.Object.Actions, run.ObjectAction{Scenario: ref.Name, Label: o.Label, Reads: o.Reads, Writes: o.Writes, Checks: checks})
 			}
 		}
 	}

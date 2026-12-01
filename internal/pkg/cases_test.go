@@ -73,3 +73,24 @@ func TestCaseProblems(t *testing.T) {
 		})
 	}
 }
+
+// A catalog next to the cases stands in for the catalog of the installation, unless a case brings its own.
+func TestCasesDefaultCatalog(t *testing.T) {
+	m := example(t)
+	m["scenarios/classify/eval/catalog.md"] = &fstest.MapFile{Data: []byte("# default catalog")}
+	m["scenarios/classify/eval/own.md"] = &fstest.MapFile{Data: []byte("# own catalog")}
+	m["scenarios/classify/eval/cases/own.yml"] = &fstest.MapFile{Data: []byte("id: own\ncatalog_file: own.md\ninput: {ticket: {id: T-2, subject: s, body: b}}\nchecks: [\"anything\"]\n")}
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	for _, c := range p.Scenarios["classify"].Cases {
+		want := "# default catalog"
+		if c.ID == "own" {
+			want = "# own catalog"
+		}
+		if c.Catalog != want {
+			t.Fatalf("case %s catalog %q", c.ID, c.Catalog)
+		}
+	}
+}

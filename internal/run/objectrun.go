@@ -51,16 +51,19 @@ type ActionView struct {
 }
 
 // stale says whether a field the scenario reads changed after rev other than by a run over the object.
+// A change of a field the scenario writes does not count: people answering its output – closing a
+// remark, say – do not change what it read.
 func stale(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}, objectID uuid.UUID, rev int64, reads []string) (bool, error) {
+}, objectID uuid.UUID, rev int64, reads, writes []string) (bool, error) {
 	var s bool
 	err := q.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM object_fields f LEFT JOIN runs r ON r.id = f.run_id
 		               WHERE f.object_id = $1 AND f.rev > $2
 		                 AND (cardinality($3::text[]) = 0 OR split_part(f.path, '/', 1) = ANY($3))
+		                 AND NOT (split_part(f.path, '/', 1) = ANY($4))
 		                 AND (r.id IS NULL OR coalesce(r.envelope -> 'trigger' ->> 'type', '') <> 'object'))`,
-		objectID, rev, reads).Scan(&s)
+		objectID, rev, reads, writes).Scan(&s)
 	return s, err
 }
 
@@ -263,7 +266,7 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 		if ran[a.Scenario] == 0 {
 			continue
 		}
-		s, err := stale(ctx, tx, o.ID, ran[a.Scenario], nonNil(a.Reads))
+		s, err := stale(ctx, tx, o.ID, ran[a.Scenario], nonNil(a.Reads), nonNil(a.Writes))
 		if err != nil {
 			return cc, err
 		}

@@ -21,7 +21,8 @@ import (
 //	id: refund
 //	input: {...}                     the run input, or
 //	input_file: packages/refund.json a JSON file next to cases/, relative to the eval directory
-//	catalog_file: catalog.md         the catalog of the installation this case sees ({builtin: catalog})
+//	catalog_file: catalog.md         the catalog of the installation this case sees ({builtin: catalog});
+//	                                 without it, eval/catalog.md if there is one: cases do not depend on what an installation published
 //	params: {queues: [l1]}           scenario parameters for this case, over the defaults or the connection
 //	expected: {category: billing}    output fields that must be equal; objects match as subsets
 //	checks:
@@ -212,6 +213,13 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 			}
 		}
 		out = append(out, c)
+	}
+	if b, err := fs.ReadFile(fsys, path.Join(evalDir, "catalog.md")); err == nil {
+		for i := range out {
+			if out[i].CatalogFile == "" {
+				out[i].Catalog = string(b)
+			}
+		}
 	}
 	return out
 }

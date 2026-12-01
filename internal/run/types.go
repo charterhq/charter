@@ -289,6 +289,7 @@ type ObjectAction struct {
 	Scenario string   `json:"scenario"`
 	Label    string   `json:"label"`
 	Reads    []string `json:"reads,omitempty"`
+	Writes   []string `json:"writes,omitempty"`
 	// Checks is the template of what keeps the scenario from starting; the snapshot does not show it.
 	Checks string `json:"checks,omitempty"`
 }

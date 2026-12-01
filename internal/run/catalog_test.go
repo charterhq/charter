@@ -55,14 +55,14 @@ func TestObjectRunChecks(t *testing.T) {
 	build.Object = &run.ScenarioObject{Label: "Build", Writes: []string{"notes"}}
 	p.Scenarios["build"] = build
 	p.Object.Actions = []run.ObjectAction{{Scenario: "review", Label: "Review", Reads: []string{"work"}},
-		{Scenario: "build", Label: "Build", Checks: `{{if not .state.work}}no work yet{{end}}
+		{Scenario: "build", Label: "Build", Writes: []string{"notes"}, Checks: `{{if not .state.work}}no work yet{{end}}
 {{if not .ran.review}}review first{{else if .stale.review}}review again{{end}}
 {{if not (has .catalog.launch_types "object")}}no object launches{{end}}`}}
 	conn := p.Connections["platform"]
 	conn.Scenarios = []string{"intake", "review", "build"}
 	p.Connections["platform"] = conn
 	applyPackage(t, pool, "1.0.0", p)
-	model := &stub.Model{Outputs: []string{`{"reply":"looks fine"}`, `{"reply":"built"}`}}
+	model := &stub.Model{Outputs: []string{`{"reply":"looks fine"}`, `{"reply":"looks fine"}`, `{"reply":"built"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, "alice")
@@ -102,5 +102,29 @@ func TestObjectRunChecks(t *testing.T) {
 	}
 	if ps := problems(); strings.Join(ps, "|") != "review again" {
 		t.Fatalf("after a person's edit: %q", ps)
+	}
+
+	// a person answering what a scenario wrote does not make it stale: build writes notes, reads everything
+	v, _ = eng.GetObject(ctx, obj.ID)
+	id, err = eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	v, _ = eng.GetObject(ctx, obj.ID)
+	id, err = eng.StartObjectRun(ctx, obj.ID, "build", v.Rev, "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	v, _ = eng.GetObject(ctx, obj.ID)
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"notes": {Value: json.RawMessage(`"answered"`), Rev: v.Rev}}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	v, _ = eng.GetObject(ctx, obj.ID)
+	for _, a := range v.Actions {
+		if a.Scenario == "build" && (a.Ran == 0 || a.Stale) {
+			t.Fatalf("build after a person answered its notes: %+v", a)
+		}
 	}
 }
