@@ -88,7 +88,10 @@ export const en = {
     histogram: {
       title: "Runs by time",
       filter: "Show only these runs",
-      hint: "Drag over the columns to zoom in",
+      hint: "Drag over the columns to zoom in, right click a column for more",
+      menu: "Column of the histogram",
+      zoom: "Zoom into this column",
+      zoomOnly: "Zoom in with only",
       reset: "Reset",
       empty: "No runs",
     },

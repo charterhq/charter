@@ -1,11 +1,14 @@
+import { Filter, RotateCcw, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
+import { ContextMenu, type MenuEntry } from "@/components/ui/context-menu";
 import { formatDateTime, formatTime, locale, useT } from "@/i18n";
 import type { Histogram as Data } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 
 // The runs of the window by time, a column per bucket stacked by outcome. Dragging over the columns
 // picks a stretch: the window becomes absolute and live updates stop; the legend filters by outcome;
-// a column under the pointer tells its time and counts.
+// a column under the pointer tells its time and counts; a right click on a column zooms into it, with
+// one outcome or all.
 
 const ORDER = ["ok", "invalid", "budget_exceeded", "failed", "cancelled", "skipped", "suspended", "running"] as const;
 const FILL: Record<string, string> = {
@@ -42,7 +45,7 @@ export function Histogram({
   data?: Data;
   kept: string[];
   absolute: boolean;
-  onWindow: (from: string, to: string) => void;
+  onWindow: (from: string, to: string, status?: string) => void;
   onReset: () => void;
   onStatus: (s: string) => void;
 }) {
@@ -52,6 +55,8 @@ export function Histogram({
   const [width, setWidth] = useState(0);
   const [hover, setHover] = useState<number>();
   const [drag, setDrag] = useState<{ a: number; b: number; x: number; moved: boolean }>();
+  // the column a right click was on, while its menu is open
+  const [menuAt, setMenuAt] = useState<number>();
   useEffect(() => {
     const el = box.current;
     if (!el) return;
@@ -67,7 +72,7 @@ export function Histogram({
   const max = Math.max(1, ...totals);
   const present = ORDER.filter((s) => buckets.some((b) => b.by[s]));
   const label = (iso: string) => ((data?.bucket ?? 0) >= 86400 ? new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : n > 0 && Date.parse(buckets[n - 1].t) - Date.parse(buckets[0].t) >= 12 * 36e5 ? formatDateTime(iso) : formatTime(iso));
-  const at = (e: PointerEvent) => {
+  const at = (e: { clientX: number }) => {
     const r = box.current!.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * n)));
   };
@@ -93,7 +98,27 @@ export function Histogram({
     setDrag(undefined);
   };
 
-  const tip = hover !== undefined && !drag?.moved ? buckets[hover] : undefined;
+  const tip = hover !== undefined && !drag?.moved && menuAt === undefined ? buckets[hover] : undefined;
+  const span = (i: number): [string, string] => [new Date(buckets[i].t).toISOString(), new Date(Date.parse(buckets[i].t) + (data?.bucket ?? 0) * 1000).toISOString()];
+  const menu: MenuEntry[] = [];
+  if (menuAt !== undefined && buckets[menuAt]) {
+    const b = buckets[menuAt];
+    const [from, to] = span(menuAt);
+    menu.push(
+      { label: h.zoom, icon: <ZoomIn size={14} />, hint: label(b.t), onSelect: () => onWindow(from, to) },
+      {
+        label: h.zoomOnly,
+        icon: <Filter size={14} />,
+        items: ORDER.filter((s) => b.by[s]).map((s) => ({
+          label: t.journal.status[s as keyof typeof t.journal.status] ?? s,
+          icon: <span className={cn("size-2 rounded-sm", DOT[s])} />,
+          hint: b.by[s],
+          onSelect: () => onWindow(from, to, s),
+        })),
+      },
+    );
+    if (absolute) menu.push({ label: h.reset, icon: <RotateCcw size={14} />, separatorBefore: true, onSelect: onReset });
+  }
   return (
     <section aria-label={h.title} className="rounded-xl border bg-card px-3 pb-2 pt-2.5 shadow-panel">
       <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
@@ -127,7 +152,13 @@ export function Histogram({
         </span>
       </div>
       <div ref={box} className="relative" onPointerLeave={() => setHover(undefined)}>
+        <ContextMenu items={menu} label={h.menu} onOpenChange={(open) => !open && setMenuAt(undefined)}>
         <svg
+          onContextMenu={(e) => {
+            if (!n) return e.preventDefault();
+            setDrag(undefined);
+            setMenuAt(at(e));
+          }}
           width={width}
           height={H}
           role="img"
@@ -159,7 +190,9 @@ export function Histogram({
               className="fill-primary/10 stroke-primary/40"
             />
           )}
+          {menuAt !== undefined && <rect x={menuAt * bw} y={0} width={Math.max(1, bw)} height={H} className="pointer-events-none fill-primary/10 stroke-primary/40" />}
         </svg>
+        </ContextMenu>
         {tip && (
           <div
             role="tooltip"

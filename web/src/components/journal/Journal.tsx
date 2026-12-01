@@ -391,9 +391,11 @@ export default function Journal() {
             data={hist}
             kept={kept}
             absolute={absolute}
-            onWindow={(from, to) => {
+            onWindow={(from, to, status) => {
               setLive(false);
-              setQuery({ ...query, from, to });
+              // with an outcome the stretch keeps only it; running runs are the category of running and stuck ones
+              const keep = !status ? query.keep : status === "running" ? { ...query.keep, status: [], category: ["running", "stuck"] } : { ...query.keep, status: [status] };
+              setQuery({ ...query, from, to, keep });
             }}
             onReset={() => setQuery({ ...query, from: undefined, to: undefined })}
             onStatus={toggleStatus}
