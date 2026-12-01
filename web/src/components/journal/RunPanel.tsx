@@ -22,24 +22,50 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   return e.kind;
 }
 
+// Neighbors of runs already asked: stepping back to a run shows them at once.
+const neighborCache = new Map<string, Neighbors>();
+function rememberNeighbors(id: string, v: Neighbors) {
+  neighborCache.set(id, v);
+  if (neighborCache.size > 200) neighborCache.delete(neighborCache.keys().next().value!);
+}
+
 // NeighborList is the runs before and after a run of the same object or conversation.
 function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun) => void; now: number }) {
   const t = useT();
   const p = t.journal.panel;
-  const [n, setN] = useState<{ id: string; v?: Neighbors; failed?: boolean }>();
+  // the last answer, possibly of the previous run: it stays, dimmed, until the next one comes, so
+  // stepping through runs redraws the block once instead of blinking through a skeleton
+  const [n, setN] = useState<{ id: string; v?: Neighbors; failed?: boolean }>(() => {
+    const v = neighborCache.get(id);
+    return v ? { id, v } : { id: "" };
+  });
   useEffect(() => {
     let live = true;
+    const hit = neighborCache.get(id);
+    if (hit) {
+      setN({ id, v: hit });
+      return;
+    }
     journalNeighbors(id).then(
-      (v) => live && setN({ id, v }),
+      (v) => {
+        rememberNeighbors(id, v);
+        if (live) setN({ id, v });
+      },
       () => live && setN({ id, failed: true }),
     );
     return () => {
       live = false;
     };
   }, [id]);
-  if (n?.id !== id) return <Skeleton lines={2} label={p.neighbors} />;
-  if (n.failed) return <div className="text-[13px] text-destructive">{p.neighborsFailed}</div>;
-  if (!n.v!.before.length && !n.v!.after.length) return <div className="text-[13px] text-faint">{p.noNeighbors}</div>;
+  if (!n.id) return <Skeleton lines={1} label={p.neighbors} />;
+  const stale = n.id !== id;
+  const wrap = (body: React.ReactNode) => (
+    <div className="transition-opacity duration-150" style={{ opacity: stale ? 0.5 : 1 }} aria-busy={stale}>
+      {body}
+    </div>
+  );
+  if (n.failed) return wrap(<div className="text-[13px] text-destructive">{p.neighborsFailed}</div>);
+  if (!n.v!.before.length && !n.v!.after.length) return wrap(<div className="text-[13px] text-faint">{p.noNeighbors}</div>);
   const list = (title: string, runs: JournalRun[]) =>
     runs.length > 0 && (
       <div>
@@ -61,11 +87,11 @@ function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun)
         </ul>
       </div>
     );
-  return (
+  return wrap(
     <div className="space-y-2">
       {list(p.before, n.v!.before)}
       {list(p.after, n.v!.after)}
-    </div>
+    </div>,
   );
 }
 
@@ -180,7 +206,8 @@ export function RunPanel({
         </div>
         {neighbors && (
           <div className="border-b px-4 py-3">
-            <div className="mb-2 text-[13px] font-medium">{p.neighbors}</div>
+            <div className="text-[13px] font-medium">{p.neighbors}</div>
+            <div className="mb-2 text-[12px] text-faint">{p.neighborsHint}</div>
             <NeighborList id={run.id} onOpen={onOpen} now={now} />
           </div>
         )}
