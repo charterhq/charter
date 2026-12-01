@@ -72,6 +72,20 @@ func RetentionDays() (int, error) {
 	return n, nil
 }
 
+// BodyRetentionDays reads CHARTER_JOURNAL_BODY_RETENTION_DAYS: how many days the bodies of steps of
+// every run are kept. Unset means 30; 0 keeps them forever.
+func BodyRetentionDays() (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_JOURNAL_BODY_RETENTION_DAYS"))
+	if v == "" {
+		return 30, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 3650 {
+		return 0, fmt.Errorf("CHARTER_JOURNAL_BODY_RETENTION_DAYS must be a number of days from 0 (keep forever) to 3650, got %q", v)
+	}
+	return n, nil
+}
+
 // Platform reads CHARTER_PLATFORM: API caller names, separated by commas, who see and change every
 // business object (the platform team).
 func Platform() map[string]bool {

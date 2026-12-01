@@ -215,3 +215,17 @@ func TestRetentionDays(t *testing.T) {
 		}
 	}
 }
+
+func TestBodyRetentionDays(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want int
+		err  bool
+	}{{"", 30, false}, {"0", 0, false}, {"7", 7, false}, {"3650", 3650, false}, {"x", 0, true}, {"-1", 0, true}, {"3651", 0, true}} {
+		t.Setenv("CHARTER_JOURNAL_BODY_RETENTION_DAYS", c.env)
+		got, err := BodyRetentionDays()
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %d %v", c.env, got, err)
+		}
+	}
+}
