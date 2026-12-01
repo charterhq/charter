@@ -28,6 +28,7 @@ func checkJournal(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	for what, q := range map[string]string{
 		"closed rows without an end":              `SELECT count(*) FROM run_steps WHERE status <> 'running' AND finished_at IS NULL`,
+		"bodies of steps without has_body":        `SELECT count(*) FROM run_step_bodies b JOIN run_steps s USING (run_id, seq) WHERE NOT s.has_body`,
 		"open rows with an end":                   `SELECT count(*) FROM run_steps WHERE status = 'running' AND (finished_at IS NOT NULL OR outcome IS NOT NULL)`,
 		"open rows of finished runs":              `SELECT count(*) FROM run_steps s JOIN runs r ON r.id = s.run_id WHERE r.state = 'done' AND s.status = 'running'`,
 		"closed ok stages without the next stage": `SELECT count(*) FROM run_steps WHERE kind = 'stage' AND status = 'ok' AND outcome IS NULL`,

@@ -72,6 +72,10 @@ type runRow struct {
 	StageEntry   int
 	// SubSteps is how many steps under the stages the run has recorded: its limit is 10 000.
 	SubSteps int
+	// BodyBytes is the size of the bodies of steps the run has kept: its limit is MaxRunBodies.
+	// BodiesFull says an earlier stage hit that limit and warned: nothing more is kept.
+	BodyBytes  int64
+	BodiesFull bool
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -86,7 +90,11 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
 		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0),
-		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage')
+		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage'),
+		       (SELECT coalesce(sum(octet_length(coalesce(b.input, '')) + octet_length(coalesce(b.output, ''))), 0)
+		        FROM run_step_bodies b WHERE b.run_id = r.id),
+		       EXISTS (SELECT 1 FROM journal_events j WHERE j.run_id = r.id AND j.kind = 'run.warning'
+		               AND j.data ->> 'reason' = 'bodies_limit')
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
@@ -94,7 +102,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps)
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull)
 	if err != nil {
 		return r, err
 	}
@@ -382,16 +390,18 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run
 		}
 		// the delivery of the answer is a step; a failure notice or an approval request is not
-		w.start(ctx, kindDelivery, "delivery", m.Target.System, time.Time{})
-		if _, err := e.post(ctx, m); err != nil {
-			w.end(ctx, kindDelivery, "delivery", m.Target.System, stepFailed, err.Error(), time.Time{})
+		w.start(ctx, kindDelivery, "delivery", m.Target.System, time.Time{}, answerText(m.Text, m.Data))
+		ref, err := e.post(ctx, m)
+		if err != nil {
+			w.end(ctx, kindDelivery, "delivery", m.Target.System, stepFailed, err.Error(), time.Time{}, "")
 			var nc *driver.ErrNotConfigured
 			if errors.As(err, &nc) {
 				return notConfigured(r.State, nc), nil
 			}
 			return outcome{}, err
 		}
-		w.end(ctx, kindDelivery, "delivery", m.Target.System, stepOK, "", time.Time{})
+		posted, _ := json.Marshal(map[string]string{"system": ref.System, "id": ref.ID})
+		w.end(ctx, kindDelivery, "delivery", m.Target.System, stepOK, "", time.Time{}, string(posted))
 		return out, nil
 	case Recording:
 		return e.record(ctx, r)
@@ -459,6 +469,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
 		return outcome{}, err
 	}
+	w.instructions(req.Instructions)
 	res, err := e.drv.Model.Run(ctx, req)
 	var nc *driver.ErrNotConfigured
 	if errors.As(err, &nc) {
@@ -652,25 +663,25 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 			return unknownOutcome("the previous attempt was interrupted"), nil
 		}
 	}
-	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{})
+	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
 	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), r.Agent, r.Scn.Action, d.Action)
 	var te *driver.ToolError
 	switch {
 	case err == nil:
-		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{})
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{}, string(res))
 	case errors.Is(err, driver.ErrNotSent):
-		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{})
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
 		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
 		return outcome{}, err // nothing left the core: the step may run again
 	case errors.As(err, &te):
 		out := outcome{next: Recording, status: StatusFailed, errText: "action failed, the tool answered: " + te.Text}
-		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{})
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
 		return out, nil
 	default:
 		out := unknownOutcome(err.Error())
-		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{})
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
 		return out, nil
 	}
 	var ref struct {

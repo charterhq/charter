@@ -125,11 +125,20 @@ func runMain(log *slog.Logger, args []string) error {
 		if err != nil {
 			return err
 		}
+		bodyRetention, err := config.BodyRetentionDays()
+		if err != nil {
+			return err
+		}
+		jcfg, err := config.JournalSettings()
+		if err != nil {
+			return err
+		}
 		secrets, err := config.Secrets()
 		if err != nil {
 			return err
 		}
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
+			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: secret.New(secrets)})
 		if err != nil {
 			return err

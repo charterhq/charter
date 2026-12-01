@@ -43,9 +43,15 @@ type Config struct {
 	// ScheduleLocation is the time zone of crons without CRON_TZ (UTC).
 	ScheduleLocation *time.Location
 	// RetentionDays deletes finished runs without an object and a conversation older than that; 0 keeps
-	// them. BodyRetentionDays is the step of the same job for bodies of steps (spec 004), 0 for now.
+	// them. BodyRetentionDays deletes bodies of steps of every run older than that; 0 keeps them (the
+	// installation default of 30 days comes from config.BodyRetentionDays).
 	RetentionDays     int
 	BodyRetentionDays int
+	// MaxBody limits the input and the output of a step body, in bytes after masking (256 KiB);
+	// MaxRunBodies limits all bodies of a run (50 MiB). BodiesOff writes no new bodies.
+	MaxBody      int
+	MaxRunBodies int
+	BodiesOff    bool
 	// RetentionBudget is how long one retention job deletes before it waits its turn again (4m).
 	RetentionBudget time.Duration
 	// Masker masks the secrets of the installation in errors of steps and runs and in journal events.
@@ -70,9 +76,14 @@ type Engine struct {
 	lookback time.Duration
 	loc      *time.Location
 
-	retentionDays int
-	retainBudget  time.Duration
-	rescueAfter   time.Duration
+	retentionDays     int
+	bodyRetentionDays int
+	retainBudget      time.Duration
+
+	maxBody      int
+	maxRunBodies int64
+	bodiesOff    bool
+	rescueAfter  time.Duration
 
 	mask *secret.Masker
 
@@ -136,9 +147,16 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	if cfg.RetentionBudget == 0 {
 		cfg.RetentionBudget = defaultRetainTime
 	}
+	if cfg.MaxBody == 0 {
+		cfg.MaxBody = 262144
+	}
+	if cfg.MaxRunBodies == 0 {
+		cfg.MaxRunBodies = 52428800
+	}
 	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
-		rescueAfter: cfg.RescueAfter, mask: cfg.Masker}
+		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, bodyRetentionDays: cfg.BodyRetentionDays,
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &stepWorker{e: e})

@@ -46,6 +46,11 @@ type stepWriter struct {
 	seqs      map[string]int64 // StepEvent.ID → seq of its row; 0 – the start was not written
 	over      map[string]bool  // ids whose start was over the limit: the end adds its cost only
 	sawCall   bool             // the driver reported calls of the model in this attempt
+
+	bodies     bool  // bodies are kept: on for the installation and the agent
+	bodyBytes  int64 // bodies of the run so far
+	overBudget bool  // the bodies of the run are at their limit: no more are kept
+	warn       bool  // the limit was hit in this attempt: the stage ends with run.warning
 }
 
 // hadCalls says whether the driver reported any call of the model in the attempt.
@@ -69,7 +74,8 @@ func (e *Engine) newStepWriter(r runRow) *stepWriter {
 		return nil
 	}
 	return &stepWriter{e: e, runID: r.ID, parent: r.StageSeq, agent: r.Agent, scn: r.Scenario, steps: r.SubSteps,
-		seqs: map[string]int64{}, over: map[string]bool{}}
+		seqs: map[string]int64{}, over: map[string]bool{},
+		bodies: e.keepsBodies(r), bodyBytes: r.BodyBytes, overBudget: r.BodiesFull || r.BodyBytes >= e.maxRunBodies}
 }
 
 // queued is a write the writer sends with the next one: the end of a step waits for the start of the
@@ -176,21 +182,43 @@ func (w *stepWriter) room(cost float64) bool {
 	return true
 }
 
-// start records the start of a step, with the ends queued before it, and remembers its row by id.
-func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.Time) {
+// start records the start of a step, with the input of its body and the ends queued before it, and
+// remembers its row by id.
+func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.Time, input string) {
 	if w == nil {
 		return
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	w.startLocked(ctx, kind, id, name, at, input)
+}
+
+// startCall records the start of a call of the model with the messages it added.
+func (w *stepWriter) startCall(ctx context.Context, id string, at time.Time, msgs []driver.CallMessage) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	input := ""
+	if w.bodies {
+		input = w.callInput(msgs)
+	}
+	w.startLocked(ctx, kindModelCall, id, "", at, input)
+}
+
+func (w *stepWriter) startLocked(ctx context.Context, kind, id, name string, at time.Time, input string) {
 	if !w.room(0) {
 		w.drop()
 		w.skip(id)
 		return
 	}
+	q := queued{sql: insertStartedSQL, args: []any{w.runID, w.parent, kind, name, atArg(at)}}
+	if b, ok := w.admit(input); ok {
+		q = queued{sql: startBodySQL, args: []any{w.runID, w.parent, kind, name, atArg(at), b.text, b.bytes, b.truncated}}
+	}
 	var seq int64
-	ok := w.send(ctx, &queued{sql: insertStartedSQL, args: []any{w.runID, w.parent, kind, name, atArg(at)}},
-		func(row pgx.Row) error { return row.Scan(&seq) })
+	ok := w.send(ctx, &q, func(row pgx.Row) error { return row.Scan(&seq) })
 	if !ok {
 		w.drop()
 		w.skip(id)
@@ -244,9 +272,9 @@ func (w *stepWriter) drop() {
 	}
 }
 
-// end queues the end of a step started with the id; a step that ended without a recorded start is
-// queued as a closed row.
-func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText string, at time.Time) {
+// end queues the end of a step started with the id, with the output of its body; a step that ended
+// without a recorded start is queued as a closed row without a body.
+func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText string, at time.Time, output string) {
 	if w == nil {
 		return
 	}
@@ -260,6 +288,7 @@ func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText st
 		w.queue = append(w.queue, queued{sql: `
 			UPDATE run_steps SET status = $3, error = $4, finished_at = coalesce($5, now()), updated_at = now()
 			WHERE run_id = $1 AND seq = $2 AND status = 'running'`, args: []any{w.runID, seq, status, errText, atArg(at)}})
+		w.queueOutput(seq, output)
 		return
 	}
 	if !w.room(0) {
@@ -274,8 +303,9 @@ func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText st
 		args: []any{w.runID, w.parent, kind, status, name, errText, atArg(at)}})
 }
 
-// endCall queues the end of a call of the model with what it consumed; it adds to the run once.
-func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.Usage, at time.Time) {
+// endCall queues the end of a call of the model with what it consumed and its answer; it adds to the
+// run once.
+func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.Usage, at time.Time, output string) {
 	if w == nil {
 		return
 	}
@@ -298,6 +328,7 @@ func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.U
 		}
 		sql, args := closeCallSQL(w.runID, seq, status, errText, u, at)
 		w.queue = append(w.queue, queued{sql: sql, args: args, call: true})
+		w.queueOutput(seq, output)
 		return
 	}
 	if !w.room(u.Cost) {
@@ -329,7 +360,13 @@ func (w *stepWriter) flush(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	w.dropped, w.truncated, w.truncCost = 0, 0, 0
+	if w.warn {
+		if err := w.e.writeEvent(ctx, tx, journalEvent{Kind: eventRunWarning, RunID: &w.runID, StepSeq: &parent,
+			Agent: w.agent, Scenario: w.scn, Data: map[string]any{"reason": "bodies_limit", "limit": w.e.maxRunBodies}}); err != nil {
+			return err
+		}
+	}
+	w.dropped, w.truncated, w.truncCost, w.warn = 0, 0, 0, false
 	return nil
 }
 
@@ -341,9 +378,9 @@ func (w *stepWriter) warnUnflushed() {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.dropped > 0 || w.truncated > 0 {
+	if w.dropped > 0 || w.truncated > 0 || w.warn {
 		w.e.log.Warn("journal: steps of a deferred attempt not recorded", "run_id", w.runID,
-			"dropped", w.dropped, "truncated", w.truncated, "truncated_cost", w.truncCost)
+			"dropped", w.dropped, "truncated", w.truncated, "truncated_cost", w.truncCost, "bodies_limit", w.warn)
 	}
 }
 
@@ -362,21 +399,26 @@ func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driv
 		}
 		switch ev.Kind {
 		case driver.ModelCallStarted:
-			w.start(ctx, kindModelCall, ev.ID, "", ev.At)
+			var msgs []driver.CallMessage
+			if ev.Call != nil {
+				msgs = ev.Call.Messages
+			}
+			w.startCall(ctx, ev.ID, ev.At, msgs)
 		case driver.ModelCallEnded:
 			var u driver.Usage
+			var out string
 			if ev.Call != nil {
-				u = ev.Call.Usage
+				u, out = ev.Call.Usage, callOutput(ev.Call.Response)
 			}
-			w.endCall(ctx, ev.ID, ev.Error, u, ev.At)
+			w.endCall(ctx, ev.ID, ev.Error, u, ev.At, out)
 		case driver.ToolCalled:
-			w.start(ctx, kindToolCall, ev.ID, ev.Tool, ev.At)
+			w.start(ctx, kindToolCall, ev.ID, ev.Tool, ev.At, string(ev.Input))
 		case driver.ToolAnswered:
 			status := stepOK
 			if ev.Error != "" {
 				status = stepFailed
 			}
-			w.end(ctx, kindToolCall, ev.ID, ev.Tool, status, ev.Error, ev.At)
+			w.end(ctx, kindToolCall, ev.ID, ev.Tool, status, ev.Error, ev.At, string(ev.Output))
 		}
 		if parts != nil {
 			parts(ev)
