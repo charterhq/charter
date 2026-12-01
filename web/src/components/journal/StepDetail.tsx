@@ -3,10 +3,11 @@ import type { JournalEvent, Step } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 import { eventText } from "./RunPanel";
 import { money, seconds, stepMs, tokens, when } from "./format";
+import { StepBody } from "./StepBody";
 import { stepLabel } from "./StepTree";
 
-// The detail of a step: what the journal knows of it, without its body.
-export function StepDetail({ step: s, events, now }: { step: Step; events: JournalEvent[]; now: number }) {
+// The detail of a step: what the journal knows of it, and its body.
+export function StepDetail({ runId, step: s, events, now }: { runId: string; step: Step; events: JournalEvent[]; now: number }) {
   const t = useT();
   const d = t.journal.step;
   const rows: [string, string][] = [
@@ -46,7 +47,7 @@ export function StepDetail({ step: s, events, now }: { step: Step; events: Journ
           {eventText(e, t)}
         </div>
       ))}
-      <div className="text-[12px] text-faint">{d.noBody}</div>
+      {s.kind !== "stage" && <StepBody runId={runId} step={s} />}
     </div>
   );
 }

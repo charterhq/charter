@@ -126,6 +126,21 @@ export function journalRun(id: string, since?: string): Promise<RunDetail> {
   return api<RunDetail>("GET", `/journal/runs/${encodeURIComponent(id)}${q}`);
 }
 
+export type StepBodyDoc = {
+  state: "stored" | "expired" | "none";
+  input: string | null;
+  output: string | null;
+  input_bytes: number;
+  output_bytes: number;
+  input_truncated: boolean;
+  output_truncated: boolean;
+};
+
+// The body of a step; each read is recorded in the audit of the core.
+export function journalBody(id: string, seq: number): Promise<StepBodyDoc> {
+  return api<StepBodyDoc>("GET", `/journal/runs/${encodeURIComponent(id)}/steps/${seq}/body`);
+}
+
 // mergeSteps adds what a poll with since brought to the steps already shown.
 export function mergeSteps(old: Step[], fresh: Step[]): Step[] {
   const by = new Map(old.map((s) => [s.seq, s]));

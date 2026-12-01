@@ -16,6 +16,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "step.dropped") return t.journal.event.dropped(n);
   if (e.kind === "steps.truncated") return t.journal.event.truncated(n);
   if (e.kind === "usage.reconciled") return t.journal.event.reconciled;
+  if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
   return e.kind;
 }
 
@@ -128,7 +129,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
         </div>
         {detail && (
           <div className="border-t px-4 py-3">
-            {step ? <StepDetail step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
+            {step ? <StepDetail key={step.seq} runId={run.id} step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
           </div>
         )}
         {detail && detail.events.length > 0 && (
