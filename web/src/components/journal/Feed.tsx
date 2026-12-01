@@ -15,6 +15,7 @@ import { money, runMs, seconds, shown, when } from "./format";
 const WIDTH: Record<"time" | "status" | Column, string> = {
   time: "minmax(84px,auto)",
   status: "104px",
+  outcome: "minmax(0,1fr)",
   category: "minmax(0,1fr)",
   agent: "minmax(0,1.2fr)",
   scenario: "minmax(0,1fr)",
@@ -80,7 +81,7 @@ export function Feed({
     if (more && !loadingMore && runs.length > 0 && last >= runs.length - 8) onMore();
   }, [last, more, loadingMore, runs.length, onMore]);
   const show = (c: Column) => !hidden.includes(c) && (!compact || COMPACT_SHOWN.includes(c));
-  const shownCols = (["time", "status", "category", "agent", "scenario", "trigger", "duration", "cost"] as const).filter(
+  const shownCols = (["time", "status", "outcome", "category", "agent", "scenario", "trigger", "duration", "cost"] as const).filter(
     (c) => c === "time" || c === "status" || show(c),
   );
   const template = { gridTemplateColumns: shownCols.map((c) => WIDTH[c]).join(" ") };
@@ -133,6 +134,7 @@ export function Feed({
                 <div className="grid h-9 items-center gap-3 px-3 text-[13px]" style={template}>
                   <span className="tabular-nums text-muted-foreground">{when(r.received_at)}</span>
                   <StatusBadge s={shown(r)} />
+                  {show("outcome") && <Outcome r={r} />}
                   {show("category") && <span className={cn("truncate", stuck ? "text-warning" : "text-muted-foreground")}>{t.journal.category[r.category]}</span>}
                   {show("agent") && <span className="truncate font-medium">{r.agent}</span>}
                   {show("scenario") && <span className="truncate text-muted-foreground">{r.scenario}</span>}
@@ -170,5 +172,20 @@ export function Feed({
         )}
       </div>
     </div>
+  );
+}
+
+const DOT: Record<string, string> = { positive: "bg-success", negative: "bg-destructive", neutral: "bg-faint" };
+
+// Outcome is the result of a run in its row: a dot of its effective polarity and its words.
+export function Outcome({ r }: { r: JournalRun }) {
+  const t = useT();
+  if (!r.outcome && !r.polarity) return <span className="text-faint">–</span>;
+  const words = r.outcome ? (r.outcome_label ?? r.outcome) : t.journal.polarity[r.polarity!];
+  return (
+    <span className="flex min-w-0 items-center gap-1.5" title={r.outcome ?? undefined}>
+      <span className={cn("size-2 shrink-0 rounded-full", DOT[r.polarity ?? ""] ?? "bg-border-strong")} />
+      <span className="truncate">{words}</span>
+    </span>
   );
 }

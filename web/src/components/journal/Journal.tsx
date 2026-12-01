@@ -38,6 +38,8 @@ import { readHidden, saveHidden, Toolbar, type Column } from "./Toolbar";
 // address: a link opens the same view.
 
 const PAGE = 50;
+// filters under which the cost of the benefit would divide part of an agent's money (FR-032)
+const BENEFIT_BLOCKERS = ["polarity", "outcome", "outcome_source", "category", "status", "error", "trigger", "scenario", "model"] as const;
 const FACETS_KEY = "journal.facets";
 const LIVE_MS = 10_000;
 const LIVE_MAX = 24 * 3600_000; // live updates watch windows up to 24 hours
@@ -328,7 +330,7 @@ export default function Journal() {
           </aside>
         )}
         <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
-          <StatStrip stats={stats} windowDays={windowMs(query) / 864e5} />
+          <StatStrip stats={stats} windowDays={windowMs(query) / 864e5} blocked={BENEFIT_BLOCKERS.some((f) => query.keep[f]?.length || query.drop[f]?.length)} />
           <Histogram
             data={hist}
             kept={kept}

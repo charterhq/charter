@@ -64,6 +64,8 @@ export type Step = {
   sum: Sum;
 };
 
+export type OutcomeView = { id: string; label: string | null; polarity: "positive" | "negative" | "neutral"; source: string; accepted?: boolean; at: string };
+
 export type JournalEvent = { id: number; at: string; kind: string; step_seq: number | null; data: Record<string, unknown> };
 
 export type RunDetail = {
@@ -80,6 +82,8 @@ export type RunDetail = {
     step_count: number | null;
   };
   wait: { id: string; kind: string; deadline: string; state: string } | null;
+  outcome: OutcomeView | null;
+  outcome_history: OutcomeView[];
   steps: Step[];
   steps_total: number;
   steps_truncated: boolean;
@@ -88,9 +92,9 @@ export type RunDetail = {
   as_of: string;
 };
 
-export type Category = "running" | "stuck" | "failed" | "conversation" | "undeclared";
+export type Category = "running" | "stuck" | "positive" | "negative" | "neutral" | "failed" | "conversation" | "undeclared" | "no_outcome";
 export type Period = "15m" | "1h" | "24h" | "7d" | "30d" | "90d";
-export const FIELDS = ["status", "category", "agent", "scenario", "connection", "trigger", "model", "error"] as const;
+export const FIELDS = ["status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error"] as const;
 export type Field = (typeof FIELDS)[number];
 
 // The window and the filters of the journal: kept values and excluded ones per field. from and to – an
@@ -191,6 +195,14 @@ export type Numbers = {
   cost: number;
   cost_unknown_runs: number;
   stuck: number;
+  benefit_base: number;
+  positive: number;
+  positive_cost: number;
+  positive_known: number;
+  no_outcome: number;
+  declared_cost: number;
+  declared_positive: number;
+  declared_base: number;
 };
 export type Stats = { window: Numbers; previous: Numbers; retention_days: number; as_of: string };
 

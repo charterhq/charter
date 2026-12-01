@@ -36,9 +36,13 @@ export function Facets({
     if (!drop && !inKeep) keep[f] = f === "error" ? [v] : [...keep[f]!, v];
     onQuery({ ...query, keep, drop: out });
   };
-  const label = (f: Field, v: string) =>
+  // the words of a value: the core's for its own words, the agent's for a result, the value itself else
+  const label = (f: Field, v: string, own?: string | null) =>
     f === "status" ? (v === "" ? t.journal.status.running : (t.journal.status[v as keyof typeof t.journal.status] ?? v))
     : f === "category" ? (t.journal.category[v as keyof typeof t.journal.category] ?? v)
+    : f === "polarity" ? (t.journal.polarity[v] ?? v)
+    : f === "outcome_source" ? (t.journal.source[v] ?? v)
+    : f === "outcome" ? (own ?? v)
     : f === "error" ? (v === "true" ? t.journal.filters.withErrors : t.journal.filters.withoutErrors)
     : v;
   return (
@@ -66,7 +70,7 @@ export function Facets({
       {FIELDS.map((f) => {
         const facet = data?.fields[f];
         const q = (search[f] ?? "").toLowerCase();
-        const values = (facet?.values ?? []).filter((v) => !q || label(f, v.value).toLowerCase().includes(q));
+        const values = (facet?.values ?? []).filter((v) => !q || label(f, v.value, v.label).toLowerCase().includes(q));
         return (
           <div key={f}>
             <button
@@ -104,12 +108,14 @@ export function Facets({
                           {on && <span className="size-1.5 rounded-sm bg-primary-foreground" />}
                           {off && <Minus size={10} className="text-destructive" />}
                         </span>
-                        <span className={cn("min-w-0 flex-1 truncate", off && "text-faint line-through")}>{label(f, v.value) || "–"}</span>
+                        <span className={cn("min-w-0 flex-1 truncate", off && "text-faint line-through")} title={f === "outcome" ? v.value : undefined}>
+                          {label(f, v.value, v.label) || "–"}
+                        </span>
                         <span className="text-[12px] tabular-nums text-faint">{v.count}</span>
                       </button>
                       {f !== "error" && (
                         <button
-                          aria-label={t.journal.filters.exclude(label(f, v.value))}
+                          aria-label={t.journal.filters.exclude(label(f, v.value, v.label))}
                           onClick={() => toggle(f, v.value, true)}
                           className="rounded p-1 text-faint opacity-0 hover:text-destructive focus:opacity-100 group-hover:opacity-100"
                         >

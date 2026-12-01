@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type RunDetail } from "@/lib/journal";
+import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RunDetail } from "@/lib/journal";
 import { loadViewer } from "./StepBody";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
@@ -106,6 +106,51 @@ function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun)
       {list(p.before, n.v!.before)}
       {list(p.after, n.v!.after)}
     </div>,
+  );
+}
+
+const POLARITY_DOT: Record<string, string> = { positive: "bg-success", negative: "bg-destructive", neutral: "bg-faint" };
+
+// OutcomeBlock is the result of the run, who set it, and every result set, the ones a stronger source
+// outweighed among them.
+function OutcomeBlock({ outcome, history }: { outcome: OutcomeView | null; history: OutcomeView[] }) {
+  const t = useT();
+  const p = t.journal.panel;
+  const words = (o: OutcomeView) => o.label ?? o.id;
+  return (
+    <div className="border-b px-4 py-3 text-[13px]">
+      <div className="mb-1 text-[11px] text-faint">{p.outcome}</div>
+      {outcome ? (
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+          <span className={cn("size-2 rounded-full", POLARITY_DOT[outcome.polarity])} />
+          <span className="font-medium" title={outcome.id}>
+            {words(outcome)}
+          </span>
+          <span className="text-muted-foreground">{t.journal.polarity[outcome.polarity]}</span>
+          <span className="text-faint">· {p.outcomeVia(t.journal.source[outcome.source] ?? outcome.source)}</span>
+        </div>
+      ) : (
+        <div className="text-faint">{p.noOutcome}</div>
+      )}
+      {history.length > 1 && (
+        <details className="mt-1.5">
+          <summary className="cursor-pointer select-none text-[12px] text-muted-foreground">{p.history}</summary>
+          <ul className="mt-1 space-y-0.5">
+            {history.map((h, i) => (
+              <li key={i} className={cn("flex items-center gap-2 text-[12px]", !h.accepted && "text-faint")}>
+                <span className={cn("size-1.5 rounded-full", POLARITY_DOT[h.polarity])} />
+                <span className="truncate" title={h.id}>
+                  {words(h)}
+                </span>
+                <span className="text-faint">{t.journal.source[h.source] ?? h.source}</span>
+                <span className="ml-auto shrink-0">{h.accepted ? p.accepted : p.rejected}</span>
+                <span className="shrink-0 tabular-nums text-faint">{when(h.at)}</span>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -229,6 +274,7 @@ export function RunPanel({
             <NeighborList id={run.id} onOpen={onOpen} now={now} />
           </div>
         )}
+        {fresh && detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
         {fresh && detail?.run.error && (
           <div className="border-b px-4 py-3 text-[13px]">
             <div className="mb-1 text-[11px] text-faint">{p.error}</div>

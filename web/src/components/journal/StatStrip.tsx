@@ -8,9 +8,10 @@ import { money, seconds, tokens } from "./format";
 // The numbers of the benefit come with the results of runs (a later slice).
 
 const THRESHOLD = 0.05;
+const MIN_BASE = 20; // a share of fewer runs with results is noise: it and its change are hidden
 
 type Better = "up" | "down" | null;
-type Cell = { key: string; label: string; value: string; now: number | null; before: number | null; better: Better; note?: string };
+type Cell = { key: string; label: string; value: string; now: number | null; before: number | null; better: Better; note?: string; hint?: string };
 
 const share = (n: number, of: number) => (of > 0 ? n / of : null);
 const percent = (v: number | null) => (v === null ? "–" : `${(v * 100).toFixed(v >= 0.995 || v < 0.1 ? 1 : 0)}%`);
@@ -22,7 +23,13 @@ export function change(now: number | null, before: number | null): number | null
   return Math.abs(d) < THRESHOLD ? null : d;
 }
 
-function cells(w: Numbers, p: Numbers, t: ReturnType<typeof useT>): Cell[] {
+// costOfBenefit is the money of agents with results per positive run, or null when it is not counted.
+function costOfBenefit(n: Numbers, blocked: boolean): number | null {
+  if (blocked || n.declared_positive === 0 || n.declared_base < MIN_BASE) return null;
+  return n.declared_cost / n.declared_positive;
+}
+
+function cells(w: Numbers, p: Numbers, t: ReturnType<typeof useT>, blocked: boolean): Cell[] {
   const s = t.journal.stats;
   const ok = share(w.ok, w.finished), okBefore = p.runs ? share(p.ok, p.finished) : null;
   const stuck = share(w.stuck, w.runs), stuckBefore = p.runs ? share(p.stuck, p.runs) : null;
@@ -42,26 +49,60 @@ function cells(w: Numbers, p: Numbers, t: ReturnType<typeof useT>): Cell[] {
       better: "down",
       note: w.cost_unknown_runs ? s.costUnknown(w.cost_unknown_runs) : undefined,
     },
+    ...benefit(w, p, t, blocked),
     { key: "stuck", label: s.stuck, value: percent(stuck), now: stuck, before: stuckBefore, better: "down", note: w.stuck ? String(w.stuck) : undefined },
   ];
 }
 
-export function StatStrip({ stats, windowDays }: { stats?: Stats; windowDays: number }) {
+// benefit are the numbers of the results: a share of positive runs and of runs without a result over
+// the runs with results, the cost of the benefit and of a positive run.
+function benefit(w: Numbers, p: Numbers, t: ReturnType<typeof useT>, blocked: boolean): Cell[] {
+  const s = t.journal.stats;
+  const big = (n: Numbers) => n.benefit_base >= MIN_BASE;
+  const pos = big(w) ? share(w.positive, w.benefit_base) : null;
+  const posBefore = big(p) ? share(p.positive, p.benefit_base) : null;
+  const none = big(w) ? share(w.no_outcome, w.benefit_base) : null;
+  const noneBefore = big(p) ? share(p.no_outcome, p.benefit_base) : null;
+  const baseNote = w.benefit_base ? (big(w) ? s.ofBase(w.benefit_base) : s.smallBase(w.benefit_base)) : undefined;
+  const bc = costOfBenefit(w, blocked), bcBefore = costOfBenefit(p, blocked);
+  const pc = w.positive_known ? w.positive_cost / w.positive_known : null;
+  const pcBefore = p.positive_known ? p.positive_cost / p.positive_known : null;
+  return [
+    { key: "positive", label: s.positive, value: percent(pos), now: pos, before: posBefore, better: "up", note: baseNote },
+    {
+      key: "benefit",
+      label: s.benefitCost,
+      value: bc === null ? "–" : money(bc),
+      now: bc,
+      before: bc === null ? null : bcBefore,
+      better: "down",
+      hint: blocked ? s.noBenefitCost : s.benefitCostHint,
+    },
+    { key: "positiveCost", label: s.positiveCost, value: pc === null ? "–" : money(pc), now: pc, before: pcBefore, better: "down", hint: s.positiveCostHint },
+    { key: "none", label: s.noOutcome, value: percent(none), now: none, before: noneBefore, better: "down", note: baseNote },
+  ];
+}
+
+export function StatStrip({ stats, windowDays, blocked = false }: { stats?: Stats; windowDays: number; blocked?: boolean }) {
   const t = useT();
   const s = t.journal.stats;
   if (!stats) return <div className="h-[74px] rounded-xl border bg-card shadow-panel" aria-busy="true" aria-label={s.title} />;
-  const list = cells(stats.window, stats.previous, t);
+  const list = cells(stats.window, stats.previous, t, blocked);
   const beyond = stats.retention_days > 0 && windowDays > stats.retention_days;
   return (
     <section aria-label={s.title} className="space-y-1.5">
-      <div className="no-scrollbar flex overflow-x-auto rounded-xl border bg-card shadow-panel">
+      {/* a phone scrolls the numbers in one row; a wider screen wraps them in a grid without overlap */}
+      <div className="no-scrollbar flex overflow-x-auto rounded-xl border bg-card shadow-panel md:grid md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] md:overflow-hidden">
         {list.map((c, i) => {
           const d = change(c.now, c.before);
           const good = d === null || c.better === null ? null : (d > 0) === (c.better === "up");
           return (
-            <div key={c.key} className={cn("min-w-[112px] flex-1 px-3 py-2.5", i > 0 && "border-l")}>
-              <div className="truncate text-[11px] text-faint">{c.label}</div>
-              <div className="mt-0.5 flex items-baseline gap-1.5">
+            <div key={c.key} title={c.hint} className={cn(
+                "min-w-[128px] flex-1 px-3 py-2.5 md:shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]",
+                i > 0 && "max-md:border-l",
+              )}>
+              <div className={cn("truncate text-[11px] text-faint", c.hint && "underline decoration-dotted underline-offset-2")}>{c.label}</div>
+              <div className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
                 <span className="whitespace-nowrap text-[17px] font-semibold tabular-nums">{c.value}</span>
                 {d !== null && (
                   <span

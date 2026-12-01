@@ -7,7 +7,7 @@ import type { Period } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 
 // Columns of the feed a person may hide; the time and the outcome always show.
-export const HIDEABLE = ["category", "agent", "scenario", "trigger", "duration", "cost"] as const;
+export const HIDEABLE = ["outcome", "category", "agent", "scenario", "trigger", "duration", "cost"] as const;
 export type Column = (typeof HIDEABLE)[number];
 
 const COLUMNS_KEY = "journal.columns";
