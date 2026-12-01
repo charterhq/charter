@@ -279,7 +279,9 @@ func TestBodyRetention(t *testing.T) {
 	ids := finishedRuns(t, pool, 2)
 	old, young := ids[0], ids[1]
 	age(t, pool, 100, old) // a run old enough to go if runs had a retention: without one it stays
-	bodies := func(id string) int { return count(t, pool, `SELECT count(*) FROM run_step_bodies WHERE run_id = $1`, id) }
+	bodies := func(id string) int {
+		return count(t, pool, `SELECT count(*) FROM run_step_bodies WHERE run_id = $1`, id)
+	}
 	if bodies(old) == 0 || bodies(young) == 0 {
 		t.Fatalf("runs without bodies to test: %d %d", bodies(old), bodies(young))
 	}
