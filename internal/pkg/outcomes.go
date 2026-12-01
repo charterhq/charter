@@ -1,7 +1,6 @@
 package pkg
 
 import (
-	"fmt"
 	"slices"
 
 	"github.com/charterhq/charter/internal/run"
@@ -87,5 +86,3 @@ func agentOutcome(p *Package, id string) (run.Outcome, bool) {
 	}
 	return run.Outcome{}, false
 }
-
-var _ = fmt.Sprintf

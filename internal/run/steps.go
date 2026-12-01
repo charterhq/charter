@@ -695,6 +695,10 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2 WHERE id = $1`, d.ID, []byte(res)); err != nil {
 			return err
 		}
+		// the result stands once the action is done, whatever happens to the answer after it
+		if err := actionOutcome(ctx, tx, r); err != nil {
+			return err
+		}
 		if r.Scn.Transition != nil {
 			return finishTransition(ctx, tx, r, res, d.By)
 		}

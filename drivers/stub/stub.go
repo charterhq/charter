@@ -152,11 +152,16 @@ type Channel struct {
 	mu        sync.Mutex
 	Posts     []driver.Message
 	Approvals []driver.ApprovalRequest
+	// PostErr fails every post: the answer does not reach people.
+	PostErr error
 }
 
 func (c *Channel) Post(_ context.Context, m driver.Message) (driver.MessageRef, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.PostErr != nil {
+		return driver.MessageRef{}, c.PostErr
+	}
 	c.Posts = append(c.Posts, m)
 	return driver.MessageRef{System: "stub", ID: fmt.Sprintf("post-%d", len(c.Posts))}, nil
 }

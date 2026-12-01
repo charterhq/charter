@@ -34,6 +34,15 @@ func swapIndex(ctx context.Context, db *sql.DB, name, create, old string) error 
 	if err := concurrently(ctx, db, name, create); err != nil {
 		return err
 	}
+	// the old index goes only once the new one serves: never leave the journal without either
+	var valid bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (SELECT 1 FROM pg_index WHERE indexrelid = to_regclass($1) AND indisvalid)`,
+		name).Scan(&valid); err != nil {
+		return fmt.Errorf("check index %s: %w", name, err)
+	}
+	if !valid {
+		return fmt.Errorf("index %s is not valid after its build", name)
+	}
 	if _, err := db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+old); err != nil {
 		return fmt.Errorf("drop index %s: %w", old, err)
 	}

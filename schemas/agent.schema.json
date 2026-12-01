@@ -157,7 +157,7 @@
             "required": ["id", "label", "polarity"],
             "properties": {
               "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
-              "label": {"type": "string", "minLength": 1},
+              "label": {"type": "string", "minLength": 1, "maxLength": 80},
               "polarity": {"enum": ["positive", "negative", "neutral"]}
             }
           }

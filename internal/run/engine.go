@@ -759,12 +759,15 @@ type newRun struct {
 	ObjectID        *uuid.UUID
 }
 
-// insertRun inserts a run in accepted with the open row of that stage.
+// insertRun inserts a run in accepted with the open row of that stage. Its results are declared when
+// the scenario of its version names any.
 func insertRun(ctx context.Context, tx pgx.Tx, n newRun) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
-		                  state, received_at, object_id, trigger_type, shadow, steps, state_changed_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, now())`,
+		                  state, received_at, object_id, trigger_type, shadow, steps, state_changed_at, outcomes_declared)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, now(),
+		        coalesce((SELECT jsonb_array_length(package -> 'scenarios' -> $4::text -> 'outcomes') > 0
+		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false))`,
 		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
 		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow); err != nil {
 		return err

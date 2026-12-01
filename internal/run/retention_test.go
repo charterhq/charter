@@ -93,7 +93,7 @@ func exists(t *testing.T, pool *pgxpool.Pool, id string) bool {
 // refs counts what points at a run.
 func refs(t *testing.T, pool *pgxpool.Pool, id string) int {
 	n := 0
-	for _, table := range []string{"waits", "drafts", "journal_events", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
+	for _, table := range []string{"waits", "drafts", "journal_events", "run_outcomes", "run_step_bodies", "run_steps", "deliveries", "idempotency", "artifacts", "journal_outbox"} {
 		n += count(t, pool, `SELECT count(*) FROM `+table+` WHERE run_id = $1`, id)
 	}
 	return n

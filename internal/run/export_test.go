@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/driver"
@@ -30,4 +31,9 @@ func LateWrites(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, parent
 	}
 	_, err := insertStarted(ctx, pool, runID, parent, kindToolCall, "late.tool", time.Time{})
 	return err
+}
+
+// SetOutcomeForTest records a result of run id from source in a transaction of its own.
+func SetOutcomeForTest(ctx context.Context, pool *pgxpool.Pool, id string, o Outcome, source string) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return setOutcome(ctx, tx, uuid.MustParse(id), o, source) })
 }
