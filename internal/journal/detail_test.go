@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/registry"
 )
 
 // steps writes n rows under run id: stages at the given seqs, every other row a tool call under the
@@ -70,5 +71,41 @@ func TestDetailDisplayRule(t *testing.T) {
 		if st.Kind == "stage" && math.Abs(st.Sum.Cost-2.999) > 1e-9 {
 			t.Fatalf("stage %d sums %.4f, want 2.999 over the steps left out too", st.Seq, st.Sum.Cost)
 		}
+	}
+}
+
+// The result of a run and its history come with the words of the current version of the agent; an id
+// the version no longer names comes without them.
+func TestDetailOutcome(t *testing.T) {
+	s := newStand(t, journal.Options{})
+	ctx := context.Background()
+	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "alpha", Team: "t", Owner: "o"}, "1.1.0", "s2",
+		[]byte(`{"scenarios": {"s": {"outcomes": [{"id": "done", "label": "Ticket created", "polarity": "positive"}]}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	id := s.add(run{})
+	for _, q := range []string{`
+		UPDATE runs SET outcomes_declared = true, outcome_id = 'done', outcome_polarity = 'positive', outcome_source = 'action',
+		       outcome_at = now(), eff_polarity = 'positive' WHERE id = $1::uuid`, `
+		INSERT INTO run_outcomes (run_id, outcome, polarity, source, accepted) VALUES
+		  ($1::uuid, 'gone', 'negative', 'agent', true), ($1::uuid, 'done', 'positive', 'action', true), ($1::uuid, 'gone', 'negative', 'agent', false)`} {
+		if _, err := s.pool.Exec(ctx, q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := s.j.Detail(ctx, id, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o := d.Outcome
+	if o == nil || o.ID != "done" || o.Label == nil || *o.Label != "Ticket created" || o.Polarity != "positive" || o.Source != "action" || o.At.IsZero() {
+		t.Fatalf("outcome %+v", o)
+	}
+	if d.Run.OutcomeLabel == nil || *d.Run.OutcomeLabel != "Ticket created" || d.Run.Polarity == nil || *d.Run.Polarity != "positive" {
+		t.Fatalf("run row %+v", d.Run.Run)
+	}
+	h := d.OutcomeHistory
+	if len(h) != 3 || h[0].ID != "gone" || h[0].Label != nil || !*h[0].Accepted || h[1].Label == nil || *h[2].Accepted {
+		t.Fatalf("history %+v", h)
 	}
 }

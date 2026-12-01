@@ -47,6 +47,7 @@ type Reader struct {
 	opt  Options
 
 	stuckIDs stuckList
+	labels   labels
 }
 
 // New is a reader over the pool of the journal.

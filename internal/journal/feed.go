@@ -48,14 +48,15 @@ func runColumns(q *query, stuck []string) string {
 	r.agent, r.scenario, r.connection,
 	r.trigger_type, r.model, (extract(epoch FROM r.finished_at - r.started_at) * 1000)::bigint, r.wait_ms,
 	r.cost, r.cost_unknown, r.tokens_in, r.tokens_out, ` + errorExpr + `,
-	r.object_id::text, r.envelope -> 'conversation' ->> 'id'`
+	r.object_id::text, r.envelope -> 'conversation' ->> 'id', r.outcome_id, r.outcome_polarity, r.outcome_source, r.eff_polarity`
 }
 
 func scanRun(row pgx.Row, extra ...any) (Run, error) {
 	var r Run
 	err := row.Scan(append([]any{&r.ID, &r.ReceivedAt, &r.StartedAt, &r.FinishedAt, &r.State, &r.Status, &r.Category, &r.Agent,
 		&r.Scenario, &r.Connection, &r.Trigger, &r.Model, &r.DurationMS, &r.WaitMS, &r.Cost, &r.CostUnknown,
-		&r.TokensIn, &r.TokensOut, &r.HasError, &r.ObjectID, &r.ConversationID}, extra...)...)
+		&r.TokensIn, &r.TokensOut, &r.HasError, &r.ObjectID, &r.ConversationID, &r.Outcome, &r.OutcomePolarity, &r.OutcomeSource,
+		&r.Polarity}, extra...)...)
 	if r.FinishedAt == nil {
 		r.DurationMS = nil
 	}
@@ -134,7 +135,10 @@ func (j *Reader) Feed(ctx context.Context, req FeedRequest) (Feed, error) {
 			}
 			f.Runs = append(f.Runs, r)
 		}
-		return rows.Err()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		return j.labelRuns(ctx, tx, f.Runs)
 	})
 	if err != nil {
 		return Feed{}, err

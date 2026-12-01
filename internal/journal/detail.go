@@ -79,25 +79,36 @@ type Event struct {
 	Data    json.RawMessage `json:"data"`
 }
 
+// OutcomeView is a result of a run with its words from the current version of the agent (nil when it
+// does not name the id any more), its source and time; Accepted says whether it became the result.
+type OutcomeView struct {
+	ID       string    `json:"id"`
+	Label    *string   `json:"label"`
+	Polarity string    `json:"polarity"`
+	Source   string    `json:"source"`
+	Accepted *bool     `json:"accepted,omitempty"`
+	At       time.Time `json:"at"`
+}
+
 // Detail is a run with its steps and the events of its journal.
 type Detail struct {
-	Run            RunDetail `json:"run"`
-	Wait           *Wait     `json:"wait"`
-	Outcome        any       `json:"outcome"`         // S3a
-	OutcomeHistory []any     `json:"outcome_history"` // S3a
-	Ratings        []any     `json:"ratings"`         // S4
-	Steps          []Step    `json:"steps"`
-	StepsTotal     int       `json:"steps_total"`
-	StepsTruncated bool      `json:"steps_truncated"`
-	Events         []Event   `json:"events"`
-	Legacy         bool      `json:"legacy"`
-	AsOf           time.Time `json:"as_of"`
+	Run            RunDetail     `json:"run"`
+	Wait           *Wait         `json:"wait"`
+	Outcome        *OutcomeView  `json:"outcome"`
+	OutcomeHistory []OutcomeView `json:"outcome_history"`
+	Ratings        []any         `json:"ratings"` // S4
+	Steps          []Step        `json:"steps"`
+	StepsTotal     int           `json:"steps_total"`
+	StepsTruncated bool          `json:"steps_truncated"`
+	Events         []Event       `json:"events"`
+	Legacy         bool          `json:"legacy"`
+	AsOf           time.Time     `json:"as_of"`
 }
 
 // Detail reads a run. With since only steps and events changed after since − 15s come; the sums
 // still cover the whole run.
 func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detail, error) {
-	d := Detail{OutcomeHistory: []any{}, Ratings: []any{}, Steps: []Step{}, Events: []Event{}}
+	d := Detail{OutcomeHistory: []OutcomeView{}, Ratings: []any{}, Steps: []Step{}, Events: []Event{}}
 	err := j.read(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&d.AsOf); err != nil {
 			return err
@@ -123,6 +134,9 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 		}
 		r.Run = run
 		d.Legacy = r.StepCount == nil
+		if err := j.outcomes(ctx, tx, id, &d); err != nil {
+			return err
+		}
 
 		var w Wait
 		err = tx.QueryRow(ctx, `SELECT id::text, kind, deadline, state FROM waits WHERE run_id = $1::uuid ORDER BY created_at DESC LIMIT 1`, id).
@@ -273,4 +287,56 @@ func shown(steps []Step) ([]Step, bool) {
 		}
 	}
 	return out, true
+}
+
+// outcomes reads the result of the run and its history, oldest first.
+func (j *Reader) outcomes(ctx context.Context, tx pgx.Tx, id string, d *Detail) error {
+	rows, err := tx.Query(ctx, `SELECT outcome, polarity, source, accepted, at FROM run_outcomes WHERE run_id = $1::uuid ORDER BY id`, id)
+	if err != nil {
+		return err
+	}
+	for rows.Next() {
+		var o OutcomeView
+		var acc bool
+		if err := rows.Scan(&o.ID, &o.Polarity, &o.Source, &acc, &o.At); err != nil {
+			rows.Close()
+			return err
+		}
+		o.Accepted = &acc
+		d.OutcomeHistory = append(d.OutcomeHistory, o)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	r := d.Run
+	if r.Outcome != nil {
+		o := OutcomeView{ID: *r.Outcome, Polarity: deref(r.OutcomePolarity), Source: deref(r.OutcomeSource)}
+		if err := tx.QueryRow(ctx, `SELECT outcome_at FROM runs WHERE id = $1::uuid`, id).Scan(&o.At); err != nil {
+			return err
+		}
+		d.Outcome = &o
+	}
+	if d.Outcome == nil && len(d.OutcomeHistory) == 0 {
+		return nil
+	}
+	all, err := j.outcomeLabels(ctx, tx)
+	if err != nil {
+		return err
+	}
+	if d.Outcome != nil {
+		d.Outcome.Label = label(all, r.Agent, d.Outcome.ID)
+		d.Run.OutcomeLabel = d.Outcome.Label
+	}
+	for i := range d.OutcomeHistory {
+		d.OutcomeHistory[i].Label = label(all, r.Agent, d.OutcomeHistory[i].ID)
+	}
+	return nil
+}
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
 }

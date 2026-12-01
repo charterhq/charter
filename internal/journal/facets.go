@@ -88,6 +88,9 @@ func (j *Reader) facet(ctx context.Context, req FacetsRequest, name string, stuc
 		col = "(CASE WHEN " + errorExpr + " THEN 'true' ELSE 'false' END)"
 	}
 	cond := req.Filter.where(q, stuck, name)
+	if nullable[name] {
+		cond += " AND " + col + " IS NOT NULL"
+	}
 	if req.Q != "" {
 		cond += " AND strpos(lower(" + col + "), " + q.arg(strings.ToLower(req.Q)) + ") > 0"
 	}
@@ -132,6 +135,18 @@ func (j *Reader) facet(ctx context.Context, req FacetsRequest, name string, stuc
 	f.Other = total
 	for _, v := range f.Values {
 		f.Other -= v.Count
+	}
+	if name == "outcome" && len(f.Values) > 0 {
+		err := j.read(ctx, func(tx pgx.Tx) error {
+			all, err := j.outcomeLabels(ctx, tx)
+			if err == nil {
+				facetLabels(all, f.Values)
+			}
+			return err
+		})
+		if err != nil {
+			return f, err
+		}
 	}
 	return f, nil
 }

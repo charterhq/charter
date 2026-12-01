@@ -72,7 +72,7 @@ func (s *stand) add(r run) string {
 		SELECT $1, v.id, $2, $3, 'c', '{}', $4, $5, now() - $6::interval, now() - $6::interval,
 		       CASE WHEN $4 = 'done' THEN now() - $6::interval + interval '1 s' END, $7, $8, $9, 0,
 		       now() - $10::interval, now() - $6::interval
-		FROM agent_versions v WHERE v.agent = $2`,
+		FROM agent_versions v WHERE v.agent = $2 ORDER BY v.applied_at DESC NULLS LAST LIMIT 1`,
 		id, r.Agent, r.Scenario, r.State, r.Status, r.Ago.String(), r.Trigger, r.Model, r.FailedSteps, r.StateChangedAgo.String())
 	if err != nil {
 		s.t.Fatal(err)

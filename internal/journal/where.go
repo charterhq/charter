@@ -34,12 +34,19 @@ var fields = map[string]string{
 	"trigger":    "r.trigger_type",
 	"model":      "r.model",
 	"category":   "", // categoryExpr
+	// the result of a run (S3a): empty until something sets it
+	"polarity":       "r.eff_polarity",
+	"outcome":        "r.outcome_id",
+	"outcome_source": "r.outcome_source",
 }
 
-// FacetFields are the fields with values and counts, in the order the UI shows them.
-var FacetFields = []string{"status", "category", "agent", "scenario", "connection", "trigger", "model", "error"}
+// nullable are the fields a run may have no value of.
+var nullable = map[string]bool{"polarity": true, "outcome": true, "outcome_source": true}
 
-var categories = []string{"stuck", "running", "failed", "conversation", "undeclared"}
+// FacetFields are the fields with values and counts, in the order the UI shows them.
+var FacetFields = []string{"status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error"}
+
+var categories = []string{"stuck", "running", "positive", "negative", "neutral", "failed", "conversation", "undeclared", "no_outcome"}
 
 // Filter is the window and the filters of a request.
 type Filter struct {
@@ -171,6 +178,9 @@ func (f Filter) where(q *query, stuck []string, skip string) string {
 			conds = append(conds, col+" = ANY("+q.arg(in)+"::text[])")
 		}
 		if out := f.Out[name]; len(out) > 0 {
+			if nullable[name] { // a run without the value is not excluded by it
+				col = "coalesce(" + col + ", '')"
+			}
 			conds = append(conds, "NOT ("+col+" = ANY("+q.arg(out)+"::text[]))")
 		}
 	}
