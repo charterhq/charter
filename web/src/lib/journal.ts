@@ -141,6 +141,28 @@ export function journalBody(id: string, seq: number): Promise<StepBodyDoc> {
   return api<StepBodyDoc>("GET", `/journal/runs/${encodeURIComponent(id)}/steps/${seq}/body`);
 }
 
+export type CallContext = {
+  instructions: string | null;
+  input: string | null;
+  input_truncated: boolean;
+  calls: { seq: number; input: string | null; output: string | null; truncated?: boolean }[];
+  dropped: number;
+  partial: boolean;
+};
+
+// What a model call saw: instructions, the run input while the first call of its stage keeps its body,
+// the calls of the same attempt up to it with tool results in place. Each read is in the audit.
+export function journalContext(id: string, seq: number): Promise<CallContext> {
+  return api<CallContext>("GET", `/journal/runs/${encodeURIComponent(id)}/steps/${seq}/context`);
+}
+
+export type Neighbors = { before: JournalRun[]; after: JournalRun[] };
+
+// The runs just before and after a run of the same object or conversation, nearest first.
+export function journalNeighbors(id: string): Promise<Neighbors> {
+  return api<Neighbors>("GET", `/journal/runs/${encodeURIComponent(id)}/neighbors`);
+}
+
 // mergeSteps adds what a poll with since brought to the steps already shown.
 export function mergeSteps(old: Step[], fresh: Step[]): Step[] {
   const by = new Map(old.map((s) => [s.seq, s]));

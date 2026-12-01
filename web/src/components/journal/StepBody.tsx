@@ -2,7 +2,9 @@ import { Download } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { useT } from "@/i18n";
 import { journalBody, type Step, type StepBodyDoc } from "@/lib/journal";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Skeleton } from "../arc/skeleton/skeleton";
+import { ChatBody, WholeContext } from "./ChatBody";
 
 type Viewer = typeof import("../arc/json-viewer/json-viewer").JsonViewer;
 let viewer: Viewer | undefined;
@@ -36,6 +38,9 @@ function parse(text: string, clipped: boolean): { json: unknown } | null {
     return null;
   }
 }
+
+// the way a model call is shown holds from step to step while the page lives
+let callView: "chat" | "raw" = "chat";
 
 function download(text: string, name: string) {
   const url = URL.createObjectURL(new Blob([text], { type: "text/plain" }));
@@ -88,9 +93,10 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
 // StepBody loads the body of a step when it is shown: what the model got and answered, a tool's
 // arguments and result. Each load is a read the core records in its audit. While the body of a newly
 // selected step loads, the previous one stays, dimmed: the panel keeps its height and does not jump.
-export function StepBody({ runId, step }: { runId: string; step: Step }) {
+export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Step; onOpenStep?: (seq: number) => void }) {
   const t = useT();
   const b = t.journal.body;
+  const [view, setView] = useState(callView);
   const key = `${runId}/${step.seq}`;
   const [loaded, setLoaded] = useState<{ key: string; doc: StepBodyDoc }>();
   const [failed, setFailed] = useState<string>();
@@ -126,10 +132,46 @@ export function StepBody({ runId, step }: { runId: string; step: Step }) {
   if (!doc) return <Skeleton className="h-24 w-full" aria-label={b.loading} />;
   if (doc.state === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
   const [inTitle, outTitle] = b.sides[step.kind] ?? b.sides.stage;
+  const call = step.kind === "model_call" && !stale;
+  const chat = call && view === "chat" ? <ChatBody runId={runId} step={step} doc={doc} onOpenStep={onOpenStep} /> : null;
+  const pick = (v: string) => {
+    callView = v as "chat" | "raw";
+    setView(callView);
+  };
   return (
     <div className="space-y-3 transition-opacity duration-150" style={{ opacity: stale ? 0.5 : 1 }} aria-busy={stale}>
+      {call && (
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <SegmentedControl
+            label={b.view}
+            value={view}
+            onValueChange={pick}
+            options={[
+              { value: "chat", label: b.chat },
+              { value: "raw", label: b.raw },
+            ]}
+          />
+          <button
+            type="button"
+            onClick={() => download([doc.input, doc.output].filter(Boolean).join("\n\n"), `step-${step.seq}.txt`)}
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-faint hover:bg-accent hover:text-foreground"
+          >
+            <Download size={12} aria-hidden="true" />
+            {b.download}
+          </button>
+        </div>
+      )}
+      {call && view === "chat" && chat}
+      {call && view === "chat" && (doc.input_truncated || doc.output_truncated) && (
+        <div className="text-[12px] text-warning">
+          {b.clipped(size((doc.input?.length ?? 0) + (doc.output?.length ?? 0)), size(doc.input_bytes + doc.output_bytes))}
+        </div>
+      )}
+      {call && <WholeContext key={`${runId}/${step.seq}`} runId={runId} step={step} onOpenStep={onOpenStep} />}
+      {(!chat || view === "raw") && <>
       <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${stale ? "prev" : step.seq}-input`} />
       <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${stale ? "prev" : step.seq}-output`} />
+      </>}
       <div className="text-[11px] text-faint">{b.masked}</div>
     </div>
   );

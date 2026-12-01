@@ -1,13 +1,13 @@
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, Rows3, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type RunDetail } from "@/lib/journal";
+import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type RunDetail } from "@/lib/journal";
 import { loadViewer } from "./StepBody";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
-import { money, runMs, seconds, shown, tokens } from "./format";
+import { money, runMs, seconds, shown, tokens, when } from "./format";
 import { StatusBadge } from "./StatusBadge";
 
 // A running run is polled this often for the steps that changed.
@@ -22,7 +22,64 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   return e.kind;
 }
 
-export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: () => void; onStep: (d: -1 | 1) => void }) {
+// NeighborList is the runs before and after a run of the same object or conversation.
+function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun) => void; now: number }) {
+  const t = useT();
+  const p = t.journal.panel;
+  const [n, setN] = useState<{ id: string; v?: Neighbors; failed?: boolean }>();
+  useEffect(() => {
+    let live = true;
+    journalNeighbors(id).then(
+      (v) => live && setN({ id, v }),
+      () => live && setN({ id, failed: true }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [id]);
+  if (n?.id !== id) return <Skeleton lines={2} label={p.neighbors} />;
+  if (n.failed) return <div className="text-[13px] text-destructive">{p.neighborsFailed}</div>;
+  if (!n.v!.before.length && !n.v!.after.length) return <div className="text-[13px] text-faint">{p.noNeighbors}</div>;
+  const list = (title: string, runs: JournalRun[]) =>
+    runs.length > 0 && (
+      <div>
+        <div className="mb-1 text-[11px] text-faint">{title}</div>
+        <ul>
+          {runs.map((r) => (
+            <li key={r.id}>
+              <button
+                type="button"
+                onClick={() => onOpen(r)}
+                className="grid w-full grid-cols-[minmax(84px,auto)_minmax(0,1fr)_64px] items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-surface"
+              >
+                <StatusBadge s={shown(r)} />
+                <span className="truncate text-muted-foreground">{when(r.received_at)}</span>
+                <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  return (
+    <div className="space-y-2">
+      {list(p.before, n.v!.before)}
+      {list(p.after, n.v!.after)}
+    </div>
+  );
+}
+
+export function RunPanel({
+  run,
+  onClose,
+  onStep,
+  onOpen,
+}: {
+  run: JournalRun;
+  onClose: () => void;
+  onStep: (d: -1 | 1) => void;
+  onOpen: (r: JournalRun) => void;
+}) {
   const t = useT();
   const p = t.journal.panel;
   // the last loaded detail, possibly of the previous run: it stays, dimmed, until the next one comes,
@@ -31,6 +88,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
   const [slow, setSlow] = useState(false);
   const [failed, setFailed] = useState(false);
   const [sel, setSel] = useState<number>();
+  const [neighbors, setNeighbors] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const asOf = useRef<string>(undefined);
 
@@ -86,6 +144,15 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
         <StatusBadge s={shown(r)} />
         <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground">{r.id}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          <button
+            aria-label={p.neighbors}
+            title={p.neighborsHint}
+            aria-pressed={neighbors}
+            onClick={() => setNeighbors(!neighbors)}
+            className={cn("rounded-md p-1.5 text-muted-foreground hover:bg-surface", neighbors && "bg-surface text-foreground")}
+          >
+            <Rows3 size={16} />
+          </button>
           <button aria-label={p.prev} onClick={() => onStep(-1)} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface">
             <ChevronLeft size={16} />
           </button>
@@ -111,6 +178,12 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
             </div>
           ))}
         </div>
+        {neighbors && (
+          <div className="border-b px-4 py-3">
+            <div className="mb-2 text-[13px] font-medium">{p.neighbors}</div>
+            <NeighborList id={run.id} onOpen={onOpen} now={now} />
+          </div>
+        )}
         {fresh && detail?.run.error && (
           <div className="border-b px-4 py-3 text-[13px]">
             <div className="mb-1 text-[11px] text-faint">{p.error}</div>
@@ -127,6 +200,7 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[13px] font-medium">{p.steps}</span>
             {repeated.length > 0 && <span className="ml-auto text-[12px] text-faint">{repeated.map(([s, n]) => p.attempts(s, n)).join(" · ")}</span>}
+            <span className={cn("hidden text-[11px] text-faint lg:inline", repeated.length === 0 && "ml-auto")}>{p.keys}</span>
           </div>
           {failed ? (
             <div className="text-[13px] text-destructive">{t.journal.failed}</div>
@@ -140,13 +214,16 @@ export function RunPanel({ run, onClose, onStep }: { run: JournalRun; onClose: (
                 </div>
               )}
               {noSteps && <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.noSteps}</div>}
-              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} now={now} />
+              {detail.steps_truncated && (
+                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
+              )}
+              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} />
             </>
           )}
         </div>
         {detail && (
           <div className="border-t px-4 py-3">
-            {step ? <StepDetail runId={run.id} step={step} events={detail.events} now={now} /> : <div className="text-[13px] text-faint">{p.select}</div>}
+            {step ? <StepDetail runId={detail.run.id} step={step} events={detail.events} now={now} onOpenStep={setSel} /> : <div className="text-[13px] text-faint">{p.select}</div>}
           </div>
         )}
         {detail && detail.events.length > 0 && (

@@ -36,6 +36,8 @@ export default function Journal() {
   const [loadingMore, setLoadingMore] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [sel, setSel] = useState<string>();
+  // a run opened from the neighbors of another may be outside the feed
+  const [opened, setOpened] = useState<JournalRun>();
   const [collapsed, setCollapsed] = useState(readCollapsed);
   const [sheet, setSheet] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -105,10 +107,11 @@ export default function Journal() {
     }
   };
 
-  const run = runs?.find((r) => r.id === sel);
+  const run = runs?.find((r) => r.id === sel) ?? (opened?.id === sel ? opened : undefined);
   const step = (d: -1 | 1) => {
     if (!runs) return;
     const i = runs.findIndex((r) => r.id === sel);
+    if (i < 0 && !runs.length) return;
     setSel(runs[Math.min(runs.length - 1, Math.max(0, i + d))].id);
   };
   const count = picked(query);
@@ -182,7 +185,15 @@ export default function Journal() {
             />
           )}
         </section>
-        {run && <RunPanel run={run} onClose={() => setSel(undefined)} onStep={step} />}
+        {run && <RunPanel
+            run={run}
+            onClose={() => setSel(undefined)}
+            onStep={step}
+            onOpen={(r) => {
+              setOpened(r);
+              setSel(r.id);
+            }}
+          />}
       </div>
       {sheet && (
         <div className="fixed inset-0 z-30 overflow-y-auto bg-card p-4 lg:hidden">

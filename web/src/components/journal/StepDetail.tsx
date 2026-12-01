@@ -7,7 +7,19 @@ import { StepBody } from "./StepBody";
 import { stepLabel } from "./StepTree";
 
 // The detail of a step: what the journal knows of it, and its body.
-export function StepDetail({ runId, step: s, events, now }: { runId: string; step: Step; events: JournalEvent[]; now: number }) {
+export function StepDetail({
+  runId,
+  step: s,
+  events,
+  now,
+  onOpenStep,
+}: {
+  runId: string;
+  step: Step;
+  events: JournalEvent[];
+  now: number;
+  onOpenStep?: (seq: number) => void;
+}) {
   const t = useT();
   const d = t.journal.step;
   const rows: [string, string][] = [
@@ -47,7 +59,7 @@ export function StepDetail({ runId, step: s, events, now }: { runId: string; ste
           {eventText(e, t)}
         </div>
       ))}
-      {s.kind !== "stage" && <StepBody runId={runId} step={s} />}
+      {s.kind !== "stage" && <StepBody runId={runId} step={s} onOpenStep={onOpenStep} />}
     </div>
   );
 }
