@@ -6,8 +6,8 @@ import (
 	"net/http"
 
 	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
-	"github.com/charterhq/charter/internal/run"
 )
 
 // publish takes a package as tar.gz, checks it like agentctl validate and stores the version.
@@ -25,25 +25,16 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	p, problems := pkg.Load(fsys)
+	l, problems, err := publish.FromFS(fsys, s.formatNames())
 	if problems != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "package has problems", "problems": problems})
 		return
 	}
-	if missing := s.unknownFormats(p); len(missing) > 0 {
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "package has problems", "problems": missing})
-		return
-	}
-	stored, err := pkg.Compile(p)
 	if err != nil {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
-	src, err := pkg.SourceDigest(fsys)
-	if err != nil {
-		writeErr(w, http.StatusBadRequest, err.Error())
-		return
-	}
+	p, stored, src := l.Package, l.Stored, l.Source
 	sha := r.URL.Query().Get("git_sha")
 	if sha == "" {
 		sha = "api"
@@ -51,7 +42,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	m := p.Agent.Metadata
 	id, err := registry.ApplySource(r.Context(), s.Pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner}, m.Version, sha, src, stored)
 	if errors.Is(err, registry.ErrVersionChanged) {
-		writeErr(w, http.StatusConflict, err.Error())
+		writeErrCode(w, http.StatusConflict, "version_changed", err.Error())
 		return
 	}
 	if errors.Is(err, registry.ErrSchemaChanged) {
@@ -72,19 +63,11 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// unknownFormats: a connection names a webhook format this core has no driver for. The format schema
-// only checks the name, the installation decides which formats exist.
-func (s *Server) unknownFormats(p *pkg.Package) pkg.Problems {
-	var ps pkg.Problems
-	for _, c := range p.Connections {
-		for src, t := range c.Spec.Triggers {
-			if t.Receiver == "" || t.Receiver == "raw" || t.Receiver == run.ReceiverWeb {
-				continue
-			}
-			if _, ok := s.Formats[t.Receiver]; !ok {
-				ps = append(ps, pkg.Problem{File: c.File, Msg: "trigger " + src + ": this core has no webhook format " + t.Receiver})
-			}
-		}
+// formatNames are the webhook formats of the installation besides raw.
+func (s *Server) formatNames() map[string]bool {
+	out := map[string]bool{}
+	for name := range s.Formats {
+		out[name] = true
 	}
-	return ps
+	return out
 }

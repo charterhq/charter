@@ -165,6 +165,10 @@ type ScenarioObject struct {
 // TriggerObject is the trigger of a run a person starts over an object; its source is the scenario.
 const TriggerObject = "object"
 
+// ActionPublish is the built-in action of a transition that publishes a package made of the object's
+// files in this installation.
+const ActionPublish = "@publish"
+
 // TransitionPrefix names the scenarios of transitions: "@transition/<to>". A package scenario
 // cannot start with "@".
 const TransitionPrefix = "@transition/"
@@ -311,6 +315,9 @@ type TransitionView struct {
 	Hint      string   `json:"hint,omitempty"`
 	// Checks is the template of what keeps the transition from starting; the snapshot does not show it.
 	Checks string `json:"checks,omitempty"`
+	// Params is the template of the action's parameters; a built-in action checks them at the command.
+	// The snapshot does not show it.
+	Params string `json:"params,omitempty"`
 	// Problems are what keeps it from starting now, in the snapshot.
 	Problems []string `json:"problems,omitempty"`
 }

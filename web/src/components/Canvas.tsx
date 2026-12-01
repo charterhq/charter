@@ -9,7 +9,7 @@ import { Boat } from "./Mascot";
 import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import type { Stage, Wait } from "@/lib/api";
+import type { PublishSummary, Stage, Wait } from "@/lib/api";
 import { answerWait, archiveDraft, counted, label, newAgent, openDraft, refreshDrafts, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
 
 // The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
@@ -312,7 +312,9 @@ function Confirm({ d }: { d: Draft }) {
   }, [wait]);
   const w = wait ?? last;
   const roles = w?.approvers ?? tr?.approvers ?? ["owner"];
-  const mine = d.members.some((m) => m.person === d.me && roles.includes(m.role));
+  const publish = w?.tool === "@publish";
+  const role = d.members.some((m) => m.person === d.me && roles.includes(m.role));
+  const mine = role && (!publish || !!d.publisher);
   const to = d.stages.find((s) => s.id === w?.to)?.title ?? w?.to ?? "";
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
@@ -327,16 +329,17 @@ function Confirm({ d }: { d: Draft }) {
         <div className="mb-2 rounded-xl border bg-popover px-4 py-4 shadow-floating" role="region" aria-label={t.canvas.confirmTitle(to)}>
           <h3 className="text-[15px] font-semibold">{t.canvas.confirmTitle(to)}</h3>
           <p className="mt-0.5 text-[13px] text-faint">
-            {t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
+            {w.summary ? t.canvas.publishWhat : t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
           </p>
           <dl className="mt-3 max-h-56 space-y-1.5 overflow-y-auto rounded-lg border bg-card px-3.5 py-3 text-[13px]">
-            {Object.entries(w.action ?? {}).map(([k, v]) => (
+            {(w.summary ? summaryRows(w.summary, t) : Object.entries(w.action ?? {})).map(([k, v]) => (
               <div key={k} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-3">
                 <dt className="truncate text-muted-foreground">{k}</dt>
                 <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
               </div>
             ))}
           </dl>
+          {w.summary?.overwrites && <p className="mt-2 text-[13px] text-warning">{t.canvas.publishOverwrites(w.summary.overwrites)}</p>}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {mine ? (
               <>
@@ -348,13 +351,27 @@ function Confirm({ d }: { d: Draft }) {
                 </Button>
               </>
             ) : (
-              <span className="text-[13px] text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
+              <span className="text-[13px] text-faint">{role && publish ? t.canvas.publishOnly : t.canvas.confirmWaiting(roles.join(", "))}</span>
             )}
           </div>
         </div>
       )}
     </Collapse>
   );
+}
+
+// summaryRows puts what a publication does into the rows of the confirmation: the agent, where it
+// starts, what it may call and as whom, the connections and their status.
+function summaryRows(p: PublishSummary, t: ReturnType<typeof useT>): [string, string][] {
+  const list = (xs: string[]) => (xs.length ? xs.join("\n") : t.canvas.publishNone);
+  return [
+    [t.canvas.publishAgent, `${p.agent} ${p.version} · ${p.new ? t.canvas.publishNew : t.canvas.publishNext}`],
+    [t.canvas.publishLaunches, list(p.launches)],
+    [t.canvas.publishTools, list(p.tools.map((x) => (x.functions.length ? `${x.tool}: ${x.functions.join(", ")}` : x.tool)))],
+    [t.canvas.publishIdentities, list(p.identities)],
+    [t.canvas.publishConnections, list(p.connections.map((c) => `${c.name} · ${c.status}`))],
+    [t.canvas.publishModel, p.model_class],
+  ];
 }
 
 // Sent says the object moved on and links what the transition made.

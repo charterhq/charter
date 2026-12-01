@@ -81,6 +81,11 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 			return "", &NotReadyError{Problems: ps}
 		}
 	}
+	if tr.Action == ActionPublish {
+		if err := e.checkPublishCommand(ctx, o, tr, by); err != nil {
+			return "", err
+		}
+	}
 	var busy bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario LIKE '@transition/%' AND state <> 'done')`,
 		o.ID).Scan(&busy); err != nil {
@@ -136,6 +141,20 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 		Attrs: o.Attrs, State: o.State, From: tr.From, To: tr.To, Initiator: r.Env.Initiator.ID})
 	if err != nil {
 		return outcome{next: Recording, status: StatusFailed, errText: "transition parameters: " + err.Error()}, nil
+	}
+	if r.Scn.Action == ActionPublish {
+		// the registry may have changed since the command: people see the refusal, not a wait
+		files, ferr := publishFiles(params)
+		if ferr == nil && e.pkgs != nil {
+			_, ferr = e.pkgs.Prepare(ctx, files, r.Agent)
+		} else if ferr == nil {
+			ferr = ErrPublishOff
+		}
+		if out, refused := publishRefused(ferr); refused {
+			return out, nil
+		} else if ferr != nil {
+			return outcome{}, ferr
+		}
 	}
 	return outcome{next: Checking, apply: func(ctx context.Context, tx pgx.Tx) error {
 		_, err := tx.Exec(ctx, `UPDATE runs SET input = $2, output = $3 WHERE id = $1`, r.ID, []byte(r.Env.Payload), []byte(params))

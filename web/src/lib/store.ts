@@ -62,6 +62,8 @@ export type Draft = {
   meName?: string;
   // the platform team sees the journal of every run
   platform?: boolean;
+  // may publish packages: confirms a publication of a package from the object
+  publisher?: boolean;
   id: string;
   name: string;
   attrs: Record<string, unknown>;
@@ -250,8 +252,8 @@ export function boot() {
 async function start() {
   draft.set({ status: "loading", error: undefined });
   try {
-    const me = await api<{ person: string; name?: string; platform?: boolean }>("GET", "/me");
-    draft.set({ me: me.person, meName: me.name, platform: !!me.platform });
+    const me = await api<{ person: string; name?: string; platform?: boolean; publisher?: boolean }>("GET", "/me");
+    draft.set({ me: me.person, meName: me.name, platform: !!me.platform, publisher: !!me.publisher });
     const drafts = await refreshDrafts();
     const asked = param(DRAFT_PARAM);
     if (asked) {
@@ -273,7 +275,7 @@ async function start() {
 function showEmpty() {
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, pane: state.pane, drafts: [], status: "empty" });
+  draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: [], status: "empty" });
   setParams({ [DRAFT_PARAM]: null });
 }
 
@@ -308,7 +310,7 @@ export async function openDraft(id: string | (() => Promise<string>)) {
     return;
   }
   try {
-    draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, pane: state.pane, drafts: state.drafts });
+    draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: state.drafts });
     await load(target);
     void refreshDrafts().catch(() => undefined);
   } catch (e) {

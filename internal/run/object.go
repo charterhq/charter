@@ -116,6 +116,9 @@ type WaitView struct {
 	To        string   `json:"to,omitempty"`
 	Approvers []string `json:"approvers,omitempty"`
 	Initiator string   `json:"initiator,omitempty"`
+	// Summary is what a built-in action will do, in words people check: for @publish the agent, the
+	// version and what it may call.
+	Summary *PublishSummary `json:"summary,omitempty"`
 }
 
 // ObjectView is the snapshot of an object people and the UI see.
@@ -429,6 +432,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 			v.Transitions[i].Problems = transitionProblems(o, t, ran)
 		}
 		v.Transitions[i].Checks = ""
+		v.Transitions[i].Params = ""
 	}
 
 	rows, err := tx.Query(ctx, `SELECT path, rev, source, coalesce(conversation_id::text, ''), coalesce(run_id::text, ''), by, at
@@ -470,13 +474,13 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		}, o.ID); err != nil {
 		return v, err
 	}
-	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, r.scenario, d.initiator
+	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, r.scenario, d.initiator, d.summary
 		FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
 		WHERE r.object_id = $1 AND w.state = 'open' ORDER BY w.created_at`,
 		func(r pgx.Rows) (WaitView, error) {
 			var w WaitView
 			var scenario string
-			err := r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &scenario, &w.Initiator)
+			err := r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &scenario, &w.Initiator, &w.Summary)
 			if to, ok := strings.CutPrefix(scenario, TransitionPrefix); ok {
 				for _, t := range o.Spec.Transitions {
 					if t.To == to {

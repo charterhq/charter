@@ -98,7 +98,7 @@ func TestPublish(t *testing.T) {
 	b, _ := os.ReadFile(instr)
 	_ = os.WriteFile(instr, append(b, []byte("\nOne more rule.\n")...), 0o644)
 	changed, _ := pkg.Pack(dir)
-	if code, out := post("ci-token", changed); code != http.StatusConflict || !strings.Contains(out["error"].(string), "bump the version") {
+	if code, out := post("ci-token", changed); code != http.StatusConflict || out["code"] != "version_changed" || !strings.Contains(out["error"].(string), "bump the version") {
 		t.Fatalf("changed version: %d %v", code, out)
 	}
 

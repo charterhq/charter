@@ -37,6 +37,29 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA str
 // under the same version is refused. A version stored before source digests existed accepts its
 // first digest once; from then on it is checked.
 func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA, sourceDigest string, pkg json.RawMessage) (string, error) {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{})
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
+}
+
+// Origin says where a version came from when it was published from an object: the object, who
+// confirmed it, and that the agent's team and owner stay as they are when the agent exists.
+type Origin struct {
+	Object      *uuid.UUID
+	PublishedBy string
+	KeepOwner   bool
+}
+
+// ApplySourceTx is ApplySource inside the caller's transaction: a transition writes the version, its
+// artifact and the stage of the object together.
+func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sourceDigest string, pkg json.RawMessage, o Origin) (string, error) {
 	var canon any
 	if err := json.Unmarshal(pkg, &canon); err != nil {
 		return "", fmt.Errorf("package is not JSON: %w", err)
@@ -46,23 +69,29 @@ func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitS
 		return "", err
 	}
 	sum := sha256.Sum256(b)
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return "", err
+	upsert := `INSERT INTO agents (name, team, owner) VALUES ($1, $2, $3)
+		ON CONFLICT (name) DO UPDATE SET team = excluded.team, owner = excluded.owner`
+	if o.KeepOwner {
+		upsert = `INSERT INTO agents (name, team, owner) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING`
 	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if _, err := tx.Exec(ctx, `
-		INSERT INTO agents (name, team, owner) VALUES ($1, $2, $3)
-		ON CONFLICT (name) DO UPDATE SET team = excluded.team, owner = excluded.owner`, a.Name, a.Team, a.Owner); err != nil {
+	if _, err := tx.Exec(ctx, upsert, a.Name, a.Team, a.Owner); err != nil {
 		return "", err
 	}
 	if err := checkObjectSchema(ctx, tx, a.Name, b); err != nil {
 		return "", err
 	}
 	id := uuid.New()
-	if err := tx.QueryRow(ctx, `
-		INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, now())
+	// the origin columns are written only for a publication from an object: other callers work on an
+	// older schema too (migration tests apply packages before they migrate further)
+	insert := `INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`
+	args := []any{id, a.Name, version, gitSHA, hex.EncodeToString(sum[:]), sourceDigest, b}
+	if o.Object != nil {
+		insert = `INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at, source_object, published_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)`
+		args = append(args, o.Object, o.PublishedBy)
+	}
+	if err := tx.QueryRow(ctx, insert+`
 		ON CONFLICT (agent, version) DO UPDATE
 		SET applied_at = now(), package = excluded.package, digest = excluded.digest,
 		    source_digest = CASE WHEN excluded.source_digest <> '' THEN excluded.source_digest ELSE agent_versions.source_digest END
@@ -72,14 +101,11 @@ func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitS
 		    WHEN excluded.source_digest <> '' THEN true -- stored before source digests: takes the first one
 		    ELSE agent_versions.digest = excluded.digest
 		END
-		RETURNING id`, id, a.Name, version, gitSHA, hex.EncodeToString(sum[:]), sourceDigest, b).Scan(&id); err != nil {
+		RETURNING id`, args...).Scan(&id); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			// A version is immutable: the same number with other content would silently keep the old package.
 			return "", fmt.Errorf("%w: %s %s", ErrVersionChanged, a.Name, version)
 		}
-		return "", err
-	}
-	if err := tx.Commit(ctx); err != nil {
 		return "", err
 	}
 	return id.String(), nil
@@ -154,4 +180,19 @@ func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state
 		return err
 	}
 	return tx.Commit(ctx)
+}
+
+// CheckApply says, without writing, whether ApplySourceTx would refuse the version: other source under
+// the same version (ErrVersionChanged) or an object schema that would break existing objects.
+func CheckApply(ctx context.Context, tx pgx.Tx, agent, version, sourceDigest string, pkg json.RawMessage) error {
+	var stored string
+	err := tx.QueryRow(ctx, `SELECT source_digest FROM agent_versions WHERE agent = $1 AND version = $2`, agent, version).Scan(&stored)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return err
+	case stored != "" && sourceDigest != "" && stored != sourceDigest:
+		return fmt.Errorf("%w: %s %s", ErrVersionChanged, agent, version)
+	}
+	return checkObjectSchema(ctx, tx, agent, pkg)
 }

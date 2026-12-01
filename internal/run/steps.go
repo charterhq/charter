@@ -352,7 +352,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			if _, ok := actionArgs(r); !ok {
 				return outcome{next: Responding}, nil // no draft in the output: an answer, no action
 			}
-			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
+			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off && !strings.HasPrefix(r.Scn.Action, "@") {
 				return notConfigured(r.State, nc), nil // nothing to act with: no draft, no wait, no artifact
 			}
 			if r.Scn.Approval != nil {
@@ -563,6 +563,12 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		if err != nil {
 			return outcome{}, err
 		}
+		summary, err := e.publishSummary(ctx, r, args)
+		if out, refused := publishRefused(err); refused {
+			return out, nil
+		} else if err != nil {
+			return outcome{}, err
+		}
 		timeout := time.Duration(r.Scn.Approval.Timeout)
 		if timeout == 0 {
 			timeout = defaultApprovalTimeout
@@ -577,8 +583,8 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			return outcome{}, err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator) VALUES ($1, $2, $3, $4, $5)`,
-			draftID, r.ID, []byte(args), fp, r.Env.Initiator.ID); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary) VALUES ($1, $2, $3, $4, $5, $6)`,
+			draftID, r.ID, []byte(args), fp, r.Env.Initiator.ID, summary); err != nil {
 			return outcome{}, err
 		}
 		if r.Env.Conversation != nil {
@@ -600,7 +606,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			// people see exactly what they confirm: the action and its parameters, with the fingerprint
 			if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "wait.opened", WaitView{
 				ID: waitID.String(), RunID: r.ID.String(), From: tr.From, To: tr.To, Tool: r.Scn.Action, Action: args,
-				Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID,
+				Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID, Summary: summary,
 			}); err != nil {
 				return outcome{}, err
 			}
@@ -634,6 +640,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
 	if out, off, err := e.suspended(ctx, r, " before the action"); err != nil || off {
 		return out, err
+	}
+	if r.Scn.Action == ActionPublish {
+		return e.executePublish(ctx, r, w)
 	}
 	if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
 		return notConfigured(r.State, nc), nil // tools went away while people approved: nothing is called

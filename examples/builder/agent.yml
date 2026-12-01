@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.3.4
+  version: 0.4.1
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -32,6 +32,16 @@ spec:
     opener: object/opener.md.tmpl
     stages:
       - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}, {kind: design, title: Design}, {kind: review, title: Expert review}, {kind: readiness, title: Readiness}, {kind: package, title: Agent package}]}
+      - {id: published, title: Published, artifacts: [{kind: package, title: Agent in shadow}]}
+    transitions:
+      - from: request
+        to: published
+        action: "@publish"
+        params: object/publish-params.json.tmpl
+        result_artifacts: .artifacts
+        checks: object/publish-checks.tmpl
+        label: Publish
+        hint: The agent goes to this installation in shadow; a person who may publish confirms it.
     views:
       - {id: design, title: Design, template: object/design.md.tmpl}
       - {id: readiness, title: Readiness, template: object/readiness.md.tmpl}

@@ -403,7 +403,9 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 			}
 		}
 		ref, fn, _ := strings.Cut(tr.Action, ".")
-		if fns, ok := agentTools[ref]; tr.Action == "" || !ok {
+		if tr.Action == run.ActionPublish {
+			// a built-in action of the core: it publishes the files of the object, no tool calls it
+		} else if fns, ok := agentTools[ref]; tr.Action == "" || !ok {
 			ps.add("agent.yml", "%s: action %q is not a tool declared in spec.tools", at, tr.Action)
 		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
 			ps.add("agent.yml", "%s: function %q of tool %q is not allowed in spec.tools", at, fn, ref)

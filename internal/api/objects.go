@@ -27,7 +27,16 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var incomplete *run.IncompleteError
 	var notReady *run.NotReadyError
 	var badFiles *run.FilesError
+	var refused *run.PublishError
 	switch {
+	case errors.As(err, &refused):
+		status := http.StatusUnprocessableEntity
+		if refused.Code == "version_changed" {
+			status = http.StatusConflict
+		}
+		writeJSON(w, status, map[string]any{"error": refused.Error(), "code": refused.Code, "problems": refused.Problems})
+	case errors.Is(err, run.ErrPublishOff):
+		writeErrCode(w, http.StatusConflict, "not_enabled", err.Error())
 	case errors.As(err, &badFiles):
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the files of the message are wrong", "code": "invalid", "problems": badFiles.Problems})
 	case errors.As(err, &notReady):

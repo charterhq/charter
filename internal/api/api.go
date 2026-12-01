@@ -351,6 +351,19 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	by, resolve := caller(r.Context()), s.Engine.Resolve
+	if req.Decision == "approve" {
+		// a publication of a package: only publishers confirm it, over an existing agent only its owners
+		if err := s.Engine.CheckPublisher(r.Context(), waitID, by, s.Publishers[by], s.platform(r.Context())); err != nil {
+			var pe *run.PublishError
+			if errors.As(err, &pe) {
+				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())
+				return
+			}
+			s.Log.Error("check publisher", "wait", waitID, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
 	if who(r.Context()).Kind == KindPerson {
 		resolve = s.Engine.ResolveAsOwner
 	}
@@ -519,11 +532,11 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 
 // me says who the caller is.
 //
-//	GET /v1/me → {"person", "kind", "groups", "name", "email", "platform"}
+//	GET /v1/me → {"person", "kind", "groups", "name", "email", "platform", "publisher"}
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	c := who(r.Context())
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "kind": c.Kind, "groups": c.Groups,
-		"name": c.FullName, "email": c.Email, "platform": s.platform(r.Context())})
+		"name": c.FullName, "email": c.Email, "platform": s.platform(r.Context()), "publisher": s.Publishers[c.Name]})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

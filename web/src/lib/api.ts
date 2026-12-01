@@ -149,6 +149,20 @@ export type Wait = {
   to?: string;
   approvers?: string[];
   initiator?: string;
+  // what a built-in action will do, in words people check: for @publish the agent and what it may call
+  summary?: PublishSummary;
+};
+// PublishSummary is what publishing a package from the object does in this installation.
+export type PublishSummary = {
+  agent: string;
+  version: string;
+  new: boolean;
+  overwrites?: string;
+  connections: { name: string; status: string }[];
+  launches: string[];
+  tools: { tool: string; functions: string[] }[];
+  identities: string[];
+  model_class: string;
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 

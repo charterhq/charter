@@ -56,7 +56,8 @@ func Compile(p *Package) (json.RawMessage, error) {
 				Outcomes: transitionOutcomes(p, tr),
 			}
 			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
-				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
+				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To],
+				Params: p.TransitionParams[tr.To]})
 		}
 	}
 	for name, s := range p.Scenarios {

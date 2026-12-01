@@ -1,0 +1,12 @@
+{{- if not .state.package}}
+the package is not built yet: run "Build the package"
+{{- else if not .ran.describe}}
+the package was not built by "Build the package"
+{{- else if not .ran.conform}}
+the package is not checked yet: run "Check the package"
+{{- else if lt .ran.conform .ran.describe}}
+the package changed after the check: run "Check the package" again
+{{- end}}
+{{- range .state.package_remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
+open gap in the package: {{.text}}
+{{- end}}{{end}}

@@ -8,6 +8,7 @@ import (
 	"testing/fstest"
 
 	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/run"
 )
 
 func example(t *testing.T) fstest.MapFS {
@@ -180,7 +181,7 @@ func TestBuilderExampleIsValid(t *testing.T) {
 	if problems != nil {
 		t.Fatalf("builder example has problems:\n%v", problems)
 	}
-	if p.Agent.Metadata.Name != "builder" || len(p.Connections) != 1 || len(p.Scenarios) != 3 {
+	if p.Agent.Metadata.Name != "builder" || len(p.Connections) != 1 || len(p.Scenarios) != 5 {
 		t.Fatalf("unexpected package: %+v, %d connections, %d scenarios", p.Agent.Metadata, len(p.Connections), len(p.Scenarios))
 	}
 	raw, err := pkg.Compile(p)
@@ -194,12 +195,13 @@ func TestBuilderExampleIsValid(t *testing.T) {
 	if _, ok := st.Connections["platform"]; !ok {
 		t.Fatal("no platform connection")
 	}
-	for _, s := range []string{"intake", "understand", "critique"} {
+	for _, s := range []string{"intake", "understand", "critique", "describe", "conform"} {
 		if _, ok := st.Scenarios[s]; !ok {
 			t.Fatalf("no scenario %s", s)
 		}
 	}
-	if st.Object == nil || len(st.Object.Stages) != 1 {
-		t.Fatalf("object %+v", st.Object)
+	// a draft of the reference builder ends published in this installation, by the built-in action
+	if st.Object == nil || len(st.Object.Stages) != 2 || len(st.Object.Transitions) != 1 || st.Object.Transitions[0].Action != run.ActionPublish {
+		t.Fatalf("object stages %+v transitions %+v", st.Object.Stages, st.Object.Transitions)
 	}
 }

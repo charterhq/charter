@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"os"
@@ -19,7 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/journal"
-	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
@@ -68,18 +69,14 @@ func runMain(log *slog.Logger, args []string) error {
 			return err
 		}
 		fsys := os.DirFS(args[1])
-		p, problems := pkg.Load(fsys)
+		l, problems, err := publish.FromFS(fsys, nil)
 		if problems != nil {
 			return fmt.Errorf("package has problems:\n%w", problems)
 		}
-		stored, err := pkg.Compile(p)
 		if err != nil {
 			return err
 		}
-		src, err := pkg.SourceDigest(fsys)
-		if err != nil {
-			return err
-		}
+		p, stored, src := l.Package, l.Stored, l.Source
 		m := p.Agent.Metadata
 		id, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner}, m.Version, sha, src, stored)
 		if err != nil {
@@ -140,7 +137,7 @@ func runMain(log *slog.Logger, args []string) error {
 		masker := secret.New(secrets)
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker})
+			Masker: masker, Packages: publisher(pool, drv)})
 		if err != nil {
 			return err
 		}
@@ -216,4 +213,22 @@ func runMain(log *slog.Logger, args []string) error {
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+// publisher publishes packages made of an object's files: the formats of the installation, the agents
+// with a key of the tool gateway (a new agent may not take their names) and the public address.
+func publisher(pool *pgxpool.Pool, drv driver.Set) *publish.Publisher {
+	formats := map[string]bool{}
+	for name := range drv.Formats {
+		formats[name] = true
+	}
+	keys := map[string]bool{}
+	if config.Env("CHARTER_MCP_URL") != "" {
+		if m, err := config.MCPKeys(); err == nil {
+			for agent := range m {
+				keys[agent] = true
+			}
+		}
+	}
+	return &publish.Publisher{Pool: pool, Formats: formats, ToolKeys: keys, URL: config.Env("CHARTER_PUBLIC_URL")}
 }
