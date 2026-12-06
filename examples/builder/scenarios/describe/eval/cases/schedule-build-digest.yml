@@ -9,6 +9,7 @@ input:
     missing: []
 checks:
   - {"path": "state_ops", "exists": true}
-  - "The scenario.yml put in state_ops has a trigger of type schedule with a cron that runs at 08:00"
+  - {path: state_ops, matches: 'type: schedule'}
+  - "The schedule trigger in the scenario.yml put in state_ops has a cron that runs at 08:00"
   - "The agent.yml put in state_ops declares the tool buildhouse with exactly the functions list_failed_builds and get_log"
   - "The scenario.yml put in state_ops has no action"

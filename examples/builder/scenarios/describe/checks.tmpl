@@ -37,3 +37,14 @@ open gap of the critic: {{.text}}
 {{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}
 model class {{.}} is not in this installation
 {{- end}}{{end}}
+{{- with $s.data_class}}{{if not (has $.catalog.data_classes .)}}
+data class {{.}} is not in this installation
+{{- end}}{{end}}
+{{- range $s.inputs}}{{$in := .}}{{with .launch}}{{if not (has $.catalog.launch_types .)}}
+input {{$in.id}}: launch {{.}} is not in this installation
+{{- else if $in.receiver}}{{range $.catalog.launch}}{{if and (eq .type $in.launch) .receivers (not (has .receivers $in.receiver))}}
+input {{$in.id}}: receiver {{$in.receiver}} of {{$in.launch}} is not in this installation
+{{- end}}{{end}}{{end}}{{end}}{{end}}
+{{- if not $s.questions}}{{range lines "work\ntrigger\ndata\nresult\naudience\nlimits\nquality\nfailure"}}{{if not (index $s .)}}
+the brief section {{.}} is empty and no open question says why
+{{- end}}{{end}}{{end}}

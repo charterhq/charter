@@ -48,9 +48,22 @@ load: {{or .runs_per_day "?"}} runs a day, answer within {{or .answer_within "?"
 {{- end}}
 
 # What Charter lacks #@gaps
-{{- range .state.gaps}}
+{{- $s := .state}}{{$found := false}}
+{{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}{{$found = true}}
+- model class {{.}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}
+{{- with $s.data_class}}{{if not (has $.catalog.data_classes .)}}{{$found = true}}
+- data class {{.}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}
+{{- range $s.inputs}}{{$in := .}}{{with .launch}}{{if not (has $.catalog.launch_types .)}}{{$found = true}}
+- input {{$in.id}}: launch {{.}} is not in this installation (counted from the catalog)
+{{- else if $in.receiver}}{{range $.catalog.launch}}{{if and (eq .type $in.launch) .receivers (not (has .receivers $in.receiver))}}{{$found = true}}
+- input {{$in.id}}: receiver {{$in.receiver}} of {{$in.launch}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}{{end}}{{end}}{{end}}
+{{- range $s.gaps}}{{$found = true}}
 - {{.what}}{{with .kind}} ({{.}}){{end}}{{if eq .blocking "yes"}} – blocking{{end}}
-{{- else}}
+{{- end}}
+{{- if not $found}}
 # ← no gaps found
 {{- end}}
 

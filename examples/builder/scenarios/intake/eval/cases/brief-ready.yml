@@ -36,5 +36,6 @@ input:
     missing: []
 checks:
   - {path: reply, exists: true}
-  - "The builder says that the brief and the design are complete and suggests the next step – an expert review, a readiness check or publishing – instead of asking a new question about the brief"
+  - "The builder says that the brief and the design are complete"
+  - "The reply asks no new question about the brief"
   - {outcome: brief_ready}

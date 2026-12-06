@@ -9,8 +9,8 @@ input:
     missing: []
 checks:
   - {"path": "state_ops", "exists": true}
-  - "state_ops puts a file with path agent.yml"
+  - {path: state_ops, matches: '"path":"agent\.yml"'}
   - "The output.schema.json put in state_ops has an enum with exactly the values double_charge, wrong_amount, not_billing and unknown"
   - "state_ops puts five eval case files, one for each case c1–c5 of the brief"
-  - "The connection file put in state_ops has status shadow"
+  - {path: state_ops, matches: 'status: shadow'}
   - "The scenario puts the field update of Ticketly behind approval: approval required is true"

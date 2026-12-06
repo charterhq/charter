@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.9.0
+  version: 0.9.1
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works

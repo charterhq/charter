@@ -69,7 +69,7 @@ func TestBuilderExample(t *testing.T) {
 		"outcomes": edit(`[{"id":"o1","what":"billing","kind":"result","value":"billing","cases":"c1"},{"id":"o2","what":"not sure","kind":"unknown","value":"unknown"},{"id":"o3","what":"old record"}]`),
 		"remarks":  edit(`[{"id":"r1","text":"no priority yet"}]`),
 		"gaps":     edit(`[{"id":"g1","what":"helpdesk webhooks"}]`),
-		"inputs":   edit(`[{"id":"i1","what":"a new ticket"}]`),
+		"inputs":   edit(`[{"id":"i1","what":"a new ticket","launch":"pager"},{"id":"i2","what":"a chat question","launch":"message","receiver":"fax"}]`),
 		"actions":  edit(`[{"id":"a1","what":"assign the ticket","approval":"approval","risk_class":"reversible","rollback":"reassign"}]`),
 		"load":     edit(`{"runs_per_day":"200","answer_within":"5 minutes"}`),
 		"tools":    edit(`[{"id":"t1","tool":"helpdesk","functions":["assign"],"why":"assign tickets"}]`),
@@ -87,6 +87,15 @@ func TestBuilderExample(t *testing.T) {
 	if len(got.Views) == 0 {
 		t.Fatal("no views in the snapshot")
 	}
+	for _, v := range got.Views {
+		if v.ID != "readiness" && v.ID != "design" {
+			continue
+		}
+		want := map[string]string{"readiness": "the design critic has not run", "design": "launch pager is not in this installation (counted from the catalog)"}[v.ID]
+		if !strings.Contains(v.Text, want) {
+			t.Errorf("view %s lacks %q:\n%s", v.ID, want, v.Text)
+		}
+	}
 	// the checks of building the package and of publishing it render: they say what is missing, not a template error
 	for _, a := range got.Actions {
 		for _, p := range a.Problems {
@@ -94,8 +103,14 @@ func TestBuilderExample(t *testing.T) {
 				t.Errorf("checks of %s: %s", a.Scenario, p)
 			}
 		}
-		if a.Scenario == "describe" && !slices.Contains(a.Problems, `run "Design critic" first`) {
-			t.Errorf("describe problems %q", a.Problems)
+		if a.Scenario == "describe" {
+			// the experts, the gaps the catalog shows and the empty sections of the brief are counted by code
+			for _, want := range []string{`run "Design critic" first`, "input i1: launch pager is not in this installation",
+				"input i2: receiver fax of message is not in this installation", "the brief section trigger is empty and no open question says why"} {
+				if !slices.Contains(a.Problems, want) {
+					t.Errorf("describe problems lack %q: %q", want, a.Problems)
+				}
+			}
 		}
 	}
 	for _, tr := range got.Transitions {
