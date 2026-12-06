@@ -80,7 +80,7 @@ type Packages interface {
 	Check(files []PublishFile) error
 	// Prepare checks the files and what the registry holds now, without writing, and says what the
 	// publication will do. objectAgent is the agent of the object: it may not publish over itself.
-	Prepare(ctx context.Context, files []PublishFile, objectAgent string) (PublishSummary, error)
+	Prepare(ctx context.Context, files []PublishFile, objectAgent string, objectID uuid.UUID) (PublishSummary, error)
 	// Publish writes the version in tx; the result is the answer of the action with its artifacts.
 	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, objectID uuid.UUID, by string) (json.RawMessage, error)
 	// MayPublish says whether by may publish over the agent the files name: anyone for a new agent,
@@ -115,7 +115,7 @@ func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr Transi
 	if err != nil {
 		return err
 	}
-	_, err = e.pkgs.Prepare(ctx, files, o.Agent)
+	_, err = e.pkgs.Prepare(ctx, files, o.Agent, o.ID)
 	return err
 }
 
@@ -148,7 +148,8 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		out, _ := publishRefused(err)
 		return out, nil
 	}
-	now, err := e.pkgs.Prepare(ctx, files, r.Agent)
+	objectID := uuid.MustParse(r.Env.Object.ID)
+	now, err := e.pkgs.Prepare(ctx, files, r.Agent, objectID)
 	if out, refused := publishRefused(err); refused {
 		return out, nil
 	} else if err != nil {
@@ -162,7 +163,6 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		return outcome{next: Recording, status: StatusFailed, errText: (&PublishError{Code: "name_taken",
 			Msg: "agent " + now.Agent + " appeared after the publication was confirmed: confirm it again"}).Error()}, nil
 	}
-	objectID := uuid.MustParse(r.Env.Object.ID)
 	w.start(ctx, kindAction, "action", ActionPublish, time.Time{}, fmt.Sprintf("%s %s, %d files", now.Agent, now.Version, len(files)))
 	sum, _ := json.Marshal(now)
 	w.end(ctx, kindAction, "action", ActionPublish, stepOK, "", time.Time{}, string(sum))
@@ -190,7 +190,7 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	s, err := e.pkgs.Prepare(ctx, files, r.Agent)
+	s, err := e.pkgs.Prepare(ctx, files, r.Agent, uuid.MustParse(r.Env.Object.ID))
 	if err != nil {
 		return nil, err
 	}
@@ -201,16 +201,7 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 // over an existing agent only the platform or an owner of the object its current version came from.
 // Other waits pass.
 func (e *Engine) CheckPublisher(ctx context.Context, waitID, by string, publisher, platform bool) error {
-	var action json.RawMessage
-	var builtin string
-	err := e.pool.QueryRow(ctx, `
-		SELECT d.action, coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', '')
-		FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN runs r ON r.id = w.run_id
-		JOIN agent_versions v ON v.id = r.agent_version_id
-		WHERE w.id::text = $1`, waitID).Scan(&action, &builtin)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil // the resolve says what is wrong with the wait
-	}
+	action, builtin, err := e.waitAction(ctx, waitID)
 	if err != nil || builtin != ActionPublish {
 		return err
 	}
@@ -225,6 +216,27 @@ func (e *Engine) CheckPublisher(ctx context.Context, waitID, by string, publishe
 		return err
 	}
 	return e.pkgs.MayPublish(ctx, files, by, platform)
+}
+
+// waitAction is the action of the draft a wait answers and the action of its scenario; an unknown
+// wait gives neither, and the resolve says what is wrong with it.
+func (e *Engine) waitAction(ctx context.Context, waitID string) (json.RawMessage, string, error) {
+	var action json.RawMessage
+	var builtin string
+	err := e.pool.QueryRow(ctx, `
+		SELECT d.action, coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', '')
+		FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN runs r ON r.id = w.run_id
+		JOIN agent_versions v ON v.id = r.agent_version_id
+		WHERE w.id::text = $1`, waitID).Scan(&action, &builtin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", nil
+	}
+	return action, builtin, err
+}
+
+func (e *Engine) waitBuiltin(ctx context.Context, waitID string) (string, error) {
+	_, builtin, err := e.waitAction(ctx, waitID)
+	return builtin, err
 }
 
 // fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a

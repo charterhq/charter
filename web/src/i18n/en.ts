@@ -372,7 +372,7 @@ export const en = {
     publishAgent: "Agent",
     publishNew: "new",
     publishNext: "next version",
-    publishOverwrites: (agent: string) => `Replaces ${agent}, which was not published from a draft`,
+    publishOverwrites: (agent: string) => `Replaces ${agent}: its current version was not published by the owners of this draft`,
     publishConnections: "Connections",
     publishLaunches: "Starts on",
     publishTools: "May call",

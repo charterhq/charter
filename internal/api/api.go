@@ -379,6 +379,10 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())
 				return
 			}
+			if errors.Is(err, run.ErrPublishOff) {
+				writeErrCode(w, http.StatusConflict, "not_enabled", err.Error())
+				return
+			}
 			s.Log.Error("check publisher", "wait", waitID, "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return

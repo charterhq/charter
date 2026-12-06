@@ -375,7 +375,7 @@ export const ru: Messages = {
     publishAgent: "Агент",
     publishNew: "новый",
     publishNext: "следующая версия",
-    publishOverwrites: (agent) => `Заменит ${agent}, опубликованного не из черновика`,
+    publishOverwrites: (agent) => `Заменит ${agent}: текущую версию выпустили не владельцы этого черновика`,
     publishConnections: "Подключения",
     publishLaunches: "Запускается",
     publishTools: "Может вызывать",

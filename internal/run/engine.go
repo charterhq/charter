@@ -522,7 +522,18 @@ func Fingerprint(action json.RawMessage) (string, error) {
 // Resolve answers an approval wait. approve=false rejects the draft.
 //
 // A channel driver calls it when a person presses a button: the channel vouches for the person.
+// A publication of a package is not confirmed from a chat: the publisher and the summary are checked
+// only in the UI and the API.
 func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	if approve {
+		builtin, err := e.waitBuiltin(ctx, waitID)
+		if err != nil {
+			return err
+		}
+		if builtin == ActionPublish {
+			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
+		}
+	}
 	return e.resolve(ctx, waitID, by, fingerprint, approve, false, approvedByPerson)
 }
 

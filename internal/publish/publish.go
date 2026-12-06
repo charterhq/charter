@@ -176,7 +176,7 @@ func readCurrent(ctx context.Context, q pgx.Tx, agent string) (current, error) {
 }
 
 // check runs every refusal that does not depend on who confirms, in q, and makes the summary.
-func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent string) (run.PublishSummary, error) {
+func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent string, objectID uuid.UUID) (run.PublishSummary, error) {
 	m := l.Package.Agent.Metadata
 	if m.Name == objectAgent {
 		return run.PublishSummary{}, &run.PublishError{Code: "self_target", Msg: "the package is named " + m.Name + ", the agent that writes it"}
@@ -203,8 +203,21 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
-	if cur.exists && cur.sourceObject == nil {
-		s.Overwrites = m.Name
+	// the line of drafts: the current version came from this draft, or from one an owner of this draft
+	// also owns (a draft made from the agent); anything else replaces someone else's agent
+	if cur.exists {
+		same := false
+		if cur.sourceObject != nil {
+			if err := q.QueryRow(ctx, `
+				SELECT $1::uuid = $2::uuid OR EXISTS (SELECT 1 FROM object_members a JOIN object_members b ON a.person = b.person
+				               WHERE a.object_id = $1::uuid AND b.object_id = $2::uuid AND a.role = 'owner' AND b.role = 'owner')`,
+				*cur.sourceObject, objectID).Scan(&same); err != nil {
+				return run.PublishSummary{}, err
+			}
+		}
+		if !same {
+			s.Overwrites = m.Name
+		}
 	}
 	for _, name := range sortedKeys(l.Package.Connections) {
 		c := l.Package.Connections[name]
@@ -261,7 +274,7 @@ func (p *Publisher) Check(files []run.PublishFile) error {
 }
 
 // Prepare checks the files against the registry without writing and says what publishing them does.
-func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, objectAgent string) (run.PublishSummary, error) {
+func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, objectAgent string, objectID uuid.UUID) (run.PublishSummary, error) {
 	l, err := p.load(files)
 	if err != nil {
 		return run.PublishSummary{}, err
@@ -271,7 +284,7 @@ func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, object
 		return run.PublishSummary{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	return p.check(ctx, tx, l, objectAgent)
+	return p.check(ctx, tx, l, objectAgent, objectID)
 }
 
 // MayPublish: anyone who may publish may publish a new agent; over an existing one only the platform
@@ -315,11 +328,15 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, m.Name); err != nil {
 		return nil, err
 	}
-	s, err := p.check(ctx, tx, l, objectAgent)
+	s, err := p.check(ctx, tx, l, objectAgent, objectID)
 	if err != nil {
 		return nil, err
 	}
-	sha := "object:" + objectID.String()
+	var rev int64
+	if err := tx.QueryRow(ctx, `SELECT rev FROM objects WHERE id = $1`, objectID).Scan(&rev); err != nil {
+		return nil, err
+	}
+	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
 	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, Owner: by}, m.Version, sha, l.Source, l.Stored,
 		registry.Origin{Object: &objectID, PublishedBy: by, KeepOwner: true})
 	if err != nil {

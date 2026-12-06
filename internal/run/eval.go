@@ -76,7 +76,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		res.Output, res.Outcome = takeOutcome(scn, out.Output)
 		res.Usage = addUsage(res.Usage, out.Usage)
 		res.Problem = checkOutput(res.Output, scn.OutputSchema)
-		if res.Problem == "" && len(objectSchema) > 0 {
+		if res.Problem == "" && len(objectSchema) > 0 && scn.Memory == "object" {
 			res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output)
 		}
 		if res.Problem == "" {
@@ -178,7 +178,10 @@ func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection,
 // evalStateOps applies the output's state_ops to the state of the case input, like step 5 of a run.
 func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.RawMessage) string {
 	ops, err := stateOps(output)
-	if err != nil || len(ops) == 0 {
+	if err != nil {
+		return err.Error() // a run takes these operations for invalid too
+	}
+	if len(ops) == 0 {
 		return ""
 	}
 	if p := writable(runRow{Scn: scn}, ops); p != "" {

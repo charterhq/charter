@@ -104,4 +104,14 @@ func TestPackageField(t *testing.T) {
 	if res.Attempts != 2 || !strings.Contains(res.Problem, "state after state_ops: package:") {
 		t.Fatalf("a case with a broken package: %+v", res)
 	}
+	// operations that do not parse fail the case, as they make a run invalid
+	model.Outputs = append(model.Outputs, `{"reply":"x","state_ops":"put the package"}`, `{"reply":"x","state_ops":"put the package"}`)
+	res, err = eng.Evaluate(ctx, "alert-triage", scn, nil, nil, json.RawMessage(`{"object":{"state":{}}}`),
+		run.EvalOptions{ObjectSchema: json.RawMessage(packageSchema)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(res.Problem, "state_ops:") {
+		t.Fatalf("a case with operations that do not parse: %+v", res)
+	}
 }

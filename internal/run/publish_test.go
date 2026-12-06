@@ -196,8 +196,8 @@ func TestPublish(t *testing.T) {
 	opened2 := waitEvent(t, eng, obj2.ID, "wait.opened")
 	var w2 run.WaitView
 	_ = json.Unmarshal(opened2.Data, &w2)
-	if w2.Summary == nil || w2.Summary.New || w2.Summary.Overwrites != "" {
-		t.Fatalf("a next version of an agent from a draft: %+v", w2.Summary)
+	if w2.Summary == nil || w2.Summary.New || w2.Summary.Overwrites != "ticket-triage" {
+		t.Fatalf("a next version from a draft of another owner: %+v", w2.Summary)
 	}
 	if code := publishCode(eng.CheckPublisher(ctx, w2.ID, "bob", true, false)); code != "name_taken" {
 		t.Fatalf("a stranger over an existing agent: %q", code)
