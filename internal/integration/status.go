@@ -136,8 +136,14 @@ func (c *Checks) secretStatus(ctx context.Context, snap *Snapshot, sec *Secret, 
 		return secret.StatusError, err.Error(), nil
 	}
 	if !r.Template {
-		_, err := c.Store.Fresh(ctx, r)
-		return statusOf(err)
+		if _, err := c.Store.Fresh(ctx, r); err != nil {
+			return statusOf(err)
+		}
+		// a failed read keeps the last value and gives no error: the store still knows it failed
+		if st, reason := c.Store.Status(r); st == secret.StatusError {
+			return st, reason, nil
+		}
+		return secret.StatusOK, "", nil
 	}
 	fallbackAgents := []string{}
 	var missing, failed []string
@@ -148,6 +154,8 @@ func (c *Checks) secretStatus(ctx context.Context, snap *Snapshot, sec *Secret, 
 		for _, agent := range agentsOf(snap, srv, agents) {
 			k, err := snap.KeyOf(ctx, c.Store, srv, agent)
 			switch {
+			case err == nil && c.keyFailed(snap, srv, agent, k):
+				failed = append(failed, agent)
 			case err == nil && k.ViaFallback:
 				fallbackAgents = append(fallbackAgents, agent)
 			case err == nil:
@@ -166,6 +174,28 @@ func (c *Checks) secretStatus(ctx context.Context, snap *Snapshot, sec *Secret, 
 		return secret.StatusMissing, "no key for " + strings.Join(missing, ", "), fallbackAgents
 	}
 	return secret.StatusOK, "", fallbackAgents
+}
+
+// keyFailed says whether the last read of the key an agent gets failed: KeyOf answers from the cache,
+// which keeps the last value while the backend fails.
+func (c *Checks) keyFailed(snap *Snapshot, srv *Server, agent string, k Key) bool {
+	name := srv.Auth.Secret
+	if k.ViaFallback {
+		name = srv.Auth.Fallback
+	}
+	sec, ok := snap.SecretOf(name)
+	if !ok {
+		return false
+	}
+	r, err := secret.ParseRef(sec.Ref)
+	if err != nil {
+		return false
+	}
+	if r.Template {
+		r = r.Expand(agent)
+	}
+	st, _ := c.Store.Status(r)
+	return st == secret.StatusError
 }
 
 func statusOf(err error) (string, string, []string) {
