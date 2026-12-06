@@ -119,7 +119,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
-		vault, err := secretStore(masker, log)
+		vault, values, err := secretStore(pool, masker, log)
 		if err != nil {
 			return err
 		}
@@ -202,7 +202,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		defer journalPool.Close()
-		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens,
+		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values,
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
@@ -290,17 +290,27 @@ func legacyTools() error {
 		strings.Join(set, ", "), verb, version)
 }
 
-// secretStore reads secrets of the env, file and vault backends.
-func secretStore(masker *secret.Set, log *slog.Logger) (*secret.Store, error) {
+// secretStore reads secrets of the env, file, vault and db backends; values is the db backend, nil
+// without CHARTER_SECRETS_KEY.
+func secretStore(pool *pgxpool.Pool, masker *secret.Set, log *slog.Logger) (*secret.Store, *secret.Values, error) {
 	dir, err := config.SecretsDir()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	vault, err := config.Vault()
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return secret.NewStore(secret.StoreConfig{Dir: dir, Masker: masker, Log: log, Vault: vault})
+	key, old, err := config.SecretsKeys()
+	if err != nil {
+		return nil, nil, err
+	}
+	values, err := secret.NewValues(pool, key, old)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := secret.NewStore(secret.StoreConfig{Dir: dir, Masker: masker, Log: log, Vault: vault, Values: values})
+	return store, values, err
 }
 
 // backends builds the MCP client of a server of the registry.

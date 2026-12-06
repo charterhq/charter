@@ -26,6 +26,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/webui"
 )
@@ -64,6 +65,8 @@ type Server struct {
 	// Integrations is what an apply needs from the installation; Live is the registry of this replica.
 	Integrations integration.Env
 	Live         *integration.Live
+	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
+	Values *secret.Values
 
 	hubOnce sync.Once
 	events  *hub
@@ -131,6 +134,11 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/access", s.integrationAccess)
 			r.Get("/v1/integrations/events", s.integrationEvents)
+			r.Get("/v1/secrets", s.listSecrets)
+			r.Get("/v1/secrets/{name}", s.getSecret)
+			r.Put("/v1/secrets/{name}/value", s.putSecretValue)
+			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
+			r.Post("/v1/secrets/rekey", s.rekeySecrets)
 		})
 
 		r.Get("/v1/me", s.me)

@@ -503,3 +503,98 @@ func nonNil[T any](s []T) []T {
 	}
 	return s
 }
+
+// SecretView is a secret of the registry, or a db value no secret names yet: never its value.
+type SecretView struct {
+	Name       string     `json:"name"`
+	Owner      string     `json:"owner"`
+	Backend    string     `json:"backend"`
+	Ref        string     `json:"ref"`
+	Origin     string     `json:"origin"`
+	Servers    []string   `json:"servers"`
+	Status     string     `json:"status"`
+	Reason     string     `json:"reason"`
+	CheckedAt  *time.Time `json:"checked_at"`
+	UpdatedBy  string     `json:"updated_by,omitempty"`
+	UpdatedAt  *time.Time `json:"updated_at,omitempty"`
+	ValueSetBy string     `json:"value_set_by,omitempty"`
+	ValueSetAt *time.Time `json:"value_set_at,omitempty"`
+}
+
+// Secrets lists the secrets of the registry with their worst fresh status and the db values with who
+// set them; a db value no secret names is listed by its name, without an owner.
+func Secrets(ctx context.Context, q querier, now time.Time) ([]SecretView, error) {
+	snap, err := LoadSnapshot(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := loadStatuses(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	by := map[string][]statusRow{}
+	for _, r := range rows {
+		if r.kind == "secret" {
+			by[r.name] = append(by[r.name], r)
+		}
+	}
+	values, err := secret.ListValues(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	valueOf := map[string]secret.ValueMeta{}
+	for _, v := range values {
+		valueOf[v.Name] = v
+	}
+	updated := map[string][2]any{}
+	urows, err := q.Query(ctx, `SELECT name, updated_by, updated_at FROM integration_secrets`)
+	if err != nil {
+		return nil, err
+	}
+	for urows.Next() {
+		var n, who string
+		var at time.Time
+		if err := urows.Scan(&n, &who, &at); err != nil {
+			urows.Close()
+			return nil, err
+		}
+		updated[n] = [2]any{who, at}
+	}
+	urows.Close()
+	out := []SecretView{}
+	named := map[string]bool{}
+	for _, sec := range snap.Secrets {
+		r, _ := secret.ParseRef(sec.Ref)
+		v := SecretView{Name: sec.Name, Owner: sec.Owner, Backend: r.Backend, Ref: sec.Ref, Origin: sec.Origin, Servers: []string{}}
+		for _, srv := range snap.Servers {
+			if srv.Auth.Secret == sec.Name || srv.Auth.Fallback == sec.Name {
+				v.Servers = append(v.Servers, srv.Name)
+			}
+		}
+		sort.Strings(v.Servers)
+		st := worst(by[sec.Name], now)
+		v.Status, v.Reason, v.CheckedAt = st.Status, st.Reason, st.CheckedAt
+		if u, ok := updated[sec.Name]; ok {
+			at := u[1].(time.Time)
+			v.UpdatedBy, v.UpdatedAt = u[0].(string), &at
+		}
+		if r.Backend == secret.BackendDB && !r.Template {
+			if m, ok := valueOf[r.Path]; ok {
+				at := m.SetAt
+				v.ValueSetBy, v.ValueSetAt = m.SetBy, &at
+				named[r.Path] = true
+			}
+		}
+		out = append(out, v)
+	}
+	for _, m := range values {
+		if named[m.Name] {
+			continue
+		}
+		at := m.SetAt
+		out = append(out, SecretView{Name: m.Name, Backend: secret.BackendDB, Ref: secret.BackendDB + ":" + m.Name, Servers: []string{},
+			Status: secret.StatusUnchecked, Reason: "no secret of the registry names this value", ValueSetBy: m.SetBy, ValueSetAt: &at})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out, nil
+}

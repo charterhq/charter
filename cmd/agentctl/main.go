@@ -38,6 +38,9 @@ const usage = `usage:
                                                      launch a scenario with a call trigger, wait up to 5m for the output
   agentctl integrations apply <file> [--dry-run] [--prune] [--takeover] [--unbind] [--revision r] [--expect r] [--json]
                                                      apply an integrations file: all objects or none
+  agentctl secrets set <name>                        store a db secret, the value is read from stdin
+  agentctl secrets delete <name>                     delete the value of a db secret
+  agentctl secrets rekey                             re-encrypt db secrets with the current master key
   agentctl version
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
@@ -57,6 +60,8 @@ func run(args []string) int {
 		return evalCmd(args[1:])
 	case "integrations":
 		return integrationsCmd(args[1:], os.Stdout, os.Stderr)
+	case "secrets":
+		return secretsCmd(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "fields":
 		fmt.Print(pkg.SupportTable())
 		return 0

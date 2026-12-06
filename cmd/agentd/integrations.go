@@ -51,7 +51,7 @@ func integrationsApply(ctx context.Context, log *slog.Logger, masker *secret.Set
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
-	store, err := secretStore(masker, log)
+	store, _, err := secretStore(pool, masker, log)
 	if err != nil {
 		return err
 	}
