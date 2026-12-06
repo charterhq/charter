@@ -96,7 +96,7 @@ func TestModelFamilies(t *testing.T) {
 			for k, v := range c.env {
 				t.Setenv(k, v)
 			}
-			set, _, err := Drivers(slog.New(&logLines{}))
+			set, _, err := Drivers(slog.New(&logLines{}), nil)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("err %v, want %q", err, c.err)
@@ -135,7 +135,7 @@ func TestDefaultModel(t *testing.T) {
 		t.Setenv("CHARTER_MODEL_KEY", "k")
 		t.Setenv("CHARTER_MODEL", "m")
 		t.Setenv("CHARTER_MODEL_CLASSES", c.classes)
-		set, _, err := Drivers(slog.New(&logLines{}))
+		set, _, err := Drivers(slog.New(&logLines{}), nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -158,7 +158,7 @@ func TestOldSettings(t *testing.T) {
 	t.Setenv("CHARTER_BIFROST_KEY", "k")
 	t.Setenv("CHARTER_MODEL_CLASSES", `{"fast":"a","balanced":"b"}`)
 	t.Setenv("CHARTER_CH_URL", "http://ch:8123")
-	set, journal, err := Drivers(slog.New(&logLines{}))
+	set, journal, err := Drivers(slog.New(&logLines{}), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +176,7 @@ func TestOldSettings(t *testing.T) {
 func TestDriversOff(t *testing.T) {
 	clearDrivers(t)
 	logs := &logLines{}
-	set, journal, err := Drivers(slog.New(logs))
+	set, journal, err := Drivers(slog.New(logs), nil)
 	if err != nil {
 		t.Fatal(err)
 	}

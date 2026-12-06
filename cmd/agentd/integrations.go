@@ -11,7 +11,6 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
@@ -19,11 +18,11 @@ import (
 
 // integrationsCmd is agentd integrations apply: the job of a rollout applies the integrations file
 // straight into the database, with the rights of the platform, before the replicas start.
-func integrationsCmd(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, args []string) error {
-	return integrationsApply(ctx, log, pool, args, os.Stdout, os.Stderr)
+func integrationsCmd(ctx context.Context, log *slog.Logger, masker *secret.Set, pool *pgxpool.Pool, args []string) error {
+	return integrationsApply(ctx, log, masker, pool, args, os.Stdout, os.Stderr)
 }
 
-func integrationsApply(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool, args []string, out, errw io.Writer) error {
+func integrationsApply(ctx context.Context, log *slog.Logger, masker *secret.Set, pool *pgxpool.Pool, args []string, out, errw io.Writer) error {
 	usage := errors.New("usage: agentd integrations apply <file> [--dry-run] [--prune] [--takeover] [--unbind] [--revision r] [--expect r] [--only-if-empty]")
 	if len(args) < 2 || args[0] != "apply" {
 		return usage
@@ -52,11 +51,6 @@ func integrationsApply(ctx context.Context, log *slog.Logger, pool *pgxpool.Pool
 	if err := db.Migrate(ctx, pool); err != nil {
 		return err
 	}
-	secrets, err := config.Secrets()
-	if err != nil {
-		return err
-	}
-	masker := secret.NewSet(secrets)
 	store, err := secretStore(masker, log)
 	if err != nil {
 		return err

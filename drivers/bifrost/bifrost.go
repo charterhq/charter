@@ -36,6 +36,9 @@ type Config struct {
 	// marked CostUnknown.
 	Prices map[string]Price
 	HTTP   *http.Client
+	// Mask masks the secrets of the installation in every request before it goes out: the model is a
+	// channel like the journal. Nil sends requests as they are.
+	Mask func(string) string
 }
 
 // Price is USD per million tokens.
@@ -423,6 +426,10 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return chatResponse{}, err
+	}
+	if m.cfg.Mask != nil {
+		// a form of a secret is masked as text: [masked] keeps the JSON of the request valid
+		payload = []byte(m.cfg.Mask(string(payload)))
 	}
 
 	url := m.cfg.URL + "/v1/chat/completions"

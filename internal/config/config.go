@@ -143,11 +143,11 @@ func MMBots() (map[string]string, error) {
 // Drivers builds the driver set without the tools port: the core builds that over the registry of
 // integrations. A driver whose settings are missing is left out with one warning: a model driver that
 // fails every call with the missing settings, no channels, no journal store besides Postgres.
-func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
+func Drivers(log *slog.Logger, mask func(string) string) (driver.Set, *clickhouse.Journal, error) {
 	var set driver.Set
 	var journal *clickhouse.Journal
 
-	model, err := modelDriver()
+	model, err := modelDriver(mask)
 	if err != nil {
 		return set, nil, err
 	}
@@ -208,7 +208,7 @@ var (
 
 // modelDriver builds the model driver from one family of settings. Settings of both families stop the
 // start; without a URL or key the driver fails every step and names what is missing.
-func modelDriver() (driver.ModelStep, error) {
+func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 	set := func(names []string) (vals []string, has bool, missing []string) {
 		for _, n := range names {
 			v := Env(n)
@@ -256,7 +256,7 @@ func modelDriver() (driver.ModelStep, error) {
 		}
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
-		Params: params, Prices: prices}), nil
+		Params: params, Prices: prices, Mask: mask}), nil
 }
 
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a

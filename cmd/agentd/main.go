@@ -34,14 +34,22 @@ import (
 var version = "dev"
 
 func main() {
-	log := slog.New(slog.NewJSONHandler(os.Stderr, nil))
-	if err := runMain(log, os.Args[1:]); err != nil {
+	// the log of the core is masked from its first line: settings that are secrets are known now, the
+	// values of secrets join the set as the core reads them
+	secrets, serr := config.Secrets()
+	masker := secret.NewSet(secrets)
+	log := slog.New(slog.NewJSONHandler(secret.NewWriter(os.Stderr, masker), nil))
+	if serr != nil {
+		log.Error("agentd failed", "err", serr)
+		os.Exit(1)
+	}
+	if err := runMain(log, masker, os.Args[1:]); err != nil {
 		log.Error("agentd failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func runMain(log *slog.Logger, args []string) error {
+func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	// first, for any command: a core that ignored these would leave agents without tools silently
 	if err := legacyTools(); err != nil {
 		return err
@@ -93,7 +101,7 @@ func runMain(log *slog.Logger, args []string) error {
 		log.Info("package applied", "agent", m.Name, "version", m.Version, "version_id", id)
 		return nil
 	case "integrations":
-		return integrationsCmd(ctx, log, pool, args[1:])
+		return integrationsCmd(ctx, log, masker, pool, args[1:])
 	case "serve":
 		// a token from an example or a broken list stops the start before anything runs
 		tokens, err := config.Tokens()
@@ -103,15 +111,10 @@ func runMain(log *slog.Logger, args []string) error {
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
-		drv, store, err := config.Drivers(log)
+		drv, store, err := config.Drivers(log, masker.String)
 		if err != nil {
 			return err
 		}
-		secrets, err := config.Secrets()
-		if err != nil {
-			return err
-		}
-		masker := secret.NewSet(secrets)
 		appliers, err := config.RegistryAppliers()
 		if err != nil {
 			return err

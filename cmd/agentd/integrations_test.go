@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -20,7 +21,7 @@ func TestLegacyToolSettings(t *testing.T) {
 			t.Setenv(name, "x")
 			t.Setenv("CHARTER_DATABASE_URL", "postgres://nobody@127.0.0.1:1/none")
 			for _, cmd := range [][]string{{"migrate"}, {"serve"}, {"apply", "x"}, {"integrations", "apply", "f"}} {
-				err := runMain(slog.New(slog.DiscardHandler), cmd)
+				err := runMain(slog.New(slog.DiscardHandler), secret.NewSet(nil), cmd)
 				if err == nil || !strings.Contains(err.Error(), name) || !strings.Contains(err.Error(), "integrations file") {
 					t.Fatalf("%v: %v", cmd, err)
 				}
@@ -53,23 +54,23 @@ mcp_servers:
 `)
 	var out, errw bytes.Buffer
 	log := slog.New(slog.DiscardHandler)
-	if err := integrationsApply(ctx, log, pool, []string{"apply", a, "--only-if-empty"}, &out, &errw); err != nil {
+	if err := integrationsApply(ctx, log, secret.NewSet(nil), pool, []string{"apply", a, "--only-if-empty"}, &out, &errw); err != nil {
 		t.Fatalf("%v: %s", err, errw.String())
 	}
 	if !strings.Contains(out.String(), "new binding env:CHARTER_SECRET_GW") {
 		t.Fatalf("output %s", out.String())
 	}
 	out.Reset()
-	if err := integrationsApply(ctx, log, pool, []string{"apply", a, "--only-if-empty"}, &out, &errw); err != nil || !strings.Contains(out.String(), "registry is not empty, skipped") {
+	if err := integrationsApply(ctx, log, secret.NewSet(nil), pool, []string{"apply", a, "--only-if-empty"}, &out, &errw); err != nil || !strings.Contains(out.String(), "registry is not empty, skipped") {
 		t.Fatalf("second only-if-empty: %v %s", err, out.String())
 	}
 	b := write("b.yaml", strings.Replace(mustRead(t, a), "agents: [ticket-triage]", "agents: [ticket-triage, report-bot]", 1))
 	errw.Reset()
-	if err := integrationsApply(ctx, log, pool, []string{"apply", b, "--expect", "sha256:stale"}, &out, &errw); err == nil || !strings.Contains(errw.String(), "expect_mismatch") {
+	if err := integrationsApply(ctx, log, secret.NewSet(nil), pool, []string{"apply", b, "--expect", "sha256:stale"}, &out, &errw); err == nil || !strings.Contains(errw.String(), "expect_mismatch") {
 		t.Fatalf("stale expect: %v %s", err, errw.String())
 	}
 	errw.Reset()
-	if err := integrationsApply(ctx, log, pool, []string{"apply", b}, &out, &errw); err != nil || !strings.Contains(errw.String(), "no --expect") {
+	if err := integrationsApply(ctx, log, secret.NewSet(nil), pool, []string{"apply", b}, &out, &errw); err != nil || !strings.Contains(errw.String(), "no --expect") {
 		t.Fatalf("without expect: %v %s", err, errw.String())
 	}
 	var by string

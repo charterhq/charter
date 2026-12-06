@@ -2,6 +2,7 @@ package bifrost_test
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/secret"
 )
 
 func TestRunAgainstFakeGateway(t *testing.T) {
@@ -645,5 +647,31 @@ func TestToolNotesAndStop(t *testing.T) {
 	}
 	if tools := first["tools"].([]any); len(tools) != 1 {
 		t.Fatalf("clashing names are offered: %v", tools)
+	}
+}
+
+// FR-008: what goes to the model is masked like the journal: a secret in the input or the instructions,
+// raw or in base64, does not reach the gateway, and the request stays valid JSON.
+func TestRequestMasked(t *testing.T) {
+	const key = "canary-0123/4567+89ab=cdef&k"
+	b64 := base64.StdEncoding.EncodeToString([]byte(key))
+	var body []byte
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ = io.ReadAll(r.Body)
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{}}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Default: "m", Mask: secret.NewSet([]string{key}).String})
+	in, _ := json.Marshal(map[string]string{"raw": key, "b64": b64})
+	if _, err := m.Run(context.Background(), driver.StepRequest{RunID: "r1", ModelClass: "c", Instructions: "use " + key, Input: in}); err != nil {
+		t.Fatal(err)
+	}
+	if !json.Valid(body) || !strings.Contains(string(body), secret.Mask) {
+		t.Fatalf("request %s", body)
+	}
+	for _, f := range []string{key, b64[:len(b64)-4], strings.ReplaceAll(key, "&", `&`)} {
+		if strings.Contains(string(body), f) {
+			t.Fatalf("the request carries %q: %s", f, body)
+		}
 	}
 }
