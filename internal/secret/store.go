@@ -30,6 +30,9 @@ const (
 const (
 	readTimeout   = 5 * time.Second
 	RefreshPeriod = 5 * time.Minute
+	// RereadEvery bounds how often one reference is read again past the cache: after 401/403 of a
+	// server, or on use while its last read failed without a value.
+	RereadEvery = 10 * time.Second
 )
 
 // MinValueLen is the shortest value of a secret the core accepts: a shorter one could not be masked.
@@ -49,17 +52,21 @@ type StoreConfig struct {
 	Log    *slog.Logger
 	// Now is the clock, time.Now when nil.
 	Now func() time.Time
+	// Vault turns the vault backend on; nil leaves it off.
+	Vault *VaultConfig
 }
 
 // Store reads values of secrets and keeps them in a cache of the replica.
 type Store struct {
 	backends map[string]backend
+	vault    *vaultBackend
 	mask     *Set
 	log      *slog.Logger
 	now      func() time.Time
 
-	mu    sync.Mutex
-	cache map[string]*entry
+	mu     sync.Mutex
+	cache  map[string]*entry
+	reread map[string]time.Time // the last read past the cache, by reference
 }
 
 // entry is what the store knows of one reference (an expanded one for a template).
@@ -87,11 +94,17 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 		}
 		file.root = root
 	}
-	return &Store{backends: map[string]backend{BackendEnv: envBackend{}, BackendFile: file},
-		mask: cfg.Masker, log: cfg.Log, now: cfg.Now, cache: map[string]*entry{}}, nil
+	s := &Store{backends: map[string]backend{BackendEnv: envBackend{}, BackendFile: file},
+		mask: cfg.Masker, log: cfg.Log, now: cfg.Now, cache: map[string]*entry{}, reread: map[string]time.Time{}}
+	if cfg.Vault != nil {
+		s.vault = newVault(*cfg.Vault, cfg.Masker, cfg.Log, cfg.Now)
+		s.backends[BackendVault] = s.vault
+	}
+	return s, nil
 }
 
-// On says whether the store reads the backend: file needs CHARTER_SECRETS_DIR, db and vault come later.
+// On says whether the store reads the backend: file needs CHARTER_SECRETS_DIR, vault CHARTER_VAULT_ADDR;
+// db comes later.
 func (s *Store) On(b string) bool {
 	if s == nil {
 		return false
@@ -102,6 +115,8 @@ func (s *Store) On(b string) bool {
 	case BackendFile:
 		f, _ := s.backends[BackendFile].(fileBackend)
 		return f.root != nil
+	case BackendVault:
+		return s.vault != nil
 	}
 	return false
 }
@@ -114,11 +129,44 @@ func (s *Store) Value(ctx context.Context, r Ref) (string, error) {
 	}
 	s.mu.Lock()
 	e := s.cache[r.Canonical()]
+	// a failed read without a value is tried again on use: a backend that was down comes back before
+	// the next refresh
+	retry := e != nil && e.value == "" && e.status == StatusError && !e.short && s.dueLocked(r.Canonical(), e.readAt)
 	s.mu.Unlock()
-	if e == nil {
+	if e == nil || retry {
 		e = s.read(ctx, r)
 	}
 	return e.result()
+}
+
+// dueLocked says whether a reference may be read past the cache now: at most once per RereadEvery.
+func (s *Store) dueLocked(key string, readAt time.Time) bool {
+	last := readAt
+	if t := s.reread[key]; t.After(last) {
+		last = t
+	}
+	if s.now().Sub(last) < RereadEvery {
+		return false
+	}
+	s.reread[key] = s.now()
+	return true
+}
+
+// Reread reads the references again past the cache after a server refused their key (401/403), at most
+// once per RereadEvery per reference: a key rotated in the backend is used at once.
+func (s *Store) Reread(ctx context.Context, refs ...Ref) {
+	for _, r := range refs {
+		if r.Template {
+			continue
+		}
+		s.mu.Lock()
+		// counted from the last reread only: a key read a moment ago by a call is what the server refused
+		due := s.dueLocked(r.Canonical(), time.Time{})
+		s.mu.Unlock()
+		if due {
+			s.read(ctx, r)
+		}
+	}
 }
 
 // result is what a reader of the entry gets: the value, "no value" or the failure.
@@ -225,8 +273,12 @@ func (s *Store) Refresh(ctx context.Context, keep func(canonical string) bool) {
 	}
 }
 
-// Run refreshes the cache every 5 minutes until ctx ends.
+// Run refreshes the cache every 5 minutes until ctx ends, and keeps the vault backend: its checks,
+// its token file and renewals.
 func (s *Store) Run(ctx context.Context, keep func(canonical string) bool) {
+	if s.vault != nil {
+		go s.vault.run(ctx)
+	}
 	t := time.NewTicker(RefreshPeriod)
 	defer t.Stop()
 	for {

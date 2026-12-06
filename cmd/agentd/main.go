@@ -290,13 +290,17 @@ func legacyTools() error {
 		strings.Join(set, ", "), verb, version)
 }
 
-// secretStore reads secrets of the env and file backends.
+// secretStore reads secrets of the env, file and vault backends.
 func secretStore(masker *secret.Set, log *slog.Logger) (*secret.Store, error) {
 	dir, err := config.SecretsDir()
 	if err != nil {
 		return nil, err
 	}
-	return secret.NewStore(secret.StoreConfig{Dir: dir, Masker: masker, Log: log})
+	vault, err := config.Vault()
+	if err != nil {
+		return nil, err
+	}
+	return secret.NewStore(secret.StoreConfig{Dir: dir, Masker: masker, Log: log, Vault: vault})
 }
 
 // backends builds the MCP client of a server of the registry.

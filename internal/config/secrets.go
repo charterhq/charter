@@ -1,10 +1,12 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -128,4 +130,56 @@ func rawPassword(v string) string {
 	}
 	_, pass, _ := strings.Cut(rest[:i], ":")
 	return pass
+}
+
+var (
+	vaultMount  = regexp.MustCompile(`^[a-z0-9_-]+$`)
+	vaultPrefix = regexp.MustCompile(`^[a-z0-9_/-]*$`)
+)
+
+// Vault reads the settings of the vault backend; nil when CHARTER_VAULT_ADDR is not set. A wrong value
+// stops the start with the name of the setting.
+func Vault() (*secret.VaultConfig, error) {
+	addr := Env("CHARTER_VAULT_ADDR")
+	if addr == "" {
+		return nil, nil
+	}
+	u, err := url.Parse(addr)
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("CHARTER_VAULT_ADDR: %w", err)
+	case u.User != nil || u.RawQuery != "" || u.Fragment != "" || (u.Path != "" && u.Path != "/"):
+		return nil, errors.New("CHARTER_VAULT_ADDR is scheme://host[:port], without a user, a path or a query")
+	case u.Scheme == "https" && u.Host != "":
+	case u.Scheme == "http" && (u.Hostname() == "localhost" || u.Hostname() == "127.0.0.1"):
+	default:
+		return nil, errors.New("CHARTER_VAULT_ADDR is https://, http:// only for localhost and 127.0.0.1")
+	}
+	cfg := &secret.VaultConfig{Addr: u.Scheme + "://" + u.Host, Mount: "secret", Prefix: "charter"}
+	tok := os.Getenv("CHARTER_VAULT_TOKEN")
+	file := os.Getenv("CHARTER_VAULT_TOKEN_FILE")
+	switch {
+	case tok != "":
+		cfg.Token = tok // a value: the core renews it
+	case file != "":
+		if _, err := os.ReadFile(file); err != nil {
+			return nil, fmt.Errorf("CHARTER_VAULT_TOKEN_FILE cannot be read: %w", errors.Unwrap(err))
+		}
+		cfg.TokenFile = file // Vault Agent renews it: the core reads it again every minute and after 403
+	default:
+		return nil, errors.New("CHARTER_VAULT_TOKEN is empty while CHARTER_VAULT_ADDR is set")
+	}
+	if m, ok := os.LookupEnv("CHARTER_VAULT_MOUNT"); ok {
+		if !vaultMount.MatchString(m) {
+			return nil, errors.New("CHARTER_VAULT_MOUNT is [a-z0-9_-]+")
+		}
+		cfg.Mount = m
+	}
+	if p, ok := os.LookupEnv("CHARTER_VAULT_PREFIX"); ok {
+		if !vaultPrefix.MatchString(p) || strings.HasPrefix(p, "/") || strings.Contains(p, "..") || strings.Contains(p, "//") {
+			return nil, errors.New("CHARTER_VAULT_PREFIX is a path [a-z0-9_/-]* without a leading /, .. or //")
+		}
+		cfg.Prefix = strings.TrimSuffix(p, "/")
+	}
+	return cfg, nil
 }

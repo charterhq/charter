@@ -4,6 +4,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/config"
@@ -133,5 +134,52 @@ func TestSecretsDir(t *testing.T) {
 		if (err == nil) != c.ok || c.ok && got != c.v {
 			t.Errorf("%q: %q %v", c.v, got, err)
 		}
+	}
+}
+
+// The settings of Vault: a wrong one stops the start with its name; without the address the backend is off.
+func TestVaultSettings(t *testing.T) {
+	for _, k := range []string{"CHARTER_VAULT_ADDR", "CHARTER_VAULT_TOKEN", "CHARTER_VAULT_TOKEN_FILE", "CHARTER_VAULT_MOUNT", "CHARTER_VAULT_PREFIX"} {
+		t.Setenv(k, "")
+		_ = os.Unsetenv(k)
+	}
+	if cfg, err := config.Vault(); cfg != nil || err != nil {
+		t.Fatalf("off: %v %v", cfg, err)
+	}
+	t.Setenv("CHARTER_VAULT_ADDR", "https://vault.example.com:8200")
+	if _, err := config.Vault(); err == nil || !strings.Contains(err.Error(), "CHARTER_VAULT_TOKEN") {
+		t.Fatalf("no token: %v", err)
+	}
+	t.Setenv("CHARTER_VAULT_TOKEN", "root-token-0123456789")
+	cfg, err := config.Vault()
+	if err != nil || cfg.Addr != "https://vault.example.com:8200" || cfg.Mount != "secret" || cfg.Prefix != "charter" || cfg.Token != "root-token-0123456789" {
+		t.Fatalf("defaults %+v %v", cfg, err)
+	}
+	for addr, ok := range map[string]bool{
+		"http://127.0.0.1:8200": true, "http://localhost:8200": true, "http://vault.example.com": false,
+		"https://u:p@vault.example.com": false, "https://vault.example.com/v1": false, "https://vault.example.com?x=1": false,
+	} {
+		t.Setenv("CHARTER_VAULT_ADDR", addr)
+		if _, err := config.Vault(); (err == nil) != ok {
+			t.Fatalf("%s: %v", addr, err)
+		}
+	}
+	t.Setenv("CHARTER_VAULT_ADDR", "https://vault.example.com")
+	for name, vals := range map[string]map[string]bool{
+		"CHARTER_VAULT_MOUNT":  {"kv-2": true, "KV": false, "a/b": false},
+		"CHARTER_VAULT_PREFIX": {"": true, "teams/charter": true, "/abs": false, "a/../b": false, "A": false},
+	} {
+		for v, ok := range vals {
+			t.Setenv(name, v)
+			if _, err := config.Vault(); (err == nil) != ok || err != nil && !strings.Contains(err.Error(), name) {
+				t.Fatalf("%s=%q: %v", name, v, err)
+			}
+		}
+		_ = os.Unsetenv(name)
+	}
+	t.Setenv("CHARTER_VAULT_TOKEN", "")
+	t.Setenv("CHARTER_VAULT_TOKEN_FILE", "/nonexistent/token")
+	if _, err := config.Vault(); err == nil || !strings.Contains(err.Error(), "CHARTER_VAULT_TOKEN_FILE") {
+		t.Fatalf("token file: %v", err)
 	}
 }
