@@ -5,6 +5,8 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/charterhq/charter/internal/integration"
 )
@@ -68,4 +70,78 @@ func writeProblems(w http.ResponseWriter, e *integration.Error) {
 		out[k] = v
 	}
 	writeJSON(w, e.Status, out)
+}
+
+// integrationServers lists the servers of the registry with the statuses of the replicas.
+//
+//	GET /v1/integrations/servers
+func (s *Server) integrationServers(w http.ResponseWriter, r *http.Request) {
+	v, err := integration.Servers(r.Context(), s.Pool, time.Now())
+	if err != nil {
+		s.Log.Error("integrations read", "path", r.URL.Path, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// integrationAccess says what an agent declares, sees and misses, its accesses and the calls refused
+// in the last 7 days.
+//
+//	GET /v1/integrations/access?agent=
+func (s *Server) integrationAccess(w http.ResponseWriter, r *http.Request) {
+	agent := r.URL.Query().Get("agent")
+	if agent == "" {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "agent is required")
+		return
+	}
+	v, err := integration.AgentAccess(r.Context(), s.Pool, agent, time.Now())
+	if errors.Is(err, integration.ErrNoAgent) {
+		writeErrCode(w, http.StatusNotFound, "not_found", agent+": "+err.Error())
+		return
+	}
+	if err != nil {
+		s.Log.Error("integrations read", "path", r.URL.Path, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, v)
+}
+
+// integrationEvents lists the tool events, the newest first.
+//
+//	GET /v1/integrations/events?agent=&kind=&since=&cursor=&limit=
+func (s *Server) integrationEvents(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	f := integration.EventsQuery{Agent: q.Get("agent"), Cursor: q.Get("cursor"), Since: time.Now().AddDate(0, 0, -7)}
+	if k := q.Get("kind"); k != "" {
+		f.Kinds = strings.Split(k, ",")
+	}
+	if v := q.Get("since"); v != "" {
+		t, err := time.Parse(time.RFC3339, v)
+		if err != nil {
+			writeErrCode(w, http.StatusBadRequest, "invalid", "since must be RFC 3339")
+			return
+		}
+		f.Since = t
+	}
+	if v := q.Get("limit"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > integration.MaxEvents {
+			writeErrCode(w, http.StatusBadRequest, "invalid", "limit must be 1 to 200")
+			return
+		}
+		f.Limit = n
+	}
+	page, err := integration.Events(r.Context(), s.Pool, f)
+	if errors.Is(err, integration.ErrBadQuery) {
+		writeErrCode(w, http.StatusBadRequest, "invalid", err.Error())
+		return
+	}
+	if err != nil {
+		s.Log.Error("integrations read", "path", r.URL.Path, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, page)
 }

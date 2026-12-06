@@ -128,6 +128,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/stats", s.journalStats)
 			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
+			r.Get("/v1/integrations/servers", s.integrationServers)
+			r.Get("/v1/integrations/access", s.integrationAccess)
+			r.Get("/v1/integrations/events", s.integrationEvents)
 		})
 
 		r.Get("/v1/me", s.me)

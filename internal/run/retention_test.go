@@ -336,3 +336,28 @@ func TestRetentionEventsByAge(t *testing.T) {
 		t.Fatal("the run of the object is deleted")
 	}
 }
+
+// Story 4.3: a tool event older than the retention goes, with a run or without one (an evaluation);
+// with retention off it stays.
+func TestRetentionToolEvents(t *testing.T) {
+	pool := newDB(t)
+	exec(t, pool, `DELETE FROM journal_events`)
+	exec(t, pool, `INSERT INTO journal_events (at, kind, run_id, agent, data) VALUES
+		(now() - interval '40 days', 'tool.denied', NULL, 'a', '{"old":true}'),
+		(now() - interval '2 days', 'tool.denied', NULL, 'a', '{}')`)
+	if _, _, err := retainer(t, pool, 0, true, 0).Retain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE kind = $1`, "tool.denied"); n != 2 {
+		t.Fatalf("retention off: %d tool events left", n)
+	}
+	if _, _, err := retainer(t, pool, 30, true, 0).Retain(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE kind = $1`, "tool.denied"); n != 1 {
+		t.Fatalf("retention 30 days: %d tool events left", n)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE data ->> 'old' = $1`, "true"); n != 0 {
+		t.Fatal("the old tool event stays")
+	}
+}
