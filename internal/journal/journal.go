@@ -34,7 +34,7 @@ type Options struct {
 	RetentionDays int
 	// Masker hides the secrets in the run input a context shows (S1c); nil – nothing to hide.
 	// MaxBody clips that input as a body is clipped; zero – 256 KiB.
-	Masker  *secret.Masker
+	Masker  *secret.Set
 	MaxBody int
 
 	AcquireTimeout time.Duration

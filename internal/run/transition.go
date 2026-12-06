@@ -12,8 +12,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // A transition moves an object from one stage to the next on a person's command, not on a model's
@@ -42,6 +44,37 @@ func (e *IncompleteError) Error() string {
 type transitionInput struct {
 	To  string `json:"to"`
 	Rev int64  `json:"rev"`
+}
+
+// checkTransitionAction asks the tools port whether the action of a transition may be called, before the
+// run starts: no access, or a key the core cannot read, keeps the transition from starting.
+func (e *Engine) checkTransitionAction(ctx context.Context, tx pgx.Tx, versionID uuid.UUID, agent, to, action string) error {
+	if action == "" || strings.HasPrefix(action, "@") || e.drv.Tools == nil {
+		return nil
+	}
+	if _, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return nil // the run fails as not configured, people see why
+	}
+	scenario := TransitionPrefix + to
+	var approval bool
+	if err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_typeof(package -> 'scenarios' -> $2::text -> 'approval') = 'object', false)
+		FROM agent_versions WHERE id = $1`, versionID, scenario).Scan(&approval); err != nil {
+		return err
+	}
+	err := e.drv.Tools.Check(ctx, driver.ToolScope{Agent: agent, Scenario: scenario, Declared: []string{action}, Via: driver.ViaAction,
+		ApprovalRequested: approval}, action)
+	var ke *tools.KeyError
+	switch {
+	case err == nil:
+		return nil
+	case errors.As(err, &ke):
+		return &NotReadyError{Problems: []string{"no key for " + ke.Server}}
+	case errors.Is(err, driver.ErrNotConnected):
+		return &NotReadyError{Problems: []string{action + " is not connected in this installation"}}
+	case errors.Is(err, driver.ErrDenied):
+		return &NotReadyError{Problems: []string{"no access to " + action}}
+	}
+	return err
 }
 
 // StartTransition takes a person's command to move the object to stage to, on revision rev. The run
@@ -97,6 +130,9 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	var versionID uuid.UUID
 	if err := tx.QueryRow(ctx, `SELECT id FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`,
 		o.Agent).Scan(&versionID); err != nil {
+		return "", err
+	}
+	if err := e.checkTransitionAction(ctx, tx, versionID, o.Agent, to, tr.Action); err != nil {
 		return "", err
 	}
 	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev})

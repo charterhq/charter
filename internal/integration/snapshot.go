@@ -1,0 +1,177 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"slices"
+	"sort"
+	"time"
+)
+
+// state is the row of integrations_state.
+type state struct {
+	Source           *string
+	Revision         string
+	Generation       int64
+	ValuesGeneration int64
+}
+
+func loadState(ctx context.Context, q querier, lock bool) (state, error) {
+	sql := `SELECT source_id, revision, generation, values_generation FROM integrations_state`
+	if lock {
+		sql += ` FOR UPDATE`
+	}
+	var st state
+	err := q.QueryRow(ctx, sql).Scan(&st.Source, &st.Revision, &st.Generation, &st.ValuesGeneration)
+	return st, err
+}
+
+// LoadSnapshot reads the registry from the database.
+func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
+	st, err := loadState(ctx, q, false)
+	if err != nil {
+		return nil, err
+	}
+	s := Snapshot{Generation: st.Generation, Revision: st.Revision, Servers: map[string]*Server{}, Secrets: map[string]*Secret{},
+		Bindings: map[string]Binding{}}
+	if st.Source != nil {
+		s.Source = *st.Source
+	}
+	servers, err := loadServers(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for _, srv := range servers {
+		s.Servers[srv.Name] = srv
+	}
+	secrets, err := loadSecrets(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for _, sec := range secrets {
+		s.Secrets[sec.Name] = sec
+	}
+	if s.Access, err = loadAccess(ctx, q); err != nil {
+		return nil, err
+	}
+	bindings, err := loadBindings(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	for _, b := range bindings {
+		s.Bindings[b.Ref] = b
+	}
+	agents, err := PublishedAgents(ctx, q)
+	if err != nil {
+		return nil, err
+	}
+	s.Refs = namingSet(servers, s.Access, PackageRefs(agents))
+	return NewSnapshot(s), nil
+}
+
+// namingSet is the set S: refs of read, of access and of the published packages.
+func namingSet(servers []*Server, access []Access, pkgRefs []string) []string {
+	out := slices.Clone(pkgRefs)
+	add := func(r string) {
+		if !slices.Contains(out, r) {
+			out = append(out, r)
+		}
+	}
+	for _, srv := range servers {
+		for r := range srv.Read {
+			add(r)
+		}
+	}
+	for _, a := range access {
+		add(a.Ref)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func loadServers(ctx context.Context, q querier) ([]*Server, error) {
+	rows, err := q.Query(ctx, `
+		SELECT name, owner, url, origin, gateway, refs, separator, auth, read, agents, call_timeout_ms, max_result_bytes, list_ttl_s
+		FROM mcp_servers ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Server
+	for rows.Next() {
+		var s Server
+		var auth, read []byte
+		var agents []string
+		var callMS, ttlS int64
+		if err := rows.Scan(&s.Name, &s.Owner, &s.URL, &s.Origin, &s.Gateway, &s.Refs, &s.Separator, &auth, &read, &agents,
+			&callMS, &s.MaxResultBytes, &ttlS); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(auth, &s.Auth); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(read, &s.Read); err != nil {
+			return nil, err
+		}
+		if s.Read == nil {
+			s.Read = map[string][]string{}
+		}
+		s.AnyAgent, s.Agents = agents == nil, agents
+		s.CallTimeout, s.ListTTL = time.Duration(callMS)*time.Millisecond, time.Duration(ttlS)*time.Second
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
+func loadSecrets(ctx context.Context, q querier) ([]*Secret, error) {
+	rows, err := q.Query(ctx, `SELECT name, owner, ref, ref_canonical, origin FROM integration_secrets ORDER BY name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []*Secret
+	for rows.Next() {
+		var s Secret
+		if err := rows.Scan(&s.Name, &s.Owner, &s.Ref, &s.RefCanonical, &s.Origin); err != nil {
+			return nil, err
+		}
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
+func loadAccess(ctx context.Context, q querier) ([]Access, error) {
+	rows, err := q.Query(ctx, `
+		SELECT agent, server, ref, function, via, approval, owner, granted_by, granted_at FROM tool_access
+		ORDER BY agent, server, ref, function`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Access
+	for rows.Next() {
+		var a Access
+		if err := rows.Scan(&a.Agent, &a.Server, &a.Ref, &a.Function, &a.Via, &a.Approval, &a.Owner, &a.GrantedBy, &a.GrantedAt); err != nil {
+			return nil, err
+		}
+		out = append(out, a)
+	}
+	return out, rows.Err()
+}
+
+func loadBindings(ctx context.Context, q querier) ([]Binding, error) {
+	rows, err := q.Query(ctx, `SELECT ref, template, origin FROM secret_bindings ORDER BY ref`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []Binding
+	for rows.Next() {
+		var b Binding
+		if err := rows.Scan(&b.Ref, &b.Template, &b.Origin); err != nil {
+			return nil, err
+		}
+		out = append(out, b)
+	}
+	return out, rows.Err()
+}

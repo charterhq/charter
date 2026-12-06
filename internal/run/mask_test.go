@@ -25,7 +25,7 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 	settings := []struct{ name, value, secret string }{
 		{"CHARTER_MODEL_KEY", canary(1), canary(1)},
 		{"CHARTER_BIFROST_KEY", canary(2), canary(2)},
-		{"CHARTER_MCP_KEYS", "a:" + canary(3), canary(3)},
+		{"CHARTER_SECRET_MCP_AGENT_A", canary(3), canary(3)},
 		{"CHARTER_API_TOKENS", "ops:" + canary(4), canary(4)},
 		{"CHARTER_MM_TOKEN", canary(5), canary(5)},
 		{"CHARTER_MM_BOTS", "bot:" + canary(6), canary(6)},
@@ -76,7 +76,7 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 			tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: text}}}
 		}
 		cfg := testConfig()
-		cfg.Masker = secret.New(secrets)
+		cfg.Masker = secret.NewSet(secrets)
 		cfg.MaxBody = 1024
 		eng, err := run.New(pool, drv, cfg)
 		if err != nil {

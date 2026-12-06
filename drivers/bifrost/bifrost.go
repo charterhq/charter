@@ -35,9 +35,7 @@ type Config struct {
 	// "provider" or, for a direct provider that names none, the model. Without a price the call is
 	// marked CostUnknown.
 	Prices map[string]Price
-	// Tools runs the tool calls of steps that have tools; without it such steps fail.
-	Tools driver.Tools
-	HTTP  *http.Client
+	HTTP   *http.Client
 }
 
 // Price is USD per million tokens.
@@ -100,8 +98,8 @@ func New(cfg Config) *Model {
 	return &Model{cfg: cfg}
 }
 
-// ErrNoTools means a step asks for tools but the core runs without a tools driver.
-var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"CHARTER_MCP_URL"}}
+// ErrNoTools means a step asks for tools but the core gave it no tools port.
+var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"an integrations file (agentctl integrations apply)"}}
 
 // Default step budget of the tool loop when the package sets none.
 const (
@@ -175,36 +173,48 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	if len(req.OutputSchema) > 0 {
 		system += "\n\nReturn only one JSON object that matches this JSON Schema:\n" + string(req.OutputSchema)
 	}
-	msgs := []chatMessage{
-		{Role: "system", Content: system},
-		{Role: "user", Content: userContent(req)},
-	}
-	// added is what the next call adds to the conversation, for people reading the run
-	added := []driver.CallMessage{{Role: "user", Source: driver.SourceInput, Text: string(req.Input), Files: callFiles(req)}}
-	if len(req.Feedback) > 0 {
-		text := "The previous answer failed validation:\n- " + strings.Join(req.Feedback, "\n- ") + "\nReturn the corrected JSON only."
-		msgs = append(msgs, chatMessage{Role: "user", Content: text})
-		added = append(added, driver.CallMessage{Role: "user", Source: driver.SourceFeedback, Text: text})
-	}
-
 	var tools []map[string]any
 	byFn := map[string]string{}
+	var unavailable []driver.ToolNote
 	if len(req.Tools) > 0 {
-		if m.cfg.Tools == nil {
+		if req.ToolPort == nil {
 			return driver.StepResult{}, ErrNoTools
 		}
-		defs, err := m.cfg.Tools.List(ctx, req.Agent, req.Tools)
+		l, err := req.ToolPort.List(ctx)
 		if err != nil {
-			return driver.StepResult{}, err
+			return driver.StepResult{}, fmt.Errorf("bifrost: tools: %w", err)
 		}
-		for _, d := range defs {
+		unavailable = l.Unavailable
+		count := map[string]int{}
+		for _, d := range l.Defs {
+			count[fnName(d.Name)]++
+		}
+		for _, d := range l.Defs {
 			fn := fnName(d.Name)
+			if count[fn] > 1 {
+				// two tools the model would call by one name: neither is offered
+				unavailable = append(unavailable, driver.ToolNote{Tool: d.Name, Reason: "name clash"})
+				continue
+			}
 			byFn[fn] = d.Name
 			tools = append(tools, map[string]any{"type": "function", "function": map[string]any{
 				"name": fn, "description": d.Description, "parameters": d.InputSchema,
 			}})
 		}
 	}
+	pre := preamble(unavailable, req.AlreadyDone)
+	msgs := []chatMessage{
+		{Role: "system", Content: system},
+		{Role: "user", Content: userContent(req, pre)},
+	}
+	// added is what the next call adds to the conversation, for people reading the run
+	added := []driver.CallMessage{{Role: "user", Source: driver.SourceInput, Text: pre + string(req.Input), Files: callFiles(req)}}
+	if len(req.Feedback) > 0 {
+		text := "The previous answer failed validation:\n- " + strings.Join(req.Feedback, "\n- ") + "\nReturn the corrected JSON only."
+		msgs = append(msgs, chatMessage{Role: "user", Content: text})
+		added = append(added, driver.CallMessage{Role: "user", Source: driver.SourceFeedback, Text: text})
+	}
+
 	maxSteps, maxCalls := req.MaxSteps, req.MaxToolCalls
 	if maxSteps <= 0 {
 		maxSteps = defaultMaxSteps
@@ -243,16 +253,57 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
 		for _, tc := range choice.Message.ToolCalls {
-			res := m.runTool(ctx, req, byFn, tc, &usage, maxCalls)
+			res, stop := m.runTool(ctx, req, byFn, tc, &usage, maxCalls)
+			if stop != nil {
+				return driver.StepResult{Usage: usage}, stop
+			}
 			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: res})
 			added = append(added, driver.CallMessage{Role: "tool", Source: driver.SourceTool, ToolCallID: tc.ID, Text: res})
 		}
 	}
 }
 
+// preamble opens the first user message: tools the step cannot use and calls with side effects earlier
+// attempts made, so the model does not repeat what is done.
+func preamble(unavailable []driver.ToolNote, done []driver.DoneCall) string {
+	var b strings.Builder
+	if len(unavailable) > 0 {
+		parts := make([]string, 0, len(unavailable))
+		for _, n := range unavailable {
+			parts = append(parts, n.Tool+" ("+n.Reason+")")
+		}
+		b.WriteString("Unavailable tools in this step: " + strings.Join(parts, ", ") + "\n")
+	}
+	var did, failed []string
+	for _, d := range done {
+		if d.Failed != "" {
+			failed = append(failed, fmt.Sprintf("- %s %s: failed earlier: %s", d.Tool, d.Args, d.Failed))
+		} else {
+			did = append(did, fmt.Sprintf("- %s %s -> %s", d.Tool, d.Args, d.Result))
+		}
+	}
+	if len(did) > 0 {
+		b.WriteString("Already done in this run (do not repeat):\n" + strings.Join(did, "\n") + "\n")
+	}
+	if len(failed) > 0 {
+		b.WriteString("Failed earlier in this run (may be repeated):\n" + strings.Join(failed, "\n") + "\n")
+	}
+	if b.Len() > 0 {
+		b.WriteString("\n")
+	}
+	return b.String()
+}
+
+// stops says the tools port ended the step: an unknown outcome, a ref without a server, no tools.
+func stops(err error) bool {
+	var nc *driver.ErrNotConfigured
+	return errors.Is(err, driver.ErrOutcomeUnknown) || errors.Is(err, driver.ErrNotConnected) || errors.As(err, &nc)
+}
+
 // runTool executes one call the model asked for and returns what the model gets back.
-// Failures go back to the model as text: it may fix the arguments or answer without the tool.
-func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) string {
+// Failures go back to the model as text: it may fix the arguments or answer without the tool. A failure
+// the port says ends the step comes back as the error, and the loop stops.
+func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) (string, error) {
 	args := json.RawMessage(tc.Function.Arguments)
 	if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {
 		args = json.RawMessage("{}")
@@ -263,7 +314,8 @@ func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[st
 	}
 	name, ok := byFn[tc.Function.Name]
 	if !ok {
-		name = tc.Function.Name
+		// a name the step did not offer goes to the port by its package name, which refuses it
+		name = strings.Replace(tc.Function.Name, "__", ".", 1)
 	}
 	progress(req, driver.StepEvent{Kind: driver.ToolCalled, ID: tc.ID, Tool: name, Input: shown, At: time.Now()})
 	// a refused call never runs and does not count against the budget, but people see it failed
@@ -272,21 +324,30 @@ func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[st
 		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: text, At: time.Now()})
 		return "error: " + text
 	}
-	if !ok {
-		return refuse(fmt.Sprintf("tool %q is not available in this step", tc.Function.Name))
+	if req.ToolPort == nil {
+		return refuse(fmt.Sprintf("tool %q is not available in this step", name)), nil
 	}
 	if usage.ToolCalls >= maxCalls {
-		return refuse("tool call budget of the run is spent, answer with what you have")
+		return refuse("tool call budget of the run is spent, answer with what you have"), nil
 	}
-	usage.ToolCalls++
-	res, err := m.cfg.Tools.Call(ctx, req.Agent, name, args)
-	if err != nil {
+	if ok {
+		usage.ToolCalls++
+	}
+	res, err := req.ToolPort.Call(ctx, name, args)
+	switch {
+	case err == nil:
+		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Output: res, At: time.Now()})
+		return string(res), nil
+	case stops(err):
 		usage.ToolErrors++
 		progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Error: err.Error(), At: time.Now()})
-		return "error: " + err.Error()
+		return "", fmt.Errorf("bifrost: %s: %w", name, err)
+	case errors.Is(err, driver.ErrDenied):
+		return refuse(fmt.Sprintf("tool %q is not available in this step", name)), nil
+	case errors.Is(err, driver.ErrNotSent):
+		return refuse("not sent, try later: " + err.Error()), nil
 	}
-	progress(req, driver.StepEvent{Kind: driver.ToolAnswered, ID: tc.ID, Tool: name, Output: res, At: time.Now()})
-	return string(res)
+	return refuse(err.Error()), nil
 }
 
 // progress tells the run what the step did, when someone listens.
@@ -415,13 +476,13 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 	return cr, nil
 }
 
-// userContent is the input, followed by the attached files: images as data URLs, texts in a file tag
-// with the name and type, so the model can tell files apart and from the input.
-func userContent(req driver.StepRequest) any {
+// userContent is the preamble and the input, followed by the attached files: images as data URLs, texts
+// in a file tag with the name and type, so the model can tell files apart and from the input.
+func userContent(req driver.StepRequest, pre string) any {
 	if len(req.Attachments) == 0 {
-		return string(req.Input)
+		return pre + string(req.Input)
 	}
-	parts := []map[string]any{{"type": "text", "text": string(req.Input)}}
+	parts := []map[string]any{{"type": "text", "text": pre + string(req.Input)}}
 	for _, a := range req.Attachments {
 		if len(a.Data) > 0 {
 			parts = append(parts,
@@ -451,7 +512,7 @@ func response(content, reasoning string, calls []toolCall, byFn map[string]strin
 	for _, tc := range calls {
 		name, ok := byFn[tc.Function.Name]
 		if !ok {
-			name = tc.Function.Name
+			name = strings.Replace(tc.Function.Name, "__", ".", 1)
 		}
 		in := json.RawMessage(tc.Function.Arguments)
 		if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {

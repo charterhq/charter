@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -53,11 +54,16 @@ type Server struct {
 	PlatformGroup string
 	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
 	Version       string
-	Status        driver.Status
+	Status        func() driver.Status
 	RetentionDays int
 	Log           *slog.Logger
 	// Journal reads the journal of runs for the platform, through a pool of its own.
 	Journal *journal.Reader
+	// Appliers are the tokens of the CI of the installation repository: they apply the integrations file.
+	Appliers map[string]bool
+	// Integrations is what an apply needs from the installation; Live is the registry of this replica.
+	Integrations integration.Env
+	Live         *integration.Live
 
 	hubOnce sync.Once
 	events  *hub
@@ -108,6 +114,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
 		})
+		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
 		r.Get("/v1/agents", s.listAgents)
 		r.Post("/v1/waits/{id}/resolve", s.resolve)
 		// the journal shows every run of the installation: the platform only
@@ -206,7 +213,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 func (s *Server) platformOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.platform(r.Context()) {
-			writeErrCode(w, http.StatusForbidden, "forbidden", "the journal is for the platform team")
+			writeErrCode(w, http.StatusForbidden, "forbidden", "for the platform team")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -351,7 +358,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "decision must be approve or reject")
 		return
 	}
-	by, resolve := caller(r.Context()), s.Engine.Resolve
+	// a token of the core answers as a system: an access with approval: required waits for a person
+	by, resolve := caller(r.Context()), s.Engine.ResolveAsSystem
 	if req.Decision == "approve" {
 		// a publication of a package: only publishers confirm it, over an existing agent only its owners
 		if err := s.Engine.CheckPublisher(r.Context(), waitID, by, s.Publishers[by], s.platform(r.Context())); err != nil {

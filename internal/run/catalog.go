@@ -30,7 +30,8 @@ type Catalog struct {
 	Models      CatalogModels   `json:"models"`
 	DataClasses []string        `json:"data_classes"`
 	Channels    []string        `json:"channels"`
-	// Tools are the tool sets agents may call; empty until the gateway lists them without an agent's key.
+	// Tools are the tool sets agents may call; empty until the core lists the servers of the integrations
+	// registry for the catalog.
 	Tools  []string       `json:"tools"`
 	Agents []CatalogAgent `json:"agents"`
 	// Flat lists for has in templates.

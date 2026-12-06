@@ -42,6 +42,8 @@ type PublishSummary struct {
 	Tools       []PublishTool       `json:"tools"`
 	Identities  []string            `json:"identities"`
 	ModelClass  string              `json:"model_class"`
+	// Warnings are what the installation says of the tools of the package: they do not stop it.
+	Warnings []string `json:"warnings"`
 }
 
 // PublishConnection is a connection of a published package and the status it gets.

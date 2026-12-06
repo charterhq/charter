@@ -25,6 +25,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // idp is a fake OpenID Connect provider: it logs in whoever the test names, with no login page.
@@ -571,8 +572,8 @@ func TestAuthConfigWithoutPublicURL(t *testing.T) {
 func TestStatus(t *testing.T) {
 	base, _ := setupObjects(t)
 	base.s.Version = "v9.9.9"
-	base.s.Status = driver.StatusOf(driver.Set{Model: driver.NotConfiguredModel{Missing: []string{"CHARTER_MODEL_KEY"}},
-		Tools: driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}})
+	set := driver.Set{Model: driver.NotConfiguredModel{Missing: []string{"CHARTER_MODEL_KEY"}}, Tools: tools.New(tools.Config{})}
+	base.s.Status = func() driver.Status { return driver.StatusOf(set) }
 	p := newIDP(t)
 	e := withOIDC(t, base, p)
 	e.s.Version, e.s.Status = base.s.Version, base.s.Status
@@ -585,6 +586,9 @@ func TestStatus(t *testing.T) {
 	model := drv["model"].(map[string]any)
 	if model["configured"] != false || model["missing"].([]any)[0] != "CHARTER_MODEL_KEY" {
 		t.Fatalf("model %v", model)
+	}
+	if tl := drv["tools"].(map[string]any); tl["configured"] != false || tl["missing"].([]any)[0] != "an integrations file (agentctl integrations apply)" {
+		t.Fatalf("tools without a registry %v", tl)
 	}
 	if ch := drv["channels"].(map[string]any); ch["configured"] != false || len(ch["missing"].([]any)) != 2 {
 		t.Fatalf("channels %v", ch)

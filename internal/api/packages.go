@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
@@ -57,8 +58,17 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		s.Log.Info("package published", "agent", m.Name, "version", m.Version, "version_id", id, "by", who, "git_sha", sha)
 	}
 	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id}
-	if len(p.Warnings) > 0 {
-		out["warnings"] = p.Warnings
+	warnings := append(pkg.Problems{}, p.Warnings...)
+	if s.Live != nil {
+		// what the installation says of the tools of the package: it never stops a publication
+		if a, err := integration.DecodeAgent(m.Name, m.Version, stored); err == nil {
+			for _, msg := range s.Live.Snapshot().PackageWarnings(m.Name, a.Scenarios) {
+				warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
+			}
+		}
+	}
+	if len(warnings) > 0 {
+		out["warnings"] = warnings
 	}
 	writeJSON(w, http.StatusOK, out)
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // warnings counts what the engine logs at WARN.
@@ -156,7 +157,7 @@ func TestActionToolsNotConfigured(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, actNow())
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	drv.Tools = driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}
+	drv.Tools = tools.New(tools.Config{}) // an installation without an integrations file
 	eng := startWith(t, pool, drv, nil)
 
 	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))

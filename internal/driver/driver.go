@@ -26,7 +26,8 @@ type StepRequest struct {
 	Instructions string
 	Input        json.RawMessage
 	OutputSchema json.RawMessage
-	// Tools the step may call, as "ref.function" from the package; empty for a single model call.
+	// Tools the step may call, as "ref.function" from the package; empty for a single model call. The
+	// driver calls them only through ToolPort; the names stay for the trace and the journal.
 	Tools        []string
 	MaxSteps     int
 	MaxToolCalls int
@@ -37,6 +38,11 @@ type StepRequest struct {
 	// Attachments are files people attached to the conversation that the model should see, in the
 	// order they were sent. They stay out of Input, which is kept and journaled.
 	Attachments []Attachment `json:"-"`
+	// ToolPort is the tools port with the scope the engine bound; nil means the step has no tools.
+	ToolPort ScopedTools `json:"-"`
+	// AlreadyDone are calls with side effects done (or failed) in earlier attempts and entries of this
+	// stage: the model must not repeat a done one.
+	AlreadyDone []DoneCall `json:"-"`
 	// Progress, when set, hears what the step does while it runs: tool calls and their results,
 	// reasoning the model shares. It is called from the step's goroutine and must not block for long.
 	Progress func(StepEvent) `json:"-"`
@@ -170,14 +176,16 @@ func (e *ErrNotConfigured) Error() string {
 	return e.Port + " not configured: set " + strings.Join(e.Missing, ", ")
 }
 
-// NotConfigured returns the error of a driver that stands in for a missing one, if v is such a driver
-// or nil.
+// NotConfigured returns the error of a driver that is off, if v is nil or a driver that says it is off.
+// A driver answers NotConfigured with nil while it is on: a port may turn on without a restart.
 func NotConfigured(port string, v any) (*ErrNotConfigured, bool) {
 	switch d := v.(type) {
 	case nil:
 		return &ErrNotConfigured{Port: port}, true
 	case interface{ NotConfigured() *ErrNotConfigured }:
-		return d.NotConfigured(), true
+		if e := d.NotConfigured(); e != nil {
+			return e, true
+		}
 	}
 	return nil, false
 }
@@ -191,21 +199,6 @@ func (m NotConfiguredModel) NotConfigured() *ErrNotConfigured {
 
 func (m NotConfiguredModel) Run(context.Context, StepRequest) (StepResult, error) {
 	return StepResult{}, m.NotConfigured()
-}
-
-// NotConfiguredTools is the tools driver of an installation without tools: listing and calls fail.
-type NotConfiguredTools struct{ Missing []string }
-
-func (t NotConfiguredTools) NotConfigured() *ErrNotConfigured {
-	return &ErrNotConfigured{Port: "tools", Missing: t.Missing}
-}
-
-func (t NotConfiguredTools) List(context.Context, string, []string) ([]ToolDef, error) {
-	return nil, t.NotConfigured()
-}
-
-func (t NotConfiguredTools) Call(context.Context, string, string, json.RawMessage) (json.RawMessage, error) {
-	return nil, t.NotConfigured()
 }
 
 // ChannelSettings turn the built-in chat driver on; an installation without channels misses them.
@@ -261,14 +254,94 @@ type ToolDef struct {
 	Name        string          `json:"name"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
+	// ReadOnlyHint is what the server says of the function; a hint for people, never a decision.
+	ReadOnlyHint bool `json:"read_only_hint,omitempty"`
 }
 
-// Tools lists and calls tools on behalf of an agent. Names are package names "ref.function";
-// the driver maps them to its gateway and calls them with the agent's own credentials.
-type Tools interface {
-	List(ctx context.Context, agent string, names []string) ([]ToolDef, error)
-	Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error)
+// CallPath says how a function is called.
+type CallPath string
+
+const (
+	// ViaLoop: by the model inside the step loop, without a draft.
+	ViaLoop CallPath = "loop"
+	// ViaAction: by the action of a scenario or a transition, through a draft.
+	ViaAction CallPath = "action"
+	// ViaEval: by the model in an evaluation; functions to read only.
+	ViaEval CallPath = "eval"
+)
+
+// ToolScope is who calls a tool and why. The engine builds it; a model driver never sees it.
+type ToolScope struct {
+	// RunID is empty in an evaluation.
+	RunID string
+	// State is the stage of the run.
+	State string
+	// StageSeq is the open row of the stage, the step of tool events; 0 in an evaluation.
+	StageSeq int64
+	// Entry and Attempt are the entry into the stage and the attempt within it (run_steps).
+	Entry, Attempt int
+	Agent          string
+	Scenario       string
+	// Declared are the tools of the scenario ("ref.function" or "ref.*") on the loop and eval paths,
+	// the action itself on the action path.
+	Declared []string
+	Via      CallPath
+	// Approved: a person approved the draft of the action; an approval by a token does not count.
+	Approved bool
+	// ApprovalRequested: the scenario asks for an approval, the draft is yet to come.
+	ApprovalRequested bool
+	// Initiator is the verified initiator of the run.
+	Initiator string
 }
+
+// ToolNote is a declared tool the step cannot use, with the reason the model and people see.
+type ToolNote struct {
+	Tool   string
+	Reason string
+}
+
+// ToolList is what a step may call and what it may not, with reasons.
+type ToolList struct {
+	Defs        []ToolDef
+	Unavailable []ToolNote
+}
+
+// DoneCall is a call with side effects an earlier attempt or entry of the stage made: Result when it
+// was done, Failed when the tool answered with an error.
+type DoneCall struct {
+	Tool   string
+	Args   string
+	Result string
+	Failed string
+}
+
+// Tools lists, checks and calls tools on behalf of an agent in a scope. Names are package names
+// "ref.function". The core has one implementation, which decides what the scope may see and call.
+type Tools interface {
+	List(ctx context.Context, s ToolScope) (ToolList, error)
+	// Check decides whether the tool may be called in the scope, without calling the server.
+	Check(ctx context.Context, s ToolScope, tool string) error
+	// Call checks and calls; a function with side effects goes with AtMostOnce.
+	Call(ctx context.Context, s ToolScope, tool string, args json.RawMessage) (json.RawMessage, error)
+	// For binds a scope: the handle a model driver gets in StepRequest.
+	For(s ToolScope) ScopedTools
+}
+
+// ScopedTools is the tools port with the scope bound by the engine.
+type ScopedTools interface {
+	List(ctx context.Context) (ToolList, error)
+	Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error)
+}
+
+var (
+	// ErrDenied means the tool is not visible in the scope by policy: final, never repeated.
+	ErrDenied = errors.New("no access to the tool")
+	// ErrOutcomeUnknown means a call with side effects may have been done: the core does not call
+	// again, the run fails and people check by hand.
+	ErrOutcomeUnknown = errors.New("tool call outcome unknown")
+	// ErrNotConnected means no server serves the ref in this installation: final for the step.
+	ErrNotConnected = errors.New("tool is not connected in this installation")
+)
 
 // Target says where a message goes: a channel and, if any, a thread in it.
 type Target struct {

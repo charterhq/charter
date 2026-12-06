@@ -98,11 +98,13 @@ func TestToolLoop(t *testing.T) {
 		_, _ = w.Write([]byte(answers[len(reqs)-1]))
 	}))
 	defer srv.Close()
-	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}, Errors: map[string]string{"jira.jira_get_issue": "not found"}}
-	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: tools})
+	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}, Errors: map[string]string{"jira.jira_get_issue": "not found"},
+		Deny: map[string]error{"rm.rf": driver.ErrDenied}}
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
+	declared := []string{"jira.jira_search", "jira.jira_get_issue"}
 	res, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{}`),
-		Tools: []string{"jira.jira_search", "jira.jira_get_issue"}, MaxSteps: 5,
+		Tools: declared, MaxSteps: 5, ToolPort: tools.For(driver.ToolScope{Agent: "a", Declared: declared}),
 		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
 	if err != nil {
 		t.Fatal(err)
@@ -129,8 +131,8 @@ func TestToolLoop(t *testing.T) {
 		"reasoning|reasoning-1|||||look it up",
 		`tool-called|c1|jira.jira_search|{"jql":"x"}|||`,
 		`tool-answered|c1|jira.jira_search||{"issues":[]}||`,
-		"tool-called|c2|rm__rf|{}|||",
-		`tool-answered|c2|rm__rf|||tool "rm__rf" is not available in this step|`,
+		"tool-called|c2|rm.rf|{}|||",
+		`tool-answered|c2|rm.rf|||tool "rm.rf" is not available in this step|`,
 		"model-call-started|model-2|||||",
 		"model-call-ended|model-2|||||in=20 out=2 cost_unknown finish=tool_calls",
 		"tool-called|c3|jira.jira_get_issue|{}|||",
@@ -180,9 +182,9 @@ func TestCallEventsOnError(t *testing.T) {
 		http.Error(w, "upstream down", http.StatusBadGateway)
 	}))
 	defer srv.Close()
-	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: &stub.Tools{}})
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3,
+	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
 		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
 	if err == nil {
 		t.Fatal("no error")
@@ -215,8 +217,8 @@ func TestToolLoopBudget(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
 	}))
 	defer srv.Close()
-	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: &stub.Tools{}})
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3})
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f")})
 	if err != nil || string(res.Output) != "{}" || res.Usage.ToolCalls != 2 {
 		t.Fatalf("%s %+v %v", res.Output, res.Usage, err)
 	}
@@ -236,9 +238,9 @@ func TestToolRefusedOverBudget(t *testing.T) {
 		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
 	}))
 	defer srv.Close()
-	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: &stub.Tools{}})
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, MaxToolCalls: 1,
+	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"), MaxToolCalls: 1,
 		Progress: func(ev driver.StepEvent) {
 			if ev.Kind == driver.ToolCalled || ev.Kind == driver.ToolAnswered {
 				seen = append(seen, event(t, ev))
@@ -321,23 +323,28 @@ func TestCost(t *testing.T) {
 	}
 }
 
-// Live tool loop: the live gateway variables above plus CHARTER_MCP_URL and CHARTER_MCP_KEY.
+// Live tool loop: the live gateway variables above plus CHARTER_TEST_MCP_URL and CHARTER_TEST_MCP_KEY.
 func TestLiveTools(t *testing.T) {
 	url, key, model := os.Getenv("CHARTER_BIFROST_URL"), os.Getenv("CHARTER_BIFROST_KEY"), os.Getenv("CHARTER_BIFROST_MODEL")
-	murl, mkey := os.Getenv("CHARTER_MCP_URL"), os.Getenv("CHARTER_MCP_KEY")
+	murl, mkey := os.Getenv("CHARTER_TEST_MCP_URL"), os.Getenv("CHARTER_TEST_MCP_KEY")
 	if url == "" || key == "" || model == "" || murl == "" || mkey == "" {
 		t.Skip("live gateways are not configured")
 	}
-	tools := mcp.New(mcp.Config{URL: murl, Keys: map[string]string{"*": mkey}})
+	tools, err := mcp.NewBackend(mcp.BackendConfig{URL: murl, Header: func(context.Context, string) (string, string, string, error) {
+		return "Authorization", "Bearer " + mkey, murl, nil
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
 	defer func() { _ = tools.Close() }()
-	m := bifrost.New(bifrost.Config{URL: url, Key: key, Classes: map[string]string{"c": model}, Tools: tools,
+	m := bifrost.New(bifrost.Config{URL: url, Key: key, Classes: map[string]string{"c": model},
 		Params: map[string]map[string]any{"c": {"max_tokens": 4000}}})
 	res, err := m.Run(context.Background(), driver.StepRequest{
 		RunID: "live-tools", Agent: "live", ModelClass: "c", Params: map[string]any{"reasoning": "none"},
 		Instructions: "Answer from tool results only. Call the tool, then answer.",
 		Input:        json.RawMessage(`{"question":"How many Grafana datasources have type prometheus? Name them."}`),
 		OutputSchema: json.RawMessage(`{"type":"object","required":["count","names"],"properties":{"count":{"type":"integer"},"names":{"type":"array","items":{"type":"string"}}}}`),
-		Tools:        []string{"grafana.list_datasources"}, MaxSteps: 4,
+		Tools:        []string{"grafana.list_datasources"}, MaxSteps: 4, ToolPort: livePort{tools},
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -479,15 +486,31 @@ func TestCostByModel(t *testing.T) {
 	}
 }
 
-// Without a tools driver a step with tools fails as not configured: the core does not repeat it.
+// Without a tools port, or with a port that is off, a step with tools fails as not configured: the
+// core does not repeat it.
 func TestNoToolsIsNotConfigured(t *testing.T) {
-	m := bifrost.New(bifrost.Config{URL: "http://127.0.0.1:1", Key: "k", Default: "m",
-		Tools: driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}})
-	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, Input: json.RawMessage(`{}`)})
-	var nc *driver.ErrNotConfigured
-	if !errors.As(err, &nc) || nc.Port != "tools" {
-		t.Fatalf("err %v", err)
+	m := bifrost.New(bifrost.Config{URL: "http://127.0.0.1:1", Key: "k", Default: "m"})
+	for _, port := range []driver.ScopedTools{nil, offPort{}} {
+		_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, Input: json.RawMessage(`{}`), ToolPort: port})
+		var nc *driver.ErrNotConfigured
+		if !errors.As(err, &nc) || nc.Port != "tools" || strings.Contains(err.Error(), "CHARTER_MCP") {
+			t.Fatalf("err %v", err)
+		}
 	}
+}
+
+type offPort struct{}
+
+func (offPort) List(context.Context) (driver.ToolList, error) {
+	return driver.ToolList{}, &driver.ErrNotConfigured{Port: "tools", Missing: []string{"an integrations file"}}
+}
+func (offPort) Call(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+	return nil, &driver.ErrNotConfigured{Port: "tools"}
+}
+
+// port is a stub tools port that declares the tools.
+func port(tools ...string) driver.ScopedTools {
+	return (&stub.Tools{}).For(driver.ToolScope{Agent: "a", Declared: tools})
 }
 
 // Each call tells what it added to the conversation and what the model answered, in the neutral form
@@ -504,11 +527,12 @@ func TestCallMessages(t *testing.T) {
 		_, _ = w.Write([]byte(answers[n-1]))
 	}))
 	defer srv.Close()
-	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}}
-	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}, Tools: tools})
+	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}, Deny: map[string]error{"rm.rf": driver.ErrDenied}}
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
 	_, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{"q":1}`),
 		Instructions: "secret rules", Feedback: []string{"missing field"}, Tools: []string{"jira.jira_search"}, MaxSteps: 5,
+		ToolPort:    tools.For(driver.ToolScope{Agent: "a", Declared: []string{"jira.jira_search"}}),
 		Attachments: []driver.Attachment{{ID: "f1", Name: "shot.png", MediaType: "image/png", Data: []byte{1}}},
 		Progress: func(ev driver.StepEvent) {
 			if ev.Call == nil {
@@ -526,9 +550,9 @@ func TestCallMessages(t *testing.T) {
 	want := []string{
 		`model-call-started {"m":[{"role":"user","source":"input","text":"{\"q\":1}","files":[{"id":"f1","name":"shot.png","media_type":"image/png"}]},` +
 			`{"role":"user","source":"feedback","text":"The previous answer failed validation:\n- missing field\nReturn the corrected JSON only."}]}`,
-		`model-call-ended {"r":{"role":"assistant","source":"model","reasoning":"look it up","tool_calls":[{"id":"c1","tool":"jira.jira_search","input":{"jql":"x"}},{"id":"c2","tool":"rm__rf","input":{}}]}}`,
+		`model-call-ended {"r":{"role":"assistant","source":"model","reasoning":"look it up","tool_calls":[{"id":"c1","tool":"jira.jira_search","input":{"jql":"x"}},{"id":"c2","tool":"rm.rf","input":{}}]}}`,
 		`model-call-started {"m":[{"role":"tool","source":"tool","text":"{\"issues\":[]}","tool_call_id":"c1"},` +
-			`{"role":"tool","source":"tool","text":"error: tool \"rm__rf\" is not available in this step","tool_call_id":"c2"}]}`,
+			`{"role":"tool","source":"tool","text":"error: tool \"rm.rf\" is not available in this step","tool_call_id":"c2"}]}`,
 		`model-call-ended {"r":{"role":"assistant","source":"model","text":"{\"ok\":true}"}}`,
 	}
 	if strings.Join(seen, "\n") != strings.Join(want, "\n") {
@@ -557,5 +581,69 @@ func TestCallMessagesOnError(t *testing.T) {
 		}})
 	if ended == nil || ended.Response != nil {
 		t.Fatalf("ended %+v", ended)
+	}
+}
+
+// livePort is the tools port of the live test over one MCP gateway that names functions "<ref>-<function>".
+type livePort struct{ t *mcp.Backend }
+
+func (p livePort) List(ctx context.Context) (driver.ToolList, error) {
+	defs, err := p.t.List(ctx, "live")
+	var out []driver.ToolDef
+	for _, d := range defs {
+		if d.Name == "grafana-list_datasources" {
+			d.Name = "grafana.list_datasources"
+			out = append(out, d)
+		}
+	}
+	return driver.ToolList{Defs: out}, err
+}
+
+func (p livePort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	return p.t.Call(ctx, "live", strings.Replace(tool, ".", "-", 1), args)
+}
+
+type listPort struct {
+	l    driver.ToolList
+	fail error
+}
+
+func (p listPort) List(context.Context) (driver.ToolList, error) { return p.l, nil }
+func (p listPort) Call(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+	return nil, p.fail
+}
+
+// The first user message names the tools the step cannot use and the calls earlier attempts made; two
+// tools with one name for the model are both left out; an unknown outcome stops the loop.
+func TestToolNotesAndStop(t *testing.T) {
+	var first map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if first == nil {
+			_ = json.Unmarshal(b, &first)
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"jira__create_issue","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+	}))
+	defer srv.Close()
+	schema := json.RawMessage(`{"type":"object"}`)
+	p := listPort{l: driver.ToolList{
+		Defs:        []driver.ToolDef{{Name: "jira.create_issue", InputSchema: schema}, {Name: "a.b__c", InputSchema: schema}, {Name: "a__b.c", InputSchema: schema}},
+		Unavailable: []driver.ToolNote{{Tool: "grafana.search", Reason: "server unavailable"}}},
+		fail: fmt.Errorf("lost: %w", driver.ErrOutcomeUnknown)}
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{"q":1}`), Tools: []string{"jira.*"}, MaxSteps: 5,
+		ToolPort: p, AlreadyDone: []driver.DoneCall{{Tool: "jira.create_issue", Args: `{"s":"x"}`, Result: `{"key":"A-1"}`}}})
+	if !errors.Is(err, driver.ErrOutcomeUnknown) {
+		t.Fatalf("an unknown outcome stops the loop: %v", err)
+	}
+	user := first["messages"].([]any)[1].(map[string]any)["content"].(string)
+	for _, want := range []string{"Unavailable tools in this step: grafana.search (server unavailable), a.b__c (name clash), a__b.c (name clash)",
+		"Already done in this run (do not repeat):\n- jira.create_issue {\"s\":\"x\"} -> {\"key\":\"A-1\"}", `{"q":1}`} {
+		if !strings.Contains(user, want) {
+			t.Fatalf("first message %q lacks %q", user, want)
+		}
+	}
+	if tools := first["tools"].([]any); len(tools) != 1 {
+		t.Fatalf("clashing names are offered: %v", tools)
 	}
 }

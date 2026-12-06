@@ -51,8 +51,8 @@ func TestTokens(t *testing.T) {
 func clearDrivers(t *testing.T) {
 	t.Helper()
 	for _, n := range []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY", "CHARTER_BIFROST_URL", "CHARTER_BIFROST_KEY",
-		"CHARTER_MODEL", "CHARTER_MODEL_CLASSES", "CHARTER_MODEL_PARAMS", "CHARTER_MODEL_PRICES", "CHARTER_MCP_URL",
-		"CHARTER_MCP_KEYS", "CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL"} {
+		"CHARTER_MODEL", "CHARTER_MODEL_CLASSES", "CHARTER_MODEL_PARAMS", "CHARTER_MODEL_PRICES",
+		"CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL"} {
 		t.Setenv(n, "")
 		t.Setenv(n+"_FILE", "")
 	}
@@ -170,8 +170,9 @@ func TestOldSettings(t *testing.T) {
 	}
 }
 
-// Without ClickHouse, a chat and tools the core starts with one warning per driver that is off, and
-// none of the drivers is a stub that answers with success.
+// Without ClickHouse and a chat the core starts with one warning per driver that is off, and none of the
+// drivers is a stub that answers with success. The tools port is not a driver of the set: the core
+// builds it over the registry of integrations.
 func TestDriversOff(t *testing.T) {
 	clearDrivers(t)
 	logs := &logLines{}
@@ -179,8 +180,11 @@ func TestDriversOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(logs.warn) != 4 {
-		t.Fatalf("warnings %q, want one per driver: tools, model, channels, journal", logs.warn)
+	if len(logs.warn) != 3 {
+		t.Fatalf("warnings %q, want one per driver: model, channels, journal", logs.warn)
+	}
+	if set.Tools != nil {
+		t.Fatalf("the driver set builds a tools port: %T", set.Tools)
 	}
 	if len(set.Channels) != 0 || set.Journal != nil || journal != nil {
 		t.Fatalf("channels %v, journal %v", set.Channels, set.Journal)
@@ -227,5 +231,18 @@ func TestBodyRetentionDays(t *testing.T) {
 		if (err != nil) != c.err || got != c.want {
 			t.Errorf("%q: %d %v", c.env, got, err)
 		}
+	}
+}
+
+func TestRegistryAppliers(t *testing.T) {
+	t.Setenv("CHARTER_PUBLISHERS", "ci-packages")
+	t.Setenv("CHARTER_REGISTRY_APPLIERS", " ci-installation ,")
+	got, err := RegistryAppliers()
+	if err != nil || len(got) != 1 || !got["ci-installation"] {
+		t.Fatalf("%v %v", got, err)
+	}
+	t.Setenv("CHARTER_REGISTRY_APPLIERS", "ci-installation,ci-packages")
+	if _, err := RegistryAppliers(); err == nil {
+		t.Fatal("a name in both lists must stop the start")
 	}
 }

@@ -1,6 +1,10 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+
+	"github.com/charterhq/charter/internal/driver"
+)
 
 // status: GET /v1/status → what the installation runs with: which drivers are on, what settings the
 // missing ones need, where the journal lives. For the platform and systems only: the settings are
@@ -14,5 +18,9 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if version == "" {
 		version = "dev"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"version": version, "drivers": s.Status, "retention_days": s.RetentionDays})
+	var drivers driver.Status
+	if s.Status != nil {
+		drivers = s.Status() // the tools port turns on with the registry, without a restart
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"version": version, "drivers": drivers, "retention_days": s.RetentionDays})
 }

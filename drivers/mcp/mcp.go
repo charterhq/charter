@@ -1,8 +1,6 @@
-// Package mcp calls agent tools through an MCP gateway (Streamable HTTP).
-//
-// A package names a tool "ref.function": ref is the MCP server, function is its tool.
-// The gateway exposes server tools as "<ref><Sep><function>" (Bifrost uses "-").
-// Each agent connects with its own gateway key, so the gateway decides what the agent may see and call.
+// Package mcp is a client of one MCP server (Streamable HTTP): it lists the functions of the server and
+// calls them with the key of an agent. Which server, which key and what an agent may call is decided by
+// the core; this package knows only an address and a function that gives the header of a request.
 package mcp
 
 import (
@@ -11,60 +9,47 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"slices"
 	"strings"
 	"sync"
-	"time"
 
+	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/charterhq/charter/internal/driver"
 )
 
-// Config of the driver.
-type Config struct {
+// HardResultLimit bounds a raw answer: the core masks it, then clips it to the limit of the server.
+const HardResultLimit = 16 << 20
+
+// BackendConfig of a client of one server.
+type BackendConfig struct {
 	URL string
-	// Keys maps an agent to its gateway key; "*" is the key for agents without their own.
-	Keys map[string]string
-	// Sep joins server and tool in gateway tool names; "-" when empty.
-	Sep string
-	// ListTTL is how long a tool list is reused; 5 minutes when zero.
-	ListTTL time.Duration
-	// CallTimeout bounds one tool call; 2 minutes when zero.
-	CallTimeout time.Duration
-	// MaxResultBytes cuts a tool result before it goes back to the model; 64 KiB when zero.
+	// MaxResultBytes bounds a raw answer, at most 16 MiB; the core clips it further after masking.
 	MaxResultBytes int
-	HTTP           *http.Client
-	Version        string
+	// Header gives the key header of a request of an agent (empty agent: the shared key): its name,
+	// value and the origin it may go to. A name "" sends no key.
+	Header func(ctx context.Context, agent string) (name, value, origin string, err error)
+	// HTTP is the base client; its transport carries the requests.
+	HTTP    *http.Client
+	Version string
 }
 
-// Tools is a driver.Tools backed by an MCP gateway.
-type Tools struct {
-	cfg Config
+// Backend is a client of one MCP server. Sessions open lazily, one per agent.
+type Backend struct {
+	cfg    BackendConfig
+	origin string
 
 	mu       sync.Mutex
-	sessions map[string]*session
+	sessions map[string]*sdk.ClientSession
 }
 
-type session struct {
-	cs     *sdk.ClientSession
-	tools  []*sdk.Tool
-	listed time.Time
-}
-
-// New returns the driver. Sessions open lazily, one per agent.
-func New(cfg Config) *Tools {
-	if cfg.Sep == "" {
-		cfg.Sep = "-"
+// NewBackend returns a client of the server at cfg.URL.
+func NewBackend(cfg BackendConfig) (*Backend, error) {
+	if cfg.URL == "" {
+		return nil, errors.New("mcp: a server needs an address")
 	}
-	if cfg.ListTTL == 0 {
-		cfg.ListTTL = 5 * time.Minute
-	}
-	if cfg.CallTimeout == 0 {
-		cfg.CallTimeout = 2 * time.Minute
-	}
-	if cfg.MaxResultBytes == 0 {
-		cfg.MaxResultBytes = 64 << 10
+	if cfg.MaxResultBytes <= 0 || cfg.MaxResultBytes > HardResultLimit {
+		cfg.MaxResultBytes = HardResultLimit
 	}
 	if cfg.HTTP == nil {
 		cfg.HTTP = &http.Client{}
@@ -72,248 +57,212 @@ func New(cfg Config) *Tools {
 	if cfg.Version == "" {
 		cfg.Version = "dev"
 	}
-	return &Tools{cfg: cfg, sessions: map[string]*session{}}
+	b := &Backend{cfg: cfg, sessions: map[string]*sdk.ClientSession{}}
+	if u, err := parseURL(cfg.URL); err == nil {
+		b.origin = originOf(u)
+	}
+	return b, nil
 }
 
-// ErrNoKey means the agent has no gateway key and there is no default one.
-var ErrNoKey = errors.New("mcp: no gateway key for agent")
-
-func (t *Tools) key(agent string) (string, error) {
-	if k, ok := t.cfg.Keys[agent]; ok && k != "" {
-		return k, nil
+// session returns the agent's open session, connecting if needed.
+func (b *Backend) session(ctx context.Context, agent string) (*sdk.ClientSession, error) {
+	b.mu.Lock()
+	cs := b.sessions[agent]
+	b.mu.Unlock()
+	if cs != nil {
+		return cs, nil
 	}
-	if k, ok := t.cfg.Keys["*"]; ok && k != "" {
-		return k, nil
-	}
-	return "", fmt.Errorf("%w %q", ErrNoKey, agent)
-}
-
-type bearer struct {
-	key  string
-	base http.RoundTripper
-}
-
-func (b bearer) RoundTrip(r *http.Request) (*http.Response, error) {
-	r = r.Clone(r.Context())
-	r.Header.Set("Authorization", "Bearer "+b.key)
-	return b.base.RoundTrip(r)
-}
-
-// session returns the agent's open session, connecting if needed. Caller holds no lock.
-func (t *Tools) session(ctx context.Context, agent string) (*session, error) {
-	t.mu.Lock()
-	s := t.sessions[agent]
-	t.mu.Unlock()
-	if s != nil {
-		return s, nil
-	}
-	key, err := t.key(agent)
-	if err != nil {
-		return nil, err
-	}
-	base := t.cfg.HTTP.Transport
+	base := b.cfg.HTTP.Transport
 	if base == nil {
 		base = http.DefaultTransport
 	}
-	hc := *t.cfg.HTTP
-	hc.Transport = bearer{key: key, base: base}
-	client := sdk.NewClient(&sdk.Implementation{Name: "charter", Version: t.cfg.Version}, nil)
+	hc := *b.cfg.HTTP
+	hc.Transport = keyed{base: base, agent: agent, header: b.cfg.Header}
+	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
+	client := sdk.NewClient(&sdk.Implementation{Name: "charter", Version: b.cfg.Version}, nil)
 	cs, err := client.Connect(ctx, &sdk.StreamableClientTransport{
-		Endpoint: t.cfg.URL, HTTPClient: &hc, MaxRetries: 1, DisableStandaloneSSE: true,
+		Endpoint: b.cfg.URL, HTTPClient: &hc, MaxRetries: 1, DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
-		return nil, fmt.Errorf("mcp: connect for %s: %w", agent, err)
+		return nil, b.clean("connect", err)
 	}
-	s = &session{cs: cs}
-	t.mu.Lock()
-	if old := t.sessions[agent]; old != nil {
-		t.mu.Unlock()
+	b.mu.Lock()
+	if old := b.sessions[agent]; old != nil {
+		b.mu.Unlock()
 		_ = cs.Close()
 		return old, nil
 	}
-	t.sessions[agent] = s
-	t.mu.Unlock()
-	return s, nil
+	b.sessions[agent] = cs
+	b.mu.Unlock()
+	return cs, nil
 }
 
 // drop forgets a broken session so the next call reconnects.
-func (t *Tools) drop(agent string, s *session) {
-	t.mu.Lock()
-	if t.sessions[agent] == s {
-		delete(t.sessions, agent)
+func (b *Backend) drop(agent string, cs *sdk.ClientSession) {
+	b.mu.Lock()
+	if b.sessions[agent] == cs {
+		delete(b.sessions, agent)
 	}
-	t.mu.Unlock()
-	_ = s.cs.Close()
+	b.mu.Unlock()
+	_ = cs.Close()
 }
 
-// retry runs f on the agent's session and once more on a fresh one if the first attempt
-// failed at the transport level (gateway restart, expired session).
-func (t *Tools) retry(ctx context.Context, agent string, f func(*session) error) error {
-	if driver.IsAtMostOnce(ctx) {
-		return t.once(ctx, agent, f)
+// clean replaces an error of the client with one that names no path, query or header: what the
+// transport classified, else the operation, the origin and a class. A connect that failed sent nothing.
+func (b *Backend) clean(op string, err error) error {
+	var te *Error
+	if errors.As(err, &te) {
+		return te
 	}
-	s, err := t.session(ctx, agent)
-	if err != nil {
-		return notSent(err)
-	}
-	if err = f(s); err == nil || ctx.Err() != nil || !transportError(err) {
+	if _, ok := serverError(err); ok {
 		return err
 	}
-	t.drop(agent, s)
-	if s, err = t.session(ctx, agent); err != nil {
-		return notSent(err)
+	class := "failure"
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		class = "timeout"
+	case errors.Is(err, context.Canceled):
+		class = "cancelled"
+	case errors.Is(err, sdk.ErrConnectionClosed):
+		class = "connection closed"
+	case errors.Is(err, sdk.ErrSessionMissing):
+		class = "session gone"
 	}
-	return f(s)
+	return &Error{Op: op, Origin: b.origin, Class: class, notSent: op == "connect"}
+}
+
+// retry runs f on the agent's session and once more on a fresh one if the first attempt failed at the
+// transport level (server restart, expired session). A call with side effects goes through once.
+func (b *Backend) retry(ctx context.Context, agent string, f func(*sdk.ClientSession) error) error {
+	if driver.IsAtMostOnce(ctx) {
+		return b.once(ctx, agent, f)
+	}
+	cs, err := b.session(ctx, agent)
+	if err != nil {
+		return err
+	}
+	if err = f(cs); err == nil || ctx.Err() != nil || !transportError(err) {
+		return err
+	}
+	b.drop(agent, cs)
+	if cs, err = b.session(ctx, agent); err != nil {
+		return err
+	}
+	return f(cs)
 }
 
 // once runs a call that must not repeat when its outcome is unknown. A stale session is found by a
-// ping before the call, not by the call itself. A closed connection during the call may have run
-// the tool, so it is returned as is; a session the server does not know never ran it.
-func (t *Tools) once(ctx context.Context, agent string, f func(*session) error) error {
-	s, err := t.session(ctx, agent)
+// ping before the call, not by the call itself. A closed connection during the call may have run the
+// function, so it is returned as is; a session the server does not know never ran it.
+func (b *Backend) once(ctx context.Context, agent string, f func(*sdk.ClientSession) error) error {
+	cs, err := b.session(ctx, agent)
 	if err != nil {
-		return notSent(err)
+		return err
 	}
-	if err := s.cs.Ping(ctx, nil); err != nil {
-		t.drop(agent, s)
-		if s, err = t.session(ctx, agent); err != nil {
-			return notSent(err)
+	if err := cs.Ping(ctx, nil); err != nil {
+		var te *Error
+		if errors.As(err, &te) && te.notSent {
+			return te
+		}
+		b.drop(agent, cs)
+		if cs, err = b.session(ctx, agent); err != nil {
+			return err
 		}
 	}
-	err = f(s)
+	err = f(cs)
 	if err == nil || ctx.Err() != nil || !errors.Is(err, sdk.ErrSessionMissing) {
 		return err
 	}
-	t.drop(agent, s)
-	if s, err = t.session(ctx, agent); err != nil {
-		return notSent(err)
+	b.drop(agent, cs)
+	if cs, err = b.session(ctx, agent); err != nil {
+		return err
 	}
-	return f(s)
+	return f(cs)
 }
 
-func notSent(err error) error { return fmt.Errorf("%w: %w", driver.ErrNotSent, err) }
+// serverError is a JSON-RPC error the server answered with: not a failure of the transport, which the
+// client also reports with codes of its own.
+func serverError(err error) (*jsonrpc.Error, bool) {
+	var te *Error
+	if err == nil || errors.As(err, &te) {
+		return nil, false
+	}
+	var we *jsonrpc.Error
+	if !errors.As(err, &we) {
+		return nil, false
+	}
+	switch we.Code {
+	case -32001, -32003, -32004, -32005: // unknown, client closing, server closing, rejected by transport
+		return nil, false
+	}
+	return we, true
+}
 
 // transportError says the session is gone and a fresh one may succeed.
 func transportError(err error) bool {
 	return errors.Is(err, sdk.ErrConnectionClosed) || errors.Is(err, sdk.ErrSessionMissing)
 }
 
-func (t *Tools) gatewayTools(ctx context.Context, agent string) ([]*sdk.Tool, error) {
-	var out []*sdk.Tool
-	err := t.retry(ctx, agent, func(s *session) error {
-		t.mu.Lock()
-		fresh := s.tools != nil && time.Since(s.listed) < t.cfg.ListTTL
-		cached := s.tools
-		t.mu.Unlock()
-		if fresh {
-			out = cached
-			return nil
-		}
-		var all []*sdk.Tool
+// List lists every function of the server the agent's key shows, by their names on the server.
+func (b *Backend) List(ctx context.Context, agent string) ([]driver.ToolDef, error) {
+	var all []*sdk.Tool
+	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
+		all = all[:0]
 		params := &sdk.ListToolsParams{}
 		for {
-			res, err := s.cs.ListTools(ctx, params)
+			res, err := cs.ListTools(ctx, params)
 			if err != nil {
 				return err
 			}
 			all = append(all, res.Tools...)
 			if res.NextCursor == "" {
-				break
+				return nil
 			}
 			params = &sdk.ListToolsParams{Cursor: res.NextCursor}
 		}
-		t.mu.Lock()
-		s.tools, s.listed = all, time.Now()
-		t.mu.Unlock()
-		out = all
-		return nil
 	})
-	return out, err
-}
-
-// gatewayName maps "ref.function" to the gateway tool name.
-func (t *Tools) gatewayName(name string) string {
-	ref, fn, _ := strings.Cut(name, ".")
-	return ref + t.cfg.Sep + fn
-}
-
-// List returns the tools the agent may call: every requested "ref.function" the gateway shows
-// to the agent's key, and every function of a server requested as "ref.*".
-// A requested function the gateway does not show is an error: the package and the key disagree.
-func (t *Tools) List(ctx context.Context, agent string, names []string) ([]driver.ToolDef, error) {
-	gw, err := t.gatewayTools(ctx, agent)
 	if err != nil {
-		return nil, err
+		return nil, b.clean("list", err)
 	}
-	byName := make(map[string]*sdk.Tool, len(gw))
-	for _, tl := range gw {
-		byName[tl.Name] = tl
-	}
-	var out []driver.ToolDef
-	var missing []string
-	seen := map[string]bool{}
-	add := func(pkgName string, tl *sdk.Tool) {
-		if seen[pkgName] {
-			return
-		}
-		seen[pkgName] = true
+	out := make([]driver.ToolDef, 0, len(all))
+	for _, tl := range all {
 		schema, _ := json.Marshal(tl.InputSchema)
 		if len(schema) == 0 || string(schema) == "null" {
 			schema = []byte(`{"type":"object"}`)
 		}
-		out = append(out, driver.ToolDef{Name: pkgName, Description: tl.Description, InputSchema: schema})
-	}
-	for _, n := range names {
-		ref, fn, _ := strings.Cut(n, ".")
-		if fn == "*" {
-			prefix := ref + t.cfg.Sep
-			found := false
-			for _, tl := range gw {
-				if rest, ok := strings.CutPrefix(tl.Name, prefix); ok {
-					add(ref+"."+rest, tl)
-					found = true
-				}
-			}
-			if !found {
-				missing = append(missing, n)
-			}
-			continue
+		d := driver.ToolDef{Name: tl.Name, Description: tl.Description, InputSchema: schema}
+		if tl.Annotations != nil {
+			d.ReadOnlyHint = tl.Annotations.ReadOnlyHint
 		}
-		if tl, ok := byName[t.gatewayName(n)]; ok {
-			add(n, tl)
-		} else {
-			missing = append(missing, n)
-		}
-	}
-	if len(missing) > 0 {
-		slices.Sort(missing)
-		return out, fmt.Errorf("mcp: gateway does not show these tools to agent %s: %s", agent, strings.Join(missing, ", "))
+		out = append(out, d)
 	}
 	return out, nil
 }
 
-// ToolError is a tool that ran and reported a failure; the model sees it and may try otherwise.
+// ToolError is a function that ran and reported a failure, or a server that answered the call with a
+// protocol error (unknown tool, invalid params) and did nothing: a definite answer, never a lost one.
 type ToolError = driver.ToolError
 
-// Call runs a tool and returns its result as JSON: structured content when the tool gives it,
-// otherwise its text joined, as a JSON string.
-func (t *Tools) Call(ctx context.Context, agent, tool string, args json.RawMessage) (json.RawMessage, error) {
+// Call calls a function by its name on the server and returns its raw answer as JSON: structured content
+// when the function gives it, otherwise its text joined, as a JSON string.
+func (b *Backend) Call(ctx context.Context, agent, function string, args json.RawMessage) (json.RawMessage, error) {
 	var a map[string]any
 	if len(args) > 0 && string(args) != "null" {
 		if err := json.Unmarshal(args, &a); err != nil {
 			return nil, &ToolError{Text: "arguments are not a JSON object: " + err.Error()}
 		}
 	}
-	ctx, cancel := context.WithTimeout(ctx, t.cfg.CallTimeout)
-	defer cancel()
 	var res *sdk.CallToolResult
-	err := t.retry(ctx, agent, func(s *session) error {
+	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
 		var err error
-		res, err = s.cs.CallTool(ctx, &sdk.CallToolParams{Name: t.gatewayName(tool), Arguments: a})
+		res, err = cs.CallTool(ctx, &sdk.CallToolParams{Name: function, Arguments: a})
 		return err
 	})
+	if we, ok := serverError(err); ok {
+		return nil, &ToolError{Text: we.Message}
+	}
 	if err != nil {
-		return nil, fmt.Errorf("mcp: %s: %w", tool, err)
+		return nil, b.clean("call", err)
 	}
 	var parts []string
 	for _, c := range res.Content {
@@ -323,24 +272,24 @@ func (t *Tools) Call(ctx context.Context, agent, tool string, args json.RawMessa
 	}
 	text := strings.Join(parts, "\n")
 	if res.IsError {
-		return nil, &ToolError{Text: clip(text, 2000)}
+		return nil, &ToolError{Text: clip(text, b.cfg.MaxResultBytes)}
 	}
 	if res.StructuredContent != nil {
-		if b, err := json.Marshal(res.StructuredContent); err == nil && len(b) <= t.cfg.MaxResultBytes {
-			return b, nil
+		if out, err := json.Marshal(res.StructuredContent); err == nil && len(out) <= b.cfg.MaxResultBytes {
+			return out, nil
 		}
 	}
-	b, _ := json.Marshal(clip(text, t.cfg.MaxResultBytes))
-	return b, nil
+	out, _ := json.Marshal(clip(text, b.cfg.MaxResultBytes))
+	return out, nil
 }
 
 // Close ends all sessions.
-func (t *Tools) Close() error {
-	t.mu.Lock()
-	defer t.mu.Unlock()
-	for agent, s := range t.sessions {
-		_ = s.cs.Close()
-		delete(t.sessions, agent)
+func (b *Backend) Close() error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for agent, cs := range b.sessions {
+		_ = cs.Close()
+		delete(b.sessions, agent)
 	}
 	return nil
 }

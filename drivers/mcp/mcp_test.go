@@ -1,62 +1,46 @@
 package mcp_test
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"io"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"strings"
-	"sync"
 	"testing"
-
-	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/testmcp"
 )
 
-type searchIn struct {
-	JQL string `json:"jql"`
+// keys gives every agent its key of the fake server, bound to the origin of the server.
+func keys(url string, byAgent map[string]string) func(context.Context, string) (string, string, string, error) {
+	return func(_ context.Context, agent string) (string, string, string, error) {
+		k, ok := byAgent[agent]
+		if !ok {
+			k = byAgent["*"]
+		}
+		return "Authorization", "Bearer " + k, url, nil
+	}
 }
 
-// gateway is an MCP server named like Bifrost names server tools ("jira-..."), behind a bearer key.
-func gateway(t *testing.T) (*httptest.Server, *[]string) {
-	srv := sdk.NewServer(&sdk.Implementation{Name: "gw"}, nil)
-	sdk.AddTool(srv, &sdk.Tool{Name: "jira-jira_search", Description: "search"}, func(_ context.Context, _ *sdk.CallToolRequest, in searchIn) (*sdk.CallToolResult, any, error) {
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "found for " + in.JQL}}}, nil, nil
-	})
-	sdk.AddTool(srv, &sdk.Tool{Name: "jira-jira_get_issue"}, func(_ context.Context, _ *sdk.CallToolRequest, _ map[string]any) (*sdk.CallToolResult, any, error) {
-		return nil, nil, errors.New("issue not found")
-	})
-	sdk.AddTool(srv, &sdk.Tool{Name: "gitlab-get_mr"}, func(_ context.Context, _ *sdk.CallToolRequest, _ map[string]any) (*sdk.CallToolResult, any, error) {
-		return &sdk.CallToolResult{}, map[string]any{"iid": 7}, nil
-	})
-	var keys []string
-	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, nil)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		keys = append(keys, auth)
-		if auth != "Bearer k-triage" && auth != "Bearer k-default" {
-			http.Error(w, "no", http.StatusUnauthorized)
-			return
-		}
-		h.ServeHTTP(w, r)
-	}))
-	t.Cleanup(ts.Close)
-	return ts, &keys
+func backend(t *testing.T, url string, header func(context.Context, string) (string, string, string, error)) *mcp.Backend {
+	t.Helper()
+	b, err := mcp.NewBackend(mcp.BackendConfig{URL: url, Header: header})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = b.Close() })
+	return b
 }
 
 func TestListAndCall(t *testing.T) {
-	ts, keys := gateway(t)
-	tools := mcp.New(mcp.Config{URL: ts.URL, Keys: map[string]string{"triage": "k-triage", "*": "k-default"}})
-	defer func() { _ = tools.Close() }()
+	gw := testmcp.Start(t, testmcp.Config{Name: "gw", Read: []string{"search", "get_issue"}, Gateway: true, Refs: []string{"jira"},
+		Keys: map[string]string{"triage": "k-triage", "default": "k-default"}, Errors: map[string]string{"get_issue": "issue not found"}})
+	b := backend(t, gw.URL, keys(gw.URL, map[string]string{"triage": "k-triage", "*": "k-default"}))
 	ctx := context.Background()
 
-	defs, err := tools.List(ctx, "triage", []string{"jira.*", "gitlab.get_mr"})
+	defs, err := b.List(ctx, "triage")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -64,60 +48,47 @@ func TestListAndCall(t *testing.T) {
 	for _, d := range defs {
 		names = append(names, d.Name)
 	}
-	if strings.Join(names, ",") != "jira.jira_get_issue,jira.jira_search,gitlab.get_mr" {
-		t.Fatalf("names %v", names)
+	if strings.Join(names, ",") != "jira-get_issue,jira-search" || defs[1].Description != "search of gw" || !defs[1].ReadOnlyHint {
+		t.Fatalf("defs %+v", defs)
 	}
-	if !strings.Contains(string(defs[1].InputSchema), "jql") || defs[1].Description != "search" {
-		t.Fatalf("def %+v", defs[1])
-	}
-
-	if _, err := tools.List(ctx, "triage", []string{"jira.jira_delete"}); err == nil || !strings.Contains(err.Error(), "jira.jira_delete") {
-		t.Fatalf("missing tool not reported: %v", err)
-	}
-
-	out, err := tools.Call(ctx, "triage", "jira.jira_search", json.RawMessage(`{"jql":"project = SRE"}`))
-	if err != nil || string(out) != `"found for project = SRE"` {
+	out, err := b.Call(ctx, "triage", "jira-search", json.RawMessage(`{"jql":"project = SRE"}`))
+	if err != nil || !strings.Contains(string(out), "project = SRE") {
 		t.Fatalf("call %s %v", out, err)
 	}
-	out, err = tools.Call(ctx, "other", "gitlab.get_mr", nil)
-	if err != nil || string(out) != `{"iid":7}` {
-		t.Fatalf("structured %s %v", out, err)
+	if _, err = b.Call(ctx, "other", "jira-search", nil); err != nil {
+		t.Fatalf("fallback key %v", err)
 	}
 	var te *mcp.ToolError
-	if _, err := tools.Call(ctx, "triage", "jira.jira_get_issue", json.RawMessage(`{}`)); !errors.As(err, &te) || !strings.Contains(te.Text, "issue not found") {
+	if _, err := b.Call(ctx, "triage", "jira-get_issue", json.RawMessage(`{}`)); !errors.As(err, &te) || !strings.Contains(te.Text, "issue not found") {
 		t.Fatalf("tool error %v", err)
 	}
-	seen := map[string]bool{}
-	for _, k := range *keys {
-		seen[k] = true
+	// a JSON-RPC error of the server (unknown tool) is a tool error: the server answered and did nothing
+	if _, err := b.Call(driver.AtMostOnce(ctx), "triage", "jira-nope", json.RawMessage(`{}`)); !errors.As(err, &te) || !strings.Contains(te.Text, "unknown tool") {
+		t.Fatalf("unknown tool %v", err)
 	}
-	if !seen["Bearer k-triage"] || !seen["Bearer k-default"] || len(seen) != 2 {
+	seen := map[string]bool{}
+	for _, a := range gw.Agents() {
+		seen[a] = true
+	}
+	if !seen["triage"] || !seen["default"] || len(seen) != 2 {
 		t.Fatalf("keys %v", seen)
 	}
 }
 
-func TestNoKey(t *testing.T) {
-	tools := mcp.New(mcp.Config{URL: "http://127.0.0.1:1", Keys: map[string]string{"a": "k"}})
-	if _, err := tools.List(context.Background(), "b", []string{"x.y"}); !errors.Is(err, mcp.ErrNoKey) {
-		t.Fatalf("err %v", err)
-	}
-}
-
-// Live gateway: CHARTER_MCP_URL, CHARTER_MCP_KEY, CHARTER_MCP_LIVE_TOOL ("ref.function", called without arguments).
+// Live server: CHARTER_TEST_MCP_URL, CHARTER_TEST_MCP_KEY, CHARTER_TEST_MCP_LIVE_TOOL (its name on the
+// server, called without arguments).
 func TestLive(t *testing.T) {
-	url, key, tool := os.Getenv("CHARTER_MCP_URL"), os.Getenv("CHARTER_MCP_KEY"), os.Getenv("CHARTER_MCP_LIVE_TOOL")
+	url, key, tool := os.Getenv("CHARTER_TEST_MCP_URL"), os.Getenv("CHARTER_TEST_MCP_KEY"), os.Getenv("CHARTER_TEST_MCP_LIVE_TOOL")
 	if url == "" || key == "" || tool == "" {
-		t.Skip("live gateway is not configured")
+		t.Skip("live server is not configured")
 	}
-	tools := mcp.New(mcp.Config{URL: url, Keys: map[string]string{"*": key}})
-	defer func() { _ = tools.Close() }()
-	ref, _, _ := strings.Cut(tool, ".")
-	defs, err := tools.List(context.Background(), "live", []string{ref + ".*"})
+	b := backend(t, url, keys(url, map[string]string{"*": key}))
+	defs, err := b.List(context.Background(), "live")
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Logf("%d tools of %s", len(defs), ref)
-	out, err := tools.Call(context.Background(), "live", tool, json.RawMessage(`{}`))
+	t.Logf("%d functions", len(defs))
+	out, err := b.Call(context.Background(), "live", tool, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -125,49 +96,24 @@ func TestLive(t *testing.T) {
 }
 
 func TestAtMostOnceNotSent(t *testing.T) {
-	tools := mcp.New(mcp.Config{URL: "http://127.0.0.1:1", Keys: map[string]string{"a": "k"}})
-	_, err := tools.Call(driver.AtMostOnce(context.Background()), "a", "jira.create", json.RawMessage(`{}`))
+	b := backend(t, "http://127.0.0.1:1/mcp", keys("http://127.0.0.1:1", map[string]string{"*": "k-0123456789"}))
+	_, err := b.Call(driver.AtMostOnce(context.Background()), "a", "jira-create", json.RawMessage(`{}`))
 	if !errors.Is(err, driver.ErrNotSent) {
-		t.Fatalf("unreachable gateway is not reported as not sent: %v", err)
+		t.Fatalf("unreachable server is not reported as not sent: %v", err)
 	}
 }
 
-// The tool runs, then the connection drops before the answer: the outcome is unknown, not "not sent",
-// and the tool is not called again.
+// The function runs, then the connection drops before the answer: the outcome is unknown, not "not
+// sent", and the function is not called again.
 func TestAtMostOnceLostAnswer(t *testing.T) {
-	srv := sdk.NewServer(&sdk.Implementation{Name: "gw"}, nil)
-	var mu sync.Mutex
-	calls := 0
-	sdk.AddTool(srv, &sdk.Tool{Name: "jira-create"}, func(_ context.Context, _ *sdk.CallToolRequest, _ map[string]any) (*sdk.CallToolResult, any, error) {
-		mu.Lock()
-		calls++
-		mu.Unlock()
-		return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: "created"}}}, nil, nil
-	})
-	h := sdk.NewStreamableHTTPHandler(func(*http.Request) *sdk.Server { return srv }, nil)
-	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
-		r.Body = io.NopCloser(bytes.NewReader(body))
-		if !bytes.Contains(body, []byte(`"tools/call"`)) {
-			h.ServeHTTP(w, r)
-			return
-		}
-		h.ServeHTTP(httptest.NewRecorder(), r) // the tool runs, the answer is lost
-		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
-			_ = conn.Close()
-		}
-	}))
-	t.Cleanup(ts.Close)
-	tools := mcp.New(mcp.Config{URL: ts.URL, Keys: map[string]string{"a": "k"}})
-	defer func() { _ = tools.Close() }()
-
-	_, err := tools.Call(driver.AtMostOnce(context.Background()), "a", "jira.create", json.RawMessage(`{}`))
-	if err == nil || errors.Is(err, driver.ErrNotSent) {
+	gw := testmcp.Start(t, testmcp.Config{Mutating: []string{"create"}, Gateway: true, Refs: []string{"jira"}, Mode: "drop-after-call"})
+	b := backend(t, gw.URL, keys(gw.URL, map[string]string{"*": "k-0123456789"}))
+	_, err := b.Call(driver.AtMostOnce(context.Background()), "a", "jira-create", json.RawMessage(`{}`))
+	var te *mcp.ToolError
+	if err == nil || errors.Is(err, driver.ErrNotSent) || errors.As(err, &te) {
 		t.Fatalf("lost answer must be an unknown outcome: %v", err)
 	}
-	mu.Lock()
-	defer mu.Unlock()
-	if calls != 1 {
-		t.Fatalf("tool ran %d times", calls)
+	if n := gw.Count("jira-create"); n != 1 {
+		t.Fatalf("function ran %d times", n)
 	}
 }

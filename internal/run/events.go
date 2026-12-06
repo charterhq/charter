@@ -3,9 +3,12 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // Kinds of journal events: what happened to the journal of a run itself.
@@ -38,4 +41,22 @@ func (e *Engine) writeEvent(ctx context.Context, tx pgx.Tx, ev journalEvent) err
 		INSERT INTO journal_events (kind, run_id, step_seq, agent, scenario, data) VALUES ($1, $2, $3, $4, $5, $6)`,
 		ev.Kind, ev.RunID, ev.StepSeq, ev.Agent, ev.Scenario, []byte(data))
 	return err
+}
+
+// ToolEvent writes an event of the tools port in a transaction of its own, within 2 seconds: the guard
+// calls it, and a failure never fails the call (the guard logs it).
+func (e *Engine) ToolEvent(ctx context.Context, ev tools.Event) error {
+	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	defer cancel()
+	je := journalEvent{Kind: ev.Kind, Agent: ev.Agent, Scenario: ev.Scenario, Data: ev.Data}
+	if ev.RunID != "" {
+		if id, err := uuid.Parse(ev.RunID); err == nil {
+			je.RunID = &id
+		}
+		if ev.StageSeq != 0 {
+			seq := ev.StageSeq
+			je.StepSeq = &seq
+		}
+	}
+	return pgx.BeginFunc(wctx, e.pool, func(tx pgx.Tx) error { return e.writeEvent(wctx, tx, je) })
 }

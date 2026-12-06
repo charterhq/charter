@@ -14,7 +14,6 @@ import (
 	"github.com/charterhq/charter/drivers/bifrost"
 	"github.com/charterhq/charter/drivers/clickhouse"
 	"github.com/charterhq/charter/drivers/mattermost"
-	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/driver"
 )
 
@@ -110,19 +109,20 @@ func Publishers() map[string]bool {
 	return out
 }
 
-// MCPKeys reads gateway keys of agents from CHARTER_MCP_KEYS: "agent:key" pairs separated by commas
-// or newlines; agent "*" is the key for agents without their own.
-func MCPKeys() (map[string]string, error) {
-	out := map[string]string{}
-	for _, pair := range strings.FieldsFunc(Env("CHARTER_MCP_KEYS"), func(r rune) bool { return r == ',' || r == '\n' }) {
-		agent, key, ok := strings.Cut(strings.TrimSpace(pair), ":")
-		if !ok || agent == "" || key == "" || strings.ContainsAny(key, ": \t\r") {
-			return nil, fmt.Errorf("CHARTER_MCP_KEYS: each entry is agent:key, entries separated by commas or newlines")
+// RegistryAppliers reads CHARTER_REGISTRY_APPLIERS: names of API tokens (CI of the installation
+// repository) that apply the integrations file and nothing else. A name that also publishes packages
+// stops the start: one token would both write a package and grant it access.
+func RegistryAppliers() (map[string]bool, error) {
+	out := map[string]bool{}
+	pub := Publishers()
+	for _, n := range strings.Split(Env("CHARTER_REGISTRY_APPLIERS"), ",") {
+		if n = strings.TrimSpace(n); n == "" {
+			continue
 		}
-		out[agent] = key
-	}
-	if len(out) == 0 {
-		return nil, fmt.Errorf("CHARTER_MCP_KEYS is required with CHARTER_MCP_URL")
+		if pub[n] {
+			return nil, fmt.Errorf("%s is in CHARTER_PUBLISHERS and CHARTER_REGISTRY_APPLIERS: one token must not publish packages and give them access", n)
+		}
+		out[n] = true
 	}
 	return out, nil
 }
@@ -140,25 +140,14 @@ func MMBots() (map[string]string, error) {
 	return out, nil
 }
 
-// Drivers builds the driver set. A driver whose settings are missing is left out with one warning:
-// a model or tools driver that fails every call with the missing settings, no channels, no journal
-// store besides Postgres.
+// Drivers builds the driver set without the tools port: the core builds that over the registry of
+// integrations. A driver whose settings are missing is left out with one warning: a model driver that
+// fails every call with the missing settings, no channels, no journal store besides Postgres.
 func Drivers(log *slog.Logger) (driver.Set, *clickhouse.Journal, error) {
 	var set driver.Set
 	var journal *clickhouse.Journal
 
-	if url := Env("CHARTER_MCP_URL"); url != "" {
-		keys, err := MCPKeys()
-		if err != nil {
-			return set, nil, err
-		}
-		set.Tools = mcp.New(mcp.Config{URL: url, Keys: keys, Sep: Env("CHARTER_MCP_TOOL_SEPARATOR")})
-	} else {
-		log.Warn("tools driver is off: CHARTER_MCP_URL is not set, actions and steps with tools fail")
-		set.Tools = driver.NotConfiguredTools{Missing: []string{"CHARTER_MCP_URL"}}
-	}
-
-	model, err := modelDriver(set.Tools)
+	model, err := modelDriver()
 	if err != nil {
 		return set, nil, err
 	}
@@ -219,7 +208,7 @@ var (
 
 // modelDriver builds the model driver from one family of settings. Settings of both families stop the
 // start; without a URL or key the driver fails every step and names what is missing.
-func modelDriver(tools driver.Tools) (driver.ModelStep, error) {
+func modelDriver() (driver.ModelStep, error) {
 	set := func(names []string) (vals []string, has bool, missing []string) {
 		for _, n := range names {
 			v := Env(n)
@@ -267,7 +256,7 @@ func modelDriver(tools driver.Tools) (driver.ModelStep, error) {
 		}
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
-		Params: params, Prices: prices, Tools: tools}), nil
+		Params: params, Prices: prices}), nil
 }
 
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a

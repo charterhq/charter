@@ -55,7 +55,7 @@ type Config struct {
 	// RetentionBudget is how long one retention job deletes before it waits its turn again (4m).
 	RetentionBudget time.Duration
 	// Masker masks the secrets of the installation in errors of steps and runs and in journal events.
-	Masker *secret.Masker
+	Masker *secret.Set
 	// Packages publishes packages made of an object's files (@publish); nil switches the action off.
 	Packages Packages
 	// Catalog is what the catalog of the installation takes from its settings.
@@ -89,7 +89,7 @@ type Engine struct {
 	bodiesOff    bool
 	rescueAfter  time.Duration
 
-	mask    *secret.Masker
+	mask    *secret.Set
 	pkgs    Packages
 	catalog CatalogBase
 
@@ -519,17 +519,25 @@ func Fingerprint(action json.RawMessage) (string, error) {
 }
 
 // Resolve answers an approval wait. approve=false rejects the draft.
+//
+// A channel driver calls it when a person presses a button: the channel vouches for the person.
 func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, by, fingerprint, approve, false)
+	return e.resolve(ctx, waitID, by, fingerprint, approve, false, approvedByPerson)
+}
+
+// ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
+// which an access with approval: required does not take.
+func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	return e.resolve(ctx, waitID, by, fingerprint, approve, false, approvedBySystem)
 }
 
 // ResolveAsOwner answers a wait for a person logged in to the UI: only an owner of the object the
 // run is about may answer, in the same transaction that answers.
 func (e *Engine) ResolveAsOwner(ctx context.Context, waitID, person, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, person, fingerprint, approve, true)
+	return e.resolve(ctx, waitID, person, fingerprint, approve, true, approvedByPerson)
 }
 
-func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, approve, owner bool) error {
+func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, approve, owner bool, kind string) error {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -592,8 +600,8 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 		return err
 	}
 	if approve {
-		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2 FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
-			waitID, by); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3 FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
+			waitID, by, kind); err != nil {
 			return err
 		}
 	}

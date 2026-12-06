@@ -36,6 +36,8 @@ const usage = `usage:
                                                      send a message to an agent as the token's caller
   agentctl call <agent> <scenario> <connection> <input.json|-> [wait]
                                                      launch a scenario with a call trigger, wait up to 5m for the output
+  agentctl integrations apply <file> [--dry-run] [--prune] [--takeover] [--unbind] [--revision r] [--expect r] [--json]
+                                                     apply an integrations file: all objects or none
   agentctl version
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
@@ -53,6 +55,8 @@ func run(args []string) int {
 		return 0
 	case "eval":
 		return evalCmd(args[1:])
+	case "integrations":
+		return integrationsCmd(args[1:], os.Stdout, os.Stderr)
 	case "fields":
 		fmt.Print(pkg.SupportTable())
 		return 0

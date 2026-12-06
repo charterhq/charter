@@ -37,7 +37,7 @@ func p[T any](v T) *T { return &v }
 func TestCallContext(t *testing.T) {
 	s := newStand(t, journal.Options{})
 	ctx := context.Background()
-	j := journal.New(s.pool, journal.Options{Masker: secret.New([]string{canary}), MaxBody: 1024})
+	j := journal.New(s.pool, journal.Options{Masker: secret.NewSet([]string{canary}), MaxBody: 1024})
 
 	id := s.add(run{})
 	if _, err := s.pool.Exec(ctx, `

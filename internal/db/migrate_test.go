@@ -3,7 +3,10 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"io/fs"
+	"strings"
 	"testing"
+	"testing/fstest"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -379,5 +382,43 @@ func TestRatingsMigration(t *testing.T) {
 	}
 	if table() != 0 {
 		t.Fatal("run_ratings left after down")
+	}
+}
+
+// R15: a core of the version before 005 starts over a base with the registry tables: goose leaves
+// versions above its own alone. The migration of 005 also rolls back and forward.
+func TestIntegrationsMigrationRollback(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	old := fstest.MapFS{}
+	entries, err := fs.ReadDir(migrations.FS, ".")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		if strings.HasPrefix(e.Name(), "00021_") {
+			continue
+		}
+		b, err := fs.ReadFile(migrations.FS, e.Name())
+		if err != nil {
+			t.Fatal(err)
+		}
+		old[e.Name()] = &fstest.MapFile{Data: b}
+	}
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	p, err := db.NewProvider(sqlDB, old)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("the previous core over a base with 00021: %v", err)
+	}
+	cur := provider(t, pool)
+	if _, err := cur.DownTo(ctx, 20); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := cur.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
 	}
 }

@@ -3,6 +3,7 @@ package run_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -171,7 +172,7 @@ func TestStageRowsOnRetry(t *testing.T) {
 	const key = "sk-canary-0123456789"
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Errors: []error{errors.New("gateway said " + key)}}
 	cfg := testConfig()
-	cfg.RetryPolicy, cfg.Masker = nowRetry{}, secret.New([]string{key})
+	cfg.RetryPolicy, cfg.Masker = nowRetry{}, secret.NewSet([]string{key})
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
 	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
@@ -196,7 +197,7 @@ func TestRunErrorMasked(t *testing.T) {
 	applyAgent(t, pool, actNow())
 	const key = "tok-canary-0123456789"
 	cfg := testConfig()
-	cfg.Masker = secret.New([]string{key})
+	cfg.Masker = secret.NewSet([]string{key})
 	eng, tools, _ := startWithConfig(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, cfg)
 	tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: "bad token " + key}}}
 	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
@@ -285,5 +286,39 @@ func TestStageRowsAfterUpgradeAndCrash(t *testing.T) {
 	var status string
 	if err := pool.QueryRow(ctx, `SELECT status FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, crashed).Scan(&status); err != nil || status != "interrupted" {
 		t.Fatalf("call of the crashed attempt %q %v", status, err)
+	}
+}
+
+// A ref no server serves fails the run at once: one attempt of the stage, not five, and the step of the
+// model got the scope of the loop.
+func TestNotConnectedOneAttempt(t *testing.T) {
+	pool := newDB(t)
+	scn := advise
+	scn.Tools = []string{"jira.get_issue"}
+	applyAgent(t, pool, scn)
+	cfg := testConfig()
+	cfg.RetryPolicy = nowRetry{}
+	eng, tools, _ := startWithConfig(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}, cfg)
+	tools.ListErr = fmt.Errorf("jira.get_issue: %w", driver.ErrNotConnected)
+	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	if status := waitDone(t, pool, id); status != run.StatusFailed {
+		t.Fatalf("status %q", status)
+	}
+	if e := runError(t, pool, id); !strings.Contains(e, "tool is not connected in this installation") {
+		t.Fatalf("error %q", e)
+	}
+	n := 0
+	for _, r := range stages(t, pool, id) {
+		if r.State == "model" {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Fatalf("model stage rows %d, want 1", n)
+	}
+	sc := tools.ScopeList()
+	if len(sc) != 1 || sc[0].Via != driver.ViaLoop || sc[0].Entry != 1 || sc[0].Attempt != 1 || sc[0].State != "model" ||
+		sc[0].RunID != id || sc[0].StageSeq == 0 || sc[0].Declared[0] != "jira.get_issue" {
+		t.Fatalf("scope %+v", sc)
 	}
 }

@@ -11,9 +11,13 @@ import (
 
 // clean unsets every setting the set reads: a variable of the shell must not leak into the test.
 func clean(t *testing.T) {
-	for _, n := range []string{"CHARTER_MODEL_KEY", "CHARTER_BIFROST_KEY", "CHARTER_MCP_KEYS", "CHARTER_API_TOKENS",
+	for _, n := range []string{"CHARTER_MODEL_KEY", "CHARTER_BIFROST_KEY", "CHARTER_API_TOKENS", "CHARTER_SECRETS_KEY", "CHARTER_SECRETS_KEY_OLD", "CHARTER_VAULT_TOKEN",
 		"CHARTER_MM_TOKEN", "CHARTER_MM_BOTS", "CHARTER_APPROVAL_SECRET", "CHARTER_OIDC_CLIENT_SECRET",
 		"CHARTER_CH_PASSWORD", "CHARTER_CH_URL", "CHARTER_DATABASE_URL"} {
+		t.Setenv(n, "")
+		t.Setenv(n+"_FILE", "")
+	}
+	for _, n := range config.SecretNames() {
 		t.Setenv(n, "")
 		t.Setenv(n+"_FILE", "")
 	}
@@ -26,7 +30,11 @@ func TestSecrets(t *testing.T) {
 	}{
 		{"CHARTER_MODEL_KEY", "model-key-0001", []string{"model-key-0001"}},
 		{"CHARTER_BIFROST_KEY", "bifrost-key-0001", []string{"bifrost-key-0001"}},
-		{"CHARTER_MCP_KEYS", "a:mcp-key-0001,*:mcp-key-0002", []string{"mcp-key-0001", "mcp-key-0002"}},
+		{"CHARTER_SECRET_MCP_AGENT_A", "mcp-key-0001", []string{"mcp-key-0001"}},
+		{"CHARTER_SECRET_MCP__FALLBACK", "mcp-key-0002", []string{"mcp-key-0002"}},
+		{"CHARTER_SECRETS_KEY", "c2VjcmV0cy1rZXktMDAwMQ==", []string{"c2VjcmV0cy1rZXktMDAwMQ=="}},
+		{"CHARTER_SECRETS_KEY_OLD", "b2xkLWtleS0wMDAx", []string{"b2xkLWtleS0wMDAx"}},
+		{"CHARTER_VAULT_TOKEN", "hvs.vault-token-0001", []string{"hvs.vault-token-0001"}},
 		{"CHARTER_API_TOKENS", "ops:api-token-0000000001", []string{"api-token-0000000001"}},
 		{"CHARTER_MM_TOKEN", "mm-token-0001", []string{"mm-token-0001"}},
 		{"CHARTER_MM_BOTS", "bot-a:bot-token-0001\nbot-b:bot-token-0002", []string{"bot-token-0001", "bot-token-0002"}},
@@ -81,8 +89,49 @@ func TestSecretsWithoutKeys(t *testing.T) {
 
 func TestSecretsBadEntry(t *testing.T) {
 	clean(t)
-	t.Setenv("CHARTER_MCP_KEYS", "no-separator")
+	t.Setenv("CHARTER_MM_BOTS", "no-separator")
 	if _, err := config.Secrets(); err == nil {
-		t.Fatal("a broken CHARTER_MCP_KEYS passed")
+		t.Fatal("a broken CHARTER_MM_BOTS passed")
+	}
+}
+
+// A CHARTER_SECRET_* from a file is masked from the start; a file that cannot be read is an error of the
+// strict reader, not "not set", and stops the start for a key of the core.
+func TestSecretEnvStrict(t *testing.T) {
+	clean(t)
+	dir := t.TempDir()
+	f := filepath.Join(dir, "jira")
+	if err := os.WriteFile(f, []byte("jira-file-key-0001\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHARTER_SECRET_JIRA_FILE", f)
+	t.Setenv("CHARTER_SECRET_BROKEN_FILE", filepath.Join(dir, "missing"))
+	got, err := config.Secrets()
+	if err != nil || !slices.Equal(got, []string{"jira-file-key-0001"}) {
+		t.Fatalf("got %q, %v", got, err)
+	}
+	if v, set, err := config.SecretEnv("CHARTER_SECRET_BROKEN"); err == nil || !set || v != "" {
+		t.Fatalf("an unreadable file must be an error: %q %v %v", v, set, err)
+	}
+	if _, set, err := config.SecretEnv("CHARTER_SECRET_NONE"); err != nil || set {
+		t.Fatalf("not set: %v %v", set, err)
+	}
+	t.Setenv("CHARTER_SECRETS_KEY_FILE", filepath.Join(dir, "missing"))
+	if _, err := config.Secrets(); err == nil {
+		t.Fatal("an unreadable CHARTER_SECRETS_KEY_FILE must stop the start")
+	}
+}
+
+func TestSecretsDir(t *testing.T) {
+	dir := t.TempDir()
+	for _, c := range []struct {
+		v  string
+		ok bool
+	}{{"", true}, {dir, true}, {"relative/path", false}, {filepath.Join(dir, "nope"), false}} {
+		t.Setenv("CHARTER_SECRETS_DIR", c.v)
+		got, err := config.SecretsDir()
+		if (err == nil) != c.ok || c.ok && got != c.v {
+			t.Errorf("%q: %q %v", c.v, got, err)
+		}
 	}
 }

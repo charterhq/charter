@@ -49,7 +49,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.model.params", Executed, ""},
 	{"Agent", "spec.data_classes", Unenforced, "no model provider choice or masking by data class"},
 	{"Agent", "spec.identities", Executed, ""},
-	{"Agent", "spec.tools", Executed, "MCP gateway, functions limit what the model and the action may call"},
+	{"Agent", "spec.tools", Executed, "MCP servers of the integrations registry; access decides what the model and the action may call"},
 	{"Agent", "spec.skills", Unsupported, "not given to the model"},
 	{"Agent", "spec.knowledge.builtin=catalog", Executed, "the core writes what the installation can run when the model step starts"},
 	{"Agent", "spec.knowledge.path", Executed, "files under knowledge/ go into the model context, 256 KiB per agent"},

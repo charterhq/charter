@@ -69,7 +69,17 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 	t.Helper()
 	drv, _, _, _ := stub.Set(model)
 	cfg := testConfig()
-	cfg.Packages = &publish.Publisher{Pool: pool, ToolKeys: map[string]bool{"keyed-agent": true}, URL: "https://charter.example.com/"}
+	cfg.Packages = &publish.Publisher{Pool: pool, URL: "https://charter.example.com/",
+		// the registry knows keyed-agent (access or a key by template); it cannot be read for broken-agent
+		ToolKeys: func(_ context.Context, name string) (bool, error) {
+			if name == "broken-agent" {
+				return false, errors.New("store down")
+			}
+			return name == "keyed-agent", nil
+		},
+		Warnings: func(agent string, _ []byte) []string {
+			return []string{"ref jira: no server of this installation serves it"}
+		}}
 	eng, err := run.New(pool, drv, cfg)
 	if err != nil {
 		t.Fatal(err)
@@ -235,6 +245,11 @@ func TestPublishRefusals(t *testing.T) {
 		return strings.Replace(c, "name: ticket-triage", "name: keyed-agent", 1)
 	})); code != "tool_key" {
 		t.Fatalf("a name with a gateway key: %q", code)
+	}
+	if code := try(exampleFiles(t, "ticket-triage", func(p, c string) string {
+		return strings.Replace(c, "name: ticket-triage", "name: broken-agent", 1)
+	})); code != "tool_key" {
+		t.Fatalf("keys that cannot be checked now: %q", code)
 	}
 	if code := try(exampleFiles(t, "ticket-triage", func(p, c string) string {
 		if p == "agent.yml" {

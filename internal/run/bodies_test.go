@@ -216,7 +216,7 @@ func TestBodiesClipAndBudget(t *testing.T) {
 	cfg := testConfig()
 	cfg.MaxBody = 1024
 	cfg.MaxRunBodies = 1030 // the first tool and the input of the second; the output of the second is over
-	cfg.Masker = secret.New([]string{"canary-secret-0001"})
+	cfg.Masker = secret.NewSet([]string{"canary-secret-0001"})
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
 	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)

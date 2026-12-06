@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 const (
@@ -358,6 +359,9 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off && !strings.HasPrefix(r.Scn.Action, "@") {
 				return notConfigured(r.State, nc), nil // nothing to act with: no draft, no wait, no artifact
 			}
+			if out, stop, err := e.checkAction(ctx, r); stop || err != nil {
+				return out, err // no access: no draft, no wait
+			}
 			if r.Scn.Approval != nil {
 				return outcome{next: Approving}, nil
 			}
@@ -468,6 +472,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
+	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
+		req.ToolPort = e.drv.Tools.For(e.toolScope(r, driver.ViaLoop))
+		// every attempt and every entry: a call of an earlier one with an unknown outcome stops the run
+		// before the model could repeat it; the done ones go to the model as "already done"
+		if out, stop, err := e.toolHistory(ctx, r, &req); err != nil || stop {
+			return out, err
+		}
+	}
 	err = e.resetAnswer(ctx, r)
 	if err != nil {
 		return outcome{}, err
@@ -488,6 +500,13 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		// asking again gets the same refusal: the run fails now, not after every retry
 		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err),
 			usage: &stepError{err: err, usage: res.Usage}}, nil
+	}
+	for _, final := range []error{driver.ErrOutcomeUnknown, driver.ErrNotConnected} {
+		if errors.Is(err, final) {
+			// a call that may have been done, or a ref no server serves: repeating cannot help, people decide
+			return outcome{next: Recording, status: StatusFailed, errText: fromError(err, final),
+				usage: &stepError{err: err, usage: res.Usage}}, nil
+		}
 	}
 	if err != nil {
 		return outcome{}, &stepError{err: err, usage: res.Usage}
@@ -561,6 +580,10 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		WHERE w.run_id = $1 AND w.state = 'open'`, r.ID).Scan(&waitID, &draftID, &fp, &deadline)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
+		// the access may have been taken back since the check: no draft people would approve in vain
+		if out, stop, err := e.checkAction(ctx, r); stop || err != nil {
+			return out, err
+		}
 		if r.Scn.Transition == nil {
 			// people answer in a chat: without one nobody could, so no draft and no wait
 			m := driver.Message{Identities: r.Identities, Target: r.target()}
@@ -684,11 +707,22 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		}
 	}
 	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
-	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), r.Agent, r.Scn.Action, d.Action)
+	scope := e.toolScope(r, driver.ViaAction)
+	scope.Approved = d.ApprovedKind == approvedByPerson
+	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), scope, r.Scn.Action, d.Action)
 	var te *driver.ToolError
+	var nc *driver.ErrNotConfigured
 	switch {
 	case err == nil:
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{}, string(res))
+	case errors.Is(err, driver.ErrDenied), errors.Is(err, driver.ErrNotConnected), errors.As(err, &nc):
+		// refused before anything left the core: final, the draft is not called
+		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
+			return outcome{}, uerr
+		}
+		out := outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
+		return out, nil
 	case errors.Is(err, driver.ErrNotSent):
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
 		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
@@ -729,6 +763,89 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	}}, nil
 }
 
+// checkAction asks the tools port whether the action of the run may be called, before a draft: a
+// refusal ends the run, a key that cannot be read now repeats the step.
+func (e *Engine) checkAction(ctx context.Context, r runRow) (outcome, bool, error) {
+	if r.Scn.Action == "" || strings.HasPrefix(r.Scn.Action, "@") || e.drv.Tools == nil {
+		return outcome{}, false, nil
+	}
+	if _, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return outcome{}, false, nil
+	}
+	err := e.drv.Tools.Check(ctx, e.toolScope(r, driver.ViaAction), r.Scn.Action)
+	var nc *driver.ErrNotConfigured
+	switch {
+	case err == nil:
+		return outcome{}, false, nil
+	case errors.As(err, &nc):
+		return notConfigured(r.State, nc), true, nil
+	case errors.Is(err, driver.ErrDenied), errors.Is(err, driver.ErrNotConnected):
+		return outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}, true, nil
+	}
+	return outcome{}, false, err
+}
+
+// startedCalls is the history of calls with side effects the tools port keeps for the model loop.
+type startedCalls interface {
+	Unknown(ctx context.Context, runID, state string) (*tools.StartedCall, error)
+	Done(ctx context.Context, runID, state string) ([]tools.StartedCall, error)
+}
+
+// toolHistory reads the calls earlier attempts and entries of the stage made.
+func (e *Engine) toolHistory(ctx context.Context, r runRow, req *driver.StepRequest) (outcome, bool, error) {
+	h, ok := e.drv.Tools.(startedCalls)
+	if !ok {
+		return outcome{}, false, nil
+	}
+	u, err := h.Unknown(ctx, r.ID.String(), string(r.State))
+	if err != nil {
+		return outcome{}, false, err
+	}
+	if u != nil {
+		_ = e.ToolEvent(context.WithoutCancel(ctx), tools.Event{Kind: tools.EventOutcomeUnknown, RunID: r.ID.String(), StageSeq: r.StageSeq,
+			Agent: r.Agent, Scenario: r.Scenario, Data: map[string]any{"function": u.Function, "server": u.Server, "args_fp": u.ArgsFP,
+				"previous_attempt": map[string]int{"entry": u.Entry, "attempt": u.Attempt}}})
+		return outcome{next: Recording, status: StatusFailed,
+			errText: "tool call outcome unknown, check by hand: " + u.Function}, true, nil
+	}
+	done, err := h.Done(ctx, r.ID.String(), string(r.State))
+	if err != nil {
+		return outcome{}, false, err
+	}
+	for _, c := range done {
+		d := driver.DoneCall{Tool: c.Function, Args: c.Args}
+		if c.Outcome != nil && *c.Outcome == tools.OutcomeToolError {
+			d.Failed = c.Result
+		} else {
+			d.Result = c.Result
+		}
+		req.AlreadyDone = append(req.AlreadyDone, d)
+	}
+	return outcome{}, false, nil
+}
+
+// toolScope is the scope of the tools of a run in its current stage.
+func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
+	s := driver.ToolScope{RunID: r.ID.String(), State: string(r.State), StageSeq: r.StageSeq, Entry: r.StageEntry,
+		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Initiator: r.Env.Initiator.ID}
+	if via == driver.ViaAction {
+		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
+	} else {
+		s.Declared = slices.Clone(r.Scn.Tools)
+	}
+	return s
+}
+
+// fromError is the text of an error from where the final one starts: what the port said, without the
+// wrapping of the driver.
+func fromError(err, final error) string {
+	msg := err.Error()
+	if i := strings.Index(msg, final.Error()); i >= 0 {
+		return msg[i:]
+	}
+	return msg
+}
+
 // notConfigured ends a run that needs a driver the installation has not: repeating cannot help.
 func notConfigured(state State, nc *driver.ErrNotConfigured) outcome {
 	return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", state, nc)}
@@ -763,6 +880,10 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 			}
 		}
 		if err := e.agentOutcome(ctx, tx, r, status); err != nil {
+			return err
+		}
+		// the started calls guard only the attempts of a running run
+		if _, err := tx.Exec(ctx, `DELETE FROM tool_calls_started WHERE run_id = $1`, r.ID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `

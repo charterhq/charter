@@ -108,9 +108,13 @@ type Publisher struct {
 	Pool *pgxpool.Pool
 	// Formats are the webhook formats of the installation besides raw.
 	Formats map[string]bool
-	// ToolKeys are the agents with a key of the tool gateway: a new agent may not take such a name,
-	// it would get the key of an agent that is not there yet.
-	ToolKeys map[string]bool
+	// ToolKeys says whether the registry of integrations knows a name already (access, agents of a
+	// server, an own key by template): a new agent may not take it, it would get what is meant for
+	// another. nil knows no names.
+	ToolKeys func(ctx context.Context, name string) (bool, error)
+	// Warnings are what the installation says of the tools of a package (refs without a server,
+	// functions without access); nil says nothing.
+	Warnings func(agent string, stored []byte) []string
 	// URL is the public address of the core, for the link of the artifact; empty leaves the link out.
 	URL string
 }
@@ -181,14 +185,24 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
-	if !cur.exists && p.ToolKeys[m.Name] {
-		return run.PublishSummary{}, &run.PublishError{Code: "tool_key", Msg: "the tool gateway already has a key for " + m.Name + ": pick another name"}
+	if !cur.exists && p.ToolKeys != nil {
+		known, err := p.ToolKeys(ctx, m.Name)
+		if err != nil {
+			return run.PublishSummary{}, &run.PublishError{Code: "tool_key", Msg: "cannot check the keys of " + m.Name + " now"}
+		}
+		if known {
+			return run.PublishSummary{}, &run.PublishError{Code: "tool_key",
+				Msg: "the integrations registry already has access or a key for " + m.Name + ": pick another name"}
+		}
 	}
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !cur.exists, ModelClass: l.Package.Agent.Spec.Model.Class,
-		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}}
+		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{}}
+	if p.Warnings != nil {
+		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
+	}
 	if cur.exists && cur.sourceObject == nil {
 		s.Overwrites = m.Name
 	}
