@@ -446,6 +446,13 @@ var (
 // A driver wraps it around failures before the request leaves, such as a session that does not open.
 var ErrNotSent = errors.New("request not sent")
 
+// ErrKeyRefused is a server that refused the key (401 or 403): nothing was done, the core read the key
+// again. It comes wrapped with ErrNotSent; an action repeats its step once, then fails.
+var ErrKeyRefused = errors.New("the server refused the key")
+
+// Unauthorized is an error of a backend that knows whether the server refused the key.
+type Unauthorized interface{ Unauthorized() bool }
+
 // ToolError is a tool that ran and reported a failure: a definite answer, not a lost one.
 type ToolError struct{ Text string }
 

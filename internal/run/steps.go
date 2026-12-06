@@ -730,6 +730,10 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
+		if errors.Is(err, driver.ErrKeyRefused) && r.StageAttempt >= 2 {
+			// the key was read again before this attempt and the server refused it again: people fix it
+			return outcome{next: Recording, status: StatusFailed, errText: "not sent: " + driver.ErrKeyRefused.Error()}, nil
+		}
 		return outcome{}, err // nothing left the core: the step may run again
 	case errors.As(err, &te):
 		out := outcome{next: Recording, status: StatusFailed, errText: "action failed, the tool answered: " + te.Text}

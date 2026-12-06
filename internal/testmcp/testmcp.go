@@ -150,6 +150,8 @@ func (s *Server) keyOf(r *http.Request) string {
 }
 
 func (s *Server) agentOf(key string) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	if len(s.cfg.Keys) == 0 {
 		return "", true
 	}
@@ -274,4 +276,11 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// SetKeys replaces the keys the server takes: a key rotated at the server.
+func (s *Server) SetKeys(keys map[string]string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Keys = keys
 }

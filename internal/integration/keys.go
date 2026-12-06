@@ -90,3 +90,27 @@ func (s *Snapshot) KeyOf(ctx context.Context, store *secret.Store, srv *Server, 
 	}
 	return k, fmt.Errorf("server %s: unknown auth %q", srv.Name, srv.Auth.Type)
 }
+
+// KeyRefs are the references of the key a server gets for an agent: its own (expanded for the agent)
+// and the fallback. A refused key reads them again.
+func (s *Snapshot) KeyRefs(srv *Server, agent string) []secret.Ref {
+	var out []secret.Ref
+	for _, name := range []string{srv.Auth.Secret, srv.Auth.Fallback} {
+		sec, ok := s.SecretOf(name)
+		if !ok {
+			continue
+		}
+		r, err := secret.ParseRef(sec.Ref)
+		if err != nil {
+			continue
+		}
+		if r.Template {
+			if agent == "" {
+				continue
+			}
+			r = r.Expand(agent)
+		}
+		out = append(out, r)
+	}
+	return out
+}

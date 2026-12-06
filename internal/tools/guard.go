@@ -272,6 +272,12 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	case errors.Is(err, driver.ErrNotSent):
 		finish(OutcomeNotSent, "")
 		g.event(ctx, s, EventServerUnavailable, map[string]any{"server": d.srv.Name, "reason": g.mask(err.Error())})
+		var u driver.Unauthorized
+		if errors.As(err, &u) && u.Unauthorized() {
+			// the key may have been rotated in its backend: read it again, the next call carries the new one
+			g.cfg.Store.Reread(ctx, snap.KeyRefs(d.srv, s.Agent)...)
+			return nil, fmt.Errorf("%w: %w", driver.ErrNotSent, driver.ErrKeyRefused)
+		}
 		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(err.Error()))
 	}
 	msg := g.mask(err.Error())
