@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charterhq/charter/internal/secret"
 )
@@ -95,5 +96,33 @@ func TestMaskerJSON(t *testing.T) {
 	}
 	if got := m.JSON(json.RawMessage(`{"a":1}`)); string(got) != `{"a":1}` {
 		t.Fatalf("JSON without secrets changed: %s", got)
+	}
+}
+
+func TestSetBase64URLRotationNil(t *testing.T) {
+	var none *secret.Set
+	if none.String("x") != "x" || string(none.JSON([]byte(`{}`))) != `{}` {
+		t.Fatal("a nil set masks nothing")
+	}
+	none.Add("whatever-0123")
+	now := time.Now()
+	s := secret.NewSet([]string{"base-value-0123"})
+	s.SetClock(func() time.Time { return now })
+	s.Put("env:CHARTER_SECRET_X", "first-value-0123")
+	for shift := range 3 {
+		text := strings.Repeat("a", 10+shift) + "first-value-0123?>>" + " tail"
+		enc := base64.URLEncoding.EncodeToString([]byte(text))
+		if !strings.Contains(s.String(enc), "[masked]") {
+			t.Fatalf("base64url shift %d: %q", shift, s.String(enc))
+		}
+	}
+	s.Put("env:CHARTER_SECRET_X", "second-value-0123")
+	if s.String("first-value-0123 second-value-0123 base-value-0123") != "[masked] [masked] [masked]" {
+		t.Fatalf("a rotated value is masked for a day: %q", s.String("first-value-0123 second-value-0123"))
+	}
+	now = now.Add(25 * time.Hour)
+	s.Put("env:CHARTER_SECRET_Y", "third-value-0123")
+	if s.String("first-value-0123") != "first-value-0123" {
+		t.Fatal("after a day the rotated value is gone")
 	}
 }

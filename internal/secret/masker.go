@@ -114,20 +114,22 @@ func jsonEscape(s string, html bool) string {
 	return strings.TrimSuffix(strings.TrimPrefix(strings.TrimSuffix(b.String(), "\n"), `"`), `"`)
 }
 
-// base64Forms are the parts of the base64 of a text that come from the secret alone, for each of the
-// three places the secret can start at within a group of three bytes.
+// base64Forms are the parts of the base64 and base64url of a text that come from the secret alone, for
+// each of the three places the secret can start at within a group of three bytes.
 func base64Forms(s string) []string {
 	var forms []string
-	for pad := range 3 {
-		b := append(make([]byte, pad), s...)
-		enc := base64.StdEncoding.EncodeToString(b)
-		start := 0
-		if pad > 0 {
-			start = 4 // the first group mixes the bytes before the secret
-		}
-		end := len(b) / 3 * 4 // the last partial group mixes the bytes after it
-		if end > start {
-			forms = append(forms, enc[start:end])
+	for _, encoding := range []*base64.Encoding{base64.StdEncoding, base64.URLEncoding} {
+		for pad := range 3 {
+			b := append(make([]byte, pad), s...)
+			enc := encoding.EncodeToString(b)
+			start := 0
+			if pad > 0 {
+				start = 4 // the first group mixes the bytes before the secret
+			}
+			end := len(b) / 3 * 4 // the last partial group mixes the bytes after it
+			if end > start {
+				forms = append(forms, enc[start:end])
+			}
 		}
 	}
 	return forms
