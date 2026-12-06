@@ -1,6 +1,8 @@
 package config
 
 import (
+	"bytes"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/url"
@@ -182,4 +184,33 @@ func Vault() (*secret.VaultConfig, error) {
 		cfg.Prefix = strings.TrimSuffix(p, "/")
 	}
 	return cfg, nil
+}
+
+// SecretsKeys reads the master keys of the db backend: CHARTER_SECRETS_KEY and, while values are
+// re-encrypted, CHARTER_SECRETS_KEY_OLD, each base64 of 32 bytes. No key turns the backend off.
+func SecretsKeys() (key, old []byte, err error) {
+	read := func(name string) ([]byte, error) {
+		v, _, err := SecretEnv(name)
+		if err != nil || v == "" {
+			return nil, err
+		}
+		b, err := base64.StdEncoding.DecodeString(strings.TrimSpace(v))
+		if err != nil || len(b) != 32 {
+			return nil, fmt.Errorf("%s is base64 of 32 bytes (openssl rand -base64 32)", name)
+		}
+		return b, nil
+	}
+	if key, err = read("CHARTER_SECRETS_KEY"); err != nil {
+		return nil, nil, err
+	}
+	if old, err = read("CHARTER_SECRETS_KEY_OLD"); err != nil {
+		return nil, nil, err
+	}
+	switch {
+	case old != nil && key == nil:
+		return nil, nil, errors.New("CHARTER_SECRETS_KEY_OLD is set without CHARTER_SECRETS_KEY")
+	case old != nil && bytes.Equal(key, old):
+		return nil, nil, errors.New("CHARTER_SECRETS_KEY_OLD equals CHARTER_SECRETS_KEY: set the new key in CHARTER_SECRETS_KEY")
+	}
+	return key, old, nil
 }

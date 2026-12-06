@@ -229,6 +229,12 @@ func readSecrets(ctx context.Context, d *Desired, snap *Snapshot, plan bindingPl
 		rep := SecretReport{Name: s.Name, Ref: s.Ref, Backend: r.Backend, FallbackAgents: []string{}}
 		if !plan.pairs[r.Canonical()] {
 			rep.Status, rep.Reason = secret.StatusUnchecked, "new binding, applied by the platform team"
+			// a db value is in the database of the core: whether it is there says nothing to anybody else
+			if r.Backend == secret.BackendDB && !r.Template {
+				if _, err := env.Store.Fresh(ctx, r); errors.Is(err, secret.ErrNoValue) {
+					rep.Status, rep.Reason = secret.StatusMissing, "no value yet: agentctl secrets set "+r.Path
+				}
+			}
 			res.Secrets = append(res.Secrets, rep)
 			continue
 		}
@@ -240,6 +246,8 @@ func readSecrets(ctx context.Context, d *Desired, snap *Snapshot, plan bindingPl
 			case errors.Is(err, secret.ErrTooShort):
 				short = append(short, Problem{Path: fmt.Sprintf("secrets[%d]", i), Msg: fmt.Sprintf("the value of %s is shorter than %d characters", s.Ref, secret.MinValueLen)})
 				rep.Status = secret.StatusError
+			case errors.Is(err, secret.ErrNoValue) && r.Backend == secret.BackendDB:
+				rep.Status, rep.Reason = secret.StatusMissing, "no value yet: agentctl secrets set "+r.Path
 			case errors.Is(err, secret.ErrNoValue):
 				rep.Status, rep.Reason = secret.StatusMissing, "no value yet"
 			default:

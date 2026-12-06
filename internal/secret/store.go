@@ -54,6 +54,8 @@ type StoreConfig struct {
 	Now func() time.Time
 	// Vault turns the vault backend on; nil leaves it off.
 	Vault *VaultConfig
+	// Values is the db backend; nil (no CHARTER_SECRETS_KEY) leaves it off.
+	Values *Values
 }
 
 // Store reads values of secrets and keeps them in a cache of the replica.
@@ -100,11 +102,14 @@ func NewStore(cfg StoreConfig) (*Store, error) {
 		s.vault = newVault(*cfg.Vault, cfg.Masker, cfg.Log, cfg.Now)
 		s.backends[BackendVault] = s.vault
 	}
+	if cfg.Values != nil {
+		s.backends[BackendDB] = cfg.Values
+	}
 	return s, nil
 }
 
-// On says whether the store reads the backend: file needs CHARTER_SECRETS_DIR, vault CHARTER_VAULT_ADDR;
-// db comes later.
+// On says whether the store reads the backend: file needs CHARTER_SECRETS_DIR, vault CHARTER_VAULT_ADDR,
+// db CHARTER_SECRETS_KEY.
 func (s *Store) On(b string) bool {
 	if s == nil {
 		return false
@@ -117,6 +122,9 @@ func (s *Store) On(b string) bool {
 		return f.root != nil
 	case BackendVault:
 		return s.vault != nil
+	case BackendDB:
+		_, ok := s.backends[BackendDB]
+		return ok
 	}
 	return false
 }
@@ -264,6 +272,22 @@ func (s *Store) Refresh(ctx context.Context, keep func(canonical string) bool) {
 			continue
 		}
 		if r, err := ParseRef(key); err == nil {
+			refs = append(refs, r)
+		}
+	}
+	s.mu.Unlock()
+	for _, r := range refs {
+		s.read(ctx, r)
+	}
+}
+
+// RefreshBackend reads again every reference of one backend read before: a value written on another
+// replica is used here once the registry says values changed.
+func (s *Store) RefreshBackend(ctx context.Context, backend string) {
+	s.mu.Lock()
+	var refs []Ref
+	for key := range s.cache {
+		if r, err := ParseRef(key); err == nil && r.Backend == backend {
 			refs = append(refs, r)
 		}
 	}

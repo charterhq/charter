@@ -28,8 +28,9 @@ type Live struct {
 	log   *slog.Logger
 	now   func() time.Time
 
-	mu      sync.Mutex // one reload at a time
-	changed chan struct{}
+	mu        sync.Mutex // one reload at a time
+	changed   chan struct{}
+	valuesGen int64 // values_generation seen last: a write of a db value elsewhere reads them again
 }
 
 type liveState struct {
@@ -113,9 +114,15 @@ func (l *Live) Sync(ctx context.Context) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	var gen int64
-	if err := l.pool.QueryRow(ctx, `SELECT generation FROM integrations_state`).Scan(&gen); err != nil {
+	var gen, values int64
+	if err := l.pool.QueryRow(ctx, `SELECT generation, values_generation FROM integrations_state`).Scan(&gen, &values); err != nil {
 		return err
+	}
+	if values != l.valuesGen {
+		if l.store != nil {
+			l.store.RefreshBackend(ctx, secret.BackendDB)
+		}
+		l.valuesGen = values
 	}
 	now := l.now()
 	st := l.cur.Load()

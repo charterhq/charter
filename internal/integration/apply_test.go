@@ -269,3 +269,13 @@ func TestPruneThresholds(t *testing.T) {
 		t.Fatalf("one removed: %+v %+v", res, e)
 	}
 }
+
+// Story 3.9: a db reference in a core without CHARTER_SECRETS_KEY refuses the file and says what to set.
+func TestDBRefWithoutKey(t *testing.T) {
+	pool := testdb.New(t)
+	f := strings.Replace(file("https://jira-mcp.example.com"), `ref: "env:CHARTER_SECRET_JIRA"`, `ref: "db:jira-token"`, 1)
+	_, e := apply(t, pool, f, platform, integration.Options{DryRun: true})
+	if e == nil || e.Status != 422 || len(e.Problems) != 1 || e.Problems[0].Path != "secrets[0].ref" || !strings.Contains(e.Problems[0].Msg, "set CHARTER_SECRETS_KEY") {
+		t.Fatalf("db without a key: %+v", e)
+	}
+}

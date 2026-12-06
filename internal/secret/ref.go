@@ -121,10 +121,10 @@ func (r Ref) Expand(agent string) Ref {
 	return r
 }
 
-// Supported says whether this core version reads the backend; db comes in its own slice.
+// Supported says whether this core version reads the backend.
 func (r Ref) Supported() error {
 	switch r.Backend {
-	case BackendEnv, BackendFile, BackendVault:
+	case BackendEnv, BackendFile, BackendVault, BackendDB:
 		return nil
 	}
 	return fmt.Errorf("backend %s is not supported by this core version", r.Backend)

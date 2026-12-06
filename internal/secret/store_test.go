@@ -46,11 +46,10 @@ func TestParseRef(t *testing.T) {
 	if vt.OwnPrefix() || !tpl.OwnPrefix() {
 		t.Fatal("own prefix of a template")
 	}
-	if p, _ := secret.ParseRef("db:x"); p.Supported() == nil || !strings.Contains(p.Supported().Error(), "is not supported by this core version") {
-		t.Fatalf("db: %v", p.Supported())
-	}
-	if p, _ := secret.ParseRef("vault:a#b"); p.Supported() != nil {
-		t.Fatalf("vault: %v", p.Supported())
+	for _, r := range []string{"db:x", "vault:a#b"} {
+		if p, _ := secret.ParseRef(r); p.Supported() != nil {
+			t.Fatalf("%s: %v", r, p.Supported())
+		}
 	}
 }
 

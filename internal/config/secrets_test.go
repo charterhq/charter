@@ -183,3 +183,40 @@ func TestVaultSettings(t *testing.T) {
 		t.Fatalf("token file: %v", err)
 	}
 }
+
+// The master keys of the db backend: base64 of 32 bytes, the old one only with a new one and not equal
+// to it; no key turns the backend off.
+func TestSecretsKeys(t *testing.T) {
+	k1 := "AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE="
+	k2 := "AgICAgICAgICAgICAgICAgICAgICAgICAgICAgICAgI="
+	for _, n := range []string{"CHARTER_SECRETS_KEY", "CHARTER_SECRETS_KEY_OLD"} {
+		t.Setenv(n, "")
+		t.Setenv(n+"_FILE", "")
+	}
+	if k, o, err := config.SecretsKeys(); k != nil || o != nil || err != nil {
+		t.Fatalf("off: %v %v %v", k, o, err)
+	}
+	for _, c := range []struct{ key, old, want string }{
+		{"short", "", "CHARTER_SECRETS_KEY is base64 of 32 bytes"},
+		{"", k1, "without CHARTER_SECRETS_KEY"},
+		{k1, k1, "equals CHARTER_SECRETS_KEY"},
+		{k1, "AAAA", "CHARTER_SECRETS_KEY_OLD is base64 of 32 bytes"},
+	} {
+		t.Setenv("CHARTER_SECRETS_KEY", c.key)
+		t.Setenv("CHARTER_SECRETS_KEY_OLD", c.old)
+		if _, _, err := config.SecretsKeys(); err == nil || !strings.Contains(err.Error(), c.want) {
+			t.Fatalf("%q/%q: %v", c.key, c.old, err)
+		}
+	}
+	t.Setenv("CHARTER_SECRETS_KEY", k2)
+	t.Setenv("CHARTER_SECRETS_KEY_OLD", k1)
+	if k, o, err := config.SecretsKeys(); err != nil || len(k) != 32 || len(o) != 32 || k[0] != 2 || o[0] != 1 {
+		t.Fatalf("keys %v %v %v", k, o, err)
+	}
+	t.Setenv("CHARTER_SECRETS_KEY", "")
+	t.Setenv("CHARTER_SECRETS_KEY_OLD", "")
+	t.Setenv("CHARTER_SECRETS_KEY_FILE", filepath.Join(t.TempDir(), "missing"))
+	if _, _, err := config.SecretsKeys(); err == nil || !strings.Contains(err.Error(), "CHARTER_SECRETS_KEY_FILE") {
+		t.Fatalf("unreadable file: %v", err)
+	}
+}
