@@ -270,7 +270,8 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		case ch.Matches != "":
 			s, isStr := got.(string)
 			if !isStr {
-				s = compact(got)
+				b, _ := json.Marshal(got) // the whole value: compact clips it for people to read
+				s = string(b)
 			}
 			r.Pass = ok && regexp.MustCompile(ch.Matches).MatchString(s)
 		case ch.Contains != nil:

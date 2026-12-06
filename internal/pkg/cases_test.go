@@ -31,11 +31,14 @@ checks:
   - {path: tags, contains: urgent}
   - {path: items.0.n, equals: 2}
   - {path: draft, exists: false}
+  - {path: files, matches: "status: shadow"}
   - {action: false}
   - judged in words
 `)
+	// matches over a value that is not a string reads all of its JSON, however long
 	out := json.RawMessage(`{"category": "billing", "queue": "billing", "reason": "Refund please", "tags": ["urgent"],
-		"items": [{"n": 2}], "meta": {"lang": "en", "extra": 1}}`)
+		"items": [{"n": 2}], "meta": {"lang": "en", "extra": 1},
+		"files": [{"path": "agent.yml", "content": "` + strings.Repeat("x", 200) + `"}, {"path": "c.yml", "content": "status: shadow"}]}`)
 	for _, r := range c.Assert(out, false, nil) {
 		if !r.Pass {
 			t.Errorf("%s: %s", r.Check, r.Detail)
@@ -44,7 +47,7 @@ checks:
 	if got := c.JudgeCriteria(); len(got) != 1 || got[0] != "judged in words" {
 		t.Fatalf("judge criteria %v", got)
 	}
-	bad := json.RawMessage(`{"category": "bug", "queue": "l1", "reason": "x", "tags": [], "items": [], "draft": {}, "meta": {}}`)
+	bad := json.RawMessage(`{"category": "bug", "queue": "l1", "reason": "x", "tags": [], "items": [], "draft": {}, "meta": {}, "files": []}`)
 	for _, r := range c.Assert(bad, true, nil) {
 		if r.Pass {
 			t.Errorf("%s passed on a bad output", r.Check)
