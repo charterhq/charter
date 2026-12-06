@@ -2,7 +2,7 @@
 
 Agent platform by contract. A team describes an agent in a package (role, scenarios with triggers and input and output schemas, tools, autonomy, budget), and Charter runs it: every run goes through the same ten steps, with duplicate filtering, output validation, approvals bound to exact parameters, budgets that stop a run, a kill switch and a run journal.
 
-Charter owns the contract and every run. Existing tools plug in as drivers behind Charter interfaces: an orchestrator for triggers, an LLM and MCP gateway for models and tools, Git as the source of truth, a chat for people, a store for the journal.
+Charter owns the contract and every run. Existing tools plug in as drivers behind Charter interfaces: an orchestrator for triggers, an LLM gateway for models, MCP servers for tools, Git as the source of truth, a chat for people, a store for the journal.
 
 Status: early development, not ready for use.
 
@@ -213,6 +213,16 @@ Drivers, CI and `agentctl` call the API with bearer tokens from `CHARTER_API_TOK
 A person is `preferred_username`; groups come from the `groups` claim (Keycloak's group membership mapper, a leading `/` is dropped). A session lives in the database, the browser holds its id in an HttpOnly cookie; it ends after 8 hours without use, and every 15 minutes the core takes the groups again with the refresh token, so a person removed or blocked at the provider loses access; while the provider is down sessions keep their last groups. An open event stream checks the session and the role again every 15 seconds. A login is bound to the browser that started it, and a person named like an API token cannot log in. A request with the cookie that changes something must come from the origin of `CHARTER_PUBLIC_URL` with `X-Charter-Request: 1`. Endpoints of drivers and pipelines (launches, hooks, chat conversations, runs, packages, eval, switches) take bearer tokens only. A person answers a wait only as an owner of the object the run is about; waits of chat conversations are answered with the chat buttons.
 
 A caller named in `CHARTER_PLATFORM` may also trade its bearer token for the same browser session (`POST /v1/auth/token`, from the UI only): a way into the UI before the provider client exists or while the provider is down. `GET /v1/auth/config` says which logins the UI offers (without `CHARTER_PUBLIC_URL` none, and `missing` names the variable), `GET /v1/auth/login?return_to=/path` starts a login, `POST /v1/auth/logout` ends it and returns the provider's `logout_url`, `GET /v1/me` says who the caller is.
+
+## Tools and secrets
+
+Agents call MCP servers the installation lists in an integrations file ([`examples/integrations.yaml`](examples/integrations.yaml)), kept in git of the installation. The core checks every call itself, in one place, for the model loop and for actions alike.
+
+- **Servers.** A server serves the refs it names (`refs: [jira]`) or every other ref (`refs: "*"`, a gateway; one per installation). `read` lists the functions to read by ref: an agent that declares the ref sees them. `agents` limits who uses the server at all (`"*"` by default, `[]` nobody).
+- **Access.** A function with side effects needs access: `{agent, server, ref, functions, via, approval}`. `via: loop` lets the model call it inside its step; `via: action` (default) lets the action of a scenario or a transition call it. `approval: required` (default) runs an action only from a draft a person approved, not a token of the core; `approval: any` runs it without one. An evaluation sees the functions to read only.
+- **Secrets.** The file names secrets by reference and binds each to the origin its value may go to: `env:CHARTER_SECRET_<NAME>` (or its `_FILE`), `file:<path>` inside `CHARTER_SECRETS_DIR`. `{agent}` in a reference reads one key per agent (`env:CHARTER_SECRET_MCP_AGENT_{agent}`), with a `fallback` for agents without their own. Values never reach the journal, events, statuses or the model: the core masks them from the start.
+- **Apply.** `agentctl integrations apply <file> [--dry-run] [--revision r] [--expect r] [--prune]` sends the file to `POST /v1/integrations/apply`, for the platform team and the tokens of `CHARTER_REGISTRY_APPLIERS`. A file applies all or nothing; a dry run shows the diff, the status of every reference, the functions with side effects and, per agent, what it declares, sees and misses. A new binding of a secret to an origin, `--takeover` and `--unbind` are for the platform team: a token of CI applies only references already bound. `agentd integrations apply <file> --only-if-empty` applies the file straight into the database from the job of a rollout, before the replicas start.
+- **Calls.** A call with side effects in the model loop is recorded before it goes: a later attempt of the step gets the saved result instead of a second call, and a call whose answer was lost fails the run for people to check. A ref no server serves fails the step at once; a server that is down leaves the step its other tools. Refusals and failures are journal events `tool.*`.
 
 ## Drivers
 
