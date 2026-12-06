@@ -138,6 +138,25 @@ func TestStoreEnvFile(t *testing.T) {
 	if mk.String("jira-token-0123456789") != "[masked]" {
 		t.Fatal("a rotated value stays masked")
 	}
+	// rotated to a value too short to mask: status error, the value is not given out
+	write(filepath.Join(dir, "..2026_12_07", "jira"), "short")
+	_ = os.Remove(filepath.Join(dir, "..data"))
+	if err := os.Symlink("..2026_12_07", filepath.Join(dir, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	s.Refresh(ctx, nil)
+	if v, err := s.Value(ctx, ref(t, "file:jira")); err == nil || v == "short" {
+		t.Fatalf("a short value after rotation is used: %q %v", v, err)
+	}
+	if st, _ := s.Status(ref(t, "file:jira")); st != secret.StatusError {
+		t.Fatalf("a short value after rotation: status %s", st)
+	}
+	// back to a good value for the checks below
+	_ = os.Remove(filepath.Join(dir, "..data"))
+	if err := os.Symlink("..2026_12_06", filepath.Join(dir, "..data")); err != nil {
+		t.Fatal(err)
+	}
+	s.Refresh(ctx, nil)
 	// a failure on refresh keeps the last value; no value drops it
 	write(f, "")
 	_ = os.Remove(f)

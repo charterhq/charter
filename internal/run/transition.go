@@ -193,7 +193,7 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 		}
 	}
 	return outcome{next: Checking, apply: func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `UPDATE runs SET input = $2, output = $3 WHERE id = $1`, r.ID, []byte(r.Env.Payload), []byte(params))
+		_, err := tx.Exec(ctx, `UPDATE runs SET input = $2, output = $3 WHERE id = $1`, r.ID, []byte(e.mask.JSON(r.Env.Payload)), []byte(e.mask.JSON(params)))
 		return err
 	}}, nil
 }

@@ -241,6 +241,7 @@ func (e *Engine) StopAndCancel(ctx context.Context) error { return e.client.Stop
 
 // Accept creates a run for a launch. A repeated delivery returns the existing run.
 func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelope) (runID string, duplicate bool, err error) {
+	env = e.maskEnvelope(env)
 	if env.ReceivedAt.IsZero() {
 		env.ReceivedAt = e.now()
 	}

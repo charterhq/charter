@@ -44,7 +44,7 @@ func (s *Set) Mask(text string) string { return s.String(text) }
 
 // JSON returns the document with the secrets masked.
 func (s *Set) JSON(doc json.RawMessage) json.RawMessage {
-	if s == nil {
+	if s == nil || len(doc) == 0 {
 		return doc
 	}
 	return s.m.Load().JSON(doc)

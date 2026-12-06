@@ -171,7 +171,7 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err != nil {
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}
-		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(res)); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(e.mask.JSON(res))); err != nil {
 			return err
 		}
 		if err := actionOutcome(ctx, tx, r); err != nil {

@@ -326,6 +326,7 @@ func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, 
 
 // CreateObject starts a business object of an agent with memory: object. The creator becomes its owner.
 func (e *Engine) CreateObject(ctx context.Context, agent, connection, title string, attrs map[string]any, by string) (ObjectView, error) {
+	title, attrs = e.mask.String(title), e.maskMap(attrs)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ObjectView{}, err
@@ -645,6 +646,14 @@ type FieldEdit struct {
 // EditState applies people's edits to the state. An edit conflicts only when the same field changed
 // after its rev: edits of other fields, by the model or by people, do not get in the way.
 func (e *Engine) EditState(ctx context.Context, id string, edits map[string]FieldEdit, by string) (ObjectView, error) {
+	if e.mask != nil {
+		masked := make(map[string]FieldEdit, len(edits))
+		for k, ed := range edits {
+			ed.Value = e.mask.JSON(ed.Value)
+			masked[k] = ed
+		}
+		edits = masked
+	}
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ObjectView{}, err
@@ -858,6 +867,7 @@ func (e *Engine) HasRole(ctx context.Context, id, person string) (bool, error) {
 // OpenConversation starts a conversation about an object. Its first message is the opener template
 // of the package, rendered without a model from what the state lacks.
 func (e *Engine) OpenConversation(ctx context.Context, objectID, title, by string) (ConversationView, MessageView, error) {
+	title = e.mask.String(title)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ConversationView{}, MessageView{}, err

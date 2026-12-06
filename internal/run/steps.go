@@ -341,7 +341,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			}
 		}
 		return outcome{next: Modeling, apply: func(ctx context.Context, tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(input))
+			_, err := tx.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(e.mask.JSON(input)))
 			return err
 		}}, nil
 	case Modeling:
@@ -492,6 +492,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	w.instructions(req.Instructions)
 	res, err := e.drv.Model.Run(ctx, req)
+	res.Output = e.mask.JSON(res.Output)
 	var nc *driver.ErrNotConfigured
 	if errors.As(err, &nc) {
 		return notConfigured(r.State, nc), nil
@@ -518,7 +519,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		}
 		// what the model said the result was is not the output: every attempt writes it, the record reads it
 		output, said := takeOutcome(r.Scn, res.Output)
-		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3 WHERE id = $1`, r.ID, []byte(output), said)
+		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3 WHERE id = $1`, r.ID, []byte(e.mask.JSON(output)), said)
 		return err
 	}}, nil
 }
@@ -618,7 +619,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
 		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary) VALUES ($1, $2, $3, $4, $5, $6)`,
-			draftID, r.ID, []byte(args), fp, r.Env.Initiator.ID, summary); err != nil {
+			draftID, r.ID, []byte(e.mask.JSON(args)), fp, r.Env.Initiator.ID, summary); err != nil {
 			return outcome{}, err
 		}
 		if r.Env.Conversation != nil {
@@ -694,7 +695,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		}
 		d = draftRow{ID: uuid.New(), Action: args}
 		if _, err := e.pool.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, called_at)
-			VALUES ($1, $2, $3, $4, $5, now())`, d.ID, r.ID, []byte(args), fp, r.Env.Initiator.ID); err != nil {
+			VALUES ($1, $2, $3, $4, $5, now())`, d.ID, r.ID, []byte(e.mask.JSON(args)), fp, r.Env.Initiator.ID); err != nil {
 			return outcome{}, err
 		}
 	} else {
@@ -710,6 +711,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	scope := e.toolScope(r, driver.ViaAction)
 	scope.Approved = d.ApprovedKind == approvedByPerson
 	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), scope, r.Scn.Action, d.Action)
+	res = e.mask.JSON(res)
 	var te *driver.ToolError
 	var nc *driver.ErrNotConfigured
 	switch {
@@ -870,6 +872,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
+	rec = e.mask.JSON(rec)
 	e.exportTrace(ctx, r, status, finished)
 	return outcome{next: Done, status: status, apply: func(ctx context.Context, tx pgx.Tx) error {
 		// the outbox feeds ClickHouse only; without it the run itself is the journal

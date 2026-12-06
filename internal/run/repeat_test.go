@@ -25,8 +25,13 @@ const toolKey = "jira-token-0123456789"
 // guardOver applies a registry file to the base and builds the guard over it, as agentd does.
 func guardOver(t *testing.T, pool *pgxpool.Pool, file string) *tools.Guard {
 	t.Helper()
+	return guardWith(t, pool, file, secret.NewSet(nil))
+}
+
+// guardWith is guardOver with the masker of the installation.
+func guardWith(t *testing.T, pool *pgxpool.Pool, file string, mask *secret.Set) *tools.Guard {
+	t.Helper()
 	ctx := context.Background()
-	mask := secret.NewSet(nil)
 	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
 	if err != nil {
 		t.Fatal(err)
