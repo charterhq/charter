@@ -524,7 +524,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}}, nil
 }
 
-// validate checks the output against the scenario schema; one retry with feedback (STD-0006, step 5).
+// validate checks the output against the scenario schema; one retry with feedback.
 // With an object, the model's state_ops must fit its schema too, and they are saved here: a run with
 // an approval or one that is cancelled never reaches step 9, the state must not wait for it.
 func (e *Engine) validate(ctx context.Context, r runRow) outcome {
@@ -669,7 +669,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 	return outcome{stay: true}, nil
 }
 
-// execute calls the action at most once (STD-0006, I4). The call is marked in the database before
+// execute calls the action at most once. The call is marked in the database before
 // it starts; a repeated step that finds the mark does not call again: the outcome is unknown and
 // goes to people. Only a call the driver reports as not sent is repeated.
 func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
@@ -902,7 +902,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	}}, nil
 }
 
-// Record builds the run record with STD-0005 field names.
+// Record builds the run record.
 func Record(r runRow, status string, finished time.Time) map[string]any {
 	op := "invoke_workflow"
 	if r.Scn.Level == 3 {
@@ -971,7 +971,7 @@ type deadlineWorker struct {
 	e *Engine
 }
 
-// Work applies the timeout outcome if the wait is still open (STD-0006, I5).
+// Work applies the timeout outcome if the wait is still open.
 func (w *deadlineWorker) Work(ctx context.Context, job *river.Job[deadlineArgs]) error {
 	e := w.e
 	tx, err := e.pool.Begin(ctx)

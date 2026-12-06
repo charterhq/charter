@@ -461,7 +461,7 @@ func (e *ToolError) Error() string { return "tool error: " + e.Text }
 type atMostOnceKey struct{}
 
 // AtMostOnce marks a tool call that must not be repeated when its outcome is unknown, such as an
-// action with side effects (STD-0006, I4). A driver may still repeat a call that was not sent.
+// action with side effects. A driver may still repeat a call that was not sent.
 func AtMostOnce(ctx context.Context) context.Context {
 	return context.WithValue(ctx, atMostOnceKey{}, true)
 }

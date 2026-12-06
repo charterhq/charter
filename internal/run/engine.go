@@ -495,7 +495,7 @@ func (e *Engine) CallSource(ctx context.Context, agent, scenario string) (string
 	return "", fmt.Errorf("%s/%s: %w", agent, scenario, ErrNotCallable)
 }
 
-// idempotencyKey: object, scenario and input fingerprint (STD-0003, spec.idempotency).
+// idempotencyKey: object, scenario and input fingerprint.
 // Messages are deduplicated by message ID only: the same words twice in a conversation are two turns.
 func idempotencyKey(agent, scenario string, env Envelope) string {
 	if env.Object.Key == "" || env.Conversation != nil {
@@ -624,7 +624,7 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 }
 
 // cancelWait closes an open wait of a switched-off agent in tx: the run ends suspended and the
-// place it answers in hears that nothing was done (STD-0005, K6).
+// place it answers in hears that nothing was done.
 func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID uuid.UUID, by, why string) error {
 	if _, err := tx.Exec(ctx, `UPDATE waits SET state = 'cancelled', resolved_by = $2, resolved_at = now() WHERE id = $1`,
 		waitID, by); err != nil {

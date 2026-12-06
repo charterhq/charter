@@ -1150,7 +1150,7 @@ func (e *Engine) Events(ctx context.Context, objectID string, after int64, limit
 	return out, oldest, rows.Err()
 }
 
-// Retention of objects. Defaults until STD-0005 sets them: events are kept 30 days (snapshots are the
+// Retention of objects. Defaults: events are kept 30 days (snapshots are the
 // source of truth), an object without activity for 30 days goes to the archive, the conversations of
 // an object archived 180 days ago are deleted.
 const (

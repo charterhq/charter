@@ -1,4 +1,4 @@
-// Package run drives every agent run through the ten steps of STD-0006.
+// Package run drives every agent run through its ten steps.
 //
 // A run is a fixed state machine. Each transition is one transaction that changes
 // the run state, records the step and enqueues the next job. After a restart the
@@ -31,7 +31,7 @@ const (
 	Done       State = "done"
 )
 
-// Final run statuses (STD-0005, section 4).
+// Final run statuses.
 const (
 	StatusOK             = "ok"
 	StatusInvalid        = "invalid"
@@ -42,7 +42,7 @@ const (
 	StatusCancelled      = "cancelled"
 )
 
-// Envelope is the launch envelope (STD-0006, section 4).
+// Envelope is the launch envelope.
 type Envelope struct {
 	DeliveryID string     `json:"delivery_id"`
 	Trigger    Trigger    `json:"trigger"`
@@ -196,7 +196,7 @@ type Doc struct {
 type Approval struct {
 	Timeout   Duration `json:"timeout"`
 	OnTimeout string   `json:"on_timeout"` // cancel, fallback
-	// DistinctApprover requires the approver to differ from the initiator (STD-0006, I6).
+	// DistinctApprover requires the approver to differ from the initiator.
 	DistinctApprover bool `json:"distinct_approver,omitempty"`
 	// Approvers are the roles on the object that may answer a person's wait; empty means owner.
 	Approvers []string `json:"approvers,omitempty"`
@@ -224,7 +224,7 @@ type Identity struct {
 	Account string `json:"account"`
 }
 
-// Connection is a team's use of the agent (STD-0003, section 7) as the engine applies it.
+// Connection is a team's use of the agent as the engine applies it.
 type Connection struct {
 	Name      string   `json:"name"`
 	Team      string   `json:"team"`

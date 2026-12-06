@@ -588,7 +588,7 @@ func readSchema(fsys fs.FS, file string, ps *Problems) json.RawMessage {
 	return json.RawMessage(b)
 }
 
-// toolNames are tools a package must not name (STD-0003, F1): it says what, the installation says with what.
+// toolNames are tools a package must not name: it says what, the installation says with what.
 var toolNames = map[string]bool{
 	"mattermost": true, "slack": true, "telegram": true, "teams": true, "discord": true,
 	"jira": true, "youtrack": true, "gitlab": true, "github": true, "confluence": true,

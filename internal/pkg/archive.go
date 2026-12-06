@@ -118,7 +118,7 @@ func Unpack(r io.Reader) (fs.FS, error) {
 	return out, nil
 }
 
-// Brief is the agent's request in plain words (why the agent exists, STD-0002). It lives next to
+// Brief is the agent's request in plain words (why the agent exists). It lives next to
 // the package but is not part of a version: editing it neither changes the agent nor needs a new version.
 const Brief = "brief.md"
 

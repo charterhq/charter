@@ -8,7 +8,7 @@ import (
 
 // Support says what the core does with a field of the v1 format.
 //
-// The format (STD-0003) is ahead of the core: a field the core does not execute must not pass
+// The format is ahead of the core: a field the core does not execute must not pass
 // validation silently, or an agent behaves differently from its card. Fields are therefore one of:
 type Support string
 

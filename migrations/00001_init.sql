@@ -31,7 +31,7 @@ CREATE TABLE connections (
     updated_at  timestamptz NOT NULL DEFAULT now()
 );
 
--- Kill switch (STD-0005, section 6). connection = '' means the whole agent.
+-- Kill switch. connection = '' means the whole agent.
 CREATE TABLE switches (
     agent       text NOT NULL REFERENCES agents(name),
     connection  text NOT NULL DEFAULT '',
@@ -42,7 +42,7 @@ CREATE TABLE switches (
     PRIMARY KEY (agent, connection)
 );
 
--- Runs (STD-0006). One row per launch, including skipped ones.
+-- Runs. One row per launch, including skipped ones.
 CREATE TABLE runs (
     id                uuid PRIMARY KEY,
     agent_version_id  uuid NOT NULL REFERENCES agent_versions(id),
@@ -93,7 +93,7 @@ CREATE TABLE run_steps (
     PRIMARY KEY (run_id, seq)
 );
 
--- Drafts of actions awaiting approval, bound to a parameter fingerprint (STD-0006, I6).
+-- Drafts of actions awaiting approval, bound to a parameter fingerprint.
 CREATE TABLE drafts (
     id           uuid PRIMARY KEY,
     run_id       uuid NOT NULL REFERENCES runs(id),
@@ -104,7 +104,7 @@ CREATE TABLE drafts (
     created_at   timestamptz NOT NULL DEFAULT now()
 );
 
--- Waits live outside the process (STD-0006, I5).
+-- Waits live outside the process.
 CREATE TABLE waits (
     id           uuid PRIMARY KEY,
     run_id       uuid NOT NULL REFERENCES runs(id),
@@ -120,7 +120,7 @@ CREATE TABLE waits (
 );
 CREATE UNIQUE INDEX waits_one_open_per_run ON waits (run_id) WHERE state = 'open';
 
--- What agents created in external systems (STD-0005, K9).
+-- What agents created in external systems.
 CREATE TABLE artifacts (
     id          uuid PRIMARY KEY,
     run_id      uuid NOT NULL REFERENCES runs(id),

@@ -1,4 +1,4 @@
--- Run journal of the Charter core: one row per run, the full record in STD-0005 field names.
+-- Run journal of the Charter core: one row per run, the full run record.
 CREATE TABLE IF NOT EXISTS charter_runs
 (
     run_id       UUID,
