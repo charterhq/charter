@@ -21,6 +21,26 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
   if (e.kind === "run.warning" && e.data.reason === "outcome_unknown") return t.journal.event.outcomeUnknown(String(e.data.outcome));
   if (e.kind === "run.warning" && e.data.reason === "outcome_not_ok") return t.journal.event.outcomeNotOk(String(e.data.outcome));
+  const d = (k: string) => String(e.data[k] ?? "");
+  const tl = t.journal.event.tool;
+  switch (e.kind) {
+    case "tool.denied":
+      return tl.denied(d("function"), d("reason"));
+    case "tool.server_unavailable":
+      return tl.serverUnavailable(d("server"), d("reason"));
+    case "tool.function_gone":
+      return tl.functionGone(d("function"), d("server"));
+    case "tool.access_invalid":
+      return tl.accessInvalid(d("function"), d("granted_server"), d("server"));
+    case "tool.not_connected":
+      return tl.notConnected(d("function"));
+    case "tool.outcome_unknown":
+      return tl.outcomeUnknown(d("function"));
+    case "tool.timeout":
+      return tl.timeout(d("function"), Number(e.data.timeout_ms ?? 0));
+    case "tool.secret_missing":
+      return tl.secretMissing(d("server"), d("reason"));
+  }
   return e.kind;
 }
 
