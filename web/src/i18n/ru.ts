@@ -251,6 +251,8 @@ export const ru: Messages = {
         secretMissing: (server: string, reason: string) => `Нет ключа для сервера ${server}${reason ? `: ${reason}` : ""}`,
       },
       bodiesLimit: "Тела прогона достигли лимита: следующие шаги записаны без них",
+      failureNotice: "Ответа нет: уведомление о сбое ушло туда, куда отвечает агент",
+      failureNoticeLost: (error: string) => `Ответа нет, и уведомление о сбое не доставлено: ${error}`,
       outcomeUnknown: (id: string) => `Агент назвал результат "${id}", которого нет в списке сценария: не записан`,
       outcomeNotOk: (id: string) => `Агент назвал результат "${id}", но прогон не завершился успешно: не записан`,
     },

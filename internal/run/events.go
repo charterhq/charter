@@ -13,9 +13,10 @@ import (
 
 // Kinds of journal events: what happened to the journal of a run itself.
 const (
-	eventStepDropped     = "step.dropped"     // steps not written after a failed write: {"count": N}
-	eventStepsTruncated  = "steps.truncated"  // steps over the limit of a run: {"count": N, "cost": C}
-	eventUsageReconciled = "usage.reconciled" // usage the driver reported beyond the recorded calls
+	eventStepDropped     = "step.dropped"       // steps not written after a failed write: {"count": N}
+	eventStepsTruncated  = "steps.truncated"    // steps over the limit of a run: {"count": N, "cost": C}
+	eventUsageReconciled = "usage.reconciled"   // usage the driver reported beyond the recorded calls
+	eventFailureNotice   = "run.failure_notice" // the notice of a run without an answer: failureNotice
 )
 
 // journalEvent is a row of journal_events. A run is optional: tools and eval write events without one.

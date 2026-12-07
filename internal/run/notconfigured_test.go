@@ -139,6 +139,10 @@ func TestChannelNotConfigured(t *testing.T) {
 	if n := log.count("failure notice not delivered"); n != 1 {
 		t.Fatalf("failure notice warnings %d", n)
 	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE run_id = $1 AND kind = 'run.failure_notice'
+		AND data ->> 'delivered' = 'false' AND data ->> 'status' = 'failed' AND data ->> 'error' <> ''`, id); n != 1 {
+		t.Fatalf("undelivered notice events %d", n)
+	}
 
 	// a launch without a place to answer keeps the answer in the run
 	id, _, err = eng.Accept(ctx, "alert-triage", "triage", envelope("d2", "fp2"))

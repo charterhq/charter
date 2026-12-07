@@ -869,8 +869,9 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	if status == "" {
 		status = StatusOK
 	}
+	var notice *failureNotice
 	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) {
-		e.notifyFailure(ctx, r, status)
+		notice = e.notifyFailure(ctx, r, status)
 	}
 	finished := e.now()
 	rec, err := json.Marshal(Record(r, status, finished))
@@ -889,6 +890,13 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 		}
 		if err := e.agentOutcome(ctx, tx, r, status); err != nil {
 			return err
+		}
+		// the notice is not a step: without the event people reading the journal cannot tell it went
+		if notice != nil {
+			if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventFailureNotice, RunID: &r.ID,
+				Agent: r.Agent, Scenario: r.Scenario, Data: notice}); err != nil {
+				return err
+			}
 		}
 		// the started calls guard only the attempts of a running run
 		if _, err := tx.Exec(ctx, `DELETE FROM tool_calls_started WHERE run_id = $1`, r.ID); err != nil {
@@ -1097,12 +1105,20 @@ func (e *Engine) awaited(ctx context.Context, r runRow) bool {
 	return err == nil && ok
 }
 
+// failureNotice is what the journal keeps of a failure notice.
+type failureNotice struct {
+	Status    string `json:"status"`
+	Delivered bool   `json:"delivered"`
+	Error     string `json:"error,omitempty"`
+}
+
 // notifyFailure tells the place the run would answer in that there is no answer (on_failure).
-// Best effort: a channel error must not keep the run out of the journal.
-func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) {
+// Best effort: a channel error must not keep the run out of the journal. Nil when the run has no place
+// to answer in.
+func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *failureNotice {
 	t := r.target()
 	if t.Channel == "" {
-		return
+		return nil
 	}
 	text := ""
 	if r.Scn.Template != "" {
@@ -1120,5 +1136,7 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) {
 		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities, Target: t, Text: text,
 	}); err != nil {
 		e.log.Warn("failure notice not delivered", "run_id", r.ID, "err", err)
+		return &failureNotice{Status: status, Error: e.mask.String(err.Error())}
 	}
+	return &failureNotice{Status: status, Delivered: true}
 }
