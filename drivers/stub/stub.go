@@ -30,6 +30,8 @@ type Model struct {
 	Schemas []json.RawMessage
 	// Spent are the tool calls of earlier attempts each call got (ToolCallsSpent), per call.
 	Spent []int
+	// SpentSteps are the model calls of earlier attempts each call got (ModelCallsSpent), per call.
+	SpentSteps []int
 	// Steps are what each call reports through Progress before it answers, per call.
 	Steps [][]driver.StepEvent
 	// Pause waits before an event of the kind, as the work it stands for would take; it waits even
@@ -118,6 +120,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.Instructions = append(m.Instructions, req.Instructions)
 	m.Schemas = append(m.Schemas, req.OutputSchema)
 	m.Spent = append(m.Spent, req.ToolCallsSpent)
+	m.SpentSteps = append(m.SpentSteps, req.ModelCallsSpent)
 	n := m.Calls
 	block := m.Block && n == 1
 	var steps []driver.StepEvent

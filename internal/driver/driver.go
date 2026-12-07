@@ -34,6 +34,9 @@ type StepRequest struct {
 	// ToolCallsSpent are the tool calls earlier attempts of the run made: MaxToolCalls is a budget of the
 	// run, an attempt after a failed validation or an error gets only what is left of it.
 	ToolCallsSpent int
+	// ModelCallsSpent are the model calls earlier attempts of the run made: MaxSteps is a budget of the
+	// run too. An attempt with nothing left still makes one call without tools, to answer.
+	ModelCallsSpent int
 	// Feedback carries validation errors of the previous attempt, empty on the first one.
 	Feedback []string
 	// Traceparent links calls made by the driver to the run trace (W3C header value).
@@ -144,6 +147,8 @@ type Usage struct {
 	Model        string `json:"model,omitempty"`
 	Provider     string `json:"provider,omitempty"`
 	FinishReason string `json:"finish_reason,omitempty"`
+	// ModelCalls are the calls to the model, the turns MaxSteps counts.
+	ModelCalls int `json:"model_calls,omitempty"`
 }
 
 // StepResult is the raw model output and its usage.

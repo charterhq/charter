@@ -147,14 +147,14 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 			       greatest(0, $5 - tr)::int AS tr, CASE WHEN $6 - c > 1e-12 THEN $6 - c ELSE 0 END AS c FROM rec)
 		UPDATE runs SET tokens_in = tokens_in + d.ti, tokens_out = tokens_out + d.tout, tokens_cached = tokens_cached + d.tc,
 		       tokens_reasoning = tokens_reasoning + d.tr, cost = cost + d.c, cost_unknown = cost_unknown OR $7,
-		       tool_calls = tool_calls + $8, tool_errors = tool_errors + $9,
+		       tool_calls = tool_calls + $8, tool_errors = tool_errors + $9, model_calls = model_calls + $14,
 		       model = CASE WHEN $10 <> '' THEN $10 ELSE model END,
 		       provider = CASE WHEN $11 <> '' THEN $11 ELSE provider END,
 		       finish_reason = CASE WHEN $12 <> '' THEN $12 ELSE finish_reason END,
 		       updated_at = now()
 		FROM d WHERE id = $1
 		RETURNING d.ti, d.tout, d.tc, d.tr, d.c`, r.ID, total.InputTokens, total.OutputTokens, total.CachedTokens, total.ReasoningTokens,
-		total.Cost, total.CostUnknown, total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason, stage).
+		total.Cost, total.CostUnknown, total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason, stage, total.ModelCalls).
 		Scan(&d.InputTokens, &d.OutputTokens, &d.CachedTokens, &d.ReasoningTokens, &d.Cost); err != nil {
 		return err
 	}

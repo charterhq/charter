@@ -86,7 +86,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			res.Problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", res.Usage.ReasoningTokens)
 		}
 		req.Feedback = []string{res.Problem}
-		req.ToolCallsSpent = res.Usage.ToolCalls
+		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
 	}
 	if res.Problem == "" && scn.Autonomy == "act" && scn.Action != "" {
 		res.ActionArgs, res.Action = actionArgs(runRow{Scn: scn, Output: res.Output})

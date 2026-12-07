@@ -87,7 +87,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	err := e.pool.QueryRow(ctx, `
 		SELECT r.id, r.agent, v.version, r.scenario, r.connection, r.state, r.status, r.envelope,
 		       r.object_key, r.idempotency_key, r.input, r.output,
-		       r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.cost,
+		       r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.model_calls, r.cost,
 		       r.cost_unknown, r.model, r.provider, r.finish_reason, r.error,
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
@@ -105,7 +105,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
-		&r.Usage.ToolErrors, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
+		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
 		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid)
 	if err != nil {
 		return r, err
@@ -470,7 +470,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Instructions: outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params)), Input: r.Input,
 		OutputSchema: outcomeSchema(r.Scn),
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
-		ToolCallsSpent: r.Usage.ToolCalls, Traceparent: r.Env.Trace.Traceparent(),
+		ToolCallsSpent: r.Usage.ToolCalls, ModelCallsSpent: r.Usage.ModelCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
@@ -959,6 +959,7 @@ func addUsage(a, b driver.Usage) driver.Usage {
 	a.ReasoningTokens += b.ReasoningTokens
 	a.ToolCalls += b.ToolCalls
 	a.ToolErrors += b.ToolErrors
+	a.ModelCalls += b.ModelCalls
 	a.Cost += b.Cost
 	a.CostUnknown = a.CostUnknown || b.CostUnknown
 	if b.Model != "" {

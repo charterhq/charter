@@ -57,7 +57,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.knowledge.ref", Unsupported, "the core does not read other repositories"},
 	{"Agent", "spec.budgets.timeout", Unenforced, "a step is limited by the core step timeout, not by the run budget"},
 	{"Agent", "spec.budgets.max_steps", Executed, "model turns per run"},
-	{"Agent", "spec.budgets.max_tool_calls", Executed, ""},
+	{"Agent", "spec.budgets.max_tool_calls", Executed, "tool calls per run"},
 	{"Agent", "spec.budgets.max_tokens_per_run", Unenforced, "tokens are logged, a run is not stopped by them"},
 	{"Agent", "spec.budgets.max_cost_per_run", Unsupported, "cost is logged, a run is not stopped by it"},
 	{"Agent", "spec.budgets.max_runs_per_day", Unenforced, "not counted"},

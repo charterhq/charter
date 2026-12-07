@@ -232,6 +232,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	var usage driver.Usage
 	// the budget is of the run: what earlier attempts called is spent already
 	maxCalls -= req.ToolCallsSpent
+	maxSteps = max(maxSteps-req.ModelCallsSpent, 1)
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
@@ -372,6 +373,7 @@ func (m *Model) callUsage(cr chatResponse) driver.Usage {
 		Model:           cr.Model,
 		Provider:        cr.ExtraFields.Provider,
 		FinishReason:    cr.Choices[0].FinishReason,
+		ModelCalls:      1,
 	}
 	if c, ok := gatewayCost(cr.Usage.Cost); ok {
 		call.Cost = c
@@ -389,6 +391,7 @@ func addUsage(u *driver.Usage, call driver.Usage) {
 	u.OutputTokens += call.OutputTokens
 	u.CachedTokens += call.CachedTokens
 	u.ReasoningTokens += call.ReasoningTokens
+	u.ModelCalls += call.ModelCalls
 	u.Cost += call.Cost
 	u.CostUnknown = u.CostUnknown || call.CostUnknown
 	u.Model, u.Provider, u.FinishReason = call.Model, call.Provider, call.FinishReason
