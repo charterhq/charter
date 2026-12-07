@@ -31,6 +31,9 @@ type StepRequest struct {
 	Tools        []string
 	MaxSteps     int
 	MaxToolCalls int
+	// ToolCallsSpent are the tool calls earlier attempts of the run made: MaxToolCalls is a budget of the
+	// run, an attempt after a failed validation or an error gets only what is left of it.
+	ToolCallsSpent int
 	// Feedback carries validation errors of the previous attempt, empty on the first one.
 	Feedback []string
 	// Traceparent links calls made by the driver to the run trace (W3C header value).

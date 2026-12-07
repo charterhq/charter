@@ -229,6 +229,35 @@ func TestToolLoopBudget(t *testing.T) {
 	}
 }
 
+// The call budget is of the run: an attempt after a failed validation gets what earlier attempts left,
+// and with nothing left the model answers without tools.
+func TestToolBudgetSpentByEarlierAttempts(t *testing.T) {
+	for _, tc := range []struct {
+		spent, calls int
+		choice       any
+	}{{spent: 1, calls: 1, choice: "auto"}, {spent: 2, calls: 0, choice: "none"}, {spent: 5, calls: 0, choice: "none"}} {
+		var choices []any
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			var body map[string]any
+			b, _ := io.ReadAll(r.Body)
+			_ = json.Unmarshal(b, &body)
+			choices = append(choices, body["tool_choice"])
+			if body["tool_choice"] == "none" || len(choices) > 1 {
+				_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"t__f","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+		}))
+		m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+		res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
+			MaxToolCalls: 2, ToolCallsSpent: tc.spent})
+		srv.Close()
+		if err != nil || string(res.Output) != "{}" || res.Usage.ToolCalls != tc.calls || len(choices) == 0 || choices[0] != tc.choice {
+			t.Fatalf("spent %d: %s %+v %v choices %v", tc.spent, res.Output, res.Usage, err, choices)
+		}
+	}
+}
+
 // A call over the budget is refused: a pair of events with the error, the count of calls stays.
 func TestToolRefusedOverBudget(t *testing.T) {
 	n := 0

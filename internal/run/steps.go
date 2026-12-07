@@ -469,7 +469,8 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
 		Instructions: outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params)), Input: r.Input,
 		OutputSchema: outcomeSchema(r.Scn),
-		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls, Traceparent: r.Env.Trace.Traceparent(),
+		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
+		ToolCallsSpent: r.Usage.ToolCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {

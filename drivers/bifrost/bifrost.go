@@ -230,6 +230,8 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	}
 
 	var usage driver.Usage
+	// the budget is of the run: what earlier attempts called is spent already
+	maxCalls -= req.ToolCallsSpent
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
