@@ -78,6 +78,26 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("publish: %d %v", code, out)
 	}
 	first := out["version_id"]
+	if sk, _ := out["skills"].([]any); sk == nil || len(sk) != 0 {
+		t.Fatalf("a package without skills: %v", out["skills"])
+	}
+	// a skill folder of the package: the answer says what the version carries
+	withSkill := copyExample(t)
+	af := filepath.Join(withSkill, "agent.yml")
+	ab, _ := os.ReadFile(af)
+	ab = []byte(strings.Replace(strings.Replace(string(ab), "version: 1.0.0", "version: 1.1.0", 1), "  memory: none\n", "  memory: none\n  skills:\n    - {path: skills/tone}\n", 1))
+	_ = os.WriteFile(af, ab, 0o644)
+	_ = os.MkdirAll(filepath.Join(withSkill, "skills", "tone"), 0o755)
+	_ = os.WriteFile(filepath.Join(withSkill, "skills", "tone", "SKILL.md"), []byte("Answer politely.\n"), 0o644)
+	skillArchive, err := pkg.Pack(withSkill)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, out = post("ci-token", skillArchive)
+	sk, _ := out["skills"].([]any)
+	if code != http.StatusOK || len(sk) != 1 || sk[0].(map[string]any)["name"] != "tone" || sk[0].(map[string]any)["version"] != "1.1.0" {
+		t.Fatalf("publish with a skill: %d %v", code, out)
+	}
 	bad := copyExample(t)
 	cf := filepath.Join(bad, "connections", "support.yml")
 	cb, _ := os.ReadFile(cf)

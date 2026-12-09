@@ -56,7 +56,7 @@
             "type": "object",
             "additionalProperties": false,
             "required": ["path"],
-            "properties": {"repo": {"type": "string"}, "path": {"type": "string", "minLength": 1}, "ref": {"type": "string"}}
+            "properties": {"path": {"type": "string", "minLength": 1}}
           }
         },
         "budgets": {"type": "object"},

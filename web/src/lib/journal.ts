@@ -64,6 +64,10 @@ export type Step = {
   sum: Sum;
 };
 
+// SkillInfo is a skill of the version a run ran on: a folder of the package (source "") or of a skill
+// source at a tag.
+export type SkillInfo = { name: string; source: string; path: string; version: string; commit: string; digest: string };
+
 export type OutcomeView = { id: string; label: string | null; polarity: "positive" | "negative" | "neutral"; source: string; accepted?: boolean; at: string };
 
 export type JournalEvent = { id: number; at: string; kind: string; step_seq: number | null; data: Record<string, unknown> };
@@ -83,6 +87,7 @@ export type RunDetail = {
     version: string;
     object_key: string;
     step_count: number | null;
+    skills?: SkillInfo[];
   };
   wait: { id: string; kind: string; deadline: string; state: string } | null;
   outcome: OutcomeView | null;

@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"path"
 	"strings"
@@ -23,10 +24,6 @@ func loadKnowledge(fsys fs.FS, p *Package, ps *Problems) {
 	read := func(file string, k Knowledge) {
 		if k.Builtin != "" {
 			return // the core writes it at the model step
-		}
-		if k.Repo != "" {
-			ps.add(file, "knowledge %s: sources in other repositories are not supported by this core: put the file into knowledge/ or give the agent a tool that searches it", k.Path)
-			return
 		}
 		clean := path.Clean(k.Path)
 		if !strings.HasPrefix(clean, "knowledge/") {
@@ -57,8 +54,25 @@ func loadKnowledge(fsys fs.FS, p *Package, ps *Problems) {
 			read(c.File, k)
 		}
 	}
-	if total > MaxKnowledgeBytes {
-		ps.add("knowledge", "knowledge files take %d KiB, more than %d KiB: give the agent a tool that searches them", total>>10, MaxKnowledgeBytes>>10)
+	loadSkills(fsys, p, ps)
+	skills := 0
+	for _, s := range p.SkillFiles {
+		for _, f := range s.Files {
+			skills += len(f.Text)
+		}
+	}
+	if total+skills > MaxKnowledgeBytes {
+		var sizes []string
+		for _, s := range p.SkillFiles {
+			n := 0
+			for _, f := range s.Files {
+				n += len(f.Text)
+			}
+			sizes = append(sizes, fmt.Sprintf("skill %s %d KiB", s.Name, n>>10))
+		}
+		sizes = append(sizes, fmt.Sprintf("knowledge %d KiB", total>>10))
+		ps.add("knowledge", "knowledge and skills take %d KiB, more than %d KiB (%s): give the agent a tool that searches them",
+			(total+skills)>>10, MaxKnowledgeBytes>>10, strings.Join(sizes, ", "))
 	}
 	if entries, err := fs.ReadDir(fsys, "knowledge"); err == nil {
 		for _, e := range entries {

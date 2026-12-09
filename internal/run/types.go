@@ -217,6 +217,9 @@ type Approval struct {
 // Package is the stored agent package as the engine reads it.
 type Package struct {
 	Scenarios map[string]Scenario `json:"scenarios"`
+	// Skills are the skills of the version, for people reading its runs; their text is in the
+	// instructions of the scenarios.
+	Skills []SkillInfo `json:"skills,omitempty"`
 	// Object is the business object of an agent with memory: object.
 	Object *ObjectSpec `json:"object,omitempty"`
 	// Connections are the teams that use the agent. A package without connections is from before
@@ -228,6 +231,24 @@ type Package struct {
 			Identities []Identity `json:"identities,omitempty"`
 		} `json:"spec"`
 	} `json:"agent"`
+}
+
+// SkillInfo says which skill a version carries: a folder of the package (Source empty, Version the
+// version of the package) or a folder of a skill source at a tag.
+type SkillInfo struct {
+	Name    string          `json:"name"`
+	Source  string          `json:"source"`
+	Path    string          `json:"path"`
+	Version string          `json:"version"`
+	Commit  string          `json:"commit"`
+	Digest  string          `json:"digest"`
+	Files   []SkillFileInfo `json:"files"`
+}
+
+// SkillFileInfo is a file of a skill the model gets.
+type SkillFileInfo struct {
+	Path  string `json:"path"`
+	Bytes int    `json:"bytes"`
 }
 
 // Identity is an account of the agent in a system.

@@ -16,16 +16,18 @@ const sinceOverlap = 15 * time.Second
 // RunDetail is the row of a run with what only the detail shows.
 type RunDetail struct {
 	Run
-	Error           string `json:"error"`
-	TokensCached    int64  `json:"tokens_cached"`
-	TokensReasoning int64  `json:"tokens_reasoning"`
-	ToolCalls       int    `json:"tool_calls"`
-	ToolErrors      int    `json:"tool_errors"`
-	Provider        string `json:"provider"`
-	FinishReason    string `json:"finish_reason"`
-	Version         string `json:"version"`
-	ObjectKey       string `json:"object_key"`
-	StepCount       *int   `json:"step_count"`
+	// Skills are the skills of the version the run ran on.
+	Skills          []Skill `json:"skills"`
+	Error           string  `json:"error"`
+	TokensCached    int64   `json:"tokens_cached"`
+	TokensReasoning int64   `json:"tokens_reasoning"`
+	ToolCalls       int     `json:"tool_calls"`
+	ToolErrors      int     `json:"tool_errors"`
+	Provider        string  `json:"provider"`
+	FinishReason    string  `json:"finish_reason"`
+	Version         string  `json:"version"`
+	ObjectKey       string  `json:"object_key"`
+	StepCount       *int    `json:"step_count"`
 }
 
 // Wait is the last wait of a run.
@@ -99,6 +101,17 @@ type RatingView struct {
 	Revoked bool      `json:"revoked"`
 }
 
+// Skill is a skill of the version of a run: a folder of the package (Source empty) or of a skill
+// source at a tag.
+type Skill struct {
+	Name    string `json:"name"`
+	Source  string `json:"source"`
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Digest  string `json:"digest"`
+}
+
 // Detail is a run with its steps and the events of its journal.
 type Detail struct {
 	Run            RunDetail     `json:"run"`
@@ -131,10 +144,10 @@ func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detai
 		cols := runColumns(q, stuck)
 		run, err := scanRun(tx.QueryRow(ctx, `
 			SELECT `+cols+`, r.error, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.provider,
-			       r.finish_reason, v.version, r.object_key, r.steps
+			       r.finish_reason, v.version, r.object_key, r.steps, coalesce(v.package -> 'skills', '[]')
 			FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id WHERE r.id::text = $1`, q.args...),
 			&r.Error, &r.TokensCached, &r.TokensReasoning, &r.ToolCalls, &r.ToolErrors, &r.Provider, &r.FinishReason,
-			&r.Version, &r.ObjectKey, &r.StepCount)
+			&r.Version, &r.ObjectKey, &r.StepCount, &r.Skills)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

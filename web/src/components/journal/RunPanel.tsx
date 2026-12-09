@@ -370,6 +370,19 @@ export function RunPanel({
             <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
           </div>
         )}
+        {fresh && detail && (detail.run.skills?.length ?? 0) > 0 && (
+          <div className="border-b px-4 py-3 text-[13px]">
+            <div className="mb-1 text-[11px] text-faint">{p.skills}</div>
+            {detail.run.skills!.map((s) => (
+              <div key={s.name} className="flex min-w-0 gap-2">
+                <span className="shrink-0">{s.name}</span>
+                <span className="min-w-0 truncate text-muted-foreground">
+                  {s.source ? p.skillFrom(s.source, s.version) : p.skillPackage(s.version)} · {s.digest.slice(0, 8)}
+                </span>
+              </div>
+            ))}
+          </div>
+        )}
         {fresh && detail?.wait && detail.wait.state === "open" && (
           <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
         )}

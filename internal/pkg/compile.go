@@ -18,11 +18,14 @@ type Stored struct {
 	Connections map[string]run.Connection `json:"connections,omitempty"`
 	// Object is the business object of an agent with memory: object.
 	Object *run.ObjectSpec `json:"object,omitempty"`
+	// Skills are the skills of the version; their text is in the instructions of the scenarios.
+	Skills []run.SkillInfo `json:"skills,omitempty"`
 }
 
 // Compile turns a validated package into the stored form.
 func Compile(p *Package) (json.RawMessage, error) {
-	st := Stored{Agent: p.Agent, Persona: p.Persona, Scenarios: map[string]run.Scenario{}}
+	st := Stored{Agent: p.Agent, Persona: p.Persona, Scenarios: map[string]run.Scenario{}, Skills: SkillInfos(p.SkillFiles)}
+	skills := skillsSection(p.SkillFiles)
 	if o := p.Agent.Spec.Object; o != nil {
 		st.Object = &run.ObjectSpec{Schema: string(p.ObjectSchema), Opener: p.ObjectOpener, Labels: o.Labels}
 		for _, v := range o.Views {
@@ -66,7 +69,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			Level:           s.Spec.Level,
 			ModelClass:      p.Agent.Spec.Model.Class,
 			ModelParams:     p.Agent.Spec.Model.Params,
-			Instructions:    p.Persona + "\n\n" + s.Instructions,
+			Instructions:    p.Persona + "\n\n" + s.Instructions + skills,
 			InputSchema:     s.InputSchema,
 			OutputSchema:    s.OutputSchema,
 			Tools:           expandTools(p.Agent.Spec.Tools, s.Spec.Tools),
@@ -185,6 +188,40 @@ func expandTools(agent []Tool, scenario []string) []string {
 		default:
 			out = append(out, ref+".*")
 		}
+	}
+	return out
+}
+
+// skillsSection is the part of the instructions with the skills of the agent: they are instructions
+// the model follows, unlike knowledge, which is data.
+func skillsSection(skills []SkillFiles) string {
+	if len(skills) == 0 {
+		return ""
+	}
+	var b strings.Builder
+	b.WriteString("\n\n## Skills\n\nInstructions from skills of this agent: follow them like the instructions above.\n")
+	for _, s := range skills {
+		b.WriteString("\n### Skill " + s.Name + "\n")
+		for _, f := range s.Files {
+			if len(s.Files) > 1 {
+				b.WriteString("\n#### " + f.Path + "\n")
+			}
+			b.WriteString("\n" + strings.TrimRight(f.Text, "\n") + "\n")
+		}
+	}
+	return b.String()
+}
+
+// SkillInfos says which skills a version carries, without their text.
+func SkillInfos(skills []SkillFiles) []run.SkillInfo {
+	var out []run.SkillInfo
+	for _, s := range skills {
+		si := run.SkillInfo{Name: s.Name, Source: s.Source, Path: s.Path, Version: s.Version, Commit: s.Commit, Digest: s.Digest,
+			Files: []run.SkillFileInfo{}}
+		for _, f := range s.Files {
+			si.Files = append(si.Files, run.SkillFileInfo{Path: f.Path, Bytes: len(f.Text)})
+		}
+		out = append(out, si)
 	}
 	return out
 }

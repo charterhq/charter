@@ -35,6 +35,8 @@ type Package struct {
 	Warnings Problems
 	// Knowledge are the knowledge files of the package (knowledge/...) by path.
 	Knowledge map[string]string
+	// SkillFiles are the skills of the agent with the files the model gets, in the order of spec.skills.
+	SkillFiles []SkillFiles
 	// ObjectSchema and ObjectOpener are the files spec.object names, read.
 	ObjectSchema json.RawMessage
 	ObjectOpener string
@@ -191,15 +193,17 @@ type Tool struct {
 	Functions []string `json:"functions,omitempty"`
 }
 
+// Skill is a skill of the agent: a folder of the package, or of a skill source at a tag.
 type Skill struct {
-	Ref     string `json:"ref"`
-	Version string `json:"version"`
+	Name    string   `json:"name,omitempty"`
+	Path    string   `json:"path"`
+	Source  string   `json:"source,omitempty"`
+	Version string   `json:"version,omitempty"`
+	Files   []string `json:"files,omitempty"`
 }
 
 type Knowledge struct {
-	Repo string `json:"repo"`
 	Path string `json:"path"`
-	Ref  string `json:"ref,omitempty"`
 	// Builtin names a document the core writes when the model step starts: catalog.
 	Builtin string `json:"builtin,omitempty"`
 }

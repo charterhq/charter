@@ -163,6 +163,7 @@ export type PublishSummary = {
   tools: { tool: string; functions: string[] }[];
   identities: string[];
   model_class: string;
+  skills?: { name: string; source: string; version: string }[];
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 

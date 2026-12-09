@@ -86,8 +86,8 @@ func TestUnsupportedFields(t *testing.T) {
 		edit func(m fstest.MapFS)
 		want string
 	}{
-		{"knowledge from another repo", add("agent.yml", "  memory: none\n", "  knowledge:\n    - {repo: docs, path: kb/}\n"), "agent.yml: knowledge kb/: sources in other repositories are not supported"},
-		{"skills", add("agent.yml", "  memory: none\n", "  skills:\n    - {ref: tone, version: 1.0.0}\n"), "spec.skills is not supported"},
+		{"knowledge from another repo", add("agent.yml", "  memory: none\n", "  knowledge:\n    - {repo: docs, path: kb/}\n"), "additional properties 'repo' not allowed"},
+		{"skills from git", add("agent.yml", "  memory: none\n", "  skills:\n    - {source: team, path: skills/tone, version: v1}\n"), "spec.skills.source is not supported"},
 		{"persona includes", add("agent.yml", "  persona: persona.md\n", "  persona_includes: [common.md]\n"), "spec.persona_includes"},
 		{"cost budget", func(m fstest.MapFS) {
 			replace(m, "agent.yml", "concurrency: 5}", "concurrency: 5, max_cost_per_run: 0.5}")
@@ -111,7 +111,7 @@ func TestUnsupportedFields(t *testing.T) {
 			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n  approval: {required: true, on_timeout: fallback}\n")
 			replace(m, "agent.yml", "  tools: []\n", "  tools:\n    - {ref: tracker}\n")
 		}, "spec.approval.on_timeout=fallback"},
-		{"connection knowledge from another repo", add("connections/support.yml", "  status: shadow\n", "  knowledge: [{repo: x, path: y.md}]\n"), "connections/support.yml: knowledge y.md: sources in other repositories"},
+		{"connection knowledge from another repo", add("connections/support.yml", "  status: shadow\n", "  knowledge: [{repo: x, path: y.md}]\n"), "connections/support.yml: /spec/knowledge/0: additional properties 'repo' not allowed"},
 		{"connection budgets", add("connections/support.yml", "  status: shadow\n", "  budgets: {max_runs_per_day: 10}\n"), "connections/support.yml: spec.budgets"},
 		{"shadow card with active connection", func(m fstest.MapFS) {
 			replace(m, "connections/support.yml", "  status: shadow\n", "  status: active\n")

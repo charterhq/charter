@@ -42,6 +42,8 @@ type PublishSummary struct {
 	Tools       []PublishTool       `json:"tools"`
 	Identities  []string            `json:"identities"`
 	ModelClass  string              `json:"model_class"`
+	// Skills are the skills of the package: folders of it or of a skill source at a tag.
+	Skills []SkillInfo `json:"skills"`
 	// Warnings are what the installation says of the tools of the package: they do not stop it.
 	Warnings []string `json:"warnings"`
 }

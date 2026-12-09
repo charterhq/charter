@@ -199,7 +199,9 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 		return run.PublishSummary{}, registryErr(err)
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !cur.exists, ModelClass: l.Package.Agent.Spec.Model.Class,
-		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{}}
+		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
+		Skills: []run.SkillInfo{}}
+	s.Skills = append(s.Skills, pkg.SkillInfos(l.Package.SkillFiles)...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}

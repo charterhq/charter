@@ -9,6 +9,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
 )
 
 // publish takes a package as tar.gz, checks it like agentctl validate and stores the version.
@@ -57,7 +58,11 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Log != nil {
 		s.Log.Info("package published", "agent", m.Name, "version", m.Version, "version_id", id, "by", who, "git_sha", sha)
 	}
-	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id}
+	skills := pkg.SkillInfos(p.SkillFiles)
+	if skills == nil {
+		skills = []run.SkillInfo{}
+	}
+	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "skills": skills}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	if s.Live != nil {
 		// what the installation says of the tools of the package: it never stops a publication

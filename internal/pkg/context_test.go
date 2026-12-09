@@ -77,7 +77,7 @@ func TestParamsAndKnowledgeProblems(t *testing.T) {
 			"knowledge/extra.md: knowledge file is not named"},
 		{"knowledge too large", func(m fstest.MapFS) {
 			m["knowledge/categories.md"] = &fstest.MapFile{Data: []byte(strings.Repeat("x", pkg.MaxKnowledgeBytes+1))}
-		}, "knowledge files take"},
+		}, "knowledge and skills take"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

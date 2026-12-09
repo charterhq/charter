@@ -50,11 +50,10 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.data_classes", Unenforced, "no model provider choice or masking by data class"},
 	{"Agent", "spec.identities", Executed, ""},
 	{"Agent", "spec.tools", Executed, "MCP servers of the integrations registry; access decides what the model and the action may call"},
-	{"Agent", "spec.skills", Unsupported, "not given to the model"},
+	{"Agent", "spec.skills", Executed, "folders of the package go to the model as instructions, within the knowledge limit"},
+	{"Agent", "spec.skills.source", Unsupported, "skills from git come in a later release"},
 	{"Agent", "spec.knowledge.builtin=catalog", Executed, "the core writes what the installation can run when the model step starts"},
 	{"Agent", "spec.knowledge.path", Executed, "files under knowledge/ go into the model context, 256 KiB per agent"},
-	{"Agent", "spec.knowledge.repo", Unsupported, "the core does not read other repositories"},
-	{"Agent", "spec.knowledge.ref", Unsupported, "the core does not read other repositories"},
 	{"Agent", "spec.budgets.timeout", Unenforced, "a step is limited by the core step timeout, not by the run budget"},
 	{"Agent", "spec.budgets.max_steps", Executed, "model turns per run"},
 	{"Agent", "spec.budgets.max_tool_calls", Executed, "tool calls per run"},
@@ -138,8 +137,6 @@ var Fields = []FieldSupport{
 	{"Connection", "spec.channels", Executed, "reply and shadow"},
 	{"Connection", "spec.params", Executed, "checked against the scenario parameter schemas"},
 	{"Connection", "spec.knowledge.path", Executed, "the team's files under knowledge/ go into the model context after the agent's"},
-	{"Connection", "spec.knowledge.repo", Unsupported, "the core does not read other repositories"},
-	{"Connection", "spec.knowledge.ref", Unsupported, "the core does not read other repositories"},
 	{"Connection", "spec.budgets", Unsupported, "no per-connection limits"},
 	{"Connection", "spec.status", Executed, ""},
 }
@@ -171,7 +168,6 @@ func checkSupport(p *Package, ps, ws *Problems) {
 
 	a, file := p.Agent.Spec, "agent.yml"
 	unsupported(file, "Agent", "spec.persona_includes", len(a.PersonaIncludes) > 0)
-	unsupported(file, "Agent", "spec.skills", len(a.Skills) > 0)
 	unsupported(file, "Agent", "spec.budgets.max_cost_per_run", a.Budgets.MaxCostPerRun > 0)
 	unenforced(file, "Agent", "spec.data_classes", len(a.DataClasses) > 0)
 	unenforced(file, "Agent", "spec.budgets.timeout", a.Budgets.Timeout != "")

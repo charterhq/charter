@@ -140,6 +140,19 @@ func TestJournalFeedAndDetail(t *testing.T) {
 	if runDoc["step_count"] != 2.0 || runDoc["version"] != "1.0.0" || d["legacy"] != false || d["wait"] != nil || d["as_of"] == nil {
 		t.Fatalf("run %v legacy %v wait %v", runDoc, d["legacy"], d["wait"])
 	}
+	// the skills of the version the run ran on
+	if sk, _ := runDoc["skills"].([]any); sk == nil || len(sk) != 0 {
+		t.Fatalf("a version without skills: %v", runDoc["skills"])
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE agent_versions SET package = jsonb_set(package::jsonb, '{skills}',
+		'[{"name":"tone","source":"","path":"skills/tone","version":"1.0.0","commit":"","digest":"abc","files":[]}]')
+		WHERE id = (SELECT agent_version_id FROM runs WHERE id = $1)`, id); err != nil {
+		t.Fatal(err)
+	}
+	_, d2 := call(t, e, "GET", "/v1/journal/runs/"+id, "kestra-token", nil)
+	if sk, _ := d2["run"].(map[string]any)["skills"].([]any); len(sk) != 1 || sk[0].(map[string]any)["name"] != "tone" {
+		t.Fatalf("skills %v", d2["run"].(map[string]any)["skills"])
+	}
 	steps := d["steps"].([]any)
 	if d["steps_total"] != float64(len(steps)) || d["steps_truncated"] != false {
 		t.Fatalf("steps_total %v of %d", d["steps_total"], len(steps))
