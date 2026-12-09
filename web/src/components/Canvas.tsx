@@ -332,7 +332,8 @@ function Confirm({ d }: { d: Draft }) {
           <p className="mt-0.5 text-[13px] text-faint">
             {w.summary ? t.canvas.publishWhat : t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
           </p>
-          <dl className="mt-3 max-h-56 space-y-1.5 overflow-y-auto rounded-lg border bg-card px-3.5 py-3 text-[13px]">
+          {/* the publish summary is a few rows and is read whole; raw action arguments may be long */}
+          <dl className={cn("mt-3 space-y-1.5 rounded-lg border bg-card px-3.5 py-3 text-[13px]", !w.summary && "max-h-56 overflow-y-auto")}>
             {(w.summary ? summaryRows(w.summary, t) : Object.entries(w.action ?? {})).map(([k, v]) => (
               <div key={k} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-3">
                 <dt className="truncate text-muted-foreground">{k}</dt>

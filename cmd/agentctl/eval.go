@@ -27,6 +27,7 @@ type evalReport struct {
 	Action   bool              `json:"action"`
 	Output   json.RawMessage   `json:"output,omitempty"`
 	Outcome  *string           `json:"outcome,omitempty"` // the result the model named
+	Attempts int               `json:"attempts"`          // model steps: 2 when the first answer was sent back
 	Checks   []pkg.CheckResult `json:"checks"`
 	Seconds  float64           `json:"seconds"`
 	Usage    struct {
@@ -169,7 +170,11 @@ func printReport(r evalReport, asJSON bool) {
 	case !r.Pass:
 		mark = "FAIL"
 	}
-	fmt.Printf("%-5s %s/%s  %.0fs  %d+%d tokens\n", mark, r.Scenario, r.Case, r.Seconds, r.Usage.InputTokens, r.Usage.OutputTokens)
+	retry := ""
+	if r.Attempts > 1 {
+		retry = fmt.Sprintf("  %d attempts", r.Attempts)
+	}
+	fmt.Printf("%-5s %s/%s  %.0fs  %d+%d tokens%s\n", mark, r.Scenario, r.Case, r.Seconds, r.Usage.InputTokens, r.Usage.OutputTokens, retry)
 	if r.Error != "" {
 		fmt.Printf("      %s\n", r.Error)
 	}
