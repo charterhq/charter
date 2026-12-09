@@ -13,7 +13,10 @@ import (
 func TestChecksLoad(t *testing.T) {
 	const scn = "scenarios/classify/scenario.yml"
 	const dir = "scenarios/classify/"
+	// the example checks its result already: each case starts from a scenario without checks
 	withChecks := func(m fstest.MapFS, spec string) {
+		replace(m, scn, "  checks: {template: checks.tmpl}\n", "")
+		delete(m, dir+"checks.tmpl")
 		replace(m, scn, "  level: 1\n", "  level: 1\n"+spec)
 	}
 	t.Run("ok", func(t *testing.T) {
