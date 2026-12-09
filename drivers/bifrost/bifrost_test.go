@@ -780,3 +780,26 @@ func TestRejectedAnswer(t *testing.T) {
 		t.Fatal("the journal does not show the rejected answer")
 	}
 }
+
+// A new attempt gets what earlier ones read: the function, its arguments and the answer.
+func TestAlreadyRead(t *testing.T) {
+	var got struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &got)
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"{}"},"finish_reason":"stop"}],"usage":{}}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "x"}})
+	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast", Input: json.RawMessage(`{}`),
+		Sources: []driver.Source{{Tool: "wiki.get_page", Args: json.RawMessage(`{"id":"100"}`), Text: `{"body":"limit 100"}`, Cut: true}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	user := got.Messages[1]["content"].(string)
+	if !strings.Contains(user, "Already read in this run") || !strings.Contains(user, `- wiki.get_page {"id":"100"} (cut) -> {"body":"limit 100"}`) {
+		t.Fatalf("user message:\n%s", user)
+	}
+}

@@ -256,6 +256,7 @@ export const en = {
         problems: (attempt: number, list: string) => `Check of the result, attempt ${attempt}, sent back to the model: ${list}`,
         warnings: (list: string) => `warnings: ${list}`,
         counts: (list: string) => `counted: ${list}`,
+        quotes: (checked: number, failed: number) => `quotes: ${checked} checked, ${failed} failed`,
       },
       failureNotice: "The run gave no answer: a notice of the failure went where it answers",
       failureNoticeLost: (error: string) => `The run gave no answer, and the notice of the failure was not delivered: ${error}`,

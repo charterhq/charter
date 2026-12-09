@@ -213,7 +213,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			}})
 		}
 	}
-	pre := preamble(unavailable, req.AlreadyDone)
+	pre := preamble(unavailable, req.AlreadyDone, req.Sources)
 	msgs := []chatMessage{
 		{Role: "system", Content: system},
 		{Role: "user", Content: userContent(req, pre)},
@@ -283,7 +283,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 
 // preamble opens the first user message: tools the step cannot use and calls with side effects earlier
 // attempts made, so the model does not repeat what is done.
-func preamble(unavailable []driver.ToolNote, done []driver.DoneCall) string {
+func preamble(unavailable []driver.ToolNote, done []driver.DoneCall, read []driver.Source) string {
 	var b strings.Builder
 	if len(unavailable) > 0 {
 		parts := make([]string, 0, len(unavailable))
@@ -305,6 +305,16 @@ func preamble(unavailable []driver.ToolNote, done []driver.DoneCall) string {
 	}
 	if len(failed) > 0 {
 		b.WriteString("Failed earlier in this run (may be repeated):\n" + strings.Join(failed, "\n") + "\n")
+	}
+	if len(read) > 0 {
+		b.WriteString("Already read in this run (do not call again for the same; the answers as you got them):\n")
+		for _, s := range read {
+			note := ""
+			if s.Cut {
+				note = " (cut)"
+			}
+			b.WriteString(fmt.Sprintf("- %s %s%s -> %s\n", s.Tool, s.Args, note, s.Text))
+		}
 	}
 	if b.Len() > 0 {
 		b.WriteString("\n")

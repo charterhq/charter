@@ -259,6 +259,7 @@ export const ru: Messages = {
         problems: (attempt: number, list: string) => `Проверка результата, попытка ${attempt}, ответ возвращен модели: ${list}`,
         warnings: (list: string) => `предупреждения: ${list}`,
         counts: (list: string) => `подсчет: ${list}`,
+        quotes: (checked: number, failed: number) => `цитаты: проверено ${checked}, не прошло ${failed}`,
       },
       failureNotice: "Ответа нет: уведомление о сбое ушло туда, куда отвечает агент",
       failureNoticeLost: (error: string) => `Ответа нет, и уведомление о сбое не доставлено: ${error}`,

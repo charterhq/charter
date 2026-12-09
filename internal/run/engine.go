@@ -30,7 +30,10 @@ type Config struct {
 	FetchPollInterval time.Duration
 	FetchCooldown     time.Duration
 	StepTimeout       time.Duration
-	ShipInterval      time.Duration
+	// SourcesMaxBytes bounds the text of what the model read in one run that the core keeps for the
+	// checks of the result and a new attempt; 0 means DefaultSourcesMaxBytes.
+	SourcesMaxBytes int
+	ShipInterval    time.Duration
 	// RescueAfter returns jobs of a crashed process to the queue.
 	RescueAfter time.Duration
 	Logger      *slog.Logger
@@ -89,9 +92,10 @@ type Engine struct {
 	bodiesOff    bool
 	rescueAfter  time.Duration
 
-	mask    *secret.Set
-	pkgs    Packages
-	catalog CatalogBase
+	mask       *secret.Set
+	sourcesMax int
+	pkgs       Packages
+	catalog    CatalogBase
 
 	// hooks of tests (export_test.go); nil in production
 	stepWriteHook func(context.Context) error
@@ -162,7 +166,10 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
 		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
-		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff}
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes}
+	if e.sourcesMax <= 0 {
+		e.sourcesMax = DefaultSourcesMaxBytes
+	}
 
 	workers := river.NewWorkers()
 	river.AddWorker(workers, &stepWorker{e: e})

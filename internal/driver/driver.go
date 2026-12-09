@@ -41,6 +41,9 @@ type StepRequest struct {
 	Feedback []string
 	// Rejected is the answer of the previous attempt the feedback is about, as the model gave it.
 	Rejected json.RawMessage
+	// Sources are what the model read in earlier attempts of the run, as it got it: a new attempt
+	// knows it without calling again.
+	Sources []Source
 	// Traceparent links calls made by the driver to the run trace (W3C header value).
 	Traceparent string
 	// Attachments are files people attached to the conversation that the model should see, in the
@@ -99,6 +102,15 @@ type CallMessage struct {
 	ToolCalls  []CallTool `json:"tool_calls,omitempty"`
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 	Files      []CallFile `json:"files,omitempty"`
+}
+
+// Source is the answer of a function the model read in an earlier attempt of the run.
+type Source struct {
+	Tool string
+	Args json.RawMessage
+	Text string
+	// Cut: the model got the answer cut.
+	Cut bool
 }
 
 // Sources of a CallMessage.

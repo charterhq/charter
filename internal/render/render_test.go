@@ -3,6 +3,8 @@ package render
 import (
 	"encoding/json"
 	"testing"
+
+	"github.com/charterhq/charter/internal/quote"
 )
 
 func TestHelpers(t *testing.T) {
@@ -56,21 +58,46 @@ func TestChecks(t *testing.T) {
    `
 	run := Run{Params: map[string]any{"max": 1}}
 	bad := json.RawMessage(`{"verdict":"ok","score":4,"findings":[{"severity":"critical"},{"severity":"minor"}]}`)
-	problems, warnings, err := Checks(tmpl, run, nil, bad)
+	res, err := Checks(tmpl, run, nil, bad, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(problems) != 2 || problems[0] != "verdict must be blockers: 1 critical" || problems[1] != "score above 3" {
-		t.Fatalf("problems %q", problems)
+	if len(res.Problems) != 2 || res.Problems[0] != "verdict must be blockers: 1 critical" || res.Problems[1] != "score above 3" {
+		t.Fatalf("problems %q", res.Problems)
 	}
-	if len(warnings) != 1 || warnings[0] != "2 findings, more than 1" {
-		t.Fatalf("warnings %q", warnings)
+	if len(res.Warnings) != 1 || res.Warnings[0] != "2 findings, more than 1" {
+		t.Fatalf("warnings %q", res.Warnings)
 	}
 	good := json.RawMessage(`{"verdict":"blockers","score":3,"findings":[{"severity":"critical"}]}`)
-	if problems, warnings, err := Checks(tmpl, run, nil, good); err != nil || problems != nil || warnings != nil {
-		t.Fatalf("clean result: %q %q %v", problems, warnings, err)
+	if res, err := Checks(tmpl, run, nil, good, nil); err != nil || res.Problems != nil || res.Warnings != nil {
+		t.Fatalf("clean result: %+v %v", res, err)
 	}
-	if _, _, err := Checks(`{{ index .output.findings 5 }}`, run, nil, good); err == nil {
+	if _, err := Checks(`{{ index .output.findings 5 }}`, run, nil, good, nil); err == nil {
 		t.Fatal("a template that fails must return the error")
+	}
+}
+
+// quote searches a text in what the model got; source narrows the calls by an argument.
+func TestChecksQuote(t *testing.T) {
+	sources := []quote.Source{
+		{Kind: "input", Text: `{"key":"DOC-1"}`},
+		{Kind: "call", Tool: "wiki.get_page", Args: map[string]any{"id": "100"}, Text: `{"body":"answers within two seconds"}`},
+		{Kind: "call", Tool: "wiki.get_page", Args: map[string]any{"id": "200"}, Text: `{"body":"general rules"}`},
+	}
+	const tmpl = `{{- range $i, $f := .output.findings }}{{ with quote $f.quote (source "wiki.get_page" "id" $.output.pages) }}finding {{ add $i 1 }}: quote {{ . }}
+{{ end }}{{ end -}}`
+	out := json.RawMessage(`{"pages":["100"],"findings":[{"quote":"Answers within two seconds."},{"quote":"general rules"},{"quote":"never said"}]}`)
+	res, err := Checks(tmpl, Run{}, nil, out, sources)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Problems) != 2 || res.Problems[0] != "finding 2: quote other_source" || res.Problems[1] != "finding 3: quote not_found" {
+		t.Fatalf("problems %q", res.Problems)
+	}
+	if res.QuotesChecked != 3 || res.Quotes[quote.Found] != 1 || res.Quotes[quote.OtherSource] != 1 || res.Quotes[quote.NotFound] != 1 {
+		t.Fatalf("quotes %d %v", res.QuotesChecked, res.Quotes)
+	}
+	if _, err := Checks(`{{ quote "x" 5 }}`, Run{}, nil, out, sources); err == nil {
+		t.Fatal("a source that is not a source must fail the template")
 	}
 }

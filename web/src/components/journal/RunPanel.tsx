@@ -58,6 +58,8 @@ function checksText(data: Record<string, unknown>, t: ReturnType<typeof useT>): 
   if (warnings.length) parts.push(c.warnings(warnings.join("; ")));
   const counts = data.counts && typeof data.counts === "object" ? Object.entries(data.counts as Record<string, number>) : [];
   if (counts.length) parts.push(c.counts(counts.map(([k, n]) => `${k || "–"} ${n}`).join(", ")));
+  const q = (data.quotes ?? {}) as { checked?: number; by_outcome?: Record<string, number> };
+  if (q.checked) parts.push(c.quotes(q.checked, q.checked - Number(q.by_outcome?.found ?? 0)));
   return parts.join(" · ");
 }
 

@@ -34,6 +34,8 @@ type Model struct {
 	SpentSteps []int
 	// Rejected are the rejected answers each call got with its feedback, per call.
 	Rejected []json.RawMessage
+	// Read are what earlier attempts read that each call got, per call.
+	Read [][]driver.Source
 	// Steps are what each call reports through Progress before it answers, per call.
 	Steps [][]driver.StepEvent
 	// Pause waits before an event of the kind, as the work it stands for would take; it waits even
@@ -123,6 +125,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.Schemas = append(m.Schemas, req.OutputSchema)
 	m.Spent = append(m.Spent, req.ToolCallsSpent)
 	m.Rejected = append(m.Rejected, req.Rejected)
+	m.Read = append(m.Read, req.Sources)
 	m.SpentSteps = append(m.SpentSteps, req.ModelCallsSpent)
 	n := m.Calls
 	block := m.Block && n == 1
@@ -196,6 +199,8 @@ type Tools struct {
 	Args    []string
 	Defs    []driver.ToolDef
 	Results map[string]string
+	// Answers, when set, are returned per tool name and arguments ("tool {args}") before Results.
+	Answers map[string]string
 	Errors  map[string]string
 	// Failures are returned one per call, in order, before Errors and Results apply.
 	Failures map[string][]error
@@ -269,6 +274,9 @@ func (t *Tools) Call(_ context.Context, s driver.ToolScope, tool string, args js
 	}
 	if e, ok := t.Errors[tool]; ok {
 		return nil, errors.New(e)
+	}
+	if r, ok := t.Answers[tool+" "+string(args)]; ok {
+		return json.RawMessage(r), nil
 	}
 	if r, ok := t.Results[tool]; ok {
 		return json.RawMessage(r), nil

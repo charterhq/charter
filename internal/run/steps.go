@@ -476,7 +476,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Progress: e.observe(ctx, r, w),
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
-		req.ToolPort = e.drv.Tools.For(e.toolScope(r, driver.ViaLoop))
+		req.ToolPort = readingPort{ScopedTools: e.drv.Tools.For(e.toolScope(r, driver.ViaLoop)),
+			sink: runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, mask: e.mask.JSON}
+		// a new attempt knows what earlier ones read, without calling again
+		calls, err := e.readCalls(ctx, r.ID.String())
+		if err != nil {
+			return outcome{}, err
+		}
+		req.Sources = readSources(calls)
 		// every attempt and every entry: a call of an earlier one with an unknown outcome stops the run
 		// before the model could repeat it; the done ones go to the model as "already done"
 		if out, stop, err := e.toolHistory(ctx, r, &req); err != nil || stop {
@@ -543,7 +550,7 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 	// the checks of the result go after its schema; their event is written whatever they find
 	var checked func(ctx context.Context, tx pgx.Tx) error
 	if problem == "" && r.Scn.Checks != nil {
-		res, err := e.checkResult(r)
+		res, err := e.checkResult(ctx, r)
 		checked = func(ctx context.Context, tx pgx.Tx) error { return e.writeEvent(ctx, tx, res.event(r)) }
 		if err != nil {
 			return outcome{next: Recording, status: StatusFailed, errText: "checks of the result: " + err.Error(), apply: checked}
@@ -926,6 +933,10 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 		}
 		// the started calls guard only the attempts of a running run
 		if _, err := tx.Exec(ctx, `DELETE FROM tool_calls_started WHERE run_id = $1`, r.ID); err != nil {
+			return err
+		}
+		// what the model read serves the checks and the attempts of a running run only
+		if _, err := tx.Exec(ctx, `DELETE FROM run_sources WHERE run_id = $1`, r.ID); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `

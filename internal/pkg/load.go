@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"text/template/parse"
 	"time"
 
 	"github.com/santhosh-tekuri/jsonschema/v6"
@@ -618,6 +619,9 @@ func loadChecks(fsys fs.FS, dir string, s *Scenario, ps *Problems) {
 	if c := s.Spec.Checks; c != nil {
 		if text, ok := read(c.Template, "checks"); ok {
 			s.ChecksText = text
+			for _, msg := range quoteSources(text, s.Spec.Tools) {
+				ps.add(path.Join(dir, c.Template), "%s", msg)
+			}
 		}
 		if n := c.Count; n != nil && s.OutputSchema != nil {
 			if !schemaHasItemField(s.OutputSchema, n.Items, n.By) {
@@ -663,4 +667,91 @@ func schemaHasItemField(schema json.RawMessage, items, field string) bool {
 	}
 	_, ok = p.Items.Properties[field]
 	return ok
+}
+
+// quoteSources checks the sources the quote and source functions of a checks template name: strings
+// the scenario knows – "input", "knowledge" or one of its tools.
+func quoteSources(text string, tools []string) []string {
+	t, err := render.Parse("checks", text)
+	if err != nil || t.Tree == nil {
+		return nil
+	}
+	known := func(fn string) bool {
+		ref, _, _ := strings.Cut(fn, ".")
+		for _, tl := range tools {
+			if tl == fn || tl == ref || tl == ref+".*" {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	var walk func(n parse.Node)
+	walk = func(n parse.Node) {
+		switch x := n.(type) {
+		case *parse.ListNode:
+			if x == nil {
+				return
+			}
+			for _, c := range x.Nodes {
+				walk(c)
+			}
+		case *parse.ActionNode:
+			walk(x.Pipe)
+		case *parse.PipeNode:
+			if x == nil {
+				return
+			}
+			for _, c := range x.Cmds {
+				walk(c)
+			}
+		case *parse.IfNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.RangeNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.WithNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.TemplateNode:
+			walk(x.Pipe)
+		case *parse.CommandNode:
+			if len(x.Args) > 0 {
+				if id, ok := x.Args[0].(*parse.IdentifierNode); ok {
+					switch id.Ident {
+					case "quote":
+						for _, a := range x.Args[min(2, len(x.Args)):] {
+							switch v := a.(type) {
+							case *parse.StringNode:
+								if v.Text != "input" && v.Text != "knowledge" && !known(v.Text) {
+									out = append(out, fmt.Sprintf("quote: %q is not \"input\", \"knowledge\" or a tool of the scenario", v.Text))
+								}
+							case *parse.PipeNode:
+							default:
+								out = append(out, fmt.Sprintf("quote: a source is a string or (source ...), not %s", a))
+							}
+						}
+					case "source":
+						if len(x.Args) < 2 {
+							break
+						}
+						if v, ok := x.Args[1].(*parse.StringNode); !ok {
+							out = append(out, fmt.Sprintf("source: the function is a string, not %s", x.Args[1]))
+						} else if !known(v.Text) {
+							out = append(out, fmt.Sprintf("source: %q is not a tool of the scenario", v.Text))
+						}
+					}
+				}
+			}
+			for _, a := range x.Args {
+				walk(a)
+			}
+		}
+	}
+	walk(t.Tree.Root)
+	return out
 }

@@ -22,6 +22,8 @@ import (
 	"strings"
 	"text/template"
 	"unicode/utf8"
+
+	"github.com/charterhq/charter/internal/quote"
 )
 
 // Template blocks.
@@ -146,8 +148,11 @@ var funcs = template.FuncMap{
 		}
 		return v
 	},
-	"join":    join,
-	"where":   where,
+	"join":  join,
+	"where": where,
+	// quote and source work in the checks of a result (Checks); elsewhere every quote is unverifiable
+	"quote":   func(string, ...any) string { return quote.Unverifiable },
+	"source":  source,
 	"replace": func(old, repl, s string) string { return strings.ReplaceAll(s, old, repl) },
 	"printf":  fmt.Sprintf,
 	"short": func(s string, n int) string {
@@ -334,18 +339,40 @@ func where(field string, value any, v any) []any {
 // WarningPrefix starts a line of the checks template that is a warning, not a problem.
 const WarningPrefix = "warning: "
 
+// CheckResult is what the checks template of a scenario found in a result.
+type CheckResult struct {
+	Problems []string
+	Warnings []string
+	// Quotes counts the calls of quote by their outcome; QuotesChecked is their number.
+	QuotesChecked int
+	Quotes        map[string]int
+}
+
 // Checks runs the checks template of a scenario over a result: every non-empty line of its output is
 // a problem, a line that starts with WarningPrefix is a warning. Whole numbers of the JSON are ints
-// here, so that gt and eq compare them with numbers written in the template.
-func Checks(text string, run Run, input, output json.RawMessage) (problems, warnings []string, err error) {
+// here, so that gt and eq compare them with numbers written in the template. quote searches a text in
+// sources: what the model got in the run.
+func Checks(text string, run Run, input, output json.RawMessage, sources []quote.Source) (CheckResult, error) {
+	var res CheckResult
 	t, err := Parse("checks", text)
 	if err != nil {
-		return nil, nil, err
+		return res, err
 	}
+	res.Quotes = map[string]int{quote.Found: 0, quote.OtherSource: 0, quote.NotFound: 0, quote.Unverifiable: 0}
+	t.Funcs(template.FuncMap{"quote": func(q string, src ...any) (string, error) {
+		allowed, err := filter(src)
+		if err != nil {
+			return "", err
+		}
+		out := quote.Find(q, sources, allowed)
+		res.QuotesChecked++
+		res.Quotes[out]++
+		return out, nil
+	}})
 	data := map[string]any{"run": toMap(run), "input": decodeInts(input), "output": decodeInts(output), "params": run.Params}
 	var buf bytes.Buffer
 	if err := t.Execute(&buf, data); err != nil {
-		return nil, nil, err
+		return res, err
 	}
 	for _, l := range strings.Split(buf.String(), "\n") {
 		l = strings.TrimSpace(l)
@@ -353,13 +380,46 @@ func Checks(text string, run Run, input, output json.RawMessage) (problems, warn
 		case l == "":
 		case strings.HasPrefix(l, WarningPrefix):
 			if w := strings.TrimSpace(strings.TrimPrefix(l, WarningPrefix)); w != "" {
-				warnings = append(warnings, w)
+				res.Warnings = append(res.Warnings, w)
 			}
 		default:
-			problems = append(problems, l)
+			res.Problems = append(res.Problems, l)
 		}
 	}
-	return problems, warnings, nil
+	return res, nil
+}
+
+// source is a source of a quote: the calls of a function whose argument is one of the values.
+func source(tool, arg string, values any) quote.Allow {
+	a := quote.Allow{Tool: tool, Arg: arg}
+	for _, v := range asList(values) {
+		a.Values = append(a.Values, fmt.Sprint(v))
+	}
+	if s, ok := values.(string); ok {
+		a.Values = []string{s}
+	}
+	return a
+}
+
+// filter reads the sources a quote may come from: "input", "knowledge", a function, or source.
+func filter(src []any) (quote.Filter, error) {
+	var f quote.Filter
+	for _, s := range src {
+		switch x := s.(type) {
+		case quote.Allow:
+			f = append(f, x)
+		case string:
+			switch x {
+			case "input", "knowledge":
+				f = append(f, quote.Allow{Kind: x})
+			default:
+				f = append(f, quote.Allow{Tool: x})
+			}
+		default:
+			return nil, fmt.Errorf("quote: a source is \"input\", \"knowledge\", a function or source, got %T", s)
+		}
+	}
+	return f, nil
 }
 
 // decodeInts decodes JSON with whole numbers as ints and the rest as float64.

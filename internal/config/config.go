@@ -87,6 +87,20 @@ func StepTimeout() (time.Duration, error) {
 	return d, nil
 }
 
+// RunSourcesMaxBytes reads CHARTER_RUN_SOURCES_MAX_BYTES: how much of what the model read in one run
+// the core keeps for the checks of the result and a new attempt. Unset means 4 MiB.
+func RunSourcesMaxBytes() (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_RUN_SOURCES_MAX_BYTES"))
+	if v == "" {
+		return 4 << 20, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 0 || n > 64<<20 {
+		return 0, fmt.Errorf("CHARTER_RUN_SOURCES_MAX_BYTES must be a number of bytes from 0 to %d, got %q", 64<<20, v)
+	}
+	return n, nil
+}
+
 // BodyRetentionDays reads CHARTER_JOURNAL_BODY_RETENTION_DAYS: how many days the bodies of steps of
 // every run are kept. Unset means 30; 0 keeps them forever.
 func BodyRetentionDays() (int, error) {

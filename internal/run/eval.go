@@ -63,6 +63,11 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		// an evaluation sees the functions to read only: nothing it does writes
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval})
 	}
+	// what the model reads in the case: an evaluation has no run to keep it in
+	read := &memSink{left: e.sourcesMax}
+	if req.ToolPort != nil {
+		req.ToolPort = readingPort{ScopedTools: req.ToolPort, sink: read, mask: e.mask.JSON}
+	}
 	runParams := evalParams(scn, conn, params)
 	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog)
 	if err != nil {
@@ -82,11 +87,12 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output)
 		}
 		if res.Problem == "" && scn.Checks != nil {
-			problems, _, err := render.Checks(scn.Checks.Template, render.Run{Agent: agent, Scenario: scn.Name, Params: runParams}, input, res.Output)
+			sources := append(baseSources(input, prompt, nil), read.sources()...)
+			cr, err := render.Checks(scn.Checks.Template, render.Run{Agent: agent, Scenario: scn.Name, Params: runParams}, input, res.Output, sources)
 			if err != nil {
 				return res, fmt.Errorf("checks of the result: %w", err)
 			}
-			res.Problem = strings.Join(problems, "\n- ")
+			res.Problem = strings.Join(cr.Problems, "\n- ")
 		}
 		if res.Problem == "" {
 			break
@@ -96,6 +102,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 		req.Feedback = []string{res.Problem}
 		req.Rejected = out.Output
+		req.Sources = readSources(read.sources())
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
 	}
 	if res.Problem == "" && scn.Autonomy == "act" && scn.Action != "" {

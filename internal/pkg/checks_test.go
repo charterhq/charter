@@ -19,7 +19,7 @@ func TestChecksLoad(t *testing.T) {
 	t.Run("ok", func(t *testing.T) {
 		m := example(t)
 		withChecks(m, "  checks: {template: checks.tmpl}\n")
-		m[dir+"checks.tmpl"] = &fstest.MapFile{Data: []byte(`{{ if eq .output.queue "l1" }}l1 is closed{{ end }}`)}
+		m[dir+"checks.tmpl"] = &fstest.MapFile{Data: []byte(`{{ if eq .output.queue "l1" }}l1 is closed{{ end }}{{ with quote .output.reason "input" "knowledge" }}{{ . }}{{ end }}`)}
 		p, problems := pkg.Load(m)
 		if problems != nil {
 			t.Fatal(problems)
@@ -40,6 +40,9 @@ func TestChecksLoad(t *testing.T) {
 		{"count of no array", "  checks: {template: checks.tmpl, count: {items: reason, by: x}}\n", "checks.tmpl", "", "checks.count: reason is not a top-level array"},
 		{"render without an action", "  action_render: [{field: body, template: body.tmpl}]\n", "body.tmpl", "x", "action_render draws fields of an action"},
 		{"render template missing", "  action_render: [{field: body, template: body.tmpl}]\n", "", "", "action_render body template is missing"},
+		{"quote of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason "tracker.get_issue" }}`, `quote: "tracker.get_issue" is not "input", "knowledge" or a tool of the scenario`},
+		{"quote of a field", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason .output.queue }}`, "quote: a source is a string or (source ...)"},
+		{"source of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason (source "wiki.get_page" "id" "1") }}`, `source: "wiki.get_page" is not a tool of the scenario`},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			m := example(t)

@@ -283,3 +283,17 @@ func TestStepTimeoutBoundsModelCall(t *testing.T) {
 		t.Fatalf("a bad step timeout must stop the start: %v", err)
 	}
 }
+
+func TestRunSourcesMaxBytes(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want int
+		err  bool
+	}{{"", 4 << 20, false}, {"0", 0, false}, {"1048576", 1 << 20, false}, {"-1", 0, true}, {"x", 0, true}, {"999999999", 0, true}} {
+		t.Setenv("CHARTER_RUN_SOURCES_MAX_BYTES", c.env)
+		got, err := RunSourcesMaxBytes()
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %d %v", c.env, got, err)
+		}
+	}
+}
