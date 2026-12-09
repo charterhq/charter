@@ -37,6 +37,8 @@ type Package struct {
 	Knowledge map[string]string
 	// SkillFiles are the skills of the agent with the files the model gets, in the order of spec.skills.
 	SkillFiles []SkillFiles
+	// SkillRefs are the skills of skill sources: fetched when the package is published (AddSkills).
+	SkillRefs []SkillRef
 	// ObjectSchema and ObjectOpener are the files spec.object names, read.
 	ObjectSchema json.RawMessage
 	ObjectOpener string

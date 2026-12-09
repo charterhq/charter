@@ -69,3 +69,24 @@ func TestSkillProblems(t *testing.T) {
 		t.Fatalf("a skill over the limit: %v", problems)
 	}
 }
+
+// A skill of a skill source is fetched at publication: the package keeps a reference in its place.
+func TestSkillRef(t *testing.T) {
+	m := example(t)
+	replace(m, "agent.yml", "  memory: none\n", "  memory: none\n  skills:\n    - {path: skills/a}\n    - {source: team, path: skills/req-review, version: v0.4.0}\n")
+	m["skills/a/SKILL.md"] = &fstest.MapFile{Data: []byte("a")}
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	if len(p.SkillRefs) != 1 || p.SkillRefs[0].Index != 1 || p.SkillRefs[0].Name != "req-review" || p.SkillRefs[0].Files[0] != "SKILL.md" {
+		t.Fatalf("refs %+v", p.SkillRefs)
+	}
+	ps := pkg.AddSkills(p, []pkg.SkillFiles{{Index: 1, Name: "req-review", Source: "team", Files: []pkg.SkillFile{{Path: "SKILL.md", Text: "review"}}}})
+	if ps != nil || len(p.SkillFiles) != 2 || p.SkillFiles[1].Name != "req-review" {
+		t.Fatalf("added %+v %v", p.SkillFiles, ps)
+	}
+	if ps := pkg.AddSkills(p, []pkg.SkillFiles{{Index: 2, Name: "big", Files: []pkg.SkillFile{{Path: "SKILL.md", Text: strings.Repeat("x", pkg.MaxKnowledgeBytes)}}}}); ps == nil {
+		t.Fatal("a fetched skill over the limit must be a problem")
+	}
+}

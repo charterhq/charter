@@ -34,7 +34,29 @@ type Loaded struct {
 	Package *pkg.Package
 	Stored  json.RawMessage
 	Source  string // the source digest
+	// Skills are the skills the version carries; Warnings what fetching them said.
+	Skills   []run.SkillInfo
+	Warnings []string
 }
+
+// Skills fetches the skills a package names from skill sources (internal/skills.Resolver).
+type Skills interface {
+	// Stored is the compiled package of the version already published from the same source files.
+	Stored(ctx context.Context, agent, version, sourceDigest string) (json.RawMessage, error)
+	Resolve(ctx context.Context, agent string, refs []pkg.SkillRef, dryRun bool) ([]pkg.SkillFiles, []string, error)
+}
+
+// Fetch says what FromFS does with skills of skill sources.
+type Fetch int
+
+const (
+	// FetchNone leaves them out: a check of the files only.
+	FetchNone Fetch = iota
+	// FetchDry fetches them without keeping a snapshot.
+	FetchDry
+	// FetchKeep fetches them and keeps the snapshots: a publication.
+	FetchKeep
+)
 
 // UnknownFormats lists connections that name a webhook format this core has no driver for. The format
 // schema only checks the name, the installation decides which formats exist.
@@ -55,7 +77,7 @@ func UnknownFormats(p *pkg.Package, formats map[string]bool) pkg.Problems {
 
 // FromFS loads a package directory, checks it like agentctl validate and against the formats of the
 // installation (nil skips that check), and compiles it.
-func FromFS(fsys fs.FS, formats map[string]bool) (Loaded, pkg.Problems, error) {
+func FromFS(ctx context.Context, fsys fs.FS, formats map[string]bool, sk Skills, fetch Fetch) (Loaded, pkg.Problems, error) {
 	p, problems := pkg.Load(fsys)
 	if problems != nil {
 		return Loaded{}, problems, nil
@@ -65,15 +87,39 @@ func FromFS(fsys fs.FS, formats map[string]bool) (Loaded, pkg.Problems, error) {
 			return Loaded{}, missing, nil
 		}
 	}
-	stored, err := pkg.Compile(p)
-	if err != nil {
-		return Loaded{}, nil, err
-	}
 	src, err := pkg.SourceDigest(fsys)
 	if err != nil {
 		return Loaded{}, nil, err
 	}
-	return Loaded{Package: p, Stored: stored, Source: src}, nil, nil
+	l := Loaded{Package: p, Source: src}
+	if len(p.SkillRefs) > 0 && fetch != FetchNone {
+		if sk == nil {
+			return Loaded{}, pkg.Problems{{File: "agent.yml", Msg: "skills of skill sources are fetched by a core with the integrations of an installation"}}, nil
+		}
+		m := p.Agent.Metadata
+		// the same version from the same files again: its package is kept, no git is read
+		if stored, err := sk.Stored(ctx, m.Name, m.Version, src); err != nil {
+			return Loaded{}, nil, err
+		} else if stored != nil {
+			var st pkg.Stored
+			_ = json.Unmarshal(stored, &st)
+			l.Stored, l.Skills = stored, st.Skills
+			return l, nil, nil
+		}
+		fetched, warnings, err := sk.Resolve(ctx, m.Name, p.SkillRefs, fetch == FetchDry)
+		if err != nil {
+			return Loaded{}, nil, err
+		}
+		if ps := pkg.AddSkills(p, fetched); ps != nil {
+			return Loaded{}, ps, nil
+		}
+		l.Warnings = warnings
+	}
+	if l.Stored, err = pkg.Compile(p); err != nil {
+		return Loaded{}, nil, err
+	}
+	l.Skills = pkg.SkillInfos(p.SkillFiles)
+	return l, nil, nil
 }
 
 // Files turns the files of an object into a package directory.
@@ -117,16 +163,22 @@ type Publisher struct {
 	Warnings func(agent string, stored []byte) []string
 	// URL is the public address of the core, for the link of the artifact; empty leaves the link out.
 	URL string
+	// Skills fetches skills of skill sources; nil refuses packages that name them.
+	Skills Skills
 }
 
 var _ run.Packages = (*Publisher)(nil)
 
-func (p *Publisher) load(files []run.PublishFile) (Loaded, error) {
+func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch) (Loaded, error) {
 	fsys, err := Files(files)
 	if err != nil {
 		return Loaded{}, err
 	}
-	l, problems, err := FromFS(fsys, p.Formats)
+	l, problems, err := FromFS(ctx, fsys, p.Formats, p.Skills, fetch)
+	var se interface{ Status() int }
+	if errors.As(err, &se) {
+		return Loaded{}, &run.PublishError{Code: "invalid", Msg: err.Error()}
+	}
 	if err != nil {
 		return Loaded{}, &run.PublishError{Code: "invalid", Msg: err.Error()}
 	}
@@ -201,7 +253,8 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !cur.exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
 		Skills: []run.SkillInfo{}}
-	s.Skills = append(s.Skills, pkg.SkillInfos(l.Package.SkillFiles)...)
+	s.Skills = append(s.Skills, l.Skills...)
+	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
@@ -271,13 +324,13 @@ func registryErr(err error) error {
 
 // Check says whether the files load as a package; the registry is not read.
 func (p *Publisher) Check(files []run.PublishFile) error {
-	_, err := p.load(files)
+	_, err := p.load(context.Background(), files, FetchNone)
 	return err
 }
 
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, objectAgent string, objectID uuid.UUID) (run.PublishSummary, error) {
-	l, err := p.load(files)
+	l, err := p.load(ctx, files, FetchDry)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
@@ -295,7 +348,7 @@ func (p *Publisher) MayPublish(ctx context.Context, files []run.PublishFile, by 
 	if platform {
 		return nil
 	}
-	l, err := p.load(files)
+	l, err := p.load(ctx, files, FetchNone)
 	if err != nil {
 		return err
 	}
@@ -318,7 +371,7 @@ func (p *Publisher) MayPublish(ctx context.Context, files []run.PublishFile, by 
 // not pass each other. The team and the owner of an existing agent stay; a new one is owned by who
 // confirmed it.
 func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, objectID uuid.UUID, by string) (json.RawMessage, error) {
-	l, err := p.load(files)
+	l, err := p.load(ctx, files, FetchKeep)
 	if err != nil {
 		return nil, err
 	}

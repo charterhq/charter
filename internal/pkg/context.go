@@ -55,25 +55,7 @@ func loadKnowledge(fsys fs.FS, p *Package, ps *Problems) {
 		}
 	}
 	loadSkills(fsys, p, ps)
-	skills := 0
-	for _, s := range p.SkillFiles {
-		for _, f := range s.Files {
-			skills += len(f.Text)
-		}
-	}
-	if total+skills > MaxKnowledgeBytes {
-		var sizes []string
-		for _, s := range p.SkillFiles {
-			n := 0
-			for _, f := range s.Files {
-				n += len(f.Text)
-			}
-			sizes = append(sizes, fmt.Sprintf("skill %s %d KiB", s.Name, n>>10))
-		}
-		sizes = append(sizes, fmt.Sprintf("knowledge %d KiB", total>>10))
-		ps.add("knowledge", "knowledge and skills take %d KiB, more than %d KiB (%s): give the agent a tool that searches them",
-			(total+skills)>>10, MaxKnowledgeBytes>>10, strings.Join(sizes, ", "))
-	}
+	checkKnowledgeLimit(p, ps)
 	if entries, err := fs.ReadDir(fsys, "knowledge"); err == nil {
 		for _, e := range entries {
 			if f := "knowledge/" + e.Name(); !e.IsDir() && p.Knowledge[f] == "" && !named(p, f) {
@@ -190,4 +172,27 @@ func knowledgeDocs(p *Package, ks []Knowledge) []run.Doc {
 		out = append(out, run.Doc{Path: f, Text: p.Knowledge[f]})
 	}
 	return out
+}
+
+// checkKnowledgeLimit checks that the knowledge and the files of the skills fit the limit together.
+func checkKnowledgeLimit(p *Package, ps *Problems) {
+	total, skills := 0, 0
+	for _, t := range p.Knowledge {
+		total += len(t)
+	}
+	var sizes []string
+	for _, s := range p.SkillFiles {
+		n := 0
+		for _, f := range s.Files {
+			n += len(f.Text)
+		}
+		skills += n
+		sizes = append(sizes, fmt.Sprintf("skill %s %d KiB", s.Name, n>>10))
+	}
+	if total+skills <= MaxKnowledgeBytes {
+		return
+	}
+	sizes = append(sizes, fmt.Sprintf("knowledge %d KiB", total>>10))
+	ps.add("knowledge", "knowledge and skills take %d KiB, more than %d KiB (%s): give the agent a tool that searches them",
+		(total+skills)>>10, MaxKnowledgeBytes>>10, strings.Join(sizes, ", "))
 }

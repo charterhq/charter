@@ -51,7 +51,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.identities", Executed, ""},
 	{"Agent", "spec.tools", Executed, "MCP servers of the integrations registry; access decides what the model and the action may call"},
 	{"Agent", "spec.skills", Executed, "folders of the package go to the model as instructions, within the knowledge limit"},
-	{"Agent", "spec.skills.source", Unsupported, "skills from git come in a later release"},
+	{"Agent", "spec.skills.source", Executed, "the core fetches the folder of a skill source at the tag when the package is published"},
 	{"Agent", "spec.knowledge.builtin=catalog", Executed, "the core writes what the installation can run when the model step starts"},
 	{"Agent", "spec.knowledge.path", Executed, "files under knowledge/ go into the model context, 256 KiB per agent"},
 	{"Agent", "spec.budgets.timeout", Unenforced, "a step is limited by the core step timeout, not by the run budget"},

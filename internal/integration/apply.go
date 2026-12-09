@@ -53,21 +53,30 @@ type Env struct {
 
 // Result is the answer of an apply.
 type Result struct {
-	Applied      bool             `json:"applied"`
-	Unchanged    bool             `json:"unchanged"`
-	Skipped      bool             `json:"skipped,omitempty"`
-	BaseRevision string           `json:"base_revision"`
-	Revision     string           `json:"revision"`
-	Source       string           `json:"source"`
-	Diff         Diff             `json:"diff"`
-	Secrets      []SecretReport   `json:"secrets"`
-	Servers      []ServerReport   `json:"servers"`
-	Agents       []AgentReport    `json:"agents"`
-	LoopAccess   []Access         `json:"loop_access"`
-	Unreferenced []string         `json:"unreferenced_bindings"`
-	TwoRefs      []string         `json:"two_refs"`
-	Warnings     []string         `json:"warnings"`
-	checked      map[string][]def `json:"-"`
+	Applied      bool           `json:"applied"`
+	Unchanged    bool           `json:"unchanged"`
+	Skipped      bool           `json:"skipped,omitempty"`
+	BaseRevision string         `json:"base_revision"`
+	Revision     string         `json:"revision"`
+	Source       string         `json:"source"`
+	Diff         Diff           `json:"diff"`
+	Secrets      []SecretReport `json:"secrets"`
+	Servers      []ServerReport `json:"servers"`
+	Agents       []AgentReport  `json:"agents"`
+	LoopAccess   []Access       `json:"loop_access"`
+	Unreferenced []string       `json:"unreferenced_bindings"`
+	TwoRefs      []string       `json:"two_refs"`
+	Warnings     []string       `json:"warnings"`
+	// SkillSources are the skill sources of the file: name and address.
+	SkillSources []SkillSourceReport `json:"skill_sources"`
+	checked      map[string][]def    `json:"-"`
+}
+
+// SkillSourceReport is a skill source of the file as apply reports it.
+type SkillSourceReport struct {
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Auth string `json:"auth"`
 }
 
 // Diff is what an apply changes.
@@ -184,6 +193,10 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, body []byte, who Caller, opt
 		if a.Via == ViaLoop {
 			res.LoopAccess = append(res.LoopAccess, a)
 		}
+	}
+	res.SkillSources = []SkillSourceReport{}
+	for _, s := range d.SkillSources {
+		res.SkillSources = append(res.SkillSources, SkillSourceReport{Name: s.Name, URL: s.URL, Auth: s.Auth.Type})
 	}
 	return res, write(ctx, pool, d, who, opt, plan, res, env)
 }
@@ -513,7 +526,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if base == "" {
 		base = NoRevision
 	}
-	target := Revision(d.Source, d.Servers, d.Secrets, d.Access)
+	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources...)
 	res.BaseRevision, res.Revision = base, target
 	if opt.OnlyIfEmpty && base != NoRevision {
 		res.Skipped = true
@@ -773,6 +786,26 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 			    read = $8, agents = $9, call_timeout_ms = $10, max_result_bytes = $11, list_ttl_s = $12, updated_by = $13, updated_at = now()`,
 			s.Name, s.URL, s.Origin, s.Gateway, refs, s.Separator, auth, read, agents, s.CallTimeout.Milliseconds(), s.MaxResultBytes,
 			int64(s.ListTTL.Seconds()), who.Name); err != nil {
+			return err
+		}
+	}
+	sourceNames := make([]string, 0, len(d.SkillSources))
+	for _, s := range d.SkillSources {
+		sourceNames = append(sourceNames, s.Name)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM skill_sources WHERE owner = 'file' AND NOT (name = ANY($1))`, sourceNames); err != nil {
+		return err
+	}
+	for _, s := range d.SkillSources {
+		auth, _ := json.Marshal(s.Auth)
+		var agents []string
+		if !s.AnyAgent {
+			agents = append([]string{}, s.Agents...)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO skill_sources (name, owner, url, origin, auth, agents, updated_by) VALUES ($1, 'file', $2, $3, $4, $5, $6)
+			ON CONFLICT (name) DO UPDATE SET owner = 'file', url = $2, origin = $3, auth = $4, agents = $5, updated_by = $6, updated_at = now()`,
+			s.Name, s.URL, s.Origin, auth, agents, who.Name); err != nil {
 			return err
 		}
 	}

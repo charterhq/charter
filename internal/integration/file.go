@@ -55,6 +55,24 @@ type File struct {
 	Secrets    []FileSecret `yaml:"secrets"`
 	Servers    []FileServer `yaml:"mcp_servers"`
 	Access     []FileAccess `yaml:"access"`
+	// SkillSources are git repositories with skills packages name by tag.
+	SkillSources []FileSkillSource `yaml:"skill_sources"`
+}
+
+// FileSkillSource is a skill source of the file: a git repository read over HTTP(S).
+type FileSkillSource struct {
+	Name   string        `yaml:"name"`
+	URL    string        `yaml:"url"`
+	Auth   FileSkillAuth `yaml:"auth"`
+	Agents Agents        `yaml:"agents"`
+}
+
+// FileSkillAuth is how the core reads a skill source: none, or basic with a user name and a secret
+// (a token of a git server goes as the password).
+type FileSkillAuth struct {
+	Type     string `yaml:"type"`
+	Username string `yaml:"username"`
+	Secret   string `yaml:"secret"`
 }
 
 // FileMeta names the source of the file.
@@ -150,7 +168,7 @@ func (a *Agents) UnmarshalYAML(n *yaml.Node) error {
 var futureKeys = []string{"model_providers", "model_classes", "channels"}
 
 // knownKeys are the top-level keys of this version.
-var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access"}
+var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access", "skill_sources"}
 
 // ParseFile reads an integrations file strictly: a key of a later spec is "unsupported", an unknown key
 // or a value of a wrong type is "invalid".

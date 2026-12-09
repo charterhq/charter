@@ -60,6 +60,37 @@ func (a Auth) HeaderName() string {
 }
 
 // Server is an MCP server of the registry.
+// SkillSource is a git repository the core reads skills from when a package names them by tag.
+type SkillSource struct {
+	Name     string    `json:"name"`
+	Owner    string    `json:"owner"`
+	URL      string    `json:"url"`
+	Origin   string    `json:"origin"`
+	Auth     SkillAuth `json:"auth"`
+	AnyAgent bool      `json:"any_agent"`
+	Agents   []string  `json:"agents"`
+}
+
+// SkillAuth is how the core reads a skill source: none, or basic with a user name and a secret.
+type SkillAuth struct {
+	Type     string `json:"type"`
+	Username string `json:"username,omitempty"`
+	Secret   string `json:"secret,omitempty"`
+}
+
+// Allows says whether the agent may read the skill source.
+func (s *SkillSource) Allows(agent string) bool {
+	if s.AnyAgent {
+		return true
+	}
+	for _, a := range s.Agents {
+		if a == agent {
+			return true
+		}
+	}
+	return false
+}
+
 type Server struct {
 	Name   string `json:"name"`
 	Owner  string `json:"owner"`

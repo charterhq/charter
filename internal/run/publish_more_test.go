@@ -91,7 +91,7 @@ func TestPublishAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, problems, err := publish.FromFS(fsys, nil)
+	l, problems, err := publish.FromFS(context.Background(), fsys, nil, nil, publish.FetchNone)
 	if err != nil || problems != nil {
 		t.Fatalf("load: %v %v", err, problems)
 	}

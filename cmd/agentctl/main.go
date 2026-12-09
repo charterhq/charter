@@ -23,7 +23,10 @@ const usage = `usage:
   agentctl eval <package-dir> [--scenario s] [--case id] [--connection c] [-j N] [--json]
                                                      run the evaluation set through the core, no publish
   agentctl fields                                    what this core does with each field of the format
-  agentctl publish <package-dir> [git-sha]           validate and publish a package to the core
+  agentctl publish <package-dir> [git-sha] [--dry-run]
+                                                     validate and publish a package to the core; --dry-run
+                                                     checks it and fetches its skills, stores nothing
+  agentctl skills forget <source> <path> <version>   forget a snapshot of a skill: the next publication fetches it again
   agentctl render <package-dir> <scenario> <output.json> [--failed error]
                                                      show the message a run would post
   agentctl suspend <agent> <reason> [connection]     switch an agent off
@@ -74,11 +77,20 @@ func run(args []string) int {
 		if len(args) < 2 {
 			break
 		}
-		sha := ""
-		if len(args) > 2 {
-			sha = args[2]
+		sha, dry := "", false
+		for _, a := range args[2:] {
+			if a == "--dry-run" {
+				dry = true
+			} else {
+				sha = a
+			}
 		}
-		return publish(args[1], sha)
+		return publish(args[1], sha, dry)
+	case "skills":
+		if len(args) == 5 && args[1] == "forget" {
+			q := url.Values{"source": {args[2]}, "path": {args[3]}, "version": {args[4]}}
+			return apiCall(http.MethodDelete, "/v1/skills/snapshots?"+q.Encode(), nil)
+		}
 	case "render":
 		if len(args) < 4 {
 			break
@@ -265,7 +277,7 @@ func renderCmd(dir, scenario, outputFile, failed string) int {
 }
 
 // publish checks the package locally first (same loader as the core), then sends it as tar.gz.
-func publish(dir, sha string) int {
+func publish(dir, sha string, dry bool) int {
 	p, problems := pkg.Load(os.DirFS(dir))
 	if problems != nil {
 		fmt.Fprintf(os.Stderr, "package has problems:\n%v\n", problems)
@@ -282,7 +294,11 @@ func publish(dir, sha string) int {
 		fmt.Fprintln(os.Stderr, "CHARTER_URL and CHARTER_TOKEN must be set")
 		return 2
 	}
-	req, err := http.NewRequest(http.MethodPost, base+"/v1/packages?git_sha="+url.QueryEscape(sha), bytes.NewReader(b))
+	q := url.Values{"git_sha": {sha}}
+	if dry {
+		q.Set("dry_run", "true")
+	}
+	req, err := http.NewRequest(http.MethodPost, base+"/v1/packages?"+q.Encode(), bytes.NewReader(b))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

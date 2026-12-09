@@ -27,6 +27,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/webui"
 )
@@ -65,6 +66,8 @@ type Server struct {
 	// Integrations is what an apply needs from the installation; Live is the registry of this replica.
 	Integrations integration.Env
 	Live         *integration.Live
+	// Skills fetches skills of skill sources for publications; nil refuses packages that name them.
+	Skills *skills.Resolver
 	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
 	Values *secret.Values
 
@@ -113,6 +116,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/runs", s.listRuns)
 			r.Get("/v1/runs/{id}", s.getRun)
 			r.Post("/v1/packages", s.publish)
+			r.Delete("/v1/skills/snapshots", s.forgetSkill)
 			r.Post("/v1/eval", s.evalCase)
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))

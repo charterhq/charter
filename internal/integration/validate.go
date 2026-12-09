@@ -15,10 +15,11 @@ import (
 
 // Desired is the registry a file describes, after the static check: what apply writes.
 type Desired struct {
-	Source  string
-	Servers []*Server
-	Secrets []*Secret
-	Access  []Access
+	Source       string
+	Servers      []*Server
+	Secrets      []*Secret
+	Access       []Access
+	SkillSources []*SkillSource
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -339,6 +340,53 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 				}
 			}
 		}
+	}
+	seenSources := map[string]bool{}
+	for i, fs := range f.SkillSources {
+		p := fmt.Sprintf("skill_sources[%d]", i)
+		src := &SkillSource{Name: fs.Name, Owner: OwnerFile, URL: fs.URL, Auth: SkillAuth(fs.Auth)}
+		if !nameRe.MatchString(fs.Name) {
+			add(p+".name", "lower-case letters, digits and dashes")
+		} else if seenSources[fs.Name] {
+			add(p+".name", "skill source %s is named twice", fs.Name)
+		}
+		seenSources[fs.Name] = true
+		if u, err := url.Parse(fs.URL); err != nil || u.RawQuery != "" || u.Fragment != "" {
+			add(p+".url", "an address without a query or fragment")
+		} else if o, err := Origin(fs.URL); err != nil {
+			add(p+".url", "%v", err)
+		} else {
+			src.Origin = o
+		}
+		switch fs.Auth.Type {
+		case "none":
+			if fs.Auth.Secret != "" || fs.Auth.Username != "" {
+				add(p+".auth", "auth none takes no secret")
+			}
+		case "basic":
+			s := secrets[fs.Auth.Secret]
+			switch {
+			case fs.Auth.Secret == "":
+				add(p+".auth.secret", "auth basic needs a secret")
+			case s == nil:
+				add(p+".auth.secret", "no secret %q in this file", fs.Auth.Secret)
+			case d.refs[fs.Auth.Secret].Template:
+				add(p+".auth.secret", "secret %s has {agent} in its ref: a skill source reads one key", fs.Auth.Secret)
+			case src.Origin != "" && s.Origin != src.Origin:
+				add(p+".auth.secret", "secret %s is bound to %s, the skill source is at %s", fs.Auth.Secret, s.Origin, src.Origin)
+			}
+			if fs.Auth.Username == "" {
+				add(p+".auth.username", "auth basic needs a user name")
+			}
+		default:
+			add(p+".auth.type", "none or basic")
+		}
+		if fs.Agents.Set && !fs.Agents.Any {
+			src.Agents = append([]string{}, fs.Agents.List...)
+		} else {
+			src.AnyAgent = true
+		}
+		d.SkillSources = append(d.SkillSources, src)
 	}
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)

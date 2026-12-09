@@ -11,8 +11,20 @@ import (
 	"unicode/utf8"
 )
 
+// SkillRef is a skill of a skill source at a tag: the core fetches it when the package is published.
+type SkillRef struct {
+	Index   int
+	Name    string
+	Source  string
+	Path    string
+	Version string
+	Files   []string
+}
+
 // SkillFiles is a skill of the agent with the files the model gets.
 type SkillFiles struct {
+	// Index is the place of the skill in spec.skills.
+	Index   int
 	Name    string
 	Path    string
 	Source  string // empty: a folder of the package
@@ -38,7 +50,7 @@ var scriptExt = map[string]bool{".py": true, ".sh": true, ".js": true, ".ts": tr
 // is not read by this core yet.
 func loadSkills(fsys fs.FS, p *Package, ps *Problems) {
 	seen := map[string]bool{}
-	for _, s := range p.Agent.Spec.Skills {
+	for i, s := range p.Agent.Spec.Skills {
 		name := s.Name
 		if name == "" {
 			name = strings.ToLower(path.Base(path.Clean(s.Path)))
@@ -52,8 +64,17 @@ func loadSkills(fsys fs.FS, p *Package, ps *Problems) {
 			continue
 		}
 		seen[name] = true
+		files := s.Files
+		if len(files) == 0 {
+			files = []string{"SKILL.md"}
+		}
 		if s.Source != "" {
-			ps.add("agent.yml", "skill %s: spec.skills.source is not supported by this core: skills from git come in a later release, put the folder into the package", name)
+			dir := path.Clean(s.Path)
+			if dir == "." || strings.HasPrefix(dir, "../") || path.IsAbs(dir) {
+				ps.add("agent.yml", "skill %s: path %s is not a folder of the skill source", name, s.Path)
+				continue
+			}
+			p.SkillRefs = append(p.SkillRefs, SkillRef{Index: i, Name: name, Source: s.Source, Path: dir, Version: s.Version, Files: files})
 			continue
 		}
 		dir := path.Clean(s.Path)
@@ -61,11 +82,7 @@ func loadSkills(fsys fs.FS, p *Package, ps *Problems) {
 			ps.add("agent.yml", "skill %s: path %s is not a folder of the package", name, s.Path)
 			continue
 		}
-		files := s.Files
-		if len(files) == 0 {
-			files = []string{"SKILL.md"}
-		}
-		sf := SkillFiles{Name: name, Path: dir, Version: p.Agent.Metadata.Version}
+		sf := SkillFiles{Index: i, Name: name, Path: dir, Version: p.Agent.Metadata.Version}
 		ok := true
 		for _, f := range files {
 			fp := path.Join(dir, path.Clean(f))
@@ -125,4 +142,17 @@ func hasScripts(fsys fs.FS, dir string) bool {
 		return nil
 	})
 	return found
+}
+
+// SkillDigest is the SHA-256 of the paths and contents of the files of a skill, in path order.
+func SkillDigest(files []SkillFile) string { return skillDigest(files) }
+
+// AddSkills puts the skills fetched from skill sources among the skills of the package, in the order
+// of spec.skills, and checks the knowledge limit with them.
+func AddSkills(p *Package, fetched []SkillFiles) Problems {
+	p.SkillFiles = append(p.SkillFiles, fetched...)
+	sort.SliceStable(p.SkillFiles, func(i, j int) bool { return p.SkillFiles[i].Index < p.SkillFiles[j].Index })
+	var ps Problems
+	checkKnowledgeLimit(p, &ps)
+	return ps
 }

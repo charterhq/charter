@@ -27,6 +27,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -85,7 +86,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		fsys := os.DirFS(args[1])
-		l, problems, err := publish.FromFS(fsys, nil)
+		store, _, err := secretStore(pool, masker, log)
+		if err != nil {
+			return err
+		}
+		l, problems, err := publish.FromFS(ctx, fsys, nil, &skills.Resolver{Pool: pool, Store: store, By: "agentd"}, publish.FetchKeep)
 		if problems != nil {
 			return fmt.Errorf("package has problems:\n%w", problems)
 		}
@@ -210,7 +215,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		defer journalPool.Close()
-		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values,
+		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
@@ -267,6 +272,7 @@ func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store
 		formats[name] = true
 	}
 	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"),
+		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
 		ToolKeys: func(ctx context.Context, name string) (bool, error) { return live.Snapshot().HasKeys(ctx, store, name) },
 		Warnings: func(agent string, stored []byte) []string {
 			a, err := integration.DecodeAgent(agent, "", stored)

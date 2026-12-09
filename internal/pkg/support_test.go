@@ -87,7 +87,6 @@ func TestUnsupportedFields(t *testing.T) {
 		want string
 	}{
 		{"knowledge from another repo", add("agent.yml", "  memory: none\n", "  knowledge:\n    - {repo: docs, path: kb/}\n"), "additional properties 'repo' not allowed"},
-		{"skills from git", add("agent.yml", "  memory: none\n", "  skills:\n    - {source: team, path: skills/tone, version: v1}\n"), "spec.skills.source is not supported"},
 		{"persona includes", add("agent.yml", "  persona: persona.md\n", "  persona_includes: [common.md]\n"), "spec.persona_includes"},
 		{"cost budget", func(m fstest.MapFS) {
 			replace(m, "agent.yml", "concurrency: 5}", "concurrency: 5, max_cost_per_run: 0.5}")
