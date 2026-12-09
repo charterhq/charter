@@ -10,6 +10,8 @@ secrets:
   - {name: gateway-agent-key, ref: "env:CHARTER_SECRET_MCP_AGENT_{agent}", origin: "https://tools-gw.example.com"}
   - {name: gateway-fallback-key, ref: "env:CHARTER_SECRET_MCP__FALLBACK", origin: "https://tools-gw.example.com"}
   - {name: jira-token, ref: "file:jira/token", origin: "https://jira-mcp.example.com"}
+  # a read token of the git server with the skills of a team
+  - {name: skills-read, ref: "vault:git/skills#token", origin: "https://git.example.com"}
 
 mcp_servers:
   # a gateway serves every ref the direct servers do not; it names functions "<ref>-<function>"
@@ -37,3 +39,7 @@ access:
   - {agent: ticket-triage, server: jira, ref: jira, functions: [create_issue], via: action}
   # an action that runs without an approval
   - {agent: ticket-triage, server: jira, ref: jira, functions: [add_comment], via: action, approval: any}
+
+skill_sources:
+  # a package names a folder of this repository at a tag: skills: [{source: team-skills, path: skills/review, version: v1.2.0}]
+  - {name: team-skills, url: "https://git.example.com/support/skills.git", auth: {type: basic, username: reader, secret: skills-read}, agents: [ticket-triage]}
