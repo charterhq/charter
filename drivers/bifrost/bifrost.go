@@ -36,6 +36,8 @@ type Config struct {
 	// marked CostUnknown.
 	Prices map[string]Price
 	HTTP   *http.Client
+	// CallTimeout bounds one call to the model when HTTP is nil; zero means 10 minutes.
+	CallTimeout time.Duration
 	// Mask masks the secrets of the installation in every request before it goes out: the model is a
 	// channel like the journal. Nil sends requests as they are.
 	Mask func(string) string
@@ -94,12 +96,18 @@ type Model struct {
 
 // New returns a model driver.
 func New(cfg Config) *Model {
+	if cfg.CallTimeout == 0 {
+		cfg.CallTimeout = 10 * time.Minute
+	}
 	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: 10 * time.Minute}
+		cfg.HTTP = &http.Client{Timeout: cfg.CallTimeout}
 	}
 	cfg.URL = strings.TrimRight(cfg.URL, "/")
 	return &Model{cfg: cfg}
 }
+
+// CallTimeout is how long one call to the model may take.
+func (m *Model) CallTimeout() time.Duration { return m.cfg.HTTP.Timeout }
 
 // ErrNoTools means a step asks for tools but the core gave it no tools port.
 var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"an integrations file (agentctl integrations apply)"}}

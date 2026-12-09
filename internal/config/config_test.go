@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charterhq/charter/drivers/bifrost"
 	"github.com/charterhq/charter/internal/driver"
@@ -52,7 +53,7 @@ func clearDrivers(t *testing.T) {
 	t.Helper()
 	for _, n := range []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY", "CHARTER_BIFROST_URL", "CHARTER_BIFROST_KEY",
 		"CHARTER_MODEL", "CHARTER_MODEL_CLASSES", "CHARTER_MODEL_PARAMS", "CHARTER_MODEL_PRICES",
-		"CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL"} {
+		"CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL", "CHARTER_STEP_TIMEOUT"} {
 		t.Setenv(n, "")
 		t.Setenv(n+"_FILE", "")
 	}
@@ -244,5 +245,41 @@ func TestRegistryAppliers(t *testing.T) {
 	t.Setenv("CHARTER_REGISTRY_APPLIERS", "ci-installation,ci-packages")
 	if _, err := RegistryAppliers(); err == nil {
 		t.Fatal("a name in both lists must stop the start")
+	}
+}
+
+func TestStepTimeout(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want time.Duration
+		err  bool
+	}{{"", 10 * time.Minute, false}, {"30m", 30 * time.Minute, false}, {"1m", time.Minute, false}, {"2h", 2 * time.Hour, false},
+		{"5s", 0, true}, {"3h", 0, true}, {"x", 0, true}} {
+		t.Setenv("CHARTER_STEP_TIMEOUT", c.env)
+		got, err := StepTimeout()
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %s %v", c.env, got, err)
+		}
+	}
+}
+
+// The step timeout of the installation bounds one call to the model too.
+func TestStepTimeoutBoundsModelCall(t *testing.T) {
+	clearDrivers(t)
+	t.Setenv("CHARTER_MODEL_URL", "http://p/v1")
+	t.Setenv("CHARTER_MODEL_KEY", "k")
+	t.Setenv("CHARTER_MODEL", "m")
+	t.Setenv("CHARTER_STEP_TIMEOUT", "30m")
+	m, err := modelDriver(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, ok := m.(*bifrost.Model)
+	if !ok || b.CallTimeout() != 30*time.Minute {
+		t.Fatalf("model driver %T, want a 30m call timeout", m)
+	}
+	t.Setenv("CHARTER_STEP_TIMEOUT", "5s")
+	if _, err := modelDriver(nil); err == nil || !strings.Contains(err.Error(), "CHARTER_STEP_TIMEOUT") {
+		t.Fatalf("a bad step timeout must stop the start: %v", err)
 	}
 }

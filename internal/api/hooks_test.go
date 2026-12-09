@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -125,5 +127,59 @@ func TestConversationAccess(t *testing.T) {
 	}
 	if code, _ := call(t, e, "POST", "/v1/conversations/alert-triage/sre/chat", "kestra-token", map[string]any{"text": "x"}); code != http.StatusBadRequest {
 		t.Fatalf("missing fields: %d", code)
+	}
+}
+
+// A source that names the object and puts the id of the press in the body: a second delivery of the
+// same body is no new run, a new press is, whatever became of the last run.
+func TestHookPressID(t *testing.T) {
+	e := setup(t, advise, `{"verdict":"noise"}`, `{"verdict":"noise"}`, `{"verdict":"noise"}`)
+	scn := advise
+	scn.Triggers = []run.Trigger{{Type: "event", Source: "button"}}
+	republish(t, e, run.Package{
+		Scenarios: map[string]run.Scenario{"triage": scn},
+		Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"triage"}, Status: run.ConnActive,
+			Channels: map[string]string{"reply": "chan-sre"},
+			Triggers: map[string]run.ConnectionTrigger{"button": {Receiver: "raw"}}}},
+	})
+	press := func(id string) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.srv.URL+"/v1/hooks/alert-triage/sre/button",
+			strings.NewReader(`{"issue":"DOC-1","press_id":"`+id+`"}`))
+		req.Header.Set("Authorization", "Bearer kestra-token")
+		req.Header.Set("X-Charter-Object-Key", "DOC-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
+			t.Fatalf("hook: %d", resp.StatusCode)
+		}
+	}
+	counted := func() int {
+		t.Helper()
+		var n int
+		waitFor := time.Now().Add(20 * time.Second)
+		for time.Now().Before(waitFor) {
+			var open int
+			_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE state <> 'done'),
+				count(*) FILTER (WHERE status <> 'skipped') FROM runs WHERE object_key = 'DOC-1'`).Scan(&open, &n)
+			if open == 0 {
+				return n
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("runs did not finish")
+		return 0
+	}
+	press("p1")
+	press("p1")
+	if n := counted(); n != 1 {
+		t.Fatalf("the same body twice: %d runs that are not skipped, want 1", n)
+	}
+	press("p2")
+	if n := counted(); n != 2 {
+		t.Fatalf("a new press: %d runs that are not skipped, want 2", n)
 	}
 }

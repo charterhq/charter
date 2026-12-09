@@ -155,6 +155,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		step, err := config.StepTimeout()
+		if err != nil {
+			return err
+		}
 		bodyRetention, err := config.BodyRetentionDays()
 		if err != nil {
 			return err
@@ -163,7 +167,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
-		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention,
+		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: publisher(pool, drv, live, vault), Catalog: catalogBase(drv)})
 		if err != nil {
@@ -206,7 +210,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
-			Appliers: appliers, Integrations: integrationEnv(vault, masker, log), Live: live,
+			Appliers: appliers, Integrations: integrationEnv(vault, masker, log, step), Live: live,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
 		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
@@ -329,9 +333,10 @@ func checkServer(ctx context.Context, srv *integration.Server, header integratio
 }
 
 // integrationEnv is what an apply needs from the installation.
-func integrationEnv(store *secret.Store, masker *secret.Set, log *slog.Logger) integration.Env {
+// A tool call is bounded by step, the step timeout of the installation.
+func integrationEnv(store *secret.Store, masker *secret.Set, log *slog.Logger, step time.Duration) integration.Env {
 	dir, _ := config.SecretsDir()
-	return integration.Env{Store: store, Check: checkServer, StepTimeout: 10 * time.Minute, SecretsDir: dir, Mask: masker.String, Log: log}
+	return integration.Env{Store: store, Check: checkServer, StepTimeout: step, SecretsDir: dir, Mask: masker.String, Log: log}
 }
 
 // catalogBase is what the catalog of the installation takes from its settings: names, never addresses.

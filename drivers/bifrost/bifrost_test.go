@@ -12,6 +12,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/charterhq/charter/drivers/bifrost"
 	"github.com/charterhq/charter/drivers/mcp"
@@ -731,5 +732,15 @@ func TestRequestMasked(t *testing.T) {
 		if strings.Contains(string(body), f) {
 			t.Fatalf("the request carries %q: %s", f, body)
 		}
+	}
+}
+
+// One call to the model is bounded by CallTimeout, 10 minutes by default.
+func TestCallTimeout(t *testing.T) {
+	if got := bifrost.New(bifrost.Config{}).CallTimeout(); got != 10*time.Minute {
+		t.Fatalf("default %s", got)
+	}
+	if got := bifrost.New(bifrost.Config{CallTimeout: 30 * time.Minute}).CallTimeout(); got != 30*time.Minute {
+		t.Fatalf("set %s", got)
 	}
 }

@@ -243,6 +243,10 @@ A missing driver is not replaced by a stub: without a model every run fails, wit
 
 `CHARTER_JOURNAL_RETENTION_DAYS` deletes finished runs without an object and a conversation older than that many days, with their steps, bodies, drafts, waits, deliveries, idempotency keys, artifacts and journal records: in batches at start and every 6 hours, skipping runs in work and records not yet shipped to ClickHouse. Unset or `0` keeps the runs. With it the job also deletes journal events older than that, of any run, a live run of an object too. The same job deletes bodies of steps after `CHARTER_JOURNAL_BODY_RETENTION_DAYS` (30 by default), so it runs on every installation unless both are `0`. A delivery repeated after its run is deleted starts a new run.
 
+`CHARTER_STEP_TIMEOUT` (a Go duration from `1m` to `2h`, `10m` by default) is how long one step of a run may take: the worker job, one call to the model and, a minute less, a tool call (`call_timeout` of a server). A step stuck past it plus 5 minutes is picked up again. Raise it for agents whose model step reads and thinks for long, e.g. `30m` for a review of a large document.
+
+A source that presses the same button twice tells the core which is which by the body: with `X-Charter-Object-Key` a second delivery of the same body ends `skipped`, a body with a new press id (any field that changes per press) is a new run, whatever became of the last one.
+
 The core never names a tool. Packages name logical systems (`chat` in `spec.identities`), the installation maps them to channel drivers, and tool formats stay in drivers: a webhook format of an event source is a format driver (`alertmanager`; `raw` is built in), chat button presses come to the channel driver under `/v1/drivers/<name>/` and reach the core as a neutral decision. The Mattermost texts for a pressed button are `CHARTER_MM_APPROVED_TEXT`, `CHARTER_MM_REJECTED_TEXT`, `CHARTER_MM_CLOSED_TEXT`, `CHARTER_MM_CHANGED_TEXT`, `CHARTER_MM_SAME_APPROVER_TEXT`, `CHARTER_MM_SUSPENDED_TEXT`.
 
 ## Development

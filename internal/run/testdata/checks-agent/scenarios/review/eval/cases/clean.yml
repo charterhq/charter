@@ -1,0 +1,3 @@
+id: clean
+input: {doc: {id: D-1, text: "The service answers within two seconds."}}
+expected: {verdict: ok}

@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/charterhq/charter/drivers/alertmanager"
 	"github.com/charterhq/charter/drivers/bifrost"
@@ -70,6 +71,20 @@ func RetentionDays() (int, error) {
 		return 0, fmt.Errorf("CHARTER_JOURNAL_RETENTION_DAYS must be a number of days from 0 (keep forever) to 3650, got %q", v)
 	}
 	return n, nil
+}
+
+// StepTimeout reads CHARTER_STEP_TIMEOUT: how long one step of a run may take – the worker job, one
+// call to the model and, a minute less, a tool call. Unset means 10 minutes.
+func StepTimeout() (time.Duration, error) {
+	v := strings.TrimSpace(Env("CHARTER_STEP_TIMEOUT"))
+	if v == "" {
+		return 10 * time.Minute, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < time.Minute || d > 2*time.Hour {
+		return 0, fmt.Errorf("CHARTER_STEP_TIMEOUT must be a duration from 1m to 2h, got %q", v)
+	}
+	return d, nil
 }
 
 // BodyRetentionDays reads CHARTER_JOURNAL_BODY_RETENTION_DAYS: how many days the bodies of steps of
@@ -236,6 +251,10 @@ func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 		return driver.NotConfiguredModel{Missing: missing}, nil
 	}
 
+	step, err := StepTimeout()
+	if err != nil {
+		return nil, err
+	}
 	def := strings.TrimSpace(Env("CHARTER_MODEL"))
 	var classes map[string]string
 	if c := Env("CHARTER_MODEL_CLASSES"); c != "" || def == "" {
@@ -256,7 +275,7 @@ func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 		}
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
-		Params: params, Prices: prices, Mask: mask}), nil
+		Params: params, Prices: prices, Mask: mask, CallTimeout: step}), nil
 }
 
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a

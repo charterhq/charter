@@ -11,6 +11,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
@@ -55,7 +56,11 @@ func integrationsApply(ctx context.Context, log *slog.Logger, masker *secret.Set
 	if err != nil {
 		return err
 	}
-	res, err := integration.Apply(ctx, pool, body, integration.Caller{Name: "agentd", Platform: true}, opt, integrationEnv(store, masker, log))
+	step, err := config.StepTimeout()
+	if err != nil {
+		return err
+	}
+	res, err := integration.Apply(ctx, pool, body, integration.Caller{Name: "agentd", Platform: true}, opt, integrationEnv(store, masker, log, step))
 	var ie *integration.Error
 	if errors.As(err, &ie) {
 		integration.PrintError(errw, ie)

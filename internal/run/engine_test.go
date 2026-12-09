@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/testdb"
@@ -344,5 +345,57 @@ func TestApprovalExpires(t *testing.T) {
 	}
 	if tools.CallCount() != 0 {
 		t.Fatalf("action executed without approval: %d", tools.CallCount())
+	}
+}
+
+// The step timeout of the installation bounds a step: a model call that fits finishes, one that does
+// not is cut and the step goes again.
+func TestStepTimeout(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	steps := [][]driver.StepEvent{{{Kind: driver.ToolAnswered}}}
+	start := func(model *stub.Model) *run.Engine {
+		drv, _, _, _ := stub.Set(model)
+		cfg := testConfig()
+		cfg.StepTimeout = 3 * time.Second
+		eng, err := run.New(pool, drv, cfg)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := eng.Start(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = eng.StopAndCancel(ctx)
+		})
+		return eng
+	}
+	fits := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Steps: steps,
+		Pause: map[driver.StepEventKind]time.Duration{driver.ToolAnswered: 2 * time.Second}}
+	eng := start(fits)
+	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("st-1", "fp-st-1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusOK || fits.CallCount() != 1 {
+		t.Fatalf("a 2s call under a 3s step: status %q, calls %d", status, fits.CallCount())
+	}
+
+	// the first call blocks past the step timeout: the step is cut, the next attempt answers
+	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	if err := eng.StopAndCancel(stopCtx); err != nil {
+		t.Fatal(err)
+	}
+	cancel()
+	cut := &stub.Model{Outputs: []string{`{"verdict":"noise"}`, `{"verdict":"noise"}`}, Block: true}
+	eng = start(cut)
+	id, _, err = eng.Accept(context.Background(), "alert-triage", "triage", envelope("st-2", "fp-st-2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusOK || cut.CallCount() != 2 {
+		t.Fatalf("a call past the step timeout: status %q, calls %d", status, cut.CallCount())
 	}
 }

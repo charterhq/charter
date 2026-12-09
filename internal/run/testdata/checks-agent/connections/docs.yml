@@ -1,0 +1,13 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: docs
+  team: docs
+  owner: jane.doe
+spec:
+  agent: {name: doc-review, versions: "^1"}
+  scenarios: [review]
+  triggers:
+    docs: {receiver: raw}
+  channels: {reply: docs-review, shadow: docs-review-shadow}
+  status: shadow
