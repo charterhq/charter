@@ -99,7 +99,7 @@ func TestUnsupportedFields(t *testing.T) {
 		}, "spec.object.transitions"},
 		{"input_change trigger", add(scn, "    - {type: event, source: tickets}\n", "    - {type: input_change, source: other}\n"), "spec.triggers.type=input_change"},
 		{"inputs_from", add(scn, "  level: 1\n", "  inputs_from:\n    - {agent: a, scenario: s, field: f}\n"), "spec.inputs_from"},
-		{"checks", add(scn, "  level: 1\n", "  checks: [links-in-input]\n"), "spec.checks is not supported"},
+		{"checks of the old form", add(scn, "  level: 1\n", "  checks: [links-in-input]\n"), "/spec/checks: got array, want object"},
 		{"artifacts", add(scn, "  level: 1\n", "  artifacts:\n    - {system: tracker, on_close: close}\n"), "spec.artifacts"},
 		{"on_failure owner", func(m fstest.MapFS) { replace(m, scn, "on_failure: requester", "on_failure: owner") }, "spec.on_failure=owner"},
 		{"feedback of items", add(scn, "  level: 1\n", "  feedback: {unit: item, items_path: findings}\n"), "spec.feedback.unit=item"},

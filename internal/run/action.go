@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -17,19 +18,42 @@ import (
 
 // actionArgs returns the arguments of the scenario action from the output. With action_input the
 // arguments are that field; a missing or null field means the model proposes no action this time.
-func actionArgs(r runRow) (json.RawMessage, bool) {
-	if r.Scn.ActionInput == "" {
-		return r.Output, true
+// The fields of action_render are drawn by their templates over the result and go in as strings.
+func (e *Engine) actionArgs(r runRow) (json.RawMessage, bool, error) {
+	args := r.Output
+	if r.Scn.ActionInput != "" {
+		var o map[string]json.RawMessage
+		if json.Unmarshal(r.Output, &o) != nil {
+			return nil, false, nil
+		}
+		v, ok := o[r.Scn.ActionInput]
+		if !ok || string(v) == "null" {
+			return nil, false, nil
+		}
+		args = v
 	}
-	var o map[string]json.RawMessage
-	if json.Unmarshal(r.Output, &o) != nil {
-		return nil, false
+	if len(r.Scn.ActionRender) == 0 {
+		return args, true, nil
 	}
-	v, ok := o[r.Scn.ActionInput]
-	if !ok || string(v) == "null" {
-		return nil, false
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(args, &fields) != nil || fields == nil {
+		return nil, false, fmt.Errorf("action_render draws fields of the action arguments, they are not an object")
 	}
-	return v, true
+	names := make([]string, 0, len(r.Scn.ActionRender))
+	for f := range r.Scn.ActionRender {
+		names = append(names, f)
+	}
+	sort.Strings(names)
+	for _, f := range names {
+		text, err := render.Output(r.Scn.ActionRender[f], e.renderRun(r, ""), r.Input, r.Output)
+		if err != nil {
+			return nil, false, fmt.Errorf("action_render %s: %w", f, err)
+		}
+		v, _ := json.Marshal(text)
+		fields[f] = v
+	}
+	b, err := json.Marshal(fields)
+	return b, true, err
 }
 
 // draftRow is the action of a run: what was proposed, who decided, what the action returned.

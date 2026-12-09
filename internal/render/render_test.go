@@ -36,3 +36,41 @@ func TestParseRejectsUnknownFunc(t *testing.T) {
 		t.Fatal("want parse error")
 	}
 }
+
+func TestWhere(t *testing.T) {
+	out := `{"findings":[{"severity":"critical","t":"a"},{"severity":"minor","t":"b"},{"severity":"critical","t":"c"},"x"]}`
+	got, err := Output(`{{ len (where "severity" "critical" .output.findings) }}`, Run{}, nil, json.RawMessage(out))
+	if err != nil || got != "2" {
+		t.Fatalf("%q %v", got, err)
+	}
+}
+
+func TestChecks(t *testing.T) {
+	const tmpl = `{{- $c := where "severity" "critical" .output.findings -}}
+{{- if and $c (ne .output.verdict "blockers") }}verdict must be blockers: {{ len $c }} critical
+{{ end -}}
+{{- if gt (len .output.findings) .params.max }}warning: {{ len .output.findings }} findings, more than {{ .params.max }}
+{{ end -}}
+{{- if gt .output.score 3 }}score above 3
+{{ end }}
+   `
+	run := Run{Params: map[string]any{"max": 1}}
+	bad := json.RawMessage(`{"verdict":"ok","score":4,"findings":[{"severity":"critical"},{"severity":"minor"}]}`)
+	problems, warnings, err := Checks(tmpl, run, nil, bad)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(problems) != 2 || problems[0] != "verdict must be blockers: 1 critical" || problems[1] != "score above 3" {
+		t.Fatalf("problems %q", problems)
+	}
+	if len(warnings) != 1 || warnings[0] != "2 findings, more than 1" {
+		t.Fatalf("warnings %q", warnings)
+	}
+	good := json.RawMessage(`{"verdict":"blockers","score":3,"findings":[{"severity":"critical"}]}`)
+	if problems, warnings, err := Checks(tmpl, run, nil, good); err != nil || problems != nil || warnings != nil {
+		t.Fatalf("clean result: %q %q %v", problems, warnings, err)
+	}
+	if _, _, err := Checks(`{{ index .output.findings 5 }}`, run, nil, good); err == nil {
+		t.Fatal("a template that fails must return the error")
+	}
+}

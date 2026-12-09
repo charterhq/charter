@@ -744,3 +744,39 @@ func TestCallTimeout(t *testing.T) {
 		t.Fatalf("set %s", got)
 	}
 }
+
+// A retry after a rejected answer carries that answer before the feedback: the model sees what to fix.
+func TestRejectedAnswer(t *testing.T) {
+	var got struct {
+		Messages []map[string]any `json:"messages"`
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &got)
+		_, _ = w.Write([]byte(`{"model":"m","choices":[{"message":{"content":"{\"verdict\":\"blockers\"}"},"finish_reason":"stop"}],"usage":{}}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "x"}})
+	var rejected bool
+	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast", Instructions: "do it",
+		Input: json.RawMessage(`{"x":1}`), Feedback: []string{"verdict must be blockers: 1 critical"},
+		Rejected: json.RawMessage(`{"verdict":"ok"}`),
+		Progress: func(ev driver.StepEvent) {
+			if ev.Call == nil {
+				return
+			}
+			for _, msg := range ev.Call.Messages {
+				rejected = rejected || (msg.Source == driver.SourceModel && msg.Text == `{"verdict":"ok"}`)
+			}
+		}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Messages) != 4 || got.Messages[2]["role"] != "assistant" || got.Messages[2]["content"] != `{"verdict":"ok"}` ||
+		!strings.Contains(got.Messages[3]["content"].(string), "verdict must be blockers") {
+		t.Fatalf("messages %v", got.Messages)
+	}
+	if !rejected {
+		t.Fatal("the journal does not show the rejected answer")
+	}
+}

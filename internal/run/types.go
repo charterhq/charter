@@ -115,6 +115,10 @@ type Scenario struct {
 	Idempotency string    `json:"idempotency,omitempty"` // update, skip
 	// Template renders the answer for people (Go text/template, see package render).
 	Template string `json:"template,omitempty"`
+	// Checks check the result after its schema: a template whose lines are problems.
+	Checks *Checks `json:"checks,omitempty"`
+	// ActionRender are fields of the action arguments a template draws from the result, by field.
+	ActionRender map[string]string `json:"action_render,omitempty"`
 	// Triggers are the logical launch sources of the scenario; a connection binds them to real events.
 	Triggers []Trigger `json:"triggers,omitempty"`
 	// Memory is the agent's memory kind: none, thread (conversation history goes into the input), object.
@@ -135,6 +139,14 @@ type Scenario struct {
 	// results are not declared. ActionOutcome is the result a successful action sets.
 	Outcomes      []Outcome `json:"outcomes,omitempty"`
 	ActionOutcome string    `json:"action_outcome,omitempty"`
+}
+
+// Checks are the checks of the result of a scenario: a template in the dialect of the answer whose
+// every non-empty line is a problem ("warning: " – a warning), and what the journal counts at each check.
+type Checks struct {
+	Template   string `json:"template"`
+	CountItems string `json:"count_items,omitempty"`
+	CountBy    string `json:"count_by,omitempty"`
 }
 
 // Outcome is a result a run may come to: its id, its words for people and whether it is good.

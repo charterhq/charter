@@ -189,6 +189,8 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 		}
 	}
 
+	loadChecks(fsys, dir, &s, ps)
+
 	for _, t := range sp.Triggers {
 		if toolNames[strings.ToLower(t.Source)] {
 			ps.add(file, "trigger source %q is a tool name; name the logical source (alerts, tickets), the connection binds it", t.Source)
@@ -594,4 +596,71 @@ var toolNames = map[string]bool{
 	"jira": true, "youtrack": true, "gitlab": true, "github": true, "confluence": true,
 	"alertmanager": true, "prometheus": true, "grafana": true, "sentry": true,
 	"kestra": true, "airflow": true, "n8n": true, "bifrost": true, "librefang": true,
+}
+
+// loadChecks reads the templates of the checks of the result and of the drawn action fields: they
+// must exist and parse, and the counted array and its field must be in the output schema.
+func loadChecks(fsys fs.FS, dir string, s *Scenario, ps *Problems) {
+	read := func(file, what string) (string, bool) {
+		tf := path.Join(dir, file)
+		b, err := fs.ReadFile(fsys, tf)
+		if err != nil {
+			ps.add(tf, "%s template is missing", what)
+			return "", false
+		}
+		if _, err := render.Parse(tf, string(b)); err != nil {
+			ps.add(tf, "%s template does not parse: %v", what, err)
+			return "", false
+		}
+		return string(b), true
+	}
+	file := dir + "/scenario.yml"
+	if c := s.Spec.Checks; c != nil {
+		if text, ok := read(c.Template, "checks"); ok {
+			s.ChecksText = text
+		}
+		if n := c.Count; n != nil && s.OutputSchema != nil {
+			if !schemaHasItemField(s.OutputSchema, n.Items, n.By) {
+				ps.add(file, "checks.count: %s is not a top-level array of objects with the field %s in the output schema", n.Items, n.By)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, a := range s.Spec.ActionRender {
+		if seen[a.Field] {
+			ps.add(file, "action_render: field %s is drawn twice", a.Field)
+			continue
+		}
+		seen[a.Field] = true
+		if text, ok := read(a.Template, "action_render "+a.Field); ok {
+			if s.ActionTexts == nil {
+				s.ActionTexts = map[string]string{}
+			}
+			s.ActionTexts[a.Field] = text
+		}
+	}
+	if len(s.Spec.ActionRender) > 0 && s.Spec.Action == "" {
+		ps.add(file, "action_render draws fields of an action, the scenario has none")
+	}
+}
+
+// schemaHasItemField says whether the schema has a top-level array field whose items have the field.
+func schemaHasItemField(schema json.RawMessage, items, field string) bool {
+	var s struct {
+		Properties map[string]struct {
+			Type  any `json:"type"`
+			Items *struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	p, ok := s.Properties[items]
+	if !ok || p.Items == nil {
+		return false
+	}
+	_, ok = p.Items.Properties[field]
+	return ok
 }

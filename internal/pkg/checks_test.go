@@ -1,0 +1,56 @@
+package pkg_test
+
+import (
+	"strings"
+	"testing"
+	"testing/fstest"
+
+	"github.com/charterhq/charter/internal/pkg"
+)
+
+// The checks of the result and the drawn action fields: templates that exist and parse, a counted
+// array of the output schema, a field drawn once, an action to draw for.
+func TestChecksLoad(t *testing.T) {
+	const scn = "scenarios/classify/scenario.yml"
+	const dir = "scenarios/classify/"
+	withChecks := func(m fstest.MapFS, spec string) {
+		replace(m, scn, "  level: 1\n", "  level: 1\n"+spec)
+	}
+	t.Run("ok", func(t *testing.T) {
+		m := example(t)
+		withChecks(m, "  checks: {template: checks.tmpl}\n")
+		m[dir+"checks.tmpl"] = &fstest.MapFile{Data: []byte(`{{ if eq .output.queue "l1" }}l1 is closed{{ end }}`)}
+		p, problems := pkg.Load(m)
+		if problems != nil {
+			t.Fatal(problems)
+		}
+		stored, err := pkg.Compile(p)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !strings.Contains(string(stored), "l1 is closed") {
+			t.Fatal("the checks template is not in the compiled package")
+		}
+	})
+	for _, c := range []struct {
+		name, spec, file, text, want string
+	}{
+		{"missing template", "  checks: {template: checks.tmpl}\n", "", "", "checks template is missing"},
+		{"template does not parse", "  checks: {template: checks.tmpl}\n", "checks.tmpl", "{{ if }", "checks template does not parse"},
+		{"count of no array", "  checks: {template: checks.tmpl, count: {items: reason, by: x}}\n", "checks.tmpl", "", "checks.count: reason is not a top-level array"},
+		{"render without an action", "  action_render: [{field: body, template: body.tmpl}]\n", "body.tmpl", "x", "action_render draws fields of an action"},
+		{"render template missing", "  action_render: [{field: body, template: body.tmpl}]\n", "", "", "action_render body template is missing"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			m := example(t)
+			withChecks(m, c.spec)
+			if c.file != "" {
+				m[dir+c.file] = &fstest.MapFile{Data: []byte(c.text)}
+			}
+			_, problems := pkg.Load(m)
+			if problems == nil || !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, problems)
+			}
+		})
+	}
+}

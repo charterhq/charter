@@ -147,6 +147,7 @@ var funcs = template.FuncMap{
 		return v
 	},
 	"join":    join,
+	"where":   where,
 	"replace": func(old, repl, s string) string { return strings.ReplaceAll(s, old, repl) },
 	"printf":  fmt.Sprintf,
 	"short": func(s string, n int) string {
@@ -313,4 +314,84 @@ func toInt(v any) (int, bool) {
 		return int(n), true
 	}
 	return 0, false
+}
+
+// where keeps the items of a list whose field equals the value: where "severity" "critical" .output.findings.
+func where(field string, value any, v any) []any {
+	var out []any
+	for _, it := range asList(v) {
+		m, ok := it.(map[string]any)
+		if !ok {
+			continue
+		}
+		if fmt.Sprint(m[field]) == fmt.Sprint(value) {
+			out = append(out, it)
+		}
+	}
+	return out
+}
+
+// WarningPrefix starts a line of the checks template that is a warning, not a problem.
+const WarningPrefix = "warning: "
+
+// Checks runs the checks template of a scenario over a result: every non-empty line of its output is
+// a problem, a line that starts with WarningPrefix is a warning. Whole numbers of the JSON are ints
+// here, so that gt and eq compare them with numbers written in the template.
+func Checks(text string, run Run, input, output json.RawMessage) (problems, warnings []string, err error) {
+	t, err := Parse("checks", text)
+	if err != nil {
+		return nil, nil, err
+	}
+	data := map[string]any{"run": toMap(run), "input": decodeInts(input), "output": decodeInts(output), "params": run.Params}
+	var buf bytes.Buffer
+	if err := t.Execute(&buf, data); err != nil {
+		return nil, nil, err
+	}
+	for _, l := range strings.Split(buf.String(), "\n") {
+		l = strings.TrimSpace(l)
+		switch {
+		case l == "":
+		case strings.HasPrefix(l, WarningPrefix):
+			if w := strings.TrimSpace(strings.TrimPrefix(l, WarningPrefix)); w != "" {
+				warnings = append(warnings, w)
+			}
+		default:
+			problems = append(problems, l)
+		}
+	}
+	return problems, warnings, nil
+}
+
+// decodeInts decodes JSON with whole numbers as ints and the rest as float64.
+func decodeInts(b json.RawMessage) any {
+	if len(b) == 0 {
+		return nil
+	}
+	d := json.NewDecoder(bytes.NewReader(b))
+	d.UseNumber()
+	var v any
+	if d.Decode(&v) != nil {
+		return nil
+	}
+	return ints(v)
+}
+
+func ints(v any) any {
+	switch x := v.(type) {
+	case json.Number:
+		if i, err := x.Int64(); err == nil {
+			return int(i)
+		}
+		f, _ := x.Float64()
+		return f
+	case map[string]any:
+		for k, e := range x {
+			x[k] = ints(e)
+		}
+	case []any:
+		for i, e := range x {
+			x[i] = ints(e)
+		}
+	}
+	return v
 }

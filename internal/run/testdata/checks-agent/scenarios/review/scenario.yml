@@ -12,6 +12,7 @@ spec:
   instructions: instructions.md
   autonomy: advise
   response: {template: response.md.tmpl}
+  checks: {template: checks.tmpl, count: {items: findings, by: severity}}
   idempotency: {key: [doc.id, scenario, input.hash], on_repeat: skip}
   on_failure: requester
   eval: eval/

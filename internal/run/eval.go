@@ -9,6 +9,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
+	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
 )
 
@@ -62,6 +63,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		// an evaluation sees the functions to read only: nothing it does writes
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval})
 	}
+	runParams := evalParams(scn, conn, params)
 	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog)
 	if err != nil {
 		return res, err
@@ -79,6 +81,13 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if res.Problem == "" && len(objectSchema) > 0 && scn.Memory == "object" {
 			res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output)
 		}
+		if res.Problem == "" && scn.Checks != nil {
+			problems, _, err := render.Checks(scn.Checks.Template, render.Run{Agent: agent, Scenario: scn.Name, Params: runParams}, input, res.Output)
+			if err != nil {
+				return res, fmt.Errorf("checks of the result: %w", err)
+			}
+			res.Problem = strings.Join(problems, "\n- ")
+		}
 		if res.Problem == "" {
 			break
 		}
@@ -86,10 +95,15 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			res.Problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", res.Usage.ReasoningTokens)
 		}
 		req.Feedback = []string{res.Problem}
+		req.Rejected = out.Output
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
 	}
 	if res.Problem == "" && scn.Autonomy == "act" && scn.Action != "" {
-		res.ActionArgs, res.Action = actionArgs(runRow{Scn: scn, Output: res.Output})
+		var err error
+		res.ActionArgs, res.Action, err = e.actionArgs(runRow{Scn: scn, Input: input, Output: res.Output, Params: runParams})
+		if err != nil {
+			res.Problem = err.Error()
+		}
 	}
 	return res, nil
 }
@@ -155,6 +169,19 @@ func (e *Engine) Judge(ctx context.Context, agent, modelClass string, criteria [
 		}
 	}
 	return out, usage, nil
+}
+
+// evalParams are the parameters a case runs with: the scenario's, its connection's, then the overrides.
+func evalParams(scn Scenario, conn *Connection, override map[string]any) map[string]any {
+	params, _ := runContext(scn, conn)
+	merged := map[string]any{}
+	for k, v := range params {
+		merged[k] = v
+	}
+	for k, v := range override {
+		merged[k] = v
+	}
+	return merged
 }
 
 func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection, override map[string]any, catalog string) (string, error) {

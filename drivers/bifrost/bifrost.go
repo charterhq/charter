@@ -221,6 +221,10 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	// added is what the next call adds to the conversation, for people reading the run
 	added := []driver.CallMessage{{Role: "user", Source: driver.SourceInput, Text: pre + string(req.Input), Files: callFiles(req)}}
 	if len(req.Feedback) > 0 {
+		if len(req.Rejected) > 0 {
+			msgs = append(msgs, chatMessage{Role: "assistant", Content: string(req.Rejected)})
+			added = append(added, driver.CallMessage{Role: "assistant", Source: driver.SourceModel, Text: string(req.Rejected)})
+		}
 		text := "The previous answer failed validation:\n- " + strings.Join(req.Feedback, "\n- ") + "\nReturn the corrected JSON only."
 		msgs = append(msgs, chatMessage{Role: "user", Content: text})
 		added = append(added, driver.CallMessage{Role: "user", Source: driver.SourceFeedback, Text: text})

@@ -77,6 +77,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			ActionInput:     s.Spec.ActionInput,
 			Idempotency:     s.Spec.Idempotency.OnRepeat,
 			Template:        s.Template,
+			ActionRender:    s.ActionTexts,
 			Memory:          p.Agent.Spec.Memory,
 			Knowledge:       knowledgeDocs(p, p.Agent.Spec.Knowledge),
 			NoJournalBodies: p.Agent.Spec.NoBodies(),
@@ -85,6 +86,12 @@ func Compile(p *Package) (json.RawMessage, error) {
 		}
 		if len(s.Spec.Params) > 0 {
 			rs.Params = ParamDefaults(s.Spec.Params)
+		}
+		if c := s.Spec.Checks; c != nil {
+			rs.Checks = &run.Checks{Template: s.ChecksText}
+			if c.Count != nil {
+				rs.Checks.CountItems, rs.Checks.CountBy = c.Count.Items, c.Count.By
+			}
 		}
 		for _, t := range s.Spec.Triggers {
 			rs.Triggers = append(rs.Triggers, run.Trigger{Type: t.Type, Source: t.Source, Schedule: t.Schedule})

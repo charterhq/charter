@@ -194,10 +194,35 @@
           }
         },
         "checks": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["template"],
+          "description": "Checks of the result: a template over the output, the input and the parameters in the dialect of the response template. Every non-empty line of its output is a problem that sends the answer back to the model; a line that starts with \"warning: \" is a warning.",
+          "properties": {
+            "template": {"type": "string", "minLength": 1},
+            "count": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["items", "by"],
+              "description": "What the journal counts at each check: the items of a top-level array of the output by the value of one of their fields.",
+              "properties": {
+                "items": {"type": "string", "minLength": 1},
+                "by": {"type": "string", "minLength": 1}
+              }
+            }
+          }
+        },
+        "action_render": {
           "type": "array",
+          "description": "Fields of the action arguments a template draws from the result: the output of the template goes, as a string, into the top-level field of the arguments.",
           "items": {
-            "type": "string",
-            "minLength": 1
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["field", "template"],
+            "properties": {
+              "field": {"type": "string", "minLength": 1},
+              "template": {"type": "string", "minLength": 1}
+            }
           }
         },
         "idempotency": {

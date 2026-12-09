@@ -114,7 +114,8 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.approval.on_timeout=cancel", Executed, ""},
 	{"Scenario", "spec.approval.on_timeout=fallback", Unsupported, "a timeout always cancels"},
 	{"Scenario", "spec.approval.distinct_approver", Executed, ""},
-	{"Scenario", "spec.checks", Unsupported, "step 6 only picks the road"},
+	{"Scenario", "spec.checks", Executed, "a template over the result after its schema; problems send the answer back once, like a schema"},
+	{"Scenario", "spec.action_render", Executed, "a template draws a field of the action arguments from the result"},
 	{"Scenario", "spec.idempotency.key", Unenforced, "the core keys by object, scenario and input fingerprint"},
 	{"Scenario", "spec.idempotency.on_repeat", Executed, ""},
 	{"Scenario", "spec.artifacts", Unsupported, "actions are recorded, nothing is done on object close"},
@@ -198,7 +199,6 @@ func checkSupport(p *Package, ps, ws *Problems) {
 			unsupported(file, "Scenario", "spec.approval.approvers", len(s.Approval.Approvers) > 0)
 			unsupported(file, "Scenario", "spec.approval.on_timeout=fallback", s.Approval.OnTimeout == "fallback")
 		}
-		unsupported(file, "Scenario", "spec.checks", len(s.Checks) > 0)
 		unsupported(file, "Scenario", "spec.artifacts", len(s.Artifacts) > 0)
 		unsupported(file, "Scenario", "spec.on_failure=owner", s.OnFailure == "owner")
 		unsupported(file, "Scenario", "spec.feedback.unit=item", s.Feedback != nil && s.Feedback.Unit == "item")

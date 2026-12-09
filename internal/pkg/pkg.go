@@ -238,6 +238,10 @@ type Scenario struct {
 	InputSchema  json.RawMessage `json:"-"`
 	OutputSchema json.RawMessage `json:"-"`
 	Template     string          `json:"-"`
+	// ChecksText is the text of the spec.checks template.
+	ChecksText string `json:"-"`
+	// ActionTexts are the texts of the spec.action_render templates, by field.
+	ActionTexts map[string]string `json:"-"`
 	// ObjectChecks is the text of the spec.object.checks template.
 	ObjectChecks string `json:"-"`
 	EvalCases    int    `json:"-"`
@@ -259,13 +263,15 @@ type ScenarioSpec struct {
 	ActionInput string    `json:"action_input,omitempty"`
 	Approval    *Approval `json:"approval,omitempty"`
 	// Object sets what a scenario started over an object (trigger type object) sees and may change.
-	Object      *ScenarioObject `json:"object,omitempty"`
-	Checks      []string        `json:"checks,omitempty"`
-	Idempotency Idempotency     `json:"idempotency"`
-	Artifacts   []Artifact      `json:"artifacts,omitempty"`
-	OnFailure   string          `json:"on_failure"`
-	Eval        string          `json:"eval"`
-	Feedback    *Feedback       `json:"feedback,omitempty"`
+	Object *ScenarioObject `json:"object,omitempty"`
+	Checks *Checks         `json:"checks,omitempty"`
+	// ActionRender are fields of the action arguments a template draws from the result.
+	ActionRender []ActionRender `json:"action_render,omitempty"`
+	Idempotency  Idempotency    `json:"idempotency"`
+	Artifacts    []Artifact     `json:"artifacts,omitempty"`
+	OnFailure    string         `json:"on_failure"`
+	Eval         string         `json:"eval"`
+	Feedback     *Feedback      `json:"feedback,omitempty"`
 	// Params are the scenario parameters: name -> JSON Schema with an optional default.
 	// A parameter without a default must be set by every connection that enables the scenario.
 	Params   map[string]json.RawMessage `json:"params,omitempty"`
@@ -274,6 +280,24 @@ type ScenarioSpec struct {
 	// declared. ActionOutcome is the result a successful action sets.
 	Outcomes      *[]string `json:"outcomes,omitempty"`
 	ActionOutcome string    `json:"action_outcome,omitempty"`
+}
+
+// Checks are the checks of the result: a template, and what the journal counts at each check.
+type Checks struct {
+	Template string      `json:"template"`
+	Count    *CheckCount `json:"count,omitempty"`
+}
+
+// CheckCount counts the items of a top-level array of the output by the value of one of their fields.
+type CheckCount struct {
+	Items string `json:"items"`
+	By    string `json:"by"`
+}
+
+// ActionRender draws one field of the action arguments with a template over the result.
+type ActionRender struct {
+	Field    string `json:"field"`
+	Template string `json:"template"`
 }
 
 // Response says how the answer is shown to people.

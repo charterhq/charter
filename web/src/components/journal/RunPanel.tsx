@@ -18,6 +18,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "step.dropped") return t.journal.event.dropped(n);
   if (e.kind === "steps.truncated") return t.journal.event.truncated(n);
   if (e.kind === "usage.reconciled") return t.journal.event.reconciled;
+  if (e.kind === "run.checks") return checksText(e.data, t);
   if (e.kind === "run.failure_notice")
     return e.data.delivered ? t.journal.event.failureNotice : t.journal.event.failureNoticeLost(String(e.data.error ?? ""));
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
@@ -44,6 +45,20 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
       return tl.secretMissing(d("server"), d("reason"));
   }
   return e.kind;
+}
+
+// checksText says what a check of the result found: problems or none, warnings and what it counted.
+function checksText(data: Record<string, unknown>, t: ReturnType<typeof useT>): string {
+  const c = t.journal.event.checks;
+  const list = (k: string) => (Array.isArray(data[k]) ? (data[k] as unknown[]).map(String) : []);
+  const attempt = Number(data.attempt ?? 1);
+  const problems = list("problems");
+  const parts = [problems.length ? c.problems(attempt, problems.join("; ")) : c.clean(attempt)];
+  const warnings = list("warnings");
+  if (warnings.length) parts.push(c.warnings(warnings.join("; ")));
+  const counts = data.counts && typeof data.counts === "object" ? Object.entries(data.counts as Record<string, number>) : [];
+  if (counts.length) parts.push(c.counts(counts.map(([k, n]) => `${k || "–"} ${n}`).join(", ")));
+  return parts.join(" · ");
 }
 
 // Neighbors of runs already asked: stepping back to a run shows them at once.

@@ -353,7 +353,9 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		case r.Env.Shadow:
 			return outcome{next: Responding}, nil // a connection in shadow never acts, people see the draft
 		case r.Scn.Autonomy == "act" && r.Scn.Action != "":
-			if _, ok := actionArgs(r); !ok {
+			if _, ok, err := e.actionArgs(r); err != nil {
+				return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+			} else if !ok {
 				return outcome{next: Responding}, nil // no draft in the output: an answer, no action
 			}
 			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off && !strings.HasPrefix(r.Scn.Action, "@") {
@@ -487,6 +489,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
 		req.Feedback = []string{r.Error[len(validationPrefix):]}
+		req.Rejected = withOutcome(r.Output, r.OutcomeSaid)
 	}
 	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
 		return outcome{}, err
@@ -537,8 +540,25 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 	if problem != "" && r.Usage.FinishReason == "length" {
 		problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", r.Usage.ReasoningTokens)
 	}
+	// the checks of the result go after its schema; their event is written whatever they find
+	var checked func(ctx context.Context, tx pgx.Tx) error
+	if problem == "" && r.Scn.Checks != nil {
+		res, err := e.checkResult(r)
+		checked = func(ctx context.Context, tx pgx.Tx) error { return e.writeEvent(ctx, tx, res.event(r)) }
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: "checks of the result: " + err.Error(), apply: checked}
+		}
+		if len(res.Problems) > 0 {
+			problem = strings.Join(res.Problems, "\n- ")
+		}
+	}
 	if problem == "" {
 		return outcome{next: Checking, apply: func(ctx context.Context, tx pgx.Tx) error {
+			if checked != nil {
+				if err := checked(ctx, tx); err != nil {
+					return err
+				}
+			}
 			if withObject {
 				if err := e.applyStateOps(ctx, tx, r); err != nil {
 					return err
@@ -549,9 +569,9 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 		}}
 	}
 	if len(r.Error) >= len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
-		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem}
+		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}
 	}
-	return outcome{next: Modeling, errText: validationPrefix + problem}
+	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}
 }
 
 // checkOutput validates the output against the scenario output schema.
@@ -594,7 +614,10 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 				return notConfigured(r.State, nc), nil
 			}
 		}
-		args, _ := actionArgs(r)
+		args, _, err := e.actionArgs(r)
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+		}
 		fp, err = Fingerprint(args)
 		if err != nil {
 			return outcome{}, err
@@ -689,7 +712,10 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		return outcome{}, err
 	}
 	if !hasDraft {
-		args, _ := actionArgs(r)
+		args, _, err := e.actionArgs(r)
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+		}
 		fp, err := Fingerprint(args)
 		if err != nil {
 			return outcome{}, err

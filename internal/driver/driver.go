@@ -39,6 +39,8 @@ type StepRequest struct {
 	ModelCallsSpent int
 	// Feedback carries validation errors of the previous attempt, empty on the first one.
 	Feedback []string
+	// Rejected is the answer of the previous attempt the feedback is about, as the model gave it.
+	Rejected json.RawMessage
 	// Traceparent links calls made by the driver to the run trace (W3C header value).
 	Traceparent string
 	// Attachments are files people attached to the conversation that the model should see, in the

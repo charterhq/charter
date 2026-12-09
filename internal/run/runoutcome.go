@@ -143,6 +143,27 @@ func outcomeInstructions(s Scenario, instructions string) string {
 // takeOutcome takes the field of the result out of the output: the rest is the output of the run, the
 // field is what the model said, nil for null or nothing. A value that is not a string is kept as JSON,
 // so the recording stage warns about it.
+// withOutcome puts the result the model named back into its output: the answer as the model gave it.
+func withOutcome(output json.RawMessage, said *string) json.RawMessage {
+	if said == nil {
+		return output
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(output, &obj) != nil {
+		return output
+	}
+	v := json.RawMessage(*said)
+	if !json.Valid(v) || (len(*said) > 0 && (*said)[0] != '{' && (*said)[0] != '[') {
+		v, _ = json.Marshal(*said)
+	}
+	obj[OutcomeField] = v
+	b, err := json.Marshal(obj)
+	if err != nil {
+		return output
+	}
+	return b
+}
+
 func takeOutcome(s Scenario, output json.RawMessage) (json.RawMessage, *string) {
 	if !s.saysOutcome() {
 		return output, nil

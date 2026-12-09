@@ -248,6 +248,12 @@ export const en = {
         secretMissing: (server: string, reason: string) => `No key for server ${server}${reason ? `: ${reason}` : ""}`,
       },
       bodiesLimit: "Bodies of this run hit their limit: later steps are recorded without them",
+      checks: {
+        clean: (attempt: number) => `Check of the result, attempt ${attempt}: no problems`,
+        problems: (attempt: number, list: string) => `Check of the result, attempt ${attempt}, sent back to the model: ${list}`,
+        warnings: (list: string) => `warnings: ${list}`,
+        counts: (list: string) => `counted: ${list}`,
+      },
       failureNotice: "The run gave no answer: a notice of the failure went where it answers",
       failureNoticeLost: (error: string) => `The run gave no answer, and the notice of the failure was not delivered: ${error}`,
       outcomeUnknown: (id: string) => `The agent named the result "${id}", which is not among the scenario's: not recorded`,
