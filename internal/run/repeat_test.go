@@ -7,7 +7,9 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/mcp"
@@ -284,5 +286,38 @@ func TestTransitionActionAccess(t *testing.T) {
 				t.Fatalf("runs %d, calls %d after a refused command", n, jira.Count("create_issue"))
 			}
 		})
+	}
+}
+
+// Story 3.7: a stop comes while a writing tool call of the model step hangs: the call is cut, its
+// outcome is unknown in the journal, and the notice of the stop names it to be checked by hand.
+func TestCancelCutsAWritingToolCall(t *testing.T) {
+	t.Setenv("CHARTER_SECRET_JIRA", toolKey)
+	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"create_issue"}, Keys: map[string]string{"s": toolKey},
+		Mode: "slow=2m"})
+	pool := newDB(t)
+	scn := advise
+	scn.Tools = []string{"jira.create_issue"}
+	applyAgent(t, pool, scn)
+	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: loop}\n"))
+	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue", Args: `{"s":"Disk full"}`}}}}
+	eng, ch := engineWith(t, pool, model, g)
+	ctx := context.Background()
+	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("w1", "fp-w1"))
+	waitFor(t, "the writing call", func() bool {
+		return count(t, pool, `SELECT count(*) FROM tool_calls_started WHERE run_id = $1`, id) == 1
+	})
+	start := time.Now()
+	if _, err := eng.Cancel(ctx, uuid.MustParse(id), "platform-lead", "wrong project"); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusCancelled || time.Since(start) > 10*time.Second {
+		t.Fatalf("status %q after %s", status, time.Since(start))
+	}
+	if n := toolEvents(t, pool, "tool.outcome_unknown"); n != 1 {
+		t.Fatalf("outcome_unknown events %d", n)
+	}
+	if p, ok := ch.LastPost(); !ok || !strings.Contains(p.Text, "Call jira.create_issue may have run, check by hand.") {
+		t.Fatalf("notice %+v", p)
 	}
 }

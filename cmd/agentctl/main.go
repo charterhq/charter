@@ -28,7 +28,8 @@ const usage = `usage:
                                                      checks it and fetches its skills, stores nothing
   agentctl skills forget <source> <path> <version>   forget a snapshot of a skill: the next publication fetches it again
   agentctl render <package-dir> <scenario> <output.json> [--failed error]
-                                                     show the message a run would post
+                                                     show the message a run would post; the parts of
+                                                     its thread follow under --- thread N ---
   agentctl suspend <agent> <reason> [connection]     switch an agent off
   agentctl resume <agent> <reason> [connection]      switch an agent back on
   agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)

@@ -768,9 +768,12 @@ const (
 )
 
 // stageStatus is how the stage the run leaves ended: failed when the run fails or the answer goes
-// back to the model after validation, interrupted when the run is cancelled.
+// back to the model after validation, interrupted when the run is cancelled. The record that ends the
+// run is done whatever the status it writes: a stopped or failed run was recorded all the same.
 func stageStatus(from, to State, status, errText string) string {
 	switch {
+	case from == Recording && to == Done:
+		return stepOK
 	case status == StatusFailed || status == StatusInvalid:
 		return stepFailed
 	case from == Validating && to == Modeling && errText != "":

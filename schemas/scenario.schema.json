@@ -310,7 +310,7 @@
           "required": [
             "template"
           ],
-          "description": "How the answer is shown to people: a Go text/template file in the scenario directory, with an optional \"failed\" block for runs without a valid answer.",
+          "description": "How the answer is shown to people: a Go text/template file in the scenario directory, with an optional \"failed\" block for runs without a valid answer. {{ thread }} cuts the answer into a main message and messages in its thread.",
           "properties": {
             "template": {
               "type": "string",

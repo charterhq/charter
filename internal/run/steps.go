@@ -110,8 +110,11 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		               AND j.data ->> 'reason' = 'bodies_limit'),
 		       r.outcome_said,
 		       c.data IS NOT NULL, coalesce(c.data ->> 'by', ''), coalesce(c.data ->> 'reason', ''),
-		       coalesce((SELECT string_agg(DISTINCT u.data ->> 'function', ', ') FROM journal_events u
-		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'), '')
+		       coalesce((SELECT string_agg(DISTINCT f, ', ') FROM (
+		                 SELECT u.data ->> 'function' AS f FROM journal_events u
+		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'
+		                 UNION -- a writing call still running when the stop came: its cut is not written yet
+		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), '')
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true

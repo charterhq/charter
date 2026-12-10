@@ -87,6 +87,13 @@ func TestCancelModelStep(t *testing.T) {
 	if evs := eventsOf(t, pool, id, "run.cancelled"); len(evs) != 1 {
 		t.Fatalf("events %s", evs)
 	}
+	// the model stage was cut, the record of the stopped run went through
+	var modelStage, record string
+	_ = pool.QueryRow(ctx, `SELECT max(status) FILTER (WHERE state = 'model'), max(status) FILTER (WHERE state = 'recording')
+		FROM run_steps WHERE run_id = $1 AND kind = 'stage'`, id).Scan(&modelStage, &record)
+	if modelStage != "interrupted" || record != "ok" {
+		t.Fatalf("stages: model %q, recording %q", modelStage, record)
+	}
 
 	again, err := eng.Cancel(ctx, uuid.MustParse(id), "someone", "again")
 	if err != nil || !again.Already || again.By != "platform-lead" || again.Reason != "old version @channel" {
