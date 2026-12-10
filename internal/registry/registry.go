@@ -18,11 +18,13 @@ import (
 	"github.com/charterhq/charter/internal/object"
 )
 
-// Agent identifies an agent and its owners.
+// Agent identifies an agent and its owner.
 type Agent struct {
-	Name  string
-	Team  string
-	Owner string
+	Name string
+	Team string
+	// OwnerID is the account that owns a new agent; uuid.Nil gives it to the service account of the
+	// platform. A publication never changes the owner of an existing agent: Transfer does.
+	OwnerID uuid.UUID
 }
 
 // Apply stores a compiled package version without its source digest (tests, old callers).
@@ -50,13 +52,15 @@ func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitS
 	return id, tx.Commit(ctx)
 }
 
-// Origin says where a version came from when it was published from an object: the object, who
-// confirmed it, and that the agent's team and owner stay as they are when the agent exists.
+// Origin says where a version came from when it was published from an object: the object and who
+// confirmed it. The team of an existing agent stays as it is then.
 type Origin struct {
 	Object      *uuid.UUID
 	PublishedBy string
-	KeepOwner   bool
 }
+
+// serviceOwner is the service account in SQL: the owner of an agent nobody was named for.
+const serviceOwner = `(SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')`
 
 // ApplySourceTx is ApplySource inside the caller's transaction: a transition writes the version, its
 // artifact and the stage of the object together.
@@ -70,12 +74,18 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		return "", err
 	}
 	sum := sha256.Sum256(b)
-	upsert := `INSERT INTO agents (name, team, owner) VALUES ($1, $2, $3)
-		ON CONFLICT (name) DO UPDATE SET team = excluded.team, owner = excluded.owner`
-	if o.KeepOwner {
-		upsert = `INSERT INTO agents (name, team, owner) VALUES ($1, $2, $3) ON CONFLICT (name) DO NOTHING`
+	// the owner is written once, with the agent; the row stays locked to the end of the transaction
+	upsert := `INSERT INTO agents (name, team, owner_id) VALUES ($1, $2, coalesce($3, ` + serviceOwner + `))
+		ON CONFLICT (name) DO UPDATE SET team = excluded.team`
+	if o.Object != nil {
+		upsert = `INSERT INTO agents (name, team, owner_id) VALUES ($1, $2, coalesce($3, ` + serviceOwner + `))
+		ON CONFLICT (name) DO UPDATE SET team = agents.team`
 	}
-	if _, err := tx.Exec(ctx, upsert, a.Name, a.Team, a.Owner); err != nil {
+	var owner *uuid.UUID
+	if a.OwnerID != uuid.Nil {
+		owner = &a.OwnerID
+	}
+	if _, err := tx.Exec(ctx, upsert, a.Name, a.Team, owner); err != nil {
 		return "", err
 	}
 	if err := checkObjectSchema(ctx, tx, a.Name, b); err != nil {
@@ -148,7 +158,8 @@ func checkObjectSchema(ctx context.Context, tx pgx.Tx, agent string, pkg []byte)
 // ErrVersionChanged means the version is already applied with different content.
 var ErrVersionChanged = errors.New("version already applied with different content, bump the version")
 
-// Suspend switches an agent off (connection "" means the whole agent). Takes effect for new runs at once.
+// Suspend switches an agent off (connection "" means the whole agent) with no scope: tests and the
+// core itself. Takes effect for new runs at once. People and tokens go through Store.Switch.
 func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string, byPlatform bool) error {
 	state := "off_owner"
 	if byPlatform {
@@ -157,7 +168,7 @@ func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection string, 
 	return setSwitch(ctx, pool, agent, connection, state, by, reason)
 }
 
-// Resume switches an agent back on.
+// Resume switches an agent back on, with no scope.
 func Resume(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string) error {
 	return setSwitch(ctx, pool, agent, connection, "on", by, reason)
 }
@@ -168,6 +179,13 @@ func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := writeSwitch(ctx, tx, agent, connection, state, by, reason); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func writeSwitch(ctx context.Context, tx pgx.Tx, agent, connection, state string, by audit.Actor, reason string) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO switches (agent, connection, state, reason, changed_by) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (agent, connection) DO UPDATE
@@ -175,10 +193,7 @@ func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state
 		agent, connection, state, reason, by.Name); err != nil {
 		return err
 	}
-	if err := audit.Write(ctx, tx, by, "switch", agent, map[string]string{"state": state, "reason": reason, "connection": connection}); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	return audit.Write(ctx, tx, by, "switch", agent, map[string]string{"state": state, "reason": reason, "connection": connection})
 }
 
 // CheckApply says, without writing, whether ApplySourceTx would refuse the version: other source under

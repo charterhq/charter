@@ -260,8 +260,9 @@ func TestOIDCLogin(t *testing.T) {
 	if code, out := jane.do(t, "POST", "/v1/conversations/builder/platform/requests", msg, true); code != http.StatusForbidden {
 		t.Fatalf("converse as a person: %d %v", code, out)
 	}
-	if code, _ := jane.do(t, "GET", "/v1/runs", nil, false); code != http.StatusForbidden {
-		t.Fatalf("runs as a person: %d", code)
+	// runs are cut to the agents of the person: jane owns none
+	if code, out := jane.do(t, "GET", "/v1/runs", nil, false); code != http.StatusOK || len(out["runs"].([]any)) != 0 {
+		t.Fatalf("runs as a person: %d %v", code, out)
 	}
 
 	// logout ends the session here and points at the provider's logout

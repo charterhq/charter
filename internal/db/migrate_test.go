@@ -51,9 +51,7 @@ func TestRetentionMigration(t *testing.T) {
 		t.Fatal("retention index left after down")
 	}
 	// a database with runs: the indexes build concurrently over existing rows
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
+	oldAgent(t, pool)
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at, finished_at)
 		SELECT gen_random_uuid(), v.id, 'a', 's', 'c', '{}', 'done', now(), now() FROM agent_versions v, generate_series(1, 100)`); err != nil {
@@ -106,9 +104,7 @@ func TestJournalMigration(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
-		t.Fatal(err)
-	}
+	oldAgent(t, pool)
 	const (
 		full = "00000000-0000-0000-0000-00000000000a" // usage with every key, two waits
 		open = "00000000-0000-0000-0000-00000000000b" // empty usage, the approval still open
@@ -256,7 +252,7 @@ func TestBodiesMigration(t *testing.T) {
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	var id string
@@ -420,5 +416,53 @@ func TestIntegrationsMigrationRollback(t *testing.T) {
 	}
 	if _, err := cur.Up(ctx); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// oldAgent writes agent a with one version on a schema before 00029 (a text owner, no accounts):
+// registry.Apply speaks the current schema only.
+func oldAgent(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	if _, err := pool.Exec(context.Background(), `
+		INSERT INTO agents (name, team, owner) VALUES ('a', 't', 'o');
+		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+		VALUES (gen_random_uuid(), 'a', '1.0.0', 's', 'd', '{}', now())`); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// 00029 gives the agents before it to the service account and keys a delivery by its agent.
+func TestMigrateAgentOwner(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 28); err != nil {
+		t.Fatal(err)
+	}
+	oldAgent(t, pool)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
+		SELECT '00000000-0000-0000-0000-0000000000c1', v.id, 'a', 's', 'c', '{}', 'done', now() FROM agent_versions v;
+		INSERT INTO deliveries (source, delivery_id, run_id) VALUES ('raw:', 'd1', '00000000-0000-0000-0000-0000000000c1')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var owner, agent string
+	if err := pool.QueryRow(ctx, `SELECT o.username, d.agent FROM agents a JOIN accounts o ON o.id = a.owner_id, deliveries d
+		WHERE a.name = 'a' AND d.delivery_id = 'd1'`).Scan(&owner, &agent); err != nil {
+		t.Fatal(err)
+	}
+	if owner != "platform" || agent != "a" {
+		t.Fatalf("owner %q, delivery agent %q", owner, agent)
+	}
+	if _, err := p.DownTo(ctx, 28); err != nil {
+		t.Fatal(err)
+	}
+	var text string
+	_ = pool.QueryRow(ctx, `SELECT owner FROM agents WHERE name = 'a'`).Scan(&text)
+	if text != "platform" {
+		t.Fatalf("down: owner %q", text)
 	}
 }

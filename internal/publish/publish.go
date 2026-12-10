@@ -392,8 +392,8 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 		return nil, err
 	}
 	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
-	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, Owner: by}, m.Version, sha, l.Source, l.Stored,
-		registry.Origin{Object: &objectID, PublishedBy: by, KeepOwner: true})
+	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, l.Source, l.Stored,
+		registry.Origin{Object: &objectID, PublishedBy: by})
 	if err != nil {
 		return nil, registryErr(err)
 	}

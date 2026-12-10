@@ -47,7 +47,7 @@ func TestBenefit(t *testing.T) {
 	s := newStand(t, journal.Options{})
 	ctx := context.Background()
 	j := journal.New(s.pool, journal.Options{RescueAfter: 10 * time.Minute})
-	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "delta", Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "delta", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 

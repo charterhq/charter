@@ -25,6 +25,7 @@ var sqlExceptions = map[string]string{
 	"api.go:serviceAccount":  "the service account is read once, before there is a scope",
 	"api.go:Handler":         "the health check pings the database",
 	"accounts.go:accounts":   "builds the store of accounts",
+	"agents.go:agents":       "builds the store of agents",
 	"events.go:hub":          "the event hub listens on its own connection",
 	"events.go:stillVisible": "to a store in slice 2",
 	"hooks.go:waitRun":       "to a store in slice 2",
@@ -39,10 +40,6 @@ var sqlExceptions = map[string]string{
 	"secrets.go:getSecret":               "platform secrets",
 	"secrets.go:listSecrets":             "platform secrets",
 	"secrets.go:rekeySecrets":            "platform secrets",
-	"api.go:getRun":                      "to a store in slice 2",
-	"api.go:listAgents":                  "to a store in slice 2",
-	"api.go:listRuns":                    "to a store in slice 2",
-	"api.go:setSwitch":                   "to a store in slice 2",
 }
 
 // TestSQLGuard: a handler of internal/api that queries the pool, hands it on or builds a store on it

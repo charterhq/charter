@@ -26,7 +26,7 @@ func TestBuilderExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner},
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
 		m.Version, "local", stored); err != nil {
 		t.Fatal(err)
 	}

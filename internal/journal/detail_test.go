@@ -79,7 +79,7 @@ func TestDetailDisplayRule(t *testing.T) {
 func TestDetailOutcome(t *testing.T) {
 	s := newStand(t, journal.Options{})
 	ctx := context.Background()
-	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "alpha", Team: "t", Owner: "o"}, "1.1.0", "s2",
+	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "alpha", Team: "t"}, "1.1.0", "s2",
 		[]byte(`{"scenarios": {"s": {"outcomes": [{"id": "done", "label": "Ticket created", "polarity": "positive"}]}}}`)); err != nil {
 		t.Fatal(err)
 	}

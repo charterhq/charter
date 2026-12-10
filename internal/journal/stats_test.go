@@ -148,7 +148,7 @@ func TestHistogramTopAgents(t *testing.T) {
 	ctx := context.Background()
 	for i := 1; i <= 12; i++ {
 		name := fmt.Sprintf("a%02d", i)
-		if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: name, Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: name, Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
 		for k := 0; k < i; k++ {

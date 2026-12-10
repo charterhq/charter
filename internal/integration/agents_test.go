@@ -19,7 +19,7 @@ func publish(t *testing.T, pool *pgxpool.Pool, agent string, scenarios map[strin
 	t.Helper()
 	ctx := context.Background()
 	pkg, _ := json.Marshal(map[string]any{"scenarios": scenarios})
-	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner) VALUES ($1, 't', 'o') ON CONFLICT DO NOTHING`, agent); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT $1, 't', id FROM accounts WHERE subject = 'platform' ON CONFLICT DO NOTHING`, agent); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)

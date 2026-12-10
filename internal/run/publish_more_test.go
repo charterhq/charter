@@ -96,7 +96,7 @@ func TestPublishAnswers(t *testing.T) {
 		t.Fatalf("load: %v %v", err, problems)
 	}
 	m := l.Package.Agent.Metadata
-	if _, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner}, m.Version, "api", l.Source, l.Stored); err != nil {
+	if _, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, "api", l.Source, l.Stored); err != nil {
 		t.Fatalf("the same archive again: %v", err)
 	}
 	if n := versions(t, pool, "ticket-triage"); n != 1 {
@@ -151,7 +151,7 @@ func TestPublishRegistryRefusals(t *testing.T) {
 		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice")
 		return publishCode(err)
 	}
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "mail-bot", Team: "t", Owner: "o"}, "1.0.0", "x",
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "mail-bot", Team: "t"}, "1.0.0", "x",
 		json.RawMessage(`{"agent": {"spec": {"identities": [{"system": "mail", "account": "bot"}]}}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -160,7 +160,7 @@ func TestPublishRegistryRefusals(t *testing.T) {
 	})); code != "identity_taken" {
 		t.Fatalf("the account of another agent: %q", code)
 	}
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "ticket-triage", Team: "support", Owner: "o"}, "0.9.0", "x",
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "ticket-triage", Team: "support"}, "0.9.0", "x",
 		json.RawMessage(`{"object": {"schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\"}}}"}}`)); err != nil {
 		t.Fatal(err)
 	}

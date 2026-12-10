@@ -52,4 +52,10 @@ func TestAccountsCmd(t *testing.T) {
 	if code, _, errw := run("platform", "nobody"); code != 1 || !strings.Contains(errw, "no account named") {
 		t.Fatalf("an unknown name: %d %s", code, errw)
 	}
+	calls = nil
+	var out2, errw2 bytes.Buffer
+	if code := agentsCmd([]string{"transfer", "b-demo", "bob"}, &out2, &errw2); code != 0 ||
+		calls[1] != "POST /v1/agents/b-demo/transfer" || !strings.Contains(out2.String(), "22222222") {
+		t.Fatalf("transfer: %d %s %v", code, errw2.String(), calls)
+	}
 }

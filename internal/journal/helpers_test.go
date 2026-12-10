@@ -26,7 +26,7 @@ func newStand(t *testing.T, opt journal.Options) *stand {
 	t.Helper()
 	pool := testdb.New(t)
 	for _, a := range []string{"alpha", "beta", "gamma"} {
-		if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: a, Team: "t", Owner: "o"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: a, Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
 	}

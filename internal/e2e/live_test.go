@@ -44,7 +44,7 @@ func TestLivePackage(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner}, m.Version, "live", stored); err != nil {
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, "live", stored); err != nil {
 		t.Fatal(err)
 	}
 

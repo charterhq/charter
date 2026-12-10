@@ -41,7 +41,7 @@ func TestRunStepsAsBeforeTheJournal(t *testing.T) {
 	scn := run.Scenario{Name: "triage", Level: 2, ModelClass: "balanced", Autonomy: "advise",
 		OutputSchema: json.RawMessage(`{"type":"object","required":["verdict"]}`)}
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{scn.Name: scn}})
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre", Owner: "o"}, "1.0.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, _, _ := stub.Set(&stub.Model{})
@@ -50,7 +50,8 @@ func TestRunStepsAsBeforeTheJournal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"cli-token": "lead"}, Log: slog.Default()}
+	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"cli-token": "lead"},
+		Platform: map[string]bool{"lead": true}, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	e := env{srv: srv, pool: pool, s: s}

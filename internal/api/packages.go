@@ -71,7 +71,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		sha = "api"
 	}
 	m := p.Agent.Metadata
-	id, err := registry.ApplySource(r.Context(), s.Pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner}, m.Version, sha, src, stored)
+	id, err := registry.ApplySource(r.Context(), s.Pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored)
 	if errors.Is(err, registry.ErrVersionChanged) {
 		writeErrCode(w, http.StatusConflict, "version_changed", err.Error())
 		return

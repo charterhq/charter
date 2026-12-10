@@ -16,7 +16,7 @@ import (
 func republish(t *testing.T, e env, p run.Package) {
 	t.Helper()
 	b, _ := json.Marshal(p)
-	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "alert-triage", Team: "sre", Owner: "o"}, "1.1.0", "sha2", b); err != nil {
+	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.1.0", "sha2", b); err != nil {
 		t.Fatal(err)
 	}
 }

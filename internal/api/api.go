@@ -12,22 +12,19 @@ import (
 	"log/slog"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
-	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
@@ -119,16 +116,23 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/hooks/{agent}/{connection}/{source}", s.hook)
 			r.Post("/v1/conversations/{agent}/{connection}/{source}", s.converse)
 			r.Post("/v1/agents/{name}/scenarios/{scenario}/call", s.call)
-			r.Get("/v1/runs", s.listRuns)
-			r.Get("/v1/runs/{id}", s.getRun)
 			r.Post("/v1/packages", s.publish)
 			r.Delete("/v1/skills/snapshots", s.forgetSkill)
 			r.Post("/v1/eval", s.evalCase)
+		})
+		// what is cut to the scope of the caller, or acts on an agent of the caller: people, the
+		// platform and tokens with an owner; a service token only hands runs in
+		r.Group(func(r chi.Router) {
+			r.Use(s.notService)
+			r.Get("/v1/agents", s.listAgents)
+			r.Get("/v1/agents/{name}", s.getAgent)
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
+			r.Get("/v1/runs", s.listRuns)
+			r.Get("/v1/runs/{id}", s.getRun)
+			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
 		})
 		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
-		r.Get("/v1/agents", s.listAgents)
 		r.Post("/v1/waits/{id}/resolve", s.resolve)
 		// the journal shows every run of the installation: the platform only
 		r.Group(func(r chi.Router) {
@@ -138,7 +142,6 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/runs/{id}/steps/{seq}/body", s.journalBody)
 			r.Get("/v1/journal/runs/{id}/steps/{seq}/context", s.journalContext)
 			r.Get("/v1/journal/runs/{id}/neighbors", s.journalNeighbors)
-			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
 			r.Get("/v1/journal/stats", s.journalStats)
 			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
@@ -151,6 +154,7 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.Post("/v1/secrets/rekey", s.rekeySecrets)
 			r.Get("/v1/accounts", s.listAccounts)
+			r.Post("/v1/agents/{name}/transfer", s.transferAgent)
 			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 		})
@@ -286,6 +290,30 @@ func systemOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if who(r.Context()).Kind != KindSystem {
 			writeErrCode(w, http.StatusForbidden, "forbidden", "this endpoint takes a bearer token")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// scope is what the caller sees: the platform everything, a person or a token with an owner the
+// agents of the account, a service token nothing.
+func (s *Server) scope(ctx context.Context) access.Scope {
+	c := who(ctx)
+	switch {
+	case s.platform(ctx):
+		return access.ForPlatform(c.Account)
+	case c.Account != uuid.Nil:
+		return access.ForAccount(c.Account)
+	}
+	return access.ForService(c.Token)
+}
+
+// notService turns a service token away: it owns no agents and reads nothing.
+func (s *Server) notService(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sc := s.scope(r.Context()); !sc.Platform() && sc.Account() == uuid.Nil {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "a service token hands runs in and reads nothing")
 			return
 		}
 		next.ServeHTTP(w, r)
@@ -459,151 +487,6 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("resolve wait", "wait", waitID, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 	}
-}
-
-func (s *Server) setSwitch(off bool) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		var req struct {
-			Connection string `json:"connection"`
-			Reason     string `json:"reason"`
-		}
-		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
-		if strings.TrimSpace(req.Reason) == "" {
-			writeErr(w, http.StatusBadRequest, "reason is required")
-			return
-		}
-		name, by := chi.URLParam(r, "name"), caller(r.Context())
-		var err error
-		if off {
-			err = registry.Suspend(r.Context(), s.Pool, name, req.Connection, actor(r.Context()), req.Reason, false)
-		} else {
-			err = registry.Resume(r.Context(), s.Pool, name, req.Connection, actor(r.Context()), req.Reason)
-		}
-		if err != nil {
-			writeErr(w, http.StatusBadRequest, err.Error())
-			return
-		}
-		resp := map[string]any{"agent": name, "connection": req.Connection, "off": off}
-		if off {
-			// the switch also stops what already waits for approval
-			n, err := s.Engine.CancelWaits(r.Context(), name, req.Connection, by)
-			if err != nil {
-				s.Log.Error("cancel waits", "agent", name, "err", err)
-				writeErr(w, http.StatusInternalServerError, "switched off, but open approvals were not cancelled: "+err.Error())
-				return
-			}
-			resp["cancelled_waits"] = n
-		}
-		writeJSON(w, http.StatusOK, resp)
-	}
-}
-
-func (s *Server) listRuns(w http.ResponseWriter, r *http.Request) {
-	q := r.URL.Query()
-	limit, _ := strconv.Atoi(q.Get("limit"))
-	if limit <= 0 || limit > 500 {
-		limit = 50
-	}
-	rows, err := s.Pool.Query(r.Context(), `
-		SELECT id, agent, scenario, connection, state, status, object_key, error, received_at, finished_at
-		FROM runs WHERE ($1 = '' OR agent = $1) AND ($2 = '' OR status = $2)
-		ORDER BY received_at DESC LIMIT $3`, q.Get("agent"), q.Get("status"), limit)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	defer rows.Close()
-	type item struct {
-		ID         string     `json:"id"`
-		Agent      string     `json:"agent"`
-		Scenario   string     `json:"scenario"`
-		Connection string     `json:"connection"`
-		State      string     `json:"state"`
-		Status     string     `json:"status"`
-		ObjectKey  string     `json:"object_key"`
-		Error      string     `json:"error,omitempty"`
-		ReceivedAt time.Time  `json:"received_at"`
-		FinishedAt *time.Time `json:"finished_at,omitempty"`
-	}
-	out := []item{}
-	for rows.Next() {
-		var it item
-		if err := rows.Scan(&it.ID, &it.Agent, &it.Scenario, &it.Connection, &it.State, &it.Status, &it.ObjectKey,
-			&it.Error, &it.ReceivedAt, &it.FinishedAt); err != nil {
-			writeErr(w, http.StatusInternalServerError, err.Error())
-			return
-		}
-		out = append(out, it)
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"runs": out})
-}
-
-func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
-	id := chi.URLParam(r, "id")
-	// usage is what the columns of the run sum up, in the shape of driver.Usage
-	var u driver.Usage
-	err := s.Pool.QueryRow(r.Context(), `
-		SELECT tokens_in, tokens_out, tokens_cached, tokens_reasoning, tool_calls, tool_errors, cost, cost_unknown,
-		       model, provider, finish_reason
-		FROM runs WHERE id::text = $1`, id).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.ReasoningTokens,
-		&u.ToolCalls, &u.ToolErrors, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FinishReason)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeNotFound(w)
-		return
-	}
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	usage, err := json.Marshal(u)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	var doc []byte
-	err = s.Pool.QueryRow(r.Context(), `
-		SELECT jsonb_build_object(
-			'id', r.id, 'agent', r.agent, 'version', v.version, 'scenario', r.scenario, 'connection', r.connection,
-			'state', r.state, 'status', r.status, 'envelope', r.envelope, 'output', r.output, 'usage', $2::jsonb,
-			'error', r.error, 'received_at', r.received_at, 'started_at', r.started_at, 'finished_at', r.finished_at,
-			'steps', coalesce((SELECT jsonb_agg(jsonb_build_object('state', s.state, 'attempt', s.attempt,
-				'outcome', s.outcome, 'started_at', s.started_at, 'finished_at', s.finished_at) ORDER BY s.seq)
-				FROM run_steps s WHERE s.run_id = r.id AND s.kind = 'stage' AND s.outcome IS NOT NULL), '[]'::jsonb),
-			'waits', coalesce((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'kind', w.kind, 'state', w.state,
-				'deadline', w.deadline, 'resolved_by', w.resolved_by)) FROM waits w WHERE w.run_id = r.id), '[]'::jsonb))
-		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
-		WHERE r.id::text = $1`, id, usage).Scan(&doc)
-	if errors.Is(err, pgx.ErrNoRows) {
-		writeNotFound(w)
-		return
-	}
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(doc)
-}
-
-func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
-	var doc []byte
-	err := s.Pool.QueryRow(r.Context(), `
-		SELECT coalesce(jsonb_agg(jsonb_build_object(
-			'name', a.name, 'team', a.team, 'owner', a.owner,
-			'version', (SELECT version FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
-			            ORDER BY applied_at DESC LIMIT 1),
-			'source_object', (SELECT source_object FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
-			            ORDER BY applied_at DESC LIMIT 1),
-			'switches', coalesce((SELECT jsonb_agg(jsonb_build_object('connection', s.connection, 'state', s.state,
-				'reason', s.reason, 'changed_by', s.changed_by, 'changed_at', s.changed_at))
-				FROM switches s WHERE s.agent = a.name), '[]'::jsonb)) ORDER BY a.name), '[]'::jsonb)
-		FROM agents a`).Scan(&doc)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"agents":` + string(doc) + `}`))
 }
 
 // me says who the caller is.

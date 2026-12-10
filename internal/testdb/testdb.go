@@ -96,3 +96,18 @@ func Session(t *testing.T, pool *pgxpool.Pool, accountID uuid.UUID) string {
 	}
 	return cookie
 }
+
+// Agent makes an agent of owner without a version (uuid.Nil: the service account); an agent that
+// exists keeps its owner.
+func Agent(t *testing.T, pool *pgxpool.Pool, name string, owner uuid.UUID) {
+	t.Helper()
+	var o *uuid.UUID
+	if owner != uuid.Nil {
+		o = &owner
+	}
+	if _, err := pool.Exec(context.Background(), `INSERT INTO agents (name, team, owner_id)
+		VALUES ($1, 't', coalesce($2, (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')))
+		ON CONFLICT (name) DO NOTHING`, name, o); err != nil {
+		t.Fatal(err)
+	}
+}

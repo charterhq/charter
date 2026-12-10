@@ -22,7 +22,7 @@ func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Packag
 		t.Fatal(err)
 	}
 	if _, err := registry.Apply(context.Background(), pool,
-		registry.Agent{Name: "alert-triage", Team: "sre", Owner: "owner"}, version, "abc123", b); err != nil {
+		registry.Agent{Name: "alert-triage", Team: "sre"}, version, "abc123", b); err != nil {
 		t.Fatal(err)
 	}
 }

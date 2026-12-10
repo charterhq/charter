@@ -56,7 +56,7 @@ func applyAgent(t *testing.T, pool *pgxpool.Pool, scn run.Scenario) {
 		t.Fatal(err)
 	}
 	if _, err := registry.Apply(context.Background(), pool,
-		registry.Agent{Name: "alert-triage", Team: "sre", Owner: "owner"}, "1.0.0", "abc123", pkg); err != nil {
+		registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "abc123", pkg); err != nil {
 		t.Fatal(err)
 	}
 }

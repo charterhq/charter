@@ -48,7 +48,7 @@ func readEnv(t *testing.T) env {
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": {Name: "triage", Level: 2, ModelClass: "c",
 		Autonomy: "act", Action: "jira.create_issue", Tools: []string{"jira.get_issue", "jira.delete_issue"},
 		Approval: &run.Approval{Timeout: run.Duration(time.Hour), OnTimeout: "cancel"}}}})
-	if _, err := registry.Apply(ctx, base.pool, registry.Agent{Name: "ticket-triage", Team: "sre", Owner: "o"}, "1.4.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(ctx, base.pool, registry.Agent{Name: "ticket-triage", Team: "sre"}, "1.4.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	exec := func(q string, args ...any) {

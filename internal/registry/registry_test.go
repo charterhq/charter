@@ -13,7 +13,7 @@ import (
 func TestVersionIsImmutable(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	a := registry.Agent{Name: "a", Team: "t", Owner: "o"}
+	a := registry.Agent{Name: "a", Team: "t"}
 	if _, err := registry.Apply(ctx, pool, a, "1.0.0", "sha", []byte(`{"scenarios":{}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -32,7 +32,7 @@ func TestVersionIsImmutable(t *testing.T) {
 func TestVersionIsImmutableBySource(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	a := registry.Agent{Name: "a", Team: "t", Owner: "o"}
+	a := registry.Agent{Name: "a", Team: "t"}
 	if _, err := registry.Apply(ctx, pool, a, "1.0.0", "sha", []byte(`{"scenarios":{}}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestVersionIsImmutableBySource(t *testing.T) {
 func TestObjectSchemaOnlyGrows(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	a := registry.Agent{Name: "builder", Team: "t", Owner: "o"}
+	a := registry.Agent{Name: "builder", Team: "t"}
 	pkg := func(schema string) []byte {
 		b, _ := json.Marshal(map[string]any{"scenarios": map[string]any{}, "object": map[string]any{"schema": schema}})
 		return b

@@ -33,7 +33,8 @@ const usage = `usage:
   agentctl suspend <agent> <reason> [connection]     switch an agent off
   agentctl resume <agent> <reason> [connection]      switch an agent back on
   agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)
-  agentctl agents                                    list agents and switches
+  agentctl agents [list] [--owner <account>]         list agents with their owners and switches
+  agentctl agents transfer <agent> <account>         hand an agent to another account (the platform only)
   agentctl runs [agent] [status]                     list recent runs
   agentctl run <id>                                  show a run with its steps
   agentctl approve|reject <wait-id> <fingerprint>    answer an approval
@@ -121,7 +122,7 @@ func run(args []string) int {
 		}
 		return apiCall("POST", "/v1/runs/"+args[1]+"/cancel", map[string]string{"reason": strings.Join(args[2:], " ")})
 	case "agents":
-		return apiCall("GET", "/v1/agents", nil)
+		return agentsCmd(args[1:], os.Stdout, os.Stderr)
 	case "runs":
 		q := "?limit=50"
 		if len(args) > 1 {

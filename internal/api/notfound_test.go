@@ -27,7 +27,7 @@ func TestCanonicalNotFound(t *testing.T) {
 	}
 	const want = `{"code":"not_found","error":"not found"}` + "\n"
 	for _, c := range []struct{ method, path, token, body string }{
-		{"GET", "/v1/runs/" + missing, "alice-token", ""},
+		{"GET", "/v1/runs/" + missing, "platform-token", ""},
 		{"POST", "/v1/runs/" + missing + "/cancel", "platform-token", `{"reason":"r"}`},
 		{"GET", "/v1/objects/" + missing, "platform-token", ""},
 		{"GET", "/v1/objects/" + missing + "/files/" + missing, "platform-token", ""},

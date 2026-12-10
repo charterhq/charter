@@ -65,7 +65,7 @@ func fill(ctx context.Context, pool *pgxpool.Pool, runs, days, steps, agents, mo
 		return nil
 	}
 	if err := exec("agents", `
-		INSERT INTO agents (name, team, owner) SELECT 'agent-' || lpad(i::text, 2, '0'), 'team', 'owner' FROM generate_series(1, $1) i
+		INSERT INTO agents (name, team, owner_id) SELECT 'agent-' || lpad(i::text, 2, '0'), 'team', (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform') FROM generate_series(1, $1) i
 		ON CONFLICT DO NOTHING`, agents); err != nil {
 		return err
 	}

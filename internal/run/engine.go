@@ -295,16 +295,16 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 	if env.DeliveryID != "" {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO deliveries (source, delivery_id, run_id) VALUES ($1, $2, $3)
-			ON CONFLICT DO NOTHING`, env.Trigger.Source, env.DeliveryID, id)
+			INSERT INTO deliveries (agent, source, delivery_id, run_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, agent, env.Trigger.Source, env.DeliveryID, id)
 		if err != nil {
 			return "", false, err
 		}
 		if tag.RowsAffected() == 0 {
 			_ = tx.Rollback(ctx)
 			var existing uuid.UUID
-			err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE source = $1 AND delivery_id = $2`,
-				env.Trigger.Source, env.DeliveryID).Scan(&existing)
+			err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND source = $2 AND delivery_id = $3`,
+				agent, env.Trigger.Source, env.DeliveryID).Scan(&existing)
 			return existing.String(), true, err
 		}
 	}

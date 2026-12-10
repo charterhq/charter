@@ -40,7 +40,7 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb, Groups: groups}}}},
 	}
 	b, _ := json.Marshal(p)
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "builder", Team: "platform", Owner: "o"}, "1.0.0", "sha", b); err != nil {
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})

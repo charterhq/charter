@@ -27,7 +27,7 @@ func applyChecksAgent(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team, Owner: m.Owner},
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
 		m.Version, "deadbeef", stored); err != nil {
 		t.Fatal(err)
 	}

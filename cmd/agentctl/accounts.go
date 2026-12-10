@@ -169,3 +169,53 @@ func accountsCmd(args []string, out, errw io.Writer) int {
 	}
 	return usageErr()
 }
+
+// agentsCmd lists agents and hands one to another account.
+func agentsCmd(args []string, out, errw io.Writer) int {
+	usageErr := func() int {
+		fmt.Fprintln(errw, "usage: agentctl agents [list] [--owner <account>] | agents transfer <agent> <account>")
+		return 2
+	}
+	if len(args) > 0 && args[0] == "list" {
+		args = args[1:]
+	}
+	c, err := newClient()
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 2
+	}
+	fail := func(err error) int {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	switch {
+	case len(args) == 0 || len(args) == 2 && args[0] == "--owner":
+		path := "/v1/agents"
+		if len(args) == 2 {
+			id, err := c.resolveAccount(args[1])
+			if err != nil {
+				return fail(err)
+			}
+			path += "?owner=" + id
+		}
+		var doc json.RawMessage
+		if err := c.do(http.MethodGet, path, nil, &doc); err != nil {
+			return fail(err)
+		}
+		var pretty bytes.Buffer
+		_ = json.Indent(&pretty, doc, "", "  ")
+		fmt.Fprintln(out, pretty.String())
+		return 0
+	case len(args) == 3 && args[0] == "transfer":
+		id, err := c.resolveAccount(args[2])
+		if err != nil {
+			return fail(err)
+		}
+		if err := c.do(http.MethodPost, "/v1/agents/"+args[1]+"/transfer", map[string]string{"account": id}, nil); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(out, "handed %s to %s\n", args[1], id)
+		return 0
+	}
+	return usageErr()
+}

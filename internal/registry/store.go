@@ -1,0 +1,167 @@
+package registry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/audit"
+)
+
+var (
+	// ErrNotFound means there is no such agent in the scope: missing and unseen are one answer.
+	ErrNotFound = errors.New("not found")
+	// ErrOffPlatform means the platform switched the agent off: only the platform switches it on.
+	ErrOffPlatform = errors.New("the platform switched the agent off: only the platform switches it on")
+)
+
+// Store reads and changes agents within a scope.
+type Store struct {
+	Pool *pgxpool.Pool
+}
+
+// seen is the condition on agent a for a scope: $1 platform, $2 owners.
+const seen = `($1 OR a.owner_id = ANY($2))`
+
+// agentRow is the JSON of an agent as GET /v1/agents gives it.
+const agentRow = `jsonb_build_object(
+	'name', a.name, 'team', a.team,
+	'owner', jsonb_build_object('id', a.owner_id, 'name', o.username),
+	'version', (SELECT version FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
+	            ORDER BY applied_at DESC LIMIT 1),
+	'source_object', (SELECT source_object FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
+	            ORDER BY applied_at DESC LIMIT 1),
+	'switches', coalesce((SELECT jsonb_agg(jsonb_build_object('connection', s.connection, 'state', s.state,
+		'reason', s.reason, 'changed_by', s.changed_by, 'changed_at', s.changed_at))
+		FROM switches s WHERE s.agent = a.name), '[]'::jsonb))`
+
+func scopeArgs(scope access.Scope) (bool, []uuid.UUID) {
+	owners := scope.Owners()
+	if owners == nil {
+		owners = []uuid.UUID{}
+	}
+	return scope.Platform(), owners
+}
+
+// List is the agents the scope sees, by name; owner narrows them to one owner (the platform's filter).
+func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) (json.RawMessage, error) {
+	platform, owners := scopeArgs(scope)
+	var doc json.RawMessage
+	err := s.Pool.QueryRow(ctx, `
+		SELECT coalesce(jsonb_agg(`+agentRow+` ORDER BY a.name), '[]'::jsonb)
+		FROM agents a JOIN accounts o ON o.id = a.owner_id
+		WHERE `+seen+` AND ($3::uuid IS NULL OR a.owner_id = $3)`, platform, owners, owner).Scan(&doc)
+	return doc, err
+}
+
+// Get is one agent the scope sees.
+func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (json.RawMessage, error) {
+	platform, owners := scopeArgs(scope)
+	var doc json.RawMessage
+	err := s.Pool.QueryRow(ctx, `SELECT `+agentRow+` FROM agents a JOIN accounts o ON o.id = a.owner_id
+		WHERE a.name = $3 AND `+seen, platform, owners, name).Scan(&doc)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrNotFound
+	}
+	return doc, err
+}
+
+// Visible says whether the scope sees agent name: ErrNotFound when not.
+func Visible(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, scope access.Scope, name string) error {
+	platform, owners := scopeArgs(scope)
+	var ok bool
+	err := q.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen, platform, owners, name).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// Switch switches an agent (connection "" means the whole agent) off or on for the scope: the
+// platform switches off as off_platform, the owner as off_owner; an agent the platform switched off
+// is switched on by the platform only. An agent out of the scope is ErrNotFound, before any state.
+func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connection string, off bool, by audit.Actor, reason string) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	platform, owners := scopeArgs(scope)
+	var ok bool
+	err = tx.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen+` FOR UPDATE`, platform, owners, agent).Scan(&ok)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	state := "on"
+	switch {
+	case off && scope.Platform():
+		state = "off_platform"
+	case off:
+		state = "off_owner"
+	case !scope.Platform():
+		var cur string
+		err := tx.QueryRow(ctx, `SELECT state FROM switches WHERE agent = $1 AND connection = $2`, agent, connection).Scan(&cur)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		if cur == "off_platform" {
+			return ErrOffPlatform
+		}
+	}
+	if err := writeSwitch(ctx, tx, agent, connection, state, by, reason); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// Transfer hands agent to another account. In the same transaction the snapshot of integrations is
+// read again on every replica (an agent of the service account reaches the functions of "*", an
+// agent of an owner does not). Grants of the agent and the owner's switch stay.
+func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by audit.Actor) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var from uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 FOR UPDATE`, agent).Scan(&from)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)`, to).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		return ErrNoAccount
+	}
+	if from == to {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE agents SET owner_id = $2 WHERE name = $1`, agent, to); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`); err != nil {
+		return err
+	}
+	if err := audit.Write(ctx, tx, by, "agent.transfer", agent, map[string]any{"from": from, "to": to}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// ErrNoAccount means the account to hand an agent to does not exist.
+var ErrNoAccount = errors.New("no such account")

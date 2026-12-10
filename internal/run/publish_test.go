@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // publishPackage is the builder package with a transition that publishes the files of the object;
@@ -167,11 +168,11 @@ func TestPublish(t *testing.T) {
 	}
 	var source, by, owner string
 	if err := pool.QueryRow(ctx, `
-		SELECT v.source_object::text, v.published_by, a.owner FROM agent_versions v JOIN agents a ON a.name = v.agent
+		SELECT v.source_object::text, v.published_by, o.username FROM agent_versions v JOIN agents a ON a.name = v.agent JOIN accounts o ON o.id = a.owner_id
 		WHERE v.agent = 'ticket-triage' AND v.version = '1.0.0'`).Scan(&source, &by, &owner); err != nil {
 		t.Fatal(err)
 	}
-	if source != obj.ID || by != "alice" || owner != "alice" {
+	if source != obj.ID || by != "alice" || owner != "platform" { // the owner from the draft: slice 4 of 016
 		t.Fatalf("version from %s by %s, owner %s", source, by, owner)
 	}
 	var outcome string
@@ -214,8 +215,8 @@ func TestPublish(t *testing.T) {
 	if status := waitDone(t, pool, run2); status != run.StatusOK {
 		t.Fatalf("status %s: %s", status, runError(t, pool, run2))
 	}
-	_ = pool.QueryRow(ctx, `SELECT owner FROM agents WHERE name = 'ticket-triage'`).Scan(&owner)
-	if owner != "alice" {
+	_ = pool.QueryRow(ctx, `SELECT o.username FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = 'ticket-triage'`).Scan(&owner)
+	if owner != "platform" {
 		t.Fatalf("the next version must keep the owner of the agent: %s", owner)
 	}
 }
@@ -286,9 +287,7 @@ func TestPublishLateRefusals(t *testing.T) {
 	var w run.WaitView
 	_ = json.Unmarshal(waitEvent(t, eng, obj.ID, "wait.opened").Data, &w)
 	// someone else publishes ticket-triage while the wait is open
-	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner) VALUES ('ticket-triage', 'support', 'dave')`); err != nil {
-		t.Fatal(err)
-	}
+	testdb.Agent(t, pool, "ticket-triage", testdb.Account(t, pool, "https://idp.example", "sub-dave", "dave"))
 	if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
 		t.Fatal(err)
 	}

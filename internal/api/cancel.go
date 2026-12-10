@@ -14,14 +14,14 @@ import (
 	"github.com/charterhq/charter/internal/run"
 )
 
-// cancelRun stops a run before its action: the platform only.
+// cancelRun stops a run before its action: the owner of the agent or the platform.
 //
 //	POST /v1/runs/{id}/cancel {"reason"} → {"run_id", "status", "state_was", "by", "reason", "already"}
 //	409 run_finished {"status"}, 409 run_acting {"state"}
 func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 	id, err := uuid.Parse(chi.URLParam(r, "id"))
 	if err != nil {
-		writeErr(w, http.StatusBadRequest, "run id is not a UUID")
+		writeNotFound(w)
 		return
 	}
 	var req struct {
@@ -34,6 +34,15 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 	reason := strings.TrimSpace(req.Reason)
 	if n := utf8.RuneCountInString(reason); n == 0 || n > 500 {
 		writeErr(w, http.StatusBadRequest, "reason is required, up to 500 characters")
+		return
+	}
+	// rights before the state: a finished run of someone else is not found, not finished
+	if err := s.Engine.RunVisible(r.Context(), s.scope(r.Context()), id); errors.Is(err, run.ErrRunNotFound) {
+		writeNotFound(w)
+		return
+	} else if err != nil {
+		s.Log.Error("cancel run", "run", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
 	res, err := s.Engine.Cancel(r.Context(), id, caller(r.Context()), reason)

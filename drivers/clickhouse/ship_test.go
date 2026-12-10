@@ -30,7 +30,7 @@ func TestShipsFromOutbox(t *testing.T) {
 	ctx := context.Background()
 	scn := run.Scenario{Name: "triage", Level: 1, ModelClass: "c", Autonomy: "advise", OutputSchema: json.RawMessage(`{"type":"object"}`)}
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": scn}})
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "alert-triage", Team: "sre", Owner: "o"}, "1.0.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	ch := clickhouse.New(clickhouse.Config{URL: base, User: "charter", Password: "charter", Database: "default"})

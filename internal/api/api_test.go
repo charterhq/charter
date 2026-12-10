@@ -33,7 +33,7 @@ func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
 	t.Helper()
 	pool := testdb.New(t)
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{scn.Name: scn}})
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre", Owner: "o"}, "1.0.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
@@ -46,7 +46,7 @@ func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
 	}
 	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
 	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"kestra-token": "kestra", "cli-token": "lead"},
-		Formats: drv.Formats, Log: slog.Default()}
+		Platform: map[string]bool{"lead": true}, Formats: drv.Formats, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return env{srv: srv, pool: pool, ch: ch, s: s}
@@ -155,7 +155,7 @@ func TestSuspendViaAPI(t *testing.T) {
 	}
 	_, agents := call(t, e, "GET", "/v1/agents", "cli-token", nil)
 	sw := agents["agents"].([]any)[0].(map[string]any)["switches"].([]any)[0].(map[string]any)
-	if sw["state"] != "off_owner" || sw["changed_by"] != "lead" {
+	if sw["state"] != "off_platform" || sw["changed_by"] != "lead" { // a platform token
 		t.Fatalf("switch %v", sw)
 	}
 }

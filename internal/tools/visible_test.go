@@ -106,7 +106,7 @@ const jiraKey = "jira-token-0123456789"
 func fakeRun(t *testing.T, pool *pgxpool.Pool, id, agent string) {
 	t.Helper()
 	ctx := context.Background()
-	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner) VALUES ($1, 't', 'o') ON CONFLICT DO NOTHING`, agent); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT $1, 't', id FROM accounts WHERE subject = 'platform' ON CONFLICT DO NOTHING`, agent); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := pool.Exec(ctx, `
