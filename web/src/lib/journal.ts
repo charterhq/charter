@@ -36,7 +36,7 @@ export type JournalRun = {
 
 export type Feed = { runs: JournalRun[]; next_cursor: string | null; as_of: string };
 
-export type StepKind = "stage" | "model_call" | "tool_call" | "action" | "delivery";
+export type StepKind = "stage" | "model_call" | "tool_call" | "action" | "delivery" | "message";
 export type StepStatus = "running" | "ok" | "failed" | "interrupted";
 
 export type Sum = { cost: number; tokens_in: number; tokens_out: number; cost_unknown: boolean };

@@ -272,7 +272,9 @@ func renderCmd(dir, scenario, outputFile, failed string) int {
 			err = fmt.Errorf("template has no %q block", render.FailedBlock)
 		}
 	} else {
-		msg, err = render.Output(s.Template, r, nil, out)
+		var parts []string
+		parts, _, err = render.Parts(s.Template, "", r, nil, out, nil)
+		msg = threadText(parts)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -280,6 +282,19 @@ func renderCmd(dir, scenario, outputFile, failed string) int {
 	}
 	fmt.Println(msg)
 	return 0
+}
+
+// threadText prints an answer cut by {{thread}}: the main message, then each part of its thread
+// under a separator line.
+func threadText(parts []string) string {
+	var b strings.Builder
+	for i, p := range parts {
+		if i > 0 {
+			fmt.Fprintf(&b, "\n--- thread %d ---\n", i)
+		}
+		b.WriteString(p)
+	}
+	return b.String()
 }
 
 // publish checks the package locally first (same loader as the core), then sends it as tar.gz.

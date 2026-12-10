@@ -11,6 +11,10 @@
 // did not produce a valid answer (status failed or invalid). With an approval, the main template is
 // shown with the buttons; block "done" renders the outcome after the action, block "rejected" after
 // a rejection or an expired approval.
+//
+// {{thread}} cuts the answer into messages: the text before its first call is the main message, each
+// next piece is a part posted in the thread of the main one (Parts). Everywhere else the pieces are
+// joined with an empty line.
 package render
 
 import (
@@ -21,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"text/template"
+	"text/template/parse"
 	"unicode/utf8"
 
 	"github.com/charterhq/charter/internal/quote"
@@ -50,6 +55,48 @@ type Run struct {
 	CancelReason string `json:"cancel_reason,omitempty"`
 	// Params are the scenario parameters of the run, seen as .params.
 	Params map[string]any `json:"-"`
+}
+
+// threadMark is what {{thread}} writes: no template text holds a NUL, so the cut is exact. It never
+// leaves the package: every exported function but Parts joins the pieces.
+const threadMark = "\x00thread\x00"
+
+// split cuts a rendered text at the marks of {{thread}}: pieces are trimmed, blank ones dropped; an
+// empty main message with parts makes the first part the main one.
+func split(raw string) []string {
+	var out []string
+	for i, p := range strings.Split(raw, threadMark) {
+		p = strings.TrimSpace(p)
+		if p == "" && i > 0 {
+			continue
+		}
+		out = append(out, p)
+	}
+	if len(out) > 1 && out[0] == "" {
+		out = out[1:]
+	}
+	return out
+}
+
+// joined is the text of all pieces in one message, separated by an empty line.
+func joined(raw string) string { return strings.Join(split(raw), "\n\n") }
+
+// Parts renders the response template, or its block when block is set, as the main message and the
+// parts of its thread. ok is false when the template has no such block. Without {{thread}} there is
+// one piece, the text Output gives.
+func Parts(text, block string, run Run, input, output, action json.RawMessage) (parts []string, ok bool, err error) {
+	t, err := Parse("response", text)
+	if err != nil {
+		return nil, false, err
+	}
+	if block != "" && t.Lookup(block) == nil {
+		return nil, false, nil
+	}
+	raw, err := execRaw(t, block, run, input, output, action)
+	if err != nil {
+		return nil, false, err
+	}
+	return split(raw), true, nil
 }
 
 // Parse compiles a template and checks it, so a broken template fails at package load.
@@ -102,6 +149,15 @@ func Failed(text string, run Run, input json.RawMessage) (msg string, ok bool, e
 }
 
 func exec(t *template.Template, block string, run Run, input, output, action json.RawMessage) (string, error) {
+	raw, err := execRaw(t, block, run, input, output, action)
+	if err != nil {
+		return "", err
+	}
+	return joined(raw), nil
+}
+
+// execRaw runs the template and returns its text untrimmed, with the marks of {{thread}}.
+func execRaw(t *template.Template, block string, run Run, input, output, action json.RawMessage) (string, error) {
 	data := map[string]any{"run": toMap(run), "input": decode(input), "output": decode(output), "action": decode(action),
 		"params": run.Params}
 	var buf bytes.Buffer
@@ -114,7 +170,7 @@ func exec(t *template.Template, block string, run Run, input, output, action jso
 	if err != nil {
 		return "", err
 	}
-	return strings.TrimSpace(buf.String()), nil
+	return buf.String(), nil
 }
 
 func decode(b json.RawMessage) any {
@@ -167,6 +223,8 @@ var funcs = template.FuncMap{
 	"add":   func(a, b int) int { return a + b },
 	"len":   length,
 	"round": func(f float64) string { return fmt.Sprintf("%.0f", f) },
+	// thread starts the next message of the answer, in the thread of the main one (Parts)
+	"thread": func() string { return threadMark },
 }
 
 // oneline collapses whitespace into single spaces.
@@ -362,7 +420,7 @@ func Checks(text string, run Run, input, output json.RawMessage, sources []quote
 		return res, err
 	}
 	res.Quotes = map[string]int{quote.Found: 0, quote.OtherSource: 0, quote.NotFound: 0, quote.Unverifiable: 0}
-	t.Funcs(template.FuncMap{"quote": func(q string, src ...any) (string, error) {
+	t.Funcs(template.FuncMap{"thread": func() string { return "" }, "quote": func(q string, src ...any) (string, error) {
 		allowed, err := filter(src)
 		if err != nil {
 			return "", err
@@ -457,4 +515,61 @@ func ints(v any) any {
 		}
 	}
 	return v
+}
+
+// UsesThread says whether a template calls {{thread}} anywhere, its defined blocks included.
+func UsesThread(text string) bool {
+	t, err := Parse("t", text)
+	if err != nil {
+		return false
+	}
+	var walk func(n parse.Node) bool
+	walk = func(n parse.Node) bool {
+		switch x := n.(type) {
+		case *parse.ListNode:
+			if x == nil {
+				return false
+			}
+			for _, c := range x.Nodes {
+				if walk(c) {
+					return true
+				}
+			}
+		case *parse.ActionNode:
+			return walk(x.Pipe)
+		case *parse.PipeNode:
+			if x == nil {
+				return false
+			}
+			for _, c := range x.Cmds {
+				if walk(c) {
+					return true
+				}
+			}
+		case *parse.IfNode:
+			return walk(x.Pipe) || walk(x.List) || walk(x.ElseList)
+		case *parse.RangeNode:
+			return walk(x.Pipe) || walk(x.List) || walk(x.ElseList)
+		case *parse.WithNode:
+			return walk(x.Pipe) || walk(x.List) || walk(x.ElseList)
+		case *parse.TemplateNode:
+			return walk(x.Pipe)
+		case *parse.CommandNode:
+			for _, a := range x.Args {
+				if id, ok := a.(*parse.IdentifierNode); ok && id.Ident == "thread" {
+					return true
+				}
+				if walk(a) {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	for _, tt := range t.Templates() {
+		if tt.Tree != nil && walk(tt.Tree.Root) {
+			return true
+		}
+	}
+	return false
 }

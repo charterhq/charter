@@ -45,6 +45,8 @@ func TestChecksLoad(t *testing.T) {
 		{"render template missing", "  action_render: [{field: body, template: body.tmpl}]\n", "", "", "action_render body template is missing"},
 		{"quote of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason "tracker.get_issue" }}`, `quote: "tracker.get_issue" is not "input", "knowledge" or a tool of the scenario`},
 		{"quote of a field", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason .output.queue }}`, "quote: a source is a string or (source ...)"},
+		{"thread in checks", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `a{{ thread }}b`, "checks template: thread is allowed only in the response template"},
+		{"thread in action_render", "  action_render: [{field: body, template: body.tmpl}]\n", "body.tmpl", `a{{ thread }}b`, "action_render body template: thread is allowed only in the response template"},
 		{"source of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason (source "wiki.get_page" "id" "1") }}`, `source: "wiki.get_page" is not a tool of the scenario`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

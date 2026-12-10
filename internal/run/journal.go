@@ -19,6 +19,7 @@ const (
 	kindToolCall  = "tool_call"
 	kindAction    = "action"
 	kindDelivery  = "delivery"
+	kindMessage   = "message" // a message of an answer, under its delivery
 )
 
 // maxSteps is how many steps under the stages one run records; the rest are counted.
@@ -51,6 +52,7 @@ type stepWriter struct {
 	bodyBytes  int64 // bodies of the run so far
 	overBudget bool  // the bodies of the run are at their limit: no more are kept
 	warn       bool  // the limit was hit in this attempt: the stage ends with run.warning
+	threadCut  int   // parts of an answer cut over the limit of messages; the count of parts
 }
 
 // hadCalls says whether the driver reported any call of the model in the attempt.
@@ -190,7 +192,23 @@ func (w *stepWriter) start(ctx context.Context, kind, id, name string, at time.T
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	w.startLocked(ctx, kind, id, name, at, input)
+	w.startLocked(ctx, w.parent, kind, id, name, at, input)
+}
+
+// startUnder records the start of a step under the step started with parentID, not under the stage.
+// When the parent was not written, neither is the step.
+func (w *stepWriter) startUnder(ctx context.Context, parentID, kind, id, name string, at time.Time, input string) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if seq := w.seqs[parentID]; seq != 0 {
+		w.startLocked(ctx, seq, kind, id, name, at, input)
+		return
+	}
+	w.drop()
+	w.skip(id)
 }
 
 // startCall records the start of a call of the model with the messages it added.
@@ -204,18 +222,18 @@ func (w *stepWriter) startCall(ctx context.Context, id string, at time.Time, msg
 	if w.bodies {
 		input = w.callInput(msgs)
 	}
-	w.startLocked(ctx, kindModelCall, id, "", at, input)
+	w.startLocked(ctx, w.parent, kindModelCall, id, "", at, input)
 }
 
-func (w *stepWriter) startLocked(ctx context.Context, kind, id, name string, at time.Time, input string) {
+func (w *stepWriter) startLocked(ctx context.Context, parent int64, kind, id, name string, at time.Time, input string) {
 	if !w.room(0) {
 		w.drop()
 		w.skip(id)
 		return
 	}
-	q := queued{sql: insertStartedSQL, args: []any{w.runID, w.parent, kind, name, atArg(at)}}
+	q := queued{sql: insertStartedSQL, args: []any{w.runID, parent, kind, name, atArg(at)}}
 	if b, ok := w.admit(input); ok {
-		q = queued{sql: startBodySQL, args: []any{w.runID, w.parent, kind, name, atArg(at), b.text, b.bytes, b.truncated}}
+		q = queued{sql: startBodySQL, args: []any{w.runID, parent, kind, name, atArg(at), b.text, b.bytes, b.truncated}}
 	}
 	var seq int64
 	ok := w.send(ctx, &q, func(row pgx.Row) error { return row.Scan(&seq) })
@@ -366,7 +384,13 @@ func (w *stepWriter) flush(ctx context.Context, tx pgx.Tx) error {
 			return err
 		}
 	}
-	w.dropped, w.truncated, w.truncCost, w.warn = 0, 0, 0, false
+	if w.threadCut > 0 {
+		if err := w.e.writeEvent(ctx, tx, journalEvent{Kind: eventRunWarning, RunID: &w.runID, StepSeq: &parent,
+			Agent: w.agent, Scenario: w.scn, Data: map[string]any{"reason": "thread_truncated", "parts": w.threadCut}}); err != nil {
+			return err
+		}
+	}
+	w.dropped, w.truncated, w.truncCost, w.warn, w.threadCut = 0, 0, 0, false, 0
 	return nil
 }
 
@@ -378,7 +402,7 @@ func (w *stepWriter) warnUnflushed() {
 	}
 	w.mu.Lock()
 	defer w.mu.Unlock()
-	if w.dropped > 0 || w.truncated > 0 || w.warn {
+	if w.dropped > 0 || w.truncated > 0 || w.warn || w.threadCut > 0 {
 		w.e.log.Warn("journal: steps of a deferred attempt not recorded", "run_id", w.runID,
 			"dropped", w.dropped, "truncated", w.truncated, "truncated_cost", w.truncCost, "bodies_limit", w.warn)
 	}

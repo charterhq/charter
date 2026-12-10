@@ -96,23 +96,23 @@ func actionData(d draftRow, state, by string) json.RawMessage {
 // outcome is the message after an act scenario: with an approval the answer was already shown with
 // the buttons, so people get the outcome (block done or rejected); without one, the answer itself
 // with .action filled in.
-func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, bool, error) {
+func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, []string, bool, error) {
 	d, ok, err := e.loadDraft(ctx, r.ID)
 	if err != nil || !ok {
-		return driver.Message{}, false, err
+		return driver.Message{}, nil, false, err
 	}
 	m := driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey,
 		Identities: r.Identities, Target: r.target(), Data: r.Output}
 	rr := e.renderRun(r, StatusOK)
 	if !d.Approval {
 		if r.Scn.Template != "" {
-			if text, err := render.OutputWith(r.Scn.Template, rr, r.Input, r.Output, actionData(d, "done", "")); err == nil {
-				m.Text = text
-				return m, true, nil
+			if parts, _, err := render.Parts(r.Scn.Template, "", rr, r.Input, r.Output, actionData(d, "done", "")); err == nil {
+				m.Text = strings.Join(parts, "\n\n")
+				return m, parts, true, nil
 			}
 		}
 		m.Text = answerText("", r.Output)
-		return m, true, nil
+		return m, nil, true, nil
 	}
 	state, block := "done", render.DoneBlock
 	var resolvedBy string
@@ -121,11 +121,11 @@ func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, 
 		state, block = "rejected", render.RejectedBlock
 	}
 	if r.Scn.Template != "" {
-		if text, ok, err := render.Block(r.Scn.Template, block, rr, r.Input, r.Output, actionData(d, state, resolvedBy)); err != nil {
+		if parts, ok, err := render.Parts(r.Scn.Template, block, rr, r.Input, r.Output, actionData(d, state, resolvedBy)); err != nil {
 			e.log.Warn("outcome template failed", "run_id", r.ID, "block", block, "err", err)
 		} else if ok {
-			m.Text = text
-			return m, true, nil
+			m.Text = strings.Join(parts, "\n\n")
+			return m, parts, true, nil
 		}
 	}
 	switch {
@@ -136,7 +136,7 @@ func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, 
 	default:
 		m.Text = fmt.Sprintf("**%s**: %s, nothing was done.", r.Agent, strings.TrimPrefix(r.Error, validationPrefix))
 	}
-	return m, true, nil
+	return m, nil, true, nil
 }
 
 // supersede closes a pending approval of an earlier turn of the conversation: the newer message

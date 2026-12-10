@@ -119,7 +119,7 @@ export const ru: Messages = {
       cancelled: "отменен",
       running: "идет",
     },
-    kind: { stage: "этап", model_call: "вызов модели", tool_call: "инструмент", action: "действие", delivery: "доставка" },
+    kind: { stage: "этап", model_call: "вызов модели", tool_call: "инструмент", action: "действие", delivery: "доставка", message: "сообщение" },
     stepStatus: { running: "идет", ok: "ok", failed: "упал", interrupted: "прерван" },
     panel: {
       close: "Закрыть",
@@ -181,6 +181,17 @@ export const ru: Messages = {
       noNeighbors: "Других прогонов этого объекта или разговора нет",
       neighborsFailed: "Не удалось загрузить соседей",
       keys: "↑ ↓ шаг · ← → прогон",
+      messageMain: "основное",
+      messageThread: (n: number) => `тред ${n}`,
+      messageMore: "остальное",
+      expand: "Развернуть",
+      collapse: "Свернуть",
+      children: (n: number) => {
+        const m10 = n % 10, m100 = n % 100;
+        const w = m10 === 1 && m100 !== 11 ? "шаг" : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? "шага" : "шагов";
+        return `${n} ${w}`;
+      },
+      childFailed: "Внутри есть упавший шаг",
     },
     step: {
       kind: "Вид",
@@ -201,6 +212,7 @@ export const ru: Messages = {
         tool_call: ["Аргументы", "Результат"],
         action: ["Параметры", "Ответ"],
         delivery: ["Сообщение", "Отправлено"],
+        message: ["Сообщение", "Отправлено"],
         stage: ["Вход", "Выход"],
       } as Record<string, [string, string]>,
       loading: "Загружаю тело…",
@@ -266,6 +278,7 @@ export const ru: Messages = {
         secretMissing: (server: string, reason: string) => `Нет ключа для сервера ${server}${reason ? `: ${reason}` : ""}`,
       },
       bodiesLimit: "Тела прогона достигли лимита: следующие шаги записаны без них",
+      threadCut: (n: number) => `В ответе ${n} частей: в тред ушли первые 48, остальное – в результате прогона`,
       checks: {
         clean: (attempt: number) => `Проверка результата, попытка ${attempt}: проблем нет`,
         problems: (attempt: number, list: string) => `Проверка результата, попытка ${attempt}, ответ возвращен модели: ${list}`,

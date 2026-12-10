@@ -137,7 +137,7 @@ func TestJournalFeedAndDetail(t *testing.T) {
 		t.Fatalf("detail %d %v", code, d)
 	}
 	runDoc := d["run"].(map[string]any)
-	if runDoc["step_count"] != 2.0 || runDoc["version"] != "1.0.0" || d["legacy"] != false || d["wait"] != nil || d["as_of"] == nil {
+	if runDoc["step_count"] != 3.0 || runDoc["version"] != "1.0.0" || d["legacy"] != false || d["wait"] != nil || d["as_of"] == nil {
 		t.Fatalf("run %v legacy %v wait %v", runDoc, d["legacy"], d["wait"])
 	}
 	// the skills of the version the run ran on

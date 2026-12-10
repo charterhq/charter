@@ -129,7 +129,7 @@ func TestStageRowsOfARun(t *testing.T) {
 	var steps int
 	var changed bool
 	if err := pool.QueryRow(context.Background(), `SELECT trigger_type, steps, state_changed_at >= started_at FROM runs WHERE id = $1`, id).
-		Scan(&trigger, &steps, &changed); err != nil || trigger != "event" || steps != 2 || !changed { // a call, the delivery
+		Scan(&trigger, &steps, &changed); err != nil || trigger != "event" || steps != 3 || !changed { // a call, the delivery, its message
 		t.Fatalf("summary of the run: trigger %q, steps %d, state changed after start %v, %v", trigger, steps, changed, err)
 	}
 	// the old contract sees the closed stages only

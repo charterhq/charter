@@ -27,6 +27,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "run.failure_notice")
     return e.data.delivered ? t.journal.event.failureNotice : t.journal.event.failureNoticeLost(String(e.data.error ?? ""));
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
+  if (e.kind === "run.warning" && e.data.reason === "thread_truncated") return t.journal.event.threadCut(Number(e.data.parts));
   if (e.kind === "run.warning" && e.data.reason === "outcome_unknown") return t.journal.event.outcomeUnknown(String(e.data.outcome));
   if (e.kind === "run.warning" && e.data.reason === "outcome_not_ok") return t.journal.event.outcomeNotOk(String(e.data.outcome));
   const d = (k: string) => String(e.data[k] ?? "");
@@ -437,7 +438,7 @@ export function RunPanel({
               {detail.steps_truncated && (
                 <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
               )}
-              <StepTree steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
+              <StepTree key={detail.run.id} steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
             </>
           )}
         </div>

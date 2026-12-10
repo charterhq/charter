@@ -198,6 +198,9 @@ func (c *Channel) createAs(ctx context.Context, token string, p post) (driver.Me
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
+		if refused(resp.StatusCode) {
+			return driver.MessageRef{}, fmt.Errorf("mattermost: HTTP %d: %.200s: %w", resp.StatusCode, raw, driver.ErrRejected)
+		}
 		return driver.MessageRef{}, fmt.Errorf("mattermost: HTTP %d: %.200s", resp.StatusCode, raw)
 	}
 	var created struct {
@@ -207,6 +210,12 @@ func (c *Channel) createAs(ctx context.Context, token string, p post) (driver.Me
 		return driver.MessageRef{}, fmt.Errorf("mattermost: decode post: %w", err)
 	}
 	return driver.MessageRef{System: c.cfg.System, ID: created.ID}, nil
+}
+
+// refused says the server refused the post itself (a message over its limit, a deleted root): a
+// repeat gets the same answer. A timeout of the request (408) and the rate limit (429) pass with time.
+func refused(code int) bool {
+	return code >= 400 && code < 500 && code != http.StatusRequestTimeout && code != http.StatusTooManyRequests
 }
 
 // render is the generic presentation of an agent result. Agent-specific templates come later.

@@ -179,9 +179,10 @@ type Attachment struct {
 	Text                string
 }
 
-// ErrRejected means the model refused the request itself (a file it cannot take, a request too large):
-// asking again gets the same answer, so the core does not repeat the step. A driver wraps it.
-var ErrRejected = errors.New("the model refused the request")
+// ErrRejected means the other side refused the request itself – a model (a file it cannot take, a
+// request too large) or a channel (a message over its limit, a deleted thread): asking again gets the
+// same answer, so the core does not repeat the step. A driver wraps it.
+var ErrRejected = errors.New("the request was refused")
 
 // ErrTimeout means the model did not answer in time: the gateway timed out, the stream broke after it
 // started or went silent longer than the idle limit. A repeat of the same request is unlikely to help:

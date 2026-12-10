@@ -303,13 +303,22 @@ type Channel struct {
 	Approvals []driver.ApprovalRequest
 	// PostErr fails every post: the answer does not reach people.
 	PostErr error
+	// FailAt fails only the call of Post with this number (from 1) with FailErr: a channel that broke
+	// once in the middle of an answer.
+	FailAt  int
+	FailErr error
+	calls   int
 }
 
 func (c *Channel) Post(_ context.Context, m driver.Message) (driver.MessageRef, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.calls++
 	if c.PostErr != nil {
 		return driver.MessageRef{}, c.PostErr
+	}
+	if c.FailAt > 0 && c.calls == c.FailAt {
+		return driver.MessageRef{}, c.FailErr
 	}
 	c.Posts = append(c.Posts, m)
 	return driver.MessageRef{System: "stub", ID: fmt.Sprintf("post-%d", len(c.Posts))}, nil
@@ -340,6 +349,13 @@ func (c *Channel) ApprovalRequests() []driver.ApprovalRequest {
 }
 
 // PostCount returns how many messages were posted.
+// PostCalls counts the calls of Post, failed ones included.
+func (c *Channel) PostCalls() int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.calls
+}
+
 func (c *Channel) PostCount() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()

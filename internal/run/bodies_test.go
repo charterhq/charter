@@ -91,9 +91,13 @@ func TestBodies(t *testing.T) {
 		t.Fatalf("status %q", status)
 	}
 	b := stepBodies(t, pool, id)
-	if len(b) != 4 {
+	if len(b) != 5 {
 		t.Fatalf("steps %+v", b)
 	}
+	if b[3].Kind != "delivery" || b[3].HasBody { // the delivery groups the messages, it has no body of its own
+		t.Fatalf("delivery %+v", b[3])
+	}
+	b = append(b[:3:3], b[4])
 	for _, s := range b {
 		if !s.HasBody || !s.Stored {
 			t.Fatalf("step %d %s without a body", s.Seq, s.Kind)
@@ -118,7 +122,7 @@ func TestBodies(t *testing.T) {
 	if str(call2.Output) != `{"role":"assistant","source":"model","text":"{\"verdict\":\"noise\"}"}` {
 		t.Fatalf("output of call 2 %s", str(call2.Output))
 	}
-	if del.Kind != "delivery" || del.Input == nil || *del.Input == "" || !strings.Contains(str(del.Output), `"id":"post-1"`) {
+	if del.Kind != "message" || del.Input == nil || *del.Input == "" || !strings.Contains(str(del.Output), `"id":"post-1"`) {
 		t.Fatalf("delivery body %s %s", str(del.Input), str(del.Output))
 	}
 	sum := sha256.Sum256([]byte("rules of triage"))
@@ -229,7 +233,7 @@ func TestBodiesClipAndBudget(t *testing.T) {
 	if b[1].Output != nil || b[2].HasBody || b[2].Stored {
 		t.Fatalf("bodies over the limit: %+v %+v", b[1], b[2])
 	}
-	if got := kinds(subSteps(t, pool, id)); got != "tool_call:ok:logs.search tool_call:ok:logs.search tool_call:ok:logs.search model_call:ok delivery:ok" {
+	if got := kinds(subSteps(t, pool, id)); got != "tool_call:ok:logs.search tool_call:ok:logs.search tool_call:ok:logs.search model_call:ok delivery:ok:chat message:ok:main" {
 		t.Fatalf("steps %s", got)
 	}
 	var warnings int
@@ -262,7 +266,7 @@ func TestBodiesOff(t *testing.T) {
 			id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 			waitDone(t, pool, id)
 			b := stepBodies(t, pool, id)
-			if len(b) != 3 {
+			if len(b) != 4 {
 				t.Fatalf("steps %+v", b)
 			}
 			for _, s := range b {

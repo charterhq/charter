@@ -20,6 +20,7 @@ const BAR: Record<StepKind, string> = {
   tool_call: "bg-tone-teal",
   action: "bg-tone-amber",
   delivery: "bg-tone-sky",
+  message: "bg-tone-sky",
 };
 
 function span(s: Step, now: number): [number, number] {

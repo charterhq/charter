@@ -214,7 +214,7 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		return stepErr // waiting its turn is not a failed attempt
 	}
 	if stepErr != nil {
-		timeout := r.State != Recording && isTimeout(ctx, stepErr)
+		timeout := r.State == Modeling && isTimeout(ctx, stepErr) // the rule of a model timeout, not of a slow channel
 		again := timeout && timedOutBefore(job.Errors)
 		if (job.Attempt < job.MaxAttempts && !again) || r.State == Recording {
 			e.closeStage(ctx, r, sw, stepErr)
@@ -320,7 +320,12 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
 			    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
 			    finished_at = now(), updated_at = now()
-			WHERE run_id = $1 AND (seq = $2 OR parent_seq = $2) AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
+			WHERE run_id = $1 AND status = 'running' AND seq IN (
+				WITH RECURSIVE tree AS (
+					SELECT seq FROM run_steps WHERE run_id = $1 AND seq = $2
+					UNION ALL
+					SELECT s.seq FROM run_steps s JOIN tree t ON s.parent_seq = t.seq WHERE s.run_id = $1)
+				SELECT seq FROM tree)`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
 			return err
 		}
 		return w.flush(wctx, tx)
@@ -430,11 +435,11 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 	case Executing:
 		return e.execute(ctx, r, w)
 	case Responding:
-		m := e.answer(r)
-		if om, ok, err := e.outcomeMessage(ctx, r); err != nil {
+		m, parts := e.answerParts(r)
+		if om, oparts, ok, err := e.outcomeMessage(ctx, r); err != nil {
 			return outcome{}, err
 		} else if ok {
-			m = om
+			m, parts = om, oparts
 		}
 		out := outcome{next: Recording}
 		if r.Env.Conversation != nil {
@@ -451,18 +456,17 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run
 		}
 		// the delivery of the answer is a step; a failure notice or an approval request is not
-		w.start(ctx, kindDelivery, "delivery", m.Target.System, time.Time{}, answerText(m.Text, m.Data))
-		ref, err := e.post(ctx, m)
-		if err != nil {
-			w.end(ctx, kindDelivery, "delivery", m.Target.System, stepFailed, err.Error(), time.Time{}, "")
+		if err := e.deliver(ctx, r, w, m, parts); err != nil {
 			var nc *driver.ErrNotConfigured
 			if errors.As(err, &nc) {
 				return notConfigured(r.State, nc), nil
 			}
+			if errors.Is(err, driver.ErrRejected) {
+				// the channel refused the message itself: asking again gets the same answer
+				return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err)}, nil
+			}
 			return outcome{}, err
 		}
-		posted, _ := json.Marshal(map[string]string{"system": ref.System, "id": ref.ID})
-		w.end(ctx, kindDelivery, "delivery", m.Target.System, stepOK, "", time.Time{}, string(posted))
 		return out, nil
 	case Recording:
 		return e.record(ctx, r)
@@ -989,6 +993,9 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 			return err
 		}
 		// what the model read serves the checks and the attempts of a running run only
+		if _, err := tx.Exec(ctx, `DELETE FROM run_messages WHERE run_id = $1`, r.ID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM run_sources WHERE run_id = $1`, r.ID); err != nil {
 			return err
 		}
@@ -1169,23 +1176,30 @@ func (e *Engine) renderRun(r runRow, status string) render.Run {
 	return rr
 }
 
-// answer builds the message with the scenario's response template. Without a template, or when it
-// fails, the driver shows the raw output: the answer still reaches people.
+// answer builds the message with the scenario's response template, its pieces joined. Without a
+// template, or when it fails, the driver shows the raw output: the answer still reaches people.
 func (e *Engine) answer(r runRow) driver.Message {
+	m, _ := e.answerParts(r)
+	return m
+}
+
+// answerParts is the answer and, when the template cuts it with {{thread}}, its messages: the main
+// one and the parts of its thread. Without a template, or when it fails, there are no pieces.
+func (e *Engine) answerParts(r runRow) (driver.Message, []string) {
 	m := driver.Message{
 		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
 		Target: r.target(), Data: r.Output,
 	}
 	if r.Scn.Template == "" {
-		return m
+		return m, nil
 	}
-	text, err := render.Output(r.Scn.Template, e.renderRun(r, StatusOK), r.Input, r.Output)
+	parts, _, err := render.Parts(r.Scn.Template, "", e.renderRun(r, StatusOK), r.Input, r.Output, nil)
 	if err != nil {
 		e.log.Warn("response template failed, posting raw output", "run_id", r.ID, "agent", r.Agent, "err", err)
-		return m
+		return m, nil
 	}
-	m.Text = text
-	return m
+	m.Text = strings.Join(parts, "\n\n")
+	return m, parts
 }
 
 // awaited says whether people wait for this run: a conversation turn or a drafted action.

@@ -43,10 +43,14 @@ func TestPackageToRun(t *testing.T) {
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
-	if model.CallCount() != 2 || ch.PostCount() != 1 {
+	// the example answers with the verdict and puts the reason and the run in its thread
+	if model.CallCount() != 2 || ch.PostCount() != 3 {
 		t.Fatalf("schema retry did not happen: model=%d posts=%d", model.CallCount(), ch.PostCount())
 	}
-	if p, _ := ch.LastPost(); p.Target.Channel != "support-triage-shadow" {
+	if p := ch.Posts[0]; p.Target.Channel != "support-triage-shadow" || p.Target.Thread != "" {
 		t.Fatalf("the connection is in shadow, the answer goes to its shadow channel: %+v", p.Target)
+	}
+	if p, _ := ch.LastPost(); p.Target.Channel != "support-triage-shadow" || p.Target.Thread != "post-1" {
+		t.Fatalf("the parts go to the thread of the main message: %+v", p.Target)
 	}
 }

@@ -3,6 +3,7 @@ package mattermost_test
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -50,6 +51,25 @@ func TestPostToThread(t *testing.T) {
 	}
 	if _, err := c.Post(context.Background(), driver.Message{RunID: "r2"}); err == nil {
 		t.Fatal("post without channel accepted")
+	}
+}
+
+// A post the server refuses is refused for good; a timeout, the rate limit and a server error pass.
+func TestPostRefusal(t *testing.T) {
+	for code, refused := range map[int]bool{400: true, 403: true, 404: true, 408: false, 429: false, 500: false, 503: false} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(code)
+			_, _ = w.Write([]byte(`{"id":"model.post.is_valid.message_length.app_error"}`))
+		}))
+		c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok"})
+		_, err := c.Post(context.Background(), driver.Message{RunID: "r1", Target: driver.Target{Channel: "ch1"}, Text: "x"})
+		srv.Close()
+		if err == nil || errors.Is(err, driver.ErrRejected) != refused {
+			t.Errorf("HTTP %d: err %v, want refused %v", code, err, refused)
+		}
+		if refused && !strings.Contains(err.Error(), "message_length") {
+			t.Errorf("HTTP %d: the answer of the server is not in the error: %v", code, err)
+		}
 	}
 }
 

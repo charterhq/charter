@@ -250,9 +250,11 @@ func (b *bot) handle(ctx context.Context, data []byte) {
 	if !ok {
 		return // the bot is in a channel no connection binds
 	}
+	// in a channel each thread is a conversation; a direct message channel is one conversation, and a
+	// thread in it is only where the answer goes – a reply under the agent's answer keeps the history
 	conv, thread := p.RootID, p.RootID
 	switch {
-	case conv == "" && dm:
+	case dm:
 		conv = p.ChannelID
 	case conv == "":
 		conv, thread = p.ID, p.ID

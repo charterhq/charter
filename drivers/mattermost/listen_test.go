@@ -181,9 +181,15 @@ func TestReceive(t *testing.T) {
 	if m := inbox.last(); m.Conversation != "dm1" || m.Reply.Thread != "" || m.Reply.Channel != "dm1" {
 		t.Fatalf("dm: %+v", m)
 	}
+	// a reply in a thread of the direct messages stays in the same conversation, the answer goes to the thread
+	f.events <- posted("D", wsPost{ID: "p6b", UserID: "u-alice", ChannelID: "dm1", RootID: "answer1", Message: "а пункт 3?"})
+	waitUntil(t, "dm thread", func() bool { return inbox.count() == 4 })
+	if m := inbox.last(); m.Conversation != "dm1" || m.Reply.Thread != "answer1" || m.Reply.Channel != "dm1" {
+		t.Fatalf("dm thread: %+v", m)
+	}
 	// a channel with its own connection
 	f.events <- posted("O", wsPost{ID: "p7", UserID: "u-alice", ChannelID: "qa-chan", Message: "@sre-manager test"})
-	waitUntil(t, "qa", func() bool { return inbox.count() == 4 })
+	waitUntil(t, "qa", func() bool { return inbox.count() == 5 })
 	if m := inbox.last(); m.Connection != "qa" {
 		t.Fatalf("routing: %+v", m)
 	}
@@ -194,7 +200,7 @@ func TestReceive(t *testing.T) {
 	if p := f.posts[0]; p.RootID != "p8" || p.Message != "@stranger не могу" {
 		t.Fatalf("refusal: %+v", p)
 	}
-	if len(f.reactions) != 4 || f.reactions[0] != "p4:eyes" {
+	if len(f.reactions) != 5 || f.reactions[0] != "p4:eyes" {
 		t.Fatalf("reactions: %v", f.reactions)
 	}
 	// the server drops the connection: the bot reconnects and keeps listening
@@ -203,7 +209,7 @@ func TestReceive(t *testing.T) {
 	f.mu.Unlock()
 	waitUntil(t, "reconnect", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.dials >= 2 })
 	f.events <- posted("O", wsPost{ID: "p9", UserID: "u-alice", ChannelID: "c1", Message: "@sre-manager снова"})
-	waitUntil(t, "after reconnect", func() bool { return inbox.count() == 5 })
+	waitUntil(t, "after reconnect", func() bool { return inbox.count() == 6 })
 }
 
 func TestPostAsAgentBot(t *testing.T) {

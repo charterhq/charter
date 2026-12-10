@@ -130,7 +130,7 @@ func TestClosedCallCountsOnce(t *testing.T) {
 	}
 	var steps int
 	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'`, id).Scan(&steps)
-	if steps != 2 { // the call and the delivery
+	if steps != 3 { // the call, the delivery and its message
 		t.Fatalf("%d steps after late writes", steps)
 	}
 }

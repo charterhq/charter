@@ -147,7 +147,7 @@ func TestUnpairedEvents(t *testing.T) {
 	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	steps := subSteps(t, pool, id)
-	if got := kinds(steps); got != "model_call:ok tool_call:interrupted:metrics.query tool_call:ok:logs.search delivery:ok" {
+	if got := kinds(steps); got != "model_call:ok tool_call:interrupted:metrics.query tool_call:ok:logs.search delivery:ok:chat message:ok:main" {
 		t.Fatalf("steps %s", got)
 	}
 	var cost float64
@@ -165,7 +165,7 @@ func TestActionAndDeliverySteps(t *testing.T) {
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	ok, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, ok)
-	if got := kinds(subSteps(t, pool, ok)); got != "model_call:ok action:ok:jira.create_issue delivery:ok:chat" {
+	if got := kinds(subSteps(t, pool, ok)); got != "model_call:ok action:ok:jira.create_issue delivery:ok:chat message:ok:main" {
 		t.Fatalf("steps %s", got)
 	}
 

@@ -120,7 +120,7 @@ export const en = {
       cancelled: "cancelled",
       running: "running",
     },
-    kind: { stage: "stage", model_call: "model call", tool_call: "tool", action: "action", delivery: "delivery" },
+    kind: { stage: "stage", model_call: "model call", tool_call: "tool", action: "action", delivery: "delivery", message: "message" },
     stepStatus: { running: "running", ok: "ok", failed: "failed", interrupted: "interrupted" },
     panel: {
       close: "Close",
@@ -182,6 +182,13 @@ export const en = {
       noNeighbors: "No other runs of this object or conversation",
       neighborsFailed: "The neighbors could not be loaded",
       keys: "↑ ↓ step · ← → run",
+      messageMain: "main message",
+      messageThread: (n: number) => `thread ${n}`,
+      messageMore: "the rest",
+      expand: "Expand",
+      collapse: "Collapse",
+      children: (n: number) => (n === 1 ? "1 step" : `${n} steps`),
+      childFailed: "A step under it failed",
     },
     step: {
       kind: "Kind",
@@ -202,6 +209,7 @@ export const en = {
         tool_call: ["Arguments", "Result"],
         action: ["Parameters", "Answer"],
         delivery: ["Message", "Posted"],
+        message: ["Message", "Posted"],
         stage: ["Input", "Output"],
       } as Record<string, [string, string]>,
       loading: "Loading the body…",
@@ -263,6 +271,7 @@ export const en = {
         secretMissing: (server: string, reason: string) => `No key for server ${server}${reason ? `: ${reason}` : ""}`,
       },
       bodiesLimit: "Bodies of this run hit their limit: later steps are recorded without them",
+      threadCut: (n: number) => `The answer had ${n} parts: the thread got the first 48, the rest is in the output of the run`,
       checks: {
         clean: (attempt: number) => `Check of the result, attempt ${attempt}: no problems`,
         problems: (attempt: number, list: string) => `Check of the result, attempt ${attempt}, sent back to the model: ${list}`,

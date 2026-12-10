@@ -613,6 +613,9 @@ func loadChecks(fsys fs.FS, dir string, s *Scenario, ps *Problems) {
 			ps.add(tf, "%s template does not parse: %v", what, err)
 			return "", false
 		}
+		if render.UsesThread(string(b)) {
+			ps.add(tf, "%s template: thread is allowed only in the response template", what)
+		}
 		return string(b), true
 	}
 	file := dir + "/scenario.yml"
