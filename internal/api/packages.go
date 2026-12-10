@@ -71,7 +71,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Skills != nil {
 		res := *s.Skills
 		res.By = who
-		sk = &res
+		sk = res.For(owner)
 	}
 	l, problems, err := publish.FromFS(ctx, fsys, s.formatNames(), sk, fetch)
 	if problems != nil {
@@ -93,8 +93,15 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	p, stored, src := l.Package, l.Stored, l.Source
 	if dry {
+		conns, err := s.agents().PublishedStates(ctx, m.Name, stored)
+		if err != nil {
+			s.Log.Error("publish", "agent", m.Name, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
 		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
-			"skills": skillsOrEmpty(l.Skills), "warnings": append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...)}
+			"connections": conns, "skills": skillsOrEmpty(l.Skills),
+			"warnings": append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...)}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -121,8 +128,15 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Log != nil {
 		s.Log.Info("package published", "agent", m.Name, "version", m.Version, "version_id", id, "by", who, "git_sha", sha)
 	}
+	conns, err := s.agents().ConnectionStates(ctx, m.Name)
+	if err != nil {
+		s.Log.Error("publish", "agent", m.Name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// a publication of the platform granted the connections as they declare; of an owner, nothing
 	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "owner": owner, "new": !name.Exists,
-		"skills": skillsOrEmpty(l.Skills)}
+		"connections": conns, "skills": skillsOrEmpty(l.Skills)}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	for _, msg := range l.Warnings {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})

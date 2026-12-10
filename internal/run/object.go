@@ -273,11 +273,10 @@ type objectRow struct {
 	Fields               []object.Field
 }
 
-// loadObject reads an object; forUpdate locks its row in tx. The schema is the current version's:
-// schema changes between versions only add fields (validate refuses the rest).
-func (e *Engine) loadObject(ctx context.Context, q interface {
-	QueryRow(context.Context, string, ...any) pgx.Row
-}, id string, forUpdate bool) (objectRow, error) {
+// loadObject reads an object; forUpdate locks its row in tx. The spec is the one of the version its
+// connection runs on (ConnectionVersion): schema changes between versions only add fields (validate
+// refuses the rest), and a version waiting for a grant does not show its transitions yet.
+func (e *Engine) loadObject(ctx context.Context, q Querier, id string, forUpdate bool) (objectRow, error) {
 	var o objectRow
 	oid, err := uuid.Parse(id)
 	if err != nil {
@@ -287,15 +286,13 @@ func (e *Engine) loadObject(ctx context.Context, q interface {
 	if forUpdate {
 		lock = " FOR UPDATE OF o"
 	}
-	var attrs, state, spec []byte
+	var attrs, state []byte
 	var created *uuid.UUID
 	err = q.QueryRow(ctx, `
 		SELECT o.id, o.agent, o.connection, o.key, o.title, o.attrs, o.state, o.rev, o.last_seq, o.stage, o.created_by, o.created_account,
-		       o.created_at, o.updated_at, o.archived_at,
-		       coalesce((SELECT v.package -> 'object' FROM agent_versions v
-		                 WHERE v.agent = o.agent AND v.applied_at IS NOT NULL ORDER BY v.applied_at DESC LIMIT 1), 'null'::jsonb)
+		       o.created_at, o.updated_at, o.archived_at
 		FROM objects o WHERE o.id = $1`+lock, oid).Scan(&o.ID, &o.Agent, &o.Connection, &o.Key, &o.Title, &attrs, &state,
-		&o.Rev, &o.LastSeq, &o.Stage, &o.CreatedBy, &created, &o.CreatedAt, &o.UpdatedAt, &o.ArchivedAt, &spec)
+		&o.Rev, &o.LastSeq, &o.Stage, &o.CreatedBy, &created, &o.CreatedAt, &o.UpdatedAt, &o.ArchivedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrObjectNotFound
 	}
@@ -311,10 +308,11 @@ func (e *Engine) loadObject(ctx context.Context, q interface {
 	if o.State, err = object.Decode(state); err != nil {
 		return o, err
 	}
-	var sp *ObjectSpec
-	if err := json.Unmarshal(spec, &sp); err != nil {
-		return o, fmt.Errorf("decode object spec: %w", err)
+	cv, err := ConnectionVersion(ctx, q, o.Agent, o.Connection)
+	if err != nil && !errors.Is(err, ErrNoVersion) {
+		return o, err
 	}
+	sp := cv.Package.Object
 	if sp == nil {
 		return o, fmt.Errorf("%s: %w", o.Agent, ErrNoObjectSpec)
 	}
@@ -329,9 +327,13 @@ func (e *Engine) loadObject(ctx context.Context, q interface {
 // message source of the connection lets them in by users or groups. Creating an object asks the same,
 // so nobody fills the database with drafts they could not talk about.
 func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, groups []string) error {
-	pkg, err := e.current(ctx, agent)
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
 	if err != nil {
 		return err
+	}
+	pkg := cv.Package
+	if cv.Mode == EffUngranted {
+		return driver.ErrForbidden // without a grant only the owner of the agent talks to it
 	}
 	conn, ok := pkg.Connections[connection]
 	if !ok {
@@ -358,21 +360,11 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 		return ObjectView{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var versionID uuid.UUID
-	var pkgJSON []byte
-	err = tx.QueryRow(ctx, `
-		SELECT id, package FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL
-		ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&versionID, &pkgJSON)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ObjectView{}, fmt.Errorf("%s: %w", agent, ErrNoVersion)
-	}
+	cv, err := ConnectionVersion(ctx, tx, agent, connection)
 	if err != nil {
 		return ObjectView{}, err
 	}
-	var pkg Package
-	if err := json.Unmarshal(pkgJSON, &pkg); err != nil {
-		return ObjectView{}, fmt.Errorf("decode package: %w", err)
-	}
+	versionID, pkg := cv.VersionID, cv.Package
 	if pkg.Object == nil {
 		return ObjectView{}, fmt.Errorf("%s: %w", agent, ErrNoObjectSpec)
 	}
@@ -585,8 +577,8 @@ func (e *Engine) ListObjects(ctx context.Context, f ObjectFilter) ([]ObjectSumma
 	}
 	defer rows.Close()
 	var fields []object.Field
-	if pkg, err := e.current(ctx, f.Agent); err == nil && pkg.Object != nil {
-		fields, _ = object.Fields(json.RawMessage(pkg.Object.Schema))
+	if cv, err := ConnectionVersion(ctx, e.pool, f.Agent, f.Connection); err == nil && cv.Package.Object != nil {
+		fields, _ = object.Fields(json.RawMessage(cv.Package.Object.Schema))
 	}
 	out := []ObjectSummary{}
 	for rows.Next() {
@@ -1144,10 +1136,11 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 	if c.ArchivedAt != nil {
 		return "", 0, false, ErrArchived
 	}
-	pkg, err := e.current(ctx, o.Agent)
+	cv, err := ConnectionVersion(ctx, e.pool, o.Agent, o.Connection)
 	if err != nil {
 		return "", 0, false, err
 	}
+	pkg := cv.Package
 	conn, ok := pkg.Connections[o.Connection]
 	if !ok {
 		return "", 0, false, fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoConnection)

@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/migrations"
 )
@@ -464,5 +465,58 @@ func TestMigrateAgentOwner(t *testing.T) {
 	_ = pool.QueryRow(ctx, `SELECT owner FROM agents WHERE name = 'a'`).Scan(&text)
 	if text != "platform" {
 		t.Fatalf("down: owner %q", text)
+	}
+}
+
+// 00032 sows grants from what runs now: live to an active connection, shadow to one in shadow with a
+// shadow channel, nothing to one in shadow without a channel, each on the surface of the current
+// version with reply_redirect; the builder of the example is granted and is within its grant.
+func TestMigrateConnectionLive(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 31); err != nil {
+		t.Fatal(err)
+	}
+	pkg := `{"scenarios": {"s": {"name": "s", "triggers": [{"type": "event", "source": "e"}]}},
+		"connections": {
+			"live":  {"name": "live", "scenarios": ["s"], "status": "active", "triggers": {"e": {}}},
+			"quiet": {"name": "quiet", "scenarios": ["s"], "status": "shadow", "channels": {"shadow": "sh"}, "triggers": {"e": {}}},
+			"dark":  {"name": "dark", "scenarios": ["s"], "status": "shadow", "triggers": {"e": {}}}}}`
+	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT 'a', 't', id FROM accounts WHERE subject = 'platform'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+		VALUES (gen_random_uuid(), 'a', '1.0.0', 'x', 'x', $1, now())`, pkg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	rows, err := pool.Query(ctx, `SELECT connection, mode, reply_redirect FROM connection_live WHERE agent = 'a' ORDER BY connection`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for rows.Next() {
+		var c, m string
+		var redirect bool
+		if err := rows.Scan(&c, &m, &redirect); err != nil {
+			t.Fatal(err)
+		}
+		if !redirect {
+			t.Errorf("%s: a sown grant keeps the reply of the launches", c)
+		}
+		got = append(got, c+":"+m)
+	}
+	rows.Close()
+	if strings.Join(got, ",") != "live:live,quiet:shadow" {
+		t.Fatalf("grants %v", got)
+	}
+	for c, want := range map[string]string{"live": "active", "quiet": "shadow", "dark": "ungranted"} {
+		cv, err := run.ConnectionVersion(ctx, pool, "a", c)
+		if err != nil || cv.Mode != want || len(cv.Pending) != 0 {
+			t.Errorf("%s after the migration: %s %v %v, want %s", c, cv.Mode, cv.Pending, err, want)
+		}
 	}
 }

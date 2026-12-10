@@ -91,10 +91,11 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	if o.frozen() {
 		return "", ErrFrozen
 	}
-	pkg, err := e.current(ctx, o.Agent)
+	cv, err := ConnectionVersion(ctx, tx, o.Agent, o.Connection)
 	if err != nil {
 		return "", err
 	}
+	pkg := cv.Package
 	conn, ok := pkg.Connections[o.Connection]
 	if !ok {
 		return "", fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoConnection)
@@ -119,14 +120,11 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	if busy {
 		return "", ErrActionBusy
 	}
-	var versionID uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`,
-		o.Agent).Scan(&versionID); err != nil {
-		return "", err
-	}
+	versionID := cv.VersionID
 	payload, _ := json.Marshal(objectRunInput{Rev: rev})
 	env := Envelope{Trigger: Trigger{Type: TriggerObject, Source: scenario}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload}
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload,
+		Shadow: cv.Shadow()}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
 	if err != nil {

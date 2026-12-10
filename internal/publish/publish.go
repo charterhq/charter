@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/skills"
 )
 
 // Limits of a package published from an object: it is written by a model and kept in the object's
@@ -170,12 +171,22 @@ type Publisher struct {
 
 var _ run.Packages = (*Publisher)(nil)
 
-func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch) (Loaded, error) {
+// ownedSkills fetches skills for an agent of an owner: a skill source of "*" is for agents of the
+// service account only (skills.Resolver).
+type ownedSkills interface {
+	For(owner uuid.UUID) *skills.Resolver
+}
+
+func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch, owner uuid.UUID) (Loaded, error) {
 	fsys, err := Files(files)
 	if err != nil {
 		return Loaded{}, err
 	}
-	l, problems, err := FromFS(ctx, fsys, p.Formats, p.Skills, fetch)
+	sk := p.Skills
+	if o, ok := sk.(ownedSkills); ok && fetch != FetchNone {
+		sk = o.For(owner)
+	}
+	l, problems, err := FromFS(ctx, fsys, p.Formats, sk, fetch)
 	var se interface{ Status() int }
 	if errors.As(err, &se) {
 		return Loaded{}, &run.PublishError{Code: "invalid", Msg: err.Error()}
@@ -191,31 +202,6 @@ func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fet
 		return Loaded{}, &run.PublishError{Code: "invalid", Msg: "the package has problems", Problems: ps}
 	}
 	return l, nil
-}
-
-// current is the connections of the current version of an agent: name → status.
-func readCurrent(ctx context.Context, q pgx.Tx, agent string) (map[string]string, error) {
-	var pkgJSON []byte
-	err := q.QueryRow(ctx, `
-		SELECT package FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL
-		ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&pkgJSON)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return map[string]string{}, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	var stored run.Package
-	if len(pkgJSON) > 0 {
-		if err := json.Unmarshal(pkgJSON, &stored); err != nil {
-			return nil, err
-		}
-	}
-	out := map[string]string{}
-	for name, conn := range stored.Connections {
-		out[name] = conn.Status
-	}
-	return out, nil
 }
 
 // NameError turns a refusal of registry.CheckName into a refusal of a publication; other errors
@@ -244,28 +230,21 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err != nil {
 		return run.PublishSummary{}, NameError(err)
 	}
-	cur, err := readCurrent(ctx, q, m.Name)
-	if err != nil {
-		return run.PublishSummary{}, err
-	}
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
-		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
+		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
 		Skills: []run.SkillInfo{}}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
-	for _, name := range sortedKeys(l.Package.Connections) {
-		c := l.Package.Connections[name]
-		if c.Spec.Status == "active" && cur[name] != "active" {
-			return run.PublishSummary{}, &run.PublishError{Code: "active_connection",
-				Msg: "connection " + name + " is active: a package published from an object starts in shadow"}
-		}
-		s.Connections = append(s.Connections, run.PublishConnection{Name: name, Status: c.Spec.Status})
+	// a publication from an object grants nothing: each connection runs as its grant says, or in
+	// shadow on the journal only until the platform grants it
+	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {
+		return run.PublishSummary{}, err
 	}
 	for _, name := range sortedKeys(l.Package.Scenarios) {
 		for _, t := range l.Package.Scenarios[name].Spec.Triggers {
@@ -311,7 +290,7 @@ func registryErr(err error) error {
 // Check says whether the files load as a package and, for an owner, whether the name is free or the
 // owner's (the registry of integrations included); uuid.Nil reads no registry.
 func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uuid.UUID) error {
-	l, err := p.load(ctx, files, FetchNone)
+	l, err := p.load(ctx, files, FetchNone, uuid.Nil)
 	if err != nil || owner == uuid.Nil {
 		return err
 	}
@@ -321,7 +300,7 @@ func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uu
 
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
-	l, err := p.load(ctx, files, FetchDry)
+	l, err := p.load(ctx, files, FetchDry, pub.Owner)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
@@ -338,7 +317,7 @@ func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub ru
 // pub.Owner (the service account without one).
 func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, pub run.Publication) (json.RawMessage, error) {
 	// the files are read without skills first: a name of someone else is refused before any git is read
-	head, err := p.load(ctx, files, FetchNone)
+	head, err := p.load(ctx, files, FetchNone, uuid.Nil)
 	if err != nil {
 		return nil, err
 	}
@@ -349,7 +328,7 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
 		return nil, NameError(err)
 	}
-	l, err := p.load(ctx, files, FetchKeep)
+	l, err := p.load(ctx, files, FetchKeep, pub.Owner)
 	if err != nil {
 		return nil, err
 	}

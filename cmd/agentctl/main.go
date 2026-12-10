@@ -35,7 +35,11 @@ const usage = `usage:
   agentctl resume <agent> <reason> [connection]      switch an agent back on
   agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)
   agentctl agents [list] [--owner <account>]         list agents with their owners and switches
+  agentctl agents [list] [--pending]                 --pending: agents with a connection waiting for a grant
   agentctl agents transfer <agent> <account-id>      hand an agent to another account (the platform only)
+  agentctl agents live <agent> <connection> --version <v> [--mode live|shadow] [--reply-redirect] | --revoke
+                                                     grant a connection on the version that waits, or take the
+                                                     grant away (the platform only)
   agentctl runs [agent] [status]                     list recent runs
   agentctl run <id>                                  show a run with its steps
   agentctl approve|reject <wait-id> <fingerprint>    answer an approval

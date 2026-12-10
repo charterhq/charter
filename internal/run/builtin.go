@@ -35,14 +35,15 @@ type PublishParams struct {
 
 // PublishSummary is what a publication will do, for the people who confirm it.
 type PublishSummary struct {
-	Agent       string              `json:"agent"`
-	Version     string              `json:"version"`
-	New         bool                `json:"new"`
-	Connections []PublishConnection `json:"connections"`
-	Launches    []string            `json:"launches"`
-	Tools       []PublishTool       `json:"tools"`
-	Identities  []string            `json:"identities"`
-	ModelClass  string              `json:"model_class"`
+	Agent   string `json:"agent"`
+	Version string `json:"version"`
+	New     bool   `json:"new"`
+	// Connections are how each connection runs once it is published: declared, effective, pending.
+	Connections []ConnectionState `json:"connections"`
+	Launches    []string          `json:"launches"`
+	Tools       []PublishTool     `json:"tools"`
+	Identities  []string          `json:"identities"`
+	ModelClass  string            `json:"model_class"`
 	// Skills are the skills of the package: folders of it or of a skill source at a tag.
 	Skills []SkillInfo `json:"skills"`
 	// Warnings are what the installation says of the tools of the package: they do not stop it.

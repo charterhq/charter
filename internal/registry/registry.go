@@ -16,6 +16,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
+	"github.com/charterhq/charter/internal/run"
 )
 
 // Agent identifies an agent and its owner.
@@ -45,7 +46,8 @@ func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitS
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{})
+	// the platform's own apply (agentd apply): its connections are granted as they declare
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{Grant: true})
 	if err != nil {
 		return "", err
 	}
@@ -57,6 +59,10 @@ func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitS
 type Origin struct {
 	Object      *uuid.UUID
 	PublishedBy string
+	// Grant: the platform publishes, its connections are granted (run.GrantPublished) by GrantBy.
+	// A publication from an object never grants.
+	Grant   bool
+	GrantBy audit.Actor
 }
 
 // serviceOwner is the service account in SQL: the owner of an agent nobody was named for.
@@ -85,8 +91,16 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 	if a.OwnerID != uuid.Nil {
 		owner = &a.OwnerID
 	}
-	if _, err := tx.Exec(ctx, upsert, a.Name, a.Team, owner); err != nil {
+	var created, service bool
+	if err := tx.QueryRow(ctx, upsert+` RETURNING xmax = 0, owner_id = `+serviceOwner, a.Name, a.Team, owner).Scan(&created, &service); err != nil {
 		return "", err
+	}
+	if created && service {
+		// "*" of the registry of integrations is the agents of the service account: every replica
+		// reads its snapshot again
+		if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`); err != nil {
+			return "", err
+		}
 	}
 	if err := checkObjectSchema(ctx, tx, a.Name, b); err != nil {
 		return "", err
@@ -118,6 +132,11 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 			return "", fmt.Errorf("%w: %s %s", ErrVersionChanged, a.Name, version)
 		}
 		return "", err
+	}
+	if o.Grant && o.Object == nil {
+		if err := run.GrantPublished(ctx, tx, a.Name, id, b, o.GrantBy); err != nil {
+			return "", err
+		}
 	}
 	return id.String(), nil
 }

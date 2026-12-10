@@ -73,7 +73,7 @@ func readEnv(t *testing.T) env {
 func TestIntegrationServers(t *testing.T) {
 	e := readEnv(t)
 	code, out := call(t, e, http.MethodGet, "/v1/integrations/servers", "platform-token", nil)
-	if code != http.StatusOK || out["source"] != "prod" || out["generation"] != float64(1) || !strings.HasPrefix(out["revision"].(string), "sha256:") {
+	if code != http.StatusOK || out["source"] != "prod" || out["generation"] != float64(generation(t, e)) || !strings.HasPrefix(out["revision"].(string), "sha256:") {
 		t.Fatalf("%d %v", code, out)
 	}
 	servers := out["servers"].([]any)
@@ -225,4 +225,15 @@ func TestIntegrationReadsArePlatformOnly(t *testing.T) {
 	if code, out := call(t, e, http.MethodGet, "/v1/integrations/access?agent=ticket-triage", "alice-token", nil); code != http.StatusNotFound {
 		t.Fatalf("access of someone else's agent: %d %v", code, out)
 	}
+}
+
+// generation is the generation of the registry now: applying the file and every new agent of the
+// service account raise it.
+func generation(t *testing.T, e env) int64 {
+	t.Helper()
+	var g int64
+	if err := e.pool.QueryRow(context.Background(), `SELECT generation FROM integrations_state`).Scan(&g); err != nil {
+		t.Fatal(err)
+	}
+	return g
 }

@@ -11,4 +11,4 @@ import (
 var FS embed.FS
 
 // Go are the migrations written in Go: their number is in the file name and in goose.NewGoMigration.
-var Go = []*goose.Migration{backfill, indexes, outcomesIndex, toolEvents}
+var Go = []*goose.Migration{backfill, indexes, outcomesIndex, toolEvents, connectionLive}

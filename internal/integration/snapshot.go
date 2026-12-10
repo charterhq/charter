@@ -41,7 +41,12 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	service, err := serviceAgents(ctx, q)
+	if err != nil {
+		return nil, err
+	}
 	for _, srv := range servers {
+		srv.service = service
 		s.Servers[srv.Name] = srv
 	}
 	secrets, err := loadSecrets(ctx, q)
@@ -172,6 +177,26 @@ func loadBindings(ctx context.Context, q querier) ([]Binding, error) {
 			return nil, err
 		}
 		out = append(out, b)
+	}
+	return out, rows.Err()
+}
+
+// serviceAgents are the agents of the service account of the platform: "*" of the registry is them.
+// A transfer and a new agent of the service account raise the generation, so a snapshot sees them.
+func serviceAgents(ctx context.Context, q querier) (map[string]bool, error) {
+	rows, err := q.Query(ctx, `SELECT a.name FROM agents a JOIN accounts o ON o.id = a.owner_id
+		WHERE o.issuer = 'charter' AND o.subject = 'platform'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]bool{}
+	for rows.Next() {
+		var name string
+		if err := rows.Scan(&name); err != nil {
+			return nil, err
+		}
+		out[name] = true
 	}
 	return out, rows.Err()
 }

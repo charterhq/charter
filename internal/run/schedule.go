@@ -56,15 +56,16 @@ func (e *Engine) Tick(ctx context.Context) ([]Due, error) { return e.TickAt(ctx,
 
 // TickAt is Tick at a given time.
 func (e *Engine) TickAt(ctx context.Context, now time.Time) ([]Due, error) {
-	agents, err := e.currentPackages(ctx)
+	conns, err := connectionVersions(ctx, e.pool, e.log.Warn)
 	if err != nil {
 		return nil, err
 	}
 
 	var out []Due
-	for _, a := range agents {
-		for _, d := range dueOccurrences(a.agent, a.pkg, now.Add(-e.lookback), now, e.loc, e.log.Warn) {
-			ct := a.pkg.Connections[d.Connection].Triggers[d.Source]
+	for _, a := range conns {
+		// each connection by the version it runs on: a version waiting for a grant adds no schedule
+		for _, d := range dueOccurrences(a.agent, a.only(), now.Add(-e.lookback), now, e.loc, e.log.Warn) {
+			ct := a.cv.Package.Connections[d.Connection].Triggers[d.Source]
 			payload := json.RawMessage(`{}`)
 			if len(ct.Input) > 0 {
 				payload = ct.Input
@@ -90,38 +91,6 @@ func (e *Engine) TickAt(ctx context.Context, now time.Time) ([]Due, error) {
 		}
 	}
 	return out, nil
-}
-
-type current struct {
-	agent string
-	pkg   Package
-}
-
-// currentPackages returns the current version of every agent. A package that does not decode is
-// logged and left out: one broken agent must not stop the others.
-func (e *Engine) currentPackages(ctx context.Context) ([]current, error) {
-	rows, err := e.pool.Query(ctx, `
-		SELECT DISTINCT ON (agent) agent, package
-		FROM agent_versions WHERE applied_at IS NOT NULL
-		ORDER BY agent, applied_at DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []current
-	for rows.Next() {
-		var c current
-		var raw []byte
-		if err := rows.Scan(&c.agent, &raw); err != nil {
-			return nil, err
-		}
-		if err := json.Unmarshal(raw, &c.pkg); err != nil {
-			e.log.Warn("bad package", "agent", c.agent, "err", err)
-			continue
-		}
-		out = append(out, c)
-	}
-	return out, rows.Err()
 }
 
 // dueOccurrences lists schedule occurrences in (from, to] for the connections of a package.

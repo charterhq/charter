@@ -184,6 +184,8 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/secrets/rekey", s.rekeySecrets)
 			r.Get("/v1/accounts", s.listAccounts)
 			r.Post("/v1/agents/{name}/transfer", s.transferAgent)
+			r.Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
+			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
 			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)

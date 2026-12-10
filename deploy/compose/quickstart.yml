@@ -23,7 +23,8 @@ services:
       interval: 2s
       retries: 30
 
-  # Applies the reference builder once (and migrates the database), then exits.
+  # Applies the reference builder once (and migrates the database), then exits. An apply is the
+  # platform's: the connection of the builder is granted live, so people talk to it.
   builder:
     <<: *charter
     command: ["apply", "/examples/builder"]

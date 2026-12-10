@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/mcp"
@@ -75,6 +76,10 @@ func setup(t *testing.T, file string, started tools.StartedStore) *world {
 	t.Helper()
 	pool := testdb.New(t)
 	ctx := context.Background()
+	// the agents of these tests are the platform's: "*" of a server is the agents of the service account
+	for _, a := range []string{"a", "ticket-triage", "eval-bot", "outsider"} {
+		testdb.Agent(t, pool, a, uuid.Nil)
+	}
 	mask := secret.NewSet(nil)
 	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
 	if err != nil {

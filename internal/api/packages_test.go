@@ -98,6 +98,10 @@ func TestPublish(t *testing.T) {
 	if out["owner"] != alice.String() {
 		t.Fatalf("the owner of the new agent: %v", out)
 	}
+	// the platform publishes: the connection in shadow is granted shadow, with its channel
+	if cs, _ := out["connections"].([]any); len(cs) != 1 || cs[0].(map[string]any)["effective"] != "shadow" {
+		t.Fatalf("connections after a publication of the platform: %v", out["connections"])
+	}
 	// an existing agent needs no owner, and keeps its own
 	query = "?git_sha=abc"
 	if sk, _ := out["skills"].([]any); sk == nil || len(sk) != 0 {

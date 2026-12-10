@@ -129,17 +129,18 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	if busy {
 		return "", ErrTransitionBusy
 	}
-	var versionID uuid.UUID
-	if err := tx.QueryRow(ctx, `SELECT id FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`,
-		o.Agent).Scan(&versionID); err != nil {
+	cv, err := ConnectionVersion(ctx, tx, o.Agent, o.Connection)
+	if err != nil {
 		return "", err
 	}
+	versionID := cv.VersionID
 	if err := e.checkTransitionAction(ctx, tx, versionID, o.Agent, to, tr.Action); err != nil {
 		return "", err
 	}
 	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev})
 	env := Envelope{Trigger: Trigger{Type: "transition", Source: o.Stage + "->" + to}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload}
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload,
+		Shadow: cv.Shadow()}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
 	if err != nil {

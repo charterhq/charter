@@ -128,9 +128,24 @@ access:
 		t.Fatal(e)
 	}
 	st, _ := secret.NewStore(secret.StoreConfig{})
+	// fresh is published by the platform: "*" of the gateway lets in the agents of the service account
+	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT n, 't', a.id FROM accounts a, unnest(ARRAY['fresh', 'granted']) n WHERE a.subject = 'platform'`); err != nil {
+		t.Fatal(err)
+	}
 	snap, err := integration.LoadSnapshot(ctx, pool)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if ws := strings.Join(snap.PackageWarnings("ghost", []integration.PublishedScenario{{Name: "triage", Tools: []string{"jira.get_issue"}}}), "\n"); !strings.Contains(ws, "server gateway does not let ghost in") {
+		t.Fatalf("a name the registry does not know as the platform's gets nothing of \"*\": %s", ws)
+	}
+	// an agent of an owner gets nothing of "*": it is named or it is not let in
+	if _, err := pool.Exec(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('https://idp', 'alice', 'alice');
+		INSERT INTO agents (name, team, owner_id) SELECT 'owned', 't', id FROM accounts WHERE subject = 'alice'`); err != nil {
+		t.Fatal(err)
+	}
+	if snap, err := integration.LoadSnapshot(ctx, pool); err != nil || snap.Servers["gateway"].Admits("owned") || !snap.Servers["gateway"].Admits("fresh") {
+		t.Fatalf("\"*\" for an agent of an owner: %v", err)
 	}
 	for name, want := range map[string]bool{"granted": true, "listed": true, "keyed": true, "fresh": false} {
 		if got, err := snap.HasKeys(ctx, st, name); err != nil || got != want {

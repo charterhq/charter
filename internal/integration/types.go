@@ -109,11 +109,20 @@ type Server struct {
 	CallTimeout    time.Duration `json:"call_timeout"`
 	MaxResultBytes int           `json:"max_result_bytes"`
 	ListTTL        time.Duration `json:"list_ttl"`
+
+	// service are the agents of the service account of the platform, in a snapshot of the registry:
+	// "*" lets in only them, an agent of an owner gets a server by its name only. nil outside a
+	// snapshot (a file being checked): "*" is every agent there.
+	service map[string]bool
 }
 
-// Admits says whether the agent may use the server at all.
+// Admits says whether the agent may use the server at all: by its name, or by "*" an agent of the
+// service account.
 func (s *Server) Admits(agent string) bool {
-	return s.AnyAgent || slices.Contains(s.Agents, agent)
+	if slices.Contains(s.Agents, agent) {
+		return true
+	}
+	return s.AnyAgent && (s.service == nil || s.service[agent])
 }
 
 // Prefixed says whether functions of the server are named "<ref><separator><function>": a gateway and a

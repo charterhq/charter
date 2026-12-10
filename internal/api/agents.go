@@ -161,3 +161,49 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
 	_, _ = w.Write(doc)
 }
+
+// setLive: PUT /v1/agents/{name}/connections/{c}/live {version, mode, reply_redirect} – the platform
+// grants a connection on the version that waits; DELETE takes the grant away and closes the open
+// waits of the connection.
+func (s *Server) setLive(grant bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, conn := chi.URLParam(r, "name"), chi.URLParam(r, "c")
+		if !grant {
+			n, err := s.Engine.RevokeConnection(r.Context(), name, conn, actor(r.Context()))
+			switch {
+			case errors.Is(err, run.ErrNoGrant):
+				writeNotFound(w)
+			case err != nil:
+				s.Log.Error("revoke", "agent", name, "connection", conn, "err", err)
+				writeErr(w, http.StatusInternalServerError, "internal error")
+			default:
+				writeJSON(w, http.StatusOK, map[string]any{"agent": name, "connection": conn, "cancelled_waits": n})
+			}
+			return
+		}
+		var req run.GrantRequest
+		if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil || req.Version == "" {
+			writeErr(w, http.StatusBadRequest, "body is {version, mode, reply_redirect}")
+			return
+		}
+		cv, err := s.Engine.GrantConnection(r.Context(), name, conn, req, actor(r.Context()))
+		switch {
+		case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrNoConnection):
+			writeNotFound(w)
+		case errors.Is(err, run.ErrVersionMismatch):
+			writeErrCode(w, http.StatusConflict, "version_mismatch", err.Error())
+		case errors.Is(err, run.ErrBadGrant):
+			writeErr(w, http.StatusBadRequest, err.Error())
+		case err != nil:
+			s.Log.Error("grant", "agent", name, "connection", conn, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+		default:
+			pending := cv.Pending
+			if pending == nil {
+				pending = []string{}
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"agent": name, "connection": conn, "effective": cv.Mode, "pending": pending,
+				"mode": req.Mode, "reply_redirect": req.ReplyRedirect})
+		}
+	}
+}

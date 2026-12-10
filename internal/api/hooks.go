@@ -107,7 +107,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		writeAcceptErr(w, err)
 		return
 	}
-	source, err := s.Engine.CallSource(r.Context(), agent, scenario)
+	source, err := s.Engine.CallSource(r.Context(), agent, connection, scenario)
 	if err != nil {
 		writeAcceptErr(w, err)
 		return

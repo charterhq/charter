@@ -141,7 +141,7 @@ func TestPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	if w.Tool != run.ActionPublish || w.Summary == nil || w.Summary.Agent != "ticket-triage" || w.Summary.Version != "1.0.0" ||
-		!w.Summary.New || len(w.Summary.Connections) != 1 || w.Summary.Connections[0].Status != "shadow" || w.Summary.ModelClass != "fast" {
+		!w.Summary.New || len(w.Summary.Connections) != 1 || w.Summary.Connections[0].Declared != "shadow" || w.Summary.Connections[0].Effective != run.EffUngranted || w.Summary.ModelClass != "fast" {
 		t.Fatalf("wait %+v summary %+v", w, w.Summary)
 	}
 	snap, _ := eng.GetObject(ctx, obj.ID)
@@ -171,6 +171,11 @@ func TestPublish(t *testing.T) {
 	}
 	if source != obj.ID || by != "alice" || owner != "alice" {
 		t.Fatalf("version from %s by %s, owner %s", source, by, owner)
+	}
+	var grants int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM connection_live WHERE agent = 'ticket-triage'`).Scan(&grants)
+	if grants != 0 {
+		t.Fatalf("@publish granted %d connections: only the platform grants", grants)
 	}
 	var outcome string
 	_ = pool.QueryRow(ctx, `SELECT coalesce(outcome_id, '') FROM runs WHERE id = $1`, runID).Scan(&outcome)
@@ -223,9 +228,10 @@ func TestPublishRefusals(t *testing.T) {
 		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
 		return publishCode(err)
 	}
+	// an active connection is published: it waits for a grant of the platform in shadow
 	if code := try(exampleFiles(t, "ticket-triage", func(p, c string) string {
 		return strings.Replace(c, "status: shadow", "status: active", 1)
-	})); code != "active_connection" {
+	})); code != "" {
 		t.Fatalf("an active connection: %q", code)
 	}
 	if code := try(exampleFiles(t, "ticket-triage", func(p, c string) string {

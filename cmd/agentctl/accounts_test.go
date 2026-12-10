@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -78,5 +79,36 @@ func TestTokensCmd(t *testing.T) {
 	}
 	if code := tokensCmd([]string{"agents", "kestra", "--add"}, &out, &errw); code != 2 {
 		t.Fatalf("a flag without an agent: %d", code)
+	}
+}
+
+func TestAgentsLive(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		calls = append(calls, r.Method+" "+r.URL.Path+" "+string(b))
+		if r.Method == http.MethodGet {
+			_, _ = w.Write([]byte(`{"agents":[{"name":"a","connections":[{"name":"c","pending":["actions"]}]},{"name":"b","connections":[{"name":"c","pending":[]}]}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"effective":"active","pending":[],"cancelled_waits":2}`))
+	}))
+	defer srv.Close()
+	t.Setenv("CHARTER_URL", srv.URL)
+	t.Setenv("CHARTER_TOKEN", "t")
+	var out, errw bytes.Buffer
+	if code := agentsCmd([]string{"live", "a", "c", "--version", "1.2.0", "--mode", "shadow", "--reply-redirect"}, &out, &errw); code != 0 ||
+		calls[0] != `PUT /v1/agents/a/connections/c/live {"mode":"shadow","reply_redirect":true,"version":"1.2.0"}` {
+		t.Fatalf("grant: %d %v %s", code, calls, errw.String())
+	}
+	if code := agentsCmd([]string{"live", "a", "c", "--revoke"}, &out, &errw); code != 0 || calls[1] != "DELETE /v1/agents/a/connections/c/live " {
+		t.Fatalf("revoke: %d %v", code, calls)
+	}
+	if code := agentsCmd([]string{"live", "a", "c"}, &out, &errw); code != 2 {
+		t.Fatalf("no version: %d", code)
+	}
+	out.Reset()
+	if code := agentsCmd([]string{"list", "--pending"}, &out, &errw); code != 0 || !strings.Contains(out.String(), `"a"`) || strings.Contains(out.String(), `"b"`) {
+		t.Fatalf("pending: %d %s", code, out.String())
 	}
 }

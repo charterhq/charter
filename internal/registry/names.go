@@ -87,7 +87,8 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1)`, a.Name).Scan(&existed); err != nil {
 		return "", err
 	}
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{})
+	// a publication of the platform grants the connections as they declare; of an owner, nothing
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{Grant: scope.Platform(), GrantBy: by})
 	if err != nil {
 		return "", err
 	}

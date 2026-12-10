@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -182,7 +184,8 @@ func accountsCmd(args []string, out, errw io.Writer) int {
 // agentsCmd lists agents and hands one to another account.
 func agentsCmd(args []string, out, errw io.Writer) int {
 	usageErr := func() int {
-		fmt.Fprintln(errw, "usage: agentctl agents [list] [--owner <account>] | agents transfer <agent> <account-id>")
+		fmt.Fprintln(errw, "usage: agentctl agents [list] [--owner <account>] [--pending] | agents transfer <agent> <account-id>\n"+
+			"       agentctl agents live <agent> <connection> --version <v> [--mode live|shadow] [--reply-redirect] | --revoke")
 		return 2
 	}
 	if len(args) > 0 && args[0] == "list" {
@@ -197,6 +200,13 @@ func agentsCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(errw, err)
 		return 1
 	}
+	if len(args) > 0 && args[0] == "live" {
+		return agentsLive(c, args[1:], out, errw, usageErr)
+	}
+	pending := false
+	if i := slices.Index(args, "--pending"); i >= 0 {
+		pending, args = true, slices.Delete(slices.Clone(args), i, i+1)
+	}
 	switch {
 	case len(args) == 0 || len(args) == 2 && args[0] == "--owner":
 		path := "/v1/agents"
@@ -210,6 +220,9 @@ func agentsCmd(args []string, out, errw io.Writer) int {
 		var doc json.RawMessage
 		if err := c.do(http.MethodGet, path, nil, &doc); err != nil {
 			return fail(err)
+		}
+		if pending {
+			doc = waiting(doc)
 		}
 		var pretty bytes.Buffer
 		_ = json.Indent(&pretty, doc, "", "  ")
@@ -227,4 +240,68 @@ func agentsCmd(args []string, out, errw io.Writer) int {
 		return 0
 	}
 	return usageErr()
+}
+
+// waiting keeps the agents with a connection that waits for a grant.
+func waiting(doc json.RawMessage) json.RawMessage {
+	var list struct {
+		Agents []map[string]any `json:"agents"`
+	}
+	if err := json.Unmarshal(doc, &list); err != nil {
+		return doc
+	}
+	kept := []map[string]any{}
+	for _, a := range list.Agents {
+		conns, _ := a["connections"].([]any)
+		for _, cn := range conns {
+			if p, _ := cn.(map[string]any)["pending"].([]any); len(p) > 0 {
+				kept = append(kept, a)
+				break
+			}
+		}
+	}
+	b, _ := json.Marshal(map[string]any{"agents": kept})
+	return b
+}
+
+// agentsLive grants a connection on the version that waits, or takes the grant away (the platform).
+func agentsLive(c client, args []string, out, errw io.Writer, usageErr func() int) int {
+	if len(args) < 3 {
+		return usageErr()
+	}
+	path := "/v1/agents/" + url.PathEscape(args[0]) + "/connections/" + url.PathEscape(args[1]) + "/live"
+	if len(args) == 3 && args[2] == "--revoke" {
+		var res map[string]any
+		if err := c.do(http.MethodDelete, path, nil, &res); err != nil {
+			fmt.Fprintln(errw, err)
+			return 1
+		}
+		fmt.Fprintf(out, "revoked %s/%s, closed %v waits\n", args[0], args[1], res["cancelled_waits"])
+		return 0
+	}
+	req := map[string]any{"mode": "live", "reply_redirect": false}
+	for i := 2; i < len(args); i++ {
+		switch {
+		case args[i] == "--version" && i+1 < len(args):
+			i++
+			req["version"] = args[i]
+		case args[i] == "--mode" && i+1 < len(args):
+			i++
+			req["mode"] = args[i]
+		case args[i] == "--reply-redirect":
+			req["reply_redirect"] = true
+		default:
+			return usageErr()
+		}
+	}
+	if req["version"] == nil {
+		return usageErr()
+	}
+	var res map[string]any
+	if err := c.do(http.MethodPut, path, req, &res); err != nil {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	fmt.Fprintf(out, "granted %s/%s on %v: %v, pending %v\n", args[0], args[1], req["version"], res["effective"], res["pending"])
+	return 0
 }

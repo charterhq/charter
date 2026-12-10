@@ -11,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/run"
 )
 
 var (
@@ -56,7 +57,49 @@ func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) 
 		SELECT coalesce(jsonb_agg(`+agentRow+` ORDER BY a.name), '[]'::jsonb)
 		FROM agents a JOIN accounts o ON o.id = a.owner_id
 		WHERE `+seen+` AND ($3::uuid IS NULL OR a.owner_id = $3)`, platform, owners, owner).Scan(&doc)
-	return doc, err
+	if err != nil {
+		return nil, err
+	}
+	return s.withConnections(ctx, doc, true)
+}
+
+// withConnections adds to the JSON of agents (a list, or one agent) how each connection runs:
+// declared, effective, pending (run.ConnectionStates).
+func (s *Store) withConnections(ctx context.Context, doc json.RawMessage, list bool) (json.RawMessage, error) {
+	var rows []map[string]any
+	if list {
+		if err := json.Unmarshal(doc, &rows); err != nil {
+			return nil, err
+		}
+	} else {
+		var one map[string]any
+		if err := json.Unmarshal(doc, &one); err != nil {
+			return nil, err
+		}
+		rows = []map[string]any{one}
+	}
+	for _, a := range rows {
+		name, _ := a["name"].(string)
+		states, err := run.ConnectionStates(ctx, s.Pool, name)
+		if err != nil {
+			return nil, err
+		}
+		a["connections"] = states
+	}
+	if list {
+		return json.Marshal(rows)
+	}
+	return json.Marshal(rows[0])
+}
+
+// ConnectionStates are the connections of agent and how each runs.
+func (s *Store) ConnectionStates(ctx context.Context, agent string) ([]run.ConnectionState, error) {
+	return run.ConnectionStates(ctx, s.Pool, agent)
+}
+
+// PublishedStates are the connections of a package about to be published and how each would run.
+func (s *Store) PublishedStates(ctx context.Context, agent string, stored []byte) ([]run.ConnectionState, error) {
+	return run.PublishedStates(ctx, s.Pool, agent, stored)
 }
 
 // Get is one agent the scope sees.
@@ -68,7 +111,10 @@ func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (json.
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrNotFound
 	}
-	return doc, err
+	if err != nil {
+		return nil, err
+	}
+	return s.withConnections(ctx, doc, false)
 }
 
 // Visible says whether the scope sees agent name: ErrNotFound when not.

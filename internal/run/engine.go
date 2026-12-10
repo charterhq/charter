@@ -266,26 +266,15 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		return "", false, err
 	}
 
-	var versionID uuid.UUID
-	var pkgJSON []byte
-	err = tx.QueryRow(ctx, `
-		SELECT id, package FROM agent_versions
-		WHERE agent = $1 AND applied_at IS NOT NULL
-		ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&versionID, &pkgJSON)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return "", false, fmt.Errorf("%s: %w", agent, ErrNoVersion)
-	}
+	cv, err := ConnectionVersion(ctx, tx, agent, env.Connection)
 	if err != nil {
 		return "", false, err
 	}
-	var pkg Package
-	if err := json.Unmarshal(pkgJSON, &pkg); err != nil {
-		return "", false, fmt.Errorf("decode package: %w", err)
-	}
-	if _, ok := pkg.Scenarios[scenario]; !ok {
+	versionID := cv.VersionID
+	if _, ok := cv.Package.Scenarios[scenario]; !ok {
 		return "", false, fmt.Errorf("%s has no scenario %q", agent, scenario)
 	}
-	if err := applyConnection(pkg, agent, scenario, &env); err != nil {
+	if err := applyConnection(cv, agent, scenario, &env); err != nil {
 		return "", false, err
 	}
 	envJSON, err := json.Marshal(env)
@@ -335,9 +324,12 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	return id.String(), false, nil
 }
 
-// applyConnection checks that the connection takes this launch and sets where the answer goes:
-// the shadow channel while in shadow, else the place of the launch, else the connection's reply channel.
-func applyConnection(pkg Package, agent, scenario string, env *Envelope) error {
+// applyConnection checks that the connection takes this launch and sets where the answer goes, by
+// the mode ConnectionVersion gives: without a grant the journal only; in shadow the shadow channel,
+// if any; live the place of the launch, else the reply channel of the connection. A launch through
+// the API names another place only when the grant lets it (reply_redirect).
+func applyConnection(cv ConnVersion, agent, scenario string, env *Envelope) error {
+	pkg := cv.Package
 	if len(pkg.Connections) == 0 {
 		return nil // package from before connections were stored
 	}
@@ -347,46 +339,36 @@ func applyConnection(pkg Package, agent, scenario string, env *Envelope) error {
 		return fmt.Errorf("%s/%s: %w", agent, env.Connection, ErrNoConnection)
 	case !c.enables(scenario):
 		return fmt.Errorf("%s/%s, scenario %s: %w", agent, env.Connection, scenario, ErrNotEnabled)
-	case c.Status == ConnPaused:
+	case cv.Mode == EffPaused:
 		return fmt.Errorf("%s/%s: %w", agent, env.Connection, ErrPaused)
-	case c.Status == ConnShadow:
+	}
+	if env.Intake != nil && env.Reply != nil && (cv.Grant == nil || !cv.Grant.ReplyRedirect) {
+		env.Reply = nil
+	}
+	switch cv.Mode {
+	case EffUngranted:
+		env.Shadow, env.Reply = true, nil
+	case EffShadow:
 		env.Shadow, env.Reply = true, nil
 		if ch := c.Channels["shadow"]; ch != "" {
 			env.Reply = &driver.Target{Channel: ch}
 		}
-	case env.Reply == nil && c.Channels["reply"] != "":
-		env.Reply = &driver.Target{Channel: c.Channels["reply"]}
+	default:
+		if env.Reply == nil && c.Channels["reply"] != "" {
+			env.Reply = &driver.Target{Channel: c.Channels["reply"]}
+		}
 	}
 	return nil
-}
-
-// current returns the package of the agent's current version.
-func (e *Engine) current(ctx context.Context, agent string) (Package, error) {
-	var pkg Package
-	var pkgJSON []byte
-	err := e.pool.QueryRow(ctx, `
-		SELECT package FROM agent_versions
-		WHERE agent = $1 AND applied_at IS NOT NULL
-		ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&pkgJSON)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return pkg, fmt.Errorf("%s: %w", agent, ErrNoVersion)
-	}
-	if err != nil {
-		return pkg, err
-	}
-	if err := json.Unmarshal(pkgJSON, &pkg); err != nil {
-		return pkg, fmt.Errorf("decode package: %w", err)
-	}
-	return pkg, nil
 }
 
 // Route lists the scenarios of a connection that a source of the given trigger type launches,
 // with the connection's settings for the source. A source the connection does not bind launches nothing.
 func (e *Engine) Route(ctx context.Context, agent, connection, triggerType, source string) ([]string, ConnectionTrigger, error) {
-	pkg, err := e.current(ctx, agent)
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
 	if err != nil {
 		return nil, ConnectionTrigger{}, err
 	}
+	pkg := cv.Package
 	c, ok := pkg.Connections[connection]
 	if !ok {
 		return nil, ConnectionTrigger{}, fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
@@ -410,16 +392,21 @@ func (e *Engine) Route(ctx context.Context, agent, connection, triggerType, sour
 // Listeners lists who hears messages: for every agent identity, the connections that bind a message
 // source of an enabled scenario. Channel drivers listen as these accounts.
 func (e *Engine) Listeners(ctx context.Context) ([]driver.Listener, error) {
-	agents, err := e.currentPackages(ctx)
+	conns, err := connectionVersions(ctx, e.pool, e.log.Warn)
 	if err != nil {
 		return nil, err
 	}
 	var out []driver.Listener
-	for _, a := range agents {
+	for _, cc := range conns {
+		// a connection without a grant listens to no chat: only its owner talks to it, in the UI
+		if cc.cv.Mode == EffPaused || cc.cv.Mode == EffUngranted {
+			continue
+		}
+		a := struct {
+			agent string
+			pkg   Package
+		}{cc.agent, cc.only()}
 		for cname, c := range a.pkg.Connections {
-			if c.Status == ConnPaused {
-				continue
-			}
 			for src, ct := range c.Triggers {
 				if !hasTrigger(a.pkg, c, "message", src) || ct.Receiver == ReceiverWeb {
 					continue // the core API receives web sources, channel drivers do not listen for them
@@ -499,11 +486,12 @@ var ErrNotCallable = errors.New("scenario has no call trigger")
 
 // CallSource returns the source of the scenario's call trigger. A call names the scenario itself,
 // so the connection does not bind it; Accept still checks that the connection enables the scenario.
-func (e *Engine) CallSource(ctx context.Context, agent, scenario string) (string, error) {
-	pkg, err := e.current(ctx, agent)
+func (e *Engine) CallSource(ctx context.Context, agent, connection, scenario string) (string, error) {
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
 	if err != nil {
 		return "", err
 	}
+	pkg := cv.Package
 	scn, ok := pkg.Scenarios[scenario]
 	if !ok {
 		return "", fmt.Errorf("%s has no scenario %q", agent, scenario)
@@ -639,6 +627,14 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		off, err := switchedOff(ctx, tx, agent, connection)
 		if err != nil {
 			return err
+		}
+		if off == "" {
+			// a wait opens only in a live run: its connection must still be live to act
+			if lost, err := grantLost(ctx, tx, agent, connection, false); err != nil {
+				return err
+			} else if lost {
+				off = "the connection is no longer live"
+			}
 		}
 		if off != "" {
 			if err := e.cancelWait(ctx, tx, waitID, runID, by, "agent switched off before approval: "+off); err != nil {

@@ -494,10 +494,30 @@ func switchedOff(ctx context.Context, q interface {
 // suspended ends a run of a switched-off agent; the switch is checked again before steps 7 and 8.
 func (e *Engine) suspended(ctx context.Context, r runRow, when string) (outcome, bool, error) {
 	off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection)
-	if err != nil || off == "" {
+	if err != nil {
 		return outcome{}, false, err
 	}
-	return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off" + when + ": " + off}, true, nil
+	if off != "" {
+		return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off" + when + ": " + off}, true, nil
+	}
+	lost, err := grantLost(ctx, e.pool, r.Agent, r.Connection, r.Env.Shadow)
+	if err != nil || !lost {
+		return outcome{}, false, err
+	}
+	return outcome{next: Recording, status: StatusSuspended, errText: "the connection is no longer live" + when}, true, nil
+}
+
+// grantLost says a live run's connection is no longer live: the grant was revoked or turned to
+// shadow after the run was accepted. A run in shadow loses nothing: it never acts.
+func grantLost(ctx context.Context, q Querier, agent, connection string, shadow bool) (bool, error) {
+	if shadow {
+		return false, nil
+	}
+	cv, err := ConnectionVersion(ctx, q, agent, connection)
+	if err != nil {
+		return false, err
+	}
+	return cv.Mode != EffActive, nil
 }
 
 func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {

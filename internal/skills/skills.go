@@ -11,6 +11,7 @@ import (
 	"io"
 	"net/http"
 	"path"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -22,6 +23,7 @@ import (
 	"github.com/go-git/go-git/v5/plumbing/object"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/memory"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -68,6 +70,44 @@ type Resolver struct {
 	Timeout time.Duration
 	// By names who publishes, for the snapshot.
 	By string
+	// Owner is the account the agent belongs to, or will once published: a skill source of "*" is
+	// for agents of the service account only. nil reads the owner from the registry, and a new agent
+	// is then the service account's (agentd apply).
+	Owner *uuid.UUID
+}
+
+// For is the resolver for an agent of owner; uuid.Nil reads the owner from the registry.
+func (r *Resolver) For(owner uuid.UUID) *Resolver {
+	c := *r
+	c.Owner = nil
+	if owner != uuid.Nil {
+		c.Owner = &owner
+	}
+	return &c
+}
+
+// allows says whether agent may read the skill source: by its name, or by "*" an agent of the
+// service account.
+func (r *Resolver) allows(ctx context.Context, src *integration.SkillSource, agent string) (bool, error) {
+	if slices.Contains(src.Agents, agent) {
+		return true, nil
+	}
+	if !src.AnyAgent {
+		return false, nil
+	}
+	var service bool
+	var err error
+	if r.Owner != nil {
+		err = r.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1 AND issuer = 'charter' AND subject = 'platform')`,
+			*r.Owner).Scan(&service)
+	} else {
+		err = r.Pool.QueryRow(ctx, `SELECT o.issuer = 'charter' AND o.subject = 'platform' FROM agents a JOIN accounts o ON o.id = a.owner_id
+			WHERE a.name = $1`, agent).Scan(&service)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return true, nil
+		}
+	}
+	return service, err
 }
 
 // Stored is the compiled package of the version already published from the same source files, nil
@@ -93,7 +133,13 @@ func (r *Resolver) Resolve(ctx context.Context, agent string, refs []pkg.SkillRe
 		if err != nil {
 			return nil, nil, err
 		}
-		if src == nil || !src.Allows(agent) {
+		ok := false
+		if src != nil {
+			if ok, err = r.allows(ctx, src, agent); err != nil {
+				return nil, nil, err
+			}
+		}
+		if !ok {
 			return nil, nil, &Error{Code: CodeUnknown, Msg: fmt.Sprintf("skill %s: no skill source %s for agent %s in the integrations of this installation", ref.Name, ref.Source, agent)}
 		}
 		snap, err := r.snapshot(ctx, ref)

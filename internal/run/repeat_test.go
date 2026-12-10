@@ -218,6 +218,7 @@ func TestEvalReadsOnly(t *testing.T) {
 	t.Setenv("CHARTER_SECRET_JIRA", toolKey)
 	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue", "search"}, Mutating: []string{"create_issue"}, Keys: map[string]string{"s": toolKey}})
 	pool := newDB(t)
+	applyAgent(t, pool, advise) // the platform's agent: "*" of the server lets it in
 	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: loop}\n"))
 	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`},
 		ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue"}, {Tool: "jira.create_issue"}}}}
