@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/telemetry"
 )
@@ -68,7 +69,7 @@ func stale(ctx context.Context, q interface {
 }
 
 // StartObjectRun starts a scenario over the object on revision rev for a person with a role on it.
-func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, rev int64, by string) (string, error) {
+func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, rev int64, who audit.Actor) (string, error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -125,7 +126,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	}
 	payload, _ := json.Marshal(objectRunInput{Rev: rev})
 	env := Envelope{Trigger: Trigger{Type: TriggerObject, Source: scenario}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: Initiator{ID: by}, ReceivedAt: e.now(), Payload: payload}
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
 	if err != nil {
@@ -137,7 +138,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
-	if err := audit(ctx, tx, by, "object.run", o.ID.String(), map[string]any{"scenario": scenario, "rev": rev, "run_id": id}); err != nil {
+	if err := writeAudit(ctx, tx, who, "object.run", o.ID.String(), map[string]any{"scenario": scenario, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}
 	if err := runEvent(ctx, tx, o.ID, id, "", scenario, "accepted", "", ""); err != nil {

@@ -102,7 +102,7 @@ func draftWith(t *testing.T, eng *run.Engine, owner string, files []run.PublishF
 	b, _ := json.Marshal(files)
 	var attrs map[string]any
 	_ = json.Unmarshal([]byte(`{"files":`+string(b)+`}`), &attrs)
-	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", attrs, owner)
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", attrs, as(owner))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestPublish(t *testing.T) {
 	files := exampleFiles(t, "ticket-triage", nil)
 	obj := draftWith(t, eng, "alice", files)
 
-	runID, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice")
+	runID, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -155,7 +155,7 @@ func TestPublish(t *testing.T) {
 	if err := eng.CheckPublisher(ctx, w.ID, "alice", true, false); err != nil {
 		t.Fatalf("a new agent, a publisher: %v", err)
 	}
-	if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, runID); status != run.StatusOK {
@@ -190,7 +190,7 @@ func TestPublish(t *testing.T) {
 	obj2 := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", func(p, c string) string {
 		return strings.Replace(c, "version: 1.0.0", "version: 1.1.0", 1)
 	}))
-	run2, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, "bob")
+	run2, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, as("bob"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -209,7 +209,7 @@ func TestPublish(t *testing.T) {
 	if err := eng.CheckPublisher(ctx, w2.ID, "carol", true, true); err != nil {
 		t.Fatalf("the platform: %v", err)
 	}
-	if err := eng.ResolveAsOwner(ctx, w2.ID, "bob", w2.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w2.ID, as("bob"), w2.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, run2); status != run.StatusOK {
@@ -229,7 +229,7 @@ func TestPublishRefusals(t *testing.T) {
 	ctx := context.Background()
 	try := func(files []run.PublishFile) string {
 		obj := draftWith(t, eng, "alice", files)
-		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice")
+		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
 		return publishCode(err)
 	}
 	if code := try(exampleFiles(t, "ticket-triage", func(p, c string) string {
@@ -280,7 +280,7 @@ func TestPublishLateRefusals(t *testing.T) {
 	files := exampleFiles(t, "ticket-triage", nil)
 
 	obj := draftWith(t, eng, "alice", files)
-	runID, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice")
+	runID, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -288,7 +288,7 @@ func TestPublishLateRefusals(t *testing.T) {
 	_ = json.Unmarshal(waitEvent(t, eng, obj.ID, "wait.opened").Data, &w)
 	// someone else publishes ticket-triage while the wait is open
 	testdb.Agent(t, pool, "ticket-triage", testdb.Account(t, pool, "https://idp.example", "sub-dave", "dave"))
-	if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, runID); status != run.StatusFailed || !strings.Contains(runError(t, pool, runID), "name_taken") {
@@ -303,13 +303,13 @@ func TestPublishLateRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	first := draftWith(t, eng, "alice", files)
-	r1, err := eng.StartTransition(ctx, first.ID, "published", first.Rev, "alice")
+	r1, err := eng.StartTransition(ctx, first.ID, "published", first.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	var w1 run.WaitView
 	_ = json.Unmarshal(waitEvent(t, eng, first.ID, "wait.opened").Data, &w1)
-	if err := eng.ResolveAsOwner(ctx, w1.ID, "alice", w1.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w1.ID, as("alice"), w1.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, r1); status != run.StatusOK {
@@ -318,7 +318,7 @@ func TestPublishLateRefusals(t *testing.T) {
 	changed := draftWith(t, eng, "alice", exampleFiles(t, "ticket-triage", func(p, c string) string {
 		return strings.Replace(c, "classifies an incoming support ticket", "sorts a support ticket", 1)
 	}))
-	if _, err := eng.StartTransition(ctx, changed.ID, "published", changed.Rev, "alice"); publishCode(err) != "version_changed" {
+	if _, err := eng.StartTransition(ctx, changed.ID, "published", changed.Rev, as("alice")); publishCode(err) != "version_changed" {
 		t.Fatalf("the same version with other files: %v", err)
 	}
 }

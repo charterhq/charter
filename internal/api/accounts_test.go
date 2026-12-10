@@ -24,7 +24,7 @@ func TestAccountsAtLogin(t *testing.T) {
 	}
 	countAccounts := func() int {
 		var n int
-		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM accounts`).Scan(&n)
+		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM accounts WHERE issuer IN ($1, 'charter')`, p.srv.URL).Scan(&n)
 		return n
 	}
 
@@ -95,7 +95,7 @@ func TestAccountsAtLogin(t *testing.T) {
 
 	code, list := call(t, e, "GET", "/v1/accounts", "platform-token", nil)
 	rows, _ := list["accounts"].([]any)
-	if code != http.StatusOK || len(rows) != 4 {
+	if code != http.StatusOK || len(rows) != 6 { // with alice and bob of setupObjects
 		t.Fatalf("accounts: %d %v", code, list)
 	}
 	src := map[string]any{}

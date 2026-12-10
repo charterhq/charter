@@ -20,8 +20,8 @@ import (
 // {id, name, kind, media_type, size}. One file a request: the client shows progress and retries per file.
 // The file is a draft of the caller until a message carries it.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok || !s.mayTalkOn(w, r, id) {
+	id := chi.URLParam(r, "id")
+	if !s.mayTalkOn(w, r, id) {
 		return
 	}
 	if r.ContentLength < 0 {
@@ -70,10 +70,7 @@ func writeTooLarge(w http.ResponseWriter, limit int64) {
 // upload is served so that a browser never runs it: the type is one the core chose, text is plain,
 // the sandbox CSP and nosniff hold, and anything but an image is a download.
 func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	f, err := s.Engine.File(r.Context(), id, chi.URLParam(r, "fid"), caller(r.Context()))
 	if errors.Is(err, run.ErrFileNotFound) {
 		writeNotFound(w)
@@ -111,10 +108,7 @@ func contentDisposition(kind, name string) string {
 
 // deleteFile: DELETE /v1/objects/{id}/files/{fid} → 204. Only a draft, only by its uploader.
 func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	err := s.Engine.DeleteDraft(r.Context(), id, chi.URLParam(r, "fid"), caller(r.Context()))
 	switch {
 	case err == nil:

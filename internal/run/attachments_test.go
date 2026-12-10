@@ -71,7 +71,7 @@ func TestAttachmentsReachTheModel(t *testing.T) {
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"seen"}`)}, nil
 	})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 
 	img, err := eng.UploadFile(ctx, run.Upload{ObjectID: obj.ID, ConversationID: conv.ID, By: "alice", Name: "shot.png", Data: tinyPNG(t)})
@@ -160,7 +160,7 @@ func TestAttachmentsOfAnother(t *testing.T) {
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"ok"}`)}, nil
 	})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	f, _ := eng.UploadFile(ctx, run.Upload{ObjectID: obj.ID, ConversationID: conv.ID, By: "alice", Name: "a.txt", Data: []byte("x")})
 	var fe *run.FilesError
@@ -187,7 +187,7 @@ func TestAttachmentDrafts(t *testing.T) {
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"ok"}`)}, nil
 	})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	for i := range files.DraftsPerUser {
 		if _, err := eng.UploadFile(ctx, run.Upload{ObjectID: obj.ID, ConversationID: conv.ID, By: "alice", Name: fmt.Sprintf("%d.txt", i), Data: []byte("x")}); err != nil {
@@ -216,7 +216,7 @@ func TestModelRejectedIsFinal(t *testing.T) {
 		return driver.StepResult{}, fmt.Errorf("HTTP 400: image input is not supported: %w", driver.ErrRejected)
 	})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if status := waitDone(t, pool, id); status != run.StatusFailed {

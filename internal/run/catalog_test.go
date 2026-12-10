@@ -95,7 +95,7 @@ func TestObjectRunChecks(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"reply":"looks fine"}`, `{"reply":"looks fine"}`, `{"reply":"built"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as("alice"))
 
 	problems := func() []string {
 		v, err := eng.GetObject(ctx, obj.ID)
@@ -114,11 +114,11 @@ func TestObjectRunChecks(t *testing.T) {
 		t.Fatalf("problems %q", ps)
 	}
 	var notReady *run.NotReadyError
-	if _, err := eng.StartObjectRun(ctx, obj.ID, "build", 0, "alice"); !errors.As(err, &notReady) {
+	if _, err := eng.StartObjectRun(ctx, obj.ID, "build", 0, as("alice")); !errors.As(err, &notReady) {
 		t.Fatalf("a scenario that is not ready: %v", err)
 	}
 	v, _ := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"triage"`), Rev: 0}}, "alice")
-	id, err := eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, "alice")
+	id, err := eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -136,13 +136,13 @@ func TestObjectRunChecks(t *testing.T) {
 
 	// a person answering what a scenario wrote does not make it stale: build writes notes, reads everything
 	v, _ = eng.GetObject(ctx, obj.ID)
-	id, err = eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, "alice")
+	id, err = eng.StartObjectRun(ctx, obj.ID, "review", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, pool, id)
 	v, _ = eng.GetObject(ctx, obj.ID)
-	id, err = eng.StartObjectRun(ctx, obj.ID, "build", v.Rev, "alice")
+	id, err = eng.StartObjectRun(ctx, obj.ID, "build", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}

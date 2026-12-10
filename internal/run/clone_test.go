@@ -24,7 +24,7 @@ func TestCloneObject(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	src, _ := eng.CreateObject(ctx, "alert-triage", "platform", "first", map[string]any{"team": "sre"}, "alice")
+	src, _ := eng.CreateObject(ctx, "alert-triage", "platform", "first", map[string]any{"team": "sre"}, as("alice"))
 	if _, err := eng.EditState(ctx, src.ID, map[string]run.FieldEdit{
 		"work":    {Value: json.RawMessage(`"triage alerts"`), Rev: 0},
 		"trigger": {Value: json.RawMessage(`"a new alert"`), Rev: 0},
@@ -34,7 +34,7 @@ func TestCloneObject(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v, err := eng.CloneObject(ctx, "alert-triage", "platform", "second", src.ID, "alice", false)
+	v, err := eng.CloneObject(ctx, "alert-triage", "platform", "second", src.ID, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,13 +42,11 @@ func TestCloneObject(t *testing.T) {
 		len(v.State["cases"].([]any)) != 2 || v.Attrs["team"] != "sre" || v.Members[0].Person != "alice" {
 		t.Fatalf("clone %+v", v.State)
 	}
-	if _, err := eng.CloneObject(ctx, "alert-triage", "platform", "x", src.ID, "bob", false); !errors.Is(err, run.ErrObjectNotFound) {
-		t.Fatalf("a stranger: %v", err)
+	// who sees the source is the API's check (access.ObjectVisible); the new object is the caller's
+	if v, err := eng.CloneObject(ctx, "alert-triage", "platform", "x", src.ID, as("carol")); err != nil || v.Members[0].Person != "carol" {
+		t.Fatalf("carol's clone: %v", err)
 	}
-	if _, err := eng.CloneObject(ctx, "alert-triage", "platform", "x", src.ID, "carol", true); err != nil {
-		t.Fatalf("the platform: %v", err)
-	}
-	if _, err := eng.CloneObject(ctx, "other-agent", "platform", "x", src.ID, "alice", false); !errors.Is(err, run.ErrCloneOther) {
+	if _, err := eng.CloneObject(ctx, "other-agent", "platform", "x", src.ID, as("alice")); !errors.Is(err, run.ErrCloneOther) {
 		t.Fatalf("another agent: %v", err)
 	}
 }

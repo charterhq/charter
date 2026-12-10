@@ -159,6 +159,11 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 	if _, err := tx.Exec(ctx, `UPDATE agents SET owner_id = $2 WHERE name = $1`, agent, to); err != nil {
 		return err
 	}
+	// the former owner keeps no role on the objects of the agent: the agent is not theirs any more
+	if _, err := tx.Exec(ctx, `DELETE FROM object_members WHERE account_id = $1
+		AND object_id IN (SELECT id FROM objects WHERE agent = $2)`, from, agent); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`); err != nil {
 		return err
 	}

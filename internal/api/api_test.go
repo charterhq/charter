@@ -27,6 +27,22 @@ type env struct {
 	pool *pgxpool.Pool
 	ch   *stub.Channel
 	s    *api.Server
+	// people are the "tokens" of tests that stand for people: a session cookie of an account each
+	people map[string]string
+}
+
+// authorize sends a request as token: a person's session when the token stands for a person, the
+// bearer token otherwise.
+func authorize(e env, req *http.Request, token string) {
+	if cookie, ok := e.people[token]; ok {
+		req.AddCookie(&http.Cookie{Name: "charter_session", Value: cookie})
+		req.Header.Set("Origin", e.srv.URL)
+		req.Header.Set("X-Charter-Request", "1")
+		return
+	}
+	if token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
 }
 
 func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
@@ -60,9 +76,7 @@ func call(t *testing.T, e env, method, path, token string, body any) (int, map[s
 		rd = bytes.NewReader(b)
 	}
 	req, _ := http.NewRequest(method, e.srv.URL+path, rd)
-	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
-	}
+	authorize(e, req, token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)

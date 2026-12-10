@@ -116,3 +116,34 @@ func TestPlatformRole(t *testing.T) {
 		t.Fatalf("bob: %+v", rows[1])
 	}
 }
+
+// Roles named by username before accounts take the account at its first login, only when one
+// account has the name; a renamed person does not take them over later.
+func TestLazyMembers(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	testdb.Agent(t, pool, "a-demo", uuid.Nil)
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+		VALUES ('00000000-0000-0000-0000-0000000000a1', 'a-demo', '1', 's', 'd', '{}', now());
+		INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		VALUES ('00000000-0000-0000-0000-0000000000b1', 'a-demo', 'c', 'k', '00000000-0000-0000-0000-0000000000a1', 'carol');
+		INSERT INTO object_members (object_id, person, role, added_by) VALUES
+		('00000000-0000-0000-0000-0000000000b1', 'carol', 'owner', 'carol'),
+		('00000000-0000-0000-0000-0000000000b1', 'dave', 'member', 'carol')`); err != nil {
+		t.Fatal(err)
+	}
+	carol := testdb.Account(t, pool, idp, "sub-carol", "carol")
+	var bound *uuid.UUID
+	_ = pool.QueryRow(ctx, `SELECT account_id FROM object_members WHERE person = 'carol'`).Scan(&bound)
+	if bound == nil || *bound != carol {
+		t.Fatalf("carol's role is bound to %v", bound)
+	}
+	// someone renamed to dave later does not take dave's row: only a new account binds
+	testdb.Account(t, pool, idp, "sub-x", "x")
+	testdb.Account(t, pool, idp, "sub-x", "dave")
+	_ = pool.QueryRow(ctx, `SELECT account_id FROM object_members WHERE person = 'dave'`).Scan(&bound)
+	if bound != nil {
+		t.Fatalf("a renamed account took dave's role: %v", bound)
+	}
+}

@@ -15,7 +15,7 @@ import (
 func upload(t *testing.T, e env, path, token string, body []byte) (int, map[string]any) {
 	t.Helper()
 	req, _ := http.NewRequest(http.MethodPost, e.srv.URL+path, bytes.NewReader(body))
-	req.Header.Set("Authorization", "Bearer "+token)
+	authorize(e, req, token)
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -28,8 +28,11 @@ func upload(t *testing.T, e env, path, token string, body []byte) (int, map[stri
 
 func TestFilesOverHTTP(t *testing.T) {
 	e, _ := setupObjects(t, `{"reply":"I see it."}`)
-	_, obj := call(t, e, http.MethodPost, "/v1/agents/builder/objects", "alice-token", map[string]any{"connection": "platform", "title": "a"})
-	id := obj["id"].(string)
+	code, obj := call(t, e, http.MethodPost, "/v1/agents/builder/objects", "alice-token", map[string]any{"connection": "platform", "title": "a"})
+	id, _ := obj["id"].(string)
+	if id == "" {
+		t.Fatalf("create: %d %v", code, obj)
+	}
 	_, opened := call(t, e, http.MethodPost, "/v1/objects/"+id+"/conversations", "alice-token", map[string]any{})
 	conv := opened["conversation"].(map[string]any)["id"].(string)
 	files := "/v1/objects/" + id + "/conversations/" + conv + "/files?name="
@@ -87,7 +90,7 @@ func TestFilesOverHTTP(t *testing.T) {
 
 	get := func(fid, token string) *http.Response {
 		req, _ := http.NewRequest(http.MethodGet, e.srv.URL+"/v1/objects/"+id+"/files/"+fid, nil)
-		req.Header.Set("Authorization", "Bearer "+token)
+		authorize(e, req, token)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
 			t.Fatal(err)

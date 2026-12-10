@@ -23,7 +23,7 @@ func answered(t *testing.T) (*run.Engine, string, string, int64, string) {
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"reply":"Done","_charter_outcome":"ticket_created"}`}})
 	ctx := context.Background()
-	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, "alice")
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}

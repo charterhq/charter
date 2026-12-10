@@ -46,7 +46,8 @@ type Account struct {
 // Upsert makes or renews the account of a login in tx: the key is the issuer and the subject; the
 // username, name and email are what the provider says now. The username is taken from any other
 // account of the same issuer: the provider keeps it unique now, and a person gone from the provider
-// does not keep the name of a newcomer. created says the account is new.
+// does not keep the name of a newcomer. created says the account is new; a new account takes the
+// roles on objects named by its username before accounts existed.
 func Upsert(ctx context.Context, tx pgx.Tx, issuer, subject, username, name, email string) (a Account, created bool, err error) {
 	if issuer == "" || subject == "" || username == "" {
 		return Account{}, false, errors.New("a login needs the issuer, the subject and the username")
@@ -65,6 +66,13 @@ func Upsert(ctx context.Context, tx pgx.Tx, issuer, subject, username, name, ema
 			email = excluded.email, last_login_at = now()
 		RETURNING id, created_at, last_login_at, xmax = 0`, issuer, subject, username, name, email).
 		Scan(&a.ID, &a.CreatedAt, &a.LastLoginAt, &created)
+	if err != nil || !created {
+		return a, created, err
+	}
+	// a new account takes the roles named by its username before accounts existed, when no other
+	// account has the name: a later rename at the provider does not take someone else's rows
+	_, err = tx.Exec(ctx, `UPDATE object_members SET account_id = $1 WHERE person = $2 AND account_id IS NULL
+		AND (SELECT count(*) FROM accounts WHERE username = $2 AND issuer <> $3) = 1`, a.ID, username, ServiceIssuer)
 	return a, created, err
 }
 

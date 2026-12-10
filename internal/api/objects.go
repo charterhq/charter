@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -11,8 +12,11 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -28,7 +32,10 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var notReady *run.NotReadyError
 	var badFiles *run.FilesError
 	var refused *run.PublishError
+	var member *run.MemberError
 	switch {
+	case errors.As(err, &member):
+		writeErrCode(w, http.StatusUnprocessableEntity, member.Code, member.Error())
 	case errors.As(err, &refused):
 		status := http.StatusUnprocessableEntity
 		if refused.Code == "version_changed" {
@@ -83,23 +90,35 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	}
 }
 
-// visible says whether the caller may see the object: a role on it, or the platform. Others get 404,
-// the same as for an object that does not exist.
-func (s *Server) visible(w http.ResponseWriter, r *http.Request) (string, bool) {
-	id, who := chi.URLParam(r, "id"), caller(r.Context())
-	if s.platform(r.Context()) {
-		return id, true
+// objectVisible says whether the caller sees object id: access.ObjectVisible over the pool.
+func (s *Server) objectVisible(ctx context.Context, id string) error {
+	return access.ObjectVisible(ctx, s.Pool, s.scope(ctx), id)
+}
+
+// objectSeen lets a request about object {id} in when the caller sees the object (access.ObjectVisible):
+// the owner of its agent, a role on it by account, the platform. Others get the 404 of what does not exist.
+func (s *Server) objectSeen(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		err := s.objectVisible(r.Context(), chi.URLParam(r, "id"))
+		switch {
+		case errors.Is(err, access.ErrNotFound):
+			writeNotFound(w)
+		case err != nil:
+			s.objectErr(w, err)
+		default:
+			next.ServeHTTP(w, r)
+		}
+	})
+}
+
+// ownsAgent says whether the caller owns agent (or is the platform): the owner of an agent sees every
+// object of it and answers every wait of it.
+func (s *Server) ownsAgent(r *http.Request, agent string) (bool, error) {
+	err := s.agents().Visible(r.Context(), s.scope(r.Context()), agent)
+	if errors.Is(err, registry.ErrNotFound) {
+		return false, nil
 	}
-	ok, err := s.Engine.HasRole(r.Context(), id, who)
-	if err != nil {
-		s.objectErr(w, err)
-		return "", false
-	}
-	if !ok {
-		writeNotFound(w)
-		return "", false
-	}
-	return id, true
+	return err == nil, err
 }
 
 // mayTalkOn says whether a person may talk about the object: a role on it is not enough when the web
@@ -120,18 +139,17 @@ func (s *Server) mayTalkOn(w http.ResponseWriter, r *http.Request, id string) bo
 	return true
 }
 
-// owner says whether the caller may change roles: an owner of the object, or the platform.
-func (s *Server) owner(r *http.Request, v run.ObjectView) bool {
-	who := caller(r.Context())
-	if s.platform(r.Context()) {
-		return true
-	}
-	for _, m := range v.Members {
-		if m.Person == who && m.Role == "owner" {
-			return true
+// owner says whether the caller may change roles: an owner of the object by account, the owner of
+// its agent, or the platform.
+func (s *Server) owner(r *http.Request, v run.ObjectView) (bool, error) {
+	if acct := who(r.Context()).Account; acct != uuid.Nil {
+		for _, m := range v.Members {
+			if m.Account == acct.String() && m.Role == "owner" {
+				return true, nil
+			}
 		}
 	}
-	return false
+	return s.ownsAgent(r, v.Agent)
 }
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
@@ -158,19 +176,37 @@ func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "connection is required")
 		return
 	}
-	c := who(r.Context())
-	if c.Kind == KindPerson && !s.platform(r.Context()) {
-		if err := s.Engine.MayTalk(r.Context(), chi.URLParam(r, "agent"), req.Connection, c.Name, c.Groups); err != nil {
+	c, agent := who(r.Context()), chi.URLParam(r, "agent")
+	owns, err := s.ownsAgent(r, agent)
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	// whoever may not talk to the agent does not learn it exists: the 404 of what is not there
+	if c.Kind == KindPerson && !owns {
+		if err := s.Engine.MayTalk(r.Context(), agent, req.Connection, c.Name, c.Groups); err != nil {
+			if errors.Is(err, driver.ErrForbidden) || errors.Is(err, run.ErrNoVersion) || errors.Is(err, run.ErrNoConnection) ||
+				errors.Is(err, run.ErrNoWebSource) {
+				writeNotFound(w)
+				return
+			}
 			s.objectErr(w, err)
 			return
 		}
 	}
 	var v run.ObjectView
-	var err error
 	if req.From != "" {
-		v, err = s.Engine.CloneObject(r.Context(), chi.URLParam(r, "agent"), req.Connection, req.Title, req.From, c.Name, s.platform(r.Context()))
+		// the source is checked first: its agent is said only to someone who sees it
+		if err := s.objectVisible(r.Context(), req.From); errors.Is(err, access.ErrNotFound) {
+			writeNotFound(w)
+			return
+		} else if err != nil {
+			s.objectErr(w, err)
+			return
+		}
+		v, err = s.Engine.CloneObject(r.Context(), agent, req.Connection, req.Title, req.From, actor(r.Context()))
 	} else {
-		v, err = s.Engine.CreateObject(r.Context(), chi.URLParam(r, "agent"), req.Connection, req.Title, req.Attrs, c.Name)
+		v, err = s.Engine.CreateObject(r.Context(), agent, req.Connection, req.Title, req.Attrs, actor(r.Context()))
 	}
 	if err != nil {
 		s.objectErr(w, err)
@@ -179,13 +215,23 @@ func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, v)
 }
 
-// listObjects: GET /v1/agents/{agent}/objects?connection=&archived=&cursor=&limit=
-// A caller sees the objects where they have a role; the platform sees all.
+// listObjects: GET /v1/agents/{agent}/objects?connection=&archived=&cursor=&limit=&mine=1
+// The owner of the agent and the platform see every object of it, others the objects where they have
+// a role by account; mine=1 – only those for everyone.
 func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
-	q, who := r.URL.Query(), caller(r.Context())
+	q := r.URL.Query()
 	f := run.ObjectFilter{Agent: chi.URLParam(r, "agent"), Connection: q.Get("connection"), Archived: q.Get("archived") == "true"}
-	if !s.platform(r.Context()) || q.Get("mine") == "1" {
-		f.Person = who
+	owns, err := s.ownsAgent(r, f.Agent)
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	if !owns || q.Get("mine") == "1" {
+		f.Member = who(r.Context()).Account
+		if f.Member == uuid.Nil {
+			writeJSON(w, http.StatusOK, map[string]any{"objects": []any{}})
+			return
+		}
 	}
 	f.Limit, _ = strconv.Atoi(q.Get("limit"))
 	if c := q.Get("cursor"); c != "" {
@@ -227,10 +273,7 @@ func decodeCursor(s string) (run.ObjectCursor, error) {
 
 // getObject: GET /v1/objects/{id} – the snapshot; last_seq is where its event stream continues.
 func (s *Server) getObject(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	v, err := s.Engine.GetObject(r.Context(), id)
 	if err != nil {
 		s.objectErr(w, err)
@@ -241,10 +284,7 @@ func (s *Server) getObject(w http.ResponseWriter, r *http.Request) {
 
 // updateObject: PATCH /v1/objects/{id} {"title"?, "attrs"?}; attrs are merged, null removes a key.
 func (s *Server) updateObject(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		Title *string        `json:"title"`
 		Attrs map[string]any `json:"attrs"`
@@ -262,10 +302,7 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request) {
 
 // archiveObject: DELETE /v1/objects/{id} – the object goes to the archive, nothing is deleted.
 func (s *Server) archiveObject(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	archived := true
 	v, err := s.Engine.UpdateObject(r.Context(), id, run.ObjectUpdate{Archived: &archived}, caller(r.Context()))
 	if err != nil {
@@ -278,10 +315,7 @@ func (s *Server) archiveObject(w http.ResponseWriter, r *http.Request) {
 // editState: PATCH /v1/objects/{id}/state {"fields": {"<name>": {"value": ..., "rev": N}}}
 // value null clears the field; rev is the field's rev the edit is based on.
 func (s *Server) editState(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		Fields map[string]run.FieldEdit `json:"fields"`
 	}
@@ -303,10 +337,7 @@ func (s *Server) editState(w http.ResponseWriter, r *http.Request) {
 // startTransition: POST /v1/objects/{id}/transitions {"to", "rev"} – a person with a role on the object
 // asks to move it to the next stage; the run opens a wait people answer with /v1/waits/{id}/resolve.
 func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		To  string `json:"to"`
 		Rev int64  `json:"rev"`
@@ -318,7 +349,7 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "to is required")
 		return
 	}
-	runID, err := s.Engine.StartTransition(r.Context(), id, req.To, req.Rev, caller(r.Context()))
+	runID, err := s.Engine.StartTransition(r.Context(), id, req.To, req.Rev, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -329,10 +360,7 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 // startObjectRun: POST /v1/objects/{id}/runs {"scenario", "rev"} – a person with a role on the object
 // starts a scenario of the package over it, a review say; the run answers in the object's stream.
 func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		Scenario string `json:"scenario"`
 		Rev      int64  `json:"rev"`
@@ -344,7 +372,7 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "scenario is required")
 		return
 	}
-	runID, err := s.Engine.StartObjectRun(r.Context(), id, req.Scenario, req.Rev, caller(r.Context()))
+	runID, err := s.Engine.StartObjectRun(r.Context(), id, req.Scenario, req.Rev, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -354,16 +382,16 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 
 // setMembers: PUT /v1/objects/{id}/members [{"person", "role"}] – owners and the platform only.
 func (s *Server) setMembers(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	v, err := s.Engine.GetObject(r.Context(), id)
 	if err != nil {
 		s.objectErr(w, err)
 		return
 	}
-	if !s.owner(r, v) {
+	if ok, err := s.owner(r, v); err != nil {
+		s.objectErr(w, err)
+		return
+	} else if !ok {
 		writeErrCode(w, http.StatusForbidden, "forbidden", "only an owner changes roles")
 		return
 	}
@@ -371,7 +399,7 @@ func (s *Server) setMembers(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &members) {
 		return
 	}
-	v, err = s.Engine.SetMembers(r.Context(), id, members, caller(r.Context()))
+	v, err = s.Engine.SetMembers(r.Context(), id, members, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -381,10 +409,7 @@ func (s *Server) setMembers(w http.ResponseWriter, r *http.Request) {
 
 // openConversation: POST /v1/objects/{id}/conversations {"title"?} → the conversation and its first message.
 func (s *Server) openConversation(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		Title string `json:"title"`
 	}
@@ -404,10 +429,7 @@ func (s *Server) openConversation(w http.ResponseWriter, r *http.Request) {
 
 // updateConversation: PATCH /v1/objects/{id}/conversations/{cid} {"title"?, "archived"?}
 func (s *Server) updateConversation(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		Title    *string `json:"title"`
 		Archived *bool   `json:"archived"`
@@ -425,10 +447,7 @@ func (s *Server) updateConversation(w http.ResponseWriter, r *http.Request) {
 
 // listMessages: GET /v1/objects/{id}/conversations/{cid}/messages?before=&after=&limit=
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	q := r.URL.Query()
 	var p run.MessagePage
 	p.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
@@ -453,10 +472,7 @@ func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusForbidden, "forbidden", "only a person rates an answer")
 		return
 	}
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
 	if err != nil {
 		writeNotFound(w)
@@ -500,10 +516,7 @@ func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
 // the caller's draft files ({"type": "file", "id"}) and links ({"type": "link", "url"}); with parts the
 // text may be empty.
 func (s *Server) say(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	var req struct {
 		MessageID string     `json:"message_id"`
 		Text      string     `json:"text"`

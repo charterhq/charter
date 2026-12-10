@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -25,6 +26,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
@@ -70,6 +72,9 @@ type Server struct {
 	Skills *skills.Resolver
 	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
 	Values *secret.Values
+	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
+	// object; zero – 15s.
+	Heartbeat time.Duration
 
 	hubOnce sync.Once
 	events  *hub
@@ -141,9 +146,31 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
 			r.Get("/v1/integrations/access", s.integrationAccess)
+			r.Post("/v1/waits/{id}/resolve", s.resolve)
+			r.Post("/v1/agents/{agent}/objects", s.createObject)
+			r.Get("/v1/agents/{agent}/objects", s.listObjects)
+			// everything about one object asks one function: access.ObjectVisible
+			r.Group(func(r chi.Router) {
+				r.Use(s.objectSeen)
+				r.Get("/v1/objects/{id}", s.getObject)
+				r.Patch("/v1/objects/{id}", s.updateObject)
+				r.Delete("/v1/objects/{id}", s.archiveObject)
+				r.Patch("/v1/objects/{id}/state", s.editState)
+				r.Put("/v1/objects/{id}/members", s.setMembers)
+				r.Post("/v1/objects/{id}/transitions", s.startTransition)
+				r.Post("/v1/objects/{id}/runs", s.startObjectRun)
+				r.Get("/v1/objects/{id}/events", s.objectEvents)
+				r.Post("/v1/objects/{id}/conversations", s.openConversation)
+				r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)
+				r.Get("/v1/objects/{id}/conversations/{cid}/messages", s.listMessages)
+				r.Post("/v1/objects/{id}/conversations/{cid}/messages", s.say)
+				r.Put("/v1/objects/{id}/conversations/{cid}/messages/{seq}/rating", s.rateMessage)
+				r.Post("/v1/objects/{id}/conversations/{cid}/files", s.uploadFile)
+				r.Get("/v1/objects/{id}/files/{fid}", s.getFile)
+				r.Delete("/v1/objects/{id}/files/{fid}", s.deleteFile)
+			})
 		})
 		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
-		r.Post("/v1/waits/{id}/resolve", s.resolve)
 		r.Group(func(r chi.Router) {
 			r.Use(s.platformOnly)
 			r.Get("/v1/integrations/servers", s.integrationServers)
@@ -161,24 +188,6 @@ func (s *Server) Handler() http.Handler {
 
 		r.Get("/v1/me", s.me)
 		r.Get("/v1/status", s.status)
-		r.Post("/v1/agents/{agent}/objects", s.createObject)
-		r.Get("/v1/agents/{agent}/objects", s.listObjects)
-		r.Get("/v1/objects/{id}", s.getObject)
-		r.Patch("/v1/objects/{id}", s.updateObject)
-		r.Delete("/v1/objects/{id}", s.archiveObject)
-		r.Patch("/v1/objects/{id}/state", s.editState)
-		r.Put("/v1/objects/{id}/members", s.setMembers)
-		r.Post("/v1/objects/{id}/transitions", s.startTransition)
-		r.Post("/v1/objects/{id}/runs", s.startObjectRun)
-		r.Get("/v1/objects/{id}/events", s.objectEvents)
-		r.Post("/v1/objects/{id}/conversations", s.openConversation)
-		r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)
-		r.Get("/v1/objects/{id}/conversations/{cid}/messages", s.listMessages)
-		r.Post("/v1/objects/{id}/conversations/{cid}/messages", s.say)
-		r.Put("/v1/objects/{id}/conversations/{cid}/messages/{seq}/rating", s.rateMessage)
-		r.Post("/v1/objects/{id}/conversations/{cid}/files", s.uploadFile)
-		r.Get("/v1/objects/{id}/files/{fid}", s.getFile)
-		r.Delete("/v1/objects/{id}/files/{fid}", s.deleteFile)
 	})
 	return r
 }
@@ -447,8 +456,36 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "decision must be approve or reject")
 		return
 	}
+	// rights before the state: a wait of someone else's agent or object is not found, not closed
+	sc := s.scope(r.Context())
+	agent, object, err := s.Engine.WaitTarget(r.Context(), waitID)
+	if errors.Is(err, run.ErrWaitNotFound) {
+		writeNotFound(w)
+		return
+	}
+	if err != nil {
+		s.Log.Error("resolve wait", "wait", waitID, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// the platform and the owner of the agent answer any wait of it; others as a role on its object
+	anyWait := sc.Platform()
+	if !anyWait {
+		if err := s.agents().Visible(r.Context(), sc, agent); err == nil {
+			anyWait = true
+		} else if !errors.Is(err, registry.ErrNotFound) {
+			s.Log.Error("resolve wait", "wait", waitID, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	if !anyWait && (object == nil || s.objectVisible(r.Context(), *object) != nil) {
+		writeNotFound(w)
+		return
+	}
 	// a token of the core answers as a system: an access with approval: required waits for a person
-	by, resolve := caller(r.Context()), s.Engine.ResolveAsSystem
+	by := caller(r.Context())
+	resolve := s.Engine.ResolveAsSystem
 	if req.Decision == "approve" {
 		// a publication of a package: only publishers confirm it, over an existing agent only its owners
 		if err := s.Engine.CheckPublisher(r.Context(), waitID, by, s.Publishers[by], s.platform(r.Context())); err != nil {
@@ -467,9 +504,11 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if who(r.Context()).Kind == KindPerson {
-		resolve = s.Engine.ResolveAsOwner
+		resolve = func(ctx context.Context, waitID, _, fingerprint string, approve bool) error {
+			return s.Engine.ResolveAsOwner(ctx, waitID, actor(ctx), fingerprint, approve, anyWait)
+		}
 	}
-	err := resolve(r.Context(), waitID, by, req.Fingerprint, req.Decision == "approve")
+	err = resolve(r.Context(), waitID, by, req.Fingerprint, req.Decision == "approve")
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"wait_id": waitID, "decision": req.Decision, "by": by})

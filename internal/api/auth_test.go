@@ -237,7 +237,7 @@ func TestOIDCLogin(t *testing.T) {
 		t.Fatalf("pat: %v", me)
 	}
 	// bearer tokens still work and are systems
-	if code, me := call(t, e, "GET", "/v1/me", "alice-token", nil); code != http.StatusOK || me["kind"] != "system" {
+	if code, me := call(t, e, "GET", "/v1/me", "hook-token", nil); code != http.StatusOK || me["kind"] != "system" {
 		t.Fatalf("bearer: %d %v", code, me)
 	}
 	// no cookie, no token
@@ -380,7 +380,7 @@ func TestOIDCGroupsRefresh(t *testing.T) {
 		t.Fatalf("refused refresh: %d", code)
 	}
 	var n int
-	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM sessions`).Scan(&n)
+	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM sessions WHERE person = 'jane.doe'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d sessions left", n)
 	}
@@ -423,8 +423,8 @@ func TestTriggerGroups(t *testing.T) {
 	if code := say(jane); code != http.StatusAccepted {
 		t.Fatalf("member of the group: %d", code)
 	}
-	// outside the group a person cannot even start a draft
-	if code, out := john.do(t, "POST", "/v1/agents/builder/objects", map[string]any{"connection": "platform"}, true); code != http.StatusForbidden {
+	// outside the group a person cannot even start a draft: the agent is not there for him
+	if code, out := john.do(t, "POST", "/v1/agents/builder/objects", map[string]any{"connection": "platform"}, true); code != http.StatusNotFound {
 		t.Fatalf("create outside the group: %d %v", code, out)
 	}
 	// a draft john got a role on still refuses his messages
@@ -463,8 +463,8 @@ func TestResolveAsPerson(t *testing.T) {
 	path, body := "/v1/waits/"+wait+"/resolve", map[string]any{"decision": "approve", "fingerprint": fp}
 	jane, john := login(t, e, p, "jane.doe", "/"), login(t, e, p, "john.roe", "/")
 
-	// a wait without an object is answered in its chat, not by a person of the UI
-	if code, out := jane.do(t, "POST", path, body, true); code != http.StatusForbidden || out["code"] != "forbidden" {
+	// a wait without an object of an agent jane does not own is not there for her
+	if code, out := jane.do(t, "POST", path, body, true); code != http.StatusNotFound || out["code"] != "not_found" {
 		t.Fatalf("no object: %d %v", code, out)
 	}
 	// the run is about an object jane owns: jane answers, john does not
@@ -474,8 +474,9 @@ func TestResolveAsPerson(t *testing.T) {
 		SELECT $1, agent, connection, 'k', agent_version_id, 'jane.doe' FROM runs WHERE id = $2`, oid, runID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := e.pool.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by) VALUES
-		($1, 'jane.doe', 'owner', 'test'), ($1, 'john.roe', 'member', 'test')`, oid); err != nil {
+	if _, err := e.pool.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by, account_id)
+		SELECT $1, username, CASE username WHEN 'jane.doe' THEN 'owner' ELSE 'member' END, 'test', id
+		FROM accounts WHERE username IN ('jane.doe', 'john.roe')`, oid); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := e.pool.Exec(ctx, `UPDATE runs SET object_id = $1 WHERE id = $2`, oid, runID); err != nil {
@@ -489,6 +490,48 @@ func TestResolveAsPerson(t *testing.T) {
 	}
 	if status := waitStatus(t, e, runID); status != run.StatusOK {
 		t.Fatalf("status %s", status)
+	}
+
+	// a wait without an object: the owner of the agent and the platform answer it, a service token does not
+	next := func(group string) (string, string) {
+		t.Helper()
+		before, _ := e.ch.LastApproval()
+		hook := strings.Replace(webhook, `"g1"`, `"`+group+`"`, 1)
+		hook = strings.ReplaceAll(hook, `"fp1"`, `"fp-`+group+`"`)
+		if code, out := call(t, e, "POST", "/v1/launches/alertmanager?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",
+			json.RawMessage(hook)); code != http.StatusAccepted {
+			t.Fatalf("launch: %d %v", code, out)
+		}
+		for i := 0; i < 200; i++ {
+			if r, ok := e.ch.LastApproval(); ok && r.WaitID != before.WaitID {
+				return "/v1/waits/" + r.WaitID + "/resolve", r.Fingerprint
+			}
+			time.Sleep(50 * time.Millisecond)
+		}
+		t.Fatal("no new wait")
+		return "", ""
+	}
+	path, fp = next("g2")
+	body = map[string]any{"decision": "approve", "fingerprint": fp}
+	if code, _ := call(t, e, "POST", path, "kestra-token", body); code != http.StatusForbidden {
+		t.Fatalf("a service token: %d", code)
+	}
+	if code, out := john.do(t, "POST", path, body, true); code != http.StatusNotFound {
+		t.Fatalf("john before he owns the agent: %d %v", code, out)
+	}
+	var johnID string
+	_ = e.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE username = 'john.roe'`).Scan(&johnID)
+	if code, out := call(t, e, "POST", "/v1/agents/alert-triage/transfer", "cli-token", map[string]string{"account": johnID}); code != http.StatusOK {
+		t.Fatalf("transfer: %d %v", code, out)
+	}
+	if code, out := john.do(t, "POST", path, body, true); code != http.StatusOK || out["by"] != "john.roe" {
+		t.Fatalf("the owner of the agent: %d %v", code, out)
+	}
+	p.groups["pat.lee"] = []string{"charter-platform"}
+	pat := login(t, e, p, "pat.lee", "/")
+	path, fp = next("g3")
+	if code, out := pat.do(t, "POST", path, map[string]any{"decision": "approve", "fingerprint": fp}, true); code != http.StatusOK || out["by"] != "pat.lee" {
+		t.Fatalf("a person of the platform: %d %v", code, out)
 	}
 }
 
@@ -553,7 +596,7 @@ func TestTokenLogin(t *testing.T) {
 	}
 	// the session acts as the service account, as the token does
 	var svc, tokenName string
-	_ = e.pool.QueryRow(context.Background(), `SELECT s.token_name, a.username FROM sessions s JOIN accounts a ON a.id = s.account_id`).
+	_ = e.pool.QueryRow(context.Background(), `SELECT s.token_name, a.username FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_name <> ''`).
 		Scan(&tokenName, &svc)
 	if svc != "platform" || tokenName != "ops" {
 		t.Fatalf("token session: account %q, token %q", svc, tokenName)

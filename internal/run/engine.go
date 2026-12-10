@@ -16,6 +16,7 @@ import (
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -541,22 +542,24 @@ func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, ap
 			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
 		}
 	}
-	return e.resolve(ctx, waitID, by, fingerprint, approve, false, approvedByPerson)
+	return e.resolve(ctx, waitID, by, uuid.Nil, fingerprint, approve, false, approvedByPerson)
 }
 
 // ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
 // which an access with approval: required does not take.
 func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, by, fingerprint, approve, false, approvedBySystem)
+	return e.resolve(ctx, waitID, by, uuid.Nil, fingerprint, approve, false, approvedBySystem)
 }
 
-// ResolveAsOwner answers a wait for a person logged in to the UI: only an owner of the object the
-// run is about may answer, in the same transaction that answers.
-func (e *Engine) ResolveAsOwner(ctx context.Context, waitID, person, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, person, fingerprint, approve, true, approvedByPerson)
+// ResolveAsOwner answers a wait for a person logged in to the UI: an approver by account on the
+// object the run is about (an owner by default), checked in the same transaction that answers. any
+// is a person who answers any wait of the agent: its owner or the platform; the rule of the package
+// that the approver is not the initiator holds for them too.
+func (e *Engine) ResolveAsOwner(ctx context.Context, waitID string, who audit.Actor, fingerprint string, approve, any bool) error {
+	return e.resolve(ctx, waitID, who.Name, who.Account, fingerprint, approve, !any, approvedByPerson)
 }
 
-func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, approve, owner bool, kind string) error {
+func (e *Engine) resolve(ctx context.Context, waitID, by string, account uuid.UUID, fingerprint string, approve, owner bool, kind string) error {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -564,13 +567,13 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 	defer func() { _ = tx.Rollback(ctx) }()
 
 	var runID uuid.UUID
-	var agent, connection, draftFP, initiator string
+	var agent, connection, draftFP, initiator, initiatorAccount string
 	var distinct, isOwner bool
 	// a person answers as a role on the object: the approvers of the scenario, an owner by default
 	err = tx.QueryRow(ctx, `
-		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator,
+		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
 		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
-		       EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.person = $2
+		       EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.account_id = $2
 		               AND m.role IN (SELECT jsonb_array_elements_text(coalesce(
 		                   v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]'))))
 		FROM waits w
@@ -578,7 +581,7 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 		JOIN runs r ON r.id = w.run_id
 		JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE w.id = $1 AND w.state = 'open'
-		FOR UPDATE OF w`, waitID, by).Scan(&runID, &agent, &connection, &draftFP, &initiator, &distinct, &isOwner)
+		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrWaitClosed
 	}
@@ -591,7 +594,12 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 	if approve && fingerprint != draftFP {
 		return ErrFingerprint
 	}
-	if approve && distinct && initiator != "" && by == initiator {
+	// the same person: by accounts when both have one, by names otherwise (a chat knows names only)
+	same := initiator != "" && by == initiator
+	if account != uuid.Nil && initiatorAccount != "" {
+		same = account.String() == initiatorAccount
+	}
+	if approve && distinct && same {
 		return ErrSameApprover
 	}
 	if approve {
@@ -871,3 +879,20 @@ func (m minLevel) WithAttrs(a []slog.Attr) slog.Handler {
 	return minLevel{h: m.h.WithAttrs(a), min: m.min}
 }
 func (m minLevel) WithGroup(n string) slog.Handler { return minLevel{h: m.h.WithGroup(n), min: m.min} }
+
+// ErrWaitNotFound means there is no such wait.
+var ErrWaitNotFound = errors.New("wait not found")
+
+// WaitTarget is the agent of the run a wait belongs to and the object the run is about, nil without
+// one: who may see the wait is decided by them, before its state.
+func (e *Engine) WaitTarget(ctx context.Context, waitID string) (agent string, object *string, err error) {
+	if _, err := uuid.Parse(waitID); err != nil {
+		return "", nil, ErrWaitNotFound
+	}
+	err = e.pool.QueryRow(ctx, `SELECT r.agent, r.object_id::text FROM waits w JOIN runs r ON r.id = w.run_id WHERE w.id = $1`,
+		waitID).Scan(&agent, &object)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, ErrWaitNotFound
+	}
+	return agent, object, err
+}

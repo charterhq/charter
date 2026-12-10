@@ -64,7 +64,7 @@ func TestAnswerParts(t *testing.T) {
 	}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if err != nil {
@@ -104,7 +104,7 @@ func TestAnswerPartsRetry(t *testing.T) {
 	}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if status := waitDone(t, pool, id); status != run.StatusOK {
@@ -132,7 +132,7 @@ func TestAnswerFailed(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"no_reply":true}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {

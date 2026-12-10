@@ -266,12 +266,12 @@ func TestTransitionActionAccess(t *testing.T) {
 			g := guardOver(t, pool, jiraRegistry(jira.URL, c.access))
 			eng, _ := engineWith(t, pool, &stub.Model{}, g)
 			ctx := context.Background()
-			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
-			if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, "alice"); err != nil {
+			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+			if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 				t.Fatal(err)
 			}
 			v := fill(t, eng, obj.ID, 0)
-			runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+			runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 			if c.problem == "" {
 				if err != nil || runID == "" {
 					t.Fatalf("with the access: %q %v", runID, err)

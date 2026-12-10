@@ -112,7 +112,7 @@ func TestAgentOwner(t *testing.T) {
 	}
 
 	// a service token reads nothing
-	if code, _ := call(t, e, "GET", "/v1/agents", "alice-token", nil); code != http.StatusForbidden {
+	if code, _ := call(t, e, "GET", "/v1/agents", "hook-token", nil); code != http.StatusForbidden {
 		t.Fatalf("agents for a service token: %d", code)
 	}
 	code, out := call(t, e, "GET", "/v1/agents?owner="+johnID.String(), "platform-token", nil)

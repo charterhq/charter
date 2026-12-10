@@ -39,8 +39,8 @@ func TestObjectRun(t *testing.T) {
 	}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
-	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, "alice"); err != nil {
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 		t.Fatal(err)
 	}
 	v := fill(t, eng, obj.ID, 0)
@@ -52,16 +52,16 @@ func TestObjectRun(t *testing.T) {
 		t.Fatalf("transition %+v", v.Transitions[0])
 	}
 	var notReady *run.NotReadyError
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice"); !errors.As(err, &notReady) || len(notReady.Problems) != 1 {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice")); !errors.As(err, &notReady) || len(notReady.Problems) != 1 {
 		t.Fatalf("checks must hold the transition: %v", err)
 	}
-	if _, err := eng.StartObjectRun(ctx, obj.ID, "intake", v.Rev, "alice"); !errors.Is(err, run.ErrNoAction) {
+	if _, err := eng.StartObjectRun(ctx, obj.ID, "intake", v.Rev, as("alice")); !errors.Is(err, run.ErrNoAction) {
 		t.Fatalf("a conversation scenario is not started over the object: %v", err)
 	}
-	if _, err := eng.StartObjectRun(ctx, obj.ID, "critique", v.Rev-1, "alice"); !errors.Is(err, run.ErrRevConflict) {
+	if _, err := eng.StartObjectRun(ctx, obj.ID, "critique", v.Rev-1, as("alice")); !errors.Is(err, run.ErrRevConflict) {
 		t.Fatalf("an old revision: %v", err)
 	}
-	runID, err := eng.StartObjectRun(ctx, obj.ID, "critique", v.Rev, "alice")
+	runID, err := eng.StartObjectRun(ctx, obj.ID, "critique", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestObjectRun(t *testing.T) {
 		t.Fatalf("a field the critic reads makes it stale: %v %+v", err, after.Actions)
 	}
 	snap = after
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", snap.Rev, "alice"); err != nil {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", snap.Rev, as("alice")); err != nil {
 		t.Fatalf("the checks pass now: %v", err)
 	}
 }

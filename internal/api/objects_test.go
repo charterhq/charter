@@ -52,11 +52,21 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
-	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"alice-token": "alice", "bob-token": "bob", "platform-token": "ops"},
-		Platform: map[string]bool{"ops": true}, Log: slog.Default()}
-	srv := httptest.NewServer(s.Handler())
+	// alice and bob are people with accounts and sessions; their "tokens" stand for those sessions
+	people := map[string]string{}
+	for _, p := range []string{"alice", "bob"} {
+		people[p+"-token"] = testdb.Session(t, pool, testdb.Account(t, pool, "https://idp.example", "sub-"+p, p))
+	}
+	var h http.Handler
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
+	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"alice-token": "alice", "bob-token": "bob", "platform-token": "ops", "hook-token": "hook"},
+		Platform: map[string]bool{"ops": true}, Log: slog.Default(), OIDC: &api.OIDC{RedirectURL: srv.URL + "/v1/auth/callback"}}
+	if err := s.OIDC.Validate(); err != nil {
+		t.Fatal(err)
+	}
+	h = s.Handler()
 	t.Cleanup(func() { s.StopStreams(); srv.Close() })
-	return env{srv: srv, pool: pool, ch: ch, s: s}, s
+	return env{srv: srv, pool: pool, ch: ch, s: s, people: people}, s
 }
 
 type sse struct {
@@ -69,7 +79,7 @@ func stream(t *testing.T, e env, path, token string, header map[string]string) <
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.srv.URL+path, nil)
-	req.Header.Set("Authorization", "Bearer "+token)
+	authorize(e, req, token)
 	for k, v := range header {
 		req.Header.Set(k, v)
 	}

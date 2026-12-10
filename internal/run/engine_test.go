@@ -7,6 +7,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
@@ -21,8 +22,30 @@ import (
 func newDB(t *testing.T) *pgxpool.Pool {
 	pool := testdb.New(t)
 	t.Cleanup(func() { checkJournal(t, pool) })
+	addPeople(t, pool)
 	return pool
 }
+
+// people are the accounts of the people of the tests, with fixed ids: as("alice") is alice acting.
+var people = map[string]uuid.UUID{
+	"alice": uuid.MustParse("00000000-0000-4000-a000-00000000a11c"),
+	"bob":   uuid.MustParse("00000000-0000-4000-a000-000000000b0b"),
+	"carol": uuid.MustParse("00000000-0000-4000-a000-0000000ca201"),
+	"dave":  uuid.MustParse("00000000-0000-4000-a000-00000000da7e"),
+}
+
+func addPeople(t *testing.T, pool *pgxpool.Pool) {
+	t.Helper()
+	for name, id := range people {
+		if _, err := pool.Exec(context.Background(), `INSERT INTO accounts (id, issuer, subject, username) VALUES ($1, 'https://idp.example', $2, $3)
+			ON CONFLICT DO NOTHING`, id, "sub-"+name, name); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+// as is a person of the tests acting, with the account.
+func as(name string) audit.Actor { return audit.Actor{Name: name, Account: people[name]} }
 
 // checkJournal checks what every path of the engine keeps in run_steps: a closed row has an end, an
 // open one has none, a finished run has no open rows, a closed stage without the next stage failed.

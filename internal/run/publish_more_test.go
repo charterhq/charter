@@ -18,7 +18,7 @@ import (
 func openPublish(t *testing.T, eng *run.Engine, owner string, files []run.PublishFile) (run.ObjectView, string, run.WaitView) {
 	t.Helper()
 	obj := draftWith(t, eng, owner, files)
-	runID, err := eng.StartTransition(context.Background(), obj.ID, "published", obj.Rev, owner)
+	runID, err := eng.StartTransition(context.Background(), obj.ID, "published", obj.Rev, as(owner))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -53,7 +53,7 @@ func TestPublishAnswers(t *testing.T) {
 	files := exampleFiles(t, "ticket-triage", nil)
 	obj, runID, w := openPublish(t, eng, "alice", files)
 
-	if _, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice"); !errors.Is(err, run.ErrTransitionBusy) {
+	if _, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice")); !errors.Is(err, run.ErrTransitionBusy) {
 		t.Fatalf("a second publication of the draft while the first waits: %v", err)
 	}
 	if code := publishCode(eng.Resolve(ctx, w.ID, "alice", w.Fingerprint, true)); code != "chat_refused" {
@@ -112,7 +112,7 @@ func TestPublishLine(t *testing.T) {
 	eng := startPublisher(t, pool)
 	ctx := context.Background()
 	first, r1, w1 := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", nil))
-	if err := eng.ResolveAsOwner(ctx, w1.ID, "alice", w1.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w1.ID, as("alice"), w1.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, r1); status != run.StatusOK {
@@ -148,7 +148,7 @@ func TestPublishRegistryRefusals(t *testing.T) {
 	ctx := context.Background()
 	try := func(files []run.PublishFile) string {
 		obj := draftWith(t, eng, "alice", files)
-		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, "alice")
+		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
 		return publishCode(err)
 	}
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "mail-bot", Team: "t"}, "1.0.0", "x",

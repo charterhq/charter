@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 )
@@ -62,6 +63,23 @@ type FieldSource struct {
 type Member struct {
 	Person string `json:"person"`
 	Role   string `json:"role"` // owner, member
+	// Account is the account of the role (an id); a role without one, from before accounts, gives no
+	// rights until the person logs in. In a change of roles a person is named by account or by a
+	// username that only one account has.
+	Account string `json:"account,omitempty"`
+}
+
+// MemberError is a person a change of roles cannot name: unknown_person (no account has the
+// username) or ambiguous_person (more than one has: name the account).
+type MemberError struct {
+	Code, Person string
+}
+
+func (e *MemberError) Error() string {
+	if e.Code == "ambiguous_person" {
+		return fmt.Sprintf("%q is the username of more than one account: name the account", e.Person)
+	}
+	return fmt.Sprintf("no account is named %q: the person logs in first", e.Person)
 }
 
 // ConversationView is a conversation about an object, without its messages.
@@ -324,8 +342,10 @@ func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, 
 	return fmt.Errorf("%s/%s: %w", agent, connection, ErrNoWebSource)
 }
 
-// CreateObject starts a business object of an agent with memory: object. The creator becomes its owner.
-func (e *Engine) CreateObject(ctx context.Context, agent, connection, title string, attrs map[string]any, by string) (ObjectView, error) {
+// CreateObject starts a business object of an agent with memory: object. The creator becomes its owner
+// by account; the account is who started the object (the owner of an agent published from it).
+func (e *Engine) CreateObject(ctx context.Context, agent, connection, title string, attrs map[string]any, who audit.Actor) (ObjectView, error) {
+	by := who.Name
 	title, attrs = e.mask.String(title), e.maskMap(attrs)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
@@ -366,19 +386,19 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 	}
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO objects (id, agent, connection, key, title, attrs, agent_version_id, stage, created_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
-		id, agent, connection, id.String(), title, attrsJSON, versionID, stage, by); err != nil {
+		INSERT INTO objects (id, agent, connection, key, title, attrs, agent_version_id, stage, created_by, created_account)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+		id, agent, connection, id.String(), title, attrsJSON, versionID, stage, by, nullAccount(who.Account)); err != nil {
 		return ObjectView{}, err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by) VALUES ($1, $2, 'owner', $2)`,
-		id, by); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by, account_id) VALUES ($1, $2, 'owner', $2, $3)`,
+		id, by, nullAccount(who.Account)); err != nil {
 		return ObjectView{}, err
 	}
 	if _, err := appendEvent(ctx, tx, id, "object", map[string]any{"title": title, "attrs": attrs, "created_by": by}); err != nil {
 		return ObjectView{}, err
 	}
-	if err := audit(ctx, tx, by, "object.create", id.String(), map[string]any{"agent": agent, "connection": connection}); err != nil {
+	if err := writeAudit(ctx, tx, who, "object.create", id.String(), map[string]any{"agent": agent, "connection": connection}); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -387,13 +407,16 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 	return e.GetObject(ctx, id.String())
 }
 
-func audit(ctx context.Context, tx pgx.Tx, by, action, target string, details any) error {
-	b, err := json.Marshal(details)
-	if err != nil {
-		return err
+func writeAudit(ctx context.Context, tx pgx.Tx, by audit.Actor, action, target string, details any) error {
+	return audit.Write(ctx, tx, by, action, target, details)
+}
+
+// nullAccount is an account for a nullable column: NULL for uuid.Nil.
+func nullAccount(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
 	}
-	_, err = tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, $2, $3, $4)`, by, action, target, b)
-	return err
+	return &id
 }
 
 // GetObject returns the snapshot of an object; LastSeq is the event the snapshot includes.
@@ -453,10 +476,11 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	}
 	rows.Close()
 
-	if v.Members, err = collect(ctx, tx, `SELECT person, role FROM object_members WHERE object_id = $1 ORDER BY added_at, person`,
+	if v.Members, err = collect(ctx, tx, `SELECT person, role, coalesce(account_id::text, '') FROM object_members
+		WHERE object_id = $1 ORDER BY added_at, person`,
 		func(r pgx.Rows) (Member, error) {
 			var m Member
-			return m, r.Scan(&m.Person, &m.Role)
+			return m, r.Scan(&m.Person, &m.Role, &m.Account)
 		}, o.ID); err != nil {
 		return v, err
 	}
@@ -517,8 +541,8 @@ func collect[T any](ctx context.Context, tx pgx.Tx, sql string, scan func(pgx.Ro
 // ObjectFilter selects objects of an agent.
 type ObjectFilter struct {
 	Agent, Connection string
-	// Person limits the list to objects where the person has a role.
-	Person   string
+	// Member limits the list to objects where the account has a role; uuid.Nil – every object.
+	Member   uuid.UUID
 	Archived bool
 	// Before is the cursor: the updated_at and id of the last object of the previous page.
 	Before *ObjectCursor
@@ -545,11 +569,11 @@ func (e *Engine) ListObjects(ctx context.Context, f ObjectFilter) ([]ObjectSumma
 		SELECT o.id::text, o.agent, o.connection, o.title, o.stage, o.state, o.updated_at, o.archived_at
 		FROM objects o
 		WHERE o.agent = $1 AND ($2 = '' OR o.connection = $2)
-		  AND ($3 = '' OR EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = o.id AND m.person = $3))
+		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = o.id AND m.account_id = $3))
 		  AND (o.archived_at IS NOT NULL) = $4
 		  AND ($5::timestamptz IS NULL OR (o.updated_at, o.id::text) < ($5, $6))
 		ORDER BY o.updated_at DESC, o.id::text DESC LIMIT $7`,
-		f.Agent, f.Connection, f.Person, f.Archived, beforeAt, beforeID, f.Limit)
+		f.Agent, f.Connection, nullAccount(f.Member), f.Archived, beforeAt, beforeID, f.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -628,7 +652,7 @@ func (e *Engine) UpdateObject(ctx context.Context, id string, u ObjectUpdate, by
 	if _, err := appendEvent(ctx, tx, o.ID, "object", data); err != nil {
 		return ObjectView{}, err
 	}
-	if err := audit(ctx, tx, by, "object.update", o.ID.String(), data); err != nil {
+	if err := writeAudit(ctx, tx, audit.Actor{Name: by}, "object.update", o.ID.String(), data); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -806,13 +830,15 @@ func nonNil(s []string) []string {
 	return s
 }
 
-// SetMembers replaces the roles on an object. An object keeps at least one owner.
-func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, by string) (ObjectView, error) {
+// SetMembers replaces the roles on an object. An object keeps at least one owner. A person is named
+// by account or by a username that only one account has; every role written has its account.
+func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, who audit.Actor) (ObjectView, error) {
+	by := who.Name
 	owners := 0
 	for _, m := range members {
 		switch {
-		case strings.TrimSpace(m.Person) == "":
-			return ObjectView{}, &InvalidError{Problems: []string{"person is required"}}
+		case strings.TrimSpace(m.Person) == "" && m.Account == "":
+			return ObjectView{}, &InvalidError{Problems: []string{"person or account is required"}}
 		case m.Role == "owner":
 			owners++
 		case m.Role != "member":
@@ -831,19 +857,25 @@ func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, by
 	if err != nil {
 		return ObjectView{}, err
 	}
+	for i := range members {
+		if err := nameMember(ctx, tx, &members[i]); err != nil {
+			return ObjectView{}, err
+		}
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM object_members WHERE object_id = $1`, o.ID); err != nil {
 		return ObjectView{}, err
 	}
 	for _, m := range members {
-		if _, err := tx.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (object_id, person) DO UPDATE SET role = excluded.role`, o.ID, m.Person, m.Role, by); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by, account_id) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (object_id, person) DO UPDATE SET role = excluded.role, account_id = excluded.account_id`,
+			o.ID, m.Person, m.Role, by, m.Account); err != nil {
 			return ObjectView{}, err
 		}
 	}
 	if _, err := appendEvent(ctx, tx, o.ID, "members", map[string]any{"members": members, "by": by}); err != nil {
 		return ObjectView{}, err
 	}
-	if err := audit(ctx, tx, by, "object.members", o.ID.String(), members); err != nil {
+	if err := writeAudit(ctx, tx, who, "object.members", o.ID.String(), members); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -852,16 +884,37 @@ func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, by
 	return e.GetObject(ctx, id)
 }
 
-// HasRole says whether a person has a role on an object.
-func (e *Engine) HasRole(ctx context.Context, id, person string) (bool, error) {
-	oid, err := uuid.Parse(id)
-	if err != nil {
-		return false, nil
+// nameMember gives a role its account and the username at this moment: by the account it names, or
+// by the one account (not the service account) with the username.
+func nameMember(ctx context.Context, tx pgx.Tx, m *Member) error {
+	const people = `issuer <> 'charter'`
+	if m.Account != "" {
+		id, err := uuid.Parse(m.Account)
+		if err != nil {
+			return &MemberError{Code: "unknown_person", Person: m.Account}
+		}
+		err = tx.QueryRow(ctx, `SELECT username FROM accounts WHERE id = $1 AND `+people, id).Scan(&m.Person)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return &MemberError{Code: "unknown_person", Person: m.Account}
+		}
+		return err
 	}
-	var ok bool
-	err = e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM object_members WHERE object_id = $1 AND person = $2)`,
-		oid, person).Scan(&ok)
-	return ok, err
+	rows, err := tx.Query(ctx, `SELECT id::text FROM accounts WHERE username = $1 AND `+people+` LIMIT 2`, m.Person)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	switch len(ids) {
+	case 0:
+		return &MemberError{Code: "unknown_person", Person: m.Person}
+	case 1:
+		m.Account = ids[0]
+		return nil
+	}
+	return &MemberError{Code: "ambiguous_person", Person: m.Person}
 }
 
 // OpenConversation starts a conversation about an object. Its first message is the opener template
@@ -1388,7 +1441,10 @@ var ErrCloneOther = errors.New("the object to clone belongs to another agent")
 // CloneObject makes a new object of the agent from another one: the state as it is, except the fields
 // the schema marks with x-charter-clone (skipped or set to a value). The caller needs a role on the
 // source object or the platform; the new object is the caller's.
-func (e *Engine) CloneObject(ctx context.Context, agent, connection, title, from, by string, platform bool) (ObjectView, error) {
+// The API checks that the caller sees the source object before it calls: the agent of the source is
+// said only to someone who sees it.
+func (e *Engine) CloneObject(ctx context.Context, agent, connection, title, from string, who audit.Actor) (ObjectView, error) {
+	by := who.Name
 	src, err := e.loadObject(ctx, e.pool, from, false)
 	if err != nil {
 		return ObjectView{}, err
@@ -1396,16 +1452,7 @@ func (e *Engine) CloneObject(ctx context.Context, agent, connection, title, from
 	if src.Agent != agent {
 		return ObjectView{}, ErrCloneOther
 	}
-	if !platform {
-		ok, err := e.HasRole(ctx, from, by)
-		if err != nil {
-			return ObjectView{}, err
-		}
-		if !ok {
-			return ObjectView{}, ErrObjectNotFound
-		}
-	}
-	v, err := e.CreateObject(ctx, agent, connection, title, src.Attrs, by)
+	v, err := e.CreateObject(ctx, agent, connection, title, src.Attrs, who)
 	if err != nil {
 		return ObjectView{}, err
 	}

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/run"
@@ -138,10 +139,7 @@ func (s *Server) hub() *hub {
 // else from ?after (the last_seq of the snapshot). When events the client needs are no longer kept,
 // the stream sends "reset" and ends: the client reads the snapshot again.
 func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
-	id, ok := s.visible(w, r)
-	if !ok {
-		return
-	}
+	id := chi.URLParam(r, "id")
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
 		if n, err := strconv.ParseInt(v, 10, 64); err == nil {
@@ -161,7 +159,11 @@ func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
 	_, _ = fmt.Fprint(w, ": stream\n\n")
 	_ = rc.Flush()
 
-	tick := time.NewTicker(heartbeat)
+	beat := heartbeat
+	if s.Heartbeat > 0 {
+		beat = s.Heartbeat
+	}
+	tick := time.NewTicker(beat)
 	defer tick.Stop()
 	ctx := r.Context()
 	for {
@@ -229,9 +231,5 @@ func (s *Server) stillVisible(r *http.Request, id string) bool {
 		}
 		ctx = context.WithValue(ctx, ctxKey{}, c)
 	}
-	if s.platform(ctx) {
-		return true
-	}
-	ok, err := s.Engine.HasRole(ctx, id, c.Name)
-	return err == nil && ok
+	return s.objectVisible(ctx, id) == nil
 }

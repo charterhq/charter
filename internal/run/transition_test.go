@@ -67,27 +67,27 @@ func TestTransition(t *testing.T) {
 		{"kind":"mr","title":"MR with the brief","system":"gitlab","ref":"!12","url":"https://git.example.com/mr/12"},
 		{"kind":"epic","title":"Epic","system":"jira","ref":"AG-1","url":"https://jira.example.com/AG-1"}]}`}
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
-	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "bob", Role: "member"}}, "alice"); err != nil {
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "bob", Role: "member"}}, as("alice")); err != nil {
 		t.Fatal(err)
 	}
 
 	var incomplete *run.IncompleteError
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", 0, "alice"); !errors.As(err, &incomplete) || len(incomplete.Missing) != 3 {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", 0, as("alice")); !errors.As(err, &incomplete) || len(incomplete.Missing) != 3 {
 		t.Fatalf("an incomplete brief must not move: %v", err)
 	}
 	v := fill(t, eng, obj.ID, 0)
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev-1, "alice"); !errors.Is(err, run.ErrRevConflict) {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev-1, as("alice")); !errors.Is(err, run.ErrRevConflict) {
 		t.Fatalf("an old revision must not move: %v", err)
 	}
-	if _, err := eng.StartTransition(ctx, obj.ID, "nowhere", v.Rev, "alice"); !errors.Is(err, run.ErrNoTransition) {
+	if _, err := eng.StartTransition(ctx, obj.ID, "nowhere", v.Rev, as("alice")); !errors.Is(err, run.ErrNoTransition) {
 		t.Fatalf("unknown stage: %v", err)
 	}
-	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice"); !errors.Is(err, run.ErrTransitionBusy) {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice")); !errors.Is(err, run.ErrTransitionBusy) {
 		t.Fatalf("a second command while one is under way: %v", err)
 	}
 
@@ -105,10 +105,10 @@ func TestTransition(t *testing.T) {
 		t.Fatalf("snapshot waits %+v", snap.Waits)
 	}
 
-	if err := eng.ResolveAsOwner(ctx, w.ID, "bob", w.Fingerprint, true); !errors.Is(err, run.ErrNotApprover) {
+	if err := eng.ResolveAsOwner(ctx, w.ID, as("bob"), w.Fingerprint, true, false); !errors.Is(err, run.ErrNotApprover) {
 		t.Fatalf("a member is not an approver here: %v", err)
 	}
-	if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, runID); status != run.StatusOK {
@@ -157,9 +157,9 @@ func TestTransitionSuperseded(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", transitionPackage())
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	v := fill(t, eng, obj.ID, 0)
-	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -181,7 +181,7 @@ func TestTransitionSuperseded(t *testing.T) {
 	if c.Decision != "superseded" {
 		t.Fatalf("wait closed as %q", c.Decision)
 	}
-	if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) {
+	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); !errors.Is(err, run.ErrWaitClosed) {
 		t.Fatalf("a closed wait must not be answered: %v", err)
 	}
 	got, _ := eng.GetObject(ctx, obj.ID)
@@ -189,7 +189,7 @@ func TestTransitionSuperseded(t *testing.T) {
 		t.Fatalf("stage %s, calls %v", got.Stage, tools.Calls)
 	}
 	// people start again on what they see now
-	if _, err := eng.StartTransition(ctx, obj.ID, "review", got.Rev, "alice"); err != nil {
+	if _, err := eng.StartTransition(ctx, obj.ID, "review", got.Rev, as("alice")); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -202,9 +202,9 @@ func TestSupersedeSkipsWaitBeingAnswered(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", transitionPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	v := fill(t, eng, obj.ID, 0)
-	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}

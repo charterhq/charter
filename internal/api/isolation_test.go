@@ -16,13 +16,16 @@ import (
 	"github.com/charterhq/charter/internal/run"
 )
 
-// isolationPending are the routes of the classes own and agent the matrix does not cover yet, with
-// the slice of spec 016 that brings them. The list only shrinks.
+// isolationPending are the routes of the classes own, agent and object the matrix does not call, with
+// the slice of spec 016 that brings them or the test that covers them. The list only shrinks.
 var isolationPending = map[string]string{
-	"POST /v1/packages":               "slice 4: the publisher checks the name and the owner",
-	"POST /v1/eval":                   "slice 6: a token with an owner",
-	"POST /v1/agents/{agent}/objects": "slice 3: objects on accounts",
-	"GET /v1/agents/{agent}/objects":  "slice 3: objects on accounts",
+	"POST /v1/packages": "slice 4: the publisher checks the name and the owner",
+	"POST /v1/eval":     "slice 6: a token with an owner",
+	// a stream answers with its headers and stays open: TestObjectStreamEnds covers it
+	"GET /v1/objects/{id}/events": "TestObjectStreamEnds",
+	// a file of a message not sent yet is its uploader's alone: TestFilesOverHTTP covers who sees it
+	"GET /v1/objects/{id}/files/{fid}":    "TestFilesOverHTTP",
+	"DELETE /v1/objects/{id}/files/{fid}": "TestFilesOverHTTP",
 }
 
 // isolationCase is how the matrix calls a route: a path with john's agent b-demo or its run, and what
@@ -32,6 +35,8 @@ type isolationCase struct {
 	body         any
 	owner        int
 	has          func(body string) bool
+	// member: carol, with a role on john's object, sees it (by id: not the canonical 404; by filter: has)
+	member bool
 }
 
 // TestIsolationMatrix calls every route of the classes own and agent as the owner of the agent
@@ -63,28 +68,86 @@ func TestIsolationMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	named := func(body string) bool { return strings.Contains(body, "b-demo") || strings.Contains(body, runID) }
+
+	// john's agent with objects: carol has a role on his object by account, jane has none
+	carol := login(t, e, p, "carol", "/")
+	objPkg, _ := json.Marshal(run.Package{
+		Scenarios: map[string]run.Scenario{"intake": {Name: "intake", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+			OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+			Triggers: []run.Trigger{{Type: "message", Source: "requests"}}}},
+		Object: &run.ObjectSpec{Schema: briefSchema, Stages: []run.Stage{{ID: "request", Title: "Request"}}},
+		Connections: map[string]run.Connection{"platform": {Name: "platform", Scenarios: []string{"intake"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb, Users: []string{"john.roe", "carol"}}}}},
+	})
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "b-obj", Team: "t", OwnerID: johnID}, "1.0.0", "sha", objPkg); err != nil {
+		t.Fatal(err)
+	}
+	code, obj := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "john's"}, true)
+	objID, _ := obj["id"].(string)
+	if code != http.StatusCreated || objID == "" {
+		t.Fatalf("john creates an object: %d %v", code, obj)
+	}
+	if code, out := john.do(t, "PUT", "/v1/objects/"+objID+"/members",
+		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("john adds carol: %d %v", code, out)
+	}
+	var convID string
+	if code, out := john.do(t, "POST", "/v1/objects/"+objID+"/conversations", map[string]any{}, true); code == http.StatusCreated {
+		convID = out["conversation"].(map[string]any)["id"].(string)
+	} else {
+		t.Fatalf("a conversation: %d %v", code, out)
+	}
+	// a second object to archive, and a file to read and delete
+	code, obj2 := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "to archive"}, true)
+	if code != http.StatusCreated {
+		t.Fatalf("a second object: %d %v", code, obj2)
+	}
+	if code, out := john.do(t, "PUT", "/v1/objects/"+obj2["id"].(string)+"/members",
+		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("carol on the second object: %d %v", code, out)
+	}
+	ob := "/v1/objects/" + objID
+	conv := ob + "/conversations/" + convID
+	hasObj := func(body string) bool { return strings.Contains(body, objID) }
+	missing := uuid.NewString()
 	reason := map[string]string{"reason": "matrix"}
 	cases := map[string]isolationCase{
-		"GET /v1/agents":                                {"GET", "/v1/agents", nil, 200, named},
-		"GET /v1/agents/{name}":                         {"GET", "/v1/agents/b-demo", nil, 200, nil},
-		"POST /v1/agents/{name}/suspend":                {"POST", "/v1/agents/b-demo/suspend", reason, 200, nil},
-		"POST /v1/agents/{name}/resume":                 {"POST", "/v1/agents/b-demo/resume", reason, 200, nil},
-		"GET /v1/runs":                                  {"GET", "/v1/runs", nil, 200, named},
-		"GET /v1/runs/{id}":                             {"GET", "/v1/runs/" + runID, nil, 200, nil},
-		"POST /v1/runs/{id}/cancel":                     {"POST", "/v1/runs/" + runID + "/cancel", reason, 409, nil},
-		"GET /v1/journal/runs":                          {"GET", "/v1/journal/runs?period=24h", nil, 200, named},
-		"GET /v1/journal/runs/{id}":                     {"GET", "/v1/journal/runs/" + runID, nil, 200, nil},
-		"GET /v1/journal/runs/{id}/steps/{seq}/body":    {"GET", "/v1/journal/runs/" + runID + "/steps/1/body", nil, 200, nil},
-		"GET /v1/journal/runs/{id}/steps/{seq}/context": {"GET", "/v1/journal/runs/" + runID + "/steps/1/context", nil, 409, nil},
-		"GET /v1/journal/runs/{id}/neighbors":           {"GET", "/v1/journal/runs/" + runID + "/neighbors", nil, 200, nil},
-		"GET /v1/journal/stats":                         {"GET", "/v1/journal/stats?period=24h", nil, 200, func(b string) bool { return strings.Contains(b, `"window":{"runs":1`) }},
-		"GET /v1/journal/histogram":                     {"GET", "/v1/journal/histogram?period=24h&group=agent", nil, 200, named},
-		"GET /v1/journal/facets":                        {"GET", "/v1/journal/facets?period=24h", nil, 200, named},
-		"GET /v1/integrations/access":                   {"GET", "/v1/integrations/access?agent=b-demo", nil, 200, nil},
+		"GET /v1/agents":                                                 {"GET", "/v1/agents", nil, 200, named, false},
+		"GET /v1/agents/{name}":                                          {"GET", "/v1/agents/b-demo", nil, 200, nil, false},
+		"POST /v1/agents/{name}/suspend":                                 {"POST", "/v1/agents/b-demo/suspend", reason, 200, nil, false},
+		"POST /v1/agents/{name}/resume":                                  {"POST", "/v1/agents/b-demo/resume", reason, 200, nil, false},
+		"GET /v1/runs":                                                   {"GET", "/v1/runs", nil, 200, named, false},
+		"GET /v1/runs/{id}":                                              {"GET", "/v1/runs/" + runID, nil, 200, nil, false},
+		"POST /v1/runs/{id}/cancel":                                      {"POST", "/v1/runs/" + runID + "/cancel", reason, 409, nil, false},
+		"GET /v1/journal/runs":                                           {"GET", "/v1/journal/runs?period=24h", nil, 200, named, false},
+		"GET /v1/journal/runs/{id}":                                      {"GET", "/v1/journal/runs/" + runID, nil, 200, nil, false},
+		"GET /v1/journal/runs/{id}/steps/{seq}/body":                     {"GET", "/v1/journal/runs/" + runID + "/steps/1/body", nil, 200, nil, false},
+		"GET /v1/journal/runs/{id}/steps/{seq}/context":                  {"GET", "/v1/journal/runs/" + runID + "/steps/1/context", nil, 409, nil, false},
+		"GET /v1/journal/runs/{id}/neighbors":                            {"GET", "/v1/journal/runs/" + runID + "/neighbors", nil, 200, nil, false},
+		"GET /v1/journal/stats":                                          {"GET", "/v1/journal/stats?period=24h", nil, 200, func(b string) bool { return strings.Contains(b, `"window":{"runs":1`) }, false},
+		"GET /v1/journal/histogram":                                      {"GET", "/v1/journal/histogram?period=24h&group=agent", nil, 200, named, false},
+		"GET /v1/journal/facets":                                         {"GET", "/v1/journal/facets?period=24h", nil, 200, named, false},
+		"GET /v1/integrations/access":                                    {"GET", "/v1/integrations/access?agent=b-demo", nil, 200, nil, false},
+		"GET /v1/agents/{agent}/objects":                                 {"GET", "/v1/agents/b-obj/objects?connection=platform", nil, 200, hasObj, true},
+		"POST /v1/agents/{agent}/objects":                                {"POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "from": objID}, 201, nil, true},
+		"GET /v1/objects/{id}":                                           {"GET", ob, nil, 200, nil, true},
+		"PATCH /v1/objects/{id}":                                         {"PATCH", ob, map[string]any{"title": "renamed"}, 200, nil, true},
+		"PATCH /v1/objects/{id}/state":                                   {"PATCH", ob + "/state", map[string]any{"fields": map[string]any{"work": map[string]any{"value": "w", "rev": 99}}}, 0, nil, true},
+		"PUT /v1/objects/{id}/members":                                   {"PUT", ob + "/members", []map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, 200, nil, true},
+		"POST /v1/objects/{id}/transitions":                              {"POST", ob + "/transitions", map[string]any{"to": "nowhere", "rev": 0}, 409, nil, true},
+		"POST /v1/objects/{id}/runs":                                     {"POST", ob + "/runs", map[string]any{}, 400, nil, true},
+		"POST /v1/objects/{id}/conversations":                            {"POST", ob + "/conversations", map[string]any{}, 201, nil, true},
+		"PATCH /v1/objects/{id}/conversations/{cid}":                     {"PATCH", conv, map[string]any{"title": "t"}, 200, nil, true},
+		"GET /v1/objects/{id}/conversations/{cid}/messages":              {"GET", conv + "/messages", nil, 200, nil, true},
+		"POST /v1/objects/{id}/conversations/{cid}/messages":             {"POST", conv + "/messages", map[string]any{"message_id": "m-" + missing, "text": ""}, 400, nil, true},
+		"PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating": {"PUT", conv + "/messages/1/rating", map[string]any{"value": nil}, 0, nil, true},
+		"POST /v1/objects/{id}/conversations/{cid}/files":                {"POST", conv + "/files?name=a.txt", nil, 0, nil, true},
+		"DELETE /v1/objects/{id}":                                        {"DELETE", "/v1/objects/" + obj2["id"].(string), nil, 0, nil, true},
+		"POST /v1/waits/{id}/resolve":                                    {"POST", "/v1/waits/" + missing + "/resolve", map[string]any{"decision": "reject"}, 404, nil, false},
 	}
 	// every route of the classes own and agent has a row or a slice that brings it
 	for route, class := range routeTable {
-		if class != classOwn && class != classAgent || route == "GET /v1/me" {
+		if class != classOwn && class != classAgent && class != classObject || route == "GET /v1/me" {
 			continue
 		}
 		_, has := cases[route]
@@ -127,7 +190,19 @@ func TestIsolationMatrix(t *testing.T) {
 		if c.has != nil && (code != http.StatusOK || c.has(body)) {
 			t.Errorf("%s as someone else: %d, shows john's data: %s", route, code, body)
 		}
-		// the owner and the platform: the answer of the route
+		// carol, a member of john's object: sees what is about the object, nothing of john's agent else
+		code, body = do(carol, "", c.method, c.path, c.body)
+		switch {
+		case c.member && c.has == nil && body == notFound:
+			t.Errorf("%s as a member: the canonical 404", route)
+		case c.member && c.has != nil && (code != http.StatusOK || !c.has(body)):
+			t.Errorf("%s as a member: %d %s", route, code, body)
+		case !c.member && c.has == nil && (code != http.StatusNotFound || body != notFound):
+			t.Errorf("%s as a member of another object: %d %s", route, code, body)
+		case !c.member && c.has != nil && (code != http.StatusOK || c.has(body)):
+			t.Errorf("%s as a member of another object: %d, shows john's data: %s", route, code, body)
+		}
+		// the owner and the platform: the answer of the route; 0 is any answer but the canonical 404
 		for who, call := range map[string]func() (int, string){
 			"the owner":    func() (int, string) { return do(john, "", c.method, c.path, c.body) },
 			"the platform": func() (int, string) { return do(nil, "platform-token", c.method, c.path, c.body) },
@@ -137,12 +212,12 @@ func TestIsolationMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, body := call()
-			if code != c.owner || c.has != nil && !c.has(body) {
+			if c.owner == 0 && body == notFound || c.owner != 0 && code != c.owner || c.has != nil && !c.has(body) {
 				t.Errorf("%s as %s: %d %s", route, who, code, body)
 			}
 		}
 		// a service token reads nothing
-		if code, body := do(nil, "alice-token", c.method, c.path, c.body); code != http.StatusForbidden {
+		if code, body := do(nil, "hook-token", c.method, c.path, c.body); code != http.StatusForbidden {
 			t.Errorf("%s as a service token: %d %s", route, code, body)
 		}
 	}

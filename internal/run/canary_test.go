@@ -188,7 +188,7 @@ func TestCanary(t *testing.T) {
 		case 3: // a person says the secret in a conversation, the model repeats it and puts it in the state
 			eng, _ := start(&stub.Model{Outputs: []string{`{"reply":` + jsonString(leak) +
 				`,"state_ops":[{"op":"set","field":"notes","value":` + jsonString(leak) + `}]}`}})
-			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", fmt.Sprintf("c%d", i), map[string]any{"team": "sre"}, "alice")
+			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", fmt.Sprintf("c%d", i), map[string]any{"team": "sre"}, as("alice"))
 			conv, _, err := eng.OpenConversation(ctx, obj.ID, "", "alice")
 			if err != nil {
 				t.Fatal(err)
@@ -203,8 +203,8 @@ func TestCanary(t *testing.T) {
 			stop(eng)
 		case 4: // a transition: the parameters carry the secret, the action answers with the key
 			eng, _ := start(&stub.Model{})
-			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", fmt.Sprintf("t%d", i), map[string]any{"team": "sre"}, "alice")
-			if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, "alice"); err != nil {
+			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", fmt.Sprintf("t%d", i), map[string]any{"team": "sre"}, as("alice"))
+			if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 				t.Fatal(err)
 			}
 			v, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{
@@ -215,14 +215,14 @@ func TestCanary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+			runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 			if err != nil {
 				t.Fatal(err)
 			}
 			opened := waitEvent(t, eng, obj.ID, "wait.opened")
 			var w run.WaitView
 			_ = json.Unmarshal(opened.Data, &w)
-			if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
+			if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 				t.Fatal(err)
 			}
 			if status := waitDone(t, pool, runID); status != run.StatusOK {

@@ -35,7 +35,7 @@ func TestBuilderExample(t *testing.T) {
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
 
-	obj, err := eng.CreateObject(ctx, "builder", "platform", "Ticket sorting", nil, "alice")
+	obj, err := eng.CreateObject(ctx, "builder", "platform", "Ticket sorting", nil, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}

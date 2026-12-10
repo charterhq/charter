@@ -52,7 +52,7 @@ func TestPackageField(t *testing.T) {
 	}}
 	eng := startPublisherWith(t, pool, model)
 	ctx := context.Background()
-	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, "alice")
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}

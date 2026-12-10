@@ -213,12 +213,16 @@ func TestIntegrationEvents(t *testing.T) {
 	}
 }
 
-// Story 4.5: outside the platform team, 403 on the three routes.
+// Story 4.5: outside the platform team, 403 on the registry; the access of an agent is its owner's
+// (spec 016): someone else's agent is not there.
 func TestIntegrationReadsArePlatformOnly(t *testing.T) {
 	e := readEnv(t)
-	for _, p := range []string{"/v1/integrations/servers", "/v1/integrations/access?agent=ticket-triage", "/v1/integrations/events"} {
+	for _, p := range []string{"/v1/integrations/servers", "/v1/integrations/events"} {
 		if code, out := call(t, e, http.MethodGet, p, "alice-token", nil); code != http.StatusForbidden || out["code"] != "forbidden" {
 			t.Fatalf("%s: %d %v", p, code, out)
 		}
+	}
+	if code, out := call(t, e, http.MethodGet, "/v1/integrations/access?agent=ticket-triage", "alice-token", nil); code != http.StatusNotFound {
+		t.Fatalf("access of someone else's agent: %d %v", code, out)
 	}
 }

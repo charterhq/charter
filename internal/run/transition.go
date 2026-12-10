@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -79,7 +80,8 @@ func (e *Engine) checkTransitionAction(ctx context.Context, tx pgx.Tx, versionID
 
 // StartTransition takes a person's command to move the object to stage to, on revision rev. The run
 // prepares the parameters and opens the wait; people see it as a wait.opened event.
-func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev int64, by string) (string, error) {
+func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev int64, who audit.Actor) (string, error) {
+	by := who.Name
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -137,7 +139,7 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	}
 	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev})
 	env := Envelope{Trigger: Trigger{Type: "transition", Source: o.Stage + "->" + to}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: Initiator{ID: by}, ReceivedAt: e.now(), Payload: payload}
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
 	if err != nil {
@@ -149,7 +151,7 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
-	if err := audit(ctx, tx, by, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
+	if err := writeAudit(ctx, tx, who, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}
 	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String()}, nil); err != nil {
@@ -311,7 +313,7 @@ func finishTransition(ctx context.Context, tx pgx.Tx, r runRow, result json.RawM
 	if _, err := appendEvent(ctx, tx, objectID, "stage", map[string]any{"from": tr.From, "to": tr.To, "by": by, "run_id": r.ID.String()}); err != nil {
 		return err
 	}
-	return audit(ctx, tx, by, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
+	return writeAudit(ctx, tx, audit.Actor{Name: by}, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
 }
 
 // resultArtifacts reads the array of artifacts at path (".artifacts", "." for the whole answer) in a
@@ -338,4 +340,13 @@ func resultArtifacts(result json.RawMessage, path string) ([]Artifact, error) {
 		return nil, fmt.Errorf("artifacts at %s: %w", path, err)
 	}
 	return arts, nil
+}
+
+// initiatorOf is the initiator of a run a person starts over an object.
+func initiatorOf(who audit.Actor) Initiator {
+	in := Initiator{ID: who.Name}
+	if who.Account != uuid.Nil {
+		in.Account = who.Account.String()
+	}
+	return in
 }

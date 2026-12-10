@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/audit"
 )
 
 // eventCancelled is the journal event of a run stopped by the platform: cancelData.
@@ -158,7 +160,7 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, by, reason string
 		Data: cancelData{By: by, Reason: reason, State: string(state)}}); err != nil {
 		return res, err
 	}
-	if err := audit(ctx, tx, by, "run.cancel", id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
+	if err := writeAudit(ctx, tx, audit.Actor{Name: by}, "run.cancel", id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
 		return res, err
 	}
 	return res, tx.Commit(ctx)

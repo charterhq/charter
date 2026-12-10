@@ -106,12 +106,12 @@ func TestTransitionOutcome(t *testing.T) {
 		eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
 		tools.Results = map[string]string{"platform.open_request": `{"artifacts":[]}`}
 		ctx := context.Background()
-		obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, "alice")
-		if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, "alice"); err != nil {
+		obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+		if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 			t.Fatal(err)
 		}
 		v := fill(t, eng, obj.ID, 0)
-		runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, "alice")
+		runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -120,7 +120,7 @@ func TestTransitionOutcome(t *testing.T) {
 		if err := json.Unmarshal(opened.Data, &w); err != nil {
 			t.Fatal(err)
 		}
-		if err := eng.ResolveAsOwner(ctx, w.ID, "alice", w.Fingerprint, true); err != nil {
+		if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 			t.Fatal(err)
 		}
 		if status := waitDone(t, pool, runID); status != run.StatusOK {

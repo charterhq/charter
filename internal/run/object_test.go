@@ -71,11 +71,11 @@ func TestObjectConversation(t *testing.T) {
 	eng, _, ch, _ := startEngine(t, pool, model)
 	ctx := context.Background()
 
-	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, "alice")
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if obj.Stage != "request" || len(obj.Stages) != 2 || !reflect.DeepEqual(obj.Members, []run.Member{{Person: "alice", Role: "owner"}}) ||
+	if obj.Stage != "request" || len(obj.Stages) != 2 || !reflect.DeepEqual(obj.Members, []run.Member{{Person: "alice", Role: "owner", Account: people["alice"].String()}}) ||
 		!reflect.DeepEqual(obj.Missing, []string{"work", "trigger", "cases"}) || obj.Fields[0].Question != "What job does the agent do?" {
 		t.Fatalf("object %+v", obj)
 	}
@@ -165,7 +165,7 @@ func TestObjectStateOpsInvalid(t *testing.T) {
 	}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
 	if err != nil {
@@ -212,7 +212,7 @@ func TestObjectPeopleWin(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
 
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	objID = obj.ID
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
@@ -242,7 +242,7 @@ func TestObjectEditConflict(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", builderPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 
 	v, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"one"`)}}, "alice")
 	if err != nil || v.Rev != 1 || v.Sources["work"].Rev != 1 {
@@ -276,21 +276,21 @@ func TestObjectMembersAndList(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", builderPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	a, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
-	if _, err := eng.CreateObject(ctx, "alert-triage", "platform", "b", nil, "bob"); err != nil {
+	a, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
+	if _, err := eng.CreateObject(ctx, "alert-triage", "platform", "b", nil, as("bob")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Person: "bob", Role: "member"}}, "alice"); err == nil {
+	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Person: "bob", Role: "member"}}, as("alice")); err == nil {
 		t.Fatal("an object without an owner was accepted")
 	}
-	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "bob", Role: "member"}}, "alice"); err != nil {
+	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "bob", Role: "member"}}, as("alice")); err != nil {
 		t.Fatal(err)
 	}
-	mine, err := eng.ListObjects(ctx, run.ObjectFilter{Agent: "alert-triage", Person: "alice"})
+	mine, err := eng.ListObjects(ctx, run.ObjectFilter{Agent: "alert-triage", Member: people["alice"]})
 	if err != nil || len(mine) != 1 || mine[0].ID != a.ID || mine[0].Missing != 3 {
 		t.Fatalf("alice: %+v %v", mine, err)
 	}
-	bobs, _ := eng.ListObjects(ctx, run.ObjectFilter{Agent: "alert-triage", Person: "bob"})
+	bobs, _ := eng.ListObjects(ctx, run.ObjectFilter{Agent: "alert-triage", Member: people["bob"]})
 	if len(bobs) != 2 {
 		t.Fatalf("bob: %+v", bobs)
 	}
@@ -307,8 +307,18 @@ func TestObjectMembersAndList(t *testing.T) {
 	if _, _, err := eng.OpenConversation(ctx, a.ID, "", "alice"); !errors.Is(err, run.ErrArchived) {
 		t.Fatalf("conversation on an archived object: %v", err)
 	}
-	if ok, _ := eng.HasRole(ctx, a.ID, "bob"); !ok {
-		t.Fatal("bob has no role")
+	// roles are written with their accounts; a name no account has is refused
+	got, _ := eng.GetObject(ctx, a.ID)
+	if len(got.Members) != 2 || got.Members[1].Person != "bob" || got.Members[1].Account != people["bob"].String() {
+		t.Fatalf("members %+v", got.Members)
+	}
+	var me *run.MemberError
+	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "nobody", Role: "member"}}, as("alice")); !errors.As(err, &me) ||
+		me.Code != "unknown_person" {
+		t.Fatalf("an unknown person: %v", err)
+	}
+	if _, err := eng.SetMembers(ctx, a.ID, []run.Member{{Account: people["alice"].String(), Role: "owner"}}, as("alice")); err != nil {
+		t.Fatalf("by account: %v", err)
 	}
 }
 
@@ -322,7 +332,7 @@ func TestObjectWithoutWebSource(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
 	ctx := context.Background()
-	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, "alice")
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	if _, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{}); !errors.Is(err, run.ErrNoWebSource) {
 		t.Fatalf("say: %v", err)
