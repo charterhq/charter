@@ -37,7 +37,7 @@ func (s *Server) applyIntegrations(w http.ResponseWriter, r *http.Request) {
 	flag := func(name string) bool { v, _ := strconv.ParseBool(q.Get(name)); return v }
 	opt := integration.Options{DryRun: flag("dry_run"), Prune: flag("prune"), Takeover: flag("takeover"), Unbind: flag("unbind"),
 		Revision: q.Get("revision"), Expect: q.Get("expect")}
-	who := integration.Caller{Name: caller(r.Context()), Platform: s.platform(r.Context())}
+	who := integration.Caller{Name: caller(r.Context()), Platform: s.platform(r.Context()), Account: who(r.Context()).Account}
 	res, err := integration.Apply(r.Context(), s.Pool, body, who, opt, s.Integrations)
 	var ie *integration.Error
 	if errors.As(err, &ie) {

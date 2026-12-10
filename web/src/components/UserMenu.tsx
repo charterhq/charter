@@ -11,7 +11,7 @@ const ProfileDialog = lazy(() => import("./ProfileDialog"));
 // The signed-in person comes from GET /v1/me.
 export function useUser() {
   const d = useDraft();
-  return { login: d.me ?? "", name: d.meName ?? "" };
+  return { login: d.me ?? "", name: d.meName ?? "", email: d.meEmail ?? "" };
 }
 const initials = (login: string) =>
   login
@@ -70,6 +70,7 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
             <div className="min-w-0">
               <div className="truncate text-[14px] font-semibold">{user.name || user.login}</div>
               {user.name && <div className="truncate font-mono text-[13px] text-faint">{user.login}</div>}
+              {user.email && <div className="truncate text-[13px] text-faint">{user.email}</div>}
             </div>
           </div>
         }

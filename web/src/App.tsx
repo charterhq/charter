@@ -13,7 +13,7 @@ import { ApiError, authConfig, login, status, tokenLogin, type AuthConfig } from
 import { boot, draft, newAgent, useDraft } from "./lib/store";
 import { replaceParams, useSearch } from "./lib/url";
 
-const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings"];
+const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
 
 // The builder (the chat runtime and the canvas) and the palette load after the first screen.
 // The builder's code starts loading with the app, alongside the draft, so it is ready when the draft is.
@@ -28,6 +28,11 @@ type JournalView = typeof import("./components/journal/Journal").default;
 let Journal: JournalView | undefined;
 let journalCode: Promise<unknown> | undefined;
 const loadJournal = () => (journalCode ??= import("./components/journal/Journal").then((m) => (Journal = m.default)));
+// The accounts are the platform's too, loaded the same way.
+type AccountsView = typeof import("./components/Accounts").default;
+let Accounts: AccountsView | undefined;
+let accountsCode: Promise<unknown> | undefined;
+const loadAccounts = () => (accountsCode ??= import("./components/Accounts").then((m) => (Accounts = m.default)));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -84,8 +89,11 @@ export default function App() {
   const [, builderLoaded] = useState(!!Builder);
   useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
+  const [, accountsLoaded] = useState(!!Accounts);
   useEffect(() => {
-    if (d.platform) void loadJournal().then(() => journalLoaded(true));
+    if (!d.platform) return;
+    void loadJournal().then(() => journalLoaded(true));
+    void loadAccounts().then(() => accountsLoaded(true));
   }, [d.platform]);
   if (!settled && d.status !== "loading" && (d.status !== "ready" || (room?.loaded && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
@@ -166,6 +174,7 @@ export default function App() {
     ...(d.platform ? [{ id: "journal", label: t.palette.journal, run: () => setView("journal") }] : []),
     { id: "analytics", label: t.palette.analytics, run: () => setView("analytics") },
     { id: "settings", label: t.palette.settings, run: () => setView("settings") },
+    ...(d.platform ? [{ id: "accounts", label: t.palette.accounts, run: () => setView("accounts") }] : []),
     { id: "theme", label: dark ? t.palette.light : t.palette.dark, run: () => setDark(!dark) },
   ];
 
@@ -197,7 +206,9 @@ export default function App() {
           Builder ? <Builder /> : <Loading />
         ) : view === "journal" && d.platform ? (
           Journal ? <Journal /> : <Loading />
-        ) : view !== "journal" ? (
+        ) : view === "accounts" && d.platform ? (
+          Accounts ? <Accounts /> : <Loading />
+        ) : view !== "journal" && view !== "accounts" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}
           </main>

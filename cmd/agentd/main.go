@@ -113,6 +113,15 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		names := map[string]bool{}
+		for _, n := range tokens {
+			names[n] = true
+		}
+		for n := range config.Platform() {
+			if !names[n] {
+				log.Warn("CHARTER_PLATFORM names no API token: a person gets the platform role with agentctl accounts platform", "name", n)
+			}
+		}
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}

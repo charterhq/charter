@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/secret"
 )
@@ -54,7 +55,7 @@ func TestCallContext(t *testing.T) {
 	s.row(id, 5, nil, "stage", nil, nil, false)
 	s.row(id, 6, p(int64(5)), "model_call", p(`[{"role":"user","source":"input","text":"x"}]`), p(`{}`), true)
 
-	c, err := j.Context(ctx, "ops", id, 4)
+	c, err := j.Context(ctx, audit.Actor{Name: "ops"}, id, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,13 +80,13 @@ func TestCallContext(t *testing.T) {
 	}
 
 	// the call of another stage sees only its own attempt; the input follows the first call of its row
-	if c, err = j.Context(ctx, "ops", id, 6); err != nil || len(c.Calls) != 1 || c.Calls[0].Seq != 6 {
+	if c, err = j.Context(ctx, audit.Actor{Name: "ops"}, id, 6); err != nil || len(c.Calls) != 1 || c.Calls[0].Seq != 6 {
 		t.Fatalf("stage 5: %+v %v", c, err)
 	}
-	if _, err := j.Context(ctx, "ops", id, 3); !errors.Is(err, journal.ErrNotModelCall) {
+	if _, err := j.Context(ctx, audit.Actor{Name: "ops"}, id, 3); !errors.Is(err, journal.ErrNotModelCall) {
 		t.Fatalf("a tool call has no context: %v", err)
 	}
-	if _, err := j.Context(ctx, "ops", id, 99); !errors.Is(err, journal.ErrStepNotFound) {
+	if _, err := j.Context(ctx, audit.Actor{Name: "ops"}, id, 99); !errors.Is(err, journal.ErrStepNotFound) {
 		t.Fatalf("no step: %v", err)
 	}
 
@@ -93,7 +94,7 @@ func TestCallContext(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `UPDATE runs SET input = to_jsonb(repeat('a', 5000)) WHERE id = $1::uuid`, id); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = j.Context(ctx, "ops", id, 4); err != nil || c.Input == nil || len(*c.Input) > 1024 || !c.InputTruncated {
+	if c, err = j.Context(ctx, audit.Actor{Name: "ops"}, id, 4); err != nil || c.Input == nil || len(*c.Input) > 1024 || !c.InputTruncated {
 		t.Fatalf("clipped input: %v %v", c.InputTruncated, err)
 	}
 
@@ -101,14 +102,14 @@ func TestCallContext(t *testing.T) {
 	if _, err := s.pool.Exec(ctx, `DELETE FROM run_step_bodies WHERE run_id = $1::uuid AND seq = 2`, id); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = j.Context(ctx, "ops", id, 4); err != nil || c.Input != nil {
+	if c, err = j.Context(ctx, audit.Actor{Name: "ops"}, id, 4); err != nil || c.Input != nil {
 		t.Fatalf("input after the first body expired: %v %v", c.Input, err)
 	}
 	// with no instructions left the field is null
 	if _, err := s.pool.Exec(ctx, `DELETE FROM run_instructions`); err != nil {
 		t.Fatal(err)
 	}
-	if c, err = j.Context(ctx, "ops", id, 4); err != nil || c.Instructions != nil {
+	if c, err = j.Context(ctx, audit.Actor{Name: "ops"}, id, 4); err != nil || c.Instructions != nil {
 		t.Fatalf("instructions after their days: %v %v", c.Instructions, err)
 	}
 }
@@ -125,7 +126,7 @@ func TestCallContextLimit(t *testing.T) {
 	s.row(id, 4, p(int64(1)), "model_call", mb(0.7), nil, true)
 	s.row(id, 5, p(int64(1)), "model_call", p("new"+strings.Repeat("y", 3<<20)), nil, true)
 
-	c, err := s.j.Context(ctx, "ops", id, 4)
+	c, err := s.j.Context(ctx, audit.Actor{Name: "ops"}, id, 4)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +135,7 @@ func TestCallContextLimit(t *testing.T) {
 		t.Fatalf("dropped %d, kept %+v", c.Dropped, len(c.Calls))
 	}
 
-	c, err = s.j.Context(ctx, "ops", id, 5)
+	c, err = s.j.Context(ctx, audit.Actor{Name: "ops"}, id, 5)
 	if err != nil {
 		t.Fatal(err)
 	}

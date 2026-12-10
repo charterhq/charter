@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/audit"
 )
 
 // ErrNotModelCall means the step is not a call of the model: only those have a context.
@@ -40,7 +42,7 @@ type ContextCall struct {
 }
 
 // Context reads the context of model call seq of run id and records the read in the audit.
-func (j *Reader) Context(ctx context.Context, actor, id string, seq int64) (CallContext, error) {
+func (j *Reader) Context(ctx context.Context, actor audit.Actor, id string, seq int64) (CallContext, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return CallContext{}, ErrNotFound
 	}

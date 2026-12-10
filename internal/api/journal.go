@@ -127,7 +127,7 @@ func (s *Server) journalBody(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	b, err := s.Journal.Body(r.Context(), caller(r.Context()), chi.URLParam(r, "id"), seq)
+	b, err := s.Journal.Body(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -144,7 +144,7 @@ func (s *Server) journalContext(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	c, err := s.Journal.Context(r.Context(), caller(r.Context()), chi.URLParam(r, "id"), seq)
+	c, err := s.Journal.Context(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
 	if err != nil {
 		s.journalErr(w, err)
 		return

@@ -46,6 +46,8 @@ const usage = `usage:
   agentctl secrets set <name>                        store a db secret, the value is read from stdin
   agentctl secrets delete <name>                     delete the value of a db secret
   agentctl secrets rekey                             re-encrypt db secrets with the current master key
+  agentctl accounts list                             accounts with their platform role and last login (the platform only)
+  agentctl accounts platform <account> [--revoke]    give or take the platform role; <account> is an id or a username
   agentctl version
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
@@ -65,6 +67,8 @@ func run(args []string) int {
 		return evalCmd(args[1:])
 	case "integrations":
 		return integrationsCmd(args[1:], os.Stdout, os.Stderr)
+	case "accounts":
+		return accountsCmd(args[1:], os.Stdout, os.Stderr)
 	case "secrets":
 		return secretsCmd(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "fields":

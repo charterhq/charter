@@ -1,0 +1,118 @@
+package account_test
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/account"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/testdb"
+)
+
+const idp = "https://idp.example"
+
+func TestUpsert(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	alice := testdb.Account(t, pool, idp, "sub-alice", "alice")
+	if again := testdb.Account(t, pool, idp, "sub-alice", "alice"); again != alice {
+		t.Fatal("a second login made a second account")
+	}
+	// a new username at the provider: the same account under the new name
+	if renamed := testdb.Account(t, pool, idp, "sub-alice", "alice.w"); renamed != alice {
+		t.Fatal("a renamed person got a new account")
+	}
+	var name string
+	_ = pool.QueryRow(ctx, `SELECT username FROM accounts WHERE id = $1`, alice).Scan(&name)
+	if name != "alice.w" {
+		t.Fatalf("username %q", name)
+	}
+	// the same subject at another issuer is another person
+	if other := testdb.Account(t, pool, "https://other.example", "sub-alice", "alice.w"); other == alice {
+		t.Fatal("another issuer shares the account")
+	}
+	// a newcomer with the name of someone gone: the name leaves the old account of the issuer
+	newcomer := testdb.Account(t, pool, idp, "sub-new", "alice.w")
+	var n int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM accounts WHERE issuer = $1 AND username = 'alice.w'`, idp).Scan(&n)
+	_ = pool.QueryRow(ctx, `SELECT username FROM accounts WHERE id = $1`, alice).Scan(&name)
+	if n != 1 || name != "" || newcomer == alice {
+		t.Fatalf("accounts named alice.w: %d, the old one is %q", n, name)
+	}
+	// the core's own issuer is not a login
+	tx, _ := pool.Begin(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, _, err := account.Upsert(ctx, tx, account.ServiceIssuer, "x", "x", "", ""); err == nil {
+		t.Fatal("a login took the service issuer")
+	}
+}
+
+func TestPlatformRole(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	st := &account.Store{Pool: pool}
+	svc := testdb.Service(t, pool)
+	ops := testdb.Account(t, pool, idp, "sub-ops", "ops")
+	bob := testdb.Account(t, pool, idp, "sub-bob", "bob")
+	token := audit.Actor{Name: "admin", Account: svc}
+
+	// the first role comes from a platform token
+	if err := st.Grant(ctx, ops, token); err != nil {
+		t.Fatal(err)
+	}
+	byOps := audit.Actor{Name: "ops", Account: ops}
+	if err := st.Grant(ctx, ops, byOps); !errors.Is(err, account.ErrSelfGrant) {
+		t.Fatalf("self grant: %v", err)
+	}
+	if err := st.Revoke(ctx, ops, byOps, ""); !errors.Is(err, account.ErrSelfRevoke) {
+		t.Fatalf("self revoke: %v", err)
+	}
+	if err := st.Grant(ctx, svc, byOps); !errors.Is(err, account.ErrServiceAccount) {
+		t.Fatalf("grant to the service account: %v", err)
+	}
+	if err := st.Grant(ctx, uuid.New(), byOps); !errors.Is(err, account.ErrNotFound) {
+		t.Fatalf("grant to nobody: %v", err)
+	}
+	if err := st.Grant(ctx, bob, byOps); err != nil {
+		t.Fatal(err)
+	}
+	var grantedBy uuid.UUID
+	_ = pool.QueryRow(ctx, `SELECT granted_by FROM platform_roles WHERE account_id = $1`, ops).Scan(&grantedBy)
+	if grantedBy != svc {
+		t.Fatalf("the first role was granted by %s", grantedBy)
+	}
+	var audits int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'account.platform' AND actor_account = $1`, ops).Scan(&audits)
+	if audits != 1 {
+		t.Fatalf("audit rows of ops: %d", audits)
+	}
+
+	rows, err := st.List(ctx, "charter-platform")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rows) != 3 || !rows[0].Service || rows[0].IdleDays != nil || rows[1].Username != "bob" || rows[1].PlatformSource != "core" ||
+		rows[1].IdleDays == nil || *rows[1].IdleDays != 0 {
+		t.Fatalf("list: %+v", rows)
+	}
+
+	if err := st.Revoke(ctx, bob, byOps, "charter-platform"); err != nil {
+		t.Fatal(err)
+	}
+	// a role from the group is taken away in the provider
+	cookie := testdb.Session(t, pool, bob)
+	_ = cookie
+	if _, err := pool.Exec(ctx, `UPDATE sessions SET groups = '{charter-platform}' WHERE account_id = $1`, bob); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.Revoke(ctx, bob, byOps, "charter-platform"); !errors.Is(err, account.ErrGroupRole) {
+		t.Fatalf("revoke a group role: %v", err)
+	}
+	rows, _ = st.List(ctx, "charter-platform")
+	if rows[1].PlatformSource != "group" {
+		t.Fatalf("bob: %+v", rows[1])
+	}
+}

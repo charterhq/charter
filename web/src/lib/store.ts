@@ -11,6 +11,7 @@ import {
   type Field,
   type FieldSource,
   type Member,
+  type Me,
   type Message,
   type MessagePart,
   type SentPart,
@@ -58,8 +59,9 @@ export type Draft = {
   // A short notice: an edit that lost to a newer one, a stream that dropped.
   notice?: string;
   me?: string;
-  // the full name the provider gives, if any
+  // the full name and the email the provider gives, if any
   meName?: string;
+  meEmail?: string;
   // the platform team sees the journal of every run
   platform?: boolean;
   // may publish packages: confirms a publication of a package from the object
@@ -252,8 +254,8 @@ export function boot() {
 async function start() {
   draft.set({ status: "loading", error: undefined });
   try {
-    const me = await api<{ person: string; name?: string; platform?: boolean; publisher?: boolean }>("GET", "/me");
-    draft.set({ me: me.person, meName: me.name, platform: !!me.platform, publisher: !!me.publisher });
+    const me = await api<Me>("GET", "/me");
+    draft.set({ me: me.person, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform });
     const drafts = await refreshDrafts();
     const asked = param(DRAFT_PARAM);
     if (asked) {
@@ -275,7 +277,7 @@ async function start() {
 function showEmpty() {
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: [], status: "empty" });
+  draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: [], status: "empty" });
   setParams({ [DRAFT_PARAM]: null });
 }
 
@@ -310,7 +312,7 @@ export async function openDraft(id: string | (() => Promise<string>)) {
     return;
   }
   try {
-    draft.set({ ...empty, me: state.me, meName: state.meName, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: state.drafts });
+    draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, publisher: state.publisher, pane: state.pane, drafts: state.drafts });
     await load(target);
     void refreshDrafts().catch(() => undefined);
   } catch (e) {

@@ -134,7 +134,6 @@ func problemTexts(ps pkg.Problems) []string {
 //
 //	DELETE /v1/skills/snapshots?source=&path=&version=
 func (s *Server) forgetSkill(w http.ResponseWriter, r *http.Request) {
-	who := caller(r.Context())
 	if !s.platform(r.Context()) {
 		writeErr(w, http.StatusForbidden, "only the platform team forgets snapshots of skills")
 		return
@@ -145,7 +144,7 @@ func (s *Server) forgetSkill(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "source, path and version are required")
 		return
 	}
-	ok, err := skills.Forget(r.Context(), s.Pool, src, p, v, who)
+	ok, err := skills.Forget(r.Context(), s.Pool, src, p, v, actor(r.Context()))
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return

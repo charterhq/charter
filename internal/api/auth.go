@@ -19,9 +19,12 @@ import (
 	"time"
 
 	"github.com/coreos/go-oidc/v3/oidc"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/oauth2"
+
+	"github.com/charterhq/charter/internal/account"
 )
 
 // People log in through an OpenID Connect provider (Keycloak) with the code flow and PKCE; the core
@@ -51,6 +54,15 @@ type Caller struct {
 	// FullName and Email are what the provider says; people only.
 	FullName string `json:"name,omitempty"`
 	Email    string `json:"email,omitempty"`
+	// Account is the account of the caller: the person, the service account for a platform token or
+	// a session opened with one; uuid.Nil for a service token.
+	Account uuid.UUID `json:"-"`
+	// Token is the name of the token: of a bearer caller, or of the platform token a session was
+	// opened with; empty for a person.
+	Token string `json:"-"`
+	// role is the platform role of the person's account, given in the core; read with the session,
+	// so a role taken away holds from the next request
+	role bool
 }
 
 // Kinds of callers.
@@ -286,16 +298,35 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 		_, _ = s.Pool.Exec(r.Context(), `DELETE FROM sessions WHERE id = $1`, sessionID(old.Value))
 	}
 	cookie := random()
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO sessions (id, person, subject, name, email, groups, refresh_token, id_token, expires_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`, sessionID(cookie), c.Username, c.Subject, c.Name, c.Email, c.groups(),
-		tok.RefreshToken, raw, time.Now().Add(SessionTTL)); err != nil {
+	acct, err := s.openSession(r.Context(), cookie, c, tok.RefreshToken, raw)
+	if err != nil {
 		s.Log.Error("oidc session", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	s.Log.Info("login", "person", c.Username, "groups", c.groups())
+	s.Log.Info("login", "person", c.Username, "account", acct, "groups", c.groups())
 	s.setCookie(w, cookie, SessionTTL)
 	http.Redirect(w, r, back, http.StatusFound)
+}
+
+// openSession makes or renews the account of a login (issuer and sub) and opens its session, in one
+// transaction: a session is always of an account.
+func (s *Server) openSession(ctx context.Context, cookie string, c claims, refresh, idToken string) (uuid.UUID, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, _, err := account.Upsert(ctx, tx, s.OIDC.Issuer, c.Subject, c.Username, c.Name, c.Email)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, person, subject, account_id, name, email, groups, refresh_token, id_token, expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, sessionID(cookie), c.Username, c.Subject, a.ID, c.Name, c.Email, c.groups(),
+		refresh, idToken, time.Now().Add(SessionTTL)); err != nil {
+		return uuid.Nil, err
+	}
+	return a.ID, tx.Commit(ctx)
 }
 
 // logout: POST /v1/auth/logout {"return_to"} → {"logout_url"} – ends the session here; logout_url
@@ -310,15 +341,15 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 		ReturnTo string `json:"return_to"`
 	}
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
-	var idToken, subject string
+	var idToken, token string
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		_ = s.Pool.QueryRow(r.Context(), `DELETE FROM sessions WHERE id = $1 RETURNING id_token, subject`, sessionID(c.Value)).
-			Scan(&idToken, &subject)
+		_ = s.Pool.QueryRow(r.Context(), `DELETE FROM sessions WHERE id = $1 RETURNING id_token, token_name`, sessionID(c.Value)).
+			Scan(&idToken, &token)
 	}
 	s.setCookie(w, "", -1)
 	out := map[string]any{}
 	// a session of a platform token has no provider session to end
-	if !strings.HasPrefix(subject, "token:") && s.OIDC.Issuer != "" && s.OIDC.init() == nil && s.OIDC.logout != "" {
+	if token == "" && s.OIDC.Issuer != "" && s.OIDC.init() == nil && s.OIDC.logout != "" {
 		v := url.Values{"client_id": {s.OIDC.ClientID}, "post_logout_redirect_uri": {s.OIDC.origin() + safeReturn(req.ReturnTo, s.OIDC.home())}}
 		if idToken != "" {
 			v.Set("id_token_hint", idToken)
@@ -349,9 +380,10 @@ func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.L
 	c := Caller{Kind: KindPerson}
 	var subject, refresh string
 	var refreshedAt, seenAt time.Time
-	err := pool.QueryRow(ctx, `SELECT person, subject, name, email, groups, refresh_token, refreshed_at, last_seen_at
-		FROM sessions WHERE id = $1 AND expires_at > now()`, id).
-		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt)
+	err := pool.QueryRow(ctx, `SELECT s.person, s.subject, s.name, s.email, s.groups, s.refresh_token, s.refreshed_at, s.last_seen_at,
+			s.account_id, s.token_name, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = s.account_id)
+		FROM sessions s WHERE s.id = $1 AND s.expires_at > now()`, id).
+		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, errNoSession
 	}
@@ -486,8 +518,10 @@ func (s *Server) tokenLogin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cookie := random()
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO sessions (id, person, subject, expires_at) VALUES ($1, $2, $3, $4)`,
-		sessionID(cookie), name, "token:"+name, time.Now().Add(SessionTTL)); err != nil {
+	// the session acts as the service account, like the token itself
+	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO sessions (id, person, subject, account_id, token_name, expires_at)
+		SELECT $1, $2, '', id, $2, $3 FROM accounts WHERE issuer = $4 AND subject = $5`,
+		sessionID(cookie), name, time.Now().Add(SessionTTL), account.ServiceIssuer, account.ServiceSubject); err != nil {
 		s.Log.Error("token session", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

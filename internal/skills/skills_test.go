@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/api"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/secret"
@@ -181,7 +182,7 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("moved tag: %v", err)
 	}
 	// the platform forgets the snapshot: the next publication takes the tag as it is
-	if ok, err := skills.Forget(ctx, pool, "team", "skills/req-review", "v1", "pat"); !ok || err != nil {
+	if ok, err := skills.Forget(ctx, pool, "team", "skills/req-review", "v1", audit.Actor{Name: "pat"}); !ok || err != nil {
 		t.Fatalf("forget: %v %v", ok, err)
 	}
 	var audit int

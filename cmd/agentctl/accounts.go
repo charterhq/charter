@@ -1,0 +1,171 @@
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/google/uuid"
+)
+
+// client calls the API of the core with CHARTER_URL and CHARTER_TOKEN.
+type client struct{ base, token string }
+
+func newClient() (client, error) {
+	c := client{strings.TrimRight(os.Getenv("CHARTER_URL"), "/"), os.Getenv("CHARTER_TOKEN")}
+	if c.base == "" || c.token == "" {
+		return c, fmt.Errorf("CHARTER_URL and CHARTER_TOKEN must be set")
+	}
+	return c, nil
+}
+
+// do sends a request; a status of 300 and above comes back as an error with the code and text of the core.
+func (c client) do(method, path string, body, out any) error {
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, err := http.NewRequest(method, c.base+path, rd)
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Authorization", "Bearer "+c.token)
+	req.Header.Set("Content-Type", "application/json")
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = resp.Body.Close() }()
+	raw, _ := io.ReadAll(resp.Body)
+	if resp.StatusCode >= 300 {
+		var e struct{ Code, Error string }
+		_ = json.Unmarshal(raw, &e)
+		if e.Error == "" {
+			e.Error = strings.TrimSpace(string(raw))
+		}
+		return fmt.Errorf("%d %s: %s", resp.StatusCode, e.Code, e.Error)
+	}
+	if out != nil {
+		return json.Unmarshal(raw, out)
+	}
+	return nil
+}
+
+type accountRow struct {
+	ID             string     `json:"id"`
+	Username       string     `json:"username"`
+	Name           string     `json:"name"`
+	Email          string     `json:"email"`
+	LastLoginAt    *time.Time `json:"last_login_at"`
+	IdleDays       *int       `json:"idle_days"`
+	Agents         int        `json:"agents"`
+	Service        bool       `json:"service"`
+	Platform       bool       `json:"platform"`
+	PlatformSource string     `json:"platform_source"`
+}
+
+// idleMark is from how many days without a login the list marks an account.
+const idleMark = 30
+
+func (c client) accounts() ([]accountRow, error) {
+	var out struct {
+		Accounts []accountRow `json:"accounts"`
+	}
+	err := c.do(http.MethodGet, "/v1/accounts", nil, &out)
+	return out.Accounts, err
+}
+
+// resolveAccount turns an account id or a username into the id. A name of two accounts (two
+// issuers) is refused: the id says which.
+func (c client) resolveAccount(ref string) (string, error) {
+	if _, err := uuid.Parse(ref); err == nil {
+		return ref, nil
+	}
+	list, err := c.accounts()
+	if err != nil {
+		return "", err
+	}
+	var ids []string
+	for _, a := range list {
+		if a.Username == ref {
+			ids = append(ids, a.ID)
+		}
+	}
+	switch len(ids) {
+	case 0:
+		return "", fmt.Errorf("no account named %q (agentctl accounts list)", ref)
+	case 1:
+		return ids[0], nil
+	}
+	return "", fmt.Errorf("%d accounts are named %q: give the id (agentctl accounts list)", len(ids), ref)
+}
+
+// accountsCmd lists accounts and gives or takes the platform role.
+func accountsCmd(args []string, out, errw io.Writer) int {
+	usageErr := func() int {
+		fmt.Fprintln(errw, "usage: agentctl accounts list | accounts platform <account> [--revoke]")
+		return 2
+	}
+	if len(args) == 0 {
+		return usageErr()
+	}
+	c, err := newClient()
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 2
+	}
+	fail := func(err error) int {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	switch {
+	case args[0] == "list" && len(args) == 1:
+		list, err := c.accounts()
+		if err != nil {
+			return fail(err)
+		}
+		tw := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
+		fmt.Fprintln(tw, "ID\tUSERNAME\tNAME\tEMAIL\tPLATFORM\tAGENTS\tLAST LOGIN")
+		for _, a := range list {
+			role := "-"
+			switch {
+			case a.Service:
+				role = "service"
+			case a.Platform:
+				role = a.PlatformSource
+			}
+			last := "-"
+			if a.LastLoginAt != nil {
+				last = a.LastLoginAt.Local().Format("2006-01-02")
+				if a.IdleDays != nil && *a.IdleDays >= idleMark {
+					last += fmt.Sprintf(" (idle %d days)", *a.IdleDays)
+				}
+			}
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\t%d\t%s\n", a.ID, a.Username, a.Name, a.Email, role, a.Agents, last)
+		}
+		_ = tw.Flush()
+		return 0
+	case args[0] == "platform" && (len(args) == 2 || len(args) == 3 && args[2] == "--revoke"):
+		id, err := c.resolveAccount(args[1])
+		if err != nil {
+			return fail(err)
+		}
+		method, done := http.MethodPut, "gave the platform role to"
+		if len(args) == 3 {
+			method, done = http.MethodDelete, "took the platform role from"
+		}
+		if err := c.do(method, "/v1/accounts/"+id+"/platform", nil, nil); err != nil {
+			return fail(err)
+		}
+		fmt.Fprintf(out, "%s %s\n", done, id)
+		return 0
+	}
+	return usageErr()
+}

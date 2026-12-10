@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -139,7 +140,7 @@ func TestApprovalAfterSuspendDoesNothing(t *testing.T) {
 	ctx := context.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
-	if err := registry.Suspend(ctx, pool, "alert-triage", "", "owner", "wrong drafts", false); err != nil {
+	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
 		t.Fatal(err)
 	}
 	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrSuspended) {
@@ -163,7 +164,7 @@ func TestSuspendCancelsOpenWaits(t *testing.T) {
 	ctx := context.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
-	if err := registry.Suspend(ctx, pool, "alert-triage", "sre", "owner", "wrong drafts", false); err != nil {
+	if err := registry.Suspend(ctx, pool, "alert-triage", "sre", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
 		t.Fatal(err)
 	}
 	if n, err := eng.CancelWaits(ctx, "alert-triage", "sre", "owner"); err != nil || n != 1 {

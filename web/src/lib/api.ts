@@ -42,6 +42,26 @@ export async function status(): Promise<Status> {
   return api<Status>("GET", "/status");
 }
 
+// Me is who signed in (GET /v1/me): account is null for a service token; a platform token and the
+// session it opened are the service account of the platform.
+export type Account = { id: string; username: string; name: string; email: string };
+export type Me = { person: string; account: Account | null; kind: "person" | "system"; groups: string[]; platform: boolean };
+
+// AccountRow is an account in the list of the platform (GET /v1/accounts): idle_days is null for the
+// service account, platform_source says where the role comes from.
+export type AccountRow = Account & {
+  last_login_at: string | null;
+  idle_days: number | null;
+  agents: number;
+  service: boolean;
+  platform: boolean;
+  platform_source?: "core" | "group";
+};
+
+export async function accounts(): Promise<AccountRow[]> {
+  return (await api<{ accounts: AccountRow[] }>("GET", "/accounts")).accounts;
+}
+
 // tokenLogin trades a platform token for a session cookie; the token is not kept anywhere.
 export async function tokenLogin(token: string): Promise<void> {
   const res = await fetch(`${BASE}/auth/token`, {

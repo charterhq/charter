@@ -3,14 +3,18 @@ package testdb
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"math/rand/v2"
 	"net/url"
 	"os"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -49,4 +53,46 @@ func New(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	return pool
+}
+
+// Account makes the account of a person who logged in with issuer and subject.
+func Account(t *testing.T, pool *pgxpool.Pool, issuer, subject, username string) uuid.UUID {
+	t.Helper()
+	ctx := context.Background()
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	a, _, err := account.Upsert(ctx, tx, issuer, subject, username, username, username+"@example.com")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		t.Fatal(err)
+	}
+	return a.ID
+}
+
+// Service is the service account of the platform.
+func Service(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
+	t.Helper()
+	id, err := account.Service(context.Background(), pool)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Session opens a session of the account and returns the cookie value that names it.
+func Session(t *testing.T, pool *pgxpool.Pool, accountID uuid.UUID) string {
+	t.Helper()
+	cookie := fmt.Sprintf("test-session-%d", rand.Uint64())
+	sum := sha256.Sum256([]byte(cookie))
+	if _, err := pool.Exec(context.Background(), `INSERT INTO sessions (id, person, subject, account_id, expires_at)
+		SELECT $1, username, subject, id, now() + interval '1 hour' FROM accounts WHERE id = $2`,
+		hex.EncodeToString(sum[:]), accountID); err != nil {
+		t.Fatal(err)
+	}
+	return cookie
 }

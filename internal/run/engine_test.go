@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -235,7 +236,7 @@ func TestKillSwitch(t *testing.T) {
 	eng, _, ch, _ := startEngine(t, pool, model)
 	ctx := context.Background()
 
-	if err := registry.Suspend(ctx, pool, "alert-triage", "", "owner", "noisy", false); err != nil {
+	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "noisy", false); err != nil {
 		t.Fatal(err)
 	}
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
@@ -246,7 +247,7 @@ func TestKillSwitch(t *testing.T) {
 		t.Fatalf("switched-off agent did work: model=%d posts=%d", model.CallCount(), ch.PostCount())
 	}
 
-	if err := registry.Resume(ctx, pool, "alert-triage", "", "owner", "fixed"); err != nil {
+	if err := registry.Resume(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "fixed"); err != nil {
 		t.Fatal(err)
 	}
 	id2, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d2", "fp2"))

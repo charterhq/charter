@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/secret"
 )
@@ -586,8 +587,8 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	}
 	details, _ := json.Marshal(map[string]any{"source": d.Source, "base_revision": base, "revision": target, "diff": res.Diff,
 		"unbound": unbound(opt, plan)})
-	if _, err := tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, 'integrations.apply', $2, $3)`,
-		who.Name, d.Source, []byte(env.Mask(string(details)))); err != nil {
+	if err := audit.Write(ctx, tx, audit.Actor{Name: who.Name, Account: who.Account}, "integrations.apply", d.Source,
+		json.RawMessage(env.Mask(string(details)))); err != nil {
 		return err
 	}
 	if err := tx.Commit(ctx); err != nil {

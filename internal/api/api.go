@@ -18,9 +18,12 @@ import (
 	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/account"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
@@ -49,10 +52,10 @@ type Server struct {
 	Callbacks []driver.Callbacks
 	// JudgeClass is the model class that judges evaluation criteria; empty means the scenario's class.
 	JudgeClass string
-	// Platform are the callers who see and change every object (the platform team); others see the
-	// objects where they have a role.
+	// Platform are the names of the platform tokens (CHARTER_PLATFORM): they see and change everything
+	// and give people the platform role. People get the role in the core or from PlatformGroup.
 	Platform map[string]bool
-	// PlatformGroup is the OIDC group of the platform team: its members are Platform too.
+	// PlatformGroup is the OIDC group of the platform team: its members have the platform role too.
 	PlatformGroup string
 	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
 	Version       string
@@ -73,6 +76,9 @@ type Server struct {
 
 	hubOnce sync.Once
 	events  *hub
+
+	serviceMu sync.Mutex
+	service   uuid.UUID
 }
 
 // Handler returns the router.
@@ -144,6 +150,9 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/v1/secrets/{name}/value", s.putSecretValue)
 			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.Post("/v1/secrets/rekey", s.rekeySecrets)
+			r.Get("/v1/accounts", s.listAccounts)
+			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
+			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 		})
 
 		r.Get("/v1/me", s.me)
@@ -172,15 +181,40 @@ func (s *Server) Handler() http.Handler {
 
 type ctxKey struct{}
 
-// who is the caller of a request; caller is its name.
+// who is the caller of a request; caller is its name; actor is who acts, for the audit.
 func who(ctx context.Context) Caller { v, _ := ctx.Value(ctxKey{}).(Caller); return v }
 
 func caller(ctx context.Context) string { return who(ctx).Name }
 
-// platform says whether the caller is the platform team: named in Platform or a member of PlatformGroup.
+func actor(ctx context.Context) audit.Actor {
+	c := who(ctx)
+	return audit.Actor{Name: c.Name, Account: c.Account}
+}
+
+// platform says whether the caller is the platform team: a platform token (bearer or the session it
+// opened), or a person with the platform role in the core or in PlatformGroup. A person's name in
+// CHARTER_PLATFORM gives nothing: names change and can be someone else's.
 func (s *Server) platform(ctx context.Context) bool {
 	c := who(ctx)
-	return s.Platform[c.Name] || s.PlatformGroup != "" && slices.Contains(c.Groups, s.PlatformGroup)
+	if c.Token != "" {
+		return s.Platform[c.Token]
+	}
+	return c.Kind == KindPerson && (c.role || s.PlatformGroup != "" && slices.Contains(c.Groups, s.PlatformGroup))
+}
+
+// serviceAccount is the id of the service account of the platform, read once.
+func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, error) {
+	s.serviceMu.Lock()
+	defer s.serviceMu.Unlock()
+	if s.service != uuid.Nil {
+		return s.service, nil
+	}
+	id, err := account.Service(ctx, s.Pool)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	s.service = id
+	return id, nil
 }
 
 // auth lets in a bearer token (a system) or a session cookie (a person). A cookie request that
@@ -191,7 +225,18 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			for t, name := range s.Tokens {
 				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
-					with(Caller{Name: name, Kind: KindSystem, Groups: []string{}})
+					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name}
+					if s.Platform[name] {
+						// a platform token acts as the service account
+						id, err := s.serviceAccount(r.Context())
+						if err != nil {
+							s.Log.Error("service account", "err", err)
+							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							return
+						}
+						c.Account = id
+					}
+					with(c)
 					return
 				}
 			}
@@ -430,9 +475,9 @@ func (s *Server) setSwitch(off bool) http.HandlerFunc {
 		name, by := chi.URLParam(r, "name"), caller(r.Context())
 		var err error
 		if off {
-			err = registry.Suspend(r.Context(), s.Pool, name, req.Connection, by, req.Reason, false)
+			err = registry.Suspend(r.Context(), s.Pool, name, req.Connection, actor(r.Context()), req.Reason, false)
 		} else {
-			err = registry.Resume(r.Context(), s.Pool, name, req.Connection, by, req.Reason)
+			err = registry.Resume(r.Context(), s.Pool, name, req.Connection, actor(r.Context()), req.Reason)
 		}
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err.Error())
@@ -563,11 +608,21 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 
 // me says who the caller is.
 //
-//	GET /v1/me → {"person", "kind", "groups", "name", "email", "platform", "publisher"}
+//	GET /v1/me → {"person", "account": {"id", "username", "name", "email"}, "kind", "groups", "platform"}
+//
+// account is null for a service token; a platform token and its session are the service account.
 func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	c := who(r.Context())
-	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "kind": c.Kind, "groups": c.Groups,
-		"name": c.FullName, "email": c.Email, "platform": s.platform(r.Context()), "publisher": s.Publishers[c.Name]})
+	var acct any
+	switch {
+	case c.Account == uuid.Nil:
+	case c.Token != "":
+		acct = map[string]any{"id": c.Account, "username": account.ServiceUsername, "name": "", "email": ""}
+	default:
+		acct = map[string]any{"id": c.Account, "username": c.Name, "name": c.FullName, "email": c.Email}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
+		"platform": s.platform(r.Context())})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

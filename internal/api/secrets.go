@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
 )
@@ -64,9 +65,7 @@ func (s *Server) changeValues(r *http.Request, action, name string, write func(t
 	if err := write(tx); err != nil {
 		return err
 	}
-	details, _ := json.Marshal(map[string]string{"name": name})
-	if _, err := tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, $2, $3, $4)`,
-		caller(ctx), action, "db:"+name, details); err != nil {
+	if err := audit.Write(ctx, tx, actor(ctx), action, "db:"+name, map[string]string{"name": name}); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET values_generation = values_generation + 1`); err != nil {
@@ -165,9 +164,7 @@ func (s *Server) rekeySecrets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	details, _ := json.Marshal(map[string]int{"rekeyed": n, "remaining_old": left})
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO audit (actor, action, target, details) VALUES ($1, 'secret.rekey', '', $2)`,
-		caller(r.Context()), details); err != nil {
+	if err := audit.Write(r.Context(), s.Pool, actor(r.Context()), "secret.rekey", "", map[string]int{"rekeyed": n, "remaining_old": left}); err != nil {
 		s.Log.Error("audit of a rekey", "err", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"rekeyed": n, "remaining_old": left})

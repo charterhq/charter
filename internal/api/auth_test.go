@@ -35,6 +35,7 @@ type idp struct {
 	mu     sync.Mutex
 	user   string
 	groups map[string][]string
+	subs   map[string]string // sub of a user when not sub-<user>: a person renamed at the provider
 	codes  map[string]grant
 	refuse bool // refresh tokens are refused (the person was blocked)
 }
@@ -47,7 +48,7 @@ func newIDP(t *testing.T) *idp {
 	if err != nil {
 		t.Fatal(err)
 	}
-	p := &idp{key: key, groups: map[string][]string{}, codes: map[string]grant{}}
+	p := &idp{key: key, groups: map[string][]string{}, subs: map[string]string{}, codes: map[string]grant{}}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/openid-configuration", func(w http.ResponseWriter, r *http.Request) {
 		u := p.srv.URL
@@ -117,7 +118,11 @@ func (p *idp) idToken(t *testing.T, user, nonce string) string {
 	for _, g := range p.groups[user] {
 		groups = append(groups, "/"+g) // Keycloak with full paths
 	}
-	c := map[string]any{"iss": p.srv.URL, "sub": "sub-" + user, "aud": "charter", "exp": time.Now().Add(5 * time.Minute).Unix(),
+	sub := "sub-" + user
+	if s, ok := p.subs[user]; ok {
+		sub = s
+	}
+	c := map[string]any{"iss": p.srv.URL, "sub": sub, "aud": "charter", "exp": time.Now().Add(5 * time.Minute).Unix(),
 		"iat": time.Now().Unix(), "preferred_username": user, "name": strings.ToUpper(user), "email": user + "@example.com", "groups": groups}
 	if nonce != "" {
 		c["nonce"] = nonce
@@ -214,8 +219,9 @@ func TestOIDCLogin(t *testing.T) {
 		t.Fatalf("login ends at %s", last)
 	}
 	code, me := jane.do(t, "GET", "/v1/me", nil, false)
-	if code != http.StatusOK || me["person"] != "jane.doe" || me["kind"] != "person" || me["platform"] != false ||
-		me["name"] != "JANE.DOE" || len(me["groups"].([]any)) != 1 || me["groups"].([]any)[0] != "agent-builders" {
+	acct, _ := me["account"].(map[string]any)
+	if code != http.StatusOK || me["person"] != "jane.doe" || me["kind"] != "person" || me["platform"] != false || me["publisher"] != nil ||
+		acct["name"] != "JANE.DOE" || acct["username"] != "jane.doe" || acct["email"] != "jane.doe@example.com" || acct["id"] == "" || len(me["groups"].([]any)) != 1 || me["groups"].([]any)[0] != "agent-builders" {
 		t.Fatalf("me: %d %v", code, me)
 	}
 	var stored string
@@ -539,8 +545,17 @@ func TestTokenLogin(t *testing.T) {
 	if _, err := e.pool.Exec(context.Background(), `UPDATE sessions SET refreshed_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
-	if code, me := b.do(t, "GET", "/v1/me", nil, false); code != http.StatusOK || me["person"] != "ops" || me["kind"] != "person" || me["platform"] != true {
+	code, me := b.do(t, "GET", "/v1/me", nil, false)
+	if acct, _ := me["account"].(map[string]any); code != http.StatusOK || me["person"] != "ops" || me["kind"] != "person" || me["platform"] != true ||
+		acct["username"] != "platform" {
 		t.Fatalf("me: %d %v", code, me)
+	}
+	// the session acts as the service account, as the token does
+	var svc, tokenName string
+	_ = e.pool.QueryRow(context.Background(), `SELECT s.token_name, a.username FROM sessions s JOIN accounts a ON a.id = s.account_id`).
+		Scan(&tokenName, &svc)
+	if svc != "platform" || tokenName != "ops" {
+		t.Fatalf("token session: account %q, token %q", svc, tokenName)
 	}
 	if code, st := b.do(t, "GET", "/v1/status", nil, false); code != http.StatusOK || st["drivers"] == nil {
 		t.Fatalf("status for a platform person: %d %v", code, st)

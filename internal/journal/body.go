@@ -2,13 +2,14 @@ package journal
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/audit"
 )
 
 // ErrStepNotFound means the run has no step with that number.
@@ -40,7 +41,7 @@ func bodyState(has, stored bool) string {
 
 // Body reads the body of step seq of run id and records who read it in the audit: a body may carry
 // what people wrote to the agent.
-func (j *Reader) Body(ctx context.Context, actor, id string, seq int64) (Body, error) {
+func (j *Reader) Body(ctx context.Context, actor audit.Actor, id string, seq int64) (Body, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Body{}, ErrNotFound
 	}
@@ -69,11 +70,7 @@ func (j *Reader) Body(ctx context.Context, actor, id string, seq int64) (Body, e
 }
 
 // audit records a read of the journal with the same columns the engine writes.
-func (j *Reader) audit(ctx context.Context, actor, action, target string, details any) error {
-	raw, err := json.Marshal(details)
-	if err != nil {
-		return err
-	}
+func (j *Reader) audit(ctx context.Context, actor audit.Actor, action, target string, details any) error {
 	actx, cancel := context.WithTimeout(ctx, j.opt.AcquireTimeout)
 	defer cancel()
 	conn, err := j.pool.Acquire(actx)
@@ -84,8 +81,7 @@ func (j *Reader) audit(ctx context.Context, actor, action, target string, detail
 		return err
 	}
 	defer conn.Release()
-	if _, err := conn.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, $2, $3, $4)`,
-		actor, action, target, raw); err != nil {
+	if err := audit.Write(ctx, conn, actor, action, target, details); err != nil {
 		return fmt.Errorf("audit of the read: %w", err)
 	}
 	return nil

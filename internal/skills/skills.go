@@ -25,6 +25,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/secret"
@@ -150,7 +151,7 @@ func (r *Resolver) Resolve(ctx context.Context, agent string, refs []pkg.SkillRe
 
 // Forget removes a snapshot: the next publication fetches the skill again. Versions published on it
 // keep their skills.
-func Forget(ctx context.Context, pool *pgxpool.Pool, source, path, version, by string) (bool, error) {
+func Forget(ctx context.Context, pool *pgxpool.Pool, source, path, version string, by audit.Actor) (bool, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -160,9 +161,8 @@ func Forget(ctx context.Context, pool *pgxpool.Pool, source, path, version, by s
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	details, _ := json.Marshal(map[string]string{"source": source, "path": path, "version": version})
-	if _, err := tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, 'skills.forget', $2, $3)`,
-		by, source+"/"+path+"@"+version, details); err != nil {
+	if err := audit.Write(ctx, tx, by, "skills.forget", source+"/"+path+"@"+version,
+		map[string]string{"source": source, "path": path, "version": version}); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

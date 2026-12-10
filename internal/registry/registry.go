@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
 )
 
@@ -148,7 +149,7 @@ func checkObjectSchema(ctx context.Context, tx pgx.Tx, agent string, pkg []byte)
 var ErrVersionChanged = errors.New("version already applied with different content, bump the version")
 
 // Suspend switches an agent off (connection "" means the whole agent). Takes effect for new runs at once.
-func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection, by, reason string, byPlatform bool) error {
+func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string, byPlatform bool) error {
 	state := "off_owner"
 	if byPlatform {
 		state = "off_platform"
@@ -157,11 +158,11 @@ func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection, by, rea
 }
 
 // Resume switches an agent back on.
-func Resume(ctx context.Context, pool *pgxpool.Pool, agent, connection, by, reason string) error {
+func Resume(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string) error {
 	return setSwitch(ctx, pool, agent, connection, "on", by, reason)
 }
 
-func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state, by, reason string) error {
+func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state string, by audit.Actor, reason string) error {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -171,12 +172,10 @@ func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state
 		INSERT INTO switches (agent, connection, state, reason, changed_by) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (agent, connection) DO UPDATE
 		SET state = excluded.state, reason = excluded.reason, changed_by = excluded.changed_by, changed_at = now()`,
-		agent, connection, state, reason, by); err != nil {
+		agent, connection, state, reason, by.Name); err != nil {
 		return err
 	}
-	details, _ := json.Marshal(map[string]string{"state": state, "reason": reason, "connection": connection})
-	if _, err := tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, 'switch', $2, $3)`,
-		by, agent, details); err != nil {
+	if err := audit.Write(ctx, tx, by, "switch", agent, map[string]string{"state": state, "reason": reason, "connection": connection}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

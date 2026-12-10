@@ -21,6 +21,10 @@ var sqlExceptions = map[string]string{
 	"auth.go:logout":         "login",
 	"auth.go:session":        "login",
 	"auth.go:tokenLogin":     "login",
+	"auth.go:openSession":    "login",
+	"api.go:serviceAccount":  "the service account is read once, before there is a scope",
+	"api.go:Handler":         "the health check pings the database",
+	"accounts.go:accounts":   "builds the store of accounts",
 	"events.go:hub":          "the event hub listens on its own connection",
 	"events.go:stillVisible": "to a store in slice 2",
 	"hooks.go:waitRun":       "to a store in slice 2",
@@ -41,10 +45,8 @@ var sqlExceptions = map[string]string{
 	"api.go:setSwitch":                   "to a store in slice 2",
 }
 
-var poolCalls = map[string]bool{"Query": true, "QueryRow": true, "Exec": true, "Begin": true}
-
-// TestSQLGuard: a handler of internal/api that queries the pool or hands it on is a path past the
-// scope of the caller. Only the functions of sqlExceptions may.
+// TestSQLGuard: a handler of internal/api that queries the pool, hands it on or builds a store on it
+// is a path past the scope of the caller. Only the functions of sqlExceptions may.
 func TestSQLGuard(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -69,18 +71,10 @@ func TestSQLGuard(t *testing.T) {
 				continue
 			}
 			key := path + ":" + fn.Name.Name
+			// any use of the pool counts: a query, handing it on, a store built on it
 			ast.Inspect(fn.Body, func(n ast.Node) bool {
-				c, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				if sel, ok := c.Fun.(*ast.SelectorExpr); ok && poolCalls[sel.Sel.Name] && isPool(sel.X) {
+				if e, ok := n.(ast.Expr); ok && isPool(e) {
 					found[key] = true
-				}
-				for _, a := range c.Args {
-					if isPool(a) {
-						found[key] = true
-					}
 				}
 				return true
 			})

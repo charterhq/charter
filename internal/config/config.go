@@ -129,8 +129,9 @@ func BodyRetentionDays() (int, error) {
 	return n, nil
 }
 
-// Platform reads CHARTER_PLATFORM: API caller names, separated by commas, who see and change every
-// business object (the platform team).
+// Platform reads CHARTER_PLATFORM: names of API tokens, separated by commas, that act as the platform:
+// they see and change everything and give people the platform role. A person's name here gives
+// nothing: people get the role in the core (agentctl accounts platform) or from CHARTER_PLATFORM_GROUP.
 func Platform() map[string]bool {
 	out := map[string]bool{}
 	for _, n := range strings.Split(Env("CHARTER_PLATFORM"), ",") {

@@ -7,6 +7,8 @@ import (
 	"slices"
 	"sort"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/secret"
 )
 
@@ -15,6 +17,8 @@ import (
 type Caller struct {
 	Name     string
 	Platform bool
+	// Account is the account of the caller for the audit; uuid.Nil for a service token or agentd.
+	Account uuid.UUID
 }
 
 // BindingChange is a reference bound or bound again by an apply.

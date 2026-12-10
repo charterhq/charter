@@ -7,9 +7,11 @@ import { cn } from "@/lib/utils";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export type View = "builder" | "agents" | "journal" | "analytics" | "settings";
+export type View = "builder" | "agents" | "journal" | "analytics" | "settings" | "accounts";
 
-const NAV: View[] = ["builder", "agents", "journal", "analytics", "settings"];
+const NAV: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
+// what only the platform sees
+const PLATFORM_VIEWS: View[] = ["journal", "accounts"];
 const navLabel = (t: Messages, v: View) => t.nav[v];
 
 // Below sm the sections do not fit next to the logo and move into the avatar menu.
@@ -32,14 +34,14 @@ export function TopBar(
     onPalette: () => void;
     // Settings the model driver needs, when the platform sees it is off.
     modelMissing?: string[];
-    // The journal is for the platform team only.
+    // The journal and the accounts are for the platform team only.
     platform?: boolean;
   },
 ) {
   const t = useT();
   // Until the core says who signed in, no item is drawn: the journal would come in later and push
   // the items after it aside.
-  const nav = props.platform === undefined ? [] : NAV.filter((v) => v !== "journal" || props.platform);
+  const nav = props.platform === undefined ? [] : NAV.filter((v) => !PLATFORM_VIEWS.includes(v) || props.platform);
   const narrow = useNarrow();
   // One pill slides under the active item instead of each item lighting up on its own.
   const navEl = useRef<HTMLElement>(null);
