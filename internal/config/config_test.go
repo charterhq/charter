@@ -236,15 +236,23 @@ func TestBodyRetentionDays(t *testing.T) {
 }
 
 func TestRegistryAppliers(t *testing.T) {
-	t.Setenv("CHARTER_PUBLISHERS", "ci-packages")
 	t.Setenv("CHARTER_REGISTRY_APPLIERS", " ci-installation ,")
 	got, err := RegistryAppliers()
 	if err != nil || len(got) != 1 || !got["ci-installation"] {
 		t.Fatalf("%v %v", got, err)
 	}
-	t.Setenv("CHARTER_REGISTRY_APPLIERS", "ci-installation,ci-packages")
-	if _, err := RegistryAppliers(); err == nil {
-		t.Fatal("a name in both lists must stop the start")
+}
+
+// CHARTER_PUBLISHERS once gave rights: a core that ignored it would leave CI without the rights it
+// expects, silently.
+func TestRemoved(t *testing.T) {
+	t.Setenv("CHARTER_PUBLISHERS", "")
+	if err := Removed(); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("CHARTER_PUBLISHERS", "ci-packages")
+	if err := Removed(); err == nil || !strings.Contains(err.Error(), "CHARTER_PUBLISHERS is removed") {
+		t.Fatalf("CHARTER_PUBLISHERS set: %v", err)
 	}
 }
 

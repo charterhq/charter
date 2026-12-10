@@ -62,7 +62,8 @@ func (e *Engine) Runs(ctx context.Context, scope access.Scope, agent, status str
 }
 
 // RunDoc is a run with its usage, stages and waits, as GET /v1/runs/{id} gives it. A run out of the
-// scope is ErrRunNotFound, the same as one that does not exist.
+// scope is ErrRunNotFound, the same as one that does not exist; a service token sees the runs it
+// handed in.
 func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (json.RawMessage, error) {
 	platform, owners := scopeArgs(scope)
 	// usage is what the columns of the run sum up, in the shape of driver.Usage
@@ -70,7 +71,7 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 	err := e.pool.QueryRow(ctx, `
 		SELECT tokens_in, tokens_out, tokens_cached, tokens_reasoning, tool_calls, tool_errors, cost, cost_unknown,
 		       model, provider, finish_reason
-		FROM runs r WHERE r.id = $3 AND `+runSeen, platform, owners, id).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens,
+		FROM runs r WHERE r.id = $3 AND (`+runSeen+` OR $4 <> '' AND r.accepted_token = $4)`, platform, owners, id, scope.Token()).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens,
 		&u.ReasoningTokens, &u.ToolCalls, &u.ToolErrors, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FinishReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrRunNotFound

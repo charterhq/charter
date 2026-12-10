@@ -265,10 +265,12 @@ type objectRow struct {
 	Attrs, State                  map[string]any
 	Rev, LastSeq                  int64
 	Stage, CreatedBy              string
-	CreatedAt, UpdatedAt          time.Time
-	ArchivedAt                    *time.Time
-	Spec                          ObjectSpec
-	Fields                        []object.Field
+	// CreatedAccount is the account that created the object; uuid.Nil before accounts and from chats.
+	CreatedAccount       uuid.UUID
+	CreatedAt, UpdatedAt time.Time
+	ArchivedAt           *time.Time
+	Spec                 ObjectSpec
+	Fields               []object.Field
 }
 
 // loadObject reads an object; forUpdate locks its row in tx. The schema is the current version's:
@@ -286,15 +288,19 @@ func (e *Engine) loadObject(ctx context.Context, q interface {
 		lock = " FOR UPDATE OF o"
 	}
 	var attrs, state, spec []byte
+	var created *uuid.UUID
 	err = q.QueryRow(ctx, `
-		SELECT o.id, o.agent, o.connection, o.key, o.title, o.attrs, o.state, o.rev, o.last_seq, o.stage, o.created_by,
+		SELECT o.id, o.agent, o.connection, o.key, o.title, o.attrs, o.state, o.rev, o.last_seq, o.stage, o.created_by, o.created_account,
 		       o.created_at, o.updated_at, o.archived_at,
 		       coalesce((SELECT v.package -> 'object' FROM agent_versions v
 		                 WHERE v.agent = o.agent AND v.applied_at IS NOT NULL ORDER BY v.applied_at DESC LIMIT 1), 'null'::jsonb)
 		FROM objects o WHERE o.id = $1`+lock, oid).Scan(&o.ID, &o.Agent, &o.Connection, &o.Key, &o.Title, &attrs, &state,
-		&o.Rev, &o.LastSeq, &o.Stage, &o.CreatedBy, &o.CreatedAt, &o.UpdatedAt, &o.ArchivedAt, &spec)
+		&o.Rev, &o.LastSeq, &o.Stage, &o.CreatedBy, &created, &o.CreatedAt, &o.UpdatedAt, &o.ArchivedAt, &spec)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return o, ErrObjectNotFound
+	}
+	if created != nil {
+		o.CreatedAccount = *created
 	}
 	if err != nil {
 		return o, err
@@ -755,7 +761,7 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
-	if ps := e.fieldChecks(o.Fields, state, changed); len(ps) > 0 {
+	if ps := e.fieldChecks(ctx, o.Fields, state, changed, o.CreatedAccount); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
 	if len(changed) == 0 && len(skipped) == 0 {
@@ -1156,7 +1162,7 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 	if source == "" {
 		return "", 0, false, fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoWebSource)
 	}
-	id, dup, err := e.converse(ctx, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
+	id, dup, err := e.converse(ctx, nil, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
 		Conversation: c.ID, MessageID: messageID, Author: author, Groups: groups, Text: text,
 		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()})
 	if err != nil {
@@ -1336,7 +1342,7 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	if ps := e.fieldChecks(o.Fields, res.State, opFields(ops)); len(ps) > 0 {
+	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	return ""

@@ -64,8 +64,12 @@ type draftRow struct {
 	By     string
 	// ApprovedKind is who approved: a person, a token of the core (system) or nobody yet.
 	ApprovedKind string
-	Approval     bool       // false: the scenario acts without approval
-	CalledAt     *time.Time // the action call started; set before the call, never cleared after it ran
+	// ApprovedAccount is the account that approved, nil without one; ApprovedPlatform says it
+	// approved as the platform.
+	ApprovedAccount  *uuid.UUID
+	ApprovedPlatform bool
+	Approval         bool       // false: the scenario acts without approval
+	CalledAt         *time.Time // the action call started; set before the call, never cleared after it ran
 }
 
 // Kinds of who approved a draft (drafts.approved_kind).
@@ -77,10 +81,10 @@ const (
 func (e *Engine) loadDraft(ctx context.Context, runID uuid.UUID) (draftRow, bool, error) {
 	var d draftRow
 	err := e.pool.QueryRow(ctx, `
-		SELECT d.id, d.action, d.result, d.approved_by, d.approved_kind,
+		SELECT d.id, d.action, d.result, d.approved_by, d.approved_kind, d.approved_account, d.approved_platform,
 		       EXISTS (SELECT 1 FROM waits w WHERE w.draft_id = d.id), d.called_at
 		FROM drafts d WHERE d.run_id = $1 ORDER BY d.created_at DESC LIMIT 1`, runID).
-		Scan(&d.ID, &d.Action, &d.Result, &d.By, &d.ApprovedKind, &d.Approval, &d.CalledAt)
+		Scan(&d.ID, &d.Action, &d.Result, &d.By, &d.ApprovedKind, &d.ApprovedAccount, &d.ApprovedPlatform, &d.Approval, &d.CalledAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, false, nil
 	}

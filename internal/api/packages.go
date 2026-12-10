@@ -5,6 +5,10 @@ import (
 	"io"
 	"net/http"
 
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/access"
+
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/publish"
@@ -15,19 +19,48 @@ import (
 
 // publish takes a package as tar.gz, checks it like agentctl validate and stores the version.
 // Re-publishing the same version with the same content is a no-op; with other content it is refused.
+// An account publishes its own agents and new names; the platform any agent, and a new name for the
+// owner it names. Someone else's name is refused before skills are fetched.
 //
-//	POST /v1/packages?git_sha=<sha>   body: tar.gz of the package directory
-//	POST /v1/packages?dry_run=true    checks it and fetches its skills, stores nothing
+//	POST /v1/packages?git_sha=<sha>&owner=<account id>   body: tar.gz of the package directory
+//	POST /v1/packages?dry_run=true                       checks it and fetches its skills, stores nothing
 func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
-	who := caller(r.Context())
-	if !s.Publishers[who] {
-		writeErr(w, http.StatusForbidden, "caller "+who+" may not publish packages")
+	ctx := r.Context()
+	who, sc := caller(ctx), s.scope(ctx)
+	if !sc.Platform() && sc.Account() == uuid.Nil {
+		writeErrCode(w, http.StatusForbidden, "forbidden", "a service token does not publish packages")
 		return
 	}
 	fsys, err := pkg.Unpack(io.LimitReader(r.Body, 64<<20))
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	head, problems := pkg.Load(fsys)
+	if problems != nil {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "package has problems", "problems": problems})
+		return
+	}
+	m := head.Agent.Metadata
+	owner, ok := s.packageOwner(w, r, sc)
+	if !ok {
+		return
+	}
+	name, err := s.agents().CheckName(ctx, sc, m.Name, owner, s.ToolKeys)
+	if writeNameErr(w, err) {
+		return
+	}
+	if err != nil {
+		s.Log.Error("publish", "agent", m.Name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	if !name.Exists && owner == uuid.Nil {
+		writeErrCode(w, http.StatusUnprocessableEntity, "owner_required", "a new agent needs an owner: ?owner=<account id>")
+		return
+	}
+	if name.Exists {
+		owner = name.Owner
 	}
 	dry := r.URL.Query().Get("dry_run") == "true"
 	fetch := publish.FetchKeep
@@ -40,7 +73,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		res.By = who
 		sk = &res
 	}
-	l, problems, err := publish.FromFS(r.Context(), fsys, s.formatNames(), sk, fetch)
+	l, problems, err := publish.FromFS(ctx, fsys, s.formatNames(), sk, fetch)
 	if problems != nil {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "package has problems", "problems": problems})
 		return
@@ -60,9 +93,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	p, stored, src := l.Package, l.Stored, l.Source
 	if dry {
-		m := p.Agent.Metadata
-		out := map[string]any{"agent": m.Name, "version": m.Version, "dry_run": true, "skills": skillsOrEmpty(l.Skills),
-			"warnings": append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...)}
+		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
+			"skills": skillsOrEmpty(l.Skills), "warnings": append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...)}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -70,8 +102,10 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if sha == "" {
 		sha = "api"
 	}
-	m := p.Agent.Metadata
-	id, err := registry.ApplySource(r.Context(), s.Pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored)
+	id, err := s.agents().Publish(ctx, sc, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: owner}, m.Version, sha, src, stored, actor(ctx))
+	if writeNameErr(w, err) {
+		return
+	}
 	if errors.Is(err, registry.ErrVersionChanged) {
 		writeErrCode(w, http.StatusConflict, "version_changed", err.Error())
 		return
@@ -87,7 +121,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Log != nil {
 		s.Log.Info("package published", "agent", m.Name, "version", m.Version, "version_id", id, "by", who, "git_sha", sha)
 	}
-	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "skills": skillsOrEmpty(l.Skills)}
+	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "owner": owner, "new": !name.Exists,
+		"skills": skillsOrEmpty(l.Skills)}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	for _, msg := range l.Warnings {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
@@ -104,6 +139,52 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		out["warnings"] = warnings
 	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// packageOwner is the owner a new agent of the caller gets: the account of the caller, or for the
+// platform the account it names in ?owner= (uuid.Nil when it names none). Only the platform names one.
+func (s *Server) packageOwner(w http.ResponseWriter, r *http.Request, sc access.Scope) (uuid.UUID, bool) {
+	ref := r.URL.Query().Get("owner")
+	if !sc.Platform() {
+		if ref != "" && ref != sc.Account().String() {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "only the platform names the owner of a new agent")
+			return uuid.Nil, false
+		}
+		return sc.Account(), true
+	}
+	if ref == "" {
+		return uuid.Nil, true
+	}
+	id, err := uuid.Parse(ref)
+	if err != nil {
+		writeErrCode(w, http.StatusBadRequest, "bad_owner", "owner is an account id")
+		return uuid.Nil, false
+	}
+	known, err := s.accounts().Exists(r.Context(), id)
+	if err != nil {
+		s.Log.Error("publish", "owner", id, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return uuid.Nil, false
+	}
+	if !known {
+		writeErrCode(w, http.StatusUnprocessableEntity, "unknown_account", "no account "+ref)
+		return uuid.Nil, false
+	}
+	return id, true
+}
+
+// writeNameErr answers a refusal of registry.CheckName: someone else's name or a name the registry
+// of integrations gives access to.
+func writeNameErr(w http.ResponseWriter, err error) bool {
+	switch {
+	case errors.Is(err, registry.ErrNameTaken):
+		writeErrCode(w, http.StatusConflict, "name_taken", err.Error())
+	case errors.Is(err, registry.ErrToolKey):
+		writeErrCode(w, http.StatusConflict, "tool_key", err.Error())
+	default:
+		return false
+	}
+	return true
 }
 
 // formatNames are the webhook formats of the installation besides raw.

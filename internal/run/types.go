@@ -60,6 +60,8 @@ type Envelope struct {
 	Payload      json.RawMessage `json:"payload"`
 	// Trace is fixed at accept time; see package telemetry.
 	Trace telemetry.Trace `json:"trace"`
+	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
+	Intake *Intake `json:"-"`
 }
 
 type Trigger struct {

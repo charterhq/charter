@@ -18,7 +18,7 @@ The files:
 | `scenarios/<s>/eval/cases/<case>.yml` | one file per case of the brief |
 | `connections/<team>.yml` | where and how the agent is switched on |
 
-Names: the agent name is `extends` when it is set, otherwise a short lowercase name of the work with hyphens (`billing-sorter`); the scenario name is a verb (`sort`, `triage`, `digest`). Write `team: default` and `owner: unassigned` – people set them when they publish. `version: 0.1.0` for a new agent; for `extends`, find the agent in the catalog and write its version with the minor number raised by one (`0.3.0` → `0.4.0`): publishing the same version with other files is refused.
+Names: the agent name is `extends` when it is set, otherwise a short lowercase name of the work with hyphens (`billing-sorter`); the scenario name is a verb (`sort`, `triage`, `digest`). Write `team: default` and `owner: unassigned` – people set them when they publish. `version: 0.1.0` for a new agent; for `extends`, find the agent in the catalog and write its version with the minor number raised by one (`0.3.0` → `0.4.0`): publishing the same version with other files is refused. Agent names are global: when the package is refused with `name_taken`, the name belongs to someone else's agent – keep the package, give it another short name of the same work (`billing-sorter-2` is not a name, `invoice-sorter` is) and tell the person in `reply` which name you took.
 
 ## agent.yml
 

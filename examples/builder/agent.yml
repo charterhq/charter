@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.9.5
+  version: 0.9.6
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -46,7 +46,7 @@ spec:
         result_artifacts: .artifacts
         checks: object/publish-checks.tmpl
         label: Publish
-        hint: The agent goes to this installation in shadow; a person who may publish confirms it.
+        hint: The agent goes to this installation in shadow and becomes yours; you or the platform confirm it.
     views:
       - {id: design, title: Design, template: object/design.md.tmpl}
       - {id: readiness, title: Readiness, template: object/readiness.md.tmpl}

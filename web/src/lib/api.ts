@@ -177,7 +177,6 @@ export type PublishSummary = {
   agent: string;
   version: string;
   new: boolean;
-  overwrites?: string;
   connections: { name: string; status: string }[];
   launches: string[];
   tools: { tool: string; functions: string[] }[];

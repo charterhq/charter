@@ -120,8 +120,8 @@ func publishCode(err error) string {
 	return ""
 }
 
-// A person publishes the package an object holds: the wait shows what the package will do, only a
-// publisher confirms it, the version, its artifact and the new stage are written together, the
+// A person publishes the package an object holds: the wait shows what the package will do, the
+// creator of the object confirms it and owns the new agent, the version, its artifact and the new stage are written together, the
 // connections stay in shadow and the version remembers the object.
 func TestPublish(t *testing.T) {
 	pool := newDB(t)
@@ -149,11 +149,8 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("snapshot waits %+v", snap.Waits)
 	}
 
-	if code := publishCode(eng.CheckPublisher(ctx, w.ID, "alice", false, false)); code != "not_publisher" {
-		t.Fatalf("a person who may not publish: %q", code)
-	}
-	if err := eng.CheckPublisher(ctx, w.ID, "alice", true, false); err != nil {
-		t.Fatalf("a new agent, a publisher: %v", err)
+	if err := eng.CheckPublish(ctx, w.ID, people["alice"], false); err != nil {
+		t.Fatalf("a new agent, the creator of the draft: %v", err)
 	}
 	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
@@ -172,7 +169,7 @@ func TestPublish(t *testing.T) {
 		WHERE v.agent = 'ticket-triage' AND v.version = '1.0.0'`).Scan(&source, &by, &owner); err != nil {
 		t.Fatal(err)
 	}
-	if source != obj.ID || by != "alice" || owner != "platform" { // the owner from the draft: slice 4 of 016
+	if source != obj.ID || by != "alice" || owner != "alice" {
 		t.Fatalf("version from %s by %s, owner %s", source, by, owner)
 	}
 	var outcome string
@@ -186,37 +183,31 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("audit rows %d", audits)
 	}
 
-	// over an existing agent: a stranger may not, the owner of the draft it came from and the platform may
-	obj2 := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", func(p, c string) string {
+	// the next version from another draft of the owner; the platform may confirm it too
+	obj2 := draftWith(t, eng, "alice", exampleFiles(t, "ticket-triage", func(p, c string) string {
 		return strings.Replace(c, "version: 1.0.0", "version: 1.1.0", 1)
 	}))
-	run2, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, as("bob"))
+	run2, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, as("alice"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	opened2 := waitEvent(t, eng, obj2.ID, "wait.opened")
 	var w2 run.WaitView
 	_ = json.Unmarshal(opened2.Data, &w2)
-	if w2.Summary == nil || w2.Summary.New || w2.Summary.Overwrites != "ticket-triage" {
-		t.Fatalf("a next version from a draft of another owner: %+v", w2.Summary)
+	if w2.Summary == nil || w2.Summary.New {
+		t.Fatalf("a next version: %+v", w2.Summary)
 	}
-	if code := publishCode(eng.CheckPublisher(ctx, w2.ID, "bob", true, false)); code != "name_taken" {
-		t.Fatalf("a stranger over an existing agent: %q", code)
-	}
-	if err := eng.CheckPublisher(ctx, w2.ID, "alice", true, false); err != nil {
-		t.Fatalf("the owner of the draft the agent came from: %v", err)
-	}
-	if err := eng.CheckPublisher(ctx, w2.ID, "carol", true, true); err != nil {
+	if err := eng.CheckPublish(ctx, w2.ID, people["carol"], true); err != nil {
 		t.Fatalf("the platform: %v", err)
 	}
-	if err := eng.ResolveAsOwner(ctx, w2.ID, as("bob"), w2.Fingerprint, true, false); err != nil {
+	if err := eng.ResolveAsOwner(ctx, w2.ID, as("alice"), w2.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, run2); status != run.StatusOK {
 		t.Fatalf("status %s: %s", status, runError(t, pool, run2))
 	}
 	_ = pool.QueryRow(ctx, `SELECT o.username FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = 'ticket-triage'`).Scan(&owner)
-	if owner != "platform" {
+	if owner != "alice" {
 		t.Fatalf("the next version must keep the owner of the agent: %s", owner)
 	}
 }

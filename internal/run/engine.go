@@ -247,7 +247,8 @@ func (e *Engine) Stop(ctx context.Context) error { return e.client.Stop(ctx) }
 // StopAndCancel cancels running steps; they are retried by the next engine.
 func (e *Engine) StopAndCancel(ctx context.Context) error { return e.client.StopAndCancel(ctx) }
 
-// Accept creates a run for a launch. A repeated delivery returns the existing run.
+// Accept creates a run for a launch. A repeated delivery returns the existing run, to a caller that
+// sees it. A launch through the API (env.Intake) is checked before anything of the agent is read.
 func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelope) (runID string, duplicate bool, err error) {
 	env = e.maskEnvelope(env)
 	if env.ReceivedAt.IsZero() {
@@ -261,6 +262,9 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		return "", false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := checkIntake(ctx, tx, env.Intake, agent); err != nil {
+		return "", false, err
+	}
 
 	var versionID uuid.UUID
 	var pkgJSON []byte
@@ -304,9 +308,17 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		if tag.RowsAffected() == 0 {
 			_ = tx.Rollback(ctx)
 			var existing uuid.UUID
-			err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND source = $2 AND delivery_id = $3`,
-				agent, env.Trigger.Source, env.DeliveryID).Scan(&existing)
-			return existing.String(), true, err
+			if err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND source = $2 AND delivery_id = $3`,
+				agent, env.Trigger.Source, env.DeliveryID).Scan(&existing); err != nil {
+				return "", false, err
+			}
+			// the run of a delivery is told only to whom it is visible (FR-029)
+			if seen, err := duplicateSeen(ctx, e.pool, env.Intake, existing); err != nil {
+				return "", false, err
+			} else if !seen {
+				return "", false, ErrDuplicateUnseen
+			}
+			return existing.String(), true, nil
 		}
 	}
 	if env.Conversation != nil {
@@ -436,12 +448,12 @@ func hasTrigger(p Package, c Connection, typ, source string) bool {
 // Converse takes a message for an agent: the connection must bind the source, the author must be
 // allowed, the source must start exactly one scenario.
 func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool, error) {
-	return e.converse(ctx, m, Object{})
+	return e.converse(ctx, nil, m, Object{})
 }
 
 // converse takes a message; obj is the business object a conversation is about, or nothing: then
 // the conversation is the object (a chat thread).
-func (e *Engine) converse(ctx context.Context, m driver.Incoming, obj Object) (string, bool, error) {
+func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object) (string, bool, error) {
 	scenarios, ct, err := e.Route(ctx, m.Agent, m.Connection, "message", m.Source)
 	if err != nil {
 		return "", false, err
@@ -473,6 +485,7 @@ func (e *Engine) converse(ctx context.Context, m driver.Incoming, obj Object) (s
 		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links},
 		Payload:      payload,
 		Trace:        telemetry.New(""),
+		Intake:       in,
 	}
 	if m.Reply.Channel != "" {
 		reply := m.Reply
@@ -530,7 +543,7 @@ func Fingerprint(action json.RawMessage) (string, error) {
 // Resolve answers an approval wait. approve=false rejects the draft.
 //
 // A channel driver calls it when a person presses a button: the channel vouches for the person.
-// A publication of a package is not confirmed from a chat: the publisher and the summary are checked
+// A publication of a package is not confirmed from a chat: who confirms and the summary are checked
 // only in the UI and the API.
 func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
 	if approve {
@@ -542,13 +555,27 @@ func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, ap
 			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
 		}
 	}
-	return e.resolve(ctx, waitID, by, uuid.Nil, fingerprint, approve, false, approvedByPerson)
+	return e.resolve(ctx, waitID, Approver{Name: by}, fingerprint, approve, false, approvedByPerson)
+}
+
+// Approver is who answers a wait: the name, the account (uuid.Nil without one) and whether as the
+// platform. A publication without a creator of its object belongs to the account of who approved.
+type Approver struct {
+	Name     string
+	Account  uuid.UUID
+	Platform bool
 }
 
 // ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
 // which an access with approval: required does not take.
 func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, by, uuid.Nil, fingerprint, approve, false, approvedBySystem)
+	return e.ResolveAsToken(ctx, waitID, Approver{Name: by}, fingerprint, approve)
+}
+
+// ResolveAsToken is ResolveAsSystem for a token of the API: its account and platform role go with
+// the approval.
+func (e *Engine) ResolveAsToken(ctx context.Context, waitID string, a Approver, fingerprint string, approve bool) error {
+	return e.resolve(ctx, waitID, a, fingerprint, approve, false, approvedBySystem)
 }
 
 // ResolveAsOwner answers a wait for a person logged in to the UI: an approver by account on the
@@ -556,10 +583,16 @@ func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint st
 // is a person who answers any wait of the agent: its owner or the platform; the rule of the package
 // that the approver is not the initiator holds for them too.
 func (e *Engine) ResolveAsOwner(ctx context.Context, waitID string, who audit.Actor, fingerprint string, approve, any bool) error {
-	return e.resolve(ctx, waitID, who.Name, who.Account, fingerprint, approve, !any, approvedByPerson)
+	return e.ResolveAsPerson(ctx, waitID, Approver{Name: who.Name, Account: who.Account}, fingerprint, approve, any)
 }
 
-func (e *Engine) resolve(ctx context.Context, waitID, by string, account uuid.UUID, fingerprint string, approve, owner bool, kind string) error {
+// ResolveAsPerson is ResolveAsOwner with the platform role of the person.
+func (e *Engine) ResolveAsPerson(ctx context.Context, waitID string, a Approver, fingerprint string, approve, any bool) error {
+	return e.resolve(ctx, waitID, a, fingerprint, approve, !any, approvedByPerson)
+}
+
+func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerprint string, approve, owner bool, kind string) error {
+	by, account := a.Name, a.Account
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -627,8 +660,9 @@ func (e *Engine) resolve(ctx context.Context, waitID, by string, account uuid.UU
 		return err
 	}
 	if approve {
-		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3 FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
-			waitID, by, kind); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3, approved_account = $4, approved_platform = $5
+			FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
+			waitID, by, kind, nullAccount(account), a.Platform); err != nil {
 			return err
 		}
 	}
@@ -807,12 +841,13 @@ type newRun struct {
 func insertRun(ctx context.Context, tx pgx.Tx, n newRun) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
-		                  state, received_at, object_id, trigger_type, shadow, steps, state_changed_at, outcomes_declared)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 0, now(),
+		                  state, received_at, object_id, trigger_type, shadow, accepted_token, accepted_account,
+		                  steps, state_changed_at, outcomes_declared)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, now(),
 		        coalesce((SELECT jsonb_array_length(package -> 'scenarios' -> $4::text -> 'outcomes') > 0
 		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false))`,
 		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
-		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow); err != nil {
+		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow, acceptedToken(n.Env.Intake), acceptedAccount(n.Env.Intake)); err != nil {
 		return err
 	}
 	_, err := tx.Exec(ctx, `

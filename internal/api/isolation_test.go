@@ -19,7 +19,7 @@ import (
 // isolationPending are the routes of the classes own, agent and object the matrix does not call, with
 // the slice of spec 016 that brings them or the test that covers them. The list only shrinks.
 var isolationPending = map[string]string{
-	"POST /v1/packages": "slice 4: the publisher checks the name and the owner",
+	"POST /v1/packages": "bearer only: a token with an owner in slice 6 (T066); TestPublish, TestCheckName",
 	"POST /v1/eval":     "slice 6: a token with an owner",
 	// a stream answers with its headers and stays open: TestObjectStreamEnds covers it
 	"GET /v1/objects/{id}/events": "TestObjectStreamEnds",
@@ -216,8 +216,9 @@ func TestIsolationMatrix(t *testing.T) {
 				t.Errorf("%s as %s: %d %s", route, who, code, body)
 			}
 		}
-		// a service token reads nothing
-		if code, body := do(nil, "hook-token", c.method, c.path, c.body); code != http.StatusForbidden {
+		// a service token reads nothing; a run by id only if it handed it in (TestIntakeOfServiceTokens)
+		code, body = do(nil, "hook-token", c.method, c.path, c.body)
+		if route == "GET /v1/runs/{id}" && (code != http.StatusNotFound || body != notFound) || route != "GET /v1/runs/{id}" && code != http.StatusForbidden {
 			t.Errorf("%s as a service token: %d %s", route, code, body)
 		}
 	}

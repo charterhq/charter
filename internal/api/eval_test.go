@@ -46,7 +46,7 @@ func evalServer(t *testing.T, outputs ...string) (*httptest.Server, *stub.Model)
 		t.Fatal(err)
 	}
 	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"ci-token": "gitlab-ci", "cli-token": "lead"},
-		Publishers: map[string]bool{"gitlab-ci": true}, Platform: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
+		Platform: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	evalPools[srv] = pool

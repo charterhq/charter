@@ -25,7 +25,6 @@ func TestApplyIntegrationsRights(t *testing.T) {
 	store, _ := secret.NewStore(secret.StoreConfig{})
 	s.Tokens["ci-install-token-0001"] = "ci-installation"
 	s.Tokens["publisher-token-0001"] = "gitlab-ci"
-	s.Publishers = map[string]bool{"gitlab-ci": true}
 	s.Appliers = map[string]bool{"ci-installation": true}
 	s.Integrations = integration.Env{Store: store}
 	post := func(token, query, body string) (int, map[string]any) {

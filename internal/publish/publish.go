@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -157,7 +158,7 @@ type Publisher struct {
 	// ToolKeys says whether the registry of integrations knows a name already (access, agents of a
 	// server, an own key by template): a new agent may not take it, it would get what is meant for
 	// another. nil knows no names.
-	ToolKeys func(ctx context.Context, name string) (bool, error)
+	ToolKeys registry.ToolKeys
 	// Warnings are what the installation says of the tools of a package (refs without a server,
 	// functions without access); nil says nothing.
 	Warnings func(agent string, stored []byte) []string
@@ -192,65 +193,65 @@ func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fet
 	return l, nil
 }
 
-// current is what the registry holds for an agent now.
-type current struct {
-	exists       bool
-	sourceObject *uuid.UUID
-	connections  map[string]string // name → status
-}
-
-func readCurrent(ctx context.Context, q pgx.Tx, agent string) (current, error) {
-	var c current
+// current is the connections of the current version of an agent: name → status.
+func readCurrent(ctx context.Context, q pgx.Tx, agent string) (map[string]string, error) {
 	var pkgJSON []byte
 	err := q.QueryRow(ctx, `
-		SELECT v.source_object, v.package FROM agents a
-		LEFT JOIN LATERAL (SELECT source_object, package FROM agent_versions
-			WHERE agent = a.name AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1) v ON true
-		WHERE a.name = $1`, agent).Scan(&c.sourceObject, &pkgJSON)
+		SELECT package FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL
+		ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&pkgJSON)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return c, nil
+		return map[string]string{}, nil
 	}
 	if err != nil {
-		return c, err
+		return nil, err
 	}
-	c.exists = true
 	var stored run.Package
 	if len(pkgJSON) > 0 {
 		if err := json.Unmarshal(pkgJSON, &stored); err != nil {
-			return c, err
+			return nil, err
 		}
 	}
-	c.connections = map[string]string{}
+	out := map[string]string{}
 	for name, conn := range stored.Connections {
-		c.connections[name] = conn.Status
+		out[name] = conn.Status
 	}
-	return c, nil
+	return out, nil
 }
 
-// check runs every refusal that does not depend on who confirms, in q, and makes the summary.
-func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent string, objectID uuid.UUID) (run.PublishSummary, error) {
+// NameError turns a refusal of registry.CheckName into a refusal of a publication; other errors
+// stay as they are.
+func NameError(err error) error {
+	switch {
+	case errors.Is(err, registry.ErrNameTaken):
+		return &run.PublishError{Code: "name_taken", Msg: err.Error()}
+	case errors.Is(err, registry.ErrToolKey):
+		return &run.PublishError{Code: "tool_key", Msg: err.Error()}
+	}
+	return err
+}
+
+// check runs every refusal of the publication, in q, and makes the summary. The name goes first:
+// someone else's agent is refused before anything else of it is read.
+func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publication) (run.PublishSummary, error) {
 	m := l.Package.Agent.Metadata
-	if m.Name == objectAgent {
+	if m.Name == pub.ObjectAgent {
 		return run.PublishSummary{}, &run.PublishError{Code: "self_target", Msg: "the package is named " + m.Name + ", the agent that writes it"}
+	}
+	// an owner not known yet (a draft without an account before it is confirmed): the confirmation
+	// checks whose the name is, here only a new name is checked against the registry of integrations
+	platform := pub.Platform || pub.Owner == uuid.Nil
+	name, err := registry.CheckName(ctx, q, m.Name, pub.Owner, platform, p.ToolKeys)
+	if err != nil {
+		return run.PublishSummary{}, NameError(err)
 	}
 	cur, err := readCurrent(ctx, q, m.Name)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
-	if !cur.exists && p.ToolKeys != nil {
-		known, err := p.ToolKeys(ctx, m.Name)
-		if err != nil {
-			return run.PublishSummary{}, &run.PublishError{Code: "tool_key", Msg: "cannot check the keys of " + m.Name + " now"}
-		}
-		if known {
-			return run.PublishSummary{}, &run.PublishError{Code: "tool_key",
-				Msg: "the integrations registry already has access or a key for " + m.Name + ": pick another name"}
-		}
-	}
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
-	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !cur.exists, ModelClass: l.Package.Agent.Spec.Model.Class,
+	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Connections: []run.PublishConnection{}, Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
 		Skills: []run.SkillInfo{}}
 	s.Skills = append(s.Skills, l.Skills...)
@@ -258,25 +259,9 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
-	// the line of drafts: the current version came from this draft, or from one an owner of this draft
-	// also owns (a draft made from the agent); anything else replaces someone else's agent
-	if cur.exists {
-		same := false
-		if cur.sourceObject != nil {
-			if err := q.QueryRow(ctx, `
-				SELECT $1::uuid = $2::uuid OR EXISTS (SELECT 1 FROM object_members a JOIN object_members b ON a.person = b.person
-				               WHERE a.object_id = $1::uuid AND b.object_id = $2::uuid AND a.role = 'owner' AND b.role = 'owner')`,
-				*cur.sourceObject, objectID).Scan(&same); err != nil {
-				return run.PublishSummary{}, err
-			}
-		}
-		if !same {
-			s.Overwrites = m.Name
-		}
-	}
 	for _, name := range sortedKeys(l.Package.Connections) {
 		c := l.Package.Connections[name]
-		if c.Spec.Status == "active" && cur.connections[name] != "active" {
+		if c.Spec.Status == "active" && cur[name] != "active" {
 			return run.PublishSummary{}, &run.PublishError{Code: "active_connection",
 				Msg: "connection " + name + " is active: a package published from an object starts in shadow"}
 		}
@@ -302,7 +287,8 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, objectAgent s
 			  AND v.package -> 'agent' -> 'spec' -> 'identities' @> jsonb_build_array(jsonb_build_object('system', $2::text, 'account', $3::text))
 			LIMIT 1`, m.Name, id.System, id.Account).Scan(&other)
 		if err == nil {
-			return run.PublishSummary{}, &run.PublishError{Code: "identity_taken", Msg: id.System + ":" + id.Account + " is the account of " + other}
+			// the other agent is not named: it may be someone else's
+			return run.PublishSummary{}, &run.PublishError{Code: "identity_taken", Msg: id.System + ":" + id.Account + " is the account of another agent"}
 		}
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return run.PublishSummary{}, err
@@ -322,14 +308,19 @@ func registryErr(err error) error {
 	return err
 }
 
-// Check says whether the files load as a package; the registry is not read.
-func (p *Publisher) Check(files []run.PublishFile) error {
-	_, err := p.load(context.Background(), files, FetchNone)
-	return err
+// Check says whether the files load as a package and, for an owner, whether the name is free or the
+// owner's (the registry of integrations included); uuid.Nil reads no registry.
+func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uuid.UUID) error {
+	l, err := p.load(ctx, files, FetchNone)
+	if err != nil || owner == uuid.Nil {
+		return err
+	}
+	_, err = registry.CheckName(ctx, p.Pool, l.Package.Agent.Metadata.Name, owner, false, p.ToolKeys)
+	return NameError(err)
 }
 
 // Prepare checks the files against the registry without writing and says what publishing them does.
-func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, objectAgent string, objectID uuid.UUID) (run.PublishSummary, error) {
+func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
 	l, err := p.load(ctx, files, FetchDry)
 	if err != nil {
 		return run.PublishSummary{}, err
@@ -339,51 +330,31 @@ func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, object
 		return run.PublishSummary{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	return p.check(ctx, tx, l, objectAgent, objectID)
-}
-
-// MayPublish: anyone who may publish may publish a new agent; over an existing one only the platform
-// or a current owner of the object its version came from.
-func (p *Publisher) MayPublish(ctx context.Context, files []run.PublishFile, by string, platform bool) error {
-	if platform {
-		return nil
-	}
-	l, err := p.load(ctx, files, FetchNone)
-	if err != nil {
-		return err
-	}
-	name := l.Package.Agent.Metadata.Name
-	var exists, owner bool
-	if err := p.Pool.QueryRow(ctx, `
-		SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1),
-		       EXISTS (SELECT 1 FROM agent_versions v JOIN object_members m ON m.object_id = v.source_object
-		               WHERE v.agent = $1 AND v.applied_at = (SELECT max(applied_at) FROM agent_versions WHERE agent = $1)
-		                 AND m.person = $2 AND m.role = 'owner')`, name, by).Scan(&exists, &owner); err != nil {
-		return err
-	}
-	if exists && !owner {
-		return &run.PublishError{Code: "name_taken", Msg: "agent " + name + " exists: only the platform or an owner of the draft it came from publishes over it"}
-	}
-	return nil
+	return p.check(ctx, tx, l, pub)
 }
 
 // Publish stores the version in tx, under a lock of the agent's row: two publications of one name do
-// not pass each other. The team and the owner of an existing agent stay; a new one is owned by who
-// confirmed it.
-func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, objectID uuid.UUID, by string) (json.RawMessage, error) {
+// not pass each other. The team and the owner of an existing agent stay; a new one is owned by
+// pub.Owner (the service account without one).
+func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, pub run.Publication) (json.RawMessage, error) {
+	// the files are read without skills first: a name of someone else is refused before any git is read
+	head, err := p.load(ctx, files, FetchNone)
+	if err != nil {
+		return nil, err
+	}
+	m := head.Package.Agent.Metadata
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, m.Name); err != nil {
+		return nil, err
+	}
+	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
+		return nil, NameError(err)
+	}
 	l, err := p.load(ctx, files, FetchKeep)
 	if err != nil {
 		return nil, err
 	}
-	m := l.Package.Agent.Metadata
-	var objectAgent string
-	if err := tx.QueryRow(ctx, `SELECT agent FROM objects WHERE id = $1`, objectID).Scan(&objectAgent); err != nil {
-		return nil, err
-	}
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, m.Name); err != nil {
-		return nil, err
-	}
-	s, err := p.check(ctx, tx, l, objectAgent, objectID)
+	objectID, by := pub.ObjectID, pub.By
+	s, err := p.check(ctx, tx, l, pub)
 	if err != nil {
 		return nil, err
 	}
@@ -392,14 +363,18 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 		return nil, err
 	}
 	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
-	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, l.Source, l.Stored,
+	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: pub.Owner}, m.Version, sha, l.Source, l.Stored,
 		registry.Origin{Object: &objectID, PublishedBy: by})
 	if err != nil {
 		return nil, registryErr(err)
 	}
-	details, _ := json.Marshal(map[string]any{"version": m.Version, "object": objectID, "new": s.New, "overwrites": s.Overwrites})
-	if _, err := tx.Exec(ctx, `INSERT INTO audit (actor, action, target, details) VALUES ($1, 'package.publish', $2, $3)`,
-		by, m.Name, details); err != nil {
+	// two new agents of one name: the row is locked only once it exists, so whose it is now is checked
+	// after the write as well
+	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
+		return nil, NameError(err)
+	}
+	if err := audit.Write(ctx, tx, audit.Actor{Name: by, Account: pub.ByAccount}, "package.publish", m.Name,
+		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform}); err != nil {
 		return nil, err
 	}
 	url := ""

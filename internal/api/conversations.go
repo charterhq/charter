@@ -50,7 +50,7 @@ func (s *Server) converse(w http.ResponseWriter, r *http.Request) {
 	if m.Reply != nil {
 		in.Reply = *m.Reply
 	}
-	id, dup, err := s.Engine.Converse(r.Context(), in)
+	id, dup, err := s.Engine.ConverseAs(r.Context(), s.intake(r.Context()), in)
 	switch {
 	case errors.Is(err, driver.ErrForbidden):
 		writeErr(w, http.StatusForbidden, err.Error())

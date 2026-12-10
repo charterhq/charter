@@ -214,10 +214,11 @@ func TestPublishWithSkill(t *testing.T) {
 	r := newRepo(t)
 	r.push(t)
 	pool, res := setup(t, r)
-	s := &api.Server{Pool: pool, Tokens: map[string]string{"ci-token": "gitlab-ci"}, Publishers: map[string]bool{"gitlab-ci": true},
+	s := &api.Server{Pool: pool, Tokens: map[string]string{"ci-token": "gitlab-ci"}, Platform: map[string]bool{"gitlab-ci": true},
 		Skills: res, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
+	owner := testdb.Account(t, pool, "https://idp.example.com", "jane-sub", "jane.doe")
 	dir := t.TempDir()
 	for name, text := range map[string]string{
 		"agent.yml": `apiVersion: charter.dev/v1
@@ -256,7 +257,7 @@ spec:
 	}
 	post := func(query string) (int, map[string]any) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/packages?"+query, bytes.NewReader(archive))
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/packages?owner="+owner.String()+"&"+query, bytes.NewReader(archive))
 		req.Header.Set("Authorization", "Bearer ci-token")
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {

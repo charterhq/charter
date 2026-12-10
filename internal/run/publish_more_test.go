@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/publish"
@@ -42,9 +43,10 @@ func withVersion(v string) func(p, c string) string {
 	return func(p, c string) string { return strings.Replace(c, "version: 1.0.0", "version: "+v, 1) }
 }
 
-// The answers around one publication: a chat cannot confirm it, a token of the core confirms only as
-// a publisher, a repeated answer finds the wait closed and the version is one; the version names the
-// object and its revision; the same files through POST /v1/packages change nothing.
+// The answers around one publication: a chat cannot confirm it, a token of the core confirms a draft
+// whose creator has an account, a repeated answer finds the wait closed and the version is one; the
+// version names the object and its revision, the agent belongs to the creator of the draft; the same
+// files through POST /v1/packages change nothing.
 func TestPublishAnswers(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
@@ -59,11 +61,8 @@ func TestPublishAnswers(t *testing.T) {
 	if code := publishCode(eng.Resolve(ctx, w.ID, "alice", w.Fingerprint, true)); code != "chat_refused" {
 		t.Fatalf("an approval from a chat: %q", code)
 	}
-	if code := publishCode(eng.CheckPublisher(ctx, w.ID, "ci", false, true)); code != "not_publisher" {
-		t.Fatalf("a token of the core not in CHARTER_PUBLISHERS: %q", code)
-	}
-	if err := eng.CheckPublisher(ctx, w.ID, "ci", true, true); err != nil {
-		t.Fatalf("a token of the core in CHARTER_PUBLISHERS: %v", err)
+	if err := eng.CheckPublish(ctx, w.ID, uuid.Nil, false); err != nil {
+		t.Fatalf("a token of the core on a draft with a creator: %v", err)
 	}
 	if err := eng.ResolveAsSystem(ctx, w.ID, "ci", w.Fingerprint, true); err != nil {
 		t.Fatal(err)
@@ -76,6 +75,9 @@ func TestPublishAnswers(t *testing.T) {
 	}
 	if n := versions(t, pool, "ticket-triage"); n != 1 {
 		t.Fatalf("versions after a repeated approval: %d", n)
+	}
+	if owner := ownerOf(t, pool, "ticket-triage"); owner != people["alice"] {
+		t.Fatalf("the owner of a new agent is the creator of the draft, not who confirmed: %s", owner)
 	}
 	var sha, rev string
 	if err := pool.QueryRow(ctx, `SELECT v.git_sha, o.rev::text FROM agent_versions v JOIN objects o ON o.id = v.source_object
@@ -104,14 +106,25 @@ func TestPublishAnswers(t *testing.T) {
 	}
 }
 
-// Over an existing agent the summary warns when its current version comes from someone else's line of
-// drafts; an owner added to the draft of the current version later publishes the next one.
-func TestPublishLine(t *testing.T) {
+func ownerOf(t *testing.T, pool *pgxpool.Pool, agent string) uuid.UUID {
+	t.Helper()
+	var id uuid.UUID
+	if err := pool.QueryRow(context.Background(), `SELECT owner_id FROM agents WHERE name = $1`, agent).Scan(&id); err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+// Whose a name is: the owner publishes the next version from any draft of theirs; someone else's
+// draft is refused when the transition is asked for (name_taken, the owner not named); a draft
+// without an account of its creator is confirmed by the platform only, publishes over any agent
+// without changing its owner, and a new agent of it belongs to who confirmed.
+func TestPublishOwner(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
 	ctx := context.Background()
-	first, r1, w1 := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", nil))
+	_, r1, w1 := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", nil))
 	if err := eng.ResolveAsOwner(ctx, w1.ID, as("alice"), w1.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}
@@ -120,22 +133,66 @@ func TestPublishLine(t *testing.T) {
 	}
 
 	_, _, own := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", withVersion("1.1.0")))
-	if own.Summary == nil || own.Summary.New || own.Summary.Overwrites != "" {
-		t.Fatalf("a next version from a draft of the same owner: %+v", own.Summary)
+	if own.Summary == nil || own.Summary.New {
+		t.Fatalf("a next version from another draft of the owner: %+v", own.Summary)
 	}
-	_, _, other := openPublish(t, eng, "bob", exampleFiles(t, "ticket-triage", withVersion("1.2.0")))
-	if other.Summary == nil || other.Summary.Overwrites != "ticket-triage" {
-		t.Fatalf("a next version from someone else's draft: %+v", other.Summary)
+	other := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", withVersion("1.2.0")))
+	_, err := eng.StartTransition(ctx, other.ID, "published", other.Rev, as("bob"))
+	if code := publishCode(err); code != "name_taken" || strings.Contains(err.Error(), "alice") {
+		t.Fatalf("bob publishes over the agent of alice: %v", err)
 	}
 
-	if code := publishCode(eng.CheckPublisher(ctx, other.ID, "carol", true, false)); code != "name_taken" {
-		t.Fatalf("carol before she owns the draft: %q", code)
-	}
-	if _, err := pool.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by) VALUES ($1, 'carol', 'owner', 'alice')`, first.ID); err != nil {
+	// a draft from before accounts: no creator
+	old := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", withVersion("1.3.0")))
+	if _, err := pool.Exec(ctx, `UPDATE objects SET created_account = NULL WHERE id = $1`, old.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.CheckPublisher(ctx, other.ID, "carol", true, false); err != nil {
-		t.Fatalf("an owner added to the draft of the current version later: %v", err)
+	runID, err := eng.StartTransition(ctx, old.ID, "published", old.Rev, as("bob"))
+	if err != nil {
+		t.Fatalf("a draft without a creator waits for the platform: %v", err)
+	}
+	var w run.WaitView
+	if err := json.Unmarshal(waitEvent(t, eng, old.ID, "wait.opened").Data, &w); err != nil {
+		t.Fatal(err)
+	}
+	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["bob"], false)); code != "not_publisher" {
+		t.Fatalf("bob confirms a draft without a creator: %q", code)
+	}
+	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["dave"], true)); code != "" {
+		t.Fatalf("the platform confirms it: %q", code)
+	}
+	if err := eng.ResolveAsPerson(ctx, w.ID, run.Approver{Name: "dave", Account: people["dave"], Platform: true}, w.Fingerprint, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, runID); status != run.StatusOK {
+		t.Fatalf("status %s: %s", status, runError(t, pool, runID))
+	}
+	if owner := ownerOf(t, pool, "ticket-triage"); owner != people["alice"] {
+		t.Fatalf("the platform published over the agent of alice and changed its owner: %s", owner)
+	}
+
+	// a new agent of a draft without a creator belongs to who confirmed it
+	fresh := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", func(p, c string) string {
+		return strings.Replace(c, "name: ticket-triage", "name: ticket-triage-two", 1)
+	}))
+	if _, err := pool.Exec(ctx, `UPDATE objects SET created_account = NULL WHERE id = $1`, fresh.ID); err != nil {
+		t.Fatal(err)
+	}
+	runID, err = eng.StartTransition(ctx, fresh.ID, "published", fresh.Rev, as("bob"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(waitEvent(t, eng, fresh.ID, "wait.opened").Data, &w); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.ResolveAsPerson(ctx, w.ID, run.Approver{Name: "dave", Account: people["dave"], Platform: true}, w.Fingerprint, true, true); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, runID); status != run.StatusOK {
+		t.Fatalf("status %s: %s", status, runError(t, pool, runID))
+	}
+	if owner := ownerOf(t, pool, "ticket-triage-two"); owner != people["dave"] {
+		t.Fatalf("a new agent of a draft without a creator: owner %s, want who confirmed", owner)
 	}
 }
 
@@ -160,7 +217,7 @@ func TestPublishRegistryRefusals(t *testing.T) {
 	})); code != "identity_taken" {
 		t.Fatalf("the account of another agent: %q", code)
 	}
-	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "ticket-triage", Team: "support"}, "0.9.0", "x",
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "ticket-triage", Team: "support", OwnerID: people["alice"]}, "0.9.0", "x",
 		json.RawMessage(`{"object": {"schema": "{\"type\": \"object\", \"properties\": {\"a\": {\"type\": \"string\"}}}"}}`)); err != nil {
 		t.Fatal(err)
 	}

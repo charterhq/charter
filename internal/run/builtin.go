@@ -16,7 +16,9 @@ import (
 
 // A built-in action is one the core performs itself, named with "@". @publish turns the files of an
 // object into a version of the agent they describe, in this installation: an agent that writes
-// packages (a builder) and a person who may publish confirm it like any transition. The core checks
+// packages (a builder) and the creator of the object or the platform confirm it like any transition.
+// A new agent belongs to the creator of the object; an existing one takes a version from its owner
+// or the platform only. The core checks
 // the files when the person asks, again before the wait opens and once more before it writes; the
 // version, its artifact and the stage of the object are written in one transaction.
 
@@ -36,7 +38,6 @@ type PublishSummary struct {
 	Agent       string              `json:"agent"`
 	Version     string              `json:"version"`
 	New         bool                `json:"new"`
-	Overwrites  string              `json:"overwrites,omitempty"` // the agent whose current version came from elsewhere
 	Connections []PublishConnection `json:"connections"`
 	Launches    []string            `json:"launches"`
 	Tools       []PublishTool       `json:"tools"`
@@ -61,7 +62,8 @@ type PublishTool struct {
 }
 
 // PublishError is a refusal of a publication with a code clients tell apart: invalid, too_large,
-// version_changed, schema_changed, active_connection, identity_taken, self_target, tool_key, name_taken.
+// version_changed, schema_changed, active_connection, identity_taken, self_target, tool_key, name_taken,
+// not_publisher.
 type PublishError struct {
 	Code     string
 	Msg      string
@@ -75,19 +77,34 @@ func (e *PublishError) Error() string {
 	return e.Code + ": " + e.Msg
 }
 
+// Publication is for whom a package of an object is checked or written.
+type Publication struct {
+	// ObjectAgent is the agent of the object: it may not publish over itself.
+	ObjectAgent string
+	ObjectID    uuid.UUID
+	// Owner is the account a new agent goes to, and whose own agent may take the version: the creator
+	// of the object, else who confirmed. uuid.Nil is not known yet (a draft without an account before
+	// it is confirmed): the owner of an existing name is not checked then, the confirmation checks it.
+	Owner uuid.UUID
+	// Platform publishes over any agent.
+	Platform bool
+	// By is who confirmed, for the version and the audit.
+	By        string
+	ByAccount uuid.UUID
+}
+
 // Packages publishes packages made of an object's files. The implementation lives outside the engine
 // (internal/publish), which loads packages with the code that loads them from Git.
 type Packages interface {
-	// Check says whether the files load as a package, without the registry.
-	Check(files []PublishFile) error
+	// Check says whether the files load as a package and, for an owner (uuid.Nil: none), whether the
+	// name they give is free or the owner's: an agent that writes packages learns it before anyone
+	// confirms the publication.
+	Check(ctx context.Context, files []PublishFile, owner uuid.UUID) error
 	// Prepare checks the files and what the registry holds now, without writing, and says what the
-	// publication will do. objectAgent is the agent of the object: it may not publish over itself.
-	Prepare(ctx context.Context, files []PublishFile, objectAgent string, objectID uuid.UUID) (PublishSummary, error)
+	// publication will do.
+	Prepare(ctx context.Context, files []PublishFile, p Publication) (PublishSummary, error)
 	// Publish writes the version in tx; the result is the answer of the action with its artifacts.
-	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, objectID uuid.UUID, by string) (json.RawMessage, error)
-	// MayPublish says whether by may publish over the agent the files name: anyone for a new agent,
-	// the platform, or an owner of the object the current version came from.
-	MayPublish(ctx context.Context, files []PublishFile, by string, platform bool) error
+	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, p Publication) (json.RawMessage, error)
 }
 
 // ErrPublishOff means the installation has no publishing of packages from objects.
@@ -117,7 +134,7 @@ func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr Transi
 	if err != nil {
 		return err
 	}
-	_, err = e.pkgs.Prepare(ctx, files, o.Agent, o.ID)
+	_, err = e.pkgs.Prepare(ctx, files, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount})
 	return err
 }
 
@@ -151,7 +168,11 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		return out, nil
 	}
 	objectID := uuid.MustParse(r.Env.Object.ID)
-	now, err := e.pkgs.Prepare(ctx, files, r.Agent, objectID)
+	pub, err := e.publication(ctx, r.Agent, objectID, &d)
+	if err != nil {
+		return outcome{}, err
+	}
+	now, err := e.pkgs.Prepare(ctx, files, pub)
 	if out, refused := publishRefused(err); refused {
 		return out, nil
 	} else if err != nil {
@@ -169,7 +190,7 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 	sum, _ := json.Marshal(now)
 	w.end(ctx, kindAction, "action", ActionPublish, stepOK, "", time.Time{}, string(sum))
 	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
-		res, err := e.pkgs.Publish(ctx, tx, files, objectID, d.By)
+		res, err := e.pkgs.Publish(ctx, tx, files, pub)
 		if err != nil {
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}
@@ -192,58 +213,108 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 	if err != nil {
 		return nil, err
 	}
-	s, err := e.pkgs.Prepare(ctx, files, r.Agent, uuid.MustParse(r.Env.Object.ID))
+	pub, err := e.publication(ctx, r.Agent, uuid.MustParse(r.Env.Object.ID), nil)
+	if err != nil {
+		return nil, err
+	}
+	s, err := e.pkgs.Prepare(ctx, files, pub)
 	if err != nil {
 		return nil, err
 	}
 	return &s, nil
 }
 
-// CheckPublisher says whether by may confirm the wait: for a wait of @publish only a publisher, and
-// over an existing agent only the platform or an owner of the object its current version came from.
-// Other waits pass.
-func (e *Engine) CheckPublisher(ctx context.Context, waitID, by string, publisher, platform bool) error {
-	action, builtin, err := e.waitAction(ctx, waitID)
-	if err != nil || builtin != ActionPublish {
-		return err
+// publication is for whom the package of an object is published: the creator of the object owns a
+// new agent; without one (a draft before accounts, an object from a chat) who confirmed it does, and
+// for a platform token that is the service account. d is the confirmed draft, nil before it.
+func (e *Engine) publication(ctx context.Context, agent string, objectID uuid.UUID, d *draftRow) (Publication, error) {
+	p := Publication{ObjectAgent: agent, ObjectID: objectID}
+	var created *uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT created_account FROM objects WHERE id = $1`, objectID).Scan(&created); err != nil {
+		return p, err
 	}
-	if !publisher {
-		return &PublishError{Code: "not_publisher", Msg: by + " may not publish packages in this installation"}
+	if created != nil {
+		p.Owner = *created
+	}
+	if d != nil {
+		p.By, p.Platform = d.By, d.ApprovedPlatform
+		if d.ApprovedAccount != nil {
+			p.ByAccount = *d.ApprovedAccount
+		}
+		if p.Owner == uuid.Nil {
+			p.Owner = p.ByAccount
+		}
+	}
+	return p, nil
+}
+
+// CheckPublish says whether account may confirm the wait of @publish: the platform, or a person
+// with a role on an object that has a creator (the approvers of the package decide the role). A
+// draft without a creator is confirmed by the platform only. The name is checked for the owner the
+// agent would have: a new name, or an agent of that owner; the platform publishes over any agent.
+// Other waits pass.
+func (e *Engine) CheckPublish(ctx context.Context, waitID string, account uuid.UUID, platform bool) error {
+	w, err := e.waitAction(ctx, waitID)
+	if err != nil || w.builtin != ActionPublish {
+		return err
 	}
 	if e.pkgs == nil {
 		return ErrPublishOff
 	}
-	files, err := publishFiles(action)
+	if w.created == nil && !platform {
+		return &PublishError{Code: "not_publisher", Msg: "the draft has no account of its creator: the platform confirms its publication"}
+	}
+	files, err := publishFiles(w.action)
 	if err != nil {
 		return err
 	}
-	return e.pkgs.MayPublish(ctx, files, by, platform)
+	p := Publication{ObjectAgent: w.agent, ObjectID: w.object, Owner: account, Platform: platform}
+	if w.created != nil {
+		p.Owner = *w.created
+	}
+	_, err = e.pkgs.Prepare(ctx, files, p)
+	return err
 }
 
-// waitAction is the action of the draft a wait answers and the action of its scenario; an unknown
-// wait gives neither, and the resolve says what is wrong with it.
-func (e *Engine) waitAction(ctx context.Context, waitID string) (json.RawMessage, string, error) {
-	var action json.RawMessage
-	var builtin string
+// waitDraft is what a wait answers: the action of its draft, the built-in action of its scenario,
+// the agent and the object of the run and the creator of the object.
+type waitDraft struct {
+	action  json.RawMessage
+	builtin string
+	agent   string
+	object  uuid.UUID
+	created *uuid.UUID
+}
+
+// waitAction reads the draft a wait answers; an unknown wait gives nothing, and the resolve says
+// what is wrong with it.
+func (e *Engine) waitAction(ctx context.Context, waitID string) (waitDraft, error) {
+	var w waitDraft
+	var object *uuid.UUID
 	err := e.pool.QueryRow(ctx, `
-		SELECT d.action, coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', '')
+		SELECT d.action, coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', ''), r.agent, r.object_id, o.created_account
 		FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN runs r ON r.id = w.run_id
 		JOIN agent_versions v ON v.id = r.agent_version_id
-		WHERE w.id::text = $1`, waitID).Scan(&action, &builtin)
+		LEFT JOIN objects o ON o.id = r.object_id
+		WHERE w.id::text = $1`, waitID).Scan(&w.action, &w.builtin, &w.agent, &object, &w.created)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "", nil
+		return waitDraft{}, nil
 	}
-	return action, builtin, err
+	if object != nil {
+		w.object = *object
+	}
+	return w, err
 }
 
 func (e *Engine) waitBuiltin(ctx context.Context, waitID string) (string, error) {
-	_, builtin, err := e.waitAction(ctx, waitID)
-	return builtin, err
+	w, err := e.waitAction(ctx, waitID)
+	return w.builtin, err
 }
 
 // fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a
-// package field must load as a package. Without a publisher nothing checks packages.
-func (e *Engine) fieldChecks(fields []object.Field, state map[string]any, changed []string) []string {
+// package field must load as a package, under a name free or of owner (the creator of the object).
+// Without a publisher nothing checks packages.
+func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state map[string]any, changed []string, owner uuid.UUID) []string {
 	if e.pkgs == nil {
 		return nil
 	}
@@ -263,7 +334,7 @@ func (e *Engine) fieldChecks(fields []object.Field, state map[string]any, change
 		if len(files) == 0 {
 			continue // an emptied package is no package to check
 		}
-		if err := e.pkgs.Check(files); err != nil {
+		if err := e.pkgs.Check(ctx, files, owner); err != nil {
 			ps = append(ps, f.Name+": "+err.Error())
 		}
 	}

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/testdb"
@@ -44,12 +46,14 @@ func copyExample(t *testing.T) string {
 
 func TestPublish(t *testing.T) {
 	pool := testdb.New(t)
+	alice := testdb.Account(t, pool, "https://idp.example.com", "alice-sub", "alice")
 	s := &api.Server{Pool: pool, Tokens: map[string]string{"ci-token": "gitlab-ci", "cli-token": "lead"},
-		Publishers: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
+		Platform: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
+	query := "?git_sha=abc&owner=" + alice.String()
 	post := func(token string, body []byte) (int, map[string]any) {
-		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/packages?git_sha=abc", bytes.NewReader(body))
+		req, _ := http.NewRequest(http.MethodPost, srv.URL+"/v1/packages"+query, bytes.NewReader(body))
 		req.Header.Set("Authorization", "Bearer "+token)
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
@@ -68,8 +72,21 @@ func TestPublish(t *testing.T) {
 		t.Fatal(err)
 	}
 	if code, _ := post("cli-token", archive); code != http.StatusForbidden {
-		t.Fatalf("non-publisher: %d", code)
+		t.Fatalf("a service token: %d", code)
 	}
+	// a new name from a platform token needs an owner, a real account by id
+	for q, want := range map[string]string{"?git_sha=abc": "owner_required", "?dry_run=true": "owner_required",
+		"?owner=alice": "bad_owner", "?owner=" + uuid.NewString(): "unknown_account"} {
+		query = q
+		if _, out := post("ci-token", archive); out["code"] != want {
+			t.Fatalf("%s: %v, want %s", q, out, want)
+		}
+	}
+	query = "?dry_run=true&owner=" + alice.String()
+	if code, out := post("ci-token", archive); code != http.StatusOK || out["owner"] != alice.String() || out["new"] != true {
+		t.Fatalf("dry run with an owner: %d %v", code, out)
+	}
+	query = "?git_sha=abc&owner=" + alice.String()
 	if code, _ := post("ci-token", []byte("not gzip")); code != http.StatusBadRequest {
 		t.Fatalf("garbage: %d", code)
 	}
@@ -78,6 +95,11 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("publish: %d %v", code, out)
 	}
 	first := out["version_id"]
+	if out["owner"] != alice.String() {
+		t.Fatalf("the owner of the new agent: %v", out)
+	}
+	// an existing agent needs no owner, and keeps its own
+	query = "?git_sha=abc"
 	if sk, _ := out["skills"].([]any); sk == nil || len(sk) != 0 {
 		t.Fatalf("a package without skills: %v", out["skills"])
 	}

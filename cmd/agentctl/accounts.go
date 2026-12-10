@@ -107,10 +107,19 @@ func (c client) resolveAccount(ref string) (string, error) {
 	return "", fmt.Errorf("%d accounts are named %q: give the id (agentctl accounts list)", len(ids), ref)
 }
 
+// accountID takes only an id where an account gets rights (the platform role, an agent, a token): a
+// username may be taken by someone else at the provider.
+func accountID(ref string) (string, error) {
+	if _, err := uuid.Parse(ref); err != nil {
+		return "", fmt.Errorf("%q is not an account id: give the id (agentctl accounts list), a username may be someone else's", ref)
+	}
+	return ref, nil
+}
+
 // accountsCmd lists accounts and gives or takes the platform role.
 func accountsCmd(args []string, out, errw io.Writer) int {
 	usageErr := func() int {
-		fmt.Fprintln(errw, "usage: agentctl accounts list | accounts platform <account> [--revoke]")
+		fmt.Fprintln(errw, "usage: agentctl accounts list | accounts platform <account-id> [--revoke]")
 		return 2
 	}
 	if len(args) == 0 {
@@ -153,7 +162,7 @@ func accountsCmd(args []string, out, errw io.Writer) int {
 		_ = tw.Flush()
 		return 0
 	case args[0] == "platform" && (len(args) == 2 || len(args) == 3 && args[2] == "--revoke"):
-		id, err := c.resolveAccount(args[1])
+		id, err := accountID(args[1])
 		if err != nil {
 			return fail(err)
 		}
@@ -173,7 +182,7 @@ func accountsCmd(args []string, out, errw io.Writer) int {
 // agentsCmd lists agents and hands one to another account.
 func agentsCmd(args []string, out, errw io.Writer) int {
 	usageErr := func() int {
-		fmt.Fprintln(errw, "usage: agentctl agents [list] [--owner <account>] | agents transfer <agent> <account>")
+		fmt.Fprintln(errw, "usage: agentctl agents [list] [--owner <account>] | agents transfer <agent> <account-id>")
 		return 2
 	}
 	if len(args) > 0 && args[0] == "list" {
@@ -207,7 +216,7 @@ func agentsCmd(args []string, out, errw io.Writer) int {
 		fmt.Fprintln(out, pretty.String())
 		return 0
 	case len(args) == 3 && args[0] == "transfer":
-		id, err := c.resolveAccount(args[2])
+		id, err := accountID(args[2])
 		if err != nil {
 			return fail(err)
 		}

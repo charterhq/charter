@@ -68,7 +68,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.object.opener", Executed, "the first message of a conversation, rendered without a model"},
 	{"Agent", "spec.object.stages", Executed, "shown to people with their artifacts"},
 	{"Agent", "spec.object.transitions", Executed, ""},
-	{"Agent", "spec.object.transitions.action=@publish", Executed, "the core publishes the files of params.files as a version of the agent they name, in shadow; only publishers confirm"},
+	{"Agent", "spec.object.transitions.action=@publish", Executed, "the core publishes the files of params.files as a version of the agent they name, in shadow; the creator of the object or the platform confirms"},
 	{"Agent", "spec.object.labels.frozen", Executed, "shown once the object left its first stage"},
 	{"Agent", "spec.object.views", Executed, "read-only renderings of the object, a template over it in the snapshot"},
 	{"Agent", "spec.scenarios.name", Executed, ""},

@@ -36,9 +36,14 @@ func TestAccountsCmd(t *testing.T) {
 	if code != 0 || !strings.Contains(out, "(idle 70 days)") || strings.Count(out, "idle") != 1 || !strings.Contains(out, "service") {
 		t.Fatalf("list: %d\n%s", code, out)
 	}
+	// a username is never taken where rights are given: someone else may hold it at the provider
 	calls = nil
-	if code, _, errw := run("platform", "bob"); code != 0 || calls[1] != "PUT /v1/accounts/22222222-2222-2222-2222-222222222222/platform" {
+	if code, _, errw := run("platform", "bob"); code != 1 || !strings.Contains(errw, "not an account id") || len(calls) != 0 {
 		t.Fatalf("grant by name: %d %s %v", code, errw, calls)
+	}
+	if code, _, _ := run("platform", "22222222-2222-2222-2222-222222222222"); code != 0 ||
+		calls[0] != "PUT /v1/accounts/22222222-2222-2222-2222-222222222222/platform" {
+		t.Fatalf("grant by id: %d %v", code, calls)
 	}
 	calls = nil
 	if code, _, _ := run("platform", "22222222-2222-2222-2222-222222222222", "--revoke"); code != 0 ||
@@ -46,16 +51,32 @@ func TestAccountsCmd(t *testing.T) {
 		t.Fatalf("revoke by id: %d %v", code, calls)
 	}
 	calls = nil
-	if code, _, errw := run("platform", "alice"); code != 1 || !strings.Contains(errw, "give the id") || len(calls) != 1 {
-		t.Fatalf("an ambiguous name: %d %s %v", code, errw, calls)
-	}
-	if code, _, errw := run("platform", "nobody"); code != 1 || !strings.Contains(errw, "no account named") {
-		t.Fatalf("an unknown name: %d %s", code, errw)
-	}
-	calls = nil
 	var out2, errw2 bytes.Buffer
-	if code := agentsCmd([]string{"transfer", "b-demo", "bob"}, &out2, &errw2); code != 0 ||
-		calls[1] != "POST /v1/agents/b-demo/transfer" || !strings.Contains(out2.String(), "22222222") {
+	if code := agentsCmd([]string{"transfer", "b-demo", "bob"}, &out2, &errw2); code != 1 || len(calls) != 0 {
+		t.Fatalf("transfer by name: %d %v", code, calls)
+	}
+	if code := agentsCmd([]string{"transfer", "b-demo", "22222222-2222-2222-2222-222222222222"}, &out2, &errw2); code != 0 ||
+		calls[0] != "POST /v1/agents/b-demo/transfer" || !strings.Contains(out2.String(), "22222222") {
 		t.Fatalf("transfer: %d %s %v", code, errw2.String(), calls)
+	}
+}
+
+func TestTokensCmd(t *testing.T) {
+	var calls []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls = append(calls, r.Method+" "+r.URL.Path)
+		_, _ = w.Write([]byte(`{"token":"kestra","agents":["a-demo"]}`))
+	}))
+	defer srv.Close()
+	t.Setenv("CHARTER_URL", srv.URL)
+	t.Setenv("CHARTER_TOKEN", "t")
+	var out, errw bytes.Buffer
+	if code := tokensCmd([]string{"agents", "kestra", "--add", "a-demo", "--remove", "b-demo"}, &out, &errw); code != 0 ||
+		strings.Join(calls, ",") != "PUT /v1/tokens/kestra/agents/a-demo,DELETE /v1/tokens/kestra/agents/b-demo,GET /v1/tokens/kestra/agents" ||
+		out.String() != "a-demo\n" {
+		t.Fatalf("%d %v %q %s", code, calls, out.String(), errw.String())
+	}
+	if code := tokensCmd([]string{"agents", "kestra", "--add"}, &out, &errw); code != 2 {
+		t.Fatalf("a flag without an agent: %d", code)
 	}
 }

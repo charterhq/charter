@@ -498,7 +498,8 @@ func TestResolveAsPerson(t *testing.T) {
 		before, _ := e.ch.LastApproval()
 		hook := strings.Replace(webhook, `"g1"`, `"`+group+`"`, 1)
 		hook = strings.ReplaceAll(hook, `"fp1"`, `"fp-`+group+`"`)
-		if code, out := call(t, e, "POST", "/v1/launches/alertmanager?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",
+		// the platform hands the run in: after the transfer the agent is john's, not a service token's
+		if code, out := call(t, e, "POST", "/v1/launches/alertmanager?agent=alert-triage&scenario=triage&connection=sre", "cli-token",
 			json.RawMessage(hook)); code != http.StatusAccepted {
 			t.Fatalf("launch: %d %v", code, out)
 		}

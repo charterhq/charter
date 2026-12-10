@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
@@ -249,7 +251,7 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 	if ps := object.CheckForm(objectSchema, b); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	if ps := e.fieldChecks(fields, res.State, opFields(ops)); len(ps) > 0 {
+	if ps := e.fieldChecks(context.Background(), fields, res.State, opFields(ops), uuid.Nil); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	return ""

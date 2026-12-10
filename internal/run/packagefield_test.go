@@ -9,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -113,5 +114,34 @@ func TestPackageField(t *testing.T) {
 	}
 	if !strings.Contains(res.Problem, "state_ops:") {
 		t.Fatalf("a case with operations that do not parse: %+v", res)
+	}
+}
+
+// A package that names an agent of someone else is refused when it is written, before anyone asks
+// to publish it: the creator of the object learns the name is taken (not whose) and picks another.
+func TestPackageFieldNameTaken(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", packageFieldPackage())
+	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "ticket-triage", Team: "t", OwnerID: people["alice"]},
+		"1.0.0", "x", json.RawMessage(`{"scenarios":{}}`)); err != nil {
+		t.Fatal(err)
+	}
+	eng := startPublisher(t, pool)
+	ctx := context.Background()
+	taken, _ := json.Marshal(packageItems(exampleFiles(t, "ticket-triage", nil)))
+	for who, want := range map[string]string{"bob": "name_taken", "alice": ""} {
+		obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as(who))
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"package": {Value: taken, Rev: 0}}, who)
+		var invalid *run.InvalidError
+		switch {
+		case want == "" && err != nil:
+			t.Fatalf("%s writes a package of her own agent: %v", who, err)
+		case want != "" && (!errors.As(err, &invalid) || !strings.Contains(strings.Join(invalid.Problems, " "), want) ||
+			strings.Contains(strings.Join(invalid.Problems, " "), "alice")):
+			t.Fatalf("%s writes a package under the name of alice's agent: %v", who, err)
+		}
 	}
 }

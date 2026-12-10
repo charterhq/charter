@@ -313,9 +313,8 @@ function Confirm({ d }: { d: Draft }) {
   }, [wait]);
   const w = wait ?? last;
   const roles = w?.approvers ?? tr?.approvers ?? ["owner"];
-  const publish = w?.tool === "@publish";
-  const role = d.members.some((m) => m.person === d.me && roles.includes(m.role));
-  const mine = role && (!publish || !!d.publisher);
+  // a role by the approvers of the scenario; the platform answers any wait, and the core checks again
+  const mine = d.members.some((m) => m.person === d.me && roles.includes(m.role)) || !!d.platform;
   const to = d.stages.find((s) => s.id === w?.to)?.title ?? w?.to ?? "";
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
@@ -341,7 +340,6 @@ function Confirm({ d }: { d: Draft }) {
               </div>
             ))}
           </dl>
-          {w.summary?.overwrites && <p className="mt-2 text-[13px] text-warning">{t.canvas.publishOverwrites(w.summary.overwrites)}</p>}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {mine ? (
               <>
@@ -353,7 +351,7 @@ function Confirm({ d }: { d: Draft }) {
                 </Button>
               </>
             ) : (
-              <span className="text-[13px] text-faint">{role && publish ? t.canvas.publishOnly : t.canvas.confirmWaiting(roles.join(", "))}</span>
+              <span className="text-[13px] text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
             )}
           </div>
         </div>

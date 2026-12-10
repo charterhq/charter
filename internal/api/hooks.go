@@ -27,6 +27,12 @@ type accepted struct {
 //	POST /v1/hooks/{agent}/{connection}/{source}
 func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 	agent, connection, source := chi.URLParam(r, "agent"), chi.URLParam(r, "connection"), chi.URLParam(r, "source")
+	// who may hand runs to the agent first: nothing of an agent of someone else is read
+	in := s.intake(r.Context())
+	if err := s.Engine.CheckIntake(r.Context(), in, agent); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
 	scenarios, ct, err := s.Engine.Route(r.Context(), agent, connection, "event", source)
 	if err != nil {
 		writeAcceptErr(w, err)
@@ -56,6 +62,7 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 			env.Trigger = run.Trigger{Type: "event", Source: source}
 			env.Connection = connection
 			env.Trace = telemetry.New(r.Header.Get("traceparent"))
+			env.Intake = in
 			if env.Initiator.Kind == "" {
 				env.Initiator = run.Initiator{Kind: "system", ID: caller(r.Context())}
 			}
@@ -95,6 +102,11 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 		}
 		wait = d
 	}
+	in := s.intake(r.Context())
+	if err := s.Engine.CheckIntake(r.Context(), in, agent); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
 	source, err := s.Engine.CallSource(r.Context(), agent, scenario)
 	if err != nil {
 		writeAcceptErr(w, err)
@@ -118,6 +130,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	env.Connection = connection
 	env.Trace = telemetry.New(r.Header.Get("traceparent"))
 	env.Initiator = run.Initiator{Kind: "system", ID: caller(r.Context())}
+	env.Intake = in
 	id, dup, err := s.Engine.Accept(r.Context(), agent, scenario, env)
 	if err != nil {
 		writeAcceptErr(w, err)
@@ -143,16 +156,14 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// waitRun polls a run until it is done.
+// waitRun polls a run until it is done. The run is one Accept gave the caller: its own or one it sees.
 func (s *Server) waitRun(ctx context.Context, id string) (string, json.RawMessage, error) {
 	for delay := 100 * time.Millisecond; ; delay = min(delay*2, 2*time.Second) {
-		var state, status string
-		var output []byte
-		if err := s.Pool.QueryRow(ctx, `SELECT state, status, output FROM runs WHERE id = $1`, id).
-			Scan(&state, &status, &output); err != nil {
+		state, status, output, err := s.Engine.RunResult(ctx, id)
+		if err != nil {
 			return "", nil, err
 		}
-		if state == string(run.Done) {
+		if state == run.Done {
 			return status, output, nil
 		}
 		select {

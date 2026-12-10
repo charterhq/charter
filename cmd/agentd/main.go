@@ -55,6 +55,9 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	if err := legacyTools(); err != nil {
 		return err
 	}
+	if err := config.Removed(); err != nil {
+		return err
+	}
 	if len(args) == 0 {
 		return errors.New("usage: agentd migrate | serve | apply <package-dir> [git-sha] | integrations apply <file> [flags]")
 	}
@@ -227,8 +230,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
-			Publishers: config.Publishers(), Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
-			Appliers: appliers, Integrations: integrationEnv(vault, masker, log, step), Live: live,
+			Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
+			Appliers: appliers, ToolKeys: toolKeys(live, vault), Integrations: integrationEnv(vault, masker, log, step), Live: live,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
 		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
@@ -282,7 +285,7 @@ func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store
 	}
 	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"),
 		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
-		ToolKeys: func(ctx context.Context, name string) (bool, error) { return live.Snapshot().HasKeys(ctx, store, name) },
+		ToolKeys: toolKeys(live, store),
 		Warnings: func(agent string, stored []byte) []string {
 			a, err := integration.DecodeAgent(agent, "", stored)
 			if err != nil {
@@ -290,6 +293,12 @@ func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store
 			}
 			return live.Snapshot().PackageWarnings(agent, a.Scenarios)
 		}}
+}
+
+// toolKeys says whether the registry of integrations knows a name already (access, agents of a
+// server, an own key by template): a new agent may not take it.
+func toolKeys(live *integration.Live, store *secret.Store) registry.ToolKeys {
+	return func(ctx context.Context, name string) (bool, error) { return live.Snapshot().HasKeys(ctx, store, name) }
 }
 
 // legacyTools refuses the settings of the tool gateway this core no longer reads.

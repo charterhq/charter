@@ -1,0 +1,102 @@
+package registry
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/audit"
+)
+
+var (
+	// ErrNameTaken means an agent of that name belongs to someone else: names are global, the first
+	// takes it. The error names no owner.
+	ErrNameTaken = errors.New("the name of the agent is taken: pick another name")
+	// ErrToolKey means the registry of integrations already gives that name access or a key: a new
+	// agent of that name would get what is meant for another.
+	ErrToolKey = errors.New("the name is taken in the registry of integrations: pick another name")
+)
+
+// ToolKeys says whether the registry of integrations knows a name already (access, agents of a
+// server, an own key by template). nil knows no names.
+type ToolKeys func(ctx context.Context, name string) (bool, error)
+
+// Name is what CheckName says of a name that may be published or evaluated.
+type Name struct {
+	// Exists says the agent is there; Owner is its owner then.
+	Exists bool
+	Owner  uuid.UUID
+}
+
+// CheckName says whether owner may publish or evaluate agent name: a new name that the registry of
+// integrations does not know, or an agent of owner; the platform any existing agent. Every way a
+// package reaches the registry asks it before skills are fetched and before a model is called:
+// @publish, POST /v1/packages and POST /v1/eval. owner uuid.Nil is no account: an existing agent is
+// then the platform's to publish over only.
+func CheckName(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, name string, owner uuid.UUID, platform bool, keys ToolKeys) (Name, error) {
+	var n Name
+	err := q.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1`, name).Scan(&n.Owner)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+	case err != nil:
+		return n, err
+	default:
+		n.Exists = true
+		if !platform && (owner == uuid.Nil || n.Owner != owner) {
+			return n, ErrNameTaken
+		}
+		return n, nil
+	}
+	if keys == nil {
+		return n, nil
+	}
+	known, err := keys(ctx, name)
+	if err != nil {
+		// a name that cannot be checked now is not given out: it may be meant for another
+		return n, fmt.Errorf("%w (cannot check it now: %v)", ErrToolKey, err)
+	}
+	if known {
+		return n, ErrToolKey
+	}
+	return n, nil
+}
+
+// CheckName is CheckName for a caller: the platform publishes over any agent, an account its own.
+// owner is the account a new agent would go to.
+func (s *Store) CheckName(ctx context.Context, scope access.Scope, name string, owner uuid.UUID, keys ToolKeys) (Name, error) {
+	return CheckName(ctx, s.Pool, name, owner, scope.Platform(), keys)
+}
+
+// Publish stores a version published through the API and checks, in the same transaction, that the
+// agent it wrote is one the scope may publish: a name taken by someone else meanwhile is refused, not
+// written over. The audit names who published it.
+func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, version, gitSHA, sourceDigest string, pkg json.RawMessage, by audit.Actor) (string, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var existed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1)`, a.Name).Scan(&existed); err != nil {
+		return "", err
+	}
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{})
+	if err != nil {
+		return "", err
+	}
+	if _, err := CheckName(ctx, tx, a.Name, a.OwnerID, scope.Platform(), nil); err != nil {
+		return "", err
+	}
+	if err := audit.Write(ctx, tx, by, "package.publish", a.Name,
+		map[string]any{"version": version, "git_sha": gitSHA, "owner": a.OwnerID, "new": !existed}); err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
+}

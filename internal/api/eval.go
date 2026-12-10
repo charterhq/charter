@@ -70,17 +70,17 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scn, agent := st.Scenarios[scenario], p.Agent.Metadata.Name
-	// an agent of someone else is not there for the caller: a new name or one of the caller's own
-	if err := s.agents().Visible(r.Context(), sc, agent); errors.Is(err, registry.ErrNotFound) {
-		if taken, err := s.agents().Exists(r.Context(), agent); err != nil {
-			s.Log.Error("eval", "agent", agent, "err", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
-		} else if taken {
-			writeNotFound(w)
-			return
-		}
-	} else if err != nil {
+	// an agent of someone else is not there for the caller: one of the caller's own, or a new name the
+	// registry of integrations gives nothing to (it would reach the functions meant for another)
+	_, err = s.agents().CheckName(r.Context(), sc, agent, sc.Account(), s.ToolKeys)
+	switch {
+	case errors.Is(err, registry.ErrNameTaken):
+		writeNotFound(w)
+		return
+	case errors.Is(err, registry.ErrToolKey):
+		writeErrCode(w, http.StatusConflict, "tool_key", err.Error())
+		return
+	case err != nil:
 		s.Log.Error("eval", "agent", agent, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

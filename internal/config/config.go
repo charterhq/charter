@@ -142,31 +142,23 @@ func Platform() map[string]bool {
 	return out
 }
 
-// Publishers reads CHARTER_PUBLISHERS: API caller names, separated by commas, allowed to publish packages.
-func Publishers() map[string]bool {
-	out := map[string]bool{}
-	for _, n := range strings.Split(Env("CHARTER_PUBLISHERS"), ",") {
-		if n = strings.TrimSpace(n); n != "" {
-			out[n] = true
-		}
+// Removed stops the start on a variable the core no longer reads: a setting that once gave rights
+// must not be silently ignored.
+func Removed() error {
+	if Env("CHARTER_PUBLISHERS") != "" {
+		return fmt.Errorf("CHARTER_PUBLISHERS is removed: an agent is published by its owner; see the upgrade notes")
 	}
-	return out
+	return nil
 }
 
 // RegistryAppliers reads CHARTER_REGISTRY_APPLIERS: names of API tokens (CI of the installation
-// repository) that apply the integrations file and nothing else. A name that also publishes packages
-// stops the start: one token would both write a package and grant it access.
+// repository) that apply the integrations file and nothing else.
 func RegistryAppliers() (map[string]bool, error) {
 	out := map[string]bool{}
-	pub := Publishers()
 	for _, n := range strings.Split(Env("CHARTER_REGISTRY_APPLIERS"), ",") {
-		if n = strings.TrimSpace(n); n == "" {
-			continue
+		if n = strings.TrimSpace(n); n != "" {
+			out[n] = true
 		}
-		if pub[n] {
-			return nil, fmt.Errorf("%s is in CHARTER_PUBLISHERS and CHARTER_REGISTRY_APPLIERS: one token must not publish packages and give them access", n)
-		}
-		out[n] = true
 	}
 	return out, nil
 }

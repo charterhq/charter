@@ -43,8 +43,6 @@ type Server struct {
 	// OIDC opens browser sessions (people through the provider, the platform with its tokens); nil
 	// means bearer tokens only and no UI login.
 	OIDC *OIDC
-	// Publishers are the callers allowed to publish packages (CI of the package repositories).
-	Publishers map[string]bool
 	// Formats are the webhook formats of event sources besides the built-in raw.
 	Formats map[string]driver.Format
 	// Callbacks are drivers that take requests from their tools (chat buttons), served under /v1/drivers/<name>/.
@@ -70,6 +68,9 @@ type Server struct {
 	Live         *integration.Live
 	// Skills fetches skills of skill sources for publications; nil refuses packages that name them.
 	Skills *skills.Resolver
+	// ToolKeys says whether the registry of integrations knows a name already: a new agent of that
+	// name is refused in publications and evaluations. nil knows no names.
+	ToolKeys registry.ToolKeys
 	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
 	Values *secret.Values
 	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
@@ -125,6 +126,8 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/skills/snapshots", s.forgetSkill)
 			r.Post("/v1/eval", s.evalCase)
 		})
+		// a run by id: a service token reads the runs it handed in, everyone else by scope
+		r.Get("/v1/runs/{id}", s.getRun)
 		// what is cut to the scope of the caller, or acts on an agent of the caller: people, the
 		// platform and tokens with an owner; a service token only hands runs in
 		r.Group(func(r chi.Router) {
@@ -134,7 +137,6 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
 			r.Get("/v1/runs", s.listRuns)
-			r.Get("/v1/runs/{id}", s.getRun)
 			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
 			// the journal: every run for the platform, the runs of their agents for an owner
 			r.Get("/v1/journal/runs", s.journalRuns)
@@ -184,6 +186,9 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/agents/{name}/transfer", s.transferAgent)
 			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
+			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
+			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
+			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
 		})
 
 		r.Get("/v1/me", s.me)
@@ -318,6 +323,11 @@ func (s *Server) scope(ctx context.Context) access.Scope {
 	return access.ForService(c.Token)
 }
 
+// intake is who hands runs in: the scope of the caller and its bearer token.
+func (s *Server) intake(ctx context.Context) *run.Intake {
+	return &run.Intake{Scope: s.scope(ctx), Token: who(ctx).Token}
+}
+
 // notService turns a service token away: it owns no agents and reads nothing.
 func (s *Server) notService(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -345,6 +355,11 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	source := chi.URLParam(r, "source")
+	in := s.intake(r.Context())
+	if err := s.Engine.CheckIntake(r.Context(), in, agent); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
 	envs, ok, err := s.split(source, r, body)
 	if !ok {
 		writeNotFound(w)
@@ -362,6 +377,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 	for _, env := range envs {
 		env.Connection = connection
 		env.Trace = telemetry.New(r.Header.Get("traceparent"))
+		env.Intake = in
 		if env.Initiator.Kind == "" {
 			env.Initiator = run.Initiator{Kind: "system", ID: caller(r.Context())}
 		}
@@ -378,7 +394,8 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 // acceptStatus maps an Accept error to an HTTP status.
 func acceptStatus(err error) int {
 	switch {
-	case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrNoConnection), strings.Contains(err.Error(), "has no scenario"):
+	case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrNoConnection), strings.Contains(err.Error(), "has no scenario"),
+		errors.Is(err, run.ErrAgentNotFound), errors.Is(err, run.ErrDuplicateUnseen):
 		return http.StatusNotFound
 	case errors.Is(err, run.ErrNotEnabled), errors.Is(err, run.ErrPaused), errors.Is(err, run.ErrNotCallable):
 		return http.StatusConflict
@@ -485,10 +502,11 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// a token of the core answers as a system: an access with approval: required waits for a person
 	by := caller(r.Context())
-	resolve := s.Engine.ResolveAsSystem
+	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Platform()}
 	if req.Decision == "approve" {
-		// a publication of a package: only publishers confirm it, over an existing agent only its owners
-		if err := s.Engine.CheckPublisher(r.Context(), waitID, by, s.Publishers[by], s.platform(r.Context())); err != nil {
+		// a publication of a package: the creator of the object or the platform confirms it, over an
+		// existing agent only its owner or the platform
+		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Platform()); err != nil {
 			var pe *run.PublishError
 			if errors.As(err, &pe) {
 				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())
@@ -504,11 +522,10 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if who(r.Context()).Kind == KindPerson {
-		resolve = func(ctx context.Context, waitID, _, fingerprint string, approve bool) error {
-			return s.Engine.ResolveAsOwner(ctx, waitID, actor(ctx), fingerprint, approve, anyWait)
-		}
+		err = s.Engine.ResolveAsPerson(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
+	} else {
+		err = s.Engine.ResolveAsToken(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve")
 	}
-	err = resolve(r.Context(), waitID, by, req.Fingerprint, req.Decision == "approve")
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, map[string]any{"wait_id": waitID, "decision": req.Decision, "by": by})

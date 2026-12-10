@@ -214,3 +214,10 @@ func (s *Store) change(ctx context.Context, account uuid.UUID, f func(tx pgx.Tx)
 	}
 	return tx.Commit(ctx)
 }
+
+// Exists says whether there is an account with id.
+func (s *Store) Exists(ctx context.Context, id uuid.UUID) (bool, error) {
+	var ok bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)`, id).Scan(&ok)
+	return ok, err
+}

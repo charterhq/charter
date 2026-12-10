@@ -23,9 +23,10 @@ const usage = `usage:
   agentctl eval <package-dir> [--scenario s] [--case id] [--connection c] [-j N] [--json]
                                                      run the evaluation set through the core, no publish
   agentctl fields                                    what this core does with each field of the format
-  agentctl publish <package-dir> [git-sha] [--dry-run]
+  agentctl publish <package-dir> [git-sha] [--dry-run] [--owner <account-id>]
                                                      validate and publish a package to the core; --dry-run
-                                                     checks it and fetches its skills, stores nothing
+                                                     checks it and fetches its skills, stores nothing;
+                                                     --owner names the owner of a new agent (a platform token)
   agentctl skills forget <source> <path> <version>   forget a snapshot of a skill: the next publication fetches it again
   agentctl render <package-dir> <scenario> <output.json> [--failed error]
                                                      show the message a run would post; the parts of
@@ -34,7 +35,7 @@ const usage = `usage:
   agentctl resume <agent> <reason> [connection]      switch an agent back on
   agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)
   agentctl agents [list] [--owner <account>]         list agents with their owners and switches
-  agentctl agents transfer <agent> <account>         hand an agent to another account (the platform only)
+  agentctl agents transfer <agent> <account-id>      hand an agent to another account (the platform only)
   agentctl runs [agent] [status]                     list recent runs
   agentctl run <id>                                  show a run with its steps
   agentctl approve|reject <wait-id> <fingerprint>    answer an approval
@@ -48,7 +49,10 @@ const usage = `usage:
   agentctl secrets delete <name>                     delete the value of a db secret
   agentctl secrets rekey                             re-encrypt db secrets with the current master key
   agentctl accounts list                             accounts with their platform role and last login (the platform only)
-  agentctl accounts platform <account> [--revoke]    give or take the platform role; <account> is an id or a username
+  agentctl accounts platform <account-id> [--revoke] give or take the platform role
+  agentctl tokens agents <name> [--add <agent>] [--remove <agent>]
+                                                     agents a service token hands runs to besides those
+                                                     of the service account (the platform only)
   agentctl version
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
@@ -70,6 +74,8 @@ func run(args []string) int {
 		return integrationsCmd(args[1:], os.Stdout, os.Stderr)
 	case "accounts":
 		return accountsCmd(args[1:], os.Stdout, os.Stderr)
+	case "tokens":
+		return tokensCmd(args[1:], os.Stdout, os.Stderr)
 	case "secrets":
 		return secretsCmd(args[1:], os.Stdin, os.Stdout, os.Stderr)
 	case "fields":
@@ -84,15 +90,24 @@ func run(args []string) int {
 		if len(args) < 2 {
 			break
 		}
-		sha, dry := "", false
-		for _, a := range args[2:] {
-			if a == "--dry-run" {
+		sha, owner, dry := "", "", false
+		for i := 2; i < len(args); i++ {
+			switch {
+			case args[i] == "--dry-run":
 				dry = true
-			} else {
-				sha = a
+			case args[i] == "--owner" && i+1 < len(args):
+				i++
+				id, err := accountID(args[i])
+				if err != nil {
+					fmt.Fprintln(os.Stderr, err)
+					return 2
+				}
+				owner = id
+			default:
+				sha = args[i]
 			}
 		}
-		return publish(args[1], sha, dry)
+		return publish(args[1], sha, owner, dry)
 	case "skills":
 		if len(args) == 5 && args[1] == "forget" {
 			q := url.Values{"source": {args[2]}, "path": {args[3]}, "version": {args[4]}}
@@ -304,7 +319,7 @@ func threadText(parts []string) string {
 }
 
 // publish checks the package locally first (same loader as the core), then sends it as tar.gz.
-func publish(dir, sha string, dry bool) int {
+func publish(dir, sha, owner string, dry bool) int {
 	p, problems := pkg.Load(os.DirFS(dir))
 	if problems != nil {
 		fmt.Fprintf(os.Stderr, "package has problems:\n%v\n", problems)
@@ -322,6 +337,9 @@ func publish(dir, sha string, dry bool) int {
 		return 2
 	}
 	q := url.Values{"git_sha": {sha}}
+	if owner != "" {
+		q.Set("owner", owner)
+	}
 	if dry {
 		q.Set("dry_run", "true")
 	}

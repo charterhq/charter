@@ -184,7 +184,7 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 		// the registry may have changed since the command: people see the refusal, not a wait
 		files, ferr := publishFiles(params)
 		if ferr == nil && e.pkgs != nil {
-			_, ferr = e.pkgs.Prepare(ctx, files, r.Agent, o.ID)
+			_, ferr = e.pkgs.Prepare(ctx, files, Publication{ObjectAgent: r.Agent, ObjectID: o.ID, Owner: o.CreatedAccount})
 		} else if ferr == nil {
 			ferr = ErrPublishOff
 		}
