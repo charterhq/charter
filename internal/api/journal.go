@@ -37,7 +37,7 @@ func (s *Server) journalRuns(w http.ResponseWriter, r *http.Request) {
 		}
 		req.Since = &t
 	}
-	feed, err := s.Journal.Feed(r.Context(), req)
+	feed, err := s.Journal.For(s.scope(r.Context())).Feed(r.Context(), req)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -57,7 +57,7 @@ func (s *Server) journalFacets(w http.ResponseWriter, r *http.Request) {
 	if v := q.Get("fields"); v != "" {
 		req.Fields = strings.Split(v, ",")
 	}
-	out, err := s.Journal.Facets(r.Context(), req)
+	out, err := s.Journal.For(s.scope(r.Context())).Facets(r.Context(), req)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -72,7 +72,7 @@ func (s *Server) journalStats(w http.ResponseWriter, r *http.Request) {
 		s.journalErr(w, err)
 		return
 	}
-	st, err := s.Journal.Stats(r.Context(), f)
+	st, err := s.Journal.For(s.scope(r.Context())).Stats(r.Context(), f)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -93,7 +93,7 @@ func (s *Server) journalHistogram(w http.ResponseWriter, r *http.Request) {
 		s.journalErr(w, err)
 		return
 	}
-	h, err := s.Journal.Histogram(r.Context(), req)
+	h, err := s.Journal.For(s.scope(r.Context())).Histogram(r.Context(), req)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -112,7 +112,7 @@ func (s *Server) journalRun(w http.ResponseWriter, r *http.Request) {
 		}
 		since = &t
 	}
-	d, err := s.Journal.Detail(r.Context(), chi.URLParam(r, "id"), since)
+	d, err := s.Journal.For(s.scope(r.Context())).Detail(r.Context(), chi.URLParam(r, "id"), since)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -127,7 +127,7 @@ func (s *Server) journalBody(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	b, err := s.Journal.Body(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
+	b, err := s.Journal.For(s.scope(r.Context())).Body(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -144,7 +144,7 @@ func (s *Server) journalContext(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	c, err := s.Journal.Context(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
+	c, err := s.Journal.For(s.scope(r.Context())).Context(r.Context(), actor(r.Context()), chi.URLParam(r, "id"), seq)
 	if err != nil {
 		s.journalErr(w, err)
 		return
@@ -155,7 +155,7 @@ func (s *Server) journalContext(w http.ResponseWriter, r *http.Request) {
 
 // GET /v1/journal/runs/{id}/neighbors: the runs before and after it of the same object or conversation.
 func (s *Server) journalNeighbors(w http.ResponseWriter, r *http.Request) {
-	n, err := s.Journal.Neighbors(r.Context(), chi.URLParam(r, "id"))
+	n, err := s.Journal.For(s.scope(r.Context())).Neighbors(r.Context(), chi.URLParam(r, "id"))
 	if err != nil {
 		s.journalErr(w, err)
 		return

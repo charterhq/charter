@@ -273,7 +273,11 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 		cc.stale[a.Scenario] = s
 	}
 	if o.Spec.usesCatalog() {
-		c, err := e.Catalog(ctx)
+		area, err := e.areaOf(ctx, o.Agent, &o.ID)
+		if err != nil {
+			return cc, err
+		}
+		c, err := e.listCatalog(ctx, area)
 		if err != nil {
 			return cc, err
 		}

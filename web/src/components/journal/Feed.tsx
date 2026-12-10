@@ -3,6 +3,7 @@ import { Loader2, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useSyncExternalStore } from "react";
 import { useT } from "@/i18n";
 import type { JournalRun } from "@/lib/journal";
+import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { StatusBadge } from "./StatusBadge";
 import type { Column } from "./Toolbar";
@@ -18,6 +19,7 @@ const WIDTH: Record<"time" | "status" | Column, string> = {
   outcome: "minmax(0,1fr)",
   category: "minmax(0,1fr)",
   agent: "minmax(0,1.2fr)",
+  owner: "minmax(0,0.9fr)",
   scenario: "minmax(0,1fr)",
   trigger: "minmax(0,0.8fr)",
   duration: "72px",
@@ -66,6 +68,8 @@ export function Feed({
 }) {
   const t = useT();
   const c = t.journal.cols;
+  // the owner of the agent is the platform's column: an owner sees only their own agents
+  const platform = !!useDraft().platform;
   const wide = useWide();
   const box = useRef<HTMLDivElement>(null);
   const rows = useVirtualizer({
@@ -80,8 +84,8 @@ export function Feed({
   useEffect(() => {
     if (more && !loadingMore && runs.length > 0 && last >= runs.length - 8) onMore();
   }, [last, more, loadingMore, runs.length, onMore]);
-  const show = (c: Column) => !hidden.includes(c) && (!compact || COMPACT_SHOWN.includes(c));
-  const shownCols = (["time", "status", "outcome", "category", "agent", "scenario", "trigger", "duration", "cost"] as const).filter(
+  const show = (c: Column) => (c !== "owner" || platform) && !hidden.includes(c) && (!compact || COMPACT_SHOWN.includes(c));
+  const shownCols = (["time", "status", "outcome", "category", "agent", "owner", "scenario", "trigger", "duration", "cost"] as const).filter(
     (c) => c === "time" || c === "status" || show(c),
   );
   const template = { gridTemplateColumns: shownCols.map((c) => WIDTH[c]).join(" ") };
@@ -137,6 +141,7 @@ export function Feed({
                   {show("outcome") && <Outcome r={r} />}
                   {show("category") && <span className={cn("truncate", stuck ? "text-warning" : "text-muted-foreground")}>{t.journal.category[r.category]}</span>}
                   {show("agent") && <span className="truncate font-medium">{r.agent}</span>}
+                  {show("owner") && <span className="truncate text-muted-foreground">{r.owner}</span>}
                   {show("scenario") && <span className="truncate text-muted-foreground">{r.scenario}</span>}
                   {show("trigger") && <span className="truncate text-muted-foreground">{r.trigger}</span>}
                   {show("duration") && <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>}

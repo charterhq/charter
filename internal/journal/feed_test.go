@@ -25,7 +25,7 @@ func TestFeedCursor(t *testing.T) {
 	var seen []string
 	cursor := ""
 	for page := 0; ; page++ {
-		f, err := s.j.Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 7, Cursor: cursor})
+		f, err := s.j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 7, Cursor: cursor})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -47,7 +47,7 @@ func TestFeedCursor(t *testing.T) {
 	}
 
 	for _, bad := range []string{"%%%", "bm90LWEtY3Vyc29y"} {
-		_, err := s.j.Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 7, Cursor: bad})
+		_, err := s.j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 7, Cursor: bad})
 		var br *journal.BadRequest
 		if !errors.As(err, &br) || br.Code != "bad_cursor" {
 			t.Fatalf("cursor %q: %v", bad, err)
@@ -67,7 +67,7 @@ func TestFeedSince(t *testing.T) {
 		t.Fatal(err)
 	}
 	since := time.Now().Add(-5 * time.Second)
-	f, err := journal.New(s.pool, opt).Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 50, Since: &since})
+	f, err := journal.New(s.pool, opt).For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 50, Since: &since})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,13 +76,13 @@ func TestFeedSince(t *testing.T) {
 		t.Fatalf("since gave %v; stuck %s, changed %s, quiet %s", got, stuck, changed, quiet)
 	}
 	for q, code := range map[string]string{"period=7d": "live_window"} {
-		_, err := s.j.Feed(ctx, journal.FeedRequest{Filter: filter(t, q), Limit: 50, Since: &since})
+		_, err := s.j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, q), Limit: 50, Since: &since})
 		var br *journal.BadRequest
 		if !errors.As(err, &br) || br.Code != code {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	_, err = s.j.Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 50, Since: &since, Cursor: "x"})
+	_, err = s.j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, ""), Limit: 50, Since: &since, Cursor: "x"})
 	var br *journal.BadRequest
 	if !errors.As(err, &br) || br.Code != "bad_cursor" {
 		t.Fatalf("since with a cursor: %v", err)

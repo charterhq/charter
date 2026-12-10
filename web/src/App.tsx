@@ -90,10 +90,12 @@ export default function App() {
   useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
   const [, accountsLoaded] = useState(!!Accounts);
+  // the journal is every account's: the runs of its agents; the accounts are the platform's
   useEffect(() => {
-    if (!d.platform) return;
-    void loadJournal().then(() => journalLoaded(true));
-    void loadAccounts().then(() => accountsLoaded(true));
+    if (d.me) void loadJournal().then(() => journalLoaded(true));
+  }, [d.me]);
+  useEffect(() => {
+    if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
   }, [d.platform]);
   if (!settled && d.status !== "loading" && (d.status !== "ready" || (room?.loaded && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
@@ -171,7 +173,7 @@ export default function App() {
       },
     },
     { id: "agents", label: t.palette.agents, run: () => setView("agents") },
-    ...(d.platform ? [{ id: "journal", label: t.palette.journal, run: () => setView("journal") }] : []),
+    { id: "journal", label: t.palette.journal, run: () => setView("journal") },
     { id: "analytics", label: t.palette.analytics, run: () => setView("analytics") },
     { id: "settings", label: t.palette.settings, run: () => setView("settings") },
     ...(d.platform ? [{ id: "accounts", label: t.palette.accounts, run: () => setView("accounts") }] : []),
@@ -204,11 +206,11 @@ export default function App() {
           <Loading />
         ) : view === "builder" ? (
           Builder ? <Builder /> : <Loading />
-        ) : view === "journal" && d.platform ? (
+        ) : view === "journal" ? (
           Journal ? <Journal /> : <Loading />
         ) : view === "accounts" && d.platform ? (
           Accounts ? <Accounts /> : <Loading />
-        ) : view !== "journal" && view !== "accounts" ? (
+        ) : view !== "accounts" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}
           </main>

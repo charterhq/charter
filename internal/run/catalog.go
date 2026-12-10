@@ -3,9 +3,15 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // The catalog says what this installation can run: how an agent starts, which model and data classes
@@ -63,14 +69,52 @@ type CatalogAgent struct {
 // BuiltinDoc prefixes the path of a knowledge document the core writes: "@builtin/catalog".
 const BuiltinDoc = "@builtin/"
 
+// catalogArea is whose agents a catalog lists besides the agents of the service account: every
+// agent, or the agents of owners. The catalog of a run never names agents of other people.
+type catalogArea struct {
+	all    bool
+	owners []uuid.UUID
+}
+
+// areaOf is the area of the catalog for a run of agent about object: the owner of the agent; for an
+// agent of the service account (the builder) the account that started the object; without one only
+// the agents of the service account.
+func (e *Engine) areaOf(ctx context.Context, agent string, object *uuid.UUID) (catalogArea, error) {
+	var owner uuid.UUID
+	var service bool
+	err := e.pool.QueryRow(ctx, `SELECT a.owner_id, c.issuer = 'charter' AND c.subject = 'platform'
+		FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = $1`, agent).Scan(&owner, &service)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return catalogArea{}, nil
+	}
+	if err != nil {
+		return catalogArea{}, err
+	}
+	if !service {
+		return catalogArea{owners: []uuid.UUID{owner}}, nil
+	}
+	if object == nil {
+		return catalogArea{}, nil
+	}
+	var started *uuid.UUID
+	err = e.pool.QueryRow(ctx, `SELECT created_account FROM objects WHERE id = $1`, *object).Scan(&started)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return catalogArea{}, err
+	}
+	if started == nil {
+		return catalogArea{}, nil
+	}
+	return catalogArea{owners: []uuid.UUID{*started}}, nil
+}
+
 // fillDocs writes the documents the core owns into the knowledge of a step; catalog overrides the
-// catalog (an evaluation case brings its own).
-func (e *Engine) fillDocs(ctx context.Context, docs []Doc, catalog string) ([]Doc, error) {
+// catalog (an evaluation case brings its own), area says whose agents it names.
+func (e *Engine) fillDocs(ctx context.Context, docs []Doc, catalog string, area catalogArea) ([]Doc, error) {
 	out := make([]Doc, 0, len(docs))
 	for _, d := range docs {
 		if d.Path == BuiltinDoc+"catalog" {
 			if catalog == "" {
-				c, err := e.Catalog(ctx)
+				c, err := e.listCatalog(ctx, area)
 				if err != nil {
 					return nil, err
 				}
@@ -86,8 +130,13 @@ func (e *Engine) fillDocs(ctx context.Context, docs []Doc, catalog string) ([]Do
 // dataClasses are the data classes of the package format.
 var dataClasses = []string{"public", "internal", "confidential", "personal"}
 
-// Catalog reads what the installation can run now.
-func (e *Engine) Catalog(ctx context.Context) (Catalog, error) {
+// Catalog reads what the installation can run now, with the agents scope sees and the agents of the
+// service account.
+func (e *Engine) Catalog(ctx context.Context, scope access.Scope) (Catalog, error) {
+	return e.listCatalog(ctx, catalogArea{all: scope.Platform(), owners: scope.Owners()})
+}
+
+func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, error) {
 	b := e.catalog
 	c := Catalog{
 		Launch: []CatalogLaunch{
@@ -100,9 +149,15 @@ func (e *Engine) Catalog(ctx context.Context) (Catalog, error) {
 	for _, l := range c.Launch {
 		c.LaunchTypes = append(c.LaunchTypes, l.Type)
 	}
+	owners := area.owners
+	if owners == nil {
+		owners = []uuid.UUID{}
+	}
 	rows, err := e.pool.Query(ctx, `
-		SELECT DISTINCT ON (agent) agent, version, package FROM agent_versions
-		WHERE applied_at IS NOT NULL ORDER BY agent, applied_at DESC`)
+		SELECT DISTINCT ON (v.agent) v.agent, v.version, v.package FROM agent_versions v
+		JOIN agents a ON a.name = v.agent JOIN accounts c ON c.id = a.owner_id
+		WHERE v.applied_at IS NOT NULL AND ($1 OR a.owner_id = ANY($2) OR c.issuer = 'charter' AND c.subject = 'platform')
+		ORDER BY v.agent, v.applied_at DESC`, area.all, owners)
 	if err != nil {
 		return c, err
 	}

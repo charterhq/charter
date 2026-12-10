@@ -3,6 +3,7 @@
 //
 //	journalgen -url postgres://... [-runs 1000000] [-days 90] [-steps 20] [-agents 20] [-models 5] [-big]
 //	journalgen -url postgres://... -measure
+//	journalgen -url postgres://... -measure -owners   (spec 016, SC-005: an owner of 1 and of 40 agents against the platform)
 package main
 
 import (
@@ -15,11 +16,16 @@ import (
 	"slices"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/journal"
 )
+
+// everything is the scope of the platform: the generator measures reads over every run.
+var everything = access.ForPlatform(uuid.Nil)
 
 func main() {
 	dbURL := flag.String("url", os.Getenv("CHARTER_DATABASE_URL"), "database")
@@ -30,6 +36,7 @@ func main() {
 	models := flag.Int("models", 5, "models")
 	big := flag.Bool("big", false, "add one run of 5000 steps (SC-002)")
 	measure := flag.Bool("measure", false, "measure the reads of the journal instead of filling")
+	owners := flag.Bool("owners", false, "with -measure: the feed and the numbers of an owner of 1 and of 40 agents against the platform")
 	flag.Parse()
 	ctx := context.Background()
 	pool, err := db.Open(ctx, *dbURL, 8)
@@ -37,6 +44,12 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
+	if *measure && *owners {
+		if err := measureOwners(ctx, pool); err != nil {
+			log.Fatal(err)
+		}
+		return
+	}
 	if *measure {
 		if err := measureReads(ctx, pool); err != nil {
 			log.Fatal(err)
@@ -151,19 +164,19 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 		reads := map[string]func() error{
 			"feed": func() error {
-				_, err := j.Feed(ctx, journal.FeedRequest{Filter: f, Limit: 50})
+				_, err := j.For(everything).Feed(ctx, journal.FeedRequest{Filter: f, Limit: 50})
 				return err
 			},
 			"facets": func() error {
-				_, err := j.Facets(ctx, journal.FacetsRequest{Filter: f})
+				_, err := j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: f})
 				return err
 			},
 			"stats": func() error {
-				_, err := j.Stats(ctx, f)
+				_, err := j.For(everything).Stats(ctx, f)
 				return err
 			},
 			"histogram": func() error {
-				_, err := j.Histogram(ctx, journal.HistogramRequest{Filter: f, Group: "status"})
+				_, err := j.For(everything).Histogram(ctx, journal.HistogramRequest{Filter: f, Group: "status"})
 				return err
 			},
 		}
@@ -184,6 +197,85 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 			}
 			slices.Sort(ms)
 			fmt.Printf("SC001 %s %s p50=%.1fms p95=%.1fms max=%.1fms\n", name, period, ms[50], ms[94], ms[99])
+		}
+	}
+	return nil
+}
+
+// measureOwners hands agent-01 to one account and the next 40 agents to another, then measures the
+// feed and the numbers of 24 hours and 30 days for each owner against the platform (spec 016, SC-005:
+// an owner is not slower than the platform by more than 10%). It changes the owners of the stand.
+func measureOwners(ctx context.Context, pool *pgxpool.Pool) error {
+	var one, many uuid.UUID
+	for _, a := range []struct {
+		name string
+		id   *uuid.UUID
+	}{{"bench-one", &one}, {"bench-many", &many}} {
+		if err := pool.QueryRow(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', $1, $1)
+			ON CONFLICT (issuer, subject) DO UPDATE SET username = excluded.username RETURNING id`, a.name).Scan(a.id); err != nil {
+			return err
+		}
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM agents`).Scan(&n); err != nil {
+		return err
+	}
+	if n < 41 {
+		return fmt.Errorf("the stand has %d agents, 41 or more are needed: fill with -agents 50", n)
+	}
+	if _, err := pool.Exec(ctx, `
+		UPDATE agents a SET owner_id = CASE WHEN o.k = 1 THEN $1::uuid WHEN o.k <= 41 THEN $2::uuid ELSE a.owner_id END
+		FROM (SELECT name, row_number() OVER (ORDER BY name) AS k FROM agents) o WHERE o.name = a.name`, one, many); err != nil {
+		return err
+	}
+	jp, err := db.OpenJournal(ctx, pool.Config().ConnString())
+	if err != nil {
+		return err
+	}
+	defer jp.Close()
+	j := journal.New(jp, journal.Options{})
+	var end time.Time
+	if err := pool.QueryRow(ctx, `SELECT max(received_at) FROM runs`).Scan(&end); err != nil {
+		return err
+	}
+	end = end.Add(time.Second)
+	scopes := []struct {
+		name  string
+		scope access.Scope
+	}{{"platform", everything}, {"owner-1", access.ForAccount(one)}, {"owner-40", access.ForAccount(many)}}
+	for _, period := range []string{"24h", "30d"} {
+		d := map[string]time.Duration{"24h": 24 * time.Hour, "30d": 30 * 24 * time.Hour}[period]
+		f, err := journal.ParseFilter(url.Values{"from": {end.Add(-d).Format(time.RFC3339)}, "to": {end.Format(time.RFC3339)}}, time.Now())
+		if err != nil {
+			return err
+		}
+		for _, read := range []string{"feed", "stats"} {
+			for _, sc := range scopes {
+				do := func() error {
+					var err error
+					if read == "feed" {
+						_, err = j.For(sc.scope).Feed(ctx, journal.FeedRequest{Filter: f, Limit: 50})
+					} else {
+						_, err = j.For(sc.scope).Stats(ctx, f)
+					}
+					return err
+				}
+				for range 10 {
+					if err := do(); err != nil {
+						return fmt.Errorf("%s %s %s: %w", read, period, sc.name, err)
+					}
+				}
+				var ms []float64
+				for range 100 {
+					t := time.Now()
+					if err := do(); err != nil {
+						return fmt.Errorf("%s %s %s: %w", read, period, sc.name, err)
+					}
+					ms = append(ms, float64(time.Since(t).Microseconds())/1000)
+				}
+				slices.Sort(ms)
+				fmt.Printf("SC005 %s %s %-8s p50=%.1fms p95=%.1fms\n", read, period, sc.name, ms[50], ms[94])
+			}
 		}
 	}
 	return nil

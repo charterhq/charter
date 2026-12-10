@@ -83,7 +83,7 @@ func TestBenefit(t *testing.T) {
 	other := s.add(run{Agent: "delta"})
 	s.result(other, result{cost: 2})
 
-	f, err := j.Feed(ctx, journal.FeedRequest{Filter: filter(t, "period=24h"), Limit: 200})
+	f, err := j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, "period=24h"), Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -98,7 +98,7 @@ func TestBenefit(t *testing.T) {
 		}
 	}
 
-	st, err := j.Stats(ctx, filter(t, "period=24h"))
+	st, err := j.For(everything).Stats(ctx, filter(t, "period=24h"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -126,10 +126,10 @@ func TestBenefit(t *testing.T) {
 	}
 
 	// filters: the server gives the numbers; agents with results come from the runs under the filter
-	if st, err = j.Stats(ctx, filter(t, "period=24h&agent=beta")); err != nil || st.Window.DeclaredCost != 0 || st.Window.DeclaredPositive != 0 {
+	if st, err = j.For(everything).Stats(ctx, filter(t, "period=24h&agent=beta")); err != nil || st.Window.DeclaredCost != 0 || st.Window.DeclaredPositive != 0 {
 		t.Fatalf("beta: %+v %v", st.Window, err)
 	}
-	if st, err = j.Stats(ctx, filter(t, "period=24h&polarity=positive")); err != nil || st.Window.Runs != 4 || st.Window.Positive != 3 {
+	if st, err = j.For(everything).Stats(ctx, filter(t, "period=24h&polarity=positive")); err != nil || st.Window.Runs != 4 || st.Window.Positive != 3 {
 		t.Fatalf("positive: %+v %v", st.Window, err)
 	}
 }
@@ -153,7 +153,7 @@ func TestOutcomeFilters(t *testing.T) {
 		"outcome_source!=transition":   {a, c},
 		"category=positive,no_outcome": {a, c},
 	} {
-		f, err := s.j.Feed(ctx, journal.FeedRequest{Filter: filter(t, "period=24h&"+q), Limit: 50})
+		f, err := s.j.For(everything).Feed(ctx, journal.FeedRequest{Filter: filter(t, "period=24h&"+q), Limit: 50})
 		if err != nil {
 			t.Fatal(q, err)
 		}
@@ -161,7 +161,7 @@ func TestOutcomeFilters(t *testing.T) {
 			t.Errorf("%s: %v, want %v", q, ids(f), want)
 		}
 	}
-	facets, err := s.j.Facets(ctx, journal.FacetsRequest{Filter: filter(t, "period=24h"), Fields: []string{"polarity", "outcome", "outcome_source"}})
+	facets, err := s.j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, "period=24h"), Fields: []string{"polarity", "outcome", "outcome_source"}})
 	if err != nil {
 		t.Fatal(err)
 	}

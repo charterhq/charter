@@ -11,7 +11,7 @@ import (
 func categories(t *testing.T, s *stand, opt journal.Options) map[string]string {
 	t.Helper()
 	// a fresh reader: the list of stuck runs is cached for 2s
-	f, err := journal.New(s.pool, opt).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, "period=7d"), Limit: 200})
+	f, err := journal.New(s.pool, opt).For(everything).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, "period=7d"), Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestCategories(t *testing.T) {
 		t.Fatalf("run without its job: %q", c)
 	}
 	// every run is in one category: the counts of the categories add up to the window
-	facets, err := journal.New(s.pool, opt).Facets(ctx, journal.FacetsRequest{Filter: filter(t, "period=7d"), Fields: []string{"category"}})
+	facets, err := journal.New(s.pool, opt).For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, "period=7d"), Fields: []string{"category"}})
 	if err != nil {
 		t.Fatal(err)
 	}

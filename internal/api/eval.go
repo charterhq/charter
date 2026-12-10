@@ -2,12 +2,16 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -18,9 +22,11 @@ import (
 //
 // With a connection the case runs with that team's parameters and knowledge.
 func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
-	who := caller(r.Context())
-	if !s.Publishers[who] {
-		writeErr(w, http.StatusForbidden, "caller "+who+" may not evaluate packages")
+	who, sc := caller(r.Context()), s.scope(r.Context())
+	// a case spends the model of the installation: a platform token or a token with an owner, never a
+	// service token
+	if !sc.Platform() && sc.Account() == uuid.Nil {
+		writeErr(w, http.StatusForbidden, "a service token does not evaluate packages")
 		return
 	}
 	scenario, caseID := r.URL.Query().Get("scenario"), r.URL.Query().Get("case")
@@ -64,6 +70,21 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	scn, agent := st.Scenarios[scenario], p.Agent.Metadata.Name
+	// an agent of someone else is not there for the caller: a new name or one of the caller's own
+	if err := s.agents().Visible(r.Context(), sc, agent); errors.Is(err, registry.ErrNotFound) {
+		if taken, err := s.agents().Exists(r.Context(), agent); err != nil {
+			s.Log.Error("eval", "agent", agent, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		} else if taken {
+			writeNotFound(w)
+			return
+		}
+	} else if err != nil {
+		s.Log.Error("eval", "agent", agent, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	var conn *run.Connection
 	if name := r.URL.Query().Get("connection"); name != "" {
 		c, ok := st.Connections[name]
@@ -80,7 +101,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		objectSchema = json.RawMessage(st.Object.Schema)
 	}
 	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input,
-		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog})
+		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "model step: "+err.Error())
 		return
@@ -119,6 +140,16 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		out.Pass = out.Pass && ch.Pass
 	}
 	out.Seconds = time.Since(started).Seconds()
+	// a case spends the model: who ran which and what it cost goes to the audit
+	cost := res.Usage.Cost
+	if out.JudgeUsage != nil {
+		cost += out.JudgeUsage.Cost
+	}
+	if err := s.agents().Audit(r.Context(), actor(r.Context()), "eval.run", agent,
+		map[string]any{"version": out.Version, "scenario": scenario, "case": caseID, "pass": out.Pass, "cost": cost,
+			"tokens_in": res.Usage.InputTokens, "tokens_out": res.Usage.OutputTokens}); err != nil {
+		s.Log.Error("audit of an eval", "agent", agent, "err", err)
+	}
 	if s.Log != nil {
 		s.Log.Info("eval case", "agent", agent, "version", out.Version, "scenario", scenario, "case", caseID, "pass", out.Pass, "by", who)
 	}

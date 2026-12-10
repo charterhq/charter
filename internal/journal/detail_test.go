@@ -37,7 +37,7 @@ func TestDetailDisplayRule(t *testing.T) {
 
 	small := s.add(run{})
 	s.steps(small, 12, []int64{1, 7}, 3)
-	d, err := s.j.Detail(ctx, small, nil)
+	d, err := s.j.For(everything).Detail(ctx, small, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestDetailDisplayRule(t *testing.T) {
 
 	big := s.add(run{})
 	s.steps(big, 6000, []int64{1, 3001}, 10)
-	d, err = s.j.Detail(ctx, big, nil)
+	d, err = s.j.For(everything).Detail(ctx, big, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestDetailOutcome(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	d, err := s.j.Detail(ctx, id, nil)
+	d, err := s.j.For(everything).Detail(ctx, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -116,14 +116,14 @@ func TestDetailRatings(t *testing.T) {
 	s := newStand(t, journal.Options{})
 	ctx := context.Background()
 	id := s.add(run{})
-	if d, err := s.j.Detail(ctx, id, nil); err != nil || d.Ratings == nil || len(d.Ratings) != 0 {
+	if d, err := s.j.For(everything).Detail(ctx, id, nil); err != nil || d.Ratings == nil || len(d.Ratings) != 0 {
 		t.Fatalf("no ratings: %+v %v", d.Ratings, err)
 	}
 	if _, err := s.pool.Exec(ctx, `INSERT INTO run_ratings (run_id, person, value) VALUES
 		($1::uuid, 'alice', 1), ($1::uuid, 'bob', -1), ($1::uuid, 'bob', NULL)`, id); err != nil {
 		t.Fatal(err)
 	}
-	d, err := s.j.Detail(ctx, id, nil)
+	d, err := s.j.For(everything).Detail(ctx, id, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

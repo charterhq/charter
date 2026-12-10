@@ -59,6 +59,7 @@ export const ru: Messages = {
         trigger: "Запуск",
         model: "Модель",
         error: "Ошибки",
+        owner: "Владелец",
       },
     },
     latest: (n: number) => `Последние ${n} прогонов`,
@@ -109,7 +110,7 @@ export const ru: Messages = {
     failed: "Журнал не прочитался",
     busy: "Журнал занят, попробуйте через минуту",
     retry: "Повторить",
-    cols: { time: "Время", status: "Итог", outcome: "Результат", category: "Категория", agent: "Агент", scenario: "Сценарий", trigger: "Запуск", model: "Модель", duration: "Длительность", cost: "Стоимость" },
+    cols: { time: "Время", status: "Итог", outcome: "Результат", category: "Категория", agent: "Агент", owner: "Владелец", scenario: "Сценарий", trigger: "Запуск", model: "Модель", duration: "Длительность", cost: "Стоимость" },
     status: {
       ok: "ok",
       failed: "упал",

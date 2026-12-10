@@ -41,7 +41,7 @@ func TestStats(t *testing.T) {
 	// older than both windows
 	s.set(s.add(run{Ago: 60 * time.Hour}), time.Second, 0, 1, false)
 
-	st, err := j.Stats(ctx, filter(t, "period=24h"))
+	st, err := j.For(everything).Stats(ctx, filter(t, "period=24h"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestStats(t *testing.T) {
 	}
 
 	// filters hold for both windows
-	if st, err = j.Stats(ctx, filter(t, "period=24h&status=failed")); err != nil || st.Window.Runs != 1 || st.Previous.Runs != 0 {
+	if st, err = j.For(everything).Stats(ctx, filter(t, "period=24h&status=failed")); err != nil || st.Window.Runs != 1 || st.Previous.Runs != 0 {
 		t.Fatalf("filtered %+v %v", st, err)
 	}
 }
@@ -83,7 +83,7 @@ func TestHistogram(t *testing.T) {
 	s.add(run{Agent: "beta", State: "working", Ago: 50 * time.Hour})
 
 	tokyo, _ := time.LoadLocation("Asia/Tokyo")
-	h, err := s.j.Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=30d&tz=Asia/Tokyo"), Group: "status"})
+	h, err := s.j.For(everything).Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=30d&tz=Asia/Tokyo"), Group: "status"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -108,7 +108,7 @@ func TestHistogram(t *testing.T) {
 	}
 
 	// 24 hours: 10 minutes, the runs of 3 hours ago in one column
-	h, err = s.j.Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=24h"), Group: "agent"})
+	h, err = s.j.For(everything).Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=24h"), Group: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestHistogram(t *testing.T) {
 		t.Fatal(err)
 	}
 	var br *journal.BadRequest
-	if _, err = s.j.Histogram(ctx, req); !errors.As(err, &br) || br.Code != "too_many_buckets" {
+	if _, err = s.j.For(everything).Histogram(ctx, req); !errors.As(err, &br) || br.Code != "too_many_buckets" {
 		t.Fatalf("too many: %v", err)
 	}
 	if _, err = journal.ParseHistogram(filter(t, "period=24h"), "polarity", ""); !errors.As(err, &br) {
@@ -155,7 +155,7 @@ func TestHistogramTopAgents(t *testing.T) {
 			s.add(run{Agent: name})
 		}
 	}
-	h, err := s.j.Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=24h"), Group: "agent"})
+	h, err := s.j.For(everything).Histogram(ctx, journal.HistogramRequest{Filter: filter(t, "period=24h"), Group: "agent"})
 	if err != nil {
 		t.Fatal(err)
 	}

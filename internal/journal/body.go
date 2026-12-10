@@ -41,7 +41,7 @@ func bodyState(has, stored bool) string {
 
 // Body reads the body of step seq of run id and records who read it in the audit: a body may carry
 // what people wrote to the agent.
-func (j *Reader) Body(ctx context.Context, actor audit.Actor, id string, seq int64) (Body, error) {
+func (j *Reader) body(ctx context.Context, actor audit.Actor, id string, seq int64) (Body, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Body{}, ErrNotFound
 	}

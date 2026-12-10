@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/registry"
 )
 
 // appliers lets in the platform team and the tokens of CHARTER_REGISTRY_APPLIERS: a token, never a
@@ -95,6 +96,16 @@ func (s *Server) integrationAccess(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "agent is required")
 		return
 	}
+	sc := s.scope(r.Context())
+	// someone else's agent is not found, before anything about it is read
+	if err := s.agents().Visible(r.Context(), sc, agent); errors.Is(err, registry.ErrNotFound) {
+		writeNotFound(w)
+		return
+	} else if err != nil {
+		s.Log.Error("integrations read", "path", r.URL.Path, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	v, err := integration.AgentAccess(r.Context(), s.Pool, agent, time.Now())
 	if errors.Is(err, integration.ErrNoAgent) {
 		writeNotFound(w)
@@ -104,6 +115,9 @@ func (s *Server) integrationAccess(w http.ResponseWriter, r *http.Request) {
 		s.Log.Error("integrations read", "path", r.URL.Path, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
+	}
+	if !sc.Platform() {
+		v = v.ForOwner()
 	}
 	writeJSON(w, http.StatusOK, v)
 }

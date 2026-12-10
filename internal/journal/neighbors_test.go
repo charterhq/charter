@@ -30,7 +30,7 @@ func TestNeighbors(t *testing.T) {
 	beta := s.add(run{Agent: "beta", Ago: 150 * time.Minute}) // the same key of another agent
 	set(beta, "o1", `{}`)
 
-	n, err := s.j.Neighbors(ctx, obj[7])
+	n, err := s.j.For(everything).Neighbors(ctx, obj[7])
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestNeighbors(t *testing.T) {
 	}
 	c2 := s.add(run{Ago: 150 * time.Second})
 	set(c2, "o3", `{"conversation":{"id":"c2"}}`)
-	if n, err = s.j.Neighbors(ctx, conv[1]); err != nil {
+	if n, err = s.j.For(everything).Neighbors(ctx, conv[1]); err != nil {
 		t.Fatal(err)
 	}
 	if n.By == nil || *n.By != (journal.NeighborKey{Kind: "conversation", Key: "c1"}) {
@@ -71,10 +71,10 @@ func TestNeighbors(t *testing.T) {
 
 	// a run of neither has none
 	alone := s.add(run{})
-	if n, err = s.j.Neighbors(ctx, alone); err != nil || len(n.Before)+len(n.After) != 0 || n.By != nil {
+	if n, err = s.j.For(everything).Neighbors(ctx, alone); err != nil || len(n.Before)+len(n.After) != 0 || n.By != nil {
 		t.Fatalf("alone: %+v %v", n, err)
 	}
-	if _, err = s.j.Neighbors(ctx, "00000000-0000-4000-8000-999999999999"); err != journal.ErrNotFound {
+	if _, err = s.j.For(everything).Neighbors(ctx, "00000000-0000-4000-8000-999999999999"); err != journal.ErrNotFound {
 		t.Fatalf("no run: %v", err)
 	}
 }

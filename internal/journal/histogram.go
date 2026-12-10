@@ -77,7 +77,7 @@ func ParseHistogram(f Filter, group, bucket string) (HistogramRequest, error) {
 }
 
 // Histogram counts the runs of the window by column and group; empty columns are filled.
-func (j *Reader) Histogram(ctx context.Context, req HistogramRequest) (Histogram, error) {
+func (j *Reader) histogram(ctx context.Context, req HistogramRequest) (Histogram, error) {
 	f := req.Filter
 	w := req.Bucket
 	if w == 0 {

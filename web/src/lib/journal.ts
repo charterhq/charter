@@ -32,6 +32,8 @@ export type JournalRun = {
   has_error: boolean;
   object_id: string | null;
   conversation_id: string | null;
+  // the username of the owner of the agent; shown to the platform
+  owner: string;
 };
 
 export type Feed = { runs: JournalRun[]; next_cursor: string | null; as_of: string };
@@ -104,7 +106,8 @@ export type RunDetail = {
 
 export type Category = "running" | "stuck" | "positive" | "negative" | "neutral" | "failed" | "conversation" | "undeclared" | "no_outcome";
 export type Period = "15m" | "1h" | "24h" | "7d" | "30d" | "90d";
-export const FIELDS = ["status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error"] as const;
+// owner is the platform's: others neither see the facet nor send the filter
+export const FIELDS = ["status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error", "owner"] as const;
 export type Field = (typeof FIELDS)[number];
 
 // The window and the filters of the journal: kept values and excluded ones per field. from and to – an

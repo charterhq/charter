@@ -26,7 +26,7 @@ type NeighborKey struct {
 }
 
 // Neighbors reads the neighbors of run id. A run of neither an object nor a conversation has none.
-func (j *Reader) Neighbors(ctx context.Context, id string) (Neighbors, error) {
+func (j *Reader) neighbors(ctx context.Context, id string) (Neighbors, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return Neighbors{}, ErrNotFound
 	}

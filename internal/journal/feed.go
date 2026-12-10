@@ -39,6 +39,8 @@ type Run struct {
 	HasError        bool    `json:"has_error"`
 	ObjectID        *string `json:"object_id"`
 	ConversationID  *string `json:"conversation_id"`
+	// Owner is the username of the owner of the agent; the UI shows it to the platform
+	Owner string `json:"owner"`
 }
 
 // runColumns read a Run from runs r, in the order of scanRun; the category takes the stuck runs.
@@ -48,7 +50,8 @@ func runColumns(q *query, stuck []string) string {
 	r.agent, r.scenario, r.connection,
 	r.trigger_type, r.model, (extract(epoch FROM r.finished_at - r.started_at) * 1000)::bigint, r.wait_ms,
 	r.cost, r.cost_unknown, r.tokens_in, r.tokens_out, ` + errorExpr + `,
-	r.object_id::text, r.envelope -> 'conversation' ->> 'id', r.outcome_id, r.outcome_polarity, r.outcome_source, r.eff_polarity`
+	r.object_id::text, r.envelope -> 'conversation' ->> 'id', r.outcome_id, r.outcome_polarity, r.outcome_source, r.eff_polarity,
+	coalesce((SELECT c.username FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = r.agent), '')`
 }
 
 func scanRun(row pgx.Row, extra ...any) (Run, error) {
@@ -56,7 +59,7 @@ func scanRun(row pgx.Row, extra ...any) (Run, error) {
 	err := row.Scan(append([]any{&r.ID, &r.ReceivedAt, &r.StartedAt, &r.FinishedAt, &r.State, &r.Status, &r.Category, &r.Agent,
 		&r.Scenario, &r.Connection, &r.Trigger, &r.Model, &r.DurationMS, &r.WaitMS, &r.Cost, &r.CostUnknown,
 		&r.TokensIn, &r.TokensOut, &r.HasError, &r.ObjectID, &r.ConversationID, &r.Outcome, &r.OutcomePolarity, &r.OutcomeSource,
-		&r.Polarity}, extra...)...)
+		&r.Polarity, &r.Owner}, extra...)...)
 	if r.FinishedAt == nil {
 		r.DurationMS = nil
 	}
@@ -83,7 +86,7 @@ type FeedRequest struct {
 }
 
 // Feed reads a page of the feed: limit from 1 to 200.
-func (j *Reader) Feed(ctx context.Context, req FeedRequest) (Feed, error) {
+func (j *Reader) feed(ctx context.Context, req FeedRequest) (Feed, error) {
 	if req.Limit < 1 || req.Limit > 200 {
 		return Feed{}, ErrBadLimit
 	}

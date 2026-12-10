@@ -3,11 +3,13 @@ import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useT } from "@/i18n";
+import { useDraft } from "@/lib/store";
 import type { Period } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 
 // Columns of the feed a person may hide; the time and the outcome always show.
-export const HIDEABLE = ["outcome", "category", "agent", "scenario", "trigger", "duration", "cost"] as const;
+// owner is the platform's.
+export const HIDEABLE = ["outcome", "category", "agent", "owner", "scenario", "trigger", "duration", "cost"] as const;
 export type Column = (typeof HIDEABLE)[number];
 
 const COLUMNS_KEY = "journal.columns";
@@ -64,6 +66,7 @@ export function Toolbar({
   onFilters: () => void;
 }) {
   const t = useT();
+  const platform = !!useDraft().platform;
   const b = t.journal.toolbar;
   const periods: Period[] = ["1h", "24h", "7d", "30d", "90d"];
   return (
@@ -113,7 +116,7 @@ export function Toolbar({
           <DropdownMenu
             label={b.columns}
             icon={<Columns3 size={15} />}
-            items={HIDEABLE.map((c) => ({
+            items={HIDEABLE.filter((c) => c !== "owner" || platform).map((c) => ({
               key: c,
               label: t.journal.cols[c],
               checked: !hidden.includes(c),

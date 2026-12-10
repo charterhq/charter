@@ -7,8 +7,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/testdb"
@@ -100,3 +102,6 @@ func ids(f journal.Feed) []string {
 	}
 	return out
 }
+
+// everything is the scope of the platform: the tests of the journal read every run.
+var everything = access.ForPlatform(uuid.Nil)

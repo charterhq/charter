@@ -190,6 +190,25 @@ func Servers(ctx context.Context, q querier, now time.Time) (*ServersView, error
 	return out, nil
 }
 
+// ForOwner leaves out of the view what describes the registry of the installation: the server and
+// the line of the file behind a missing function, the fallback key. The owner of an agent sees what
+// the agent declares, sees and misses; the platform keeps the registry.
+func (v *AccessView) ForOwner() *AccessView {
+	out := *v
+	out.Scenarios = make([]ScenarioAccess, len(v.Scenarios))
+	for i, s := range v.Scenarios {
+		s.Missing = slicesClone(s.Missing)
+		for k := range s.Missing {
+			s.Missing[k].Server, s.Missing[k].Hint = "", ""
+		}
+		out.Scenarios[i] = s
+	}
+	out.FallbackKey = []FallbackKeyView{}
+	return &out
+}
+
+func slicesClone[T any](s []T) []T { return append([]T(nil), s...) }
+
 // AccessView is what an agent declares, sees and misses: GET /v1/integrations/access.
 type AccessView struct {
 	Agent       string            `json:"agent"`
@@ -213,9 +232,9 @@ type ScenarioAccess struct {
 // give it.
 type MissingAccess struct {
 	Function string `json:"function"`
-	Server   string `json:"server"`
+	Server   string `json:"server,omitempty"`
 	Reason   string `json:"reason"`
-	Hint     string `json:"hint"`
+	Hint     string `json:"hint,omitempty"`
 }
 
 // GrantView is an access of the agent, valid while the ref still leads to its server.

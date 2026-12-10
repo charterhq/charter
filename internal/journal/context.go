@@ -42,7 +42,7 @@ type ContextCall struct {
 }
 
 // Context reads the context of model call seq of run id and records the read in the audit.
-func (j *Reader) Context(ctx context.Context, actor audit.Actor, id string, seq int64) (CallContext, error) {
+func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, seq int64) (CallContext, error) {
 	if _, err := uuid.Parse(id); err != nil {
 		return CallContext{}, ErrNotFound
 	}

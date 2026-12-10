@@ -56,7 +56,7 @@ const (
 // leave out the wait for an approval. Stuck runs of the previous window are its runs stuck now. The
 // numbers and the cost of the benefit are two scans of the covering index, run at once on two
 // connections of the journal.
-func (j *Reader) Stats(ctx context.Context, f Filter) (Stats, error) {
+func (j *Reader) stats(ctx context.Context, f Filter) (Stats, error) {
 	st := Stats{RetentionDays: j.opt.RetentionDays}
 	var stuck []string
 	if err := j.read(ctx, func(tx pgx.Tx) (err error) {

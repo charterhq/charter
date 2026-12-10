@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/api"
@@ -43,11 +46,15 @@ func evalServer(t *testing.T, outputs ...string) (*httptest.Server, *stub.Model)
 		t.Fatal(err)
 	}
 	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"ci-token": "gitlab-ci", "cli-token": "lead"},
-		Publishers: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
+		Publishers: map[string]bool{"gitlab-ci": true}, Platform: map[string]bool{"gitlab-ci": true}, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
+	evalPools[srv] = pool
 	return srv, model
 }
+
+// evalPools are the databases behind the servers of evalServer.
+var evalPools = map[*httptest.Server]*pgxpool.Pool{}
 
 func postEval(t *testing.T, srv *httptest.Server, token, query string) (int, evalOut) {
 	t.Helper()
@@ -79,6 +86,12 @@ func TestEvalPasses(t *testing.T) {
 	}
 	if model.CallCount() != 2 {
 		t.Fatalf("model calls %d, want case + judge", model.CallCount())
+	}
+	// a case spends the model: it goes to the audit with who ran it
+	var by, details string
+	if err := evalPools[srv].QueryRow(context.Background(), `SELECT actor, details::text FROM audit WHERE action = 'eval.run' AND target = 'ticket-triage'`).
+		Scan(&by, &details); err != nil || by != "gitlab-ci" || !strings.Contains(details, `"case": "refund"`) {
+		t.Fatalf("audit of the eval: %q %s %v", by, details, err)
 	}
 	var judged map[string]any
 	_ = json.Unmarshal(model.InputAt(1), &judged)

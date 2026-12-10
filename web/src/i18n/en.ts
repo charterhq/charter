@@ -60,6 +60,7 @@ export const en = {
         trigger: "Trigger",
         model: "Model",
         error: "Errors",
+        owner: "Owner",
       },
     },
     latest: (n: number) => `Latest ${n} runs`,
@@ -110,7 +111,7 @@ export const en = {
     failed: "The journal could not be read",
     busy: "The journal is busy, try again in a moment",
     retry: "Try again",
-    cols: { time: "Time", status: "Status", outcome: "Result", category: "Category", agent: "Agent", scenario: "Scenario", trigger: "Trigger", model: "Model", duration: "Duration", cost: "Cost" },
+    cols: { time: "Time", status: "Status", outcome: "Result", category: "Category", agent: "Agent", owner: "Owner", scenario: "Scenario", trigger: "Trigger", model: "Model", duration: "Duration", cost: "Cost" },
     status: {
       ok: "ok",
       failed: "failed",

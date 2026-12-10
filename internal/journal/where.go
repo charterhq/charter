@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // BadRequest is a request the journal cannot read: Code is the code of the API (bad_window, bad_tz,
@@ -38,13 +40,15 @@ var fields = map[string]string{
 	"polarity":       "r.eff_polarity",
 	"outcome":        "r.outcome_id",
 	"outcome_source": "r.outcome_source",
+	// the owner of the agent of a run, for the platform only
+	"owner": "(SELECT a.owner_id::text FROM agents a WHERE a.name = r.agent)",
 }
 
 // nullable are the fields a run may have no value of.
 var nullable = map[string]bool{"polarity": true, "outcome": true, "outcome_source": true}
 
 // FacetFields are the fields with values and counts, in the order the UI shows them.
-var FacetFields = []string{"status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error"}
+var FacetFields = []string{"status", "category", "polarity", "outcome", "outcome_source", "agent", "scenario", "connection", "trigger", "model", "error", "owner"}
 
 var categories = []string{"stuck", "running", "positive", "negative", "neutral", "failed", "conversation", "undeclared", "no_outcome"}
 
@@ -56,6 +60,10 @@ type Filter struct {
 	Relative bool
 	In, Out  map[string][]string
 	Error    *bool
+
+	// scoped is set by Scoped: the runs are of the agents of owners only
+	scoped bool
+	owners []uuid.UUID
 }
 
 // ParseFilter reads the window and the filters from the query: period or from and to, tz, a value
@@ -158,6 +166,9 @@ func (q *query) arg(v any) string {
 // by the field itself. stuck are the ids of stuck runs, for the category.
 func (f Filter) where(q *query, stuck []string, skip string) string {
 	conds := []string{"r.received_at >= " + q.arg(f.From), "r.received_at < " + q.arg(f.To)}
+	if f.scoped {
+		conds = append(conds, "r.agent IN (SELECT name FROM agents WHERE owner_id = ANY("+q.arg(f.owners)+"::uuid[]))")
+	}
 	keys := make([]string, 0, len(fields))
 	for k := range fields {
 		keys = append(keys, k)

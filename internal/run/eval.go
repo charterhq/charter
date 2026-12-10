@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/render"
@@ -18,6 +19,8 @@ import (
 type EvalOptions struct {
 	ObjectSchema json.RawMessage
 	Catalog      string
+	// Scope is who runs the case: the catalog names the agents it sees and those of the service account.
+	Scope access.Scope
 }
 
 // EvalResult is what one evaluation case produced.
@@ -69,7 +72,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.ToolPort = readingPort{ScopedTools: req.ToolPort, sink: read, mask: e.mask.JSON}
 	}
 	runParams := evalParams(scn, conn, params)
-	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog)
+	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{all: opts.Scope.Platform(), owners: opts.Scope.Owners()})
 	if err != nil {
 		return res, err
 	}
@@ -191,9 +194,9 @@ func evalParams(scn Scenario, conn *Connection, override map[string]any) map[str
 	return merged
 }
 
-func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection, override map[string]any, catalog string) (string, error) {
+func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection, override map[string]any, catalog string, area catalogArea) (string, error) {
 	params, docs := runContext(scn, conn)
-	docs, err := e.fillDocs(ctx, docs, catalog)
+	docs, err := e.fillDocs(ctx, docs, catalog, area)
 	if err != nil {
 		return "", err
 	}

@@ -1,6 +1,7 @@
 import { ChevronDown, Minus, PanelLeftClose, PanelLeftOpen, X } from "lucide-react";
 import { useState } from "react";
 import { useT } from "@/i18n";
+import { useDraft } from "@/lib/store";
 import { FIELDS, type Facets as FacetData, type Field, type Query } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 
@@ -25,6 +26,8 @@ export function Facets({
   onClose?: () => void;
 }) {
   const t = useT();
+  // the owner of the agent is the platform's filter
+  const platform = !!useDraft().platform;
   const [shut, setShut] = useState<Partial<Record<Field, boolean>>>({});
   const [search, setSearch] = useState<Partial<Record<Field, string>>>({});
   const toggle = (f: Field, v: string, drop: boolean) => {
@@ -42,7 +45,7 @@ export function Facets({
     : f === "category" ? (t.journal.category[v as keyof typeof t.journal.category] ?? v)
     : f === "polarity" ? (t.journal.polarity[v] ?? v)
     : f === "outcome_source" ? (t.journal.source[v] ?? v)
-    : f === "outcome" ? (own ?? v)
+    : f === "outcome" || f === "owner" ? (own ?? v)
     : f === "error" ? (v === "true" ? t.journal.filters.withErrors : t.journal.filters.withoutErrors)
     : v;
   return (
@@ -67,7 +70,7 @@ export function Facets({
           )}
         </span>
       </div>
-      {FIELDS.map((f) => {
+      {FIELDS.filter((f) => f !== "owner" || platform).map((f) => {
         const facet = data?.fields[f];
         const q = (search[f] ?? "").toLowerCase();
         const values = (facet?.values ?? []).filter((v) => !q || label(f, v.value, v.label).toLowerCase().includes(q));

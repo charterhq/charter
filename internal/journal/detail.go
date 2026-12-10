@@ -131,7 +131,7 @@ type Detail struct {
 
 // Detail reads a run. With since only steps and events changed after since − 15s come; the sums
 // still cover the whole run.
-func (j *Reader) Detail(ctx context.Context, id string, since *time.Time) (Detail, error) {
+func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detail, error) {
 	d := Detail{OutcomeHistory: []OutcomeView{}, Ratings: []RatingView{}, Steps: []Step{}, Events: []Event{}}
 	err := j.read(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&d.AsOf); err != nil {

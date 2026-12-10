@@ -4,11 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // The catalog names what the installation can run and the agents published here, never addresses or
@@ -23,7 +29,7 @@ func TestCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := eng.Catalog(context.Background())
+	c, err := eng.Catalog(context.Background(), access.ForPlatform(uuid.Nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,6 +43,30 @@ func TestCatalog(t *testing.T) {
 	for _, never := range []string{"http", "CHARTER_", "token", "@transition"} {
 		if strings.Contains(s, never) {
 			t.Fatalf("the catalog shows %s: %s", never, s)
+		}
+	}
+
+	// an owner sees the agents of the service account and their own, never someone else's
+	ctx := context.Background()
+	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
+	bob := testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
+	for name, owner := range map[string]uuid.UUID{"a-demo": alice, "b-demo": bob} {
+		if _, err := registry.Apply(ctx, pool, registry.Agent{Name: name, Team: "t", OwnerID: owner}, "1.0.0", "s", []byte(`{}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for scope, want := range map[string][]string{
+		"bob":      {"alert-triage", "b-demo"},
+		"platform": {"a-demo", "alert-triage", "b-demo"},
+		"service":  {"alert-triage"},
+	} {
+		sc := map[string]access.Scope{"bob": access.ForAccount(bob), "platform": access.ForPlatform(uuid.Nil), "service": access.ForService("hook")}[scope]
+		c, err := eng.Catalog(ctx, sc)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !slices.Equal(c.AgentNames, want) {
+			t.Fatalf("the catalog of %s names %v", scope, c.AgentNames)
 		}
 	}
 }

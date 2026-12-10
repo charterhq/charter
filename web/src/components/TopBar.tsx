@@ -11,7 +11,7 @@ export type View = "builder" | "agents" | "journal" | "analytics" | "settings" |
 
 const NAV: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
 // what only the platform sees
-const PLATFORM_VIEWS: View[] = ["journal", "accounts"];
+const PLATFORM_VIEWS: View[] = ["accounts"];
 const navLabel = (t: Messages, v: View) => t.nav[v];
 
 // Below sm the sections do not fit next to the logo and move into the avatar menu.
@@ -34,7 +34,7 @@ export function TopBar(
     onPalette: () => void;
     // Settings the model driver needs, when the platform sees it is off.
     modelMissing?: string[];
-    // The journal and the accounts are for the platform team only.
+    // The accounts are for the platform team only.
     platform?: boolean;
   },
 ) {

@@ -521,7 +521,11 @@ func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
 }
 
 func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
-	docs, err := e.fillDocs(ctx, r.Docs, "")
+	area, err := e.areaOf(ctx, r.Agent, objectID(r.Env))
+	if err != nil {
+		return outcome{}, err
+	}
+	docs, err := e.fillDocs(ctx, r.Docs, "", area)
 	if err != nil {
 		return outcome{}, err
 	}

@@ -131,12 +131,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/runs", s.listRuns)
 			r.Get("/v1/runs/{id}", s.getRun)
 			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
-		})
-		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
-		r.Post("/v1/waits/{id}/resolve", s.resolve)
-		// the journal shows every run of the installation: the platform only
-		r.Group(func(r chi.Router) {
-			r.Use(s.platformOnly)
+			// the journal: every run for the platform, the runs of their agents for an owner
 			r.Get("/v1/journal/runs", s.journalRuns)
 			r.Get("/v1/journal/runs/{id}", s.journalRun)
 			r.Get("/v1/journal/runs/{id}/steps/{seq}/body", s.journalBody)
@@ -145,8 +140,13 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/stats", s.journalStats)
 			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
-			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/access", s.integrationAccess)
+		})
+		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
+		r.Post("/v1/waits/{id}/resolve", s.resolve)
+		r.Group(func(r chi.Router) {
+			r.Use(s.platformOnly)
+			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/events", s.integrationEvents)
 			r.Get("/v1/secrets", s.listSecrets)
 			r.Get("/v1/secrets/{name}", s.getSecret)

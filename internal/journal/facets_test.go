@@ -30,7 +30,7 @@ func TestFacets(t *testing.T) {
 	}
 	s.add(run{Agent: "gamma", Scenario: "x00"})
 
-	f, err := s.j.Facets(ctx, journal.FacetsRequest{Filter: filter(t, "agent=alpha")})
+	f, err := s.j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, "agent=alpha")})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +44,7 @@ func TestFacets(t *testing.T) {
 		t.Fatalf("error %v", c)
 	}
 
-	f, err = s.j.Facets(ctx, journal.FacetsRequest{Filter: filter(t, "agent=gamma&scenario=x24,nothing"), Fields: []string{"scenario"}})
+	f, err = s.j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, "agent=gamma&scenario=x24,nothing"), Fields: []string{"scenario"}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,14 +65,14 @@ func TestFacets(t *testing.T) {
 		t.Fatalf("shown %d + other %d, want 26", shown, sc.Other)
 	}
 
-	f, err = s.j.Facets(ctx, journal.FacetsRequest{Filter: filter(t, ""), Fields: []string{"agent"}, Q: "AM"})
+	f, err = s.j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, ""), Fields: []string{"agent"}, Q: "AM"})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if c := counts(f.Fields["agent"]); len(c) != 1 || c["gamma"] != 26 {
 		t.Fatalf("q=AM %v", c)
 	}
-	if _, err := s.j.Facets(ctx, journal.FacetsRequest{Filter: filter(t, ""), Fields: []string{"color"}}); err == nil {
+	if _, err := s.j.For(everything).Facets(ctx, journal.FacetsRequest{Filter: filter(t, ""), Fields: []string{"color"}}); err == nil {
 		t.Fatal("an unknown field passed")
 	}
 }

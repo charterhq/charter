@@ -34,8 +34,8 @@ import { RunPanel } from "./RunPanel";
 import { StatStrip } from "./StatStrip";
 import { readHidden, saveHidden, Toolbar, type Column } from "./Toolbar";
 
-// The journal of runs for the platform team: the numbers and the histogram of a window, the runs with
-// filters, and the run panel with its steps. The window, the filters, the open run and step are in the
+// The journal of runs – every run for the platform, the runs of their own agents for an owner: the
+// numbers and the histogram of a window, the runs with filters, and the run panel with its steps. The window, the filters, the open run and step are in the
 // address: a link opens the same view.
 
 const PAGE = 50;

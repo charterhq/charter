@@ -42,7 +42,7 @@ type FacetsRequest struct {
 
 // Facets counts the values of each field over the runs of the window with every filter except the
 // field's own; the values a person picked always come, with zero too.
-func (j *Reader) Facets(ctx context.Context, req FacetsRequest) (Facets, error) {
+func (j *Reader) facets(ctx context.Context, req FacetsRequest) (Facets, error) {
 	names := req.Fields
 	if len(names) == 0 {
 		names = FacetFields
@@ -139,10 +139,59 @@ func (j *Reader) facet(ctx context.Context, req FacetsRequest, name string, stuc
 	if name == "outcome" && len(f.Values) > 0 {
 		err := j.read(ctx, func(tx pgx.Tx) error {
 			all, err := j.outcomeLabels(ctx, tx)
-			if err == nil {
-				facetLabels(all, f.Values)
+			if err != nil {
+				return err
 			}
-			return err
+			// the words of agents out of the scope do not name a value
+			if req.Filter.scoped {
+				rows, err := tx.Query(ctx, `SELECT name FROM agents WHERE owner_id = ANY($1::uuid[])`, req.Filter.owners)
+				if err != nil {
+					return err
+				}
+				seen, err := pgx.CollectRows(rows, pgx.RowTo[string])
+				if err != nil {
+					return err
+				}
+				mine := map[string]map[string]string{}
+				for _, a := range seen {
+					if m, ok := all[a]; ok {
+						mine[a] = m
+					}
+				}
+				all = mine
+			}
+			facetLabels(all, f.Values)
+			return nil
+		})
+		if err != nil {
+			return f, err
+		}
+	}
+	if name == "owner" && len(f.Values) > 0 {
+		err := j.read(ctx, func(tx pgx.Tx) error {
+			ids := make([]string, len(f.Values))
+			for i, v := range f.Values {
+				ids[i] = v.Value
+			}
+			rows, err := tx.Query(ctx, `SELECT id::text, username FROM accounts WHERE id::text = ANY($1)`, ids)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			names := map[string]string{}
+			for rows.Next() {
+				var id, n string
+				if err := rows.Scan(&id, &n); err != nil {
+					return err
+				}
+				names[id] = n
+			}
+			for i := range f.Values {
+				if n, ok := names[f.Values[i].Value]; ok {
+					f.Values[i].Label = &n
+				}
+			}
+			return rows.Err()
 		})
 		if err != nil {
 			return f, err

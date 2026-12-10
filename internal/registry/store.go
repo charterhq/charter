@@ -72,6 +72,11 @@ func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (json.
 }
 
 // Visible says whether the scope sees agent name: ErrNotFound when not.
+func (s *Store) Visible(ctx context.Context, scope access.Scope, name string) error {
+	return Visible(ctx, s.Pool, scope, name)
+}
+
+// Visible says, in q, whether the scope sees agent name: ErrNotFound when not.
 func Visible(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, scope access.Scope, name string) error {
@@ -165,3 +170,15 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 
 // ErrNoAccount means the account to hand an agent to does not exist.
 var ErrNoAccount = errors.New("no such account")
+
+// Exists says whether an agent of that name exists, whoever owns it: names are global.
+func (s *Store) Exists(ctx context.Context, name string) (bool, error) {
+	var ok bool
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1)`, name).Scan(&ok)
+	return ok, err
+}
+
+// Audit writes a row of the audit log about an agent.
+func (s *Store) Audit(ctx context.Context, by audit.Actor, action, agent string, details any) error {
+	return audit.Write(ctx, s.Pool, by, action, agent, details)
+}

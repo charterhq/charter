@@ -49,7 +49,7 @@ func TestFilters(t *testing.T) {
 	old := s.add(run{Ago: 48 * time.Hour})
 	feed := func(q string) []string {
 		t.Helper()
-		f, err := s.j.Feed(context.Background(), journal.FeedRequest{Filter: filter(t, q), Limit: 50})
+		f, err := s.j.For(everything).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, q), Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}
