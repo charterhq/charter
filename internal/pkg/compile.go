@@ -217,7 +217,7 @@ func SkillInfos(skills []SkillFiles) []run.SkillInfo {
 	var out []run.SkillInfo
 	for _, s := range skills {
 		si := run.SkillInfo{Name: s.Name, Source: s.Source, Path: s.Path, Version: s.Version, Commit: s.Commit, Digest: s.Digest,
-			Files: []run.SkillFileInfo{}}
+			OwnerVersion: s.OwnerVersion, Files: []run.SkillFileInfo{}}
 		for _, f := range s.Files {
 			si.Files = append(si.Files, run.SkillFileInfo{Path: f.Path, Bytes: len(f.Text)})
 		}

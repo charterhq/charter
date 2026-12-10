@@ -236,13 +236,15 @@ type Package struct {
 // SkillInfo says which skill a version carries: a folder of the package (Source empty, Version the
 // version of the package) or a folder of a skill source at a tag.
 type SkillInfo struct {
-	Name    string          `json:"name"`
-	Source  string          `json:"source"`
-	Path    string          `json:"path"`
-	Version string          `json:"version"`
-	Commit  string          `json:"commit"`
-	Digest  string          `json:"digest"`
-	Files   []SkillFileInfo `json:"files"`
+	Name    string `json:"name"`
+	Source  string `json:"source"`
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Commit  string `json:"commit"`
+	Digest  string `json:"digest"`
+	// OwnerVersion is metadata.version of the skill's SKILL.md, when it gives one.
+	OwnerVersion string          `json:"owner_version,omitempty"`
+	Files        []SkillFileInfo `json:"files"`
 }
 
 // SkillFileInfo is a file of a skill the model gets.

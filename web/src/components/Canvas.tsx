@@ -373,7 +373,16 @@ function summaryRows(p: PublishSummary, t: ReturnType<typeof useT>): [string, st
     [t.canvas.publishIdentities, list(p.identities)],
     [t.canvas.publishConnections, list(p.connections.map((c) => `${c.name} · ${c.status}`))],
     [t.canvas.publishModel, p.model_class],
-    [t.canvas.publishSkills, list((p.skills ?? []).map((s) => (s.source ? t.canvas.publishSkillFrom(s.name, s.source, s.version) : t.canvas.publishSkillPackage(s.name))))],
+    [
+      t.canvas.publishSkills,
+      list(
+        (p.skills ?? []).map(
+          (s) =>
+            (s.source ? t.canvas.publishSkillFrom(s.name, s.source, s.version) : t.canvas.publishSkillPackage(s.name)) +
+            (s.owner_version ? ` · ${t.canvas.publishSkillOwner(s.owner_version)}` : ""),
+        ),
+      ),
+    ],
   ];
 }
 

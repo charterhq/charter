@@ -1,14 +1,18 @@
 package pkg
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
 	"sort"
 	"strings"
 	"unicode/utf8"
+
+	"go.yaml.in/yaml/v3"
 )
 
 // SkillRef is a skill of a skill source at a tag: the core fetches it when the package is published.
@@ -30,6 +34,9 @@ type SkillFiles struct {
 	Source  string // empty: a folder of the package
 	Version string
 	Commit  string
+	// OwnerVersion is metadata.version of the skill's SKILL.md: the version its owner gives it, apart
+	// from the version of the package or the tag.
+	OwnerVersion string
 	// Digest is the SHA-256 of the paths and contents of Files.
 	Digest string
 	Files  []SkillFile
@@ -107,12 +114,59 @@ func loadSkills(fsys fs.FS, p *Package, ps *Problems) {
 		if !ok {
 			continue
 		}
+		if md, err := fs.ReadFile(fsys, path.Join(dir, "SKILL.md")); err == nil {
+			v, warn := SkillOwnerVersion(md)
+			sf.OwnerVersion = v
+			if warn != "" {
+				p.Warnings.add("agent.yml", "skill %s: %s", name, warn)
+			}
+		}
 		sf.Digest = skillDigest(sf.Files)
 		p.SkillFiles = append(p.SkillFiles, sf)
 		if hasScripts(fsys, dir) {
 			p.Warnings.add("agent.yml", "skill %s has scripts; they do not run (see package scripts)", name)
 		}
 	}
+}
+
+// SkillOwnerVersion reads metadata.version from the front matter of a SKILL.md. No front matter or no
+// such field is no version and no warning; a field that is not a string, or front matter that does not
+// parse, is no version and a warning: the publication goes on.
+func SkillOwnerVersion(md []byte) (version, warning string) {
+	md = bytes.TrimPrefix(md, []byte("\ufeff"))
+	if !bytes.HasPrefix(md, []byte("---\n")) && !bytes.HasPrefix(md, []byte("---\r\n")) {
+		return "", ""
+	}
+	rest := md[bytes.IndexByte(md, '\n')+1:]
+	end := -1
+	for off := 0; off < len(rest); {
+		line := rest[off:]
+		if i := bytes.IndexByte(line, '\n'); i >= 0 {
+			line = line[:i+1]
+		}
+		if t := bytes.TrimRight(line, "\r\n"); string(t) == "---" {
+			end = off
+			break
+		}
+		off += len(line)
+	}
+	if end < 0 {
+		return "", "SKILL.md front matter has no closing ---"
+	}
+	var fm struct {
+		Metadata map[string]yaml.Node `yaml:"metadata"`
+	}
+	if err := yaml.Unmarshal(rest[:end], &fm); err != nil {
+		return "", fmt.Sprintf("SKILL.md front matter: %v", err)
+	}
+	n, ok := fm.Metadata["version"]
+	if !ok {
+		return "", ""
+	}
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!str" {
+		return "", "metadata.version in SKILL.md is not a string"
+	}
+	return n.Value, ""
 }
 
 // skillDigest is the SHA-256 of the paths and contents of the files, in path order.

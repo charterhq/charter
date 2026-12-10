@@ -110,6 +110,8 @@ type Skill struct {
 	Version string `json:"version"`
 	Commit  string `json:"commit"`
 	Digest  string `json:"digest"`
+	// OwnerVersion is metadata.version of the skill's SKILL.md; empty for versions published before it.
+	OwnerVersion string `json:"owner_version,omitempty"`
 }
 
 // Detail is a run with its steps and the events of its journal.

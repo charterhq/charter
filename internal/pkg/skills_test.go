@@ -90,3 +90,56 @@ func TestSkillRef(t *testing.T) {
 		t.Fatal("a fetched skill over the limit must be a problem")
 	}
 }
+
+// The owner's version of a skill comes from metadata.version of its SKILL.md, apart from the version of
+// the package; one that is not a string is a warning, not a failure.
+func TestSkillOwnerVersion(t *testing.T) {
+	for _, c := range []struct{ name, md, version, warn string }{
+		{"string", "---\nname: review\nmetadata:\n  version: \"0.4.0\"\n---\nCheck.\n", "0.4.0", ""},
+		{"plain", "---\nmetadata:\n  version: v1.2-rc\n---\n", "v1.2-rc", ""},
+		{"crlf", "---\r\nmetadata:\r\n  version: 2.0.0\r\n---\r\nx", "2.0.0", ""},
+		{"no front matter", "Check every requirement.\n", "", ""},
+		{"no version", "---\nname: review\n---\n", "", ""},
+		{"a number", "---\nmetadata:\n  version: 1.0\n---\n", "", "metadata.version in SKILL.md is not a string"},
+		{"broken", "---\nmetadata: [\n---\n", "", "SKILL.md front matter:"},
+		{"not closed", "---\nmetadata:\n  version: 1\n", "", "no closing ---"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			v, w := pkg.SkillOwnerVersion([]byte(c.md))
+			if v != c.version || (c.warn == "") != (w == "") || !strings.Contains(w, c.warn) {
+				t.Fatalf("version %q, warning %q", v, w)
+			}
+		})
+	}
+
+	m := example(t)
+	replace(m, "agent.yml", "  memory: none\n", "  memory: none\n  skills:\n    - {path: skills/review}\n    - {path: skills/tone}\n    - {path: skills/odd}\n")
+	m["skills/review/SKILL.md"] = &fstest.MapFile{Data: []byte("---\nmetadata:\n  version: 0.4.0\n---\nCheck.\n")}
+	m["skills/tone/SKILL.md"] = &fstest.MapFile{Data: []byte("Answer politely.\n")}
+	m["skills/odd/SKILL.md"] = &fstest.MapFile{Data: []byte("---\nmetadata:\n  version: 1.0\n---\nx\n")}
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	if !strings.Contains(p.Warnings.Error(), "skill odd: metadata.version in SKILL.md is not a string") {
+		t.Fatalf("warnings %v", p.Warnings)
+	}
+	stored, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(stored, &st); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string][2]string{}
+	for _, s := range st.Skills {
+		got[s.Name] = [2]string{s.OwnerVersion, s.Version}
+	}
+	if got["review"] != [2]string{"0.4.0", "1.0.0"} || got["tone"] != [2]string{"", "1.0.0"} || got["odd"] != [2]string{"", "1.0.0"} {
+		t.Fatalf("skills %v", got)
+	}
+	if !strings.Contains(string(stored), `"owner_version":"0.4.0"`) || strings.Count(string(stored), "owner_version") != 1 {
+		t.Fatalf("stored %s", stored)
+	}
+}

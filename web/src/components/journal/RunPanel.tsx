@@ -396,8 +396,15 @@ export function RunPanel({
             {detail.run.skills!.map((s) => (
               <div key={s.name} className="flex min-w-0 gap-2">
                 <span className="shrink-0">{s.name}</span>
-                <span className="min-w-0 truncate text-muted-foreground">
-                  {s.source ? p.skillFrom(s.source, s.version) : p.skillPackage(s.version)} · {s.digest.slice(0, 8)}
+                {/* a phone wraps the origin instead of cutting the package off */}
+                <span className="min-w-0 break-words text-muted-foreground sm:truncate">
+                  {[
+                    s.owner_version && p.skillOwner(s.owner_version),
+                    s.source ? p.skillFrom(s.source, s.version, s.commit.slice(0, 7)) : p.skillPackage(r.agent, s.version),
+                    !s.source && s.digest.slice(0, 8),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
               </div>
             ))}

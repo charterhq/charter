@@ -66,7 +66,8 @@ export type Step = {
 
 // SkillInfo is a skill of the version a run ran on: a folder of the package (source "") or of a skill
 // source at a tag.
-export type SkillInfo = { name: string; source: string; path: string; version: string; commit: string; digest: string };
+// owner_version is metadata.version of its SKILL.md, apart from the version of the package or the tag.
+export type SkillInfo = { name: string; source: string; path: string; version: string; commit: string; digest: string; owner_version?: string };
 
 export type OutcomeView = { id: string; label: string | null; polarity: "positive" | "negative" | "neutral"; source: string; accepted?: boolean; at: string };
 

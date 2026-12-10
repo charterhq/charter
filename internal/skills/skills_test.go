@@ -309,3 +309,29 @@ spec:
 		t.Fatalf("moved tag: %d %v", code, out)
 	}
 }
+
+// A skill from a source carries the owner's version of its SKILL.md; a version that is not a string is a
+// warning of the publication.
+func TestResolveOwnerVersion(t *testing.T) {
+	r := newRepo(t)
+	r.commit(t, "---\nmetadata:\n  version: 0.4.0\n---\nReview.\n")
+	git(t, r.work, "tag", "v2")
+	r.commit(t, "---\nmetadata:\n  version: 4\n---\nReview.\n")
+	git(t, r.work, "tag", "v3")
+	r.push(t)
+	_, res := setup(t, r)
+	ctx := context.Background()
+
+	v2, v3 := ref, ref
+	v2.Version, v3.Version = "v2", "v3"
+	got, warnings, err := res.Resolve(ctx, "doc-review", []pkg.SkillRef{ref, v2, v3}, true)
+	if err != nil || len(got) != 3 {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if got[0].OwnerVersion != "" || got[1].OwnerVersion != "0.4.0" || got[1].Version != "v2" || got[2].OwnerVersion != "" {
+		t.Fatalf("owner versions %q %q %q", got[0].OwnerVersion, got[1].OwnerVersion, got[2].OwnerVersion)
+	}
+	if len(warnings) != 1 || !strings.Contains(warnings[0], "skill req-review: metadata.version in SKILL.md is not a string") {
+		t.Fatalf("warnings %v", warnings)
+	}
+}

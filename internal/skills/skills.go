@@ -135,6 +135,13 @@ func (r *Resolver) Resolve(ctx context.Context, agent string, refs []pkg.SkillRe
 			}
 			sf.Files = append(sf.Files, pkg.SkillFile{Path: f, Text: text})
 		}
+		if md, ok := snap.file("SKILL.md"); ok {
+			v, warn := pkg.SkillOwnerVersion([]byte(md))
+			sf.OwnerVersion = v
+			if warn != "" {
+				warnings = append(warnings, fmt.Sprintf("skill %s: %s", ref.Name, warn))
+			}
+		}
 		sf.Digest = pkg.SkillDigest(sf.Files)
 		out = append(out, sf)
 	}
