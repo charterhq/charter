@@ -369,7 +369,7 @@ function summaryRows(p: PublishSummary, t: ReturnType<typeof useT>): [string, st
     [t.canvas.publishLaunches, list(p.launches)],
     [t.canvas.publishTools, list(p.tools.map((x) => (x.functions.length ? `${x.tool}: ${x.functions.join(", ")}` : x.tool)))],
     [t.canvas.publishIdentities, list(p.identities)],
-    [t.canvas.publishConnections, list(p.connections.map((c) => `${c.name} · ${c.effective}${c.pending.length ? ` (${c.pending.join(", ")})` : ""}`))],
+    [t.canvas.publishConnections, list(p.connections.map((c) => `${c.name} · ${t.canvas.publishMode(c.effective)}${c.pending.length ? ` · ${t.canvas.publishPending(c.pending)}` : ""}`))],
     [t.canvas.publishModel, p.model_class],
     [
       t.canvas.publishSkills,

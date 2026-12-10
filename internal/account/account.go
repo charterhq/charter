@@ -116,7 +116,7 @@ func (s *Store) List(ctx context.Context, group string) ([]Row, error) {
 	rows, err := s.Pool.Query(ctx, `
 		SELECT a.id, a.issuer, a.subject, a.username, a.name, a.email, a.created_at, a.last_login_at,
 		       floor(extract(epoch FROM now() - a.last_login_at) / 86400)::int,
-		       0,
+		       (SELECT count(*) FROM agents g WHERE g.owner_id = a.id)::int,
 		       a.issuer = $1 AND a.subject = $2,
 		       EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.id),
 		       $3 <> '' AND $3 = ANY(coalesce(`+lastGroups+`, '{}'))

@@ -434,6 +434,17 @@ export const ru: Messages = {
     publishNew: "новый",
     publishNext: "следующая версия",
     publishConnections: "Подключения",
+    publishMode: (mode) =>
+      ({ active: "боевое", shadow: "в тени", ungranted: "в тени, только журнал, пока платформа не выдаст", paused: "на паузе" })[mode] ?? mode,
+    publishPending: (fields) =>
+      "ждет выдачи: " +
+      fields
+        .map(
+          (f) =>
+            ({ mode: "боевой режим", actions: "действия", reply: "канал ответа", shadow_channel: "канал тени", identities: "учетки чата",
+              sources: "источники", schedules: "расписания", talkers: "собеседники" })[f] ?? f,
+        )
+        .join(", "),
     publishLaunches: "Запускается",
     publishTools: "Может вызывать",
     publishIdentities: "Действует как",

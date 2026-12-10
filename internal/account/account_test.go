@@ -90,9 +90,15 @@ func TestPlatformRole(t *testing.T) {
 		t.Fatalf("audit rows of ops: %d", audits)
 	}
 
+	// the list counts the agents each account owns
+	testdb.Agent(t, pool, "svc-agent", uuid.Nil)
+	testdb.Agent(t, pool, "bob-agent", bob)
 	rows, err := st.List(ctx, "charter-platform")
 	if err != nil {
 		t.Fatal(err)
+	}
+	if rows[0].Agents != 1 || rows[1].Agents != 1 || rows[2].Agents != 0 {
+		t.Fatalf("agents of accounts: %d %d %d", rows[0].Agents, rows[1].Agents, rows[2].Agents)
 	}
 	if len(rows) != 3 || !rows[0].Service || rows[0].IdleDays != nil || rows[1].Username != "bob" || rows[1].PlatformSource != "core" ||
 		rows[1].IdleDays == nil || *rows[1].IdleDays != 0 {

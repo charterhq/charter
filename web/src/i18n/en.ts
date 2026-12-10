@@ -427,6 +427,17 @@ export const en = {
     publishNew: "new",
     publishNext: "next version",
     publishConnections: "Connections",
+    publishMode: (mode: string) =>
+      ({ active: "live", shadow: "in shadow", ungranted: "in shadow, journal only, until the platform grants it", paused: "paused" })[mode] ?? mode,
+    publishPending: (fields: string[]) =>
+      "waits for a grant: " +
+      fields
+        .map(
+          (f) =>
+            ({ mode: "live mode", actions: "actions", reply: "reply channel", shadow_channel: "shadow channel", identities: "chat accounts",
+              sources: "sources", schedules: "schedules", talkers: "who may talk" })[f] ?? f,
+        )
+        .join(", "),
     publishLaunches: "Starts on",
     publishTools: "May call",
     publishIdentities: "Acts as",
