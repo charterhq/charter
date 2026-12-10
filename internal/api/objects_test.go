@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/api"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/testdb"
@@ -44,7 +45,9 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
-	eng, err := run.New(pool, drv, run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, ScheduleInterval: -1})
+	// the builder publishes packages of its objects (@publish), as in an installation
+	eng, err := run.New(pool, drv, run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, ScheduleInterval: -1,
+		Packages: &publish.Publisher{Pool: pool}})
 	if err != nil {
 		t.Fatal(err)
 	}

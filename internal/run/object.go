@@ -606,6 +606,12 @@ type ObjectUpdate struct {
 
 // UpdateObject renames, sets attributes or archives an object.
 func (e *Engine) UpdateObject(ctx context.Context, id string, u ObjectUpdate, by string) (ObjectView, error) {
+	return e.UpdateObjectAs(ctx, id, u, audit.Actor{Name: by})
+}
+
+// UpdateObjectAs is UpdateObject with the account of who changes it, for the audit.
+func (e *Engine) UpdateObjectAs(ctx context.Context, id string, u ObjectUpdate, who audit.Actor) (ObjectView, error) {
+	by := who.Name
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ObjectView{}, err
@@ -650,7 +656,7 @@ func (e *Engine) UpdateObject(ctx context.Context, id string, u ObjectUpdate, by
 	if _, err := appendEvent(ctx, tx, o.ID, "object", data); err != nil {
 		return ObjectView{}, err
 	}
-	if err := writeAudit(ctx, tx, audit.Actor{Name: by}, "object.update", o.ID.String(), data); err != nil {
+	if err := writeAudit(ctx, tx, who, "object.update", o.ID.String(), data); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

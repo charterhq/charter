@@ -45,7 +45,7 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	res, err := s.Engine.Cancel(r.Context(), id, caller(r.Context()), reason)
+	res, err := s.Engine.CancelAs(r.Context(), id, actor(r.Context()), reason)
 	switch {
 	case err == nil:
 		writeJSON(w, http.StatusOK, res)

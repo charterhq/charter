@@ -15,31 +15,34 @@ import (
 // Everything else goes through a store that takes an access.Scope, so a handler cannot read past the
 // scope of its caller. Each entry says why it stays outside a store.
 var sqlExceptions = map[string]string{
-	// logging in: sessions and logins exist before there is a caller to scope
-	"auth.go:callback":         "login",
-	"auth.go:login":            "login",
-	"auth.go:logout":           "login",
-	"auth.go:session":          "login",
-	"auth.go:tokenLogin":       "login",
-	"auth.go:openSession":      "login",
-	"api.go:serviceAccount":    "the service account is read once, before there is a scope",
-	"api.go:auth":              "the owner of a bearer token is read to build the caller, before there is a scope",
-	"api.go:Handler":           "the health check pings the database",
-	"accounts.go:accounts":     "builds the store of accounts",
-	"agents.go:agents":         "builds the store of agents",
+	// logging in: there is no caller yet, so there is no scope to cut by
+	"auth.go:callback":      "the first login creates the account and binds the roles named before it",
+	"auth.go:login":         "a login starts before there is a caller",
+	"auth.go:logout":        "ends the session of the cookie, whoever it is",
+	"auth.go:session":       "reads the session that makes the caller",
+	"auth.go:tokenLogin":    "opens a session for a platform token, before there is a caller",
+	"auth.go:openSession":   "writes the session a login opened",
+	"api.go:auth":           "the owner of a bearer token is read to build the caller, before there is a scope",
+	"api.go:serviceAccount": "the service account is read once, before there is a scope",
+	"api.go:Handler":        "the health check pings the database and reads nothing",
+	// building a store hands it the pool; the store takes the scope on every call
+	"accounts.go:accounts": "builds the store of accounts",
+	"agents.go:agents":     "builds the store of agents",
+	// the one check of objects and the streams that ask it again
 	"objects.go:objectVisible": "the one check of objects: access.ObjectVisible",
-	"events.go:hub":            "the event hub listens on its own connection",
-	"events.go:stillVisible":   "reads the session again for a long stream",
-	// the registry of integrations and secrets is the platform's
-	"integrations.go:applyIntegrations":  "platform registry",
-	"integrations.go:integrationAccess":  "the registry of integrations, read after the agent is checked visible",
-	"integrations.go:integrationEvents":  "platform registry",
-	"integrations.go:integrationServers": "platform registry",
-	"packages.go:forgetSkill":            "platform registry",
-	"secrets.go:changeValues":            "platform secrets",
-	"secrets.go:getSecret":               "platform secrets",
-	"secrets.go:listSecrets":             "platform secrets",
-	"secrets.go:rekeySecrets":            "platform secrets",
+	"events.go:hub":            "the event hub listens on its own connection and sends only to streams that passed the check",
+	"events.go:stillVisible":   "reads the session and access.ObjectVisible again for a long stream",
+	// the registry of integrations and the secrets: the platform's own, behind platformOnly or the
+	// appliers; nothing in them belongs to an owner
+	"integrations.go:applyIntegrations":  "the platform or CHARTER_REGISTRY_APPLIERS apply the whole registry",
+	"integrations.go:integrationAccess":  "the registry of integrations, read after the agent is checked visible to the caller",
+	"integrations.go:integrationEvents":  "events of the registry, for the platform only",
+	"integrations.go:integrationServers": "servers of the registry, for the platform only",
+	"packages.go:forgetSkill":            "snapshots of skill sources, for the platform only",
+	"secrets.go:changeValues":            "secrets of the installation, for the platform only",
+	"secrets.go:getSecret":               "secrets of the installation, for the platform only",
+	"secrets.go:listSecrets":             "secrets of the installation, for the platform only",
+	"secrets.go:rekeySecrets":            "secrets of the installation, for the platform only",
 }
 
 // TestSQLGuard: a handler of internal/api that queries the pool, hands it on or builds a store on it
@@ -87,7 +90,10 @@ func TestSQLGuard(t *testing.T) {
 			t.Errorf("%s reaches the pool: go through a store that takes access.Scope", k)
 		}
 	}
-	for k := range sqlExceptions {
+	for k, why := range sqlExceptions {
+		if len(strings.Fields(why)) < 3 {
+			t.Errorf("sqlExceptions: %s needs a reason why it stays outside a store", k)
+		}
 		if !found[k] {
 			t.Errorf("sqlExceptions names %s, which no longer reaches the pool: drop it", k)
 		}

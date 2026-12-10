@@ -201,7 +201,7 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err := actionOutcome(ctx, tx, r); err != nil {
 			return err // the result the package names for the transition, as for any action
 		}
-		return finishTransition(ctx, tx, r, res, d.By)
+		return finishTransition(ctx, tx, r, res, d.approver())
 	}}, nil
 }
 

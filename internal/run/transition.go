@@ -289,7 +289,8 @@ type Artifact struct {
 
 // finishTransition writes what a transition's action made and moves the object to its stage, in the
 // transaction that keeps the action's result.
-func finishTransition(ctx context.Context, tx pgx.Tx, r runRow, result json.RawMessage, by string) error {
+func finishTransition(ctx context.Context, tx pgx.Tx, r runRow, result json.RawMessage, who audit.Actor) error {
+	by := who.Name
 	tr := r.Scn.Transition
 	objectID := uuid.MustParse(r.Env.Object.ID)
 	arts, err := resultArtifacts(result, tr.ResultArtifacts)
@@ -314,7 +315,7 @@ func finishTransition(ctx context.Context, tx pgx.Tx, r runRow, result json.RawM
 	if _, err := appendEvent(ctx, tx, objectID, "stage", map[string]any{"from": tr.From, "to": tr.To, "by": by, "run_id": r.ID.String()}); err != nil {
 		return err
 	}
-	return writeAudit(ctx, tx, audit.Actor{Name: by}, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
+	return writeAudit(ctx, tx, who, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
 }
 
 // resultArtifacts reads the array of artifacts at path (".artifacts", "." for the whole answer) in a

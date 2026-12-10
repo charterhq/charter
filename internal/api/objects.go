@@ -292,7 +292,7 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	v, err := s.Engine.UpdateObject(r.Context(), id, run.ObjectUpdate{Title: req.Title, Attrs: req.Attrs}, caller(r.Context()))
+	v, err := s.Engine.UpdateObjectAs(r.Context(), id, run.ObjectUpdate{Title: req.Title, Attrs: req.Attrs}, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -304,7 +304,7 @@ func (s *Server) updateObject(w http.ResponseWriter, r *http.Request) {
 func (s *Server) archiveObject(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	archived := true
-	v, err := s.Engine.UpdateObject(r.Context(), id, run.ObjectUpdate{Archived: &archived}, caller(r.Context()))
+	v, err := s.Engine.UpdateObjectAs(r.Context(), id, run.ObjectUpdate{Archived: &archived}, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return

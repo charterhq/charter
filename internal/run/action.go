@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/render"
 )
@@ -184,4 +185,13 @@ func (e *Engine) supersede(ctx context.Context, r runRow, mySeq int64) error {
 		}
 	}
 	return nil
+}
+
+// approver is who approved the draft, for the audit: the name and the account, if any.
+func (d draftRow) approver() audit.Actor {
+	a := audit.Actor{Name: d.By}
+	if d.ApprovedAccount != nil {
+		a.Account = *d.ApprovedAccount
+	}
+	return a
 }
