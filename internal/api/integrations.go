@@ -97,7 +97,7 @@ func (s *Server) integrationAccess(w http.ResponseWriter, r *http.Request) {
 	}
 	v, err := integration.AgentAccess(r.Context(), s.Pool, agent, time.Now())
 	if errors.Is(err, integration.ErrNoAgent) {
-		writeErrCode(w, http.StatusNotFound, "not_found", agent+": "+err.Error())
+		writeNotFound(w)
 		return
 	}
 	if err != nil {

@@ -76,7 +76,7 @@ func (s *Server) getFile(w http.ResponseWriter, r *http.Request) {
 	}
 	f, err := s.Engine.File(r.Context(), id, chi.URLParam(r, "fid"), caller(r.Context()))
 	if errors.Is(err, run.ErrFileNotFound) {
-		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
+		writeNotFound(w)
 		return
 	}
 	if err != nil {
@@ -120,7 +120,7 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case errors.Is(err, run.ErrFileNotFound):
-		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
+		writeNotFound(w)
 	case errors.Is(err, run.ErrFileSent):
 		writeErrCode(w, http.StatusConflict, "sent", err.Error())
 	default:

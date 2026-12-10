@@ -44,7 +44,7 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	case errors.As(err, &notReady):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "not_ready", "problems": notReady.Problems})
 	case errors.Is(err, run.ErrNoAction):
-		writeErrCode(w, http.StatusNotFound, "no_action", err.Error())
+		writeNotFound(w)
 	case errors.Is(err, run.ErrActionBusy):
 		writeErrCode(w, http.StatusConflict, "busy", err.Error())
 	case errors.As(err, &incomplete):
@@ -58,7 +58,7 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	case errors.Is(err, run.ErrNotRated):
 		writeErrCode(w, http.StatusConflict, "not_rated", err.Error())
 	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrConversationNotFound), errors.Is(err, run.ErrMessageNotFound):
-		writeErrCode(w, http.StatusNotFound, "not_found", err.Error())
+		writeNotFound(w)
 	case errors.As(err, &conflict):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "field_conflict",
 			"field": conflict.Field, "rev": conflict.Rev, "current": conflict.Current})
@@ -75,7 +75,7 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
 	default:
 		if st := acceptStatus(err); st != http.StatusInternalServerError {
-			writeErr(w, st, err.Error())
+			writeAcceptErr(w, err)
 			return
 		}
 		s.Log.Error("object call", "err", err)
@@ -96,7 +96,7 @@ func (s *Server) visible(w http.ResponseWriter, r *http.Request) (string, bool) 
 		return "", false
 	}
 	if !ok {
-		writeErrCode(w, http.StatusNotFound, "not_found", run.ErrObjectNotFound.Error())
+		writeNotFound(w)
 		return "", false
 	}
 	return id, true
@@ -459,7 +459,7 @@ func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
 	}
 	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
 	if err != nil {
-		writeErrCode(w, http.StatusNotFound, "not_found", run.ErrMessageNotFound.Error())
+		writeNotFound(w)
 		return
 	}
 	var req struct {

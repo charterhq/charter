@@ -56,7 +56,7 @@ func (s *Server) converse(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, err.Error())
 		return
 	case err != nil:
-		writeErr(w, acceptStatus(err), err.Error())
+		writeAcceptErr(w, err)
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"run_id": id, "duplicate": dup})

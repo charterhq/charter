@@ -29,11 +29,11 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 	agent, connection, source := chi.URLParam(r, "agent"), chi.URLParam(r, "connection"), chi.URLParam(r, "source")
 	scenarios, ct, err := s.Engine.Route(r.Context(), agent, connection, "event", source)
 	if err != nil {
-		writeErr(w, acceptStatus(err), err.Error())
+		writeAcceptErr(w, err)
 		return
 	}
 	if len(scenarios) == 0 {
-		writeErr(w, http.StatusNotFound, "connection "+connection+" binds no event source "+source)
+		writeNotFound(w)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
@@ -64,7 +64,7 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 			}
 			id, dup, err := s.Engine.Accept(r.Context(), agent, scenario, env)
 			if err != nil {
-				writeErr(w, acceptStatus(err), err.Error())
+				writeAcceptErr(w, err)
 				return
 			}
 			out = append(out, accepted{Scenario: scenario, RunID: id, Duplicate: dup})
@@ -97,7 +97,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	}
 	source, err := s.Engine.CallSource(r.Context(), agent, scenario)
 	if err != nil {
-		writeErr(w, acceptStatus(err), err.Error())
+		writeAcceptErr(w, err)
 		return
 	}
 	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
@@ -120,7 +120,7 @@ func (s *Server) call(w http.ResponseWriter, r *http.Request) {
 	env.Initiator = run.Initiator{Kind: "system", ID: caller(r.Context())}
 	id, dup, err := s.Engine.Accept(r.Context(), agent, scenario, env)
 	if err != nil {
-		writeErr(w, acceptStatus(err), err.Error())
+		writeAcceptErr(w, err)
 		return
 	}
 	res := map[string]any{"run_id": id, "duplicate": dup}

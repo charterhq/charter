@@ -41,7 +41,7 @@ func (s *Server) cancelRun(w http.ResponseWriter, r *http.Request) {
 	case err == nil:
 		writeJSON(w, http.StatusOK, res)
 	case errors.Is(err, run.ErrRunNotFound):
-		writeErr(w, http.StatusNotFound, "run not found")
+		writeNotFound(w)
 	case errors.Is(err, run.ErrRunFinished):
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "the run is finished", "code": "run_finished", "status": res.FinishedStatus})
 	case errors.Is(err, run.ErrRunActing):

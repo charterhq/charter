@@ -265,7 +265,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 	source := chi.URLParam(r, "source")
 	envs, ok, err := s.split(source, r, body)
 	if !ok {
-		writeErr(w, http.StatusNotFound, "unknown source "+source)
+		writeNotFound(w)
 		return
 	}
 	if err != nil {
@@ -285,7 +285,7 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 		}
 		id, dup, err := s.Engine.Accept(r.Context(), agent, scenario, env)
 		if err != nil {
-			writeErr(w, acceptStatus(err), err.Error())
+			writeAcceptErr(w, err)
 			return
 		}
 		out = append(out, accepted{RunID: id, Duplicate: dup})
@@ -503,7 +503,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		FROM runs WHERE id::text = $1`, id).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens, &u.ReasoningTokens,
 		&u.ToolCalls, &u.ToolErrors, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FinishReason)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeErr(w, http.StatusNotFound, "run not found")
+		writeNotFound(w)
 		return
 	}
 	if err != nil {
@@ -529,7 +529,7 @@ func (s *Server) getRun(w http.ResponseWriter, r *http.Request) {
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE r.id::text = $1`, id, usage).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
-		writeErr(w, http.StatusNotFound, "run not found")
+		writeNotFound(w)
 		return
 	}
 	if err != nil {
@@ -584,6 +584,23 @@ func writeErr(w http.ResponseWriter, status int, msg string) {
 
 func writeErrCode(w http.ResponseWriter, status int, code, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
+// writeNotFound is the one answer for what is not there and for what the caller may not see: the
+// same body for every kind of resource, with no name in it, so that a 404 says nothing about
+// someone else's agent, run or object.
+func writeNotFound(w http.ResponseWriter) {
+	writeErrCode(w, http.StatusNotFound, "not_found", "not found")
+}
+
+// writeAcceptErr answers an error of Accept or Route: what names a missing agent, connection,
+// scenario or source is the canonical 404.
+func writeAcceptErr(w http.ResponseWriter, err error) {
+	if st := acceptStatus(err); st == http.StatusNotFound {
+		writeNotFound(w)
+	} else {
+		writeErr(w, st, err.Error())
+	}
 }
 
 func statusCode(status int) string {
