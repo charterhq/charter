@@ -11,8 +11,11 @@ import (
 // service account (the platform only).
 func tokensCmd(args []string, out, errw io.Writer) int {
 	usageErr := func() int {
-		fmt.Fprintln(errw, "usage: agentctl tokens agents <name> [--add <agent>] [--remove <agent>]")
+		fmt.Fprintln(errw, "usage: agentctl tokens agents <name> [--add <agent>] [--remove <agent>] | tokens owner <name> <account-id> | --clear")
 		return 2
+	}
+	if len(args) == 3 && args[0] == "owner" {
+		return tokenOwner(args[1], args[2], out, errw)
 	}
 	if len(args) < 2 || args[0] != "agents" {
 		return usageErr()
@@ -54,5 +57,34 @@ func tokensCmd(args []string, out, errw io.Writer) int {
 	for _, a := range list.Agents {
 		fmt.Fprintln(out, a)
 	}
+	return 0
+}
+
+// tokenOwner binds a token to an account by id, or unbinds it with --clear (the platform only).
+func tokenOwner(name, ref string, out, errw io.Writer) int {
+	c, err := newClient()
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 2
+	}
+	path := "/v1/tokens/" + url.PathEscape(name) + "/owner"
+	if ref == "--clear" {
+		if err := c.do(http.MethodDelete, path, nil, nil); err != nil {
+			fmt.Fprintln(errw, err)
+			return 1
+		}
+		fmt.Fprintf(out, "%s has no owner\n", name)
+		return 0
+	}
+	id, err := accountID(ref)
+	if err != nil {
+		fmt.Fprintln(errw, err)
+		return 2
+	}
+	if err := c.do(http.MethodPut, path, map[string]string{"account": id}, nil); err != nil {
+		fmt.Fprintln(errw, err)
+		return 1
+	}
+	fmt.Fprintf(out, "%s acts as %s\n", name, id)
 	return 0
 }

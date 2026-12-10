@@ -149,7 +149,7 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("snapshot waits %+v", snap.Waits)
 	}
 
-	if err := eng.CheckPublish(ctx, w.ID, people["alice"], false); err != nil {
+	if err := eng.CheckPublish(ctx, w.ID, people["alice"], false, true); err != nil {
 		t.Fatalf("a new agent, the creator of the draft: %v", err)
 	}
 	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
@@ -202,7 +202,7 @@ func TestPublish(t *testing.T) {
 	if w2.Summary == nil || w2.Summary.New {
 		t.Fatalf("a next version: %+v", w2.Summary)
 	}
-	if err := eng.CheckPublish(ctx, w2.ID, people["carol"], true); err != nil {
+	if err := eng.CheckPublish(ctx, w2.ID, people["carol"], true, true); err != nil {
 		t.Fatalf("the platform: %v", err)
 	}
 	if err := eng.ResolveAsOwner(ctx, w2.ID, as("alice"), w2.Fingerprint, true, false); err != nil {

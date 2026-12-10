@@ -189,6 +189,8 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
+			r.Put("/v1/tokens/{name}/owner", s.tokenOwner(true))
+			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
 			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
 			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
 		})
@@ -251,6 +253,16 @@ func (s *Server) auth(next http.Handler) http.Handler {
 						id, err := s.serviceAccount(r.Context())
 						if err != nil {
 							s.Log.Error("service account", "err", err)
+							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							return
+						}
+						c.Account = id
+					} else if s.Pool != nil {
+						// a token with an owner acts as the account of its owner, read on every request:
+						// a binding taken away holds from the next one
+						id, err := s.accounts().TokenOwner(r.Context(), name)
+						if err != nil {
+							s.Log.Error("token owner", "err", err)
 							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
 							return
 						}
@@ -508,7 +520,7 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	if req.Decision == "approve" {
 		// a publication of a package: the creator of the object or the platform confirms it, over an
 		// existing agent only its owner or the platform
-		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Platform()); err != nil {
+		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Platform(), who(r.Context()).Kind == KindPerson); err != nil {
 			var pe *run.PublishError
 			if errors.As(err, &pe) {
 				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())

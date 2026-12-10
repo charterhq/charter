@@ -43,8 +43,8 @@ func withVersion(v string) func(p, c string) string {
 	return func(p, c string) string { return strings.Replace(c, "version: 1.0.0", "version: "+v, 1) }
 }
 
-// The answers around one publication: a chat cannot confirm it, a token of the core confirms a draft
-// whose creator has an account, a repeated answer finds the wait closed and the version is one; the
+// The answers around one publication: a chat cannot confirm it, a platform token confirms a draft
+// whose creator has an account and a token with an owner does not, a repeated answer finds the wait closed and the version is one; the
 // version names the object and its revision, the agent belongs to the creator of the draft; the same
 // files through POST /v1/packages change nothing.
 func TestPublishAnswers(t *testing.T) {
@@ -61,8 +61,11 @@ func TestPublishAnswers(t *testing.T) {
 	if code := publishCode(eng.Resolve(ctx, w.ID, "alice", w.Fingerprint, true)); code != "chat_refused" {
 		t.Fatalf("an approval from a chat: %q", code)
 	}
-	if err := eng.CheckPublish(ctx, w.ID, uuid.Nil, false); err != nil {
-		t.Fatalf("a token of the core on a draft with a creator: %v", err)
+	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["bob"], false, false)); code != "not_publisher" {
+		t.Fatalf("a token with an owner confirms a publication: %q", code)
+	}
+	if err := eng.CheckPublish(ctx, w.ID, uuid.Nil, true, false); err != nil {
+		t.Fatalf("a platform token on a draft with a creator: %v", err)
 	}
 	if err := eng.ResolveAsSystem(ctx, w.ID, "ci", w.Fingerprint, true); err != nil {
 		t.Fatal(err)
@@ -155,10 +158,10 @@ func TestPublishOwner(t *testing.T) {
 	if err := json.Unmarshal(waitEvent(t, eng, old.ID, "wait.opened").Data, &w); err != nil {
 		t.Fatal(err)
 	}
-	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["bob"], false)); code != "not_publisher" {
+	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["bob"], false, true)); code != "not_publisher" {
 		t.Fatalf("bob confirms a draft without a creator: %q", code)
 	}
-	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["dave"], true)); code != "" {
+	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["dave"], true, true)); code != "" {
 		t.Fatalf("the platform confirms it: %q", code)
 	}
 	if err := eng.ResolveAsPerson(ctx, w.ID, run.Approver{Name: "dave", Account: people["dave"], Platform: true}, w.Fingerprint, true, true); err != nil {

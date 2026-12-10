@@ -23,6 +23,7 @@ var sqlExceptions = map[string]string{
 	"auth.go:tokenLogin":       "login",
 	"auth.go:openSession":      "login",
 	"api.go:serviceAccount":    "the service account is read once, before there is a scope",
+	"api.go:auth":              "the owner of a bearer token is read to build the caller, before there is a scope",
 	"api.go:Handler":           "the health check pings the database",
 	"accounts.go:accounts":     "builds the store of accounts",
 	"agents.go:agents":         "builds the store of agents",

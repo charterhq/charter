@@ -19,8 +19,9 @@ import (
 // isolationPending are the routes of the classes own, agent and object the matrix does not call, with
 // the slice of spec 016 that brings them or the test that covers them. The list only shrinks.
 var isolationPending = map[string]string{
-	"POST /v1/packages": "bearer only: a token with an owner in slice 6 (T066); TestPublish, TestCheckName",
-	"POST /v1/eval":     "slice 6: a token with an owner",
+	// bearer only, no session: a token with an owner and the platform's are TestOwnerToken and TestPublish
+	"POST /v1/packages": "TestOwnerToken",
+	"POST /v1/eval":     "TestOwnerToken",
 	// a stream answers with its headers and stays open: TestObjectStreamEnds covers it
 	"GET /v1/objects/{id}/events": "TestObjectStreamEnds",
 	// a file of a message not sent yet is its uploader's alone: TestFilesOverHTTP covers who sees it
@@ -68,6 +69,11 @@ func TestIsolationMatrix(t *testing.T) {
 		t.Fatal(err)
 	}
 	named := func(body string) bool { return strings.Contains(body, "b-demo") || strings.Contains(body, runID) }
+	// john's token of CI: bound by the platform, it acts as john
+	e.s.Tokens["john-ci-token"] = "john-ci"
+	if code, out := bearer(t, e, "PUT", "/v1/tokens/john-ci/owner", "platform-token", map[string]string{"account": johnID.String()}); code != http.StatusOK {
+		t.Fatalf("bind john's token: %d %v", code, out)
+	}
 
 	// john's agent with objects: carol has a role on his object by account, jane has none
 	carol := login(t, e, p, "carol", "/")
@@ -204,8 +210,9 @@ func TestIsolationMatrix(t *testing.T) {
 		}
 		// the owner and the platform: the answer of the route; 0 is any answer but the canonical 404
 		for who, call := range map[string]func() (int, string){
-			"the owner":    func() (int, string) { return do(john, "", c.method, c.path, c.body) },
-			"the platform": func() (int, string) { return do(nil, "platform-token", c.method, c.path, c.body) },
+			"the owner":         func() (int, string) { return do(john, "", c.method, c.path, c.body) },
+			"the owner's token": func() (int, string) { return do(nil, "john-ci-token", c.method, c.path, c.body) },
+			"the platform":      func() (int, string) { return do(nil, "platform-token", c.method, c.path, c.body) },
 		} {
 			// each caller starts from no switch: the platform's off_platform would refuse the owner's resume
 			if _, err := e.pool.Exec(ctx, `DELETE FROM switches`); err != nil {
@@ -222,4 +229,9 @@ func TestIsolationMatrix(t *testing.T) {
 			t.Errorf("%s as a service token: %d %s", route, code, body)
 		}
 	}
+}
+
+func bearer(t *testing.T, e env, method, path, token string, body any) (int, map[string]any) {
+	t.Helper()
+	return call(t, e, method, path, token, body)
 }

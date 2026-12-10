@@ -1,11 +1,15 @@
 package api
 
 import (
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/registry"
 )
 
@@ -62,4 +66,46 @@ func (s *Server) serviceToken(w http.ResponseWriter, r *http.Request) (string, b
 	}
 	writeNotFound(w)
 	return "", false
+}
+
+// tokenOwner: PUT /v1/tokens/{name}/owner {account} – the token acts as the account from the next
+// request; DELETE unbinds it. The platform only; a platform token and the service account take none.
+func (s *Server) tokenOwner(bind bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		name, ok := s.serviceToken(w, r)
+		if !ok {
+			return
+		}
+		id := uuid.Nil
+		if bind {
+			var req struct {
+				Account string `json:"account"`
+			}
+			if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+				writeErr(w, http.StatusBadRequest, "body is {account}")
+				return
+			}
+			var err error
+			if id, err = uuid.Parse(req.Account); err != nil {
+				writeErrCode(w, http.StatusBadRequest, "bad_account", "account is an account id")
+				return
+			}
+		}
+		err := s.accounts().SetTokenOwner(r.Context(), name, id, actor(r.Context()))
+		switch {
+		case errors.Is(err, account.ErrNotFound):
+			writeErrCode(w, http.StatusUnprocessableEntity, "unknown_account", err.Error())
+		case errors.Is(err, account.ErrServiceAccount):
+			writeErrCode(w, http.StatusUnprocessableEntity, "service_account", "the service account takes no token: name the token in CHARTER_PLATFORM")
+		case err != nil:
+			s.Log.Error("token owner", "token", name, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+		default:
+			out := map[string]any{"token": name, "account": nil}
+			if bind {
+				out["account"] = id
+			}
+			writeJSON(w, http.StatusOK, out)
+		}
+	}
 }

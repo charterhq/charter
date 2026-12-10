@@ -254,10 +254,14 @@ func (e *Engine) publication(ctx context.Context, agent string, objectID uuid.UU
 // draft without a creator is confirmed by the platform only. The name is checked for the owner the
 // agent would have: a new name, or an agent of that owner; the platform publishes over any agent.
 // Other waits pass.
-func (e *Engine) CheckPublish(ctx context.Context, waitID string, account uuid.UUID, platform bool) error {
+func (e *Engine) CheckPublish(ctx context.Context, waitID string, account uuid.UUID, platform, person bool) error {
 	w, err := e.waitAction(ctx, waitID)
 	if err != nil || w.builtin != ActionPublish {
 		return err
+	}
+	if !person && !platform {
+		// a token with an owner publishes through POST /v1/packages, it does not confirm a draft
+		return &PublishError{Code: "not_publisher", Msg: "a token confirms a publication only as the platform"}
 	}
 	if e.pkgs == nil {
 		return ErrPublishOff

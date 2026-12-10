@@ -54,6 +54,8 @@ const usage = `usage:
   agentctl secrets rekey                             re-encrypt db secrets with the current master key
   agentctl accounts list                             accounts with their platform role and last login (the platform only)
   agentctl accounts platform <account-id> [--revoke] give or take the platform role
+  agentctl tokens owner <name> <account-id> | --clear
+                                                     a token acts as the account (the platform only)
   agentctl tokens agents <name> [--add <agent>] [--remove <agent>]
                                                      agents a service token hands runs to besides those
                                                      of the service account (the platform only)

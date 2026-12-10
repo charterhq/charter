@@ -77,6 +77,16 @@ func TestTokensCmd(t *testing.T) {
 		out.String() != "a-demo\n" {
 		t.Fatalf("%d %v %q %s", code, calls, out.String(), errw.String())
 	}
+	calls = nil
+	if code := tokensCmd([]string{"owner", "ci", "22222222-2222-2222-2222-222222222222"}, &out, &errw); code != 0 || calls[0] != "PUT /v1/tokens/ci/owner" {
+		t.Fatalf("owner: %d %v", code, calls)
+	}
+	if code := tokensCmd([]string{"owner", "ci", "bob"}, &out, &errw); code != 2 {
+		t.Fatalf("owner by name: %d", code)
+	}
+	if code := tokensCmd([]string{"owner", "ci", "--clear"}, &out, &errw); code != 0 || calls[1] != "DELETE /v1/tokens/ci/owner" {
+		t.Fatalf("clear: %d %v", code, calls)
+	}
 	if code := tokensCmd([]string{"agents", "kestra", "--add"}, &out, &errw); code != 2 {
 		t.Fatalf("a flag without an agent: %d", code)
 	}
