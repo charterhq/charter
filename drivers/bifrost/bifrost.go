@@ -36,8 +36,9 @@ type Config struct {
 	// marked CostUnknown.
 	Prices map[string]Price
 	HTTP   *http.Client
-	// CallTimeout bounds one call to the model when HTTP is nil; zero means 10 minutes.
-	CallTimeout time.Duration
+	// IdleTimeout bounds how long a streamed answer may go without a data part; zero means 120 seconds.
+	// The step's context bounds the whole call.
+	IdleTimeout time.Duration
 	// Mask masks the secrets of the installation in every request before it goes out: the model is a
 	// channel like the journal. Nil sends requests as they are.
 	Mask func(string) string
@@ -96,18 +97,19 @@ type Model struct {
 
 // New returns a model driver.
 func New(cfg Config) *Model {
-	if cfg.CallTimeout == 0 {
-		cfg.CallTimeout = 10 * time.Minute
+	if cfg.IdleTimeout == 0 {
+		cfg.IdleTimeout = 120 * time.Second
 	}
 	if cfg.HTTP == nil {
-		cfg.HTTP = &http.Client{Timeout: cfg.CallTimeout}
+		// no whole-request timeout: a long answer streams for as long as parts keep coming
+		cfg.HTTP = &http.Client{}
 	}
 	cfg.URL = strings.TrimRight(cfg.URL, "/")
 	return &Model{cfg: cfg}
 }
 
-// CallTimeout is how long one call to the model may take.
-func (m *Model) CallTimeout() time.Duration { return m.cfg.HTTP.Timeout }
+// IdleTimeout is how long a streamed answer may go without a data part.
+func (m *Model) IdleTimeout() time.Duration { return m.cfg.IdleTimeout }
 
 // ErrNoTools means a step asks for tools but the core gave it no tools port.
 var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"an integrations file (agentctl integrations apply)"}}
@@ -135,35 +137,43 @@ type chatMessage struct {
 	ToolCallID string     `json:"tool_call_id,omitempty"`
 }
 
+type chatMsg struct {
+	Content   string     `json:"content"`
+	ToolCalls []toolCall `json:"tool_calls"`
+	// Reasoning the model shares, under either name gateways use for it.
+	Reasoning        string `json:"reasoning"`
+	ReasoningContent string `json:"reasoning_content"`
+}
+
+type chatChoice struct {
+	Message      chatMsg `json:"message"`
+	FinishReason string  `json:"finish_reason"`
+}
+
+type chatUsage struct {
+	PromptTokens        int `json:"prompt_tokens"`
+	CompletionTokens    int `json:"completion_tokens"`
+	PromptTokensDetails struct {
+		CachedTokens int `json:"cached_tokens"`
+	} `json:"prompt_tokens_details"`
+	CompletionTokensDetails struct {
+		ReasoningTokens int `json:"reasoning_tokens"`
+	} `json:"completion_tokens_details"`
+	Cost json.RawMessage `json:"cost"`
+}
+
 type chatResponse struct {
-	Model   string `json:"model"`
-	Choices []struct {
-		Message struct {
-			Content   string     `json:"content"`
-			ToolCalls []toolCall `json:"tool_calls"`
-			// Reasoning the model shares, under either name gateways use for it.
-			Reasoning        string `json:"reasoning"`
-			ReasoningContent string `json:"reasoning_content"`
-		} `json:"message"`
-		FinishReason string `json:"finish_reason"`
-	} `json:"choices"`
-	Usage struct {
-		PromptTokens        int `json:"prompt_tokens"`
-		CompletionTokens    int `json:"completion_tokens"`
-		PromptTokensDetails struct {
-			CachedTokens int `json:"cached_tokens"`
-		} `json:"prompt_tokens_details"`
-		CompletionTokensDetails struct {
-			ReasoningTokens int `json:"reasoning_tokens"`
-		} `json:"completion_tokens_details"`
-		Cost json.RawMessage `json:"cost"`
-	} `json:"usage"`
+	Model       string       `json:"model"`
+	Choices     []chatChoice `json:"choices"`
+	Usage       chatUsage    `json:"usage"`
 	ExtraFields struct {
 		Provider string `json:"provider"`
 	} `json:"extra_fields"`
 	Error *struct {
 		Message string `json:"message"`
 	} `json:"error"`
+	// hasUsage says the answer reported its usage: without it tokens and cost are unknown.
+	hasUsage bool
 }
 
 // fnName turns a package tool name into a function name models accept ([a-zA-Z0-9_-]).
@@ -251,9 +261,16 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		id := fmt.Sprintf("model-%d", step)
 		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{Messages: added}})
 		added = nil
-		cr, err := m.call(ctx, req, model, msgs, tools, offer)
+		cr, started, err := m.call(ctx, req, model, msgs, tools, offer)
 		if err != nil {
-			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), At: time.Now(), Call: &driver.ModelCall{}})
+			ended := &driver.ModelCall{}
+			if started {
+				// the answer began and broke: the call was made and cost something nobody reported
+				call := driver.Usage{Model: cr.Model, Provider: cr.ExtraFields.Provider, ModelCalls: 1, CostUnknown: true}
+				addUsage(&usage, call)
+				ended.Usage = call
+			}
+			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), At: time.Now(), Call: ended})
 			return driver.StepResult{Usage: usage}, err
 		}
 		call := m.callUsage(cr)
@@ -394,10 +411,15 @@ func (m *Model) callUsage(cr chatResponse) driver.Usage {
 		ReasoningTokens: cr.Usage.CompletionTokensDetails.ReasoningTokens,
 		Model:           cr.Model,
 		Provider:        cr.ExtraFields.Provider,
-		FinishReason:    cr.Choices[0].FinishReason,
 		ModelCalls:      1,
 	}
-	if c, ok := gatewayCost(cr.Usage.Cost); ok {
+	if len(cr.Choices) > 0 {
+		call.FinishReason = cr.Choices[0].FinishReason
+	}
+	if !cr.hasUsage {
+		// no usage reported: a price of zero tokens would say the call was free
+		call.CostUnknown = true
+	} else if c, ok := gatewayCost(cr.Usage.Cost); ok {
 		call.Cost = c
 	} else if p, ok := m.price(call.Provider, call.Model); ok {
 		call.Cost = p.cost(call)
@@ -419,12 +441,16 @@ func addUsage(u *driver.Usage, call driver.Usage) {
 	u.Model, u.Provider, u.FinishReason = call.Model, call.Provider, call.FinishReason
 }
 
-// call makes one chat completion request.
-func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, msgs []chatMessage, tools []map[string]any, offer bool) (chatResponse, error) {
+// call makes one chat completion request and reads the answer as a stream. started says a part of the
+// answer arrived: a call that breaks after that was made and cost something.
+func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, msgs []chatMessage, tools []map[string]any, offer bool) (chatResponse, bool, error) {
 	body := map[string]any{
 		"model":           model,
 		"messages":        msgs,
 		"response_format": map[string]string{"type": "json_object"},
+		// a stream keeps the gateway waiting while parts come, instead of cutting a long answer
+		"stream":         true,
+		"stream_options": map[string]bool{"include_usage": true},
 	}
 	if len(tools) > 0 {
 		// Tools stay in every request of the loop (stable prompt prefix for the gateway cache);
@@ -452,7 +478,7 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 	}
 	payload, err := json.Marshal(body)
 	if err != nil {
-		return chatResponse{}, err
+		return chatResponse{}, false, err
 	}
 	if m.cfg.Mask != nil {
 		// a form of a secret is masked as text: [masked] keeps the JSON of the request valid
@@ -463,12 +489,19 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 	if m.cfg.Direct {
 		url = m.cfg.URL + "/chat/completions"
 	}
-	hreq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	// The idle timer cuts a stream whose parts stop coming; the step's context bounds the whole call,
+	// the wait for the headers included (a server that ignores stream sends them only with the answer).
+	cctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
+	idle := m.cfg.IdleTimeout
+
+	hreq, err := http.NewRequestWithContext(cctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
-		return chatResponse{}, err
+		return chatResponse{}, false, err
 	}
 	hreq.Header.Set("Authorization", "Bearer "+m.cfg.Key)
 	hreq.Header.Set("Content-Type", "application/json")
+	hreq.Header.Set("Accept", "text/event-stream")
 	if !m.cfg.Direct {
 		// Attribution of the call to the run in gateway logs.
 		hreq.Header.Set("x-bf-session-id", req.RunID)
@@ -481,33 +514,75 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 
 	resp, err := m.cfg.HTTP.Do(hreq)
 	if err != nil {
-		return chatResponse{}, fmt.Errorf("bifrost: %w", err)
+		return chatResponse{}, false, m.broken(ctx, cctx, err, false)
 	}
 	defer func() { _ = resp.Body.Close() }()
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, 16<<20))
+	if resp.StatusCode != http.StatusOK {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
+		return chatResponse{}, false, statusError(resp.StatusCode, raw)
+	}
+	if strings.HasPrefix(resp.Header.Get("Content-Type"), "text/event-stream") {
+		timer := time.AfterFunc(idle, func() { cancel(errIdle) })
+		defer timer.Stop()
+		cr, started, err := readStream(resp.Body, func() { timer.Reset(idle) })
+		if err != nil {
+			return cr, started, m.broken(ctx, cctx, err, started)
+		}
+		if len(cr.Choices[0].Message.Content) == 0 && len(cr.Choices[0].Message.ToolCalls) == 0 && cr.Choices[0].FinishReason == "" {
+			return cr, started, errors.New("bifrost: stream has no answer")
+		}
+		return cr, started, nil
+	}
+	// A server that ignores stream answers whole: the idle limit does not apply, the step's context does.
+	raw, err := io.ReadAll(io.LimitReader(resp.Body, maxStream))
 	if err != nil {
-		return chatResponse{}, fmt.Errorf("bifrost: read response: %w", err)
+		return chatResponse{}, false, m.broken(ctx, cctx, err, false)
 	}
 	var cr chatResponse
 	if err := json.Unmarshal(raw, &cr); err != nil {
-		return chatResponse{}, fmt.Errorf("bifrost: HTTP %d, undecodable response: %.200s", resp.StatusCode, raw)
+		return chatResponse{}, false, fmt.Errorf("bifrost: undecodable response: %.200s", raw)
 	}
-	if resp.StatusCode != http.StatusOK {
-		msg := fmt.Sprintf("%.200s", raw)
-		if cr.Error != nil {
-			msg = cr.Error.Message
-		}
-		switch resp.StatusCode {
-		case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
-			// the request itself is refused (a file the model cannot take, too much input): asking again won't help
-			return chatResponse{}, fmt.Errorf("bifrost: HTTP %d: %s: %w", resp.StatusCode, msg, driver.ErrRejected)
-		}
-		return chatResponse{}, fmt.Errorf("bifrost: HTTP %d: %s", resp.StatusCode, msg)
-	}
+	cr.hasUsage = cr.Usage.PromptTokens+cr.Usage.CompletionTokens > 0 || len(cr.Usage.Cost) > 0
 	if len(cr.Choices) == 0 {
-		return chatResponse{}, errors.New("bifrost: response has no choices")
+		return chatResponse{}, false, errors.New("bifrost: response has no choices")
 	}
-	return cr, nil
+	return cr, false, nil
+}
+
+// errIdle is the cause of a call cut by the idle timer.
+var errIdle = errors.New("no data from the model")
+
+// broken classifies a failed call. The step's own context ending (a stop, a shutdown, the step limit) is
+// that context's error, not a model timeout; the idle timer and a stream that broke after it started are
+// model timeouts; anything before the answer started is a transient failure.
+func (m *Model) broken(parent, cctx context.Context, err error, started bool) error {
+	if perr := parent.Err(); perr != nil {
+		return fmt.Errorf("bifrost: %w", perr)
+	}
+	if errors.Is(context.Cause(cctx), errIdle) {
+		return fmt.Errorf("bifrost: no data for %s: %w", m.cfg.IdleTimeout, driver.ErrTimeout)
+	}
+	if started || errors.Is(err, errBrokenStream) {
+		return fmt.Errorf("%w: %w", err, driver.ErrTimeout)
+	}
+	return fmt.Errorf("bifrost: %w", err)
+}
+
+// statusError classifies an answer that is not 200 by its code; the body, JSON or not, only explains it.
+func statusError(code int, raw []byte) error {
+	msg := fmt.Sprintf("%.200s", raw)
+	var e chatResponse
+	if json.Unmarshal(raw, &e) == nil && e.Error != nil {
+		msg = e.Error.Message
+	}
+	switch code {
+	case http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusUnsupportedMediaType, http.StatusUnprocessableEntity:
+		// the request itself is refused (a file the model cannot take, too much input): asking again won't help
+		return fmt.Errorf("bifrost: HTTP %d: %s: %w", code, msg, driver.ErrRejected)
+	case http.StatusGatewayTimeout:
+		return fmt.Errorf("bifrost: HTTP %d: %s: %w", code, msg, driver.ErrTimeout)
+	}
+	return fmt.Errorf("bifrost: HTTP %d: %s", code, msg)
 }
 
 // userContent is the preamble and the input, followed by the attached files: images as data URLs, texts

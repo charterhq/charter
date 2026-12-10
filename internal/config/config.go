@@ -73,8 +73,8 @@ func RetentionDays() (int, error) {
 	return n, nil
 }
 
-// StepTimeout reads CHARTER_STEP_TIMEOUT: how long one step of a run may take – the worker job, one
-// call to the model and, a minute less, a tool call. Unset means 10 minutes.
+// StepTimeout reads CHARTER_STEP_TIMEOUT: how long one step of a run may take – the worker job, and
+// with it every call to the model in the step, and, a minute less, a tool call. Unset means 10 minutes.
 func StepTimeout() (time.Duration, error) {
 	v := strings.TrimSpace(Env("CHARTER_STEP_TIMEOUT"))
 	if v == "" {
@@ -83,6 +83,20 @@ func StepTimeout() (time.Duration, error) {
 	d, err := time.ParseDuration(v)
 	if err != nil || d < time.Minute || d > 2*time.Hour {
 		return 0, fmt.Errorf("CHARTER_STEP_TIMEOUT must be a duration from 1m to 2h, got %q", v)
+	}
+	return d, nil
+}
+
+// ModelIdleTimeout reads CHARTER_MODEL_IDLE_TIMEOUT: how long a streamed answer of the model may go
+// without a part before the call is cut as a model timeout. Unset means 120 seconds.
+func ModelIdleTimeout() (time.Duration, error) {
+	v := strings.TrimSpace(Env("CHARTER_MODEL_IDLE_TIMEOUT"))
+	if v == "" {
+		return 120 * time.Second, nil
+	}
+	d, err := time.ParseDuration(v)
+	if err != nil || d < 10*time.Second || d > 30*time.Minute {
+		return 0, fmt.Errorf("CHARTER_MODEL_IDLE_TIMEOUT must be a duration from 10s to 30m, got %q", v)
 	}
 	return d, nil
 }
@@ -265,7 +279,11 @@ func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 		return driver.NotConfiguredModel{Missing: missing}, nil
 	}
 
-	step, err := StepTimeout()
+	// the step limit bounds every model call through the step's context; a bad value stops the start here
+	if _, err := StepTimeout(); err != nil {
+		return nil, err
+	}
+	idle, err := ModelIdleTimeout()
 	if err != nil {
 		return nil, err
 	}
@@ -289,7 +307,7 @@ func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 		}
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
-		Params: params, Prices: prices, Mask: mask, CallTimeout: step}), nil
+		Params: params, Prices: prices, Mask: mask, IdleTimeout: idle}), nil
 }
 
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a

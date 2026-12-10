@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/render"
@@ -20,7 +21,10 @@ import (
 )
 
 const (
-	stepMaxAttempts        = 5
+	stepMaxAttempts = 5
+	// timeoutPrefix marks a model timeout in the errors River keeps of a job: the second one in the
+	// same stage fails the run instead of a repeat, which would most likely time out again.
+	timeoutPrefix          = "timeout: "
 	defaultApprovalTimeout = 24 * time.Hour
 	validationPrefix       = "validation: "
 )
@@ -198,12 +202,21 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		return stepErr // waiting its turn is not a failed attempt
 	}
 	if stepErr != nil {
-		if job.Attempt < job.MaxAttempts || r.State == Recording {
+		timeout := r.State != Recording && isTimeout(ctx, stepErr)
+		again := timeout && timedOutBefore(job.Errors)
+		if (job.Attempt < job.MaxAttempts && !again) || r.State == Recording {
 			e.closeStage(ctx, r, sw, stepErr)
+			if timeout {
+				return fmt.Errorf(timeoutPrefix+"%w", stepErr)
+			}
 			return stepErr
 		}
-		// Out of attempts: the run fails and still reaches the journal.
-		out = outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, stepErr)}
+		// Out of attempts, or a second timeout: the run fails and still reaches the journal.
+		text := fmt.Sprintf("%s: %v", r.State, stepErr)
+		if timeout {
+			text = fmt.Sprintf("%s: model timeout: %v, %d attempts", r.State, stepErr, job.Attempt)
+		}
+		out = outcome{next: Recording, status: StatusFailed, errText: text}
 		var se *stepError
 		if errors.As(stepErr, &se) {
 			out.usage = se
@@ -212,6 +225,12 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	if out.stay {
 		sw.warnUnflushed()
 		return nil
+	}
+	if ctx.Err() != nil {
+		// the step limit ended the job's context: the outcome is still written, or River would repeat
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
+		defer cancel()
 	}
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
@@ -304,6 +323,26 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 			"input_tokens", u.InputTokens, "output_tokens", u.OutputTokens, "cost", u.Cost)
 	}
 }
+
+// isTimeout says a step failed because the model did not answer in time: the driver says so, or the
+// step limit ended the job's context.
+func isTimeout(ctx context.Context, err error) bool {
+	return errors.Is(err, driver.ErrTimeout) ||
+		(errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded))
+}
+
+// timedOutBefore says an earlier attempt of the job ended in a model timeout.
+func timedOutBefore(errs []rivertype.AttemptError) bool {
+	for _, e := range errs {
+		if strings.HasPrefix(e.Error, timeoutPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// finalWriteTimeout bounds the write of a step's outcome after the step's own context ended.
+const finalWriteTimeout = 10 * time.Second
 
 // stepWriteTimeout bounds a write of the journal outside the transition, waiting for a connection included.
 const stepWriteTimeout = 2 * time.Second

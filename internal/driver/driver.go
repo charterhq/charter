@@ -183,6 +183,11 @@ type Attachment struct {
 // asking again gets the same answer, so the core does not repeat the step. A driver wraps it.
 var ErrRejected = errors.New("the model refused the request")
 
+// ErrTimeout means the model did not answer in time: the gateway timed out, the stream broke after it
+// started or went silent longer than the idle limit. A repeat of the same request is unlikely to help:
+// the core retries the step at most once.
+var ErrTimeout = errors.New("model timeout")
+
 // ErrNotConfigured means the installation has no driver for a port: the run cannot do this step at
 // all, so the core fails it at once instead of repeating, as with ErrRejected. Missing names the
 // settings that would turn the driver on.

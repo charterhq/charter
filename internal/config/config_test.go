@@ -53,7 +53,7 @@ func clearDrivers(t *testing.T) {
 	t.Helper()
 	for _, n := range []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY", "CHARTER_BIFROST_URL", "CHARTER_BIFROST_KEY",
 		"CHARTER_MODEL", "CHARTER_MODEL_CLASSES", "CHARTER_MODEL_PARAMS", "CHARTER_MODEL_PRICES",
-		"CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL", "CHARTER_STEP_TIMEOUT"} {
+		"CHARTER_MM_URL", "CHARTER_MM_TOKEN", "CHARTER_CH_URL", "CHARTER_STEP_TIMEOUT", "CHARTER_MODEL_IDLE_TIMEOUT"} {
 		t.Setenv(n, "")
 		t.Setenv(n+"_FILE", "")
 	}
@@ -263,21 +263,39 @@ func TestStepTimeout(t *testing.T) {
 	}
 }
 
-// The step timeout of the installation bounds one call to the model too.
-func TestStepTimeoutBoundsModelCall(t *testing.T) {
+// The idle limit of the installation reaches the model driver; a bad idle or step limit stops the start.
+func TestModelIdleTimeout(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want time.Duration
+		err  bool
+	}{{"", 120 * time.Second, false}, {"10s", 10 * time.Second, false}, {"30m", 30 * time.Minute, false},
+		{"5s", 0, true}, {"31m", 0, true}, {"x", 0, true}} {
+		t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", c.env)
+		got, err := ModelIdleTimeout()
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %s %v", c.env, got, err)
+		}
+	}
+
 	clearDrivers(t)
 	t.Setenv("CHARTER_MODEL_URL", "http://p/v1")
 	t.Setenv("CHARTER_MODEL_KEY", "k")
 	t.Setenv("CHARTER_MODEL", "m")
-	t.Setenv("CHARTER_STEP_TIMEOUT", "30m")
+	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "90s")
 	m, err := modelDriver(nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	b, ok := m.(*bifrost.Model)
-	if !ok || b.CallTimeout() != 30*time.Minute {
-		t.Fatalf("model driver %T, want a 30m call timeout", m)
+	if !ok || b.IdleTimeout() != 90*time.Second {
+		t.Fatalf("model driver %T, want a 90s idle limit", m)
 	}
+	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "5s")
+	if _, err := modelDriver(nil); err == nil || !strings.Contains(err.Error(), "CHARTER_MODEL_IDLE_TIMEOUT") {
+		t.Fatalf("a bad idle limit must stop the start: %v", err)
+	}
+	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "")
 	t.Setenv("CHARTER_STEP_TIMEOUT", "5s")
 	if _, err := modelDriver(nil); err == nil || !strings.Contains(err.Error(), "CHARTER_STEP_TIMEOUT") {
 		t.Fatalf("a bad step timeout must stop the start: %v", err)

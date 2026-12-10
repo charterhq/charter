@@ -735,12 +735,13 @@ func TestRequestMasked(t *testing.T) {
 	}
 }
 
-// One call to the model is bounded by CallTimeout, 10 minutes by default.
-func TestCallTimeout(t *testing.T) {
-	if got := bifrost.New(bifrost.Config{}).CallTimeout(); got != 10*time.Minute {
+// A streamed answer may go silent for IdleTimeout, 120 seconds by default; nothing bounds the whole call
+// but the step's context.
+func TestIdleTimeoutDefault(t *testing.T) {
+	if got := bifrost.New(bifrost.Config{}).IdleTimeout(); got != 120*time.Second {
 		t.Fatalf("default %s", got)
 	}
-	if got := bifrost.New(bifrost.Config{CallTimeout: 30 * time.Minute}).CallTimeout(); got != 30*time.Minute {
+	if got := bifrost.New(bifrost.Config{IdleTimeout: 30 * time.Second}).IdleTimeout(); got != 30*time.Second {
 		t.Fatalf("set %s", got)
 	}
 }
