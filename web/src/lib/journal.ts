@@ -239,6 +239,14 @@ export function journalRun(id: string, since?: string): Promise<RunDetail> {
   return api<RunDetail>("GET", `/journal/runs/${encodeURIComponent(id)}${q}`);
 }
 
+// cancelRun stops a run before its action; the platform only.
+export function cancelRun(id: string, reason: string): Promise<{ status: string; already: boolean; by: string; reason: string }> {
+  return api("POST", `/runs/${encodeURIComponent(id)}/cancel`, { reason });
+}
+
+// States before the action: a run there can be stopped.
+export const STOPPABLE = new Set(["accepted", "filtering", "preparing", "model", "validating", "checking", "approving"]);
+
 export type StepBodyDoc = {
   state: "stored" | "expired" | "none";
   input: string | null;

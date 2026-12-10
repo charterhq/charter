@@ -83,6 +83,12 @@ type runRow struct {
 	BodiesFull bool
 	// OutcomeSaid is the result the model named in its last attempt; nil when it named none.
 	OutcomeSaid *string
+	// Stopped says the platform stopped the run (event run.cancelled): who and why. A cancelled status
+	// without it is a rejected, expired or superseded approval, which tells nobody.
+	Stopped                  bool
+	StoppedBy, StoppedReason string
+	// UnknownCalls are the functions of calls whose outcome is unknown, for the notice of a stop.
+	UnknownCalls string
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -102,15 +108,21 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		        FROM run_step_bodies b WHERE b.run_id = r.id),
 		       EXISTS (SELECT 1 FROM journal_events j WHERE j.run_id = r.id AND j.kind = 'run.warning'
 		               AND j.data ->> 'reason' = 'bodies_limit'),
-		       r.outcome_said
+		       r.outcome_said,
+		       c.data IS NOT NULL, coalesce(c.data ->> 'by', ''), coalesce(c.data ->> 'reason', ''),
+		       coalesce((SELECT string_agg(DISTINCT u.data ->> 'function', ', ') FROM journal_events u
+		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'), '')
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
+		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j
+		                   WHERE j.run_id = r.id AND j.kind = 'run.cancelled' ORDER BY j.id LIMIT 1) c ON true
 		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid)
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid,
+		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls)
 	if err != nil {
 		return r, err
 	}
@@ -287,7 +299,8 @@ func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
 }
 
 // closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
-// attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s.
+// attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s, and
+// touches only its own stage and the steps under it: a stopped run may have opened the next stage already.
 func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
 	status := stepFailed
 	if ctx.Err() != nil {
@@ -307,7 +320,7 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
 			    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
 			    finished_at = now(), updated_at = now()
-			WHERE run_id = $1 AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
+			WHERE run_id = $1 AND (seq = $2 OR parent_seq = $2) AND status = 'running'`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
 			return err
 		}
 		return w.flush(wctx, tx)
@@ -942,7 +955,8 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 		status = StatusOK
 	}
 	var notice *failureNotice
-	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) {
+	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
+		status == StatusCancelled && r.Stopped {
 		notice = e.notifyFailure(ctx, r, status)
 	}
 	finished := e.now()
@@ -1146,6 +1160,9 @@ func (e *Engine) renderRun(r runRow, status string) render.Run {
 		Connection: r.Connection, Autonomy: r.Scn.Autonomy, Status: status, Error: strings.TrimPrefix(r.Error, validationPrefix),
 		Params: r.Params,
 	}
+	if r.Stopped {
+		rr.CancelledBy, rr.CancelReason = r.StoppedBy, escapeMentions(r.StoppedReason)
+	}
 	if r.StartedAt != nil {
 		rr.Seconds = e.now().Sub(*r.StartedAt).Seconds()
 	}
@@ -1204,9 +1221,16 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *fa
 			text = msg
 		}
 	}
-	if text == "" {
+	switch {
+	case text == "" && r.Stopped:
+		text = fmt.Sprintf("**%s**: run `%s` stopped by %s: %s", r.Agent, r.ID.String()[:8],
+			escapeMentions(r.StoppedBy), escapeMentions(r.StoppedReason))
+	case text == "":
 		text = fmt.Sprintf("**%s**: run `%s` ended with status `%s`, no answer – a human is needed.\n%s",
 			r.Agent, r.ID.String()[:8], status, strings.TrimPrefix(r.Error, validationPrefix))
+	}
+	if r.Stopped && r.UnknownCalls != "" {
+		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)
 	}
 	if _, err := e.post(ctx, driver.Message{
 		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities, Target: t, Text: text,

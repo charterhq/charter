@@ -19,7 +19,9 @@ type Model struct {
 	Outputs []string
 	// Block, when set, makes the first call wait until the context is cancelled.
 	Block bool
-	Calls int
+	// Cancelled counts calls that ended because their context was cancelled.
+	Cancelled int
+	Calls     int
 	// Inputs are the step inputs in call order.
 	Inputs []json.RawMessage
 	// Tools are the tools offered to the model, per call.
@@ -152,6 +154,9 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.mu.Unlock()
 	if block {
 		<-ctx.Done()
+		m.mu.Lock()
+		m.Cancelled++
+		m.mu.Unlock()
 		return driver.StepResult{}, ctx.Err()
 	}
 	for _, ev := range steps {
@@ -186,6 +191,13 @@ func (m *Model) InputAt(i int) json.RawMessage {
 }
 
 // CallCount returns how many times the model was called.
+// CancelCount is how many calls ended by a cancelled context.
+func (m *Model) CancelCount() int {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.Cancelled
+}
+
 func (m *Model) CallCount() int {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -318,6 +330,13 @@ func (c *Channel) LastApproval() (driver.ApprovalRequest, bool) {
 		return driver.ApprovalRequest{}, false
 	}
 	return c.Approvals[len(c.Approvals)-1], true
+}
+
+// ApprovalRequests returns a copy of the approval requests so far.
+func (c *Channel) ApprovalRequests() []driver.ApprovalRequest {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return append([]driver.ApprovalRequest(nil), c.Approvals...)
 }
 
 // PostCount returns how many messages were posted.

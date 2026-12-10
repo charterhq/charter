@@ -45,6 +45,9 @@ type Run struct {
 	Status     string  `json:"status"`
 	Error      string  `json:"error"`
 	Seconds    float64 `json:"seconds"`
+	// CancelledBy and CancelReason are who stopped the run and why, for the failed block of a stop.
+	CancelledBy  string `json:"cancelled_by,omitempty"`
+	CancelReason string `json:"cancel_reason,omitempty"`
 	// Params are the scenario parameters of the run, seen as .params.
 	Params map[string]any `json:"-"`
 }

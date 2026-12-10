@@ -1,9 +1,13 @@
-import { ChevronLeft, ChevronRight, Rows3, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { ChevronLeft, ChevronRight, CircleStop, Rows3, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../arc/button/button";
+import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { Skeleton } from "../arc/skeleton/skeleton";
+import { Textarea } from "../arc/textarea/textarea";
+import { ApiError } from "@/lib/api";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
-import { journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RatingView, type RunDetail } from "@/lib/journal";
+import { cancelRun, STOPPABLE, journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RatingView, type RunDetail } from "@/lib/journal";
 import { loadViewer } from "./StepBody";
 import { StepDetail } from "./StepDetail";
 import { StepTree } from "./StepTree";
@@ -19,6 +23,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "steps.truncated") return t.journal.event.truncated(n);
   if (e.kind === "usage.reconciled") return t.journal.event.reconciled;
   if (e.kind === "run.checks") return checksText(e.data, t);
+  if (e.kind === "run.cancelled") return t.journal.event.cancelled(String(e.data.by ?? ""), String(e.data.reason ?? ""));
   if (e.kind === "run.failure_notice")
     return e.data.delivered ? t.journal.event.failureNotice : t.journal.event.failureNoticeLost(String(e.data.error ?? ""));
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
@@ -273,6 +278,9 @@ export function RunPanel({
   const [neighbors, setNeighbors] = useState(false);
   const [now, setNow] = useState(() => Date.now());
   const asOf = useRef<string>(undefined);
+  // a stop reloads the run at once instead of waiting for the next poll
+  const [reload, setReload] = useState(0);
+  const [stopping, setStopping] = useState(false);
 
   useEffect(() => {
     let live = true;
@@ -301,7 +309,7 @@ export function RunPanel({
       window.clearTimeout(timer);
       window.clearTimeout(slowTimer);
     };
-  }, [run.id]);
+  }, [run.id, reload]);
   useEffect(() => {
     void loadViewer();
   }, []);
@@ -325,6 +333,16 @@ export function RunPanel({
         <StatusBadge s={shown(r)} />
         <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground">{r.id}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
+          {fresh && STOPPABLE.has(r.state) && (
+            <button
+              aria-label={p.stop}
+              title={p.stopHint}
+              onClick={() => setStopping(true)}
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-surface hover:text-destructive"
+            >
+              <CircleStop size={16} />
+            </button>
+          )}
           <button
             aria-label={p.neighbors}
             title={p.neighborsHint}
@@ -434,6 +452,64 @@ export function RunPanel({
           </div>
         )}
       </div>
+      <StopDialog
+        open={stopping}
+        runID={r.id}
+        onClose={() => setStopping(false)}
+        onStopped={() => {
+          setStopping(false);
+          setReload((n) => n + 1);
+        }}
+      />
     </aside>
+  );
+}
+
+// StopDialog asks why before it stops a run: the reason goes to the journal and to the people the run answers.
+function StopDialog({ open, runID, onClose, onStopped }: { open: boolean; runID: string; onClose: () => void; onStopped: () => void }) {
+  const t = useT();
+  const p = t.journal.panel;
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    if (open) {
+      setReason("");
+      setError("");
+    }
+  }, [open]);
+  const stop = () => {
+    setBusy(true);
+    setError("");
+    cancelRun(runID, reason.trim())
+      .then(onStopped)
+      .catch((e: unknown) => {
+        const code = e instanceof ApiError ? e.code : "";
+        setError(code === "run_acting" ? p.stopActing : code === "run_finished" ? p.stopFinished : p.stopFailed(e instanceof Error ? e.message : String(e)));
+      })
+      .finally(() => setBusy(false));
+  };
+  return (
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={p.stopTitle} description={p.stopText} closeLabel={p.close} className="w-[min(460px,calc(100vw-2rem))]">
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            if (reason.trim()) stop();
+          }}
+        >
+          <Textarea label={p.stopReason} description={p.stopReasonHint} value={reason} maxLength={500} rows={3} onChange={(e) => setReason(e.target.value)} error={error || undefined} autoFocus />
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" size="md" onClick={onClose}>
+              {p.stopCancel}
+            </Button>
+            <Button type="submit" variant="danger" size="md" loading={busy} disabled={!reason.trim() || busy}>
+              {p.stopConfirm}
+            </Button>
+          </div>
+        </form>
+      </DialogContent>
+    </Dialog>
   );
 }

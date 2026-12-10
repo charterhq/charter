@@ -47,7 +47,8 @@ func (e *Engine) writeEvent(ctx context.Context, tx pgx.Tx, ev journalEvent) err
 // ToolEvent writes an event of the tools port in a transaction of its own, within 2 seconds: the guard
 // calls it, and a failure never fails the call (the guard logs it).
 func (e *Engine) ToolEvent(ctx context.Context, ev tools.Event) error {
-	wctx, cancel := context.WithTimeout(ctx, 2*time.Second)
+	// a call cut by a stop still records what happened to it
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
 	defer cancel()
 	je := journalEvent{Kind: ev.Kind, Agent: ev.Agent, Scenario: ev.Scenario, Data: ev.Data}
 	if ev.RunID != "" {

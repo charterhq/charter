@@ -31,6 +31,7 @@ const usage = `usage:
                                                      show the message a run would post
   agentctl suspend <agent> <reason> [connection]     switch an agent off
   agentctl resume <agent> <reason> [connection]      switch an agent back on
+  agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)
   agentctl agents                                    list agents and switches
   agentctl runs [agent] [status]                     list recent runs
   agentctl run <id>                                  show a run with its steps
@@ -109,6 +110,11 @@ func run(args []string) int {
 			conn = args[3]
 		}
 		return apiCall("POST", "/v1/agents/"+args[1]+"/"+cmd, map[string]string{"reason": args[2], "connection": conn})
+	case "cancel":
+		if len(args) < 3 {
+			break
+		}
+		return apiCall("POST", "/v1/runs/"+args[1]+"/cancel", map[string]string{"reason": strings.Join(args[2:], " ")})
 	case "agents":
 		return apiCall("GET", "/v1/agents", nil)
 	case "runs":

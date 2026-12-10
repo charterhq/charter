@@ -1,0 +1,175 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// eventCancelled is the journal event of a run stopped by the platform: cancelData.
+const eventCancelled = "run.cancelled"
+
+// Errors of Cancel.
+var (
+	// ErrRunNotFound means there is no run with the id.
+	ErrRunNotFound = errors.New("run not found")
+	// ErrRunFinished means the run is done: there is nothing to stop.
+	ErrRunFinished = errors.New("run is finished")
+	// ErrRunActing means the run already acts, answers or records: an action cut midway would leave
+	// an unknown outcome in another system, and the result is accepted anyway.
+	ErrRunActing = errors.New("run already executes its action")
+)
+
+// CancelResult is a stop of a run; Already says the run was stopped before and the fields are that stop's.
+type CancelResult struct {
+	RunID    string `json:"run_id"`
+	Status   string `json:"status"`
+	StateWas string `json:"state_was"`
+	By       string `json:"by"`
+	Reason   string `json:"reason"`
+	Already  bool   `json:"already"`
+	// FinishedStatus is the status of a finished run when Cancel returns ErrRunFinished.
+	FinishedStatus string `json:"-"`
+	// State is the state of a run that acts when Cancel returns ErrRunActing.
+	State string `json:"-"`
+}
+
+type cancelData struct {
+	By     string `json:"by"`
+	Reason string `json:"reason"`
+	State  string `json:"state"`
+}
+
+// cancellable are the states before the action: a stop there leaves nothing done outside.
+var cancellable = map[State]bool{Accepted: true, Filtering: true, Preparing: true, Modeling: true,
+	Validating: true, Checking: true, Approving: true}
+
+// Cancel stops a run before its action: the step that runs is cut, a wait is closed, the run records
+// as cancelled with who stopped it and why, and its idempotency key is released so the same input can
+// run again. A second stop returns the first one with Already.
+func (e *Engine) Cancel(ctx context.Context, id uuid.UUID, by, reason string) (CancelResult, error) {
+	for range 3 {
+		res, err := e.cancelOnce(ctx, id, by, reason)
+		if errors.Is(err, errStale) {
+			continue // the run moved meanwhile: look again
+		}
+		return res, err
+	}
+	return CancelResult{}, fmt.Errorf("cancel run %s: %w", id, errStale)
+}
+
+func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, by, reason string) (CancelResult, error) {
+	res := CancelResult{RunID: id.String(), Status: StatusCancelled}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return res, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	// a stop already made answers first: the run is recording or done by now
+	var prev []byte
+	err = tx.QueryRow(ctx, `SELECT data FROM journal_events WHERE run_id = $1 AND kind = $2 ORDER BY id LIMIT 1`,
+		id, eventCancelled).Scan(&prev)
+	if err == nil {
+		var d cancelData
+		if err := json.Unmarshal(prev, &d); err != nil {
+			return res, err
+		}
+		res.By, res.Reason, res.StateWas, res.Already = d.By, d.Reason, d.State, true
+		return res, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return res, err
+	}
+
+	var state State
+	var status, agent, scenario, idem string
+	err = tx.QueryRow(ctx, `SELECT state, status, agent, scenario, idempotency_key FROM runs WHERE id = $1`, id).
+		Scan(&state, &status, &agent, &scenario, &idem)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return res, ErrRunNotFound
+	}
+	if err != nil {
+		return res, err
+	}
+	switch {
+	case state == Done:
+		res.FinishedStatus = status
+		return res, ErrRunFinished
+	case !cancellable[state]:
+		res.State = string(state)
+		return res, ErrRunActing
+	}
+	res.By, res.Reason, res.StateWas = by, reason, string(state)
+
+	// locks in the order of resolve and transition: waits, river_job, run_steps, runs
+	var waitID string
+	err = tx.QueryRow(ctx, `SELECT id::text FROM waits WHERE run_id = $1 AND state = 'open' FOR UPDATE`, id).Scan(&waitID)
+	switch {
+	case err == nil:
+		if err := closeWait(ctx, tx, waitID, by); err != nil {
+			return res, err
+		}
+	case !errors.Is(err, pgx.ErrNoRows):
+		return res, err
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM river_job WHERE kind = 'charter_run_step' AND args @> jsonb_build_object('run_id', $1::text)
+		AND state IN ('available', 'scheduled', 'retryable', 'running')`, id.String())
+	if err != nil {
+		return res, err
+	}
+	jobs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
+	if err != nil {
+		return res, err
+	}
+	for _, j := range jobs {
+		// a queued job is gone at once; a running one gets its context cancelled
+		if _, err := e.client.JobCancelTx(ctx, tx, j); err != nil {
+			return res, fmt.Errorf("cancel step job %d: %w", j, err)
+		}
+	}
+	// the transition enqueues the job that records the run
+	if err := e.transition(ctx, tx, id, state, Recording, StatusCancelled,
+		fmt.Sprintf("cancelled by %s: %s", by, reason), e.now(), 1); err != nil {
+		return res, err
+	}
+	// nothing was done outside before the action: the same input may run again, delivered anew too
+	if idem != "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM idempotency WHERE key = $1 AND run_id = $2`, idem, id); err != nil {
+			return res, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM deliveries WHERE run_id = $1`, id); err != nil {
+		return res, err
+	}
+	if state == Modeling {
+		// the cut call may not get to write its usage before the run records
+		if _, err := tx.Exec(ctx, `UPDATE runs SET cost_unknown = true WHERE id = $1`, id); err != nil {
+			return res, err
+		}
+	}
+	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventCancelled, RunID: &id, Agent: agent, Scenario: scenario,
+		Data: cancelData{By: by, Reason: reason, State: string(state)}}); err != nil {
+		return res, err
+	}
+	if err := audit(ctx, tx, by, "run.cancel", id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
+		return res, err
+	}
+	return res, tx.Commit(ctx)
+}
+
+// closeWait closes an open wait in tx without moving its run.
+func closeWait(ctx context.Context, tx pgx.Tx, waitID, by string) error {
+	_, err := tx.Exec(ctx, `UPDATE waits SET state = 'cancelled', resolved_by = $2, resolved_at = now() WHERE id = $1`,
+		waitID, by)
+	return err
+}
+
+// escapeMentions keeps text people wrote from notifying a whole channel when it is posted.
+func escapeMentions(s string) string { return strings.ReplaceAll(s, "@", "@​") }

@@ -633,8 +633,7 @@ func (e *Engine) resolve(ctx context.Context, waitID, by, fingerprint string, ap
 // cancelWait closes an open wait of a switched-off agent in tx: the run ends suspended and the
 // place it answers in hears that nothing was done.
 func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID uuid.UUID, by, why string) error {
-	if _, err := tx.Exec(ctx, `UPDATE waits SET state = 'cancelled', resolved_by = $2, resolved_at = now() WHERE id = $1`,
-		waitID, by); err != nil {
+	if err := closeWait(ctx, tx, waitID, by); err != nil {
 		return err
 	}
 	return e.transition(ctx, tx, runID, Approving, Recording, StatusSuspended, why, e.now(), 1)
