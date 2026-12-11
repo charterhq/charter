@@ -108,6 +108,10 @@ func TestTransition(t *testing.T) {
 	if err := eng.ResolveAsOwner(ctx, w.ID, as("bob"), w.Fingerprint, true, false); !errors.Is(err, run.ErrNotApprover) {
 		t.Fatalf("a member is not an approver here: %v", err)
 	}
+	// a token of bob's account is no more an approver than bob
+	if err := eng.ResolveAsToken(ctx, w.ID, run.Approver{Name: "bob-ci", Account: people["bob"]}, w.Fingerprint, true, false); !errors.Is(err, run.ErrNotApprover) {
+		t.Fatalf("a token of a member is not an approver here: %v", err)
+	}
 	if err := eng.ResolveAsOwner(ctx, w.ID, as("alice"), w.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
 	}

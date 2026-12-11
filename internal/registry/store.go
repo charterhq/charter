@@ -153,13 +153,9 @@ func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connectio
 	if err != nil {
 		return err
 	}
-	state := "on"
-	switch {
-	case off && scope.Platform():
-		state = "off_platform"
-	case off:
-		state = "off_owner"
-	case !scope.Platform():
+	// the owner neither switches on nor switches off over the platform: an off of the owner over
+	// off_platform would turn it into off_owner, which the owner then switches on
+	if !scope.Platform() {
 		var cur string
 		err := tx.QueryRow(ctx, `SELECT state FROM switches WHERE agent = $1 AND connection = $2`, agent, connection).Scan(&cur)
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
@@ -168,6 +164,13 @@ func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connectio
 		if cur == "off_platform" {
 			return ErrOffPlatform
 		}
+	}
+	state := "on"
+	switch {
+	case off && scope.Platform():
+		state = "off_platform"
+	case off:
+		state = "off_owner"
 	}
 	if err := writeSwitch(ctx, tx, agent, connection, state, by, reason); err != nil {
 		return err

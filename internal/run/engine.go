@@ -557,13 +557,14 @@ type Approver struct {
 // ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
 // which an access with approval: required does not take.
 func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
-	return e.ResolveAsToken(ctx, waitID, Approver{Name: by}, fingerprint, approve)
+	return e.ResolveAsToken(ctx, waitID, Approver{Name: by}, fingerprint, approve, true)
 }
 
 // ResolveAsToken is ResolveAsSystem for a token of the API: its account and platform role go with
-// the approval.
-func (e *Engine) ResolveAsToken(ctx context.Context, waitID string, a Approver, fingerprint string, approve bool) error {
-	return e.resolve(ctx, waitID, a, fingerprint, approve, false, approvedBySystem)
+// the approval. any is a token that answers any wait of the agent (the platform, a token of its
+// owner); any other token answers as the role of its account on the object, as a person does.
+func (e *Engine) ResolveAsToken(ctx context.Context, waitID string, a Approver, fingerprint string, approve, any bool) error {
+	return e.resolve(ctx, waitID, a, fingerprint, approve, !any, approvedBySystem)
 }
 
 // ResolveAsOwner answers a wait for a person logged in to the UI: an approver by account on the

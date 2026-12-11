@@ -101,6 +101,13 @@ func TestAgentOwner(t *testing.T) {
 	if code, out := john.do(t, "POST", "/v1/agents/b-demo/resume", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
 		t.Fatalf("john resumes what the platform switched off: %d %v", code, out)
 	}
+	// an off of the owner over the platform's would turn it into off_owner, which the owner then resumes
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/suspend", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
+		t.Fatalf("john switches off over the platform: %d %v", code, out)
+	}
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/resume", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
+		t.Fatalf("john resumes after switching off over the platform: %d %v", code, out)
+	}
 	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/resume", "platform-token", reason); code != http.StatusOK {
 		t.Fatalf("the platform resumes: %d", code)
 	}

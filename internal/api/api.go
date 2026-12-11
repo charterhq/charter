@@ -538,7 +538,7 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	if who(r.Context()).Kind == KindPerson {
 		err = s.Engine.ResolveAsPerson(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
 	} else {
-		err = s.Engine.ResolveAsToken(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve")
+		err = s.Engine.ResolveAsToken(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
 	}
 	switch {
 	case err == nil:
