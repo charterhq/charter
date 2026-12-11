@@ -19,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -53,7 +54,9 @@ func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
-	eng, err := run.New(pool, drv, run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond})
+	// The mask is on, as on any installation with secrets: the envelope goes through it at accept.
+	eng, err := run.New(pool, drv, run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond,
+		Masker: secret.NewSet([]string{"test-secret-0123456789"})})
 	if err != nil {
 		t.Fatal(err)
 	}

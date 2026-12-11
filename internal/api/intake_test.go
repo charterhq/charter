@@ -95,6 +95,11 @@ func TestIntakeOfServiceTokens(t *testing.T) {
 		t.Fatalf("a listed agent: %d %v", code, out)
 	}
 	mine := out["run_id"].(string)
+	var acceptedToken string
+	_ = e.pool.QueryRow(context.Background(), `SELECT coalesce(accepted_token, '') FROM runs WHERE id = $1`, mine).Scan(&acceptedToken)
+	if acceptedToken != "kestra" {
+		t.Fatalf("the run does not name the token that handed it in: %q", acceptedToken)
+	}
 	if code, _, _ := send("kestra-token", "GET", "/v1/runs/"+mine, "", nil); code != http.StatusOK {
 		t.Fatalf("kestra reads the run it handed in: %d", code)
 	}

@@ -22,6 +22,8 @@ func (e *Engine) maskEnvelope(env Envelope) Envelope {
 	if err := json.Unmarshal(e.mask.JSON(b), &out); err != nil {
 		return env
 	}
+	// Intake is not in JSON: who hands the run in is not text to mask, and a round trip would lose it.
+	out.Intake = env.Intake
 	return out
 }
 
