@@ -1,0 +1,47 @@
+/* The tree of the agent's overview: a hue per branch for the line, the icon and the bar. */
+:root {
+  --crew-violet: oklch(60% 0.15 295);
+  --crew-sky: oklch(62% 0.12 235);
+  --crew-green: oklch(62% 0.12 160);
+  --crew-amber: oklch(68% 0.13 70);
+  --crew-rose: oklch(62% 0.16 12);
+  --crew-teal: oklch(60% 0.09 185);
+  --crew-orchid: oklch(62% 0.15 325);
+}
+.dark {
+  --crew-violet: oklch(72% 0.13 295);
+  --crew-sky: oklch(74% 0.1 235);
+  --crew-green: oklch(74% 0.11 160);
+  --crew-amber: oklch(80% 0.12 75);
+  --crew-rose: oklch(72% 0.14 12);
+  --crew-teal: oklch(72% 0.09 185);
+  --crew-orchid: oklch(74% 0.13 325);
+}
+
+.crew-line { fill: none; stroke: color-mix(in oklab, var(--hue), transparent 55%); stroke-width: 1.5; }
+.crew-line-on { stroke: color-mix(in oklab, var(--hue), transparent 15%); }
+.crew-pulse { fill: var(--hue); offset-rotate: 0deg; animation: crew-run 1.8s cubic-bezier(.65, 0, .35, 1) infinite; }
+@keyframes crew-run { from { offset-distance: 0%; opacity: 0 } 12% { opacity: 1 } 88% { opacity: 1 } to { offset-distance: 100%; opacity: 0 } }
+
+/* the second level: an elbow from the line on the left into each card */
+.crew-sub { border-color: color-mix(in oklab, var(--hue), transparent 55%); }
+.crew-elbow::before { content: ""; position: absolute; left: -1rem; top: 1.15rem; width: 0.85rem; height: 1px; background: color-mix(in oklab, var(--hue), transparent 55%); }
+.crew-elbow-on::before { background: var(--hue); }
+/* on a phone the first level hangs off a line on the left as well */
+@media (max-width: 767px) {
+  .crew-branch::before { content: ""; position: absolute; left: 0.45rem; top: -1.5rem; bottom: 0; width: 1px; background: color-mix(in oklab, var(--hue), transparent 55%); }
+  .crew-branch::after { content: ""; position: absolute; left: 0.45rem; top: 1.15rem; width: 0.6rem; height: 1px; background: color-mix(in oklab, var(--hue), transparent 55%); }
+}
+
+.crew-waiting { border-color: color-mix(in oklab, var(--warning), transparent 50%); box-shadow: 0 0 0 3px color-mix(in oklab, var(--warning), transparent 85%); }
+.crew-bar { transform-origin: left; transition: transform 0.6s cubic-bezier(.22, 1, .36, 1); }
+.crew-doing { animation: crew-in 0.28s cubic-bezier(.16, 1, .3, 1); }
+@keyframes crew-in { from { opacity: 0; transform: translateY(0.25em) } }
+.crew-spin { animation: crew-spin 0.9s linear infinite; }
+@keyframes crew-spin { to { transform: rotate(360deg) } }
+
+.reduce-motion .crew *, .reduce-motion .crew *::before { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .crew *, .crew *::before { animation: none !important; transition: none !important; } }
+.crew-panel { animation: crew-panel-in 0.24s cubic-bezier(.16, 1, .3, 1); }
+@keyframes crew-panel-in { from { opacity: 0; transform: translateX(12px) } }
+@media (max-width: 1023px) { @keyframes crew-panel-in { from { opacity: 0; transform: translateY(24px) } } }

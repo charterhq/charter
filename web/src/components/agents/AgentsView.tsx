@@ -1,0 +1,360 @@
+import { ChevronDown, Layers, Search, X } from "lucide-react";
+import { useMemo, useState } from "react";
+import { Badge, type BadgeTone } from "../arc/badge/badge";
+import { Button } from "../arc/button/button";
+import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
+import { Cube } from "./Cube";
+import { agentSwitch, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
+import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
+
+// The box of agents (spec 012, story 1 and 2): a cube per agent with its state, mode and counters, and
+// over them the waits a person can decide. A view only: data comes through props, so the same screen
+// runs on mocks in ?kit=agents and on the API in the app.
+
+const STATES: AgentState[] = ["working", "waiting", "broken", "stopped", "idle"];
+const MODES: Exclude<AgentMode, "">[] = ["live", "shadow", "awaiting_grant", "mixed"];
+
+export const STATE_TONE: Record<AgentState, BadgeTone> = {
+  working: "info",
+  waiting: "warning",
+  broken: "danger",
+  stopped: "neutral",
+  idle: "neutral",
+  unknown: "neutral",
+};
+const MODE_TONE: Record<Exclude<AgentMode, "">, BadgeTone> = { live: "success", shadow: "neutral", awaiting_grant: "warning", mixed: "neutral" };
+
+// One height and radius for the controls of a row (UI rule: steady controls).
+const CONTROL = "h-9 rounded-[10px] border bg-card text-[13px]";
+
+export function AgentsView({
+  agents,
+  waits,
+  platform,
+  failed,
+  onRetry,
+  onOpen,
+  onOpenWait,
+  onCreate,
+}: {
+  agents: AgentRow[] | undefined;
+  waits: WaitRow[];
+  platform: boolean;
+  failed?: boolean;
+  onRetry?: () => void;
+  onOpen?: (name: string) => void;
+  onOpenWait?: (w: WaitRow) => void;
+  onCreate?: () => void;
+}) {
+  const t = useT();
+  const v = t.agentsView;
+  const [query, setQuery] = useState("");
+  const [state, setState] = useState<AgentState | "">("");
+  const [mode, setMode] = useState<AgentMode | "all">("all");
+
+  const counts = useMemo(() => {
+    const c: Partial<Record<AgentState, number>> = {};
+    for (const a of agents ?? []) c[a.state] = (c[a.state] ?? 0) + 1;
+    return c;
+  }, [agents]);
+  const shown = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return (agents ?? []).filter(
+      (a) =>
+        (!q || a.name.toLowerCase().includes(q) || a.alias.toLowerCase().includes(q)) &&
+        (!state || a.state === state) &&
+        (mode === "all" || a.mode === mode),
+    );
+  }, [agents, query, state, mode]);
+
+  if (!agents && failed) {
+    return (
+      <main className="grid flex-1 place-items-center p-4 text-center">
+        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+          {v.failed_}
+          <Button variant="secondary" size="sm" onClick={onRetry}>
+            {v.retry}
+          </Button>
+        </div>
+      </main>
+    );
+  }
+  if (!agents) {
+    return (
+      <main className="grid flex-1 place-items-center p-4">
+        <Cube name="loading" color="graphite" state="working" size={56} />
+      </main>
+    );
+  }
+  if (agents.length === 0) {
+    return (
+      <main className="grid flex-1 place-items-center p-4 text-center">
+        <div className="flex max-w-sm flex-col items-center gap-3">
+          <Cube name="empty" color="graphite" state="idle" size={72} />
+          <h1 className="text-[17px] font-semibold">{v.empty}</h1>
+          <p className="text-[14px] text-muted-foreground">{v.emptyText}</p>
+          <Button size="sm" onClick={onCreate}>
+            {v.create}
+          </Button>
+        </div>
+      </main>
+    );
+  }
+
+  const filtered = query !== "" || state !== "" || mode !== "all";
+  return (
+    <main className="flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
+        <h1 className="text-xl font-semibold tracking-tight">{v.title}</h1>
+        <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{platform ? v.hintPlatform : v.hint}</p>
+
+        {waits.length > 0 && <Waits waits={waits} onOpen={onOpenWait} />}
+
+        <div className="mt-5 flex flex-wrap items-center gap-2">
+          <label className={cn(CONTROL, "flex min-w-0 flex-1 items-center gap-2 px-3 sm:max-w-xs focus-within:ring-2 focus-within:ring-ring/40")}>
+            <Search size={15} className="shrink-0 text-faint" />
+            <input
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={v.search}
+              aria-label={v.search}
+              className="min-w-0 flex-1 bg-transparent outline-none placeholder:text-faint"
+            />
+            {query && (
+              <button type="button" aria-label={v.reset} onClick={() => setQuery("")} className="text-faint hover:text-foreground">
+                <X size={14} />
+              </button>
+            )}
+          </label>
+          <span className="sm:order-last sm:ml-auto">
+            <DropdownMenu
+              label={mode === "all" ? v.modeAll : v.modes[mode as Exclude<AgentMode, "">]}
+              icon={<Layers size={14} />}
+              align="end"
+              items={[
+                { key: "all", label: v.modeAll, checked: mode === "all", onSelect: () => setMode("all") },
+                ...MODES.map((m) => ({ key: m, label: v.modes[m], hint: v.modeHint[m], checked: mode === m, onSelect: () => setMode(m) })),
+              ]}
+            />
+          </span>
+          <div className="-mx-4 flex w-[calc(100%+2rem)] gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:w-auto sm:px-0 [scrollbar-width:none]">
+            <Chip active={state === ""} onClick={() => setState("")}>
+              {v.allStates} <span className="tabular-nums text-faint">{agents.length}</span>
+            </Chip>
+            {STATES.filter((s) => counts[s]).map((s) => (
+              <Chip key={s} active={state === s} onClick={() => setState(state === s ? "" : s)}>
+                <Dot state={s} />
+                {v.states[s]} <span className="tabular-nums text-faint">{counts[s]}</span>
+              </Chip>
+            ))}
+          </div>
+        </div>
+
+        {shown.length === 0 ? (
+          <div className="mt-10 flex flex-col items-center gap-3 text-center text-[14px] text-faint">
+            {v.nothingFound}
+            {filtered && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setQuery("");
+                  setState("");
+                  setMode("all");
+                }}
+              >
+                {v.reset}
+              </Button>
+            )}
+          </div>
+        ) : (
+          <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {shown.map((a) => (
+              <li key={a.name}>
+                <AgentCard a={a} platform={platform} onOpen={onOpen} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </main>
+  );
+}
+
+function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-pressed={active}
+      className={cn(
+        CONTROL,
+        "flex shrink-0 items-center gap-1.5 px-3 transition-colors",
+        active ? "border-foreground/25 bg-accent text-foreground" : "text-muted-foreground hover:bg-accent/60",
+      )}
+    >
+      {children}
+    </button>
+  );
+}
+
+const DOT: Record<AgentState, string> = {
+  working: "bg-info",
+  waiting: "bg-warning",
+  broken: "bg-destructive",
+  stopped: "bg-faint",
+  idle: "bg-border",
+  unknown: "bg-border",
+};
+function Dot({ state }: { state: AgentState }) {
+  return <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[state])} />;
+}
+
+function AgentCard({ a, platform, onOpen }: { a: AgentRow; platform: boolean; onOpen?: (name: string) => void }) {
+  const t = useT();
+  const v = t.agentsView;
+  const off = a.switches.filter((s) => s.connection !== "" && s.state !== "on").length;
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen?.(a.name)}
+      className="group flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left shadow-panel transition-colors hover:border-foreground/20"
+    >
+      <div className="flex w-full items-start gap-3">
+        <Cube name={a.name} color={a.color} state={a.state} size={48} className="-my-1" />
+        <div className="min-w-0 flex-1">
+          <div className="truncate text-[15px] font-medium">{a.alias || a.name}</div>
+          <div className="truncate font-mono text-[12px] text-faint">
+            {a.alias ? `${a.name} · ` : ""}
+            {a.version}
+          </div>
+        </div>
+        {a.mode && (
+          <span title={v.modeHint[a.mode]} className="shrink-0">
+            <Badge size="sm" tone={MODE_TONE[a.mode]} outline={a.mode === "mixed"}>
+              {v.modes[a.mode]}
+            </Badge>
+          </span>
+        )}
+      </div>
+
+      <StatusLine a={a} off={off} />
+
+      <div className="mt-auto flex w-full items-center gap-3 border-t pt-3 text-[12px] text-muted-foreground">
+        {a.day ? (
+          <span className="tabular-nums">
+            <span className="text-foreground">{a.day.runs}</span> {v.runs(a.day.runs)}
+            {a.day.failed > 0 && (
+              <>
+                {" · "}
+                <span className="text-destructive">{a.day.failed}</span> {v.failed}
+              </>
+            )}
+            <span className="text-faint"> · {v.day}</span>
+          </span>
+        ) : (
+          <span className="text-faint">–</span>
+        )}
+        {a.open && a.open.waiting > 0 && (
+          <Badge size="sm" tone="warning" dot>
+            {a.open.waiting} {v.waits}
+          </Badge>
+        )}
+        {platform && (
+          <span className="ml-auto truncate text-faint" title={v.owner}>
+            {a.owner.name}
+          </span>
+        )}
+      </div>
+    </button>
+  );
+}
+
+// One line under the name: what the agent does now, or why it is not doing anything. Always one line high.
+function StatusLine({ a, off }: { a: AgentRow; off: number }) {
+  const t = useT();
+  const v = t.agentsView;
+  const sw = agentSwitch(a);
+  let text: string;
+  if (a.state === "stopped" && sw && sw.state !== "on") text = `${v.stoppedBy(sw.changed_by ?? "–", ago(sw.changed_at, v))}${sw.reason ? ` – ${sw.reason}` : ""}`;
+  else if (a.state === "working" && a.now) text = a.now.running > 1 ? `${a.now.label} · ${a.now.running}` : a.now.label;
+  else if (a.state === "broken" && a.open && a.open.stuck > 0) text = v.stuck(a.open.stuck);
+  else if (a.state === "broken" && a.last_finished) text = `${v.states.broken}: ${a.last_finished.status} · ${ago(a.last_finished.at, v)}`;
+  else if (a.state === "unknown") text = v.stateHint.unknown;
+  else if (a.last_run_at) text = v.lastRun(ago(a.last_run_at, v));
+  else text = v.neverRan;
+  return (
+    <div className="flex w-full min-w-0 items-center gap-2 text-[13px]" title={a.description}>
+      <span className="flex shrink-0 items-center gap-1.5 font-medium" title={v.stateHint[a.state]}>
+        <Dot state={a.state} />
+        <span className={cn(a.state === "broken" && "text-destructive", a.state === "idle" && "text-muted-foreground")}>{v.states[a.state]}</span>
+      </span>
+      <span className="min-w-0 truncate text-muted-foreground">{text}</span>
+      {off > 0 && a.state !== "stopped" && <span className="ml-auto shrink-0 text-[12px] text-faint">{v.connectionOff(off)}</span>}
+    </div>
+  );
+}
+
+// The plaque "Waiting for you": collapsed to a line with the count, opens into the list. No waits – no plaque.
+function Waits({ waits, onOpen }: { waits: WaitRow[]; onOpen?: (w: WaitRow) => void }) {
+  const t = useT();
+  const v = t.agentsView;
+  const [open, setOpen] = useState(true);
+  return (
+    <section className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left">
+        <span className="size-2 rounded-full bg-warning" aria-hidden />
+        <span className="text-[14px] font-medium">{v.waitsTitle}</span>
+        <span className="tabular-nums text-[14px] text-muted-foreground">{waits.length}</span>
+        <ChevronDown size={16} className={cn("ml-auto text-faint transition-transform", open && "rotate-180")} />
+      </button>
+      {open && (
+        <ul className="divide-y border-t">
+          {waits.map((w) => (
+            <li key={w.id}>
+              <button
+                type="button"
+                onClick={() => onOpen?.(w)}
+                className="flex w-full flex-col gap-1 px-4 py-2.5 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:gap-3"
+              >
+                <span className="flex min-w-0 items-center gap-2 sm:w-56 sm:shrink-0">
+                  <Cube name={w.agent.name} color={w.agent.color} state="waiting" size={22} still />
+                  <span className="truncate text-[13px] font-medium">{w.agent.alias || w.agent.name}</span>
+                </span>
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+                  <Badge size="sm">{v.waitKind[w.kind]}</Badge>
+                  <span className="truncate">{w.label}</span>
+                  <span className="hidden truncate text-muted-foreground md:inline">· {w.object ? w.object.title : v.noObject}</span>
+                </span>
+                <span className="flex shrink-0 items-center gap-2 text-[12px] text-faint">
+                  <span className="truncate md:hidden">{w.object ? w.object.title : v.noObject} ·</span>
+                  {v.initiator(w.initiator)}
+                  <span className="tabular-nums text-warning">{waited(w.since, v)}</span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  );
+}
+
+type V = ReturnType<typeof useT>["agentsView"];
+function minutes(iso?: string) {
+  return iso ? Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60000)) : 0;
+}
+function ago(iso: string | undefined, v: V) {
+  const m = minutes(iso);
+  if (m < 1) return v.ago.now;
+  if (m < 60) return v.ago.min(m);
+  if (m < 60 * 24) return v.ago.h(Math.round(m / 60));
+  return v.ago.d(Math.round(m / 1440));
+}
+function waited(iso: string, v: V) {
+  const m = Math.max(1, minutes(iso));
+  if (m < 60) return v.waiting.min(m);
+  if (m < 60 * 24) return v.waiting.h(Math.round(m / 60));
+  return v.waiting.d(Math.round(m / 1440));
+}

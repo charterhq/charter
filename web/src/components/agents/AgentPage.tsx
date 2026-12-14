@@ -1,0 +1,184 @@
+import { ArrowLeft, MoreHorizontal, Pause, Play } from "lucide-react";
+import { useState } from "react";
+import { Badge } from "../arc/badge/badge";
+import { Button } from "../arc/button/button";
+import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "../arc/tabs/tabs";
+import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type DialogKind } from "./AgentParts";
+import { STATE_TONE } from "./AgentsView";
+import { Cube } from "./Cube";
+import { Crew, type Live } from "./Crew";
+import type { Connection, Nodes, ObjectRow, ScenarioAccess, Topology as Topo } from "./topo-data";
+import { agentSwitch, type AgentRow } from "./types";
+import { useT } from "@/i18n";
+import "./topo.css";
+
+// The page of an agent (spec 012, stories 3–7): the head with the cube, the switch and the menu, then the
+// tabs every package gets – Overview (the topology, the rails of a node in a side panel, the connections),
+// Objects, Access – and the dialogs. A view: data through props.
+
+type Tab = "overview" | "objects" | "access";
+
+export function AgentPage({
+  agent,
+  topo,
+  nodes,
+  access = [],
+  connections = [],
+  objects = [],
+  accounts = [],
+  platform,
+  onBack,
+  initial,
+  live,
+}: {
+  live?: Live;
+  agent: AgentRow;
+  topo?: Topo;
+  nodes?: Nodes;
+  access?: ScenarioAccess[];
+  connections?: Connection[];
+  objects?: ObjectRow[];
+  accounts?: { id: string; username: string; name: string }[];
+  platform: boolean;
+  onBack?: () => void;
+  initial?: { node?: string; tab?: Tab; dialog?: DialogKind };
+}) {
+  const t = useT();
+  const v = t.agentPage;
+  const av = t.agentsView;
+  const [selected, setSelected] = useState<string | undefined>(initial?.node);
+  const [tab, setTab] = useState<Tab>(initial?.tab ?? "overview");
+  const [stage, setStage] = useState<string>();
+  const [focus, setFocus] = useState<string>();
+  const [dialog, setDialog] = useState<DialogKind | null>(initial?.dialog ?? null);
+  const [conn, setConn] = useState<Connection | undefined>(initial?.dialog === "grant" ? connections.find((c) => c.pending) : undefined);
+  const sw = agentSwitch(agent);
+  const stopped = !!sw && sw.state !== "on";
+  const node = topo?.scenarios.find((s) => s.name === selected);
+
+  return (
+    <main className="flex-1 overflow-y-auto">
+      <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
+        <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+          <ArrowLeft size={15} /> {av.title}
+        </button>
+
+        <header data-cube-host className="flex flex-col gap-4 sm:flex-row sm:items-start">
+          <Cube name={agent.name} color={agent.color} state={agent.state} size={72} className="-my-2 -ml-1" />
+          <div className="min-w-0 flex-1">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="truncate text-xl font-semibold tracking-tight">{agent.alias || agent.name}</h1>
+              <Badge size="sm" tone={STATE_TONE[agent.state]} dot>
+                {av.states[agent.state]}
+              </Badge>
+              {agent.mode && (
+                <span title={av.modeHint[agent.mode]}>
+                  <Badge size="sm" tone={agent.mode === "live" ? "success" : agent.mode === "awaiting_grant" ? "warning" : "neutral"}>{av.modes[agent.mode]}</Badge>
+                </span>
+              )}
+            </div>
+            <div className="mt-0.5 font-mono text-[12px] text-faint">
+              {agent.alias ? `${agent.name} · ` : ""}
+              {agent.version}
+              {platform && (
+                <span className="font-sans">
+                  {" "}
+                  · {av.owner}: {agent.owner.name}
+                </span>
+              )}
+            </div>
+            {agent.description && <p className="mt-2 max-w-3xl text-[14px] text-muted-foreground">{agent.description}</p>}
+            {stopped && sw && (
+              <p className="mt-2 text-[13px] text-muted-foreground">
+                {av.stoppedBy(sw.changed_by ?? "–", "")}
+                {sw.reason ? ` – ${sw.reason}` : ""}
+              </p>
+            )}
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {stopped ? (
+              <Button size="sm">
+                <Play size={14} /> {v.start}
+              </Button>
+            ) : (
+              <Button size="sm" variant="secondary" onClick={() => setDialog("stop")}>
+                <Pause size={14} /> {v.stop}
+              </Button>
+            )}
+            <DropdownMenu
+              label={v.more}
+              icon={<MoreHorizontal size={16} />}
+              align="end"
+              items={[
+                { key: "settings", label: v.aliasColor, onSelect: () => setDialog("settings") },
+                ...(platform ? [{ key: "transfer", label: v.transfer, onSelect: () => setDialog("transfer") }] : []),
+                { key: "journal", label: v.openJournal, separatorBefore: true },
+              ]}
+            />
+          </div>
+        </header>
+
+        <Tabs value={tab} onValueChange={(x) => setTab(x as Tab)} className="mt-6">
+          <TabsList>
+            <TabsTrigger value="overview">{v.tabs.overview}</TabsTrigger>
+            <TabsTrigger value="objects">{v.tabs.objects}</TabsTrigger>
+            <TabsTrigger value="access">{v.tabs.access}</TabsTrigger>
+          </TabsList>
+          <TabsContent value="overview" className="pt-6">
+            {topo ? (
+              <Crew
+                agent={agent}
+                topo={topo}
+                nodes={nodes}
+                access={access}
+                live={live}
+                selected={selected}
+                onNode={(n) => setSelected(selected === n ? undefined : n)}
+                onStage={(id) => {
+                  setStage(id);
+                  setTab("objects");
+                }}
+              />
+            ) : (
+              <div className="grid place-items-center py-16">
+                <Cube name="loading" color="graphite" state="working" size={48} />
+              </div>
+            )}
+            {node && (
+              <NodePanel
+                node={node}
+                access={access.find((a) => a.scenario === node.name)}
+                fallback={topo?.fallback}
+                onClose={() => setSelected(undefined)}
+                onAccess={(fn) => {
+                  setFocus(fn);
+                  setSelected(undefined);
+                  setTab("access");
+                }}
+              />
+            )}
+          </TabsContent>
+          <TabsContent value="objects" className="pt-5">
+            <ObjectsTab objects={objects} topo={topo} stage={stage} onStage={setStage} />
+          </TabsContent>
+          <TabsContent value="access" className="pt-5">
+            <Connections
+              items={connections}
+              platform={platform}
+              onGrant={(c) => {
+                setConn(c);
+                setDialog("grant");
+              }}
+              onRevoke={() => {}}
+            />
+            <div className="mt-8">
+              <AccessTab access={access} topo={topo} focus={focus} />
+            </div>
+          </TabsContent>
+        </Tabs>
+      </div>
+      <AgentDialogs kind={dialog} agent={agent} connection={conn} accounts={accounts} onClose={() => setDialog(null)} />
+    </main>
+  );
+}

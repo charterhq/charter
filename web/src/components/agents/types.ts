@@ -1,0 +1,41 @@
+// The shapes of the section "Agents" as the core gives them (spec 012, contracts/api.md). The mockup runs
+// on mocks of these shapes, so the screen does not change when the mocks give way to the API.
+
+export type AgentState = "stopped" | "broken" | "waiting" | "working" | "idle" | "unknown";
+export type AgentMode = "awaiting_grant" | "live" | "shadow" | "mixed" | "";
+
+export type Switch = { connection: string; state: "on" | "off_owner" | "off_platform"; reason?: string; changed_by?: string; changed_at?: string };
+
+export type AgentRow = {
+  name: string;
+  team?: string;
+  owner: { id: string; name: string };
+  version: string;
+  digest?: string;
+  description?: string;
+  alias: string;
+  color: string;
+  switches: Switch[];
+  state: AgentState;
+  mode: AgentMode;
+  now: { scenario: string; label: string; running: number } | null;
+  day: { runs: number; failed: number } | null;
+  open: { running: number; stuck: number; waiting: number } | null;
+  last_run_at: string | null;
+  last_finished: { run_id: string; status: string; at: string } | null;
+};
+
+export type WaitRow = {
+  id: string;
+  as: "platform" | "owner" | "member";
+  agent: { name: string; alias?: string; color?: string };
+  kind: "transition" | "action";
+  label: string;
+  object: { id: string; title: string; stage: string } | null;
+  run_id?: string;
+  initiator: string;
+  since: string;
+};
+
+// The switch of the whole agent: the row without a connection.
+export const agentSwitch = (a: AgentRow) => a.switches.find((s) => s.connection === "");

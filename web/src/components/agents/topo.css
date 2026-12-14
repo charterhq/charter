@@ -1,0 +1,39 @@
+/* Live nodes of the topology: a running scenario has a soft ring that breathes, a transition under way a
+   dot that runs along its edge. Opacity and transform only; still under reduced motion. */
+.topo-running { border-color: color-mix(in oklab, var(--info), transparent 45%); }
+.topo-running::after {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  box-shadow: 0 0 0 3px color-mix(in oklab, var(--info), transparent 75%);
+  animation: topo-breathe 2.4s ease-in-out infinite;
+  pointer-events: none;
+}
+.topo-edge-live::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 50%;
+  width: 6px;
+  height: 6px;
+  margin-top: -3px;
+  border-radius: 9999px;
+  background: var(--info);
+  animation: topo-run 1.6s cubic-bezier(.65, 0, .35, 1) infinite;
+}
+@media (max-width: 767px) {
+  .topo-edge-live::after { left: 6px; top: 0; margin-top: 0; animation-name: topo-run-down; }
+}
+@keyframes topo-breathe { 0%, 100% { opacity: 0.35 } 50% { opacity: 1 } }
+@keyframes topo-run { from { transform: translateX(0); opacity: 0 } 15% { opacity: 1 } 85% { opacity: 1 } to { transform: translateX(52px); opacity: 0 } }
+@keyframes topo-run-down { from { transform: translateY(0); opacity: 0 } 15% { opacity: 1 } 85% { opacity: 1 } to { transform: translateY(14px); opacity: 0 } }
+.reduce-motion .topo-running::after, .reduce-motion .topo-edge-live::after { animation: none; }
+@media (prefers-reduced-motion: reduce) { .topo-running::after, .topo-edge-live::after { animation: none; } }
+
+/* The model's step in the rails: the accent gradient of the theme – where the model decides is the one
+   coloured place; the rules of the core stay grey, people amber. */
+:root { --rail-model: oklch(50% 0.12 300); }
+.dark { --rail-model: oklch(78% 0.09 300); }
+.rail-model { border-color: transparent; background: var(--gradient); }
+.rail-model-card { border-color: transparent; background: var(--gradient-soft) padding-box, var(--gradient-line) border-box; border: 1px solid transparent; }

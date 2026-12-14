@@ -21,8 +21,18 @@ import { KitBlocks } from "./KitBlocks";
 // It is loaded lazily and only in development, so it never reaches the build.
 
 const JournalProto = lazy(() => import("./journal/JournalProto"));
+const AgentsProto = lazy(() => import("./agents/AgentsProto"));
 
 export default function Kit() {
+  // ?kit=agents: the mockup of the section Agents (spec 012) on made-up data
+  if (new URLSearchParams(location.search).get("kit") === "agents")
+    return (
+      <Suspense>
+        <LazyMotion features={domMax}>
+          <AgentsProto />
+        </LazyMotion>
+      </Suspense>
+    );
   // ?kit=journal: the prototype of the Journal screen (spec 004) on its own page
   if (new URLSearchParams(location.search).get("kit") === "journal")
     return (
