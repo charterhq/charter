@@ -33,6 +33,14 @@ jobs:
       - run: make lint
       - run: make test
       - run: go run ./cmd/agentctl validate examples/builder
+  test-runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test-runner RUNNER_ARCH=amd64
   web:
     runs-on: ubuntu-latest
     defaults:
