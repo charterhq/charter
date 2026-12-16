@@ -1,5 +1,5 @@
-# An integrations file: MCP servers, the secrets their requests carry and the access of agents to
-# functions with side effects. It lives in git of the installation and is applied all or nothing:
+# An integrations file: MCP servers, the secrets their requests carry, the access of agents to
+# functions with side effects, and the runners and HTTP endpoints of package scripts. It lives in git of the installation and is applied all or nothing:
 #   agentctl integrations apply examples/integrations.yaml --dry-run
 apiVersion: charter.dev/v1
 kind: Integrations
@@ -12,6 +12,8 @@ secrets:
   - {name: jira-token, ref: "file:jira/token", origin: "https://jira-mcp.example.com"}
   # a read token of the git server with the skills of a team
   - {name: skills-read, ref: "vault:git/skills#token", origin: "https://git.example.com"}
+  # the key package scripts read the wiki with; the scripts never see it
+  - {name: wiki-read, ref: "vault:wiki/scripts#token", origin: "https://wiki.example.com"}
 
 mcp_servers:
   # a gateway serves every ref the direct servers do not; it names functions "<ref>-<function>"
@@ -43,3 +45,16 @@ access:
 skill_sources:
   # a package names a folder of this repository at a tag: skills: [{source: team-skills, path: skills/review, version: v1.2.0}]
   - {name: team-skills, url: "https://git.example.com/support/skills.git", auth: {type: basic, username: reader, secret: skills-read}, agents: [ticket-triage]}
+
+scripts:
+  pools:
+    # runners connected with the token of pool qa (CHARTER_RUNNER_TOKENS=qa:<token>) run the scripts of these agents
+    - {name: qa, agents: [ticket-triage]}
+
+http_endpoints:
+  # package scripts read the wiki through the core: GET and HEAD under the prefixes, with the key of the installation
+  - name: wiki
+    url: https://wiki.example.com
+    auth: {type: header, header: Authorization, scheme: Bearer, secret: wiki-read}
+    prefixes: [/rest/api/content/, /download/attachments/]
+    agents: [ticket-triage]
