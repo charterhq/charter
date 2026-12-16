@@ -31,6 +31,8 @@ type Client struct {
 	Egress  string
 	Config  Config
 	Log     *slog.Logger
+	// Instance names this runner to the core across its connections; empty – a new one at start.
+	Instance string
 }
 
 // errAuth is a refusal of the core: the token or the pool is not known.
@@ -44,6 +46,9 @@ func (c *Client) Serve(ctx context.Context) error {
 	hc, err := c.httpClient()
 	if err != nil {
 		return err
+	}
+	if c.Instance == "" {
+		c.Instance = uuid.NewString()
 	}
 	pause := time.Second
 	for ctx.Err() == nil {
@@ -146,7 +151,7 @@ func (c *Client) once(ctx context.Context, hc *http.Client) (served bool, err er
 	for r := range c.Config.Runtimes {
 		runtimes = append(runtimes, r)
 	}
-	if err := c.send(cctx, conn, runnerproto.Frame{T: runnerproto.THello, Instance: uuid.NewString(), Runtimes: runtimes,
+	if err := c.send(cctx, conn, runnerproto.Frame{T: runnerproto.THello, Instance: c.Instance, Runtimes: runtimes,
 		Version: c.Version, Egress: c.Egress}); err != nil {
 		return false, err
 	}

@@ -1,0 +1,435 @@
+// Package scripts is the side of the core of package scripts: a queue of calls in Postgres, the listener
+// of runners that take them, and the status of both. A caller writes a call with everything a runner
+// needs; a replica of the core with a free runner of the right pool and runtime takes it, gives it to the
+// runner, writes the result; the caller reads and deletes it. Replicas share nothing but the database.
+package scripts
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
+	"sync"
+	"time"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/config"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+// Channels of notifications: a new call, a call ended, a call cancelled. The payload is the id of a call.
+const (
+	chanCall   = "script_call"
+	chanDone   = "script_done"
+	chanCancel = "script_cancel"
+)
+
+// poll is how often a waiter looks at the database when no notification comes.
+const poll = 250 * time.Millisecond
+
+// Service is the queue and the listener of one replica of the core.
+type Service struct {
+	pool *pgxpool.Pool
+	cfg  config.Scripts
+	live func() *integration.Snapshot
+	log  *slog.Logger
+	// Core names this replica in the rows it takes.
+	Core string
+
+	mu      sync.Mutex
+	waiters map[string][]chan struct{} // by call id: done or cancel
+	newCall chan struct{}              // closed and replaced on every new call
+}
+
+// New returns the service; Start runs its listener of notifications and its cleaning.
+func New(pool *pgxpool.Pool, cfg config.Scripts, live func() *integration.Snapshot, log *slog.Logger) *Service {
+	if log == nil {
+		log = slog.New(slog.DiscardHandler)
+	}
+	return &Service{pool: pool, cfg: cfg, live: live, log: log, Core: uuid.NewString(),
+		waiters: map[string][]chan struct{}{}, newCall: make(chan struct{})}
+}
+
+// MaxArgs bounds the arguments of a call.
+func (s *Service) MaxArgs() int64 { return s.cfg.MaxArgs }
+
+// Start listens for notifications and cleans until ctx ends. It takes one connection of the pool.
+func (s *Service) Start(ctx context.Context) {
+	go s.listen(ctx)
+	go s.cleanLoop(ctx)
+}
+
+func (s *Service) listen(ctx context.Context) {
+	for ctx.Err() == nil {
+		if err := s.listenOnce(ctx); err != nil && ctx.Err() == nil {
+			s.log.Warn("scripts: notifications lost, waiters poll", "err", err)
+			select {
+			case <-ctx.Done():
+			case <-time.After(time.Second):
+			}
+		}
+	}
+}
+
+func (s *Service) listenOnce(ctx context.Context) error {
+	conn, err := s.pool.Acquire(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Release()
+	for _, ch := range []string{chanCall, chanDone, chanCancel} {
+		if _, err := conn.Exec(ctx, "LISTEN "+ch); err != nil {
+			return err
+		}
+	}
+	for {
+		n, err := conn.Conn().WaitForNotification(ctx)
+		if err != nil {
+			return err
+		}
+		s.wake(n.Channel, n.Payload)
+	}
+}
+
+func (s *Service) wake(channel, id string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if channel == chanCall {
+		close(s.newCall)
+		s.newCall = make(chan struct{})
+		return
+	}
+	for _, ch := range s.waiters[channel+id] {
+		select {
+		case ch <- struct{}{}:
+		default:
+		}
+	}
+}
+
+// subscribe gives a channel that fires on a notification of the call on the channel.
+func (s *Service) subscribe(channel, id string) (<-chan struct{}, func()) {
+	ch := make(chan struct{}, 1)
+	key := channel + id
+	s.mu.Lock()
+	s.waiters[key] = append(s.waiters[key], ch)
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		list := s.waiters[key]
+		for i, c := range list {
+			if c == ch {
+				s.waiters[key] = append(list[:i], list[i+1:]...)
+				break
+			}
+		}
+		if len(s.waiters[key]) == 0 {
+			delete(s.waiters, key)
+		}
+	}
+}
+
+func (s *Service) callSignal() <-chan struct{} {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.newCall
+}
+
+// bundle is what a runner needs of a call besides its arguments.
+type bundle struct {
+	Entry     string              `json:"entry"`
+	Files     []driver.ScriptFile `json:"files"`
+	Argv      []string            `json:"argv,omitempty"`
+	Env       map[string]string   `json:"env,omitempty"`
+	Limits    runnerproto.Limits  `json:"limits"`
+	Endpoints []string            `json:"endpoints,omitempty"`
+	Digest    string              `json:"digest"`
+}
+
+// limits are the limits of a call: the function's within the ceilings, the defaults where it names none.
+// clamped names a limit the function asked above a ceiling lowered after it was published.
+func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped []string) {
+	pick := func(name string, v, def, max int64) int64 {
+		switch {
+		case v == 0:
+			return def
+		case max > 0 && v > max:
+			clamped = append(clamped, name)
+			return max
+		}
+		return v
+	}
+	out.TimeoutMS = pick("timeout", l.TimeoutMS, s.cfg.Default.Timeout.Milliseconds(), s.cfg.Max.Timeout.Milliseconds())
+	out.CPUMS = pick("cpu", l.CPUMS, s.cfg.Default.CPU.Milliseconds(), s.cfg.Max.CPU.Milliseconds())
+	out.MemoryBytes = pick("memory", l.MemoryBytes, s.cfg.Default.Memory, s.cfg.Max.Memory)
+	out.OutputBytes = pick("output", l.OutputBytes, s.cfg.Default.Output, s.cfg.Max.Output)
+	return out, clamped
+}
+
+// Call queues a call and waits for its end (tools.Scripts).
+func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
+	var out tools.ScriptOutcome
+	pools := s.live().PoolsOf(sc.Agent)
+	lim, clamped := s.limits(fn.Limits)
+	for _, c := range clamped {
+		out.Events = append(out.Events, tools.ScriptEvent{Kind: "tool.script_limit_clamped", Data: map[string]any{"limit": c}})
+	}
+	if !s.runnerThere(ctx, pools, fn.Runtime) {
+		return s.missing(out, fn, pools), nil
+	}
+	b, err := json.Marshal(bundle{Entry: fn.Entry, Files: fn.Files, Argv: fn.Argv, Env: fn.Env, Limits: lim, Endpoints: fn.Endpoints, Digest: fn.Digest})
+	if err != nil {
+		return out, err
+	}
+	id := uuid.NewString()
+	var runID any
+	if sc.RunID != "" {
+		runID = sc.RunID
+	}
+	version := sc.Version
+	if version == "" {
+		version = "unknown"
+	}
+	queued := time.Now()
+	done, stop := s.subscribe(chanDone, id)
+	defer stop()
+	if _, err := s.pool.Exec(ctx, `
+		INSERT INTO script_calls (id, run_id, agent, version, function, runtime, pools, bundle, args, state, queued_until)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'queued', now() + $10::interval)`,
+		id, runID, sc.Agent, version, fn.Name, fn.Runtime, pools, b, args, s.cfg.QueueWait.String()); err != nil {
+		return out, err
+	}
+	if _, err := s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, chanCall, id); err != nil {
+		s.log.Warn("scripts: notify of a new call", "err", err)
+	}
+	until := queued.Add(s.cfg.QueueWait)
+	t := time.NewTicker(poll)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			s.cancel(id)
+			return out, ctx.Err()
+		case <-done:
+		case <-t.C:
+		}
+		var state string
+		var result []byte
+		var failure *string
+		var claimed *time.Time
+		var pool, instance *string
+		err := s.pool.QueryRow(ctx, `SELECT state, result, error, claimed_at, pool, instance FROM script_calls WHERE id = $1`, id).
+			Scan(&state, &result, &failure, &claimed, &pool, &instance)
+		if err != nil {
+			return out, err
+		}
+		switch state {
+		case "queued":
+			if time.Now().Before(until) {
+				continue
+			}
+			tag, err := s.pool.Exec(ctx, `UPDATE script_calls SET state = 'expired', error = 'busy' WHERE id = $1 AND state = 'queued'`, id)
+			if err != nil {
+				return out, err
+			}
+			if tag.RowsAffected() == 0 {
+				continue // a runner took it just now
+			}
+			s.forget(id)
+			if !s.runnerThere(ctx, pools, fn.Runtime) {
+				return s.missing(out, fn, pools), nil
+			}
+			out.Failure, out.Text = "busy", "the runners are busy: call the function again later"
+			out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptBusy,
+				Data: map[string]any{"runtime": fn.Runtime, "waited_ms": time.Since(queued).Milliseconds()}})
+			return out, nil
+		case "running":
+			continue
+		}
+		s.forget(id)
+		var waited int64
+		if claimed != nil {
+			waited = claimed.Sub(queued).Milliseconds()
+		}
+		return s.outcome(out, fn, state, result, failure, deref(pool), deref(instance), waited), nil
+	}
+}
+
+func deref(p *string) string {
+	if p == nil {
+		return ""
+	}
+	return *p
+}
+
+func (s *Service) missing(out tools.ScriptOutcome, fn driver.ScriptFunction, pools []string) tools.ScriptOutcome {
+	out.Failure = "runner_missing"
+	out.Text = fmt.Sprintf("no runner with the runtime %s is connected: the function cannot run now", fn.Runtime)
+	out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptRunnerMissing, Data: map[string]any{"runtime": fn.Runtime, "pools": pools}})
+	return out
+}
+
+// runnerThere says whether a runner of the pools with the runtime is connected or was a minute ago: a
+// runner connects again after every call.
+func (s *Service) runnerThere(ctx context.Context, pools []string, runtime string) bool {
+	var ok bool
+	err := s.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM script_runners WHERE pool = ANY($1) AND $2 = ANY(runtimes) AND seen_at > now() - interval '60 seconds')`, pools, runtime).Scan(&ok)
+	return err == nil && ok
+}
+
+// cancel ends a call the caller no longer waits for.
+func (s *Service) cancel(id string) {
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	_, _ = s.pool.Exec(ctx, `UPDATE script_calls SET state = 'failed', error = 'cancelled' WHERE id = $1 AND state IN ('queued', 'running')`, id)
+	_, _ = s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, chanCancel, id)
+	s.forget(id)
+}
+
+// forget deletes a call whose end the caller read.
+func (s *Service) forget(id string) {
+	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	defer done()
+	_, _ = s.pool.Exec(ctx, `DELETE FROM script_calls WHERE id = $1 AND state IN ('done', 'failed', 'expired')`, id)
+}
+
+// outcome turns the end of a call into what the model and the journal get.
+func (s *Service) outcome(out tools.ScriptOutcome, fn driver.ScriptFunction, state string, result []byte, failure *string, pool, instance string, waited int64) tools.ScriptOutcome {
+	if state != "done" {
+		out.Failure, out.Text = "aborted", "the runner stopped the call before its end: the function may be called again"
+		reason := "aborted"
+		if failure != nil {
+			reason = *failure
+		}
+		out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptAborted, Data: map[string]any{"reason": reason}})
+		return out
+	}
+	var ex runnerproto.Frame
+	if err := json.Unmarshal(result, &ex); err != nil {
+		out.Failure, out.Text = "aborted", "the result of the runner does not read"
+		return out
+	}
+	out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptCall, Data: map[string]any{"digest": fn.Digest, "pool": pool,
+		"instance": instance, "duration_ms": ex.DurationMS, "cpu_ms": ex.CPUMS, "max_rss": ex.MaxRSS, "exit": ex.Code, "waited_ms": waited}})
+	switch {
+	case ex.Limit != "":
+		out.Failure, out.Text = "limit", "limit exceeded: "+ex.Limit
+		out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptLimit, Data: map[string]any{"limit": ex.Limit}})
+	case ex.Code != 0:
+		out.Failure = "exit"
+		out.Text = fmt.Sprintf("the script exited with code %d", ex.Code)
+		if t := strings.TrimSpace(ex.StderrTail); t != "" {
+			out.Text += ":\n" + t
+		}
+	case !utf8.Valid(ex.Stdout):
+		out.Failure, out.Text = "exit", "the script wrote something that is not UTF-8 text"
+	case json.Valid(ex.Stdout) && len(strings.TrimSpace(string(ex.Stdout))) > 0:
+		out.Output = json.RawMessage(strings.TrimSpace(string(ex.Stdout)))
+	default:
+		b, _ := json.Marshal(string(ex.Stdout))
+		out.Output = b
+	}
+	return out
+}
+
+// cleanLoop ends calls past their deadline, forgets runners of dead replicas and old rows.
+func (s *Service) cleanLoop(ctx context.Context) {
+	t := time.NewTicker(30 * time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.Clean(ctx); err != nil && ctx.Err() == nil {
+				s.log.Warn("scripts: cleaning", "err", err)
+			}
+		}
+	}
+}
+
+// Clean is one pass of cleaning; every replica runs it, every statement is safe to repeat.
+func (s *Service) Clean(ctx context.Context) error {
+	rows, err := s.pool.Query(ctx, `UPDATE script_calls SET state = 'failed', error = 'aborted' WHERE state = 'running' AND deadline < now() RETURNING id`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	for _, id := range ids {
+		_, _ = s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, chanDone, id.String())
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM script_runners WHERE seen_at < now() - interval '60 seconds'`); err != nil {
+		return err
+	}
+	_, err = s.pool.Exec(ctx, `DELETE FROM script_calls WHERE created_at < now() - interval '1 hour'`)
+	return err
+}
+
+// Runner is a connected runner as the status shows it.
+type Runner struct {
+	Pool     string    `json:"pool"`
+	Instance string    `json:"instance"`
+	Runtimes []string  `json:"runtimes"`
+	State    string    `json:"state"`
+	Egress   string    `json:"egress"`
+	Version  string    `json:"version"`
+	SeenAt   time.Time `json:"seen_at"`
+}
+
+// Status of scripts on the installation (GET /v1/status).
+type Status struct {
+	Listen       bool           `json:"listen"`
+	Runners      []Runner       `json:"runners"`
+	Queued       map[string]int `json:"queued"`
+	OldestWaitMS int64          `json:"oldest_wait_ms"`
+}
+
+// Status reads the runners and the queue.
+func (s *Service) Status(ctx context.Context) (Status, error) {
+	st := Status{Listen: s.cfg.Listen != "", Runners: []Runner{}, Queued: map[string]int{}}
+	rows, err := s.pool.Query(ctx, `SELECT pool, instance, runtimes, state, egress, version, seen_at FROM script_runners ORDER BY pool, instance`)
+	if err != nil {
+		return st, err
+	}
+	for rows.Next() {
+		var r Runner
+		if err := rows.Scan(&r.Pool, &r.Instance, &r.Runtimes, &r.State, &r.Egress, &r.Version, &r.SeenAt); err != nil {
+			rows.Close()
+			return st, err
+		}
+		st.Runners = append(st.Runners, r)
+	}
+	rows.Close()
+	rows, err = s.pool.Query(ctx, `SELECT runtime, count(*), COALESCE(EXTRACT(EPOCH FROM now() - min(created_at)) * 1000, 0)::bigint
+		FROM script_calls WHERE state = 'queued' GROUP BY runtime`)
+	if err != nil {
+		return st, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var rt string
+		var n int
+		var oldest int64
+		if err := rows.Scan(&rt, &n, &oldest); err != nil {
+			return st, err
+		}
+		st.Queued[rt] = n
+		st.OldestWaitMS = max(st.OldestWaitMS, oldest)
+	}
+	return st, rows.Err()
+}
+
+var errNoCall = errors.New("no call")

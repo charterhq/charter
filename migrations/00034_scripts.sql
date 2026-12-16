@@ -49,7 +49,8 @@ CREATE INDEX script_calls_agent_running ON script_calls (agent) WHERE state = 'r
 CREATE INDEX script_calls_deadline ON script_calls (deadline) WHERE state = 'running';
 CREATE INDEX script_calls_instance ON script_calls (instance) WHERE state = 'running';
 
--- Runners connected now: a row lives while its connection does.
+-- Runners: a row lives while the runner is connected and a minute after (it connects again after every
+-- call), state away between connections.
 CREATE TABLE script_runners (
     instance text PRIMARY KEY,
     pool     text NOT NULL,
@@ -57,7 +58,7 @@ CREATE TABLE script_runners (
     version  text NOT NULL,
     egress   text NOT NULL,
     core     text NOT NULL,
-    state    text NOT NULL CHECK (state IN ('idle', 'busy')),
+    state    text NOT NULL CHECK (state IN ('idle', 'busy', 'away')),
     seen_at  timestamptz NOT NULL DEFAULT now()
 );
 

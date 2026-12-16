@@ -167,6 +167,8 @@ type Publisher struct {
 	URL string
 	// Skills fetches skills of skill sources; nil refuses packages that name them.
 	Skills Skills
+	// Scripts are the rules of package scripts; nil refuses packages that have them.
+	Scripts *ScriptRules
 }
 
 var _ run.Packages = (*Publisher)(nil)
@@ -233,9 +235,12 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
+	if err := CheckFunctions(l.Stored, p.Scripts, true); err != nil {
+		return run.PublishSummary{}, err
+	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
-		Skills: []run.SkillInfo{}}
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored)}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {

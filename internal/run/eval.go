@@ -66,7 +66,8 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	}
 	if len(tools) > 0 && e.drv.Tools != nil {
 		// an evaluation sees the functions to read only: nothing it does writes
-		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval})
+		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
+			Version: "eval", Functions: scn.Functions})
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}

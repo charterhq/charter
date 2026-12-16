@@ -2,6 +2,7 @@ package tools
 
 import (
 	"context"
+	"strings"
 	"sync"
 )
 
@@ -88,7 +89,7 @@ func (g *Guard) event(ctx context.Context, s scopeInfo, kind string, data map[st
 	e := Event{Kind: kind, RunID: s.RunID, StageSeq: s.StageSeq, Agent: s.Agent, Scenario: s.Scenario, Data: data}
 	fn, _ := data["function"].(string)
 	srv, _ := data["server"].(string)
-	if !g.seen.first(e, fn, srv) {
+	if !strings.HasPrefix(kind, "tool.script_") && !g.seen.first(e, fn, srv) {
 		return
 	}
 	if err := ev.ToolEvent(context.WithoutCancel(ctx), e); err != nil {

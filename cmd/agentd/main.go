@@ -26,6 +26,7 @@ import (
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -68,7 +69,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	pool, err := db.Open(ctx, url, run.DefaultWorkers+5) // the workers and the API share the pool
+	// the workers and the API share the pool; package scripts listen on one more connection
+	pool, err := db.Open(ctx, url, run.DefaultWorkers+6)
 	if err != nil {
 		return err
 	}
@@ -147,6 +149,25 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
 		guard := tools.New(tools.Config{Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log})
 		drv.Tools = guard
+		// package scripts: a queue of calls and the listener of runners, when the installation has one
+		scriptCfg, err := config.ScriptsSettings()
+		if err != nil {
+			return err
+		}
+		var scriptSvc *scripts.Service
+		if scriptCfg.Listen != "" {
+			scriptSvc = scripts.New(pool, scriptCfg, live.Snapshot, log)
+			guard.SetScripts(scriptSvc)
+			scriptSvc.Start(ctx)
+			runners := scriptSvc.Server()
+			go func() {
+				if err := runners.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Error("runner listener stopped", "err", err)
+				}
+			}()
+			defer func() { _ = runners.Close() }()
+			log.Info("runner listener started", "listen", scriptCfg.Listen, "pools", len(scriptCfg.Runners))
+		}
 		// Where the platform owns the journal schema (migrations elsewhere), set CHARTER_CH_ENSURE_SCHEMA=false.
 		if store != nil && config.Env("CHARTER_CH_ENSURE_SCHEMA") != "false" {
 			if err := store.EnsureSchema(ctx); err != nil {
@@ -188,9 +209,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		scriptRules := &publish.ScriptRules{Listen: scriptCfg.Listen != "", QueueWait: scriptCfg.QueueWait, StepTimeout: step,
+			Max: driver.ScriptLimits{TimeoutMS: scriptCfg.Max.Timeout.Milliseconds(), CPUMS: scriptCfg.Max.CPU.Milliseconds(),
+				MemoryBytes: scriptCfg.Max.Memory, OutputBytes: scriptCfg.Max.Output}}
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: publisher(pool, drv, live, vault), Catalog: catalogBase(drv)})
+			Masker: masker, Packages: publisher(pool, drv, live, vault, scriptRules), Catalog: catalogBase(drv)})
 		if err != nil {
 			return err
 		}
@@ -234,6 +258,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			Appliers: appliers, ToolKeys: toolKeys(live, vault), Integrations: integrationEnv(vault, masker, log, step), Live: live,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
+		apiSrv.ScriptRules = scriptRules
+		if scriptSvc != nil {
+			apiSrv.Scripts = scriptSvc
+		}
 		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
 		if pub := config.Env("CHARTER_PUBLIC_URL"); pub != "" {
 			apiSrv.OIDC = &api.OIDC{Issuer: config.Env("CHARTER_OIDC_ISSUER"), ClientID: config.Env("CHARTER_OIDC_CLIENT_ID"),
@@ -278,12 +306,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 // publisher publishes packages made of an object's files: the formats of the installation, the names a
 // new agent may not take (agents with access, names in agents of a server, an own key by template)
 // and the public address.
-func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store) *publish.Publisher {
+func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules) *publish.Publisher {
 	formats := map[string]bool{}
 	for name := range drv.Formats {
 		formats[name] = true
 	}
-	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"),
+	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"), Scripts: rules,
 		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
 		ToolKeys: toolKeys(live, store),
 		Warnings: func(agent string, stored []byte) []string {

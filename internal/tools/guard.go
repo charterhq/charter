@@ -37,6 +37,8 @@ type Config struct {
 	Started StartedStore
 	Log     *slog.Logger
 	Now     func() time.Time
+	// Scripts runs package scripts; nil – no scripts here.
+	Scripts Scripts
 }
 
 // Guard is driver.Tools over the registry of integrations.
@@ -178,6 +180,10 @@ func (e *KeyError) Error() string { return "no key for " + e.Server + ": " + e.R
 // Check decides whether the tool may be called in the scope, without calling the server: the policy
 // and the key. A key that cannot be read is not sent, not a refusal.
 func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) error {
+	if isScript(tool) {
+		_, err := g.scriptOf(ctx, s, tool, false)
+		return err
+	}
 	if nc := g.NotConfigured(); nc != nil {
 		return nc
 	}
@@ -194,6 +200,9 @@ func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) erro
 
 // Call checks and calls a tool. See contracts/tools-port.md for the order.
 func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	if isScript(tool) {
+		return g.callScript(ctx, s, tool, args)
+	}
 	if nc := g.NotConfigured(); nc != nil {
 		return nil, nc
 	}

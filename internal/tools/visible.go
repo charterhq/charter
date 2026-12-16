@@ -22,11 +22,23 @@ const (
 // List returns what the scope may call and what it may not, with reasons. A declared tool the policy
 // hides is left out silently; one the step cannot use for a failure is named with its reason.
 func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, error) {
+	var out driver.ToolList
+	var others []string
+	for _, decl := range s.Declared {
+		if isScript(decl) {
+			out.Defs = append(out.Defs, g.scriptDefs(s, decl)...)
+			continue
+		}
+		others = append(others, decl)
+	}
+	if len(others) == 0 {
+		sort.Slice(out.Defs, func(i, j int) bool { return out.Defs[i].Name < out.Defs[j].Name })
+		return out, nil
+	}
 	if nc := g.NotConfigured(); nc != nil {
 		return driver.ToolList{}, nc
 	}
 	snap := g.snapshot()
-	var out driver.ToolList
 	type listed struct {
 		defs []driver.ToolDef
 		err  error
@@ -39,13 +51,16 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 		}
 	}
 	seen := map[string]bool{}
+	for _, d := range out.Defs {
+		seen[d.Name] = true
+	}
 	add := func(d driver.ToolDef) {
 		if !seen[d.Name] {
 			seen[d.Name] = true
 			out.Defs = append(out.Defs, d)
 		}
 	}
-	for _, decl := range s.Declared {
+	for _, decl := range others {
 		ref, fn := integration.SplitTool(decl)
 		srv, ok := snap.Resolve(ref)
 		if !ok {
@@ -112,8 +127,11 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 	for _, d := range out.Defs {
 		if count[modelName(d.Name)] > 1 {
 			ref, _ := integration.SplitTool(d.Name)
-			srv, _ := snap.Resolve(ref)
-			g.event(ctx, s, EventDenied, map[string]any{"function": d.Name, "server": srv.Name, "via": string(s.Via), "reason": NoteNameClash})
+			server := ref
+			if srv, ok := snap.Resolve(ref); ok {
+				server = srv.Name
+			}
+			g.event(ctx, s, EventDenied, map[string]any{"function": d.Name, "server": server, "via": string(s.Via), "reason": NoteNameClash})
 			note(d.Name, NoteNameClash)
 			continue
 		}

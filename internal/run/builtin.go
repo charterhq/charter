@@ -48,6 +48,22 @@ type PublishSummary struct {
 	Skills []SkillInfo `json:"skills"`
 	// Warnings are what the installation says of the tools of the package: they do not stop it.
 	Warnings []string `json:"warnings"`
+	// Functions are the package scripts: what code runs and from where.
+	Functions []PublishFunction `json:"functions"`
+}
+
+// PublishFunction is a package script of a publication.
+type PublishFunction struct {
+	Name      string   `json:"name"`
+	Skill     string   `json:"skill,omitempty"`
+	Path      string   `json:"path"`
+	Commit    string   `json:"commit,omitempty"`
+	Digest    string   `json:"digest"`
+	Runtime   string   `json:"runtime"`
+	Endpoints []string `json:"endpoints"`
+	// OwnFiles: the script is the package's own file, not a skill source's at a commit.
+	OwnFiles bool   `json:"own_files"`
+	Note     string `json:"note"`
 }
 
 // PublishConnection is a connection of a published package and the status it gets.

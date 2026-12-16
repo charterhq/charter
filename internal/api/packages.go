@@ -92,6 +92,15 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, stored, src := l.Package, l.Stored, l.Source
+	if err := publish.CheckFunctions(stored, s.ScriptRules, false); err != nil {
+		var pe *run.PublishError
+		if errors.As(err, &pe) {
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": pe.Msg, "code": pe.Code, "problems": pe.Problems})
+			return
+		}
+		writeErr(w, http.StatusUnprocessableEntity, err.Error())
+		return
+	}
 	if dry {
 		conns, err := s.agents().PublishedStates(ctx, m.Name, stored)
 		if err != nil {
@@ -100,7 +109,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
-			"connections": conns, "skills": skillsOrEmpty(l.Skills),
+			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored),
 			"warnings": append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...)}
 		writeJSON(w, http.StatusOK, out)
 		return
@@ -136,7 +145,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	// a publication of the platform granted the connections as they declare; of an owner, nothing
 	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "owner": owner, "new": !name.Exists,
-		"connections": conns, "skills": skillsOrEmpty(l.Skills)}
+		"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored)}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	for _, msg := range l.Warnings {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})

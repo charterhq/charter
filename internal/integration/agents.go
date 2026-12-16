@@ -37,8 +37,8 @@ func (a PublishedAgent) Refs() []string {
 	var out []string
 	for _, s := range a.Scenarios {
 		for _, t := range append(slices.Clone(s.Tools), s.Action) {
-			if t == "" || strings.HasPrefix(t, "@") {
-				continue
+			if t == "" || strings.HasPrefix(t, "@") || strings.HasPrefix(t, ScriptRef+".") {
+				continue // a package script is run by a runner, no server serves it
 			}
 			if ref, _ := SplitTool(t); !slices.Contains(out, ref) {
 				out = append(out, ref)

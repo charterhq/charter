@@ -60,15 +60,20 @@ func (s *Snapshot) HasKeys(ctx context.Context, store *secret.Store, name string
 // serves, refs the agent sees nothing of, functions with side effects without access, actions without
 // an approval the access needs, refs a server cannot tell apart. They never stop a publication.
 func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) []string {
-	if s.Empty() {
-		return nil
-	}
 	var out []string
 	add := func(format string, args ...any) {
 		w := fmt.Sprintf(format, args...)
 		if !slices.Contains(out, w) {
 			out = append(out, w)
 		}
+	}
+	for _, sc := range scenarios {
+		if slices.ContainsFunc(sc.Tools, func(t string) bool { return strings.HasPrefix(t, ScriptRef+".") }) && len(s.PoolsOf(agent)) == 0 {
+			add("package scripts: no pool of runners (scripts.pools) takes calls of %s: the model is not offered them", agent)
+		}
+	}
+	if s.Empty() {
+		return out
 	}
 	a := PublishedAgent{Name: agent, Scenarios: scenarios}
 	for _, ref := range a.Refs() {

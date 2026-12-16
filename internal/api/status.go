@@ -22,5 +22,14 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	if s.Status != nil {
 		drivers = s.Status() // the tools port turns on with the registry, without a restart
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"version": version, "drivers": drivers, "retention_days": s.RetentionDays})
+	out := map[string]any{"version": version, "drivers": drivers, "retention_days": s.RetentionDays,
+		"scripts": map[string]any{"listen": false}}
+	if s.Scripts != nil {
+		if st, err := s.Scripts.Status(r.Context()); err == nil {
+			out["scripts"] = st
+		} else {
+			s.Log.Warn("status of scripts", "err", err)
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
 }

@@ -26,8 +26,10 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -36,8 +38,14 @@ import (
 
 // Server serves /v1.
 type Server struct {
-	Pool   *pgxpool.Pool
-	Engine *run.Engine
+	// Scripts is the status of package scripts; nil – no runner listener on this installation.
+	Scripts interface {
+		Status(ctx context.Context) (scripts.Status, error)
+	}
+	// ScriptRules are what the installation allows of package scripts; nil refuses packages with them.
+	ScriptRules *publish.ScriptRules
+	Pool        *pgxpool.Pool
+	Engine      *run.Engine
 	// Tokens maps a bearer token to the caller name: drivers, CI, agentctl. People log in through OIDC.
 	Tokens map[string]string
 	// OIDC opens browser sessions (people through the provider, the platform with its tokens); nil
