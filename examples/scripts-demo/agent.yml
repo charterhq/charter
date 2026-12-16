@@ -1,0 +1,36 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: scripts-demo
+  team: demo
+  owner: jane.doe
+  version: 1.0.0
+  status: shadow
+spec:
+  description: counts the words of a text with a package script and reports the longest word
+  duties:
+    - calls the script wordcount for the text and answers with its result
+  not_duties:
+    - does not count words itself, the script does
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0}
+  data_classes: [internal]
+  tools: []
+  functions:
+    - name: wordcount
+      description: "Counts the words of a text and finds the longest one. Arguments: {\"text\": \"...\"}."
+      input_schema:
+        type: object
+        required: [text]
+        properties: {text: {type: string, maxLength: 100000}}
+      script: {path: scripts/wordcount.py}
+      runtime: python3
+      limits: {timeout: 10s, cpu: 5s, memory: 64Mi, output: 64Ki}
+  budgets: {timeout: 120s, max_steps: 4, max_tool_calls: 3, max_tokens_per_run: 8000, max_runs_per_day: 100, concurrency: 2}
+  memory: none
+  scenarios:
+    - name: count
+  fallback: the text is left without a count
+  review_every_days: 90

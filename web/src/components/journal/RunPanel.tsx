@@ -49,6 +49,22 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
       return tl.timeout(d("function"), Number(e.data.timeout_ms ?? 0));
     case "tool.secret_missing":
       return tl.secretMissing(d("server"), d("reason"));
+    case "tool.script_call":
+      return tl.scriptCall(d("function"), Number(e.data.duration_ms ?? 0), Number(e.data.exit ?? 0), d("digest"));
+    case "tool.script_limit":
+      return tl.scriptLimit(d("function"), d("limit"));
+    case "tool.script_busy":
+      return tl.scriptBusy(d("function"), Number(e.data.waited_ms ?? 0));
+    case "tool.script_runner_missing":
+      return tl.scriptRunnerMissing(d("function"), d("runtime"));
+    case "tool.script_aborted":
+      return tl.scriptAborted(d("function"), d("reason"));
+    case "tool.script_denied":
+      return tl.scriptDenied(d("function"), d("endpoint"), d("reason"));
+    case "tool.script_net":
+      return tl.scriptNet(d("function"), d("endpoint"), Number(e.data.requests ?? 0), Number(e.data.denied ?? 0));
+    case "tool.script_limit_clamped":
+      return tl.scriptClamped(d("function"), d("limit"));
   }
   return e.kind;
 }

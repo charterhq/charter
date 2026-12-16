@@ -1,0 +1,6 @@
+id: short
+input:
+  text: "the quick brown fox jumps over the lazy dog"
+expected:
+  words: 9
+  longest: quick

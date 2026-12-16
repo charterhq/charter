@@ -23,16 +23,17 @@ import (
 var version = "dev"
 
 func main() {
-	// first: a script runs as the same user, it must not read the memory, environment or files of the
-	// runner through /proc/1
-	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
-		fmt.Fprintln(os.Stderr, "charter-runner: prctl:", err)
-		os.Exit(1)
-	}
+	// the launch stage becomes the script at once; it keeps its /proc to set its own OOM score
 	if len(os.Args) > 1 && os.Args[1] == runner.LaunchArg {
 		err := runner.Launch(os.Args[2:])
 		fmt.Fprintln(os.Stderr, "charter-runner:", err)
 		os.Exit(126)
+	}
+	// first thing of the runner: a script runs as the same user, it must not read the memory,
+	// environment or files of the runner through /proc/1
+	if err := unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0); err != nil {
+		fmt.Fprintln(os.Stderr, "charter-runner: prctl:", err)
+		os.Exit(1)
 	}
 	if err := run(); err != nil {
 		fmt.Fprintln(os.Stderr, "charter-runner:", err)

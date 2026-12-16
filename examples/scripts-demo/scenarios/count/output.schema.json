@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["words", "longest"],
+  "properties": {
+    "words": {"type": "integer", "minimum": 0},
+    "longest": {"type": "string"}
+  }
+}
