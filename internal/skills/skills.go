@@ -20,6 +20,7 @@ import (
 	git "github.com/go-git/go-git/v5"
 	gitconfig "github.com/go-git/go-git/v5/config"
 	"github.com/go-git/go-git/v5/plumbing"
+	"github.com/go-git/go-git/v5/plumbing/filemode"
 	"github.com/go-git/go-git/v5/plumbing/object"
 	githttp "github.com/go-git/go-git/v5/plumbing/transport/http"
 	"github.com/go-git/go-git/v5/storage/memory"
@@ -174,7 +175,8 @@ func (r *Resolver) Resolve(ctx context.Context, agent string, refs []pkg.SkillRe
 				}
 			}
 		}
-		sf := pkg.SkillFiles{Index: ref.Index, Name: ref.Name, Path: ref.Path, Source: ref.Source, Version: ref.Version, Commit: snap.commit}
+		sf := pkg.SkillFiles{Index: ref.Index, Name: ref.Name, Path: ref.Path, Source: ref.Source, Version: ref.Version, Commit: snap.commit,
+			Folder: snap.files}
 		for _, f := range ref.Files {
 			text, ok := snap.file(f)
 			if !ok {
@@ -229,7 +231,7 @@ type snapshot struct {
 
 func (s *snapshot) file(name string) (string, bool) {
 	for _, f := range s.files {
-		if f.Path == name {
+		if f.Path == name && !f.Skipped {
 			return f.Text, true
 		}
 	}
@@ -392,8 +394,11 @@ func (r *Resolver) fetch(ctx context.Context, url string, auth *githttp.BasicAut
 		if total > MaxFolderBytes {
 			return fmt.Errorf("the folder %s is larger than %d MiB", dir, MaxFolderBytes>>20)
 		}
-		if !utf8.Valid(b) {
-			return nil // a binary file is no instruction: it stays out of the snapshot
+		if !utf8.Valid(b) || f.Mode == filemode.Symlink {
+			// a binary file or a link is no instruction: its text stays out of the snapshot, its name is
+			// kept so a package script folder holding it is refused
+			files = append(files, pkg.SkillFile{Path: path.Clean(strings.TrimPrefix(f.Name, "./")), Skipped: true})
+			return nil
 		}
 		files = append(files, pkg.SkillFile{Path: path.Clean(strings.TrimPrefix(f.Name, "./")), Text: string(b)})
 		return nil

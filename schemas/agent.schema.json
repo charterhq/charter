@@ -76,6 +76,43 @@
             }
           }
         },
+        "functions": {
+          "type": "array",
+          "description": "Package scripts the model calls as functions script.<name>: a runner of the installation runs them in a sandbox, read only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "description", "script", "runtime"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,55}$"},
+              "description": {"type": "string", "minLength": 1},
+              "input_schema": {"type": "object", "description": "JSON Schema of the arguments; they come to the script as JSON on stdin."},
+              "script": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                  "skill": {"type": "string", "minLength": 1, "description": "A skill of spec.skills; without it the path is in the package."},
+                  "path": {"type": "string", "minLength": 1, "description": "The script file; its whole folder goes with it."}
+                }
+              },
+              "runtime": {"type": "string", "minLength": 1, "description": "A runtime of the runners, python3 say."},
+              "argv": {"type": "array", "items": {"type": "string"}, "description": "Constant arguments of the command line."},
+              "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Environment of the script; names CHARTER_* belong to the core."},
+              "endpoints": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "HTTP endpoints of the installation the script reads through the core."},
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "timeout": {"$ref": "#/$defs/duration"},
+                  "cpu": {"$ref": "#/$defs/duration"},
+                  "memory": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"},
+                  "output": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"}
+                }
+              }
+            }
+          }
+        },
         "knowledge": {
           "type": "array",
           "items": {

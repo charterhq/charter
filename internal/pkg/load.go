@@ -95,7 +95,18 @@ func Load(fsys fs.FS) (*Package, Problems) {
 
 	agentTools := map[string][]string{}
 	for _, t := range a.Tools {
+		if t.Ref == ScriptRef {
+			ps.add("agent.yml", "spec.tools: ref %s is reserved for package scripts: declare them in spec.functions", ScriptRef)
+			continue
+		}
 		agentTools[t.Ref] = t.Functions
+	}
+	if len(a.Functions) > 0 {
+		names := []string{}
+		for _, f := range a.Functions {
+			names = append(names, f.Name)
+		}
+		agentTools[ScriptRef] = append(names, "*")
 	}
 
 	listed := map[string]bool{}
@@ -227,6 +238,8 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 		ps.add(file, "autonomy act needs spec.action: the tool function that performs the action")
 	case sp.Autonomy != "act" && sp.Action != "":
 		ps.add(file, "spec.action is only meaningful for autonomy act")
+	case strings.HasPrefix(sp.Action, ScriptRef+"."):
+		ps.add(file, "action %q: a package script only reads, it is no action", sp.Action)
 	case sp.Action != "":
 		ref, fn, _ := strings.Cut(sp.Action, ".")
 		if fns, ok := agentTools[ref]; !ok {

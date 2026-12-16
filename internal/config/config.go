@@ -40,19 +40,22 @@ func trimNewline(b []byte) []byte {
 }
 
 // Tokens reads API tokens from CHARTER_API_TOKENS: "name:token" pairs separated by commas or newlines.
-func Tokens() (map[string]string, error) {
+func Tokens() (map[string]string, error) { return tokensFrom("CHARTER_API_TOKENS") }
+
+// tokensFrom reads "name:token" pairs of a variable into token → name.
+func tokensFrom(v string) (map[string]string, error) {
 	out := map[string]string{}
-	for _, pair := range strings.FieldsFunc(Env("CHARTER_API_TOKENS"), func(r rune) bool { return r == ',' || r == '\n' }) {
+	for _, pair := range strings.FieldsFunc(Env(v), func(r rune) bool { return r == ',' || r == '\n' }) {
 		name, tok, ok := strings.Cut(strings.TrimSpace(pair), ":")
 		if !ok || name == "" || len(tok) < 16 {
-			return nil, fmt.Errorf("CHARTER_API_TOKENS: each entry is name:token, token at least 16 characters")
+			return nil, fmt.Errorf("%s: each entry is name:token, token at least 16 characters", v)
 		}
 		// two entries glued by a lost separator read as one token with a colon inside: fail at start, not with 401 later
 		if strings.ContainsAny(tok, ": \t\r") {
-			return nil, fmt.Errorf("CHARTER_API_TOKENS: token of %q contains a colon or whitespace, entries must be separated by commas or newlines", name)
+			return nil, fmt.Errorf("%s: token of %q contains a colon or whitespace, entries must be separated by commas or newlines", v, name)
 		}
 		if _, dup := out[tok]; dup {
-			return nil, fmt.Errorf("CHARTER_API_TOKENS: token of %q is used twice", name)
+			return nil, fmt.Errorf("%s: token of %q is used twice", v, name)
 		}
 		out[tok] = name
 	}

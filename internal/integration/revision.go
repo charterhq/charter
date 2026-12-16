@@ -61,15 +61,22 @@ func serverRev(s *Server) revServer {
 // Revision is the sha256 of the canonical JSON of the objects a source owns: servers, secrets without
 // values and access, sorted. It depends on refs as written and normalized origins, never on the
 // environment of a replica, statuses or generations.
-func Revision(source string, servers []*Server, secrets []*Secret, access []Access, skills ...*SkillSource) string {
+func Revision(source string, servers []*Server, secrets []*Secret, access []Access, skills []*SkillSource, pools []*Pool) string {
 	doc := struct {
 		Source  string      `json:"source"`
 		Servers []revServer `json:"servers"`
 		Secrets []revSecret `json:"secrets"`
 		Access  []revAccess `json:"access"`
-		// only with skill sources: a file without them keeps the revision it had
+		// only with skill sources and pools: a file without them keeps the revision it had
 		Skills []SkillSource `json:"skill_sources,omitempty"`
+		Pools  []Pool        `json:"script_pools,omitempty"`
 	}{Source: source, Servers: []revServer{}, Secrets: []revSecret{}, Access: []revAccess{}}
+	for _, p := range pools {
+		c := Pool{Name: p.Name, Owner: p.Owner, AnyAgent: p.AnyAgent, Agents: append([]string{}, p.Agents...)}
+		sort.Strings(c.Agents)
+		doc.Pools = append(doc.Pools, c)
+	}
+	sort.Slice(doc.Pools, func(i, j int) bool { return doc.Pools[i].Name < doc.Pools[j].Name })
 	for _, s := range skills {
 		c := *s
 		c.Agents = append([]string{}, s.Agents...)

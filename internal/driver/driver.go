@@ -320,6 +320,51 @@ type ToolScope struct {
 	ApprovalRequested bool
 	// Initiator is the verified initiator of the run.
 	Initiator string
+	// Version is the version of the agent; in an evaluation, eval:<digest of the package>.
+	Version string
+	// Functions are the package scripts the scenario declares (script.<name>).
+	Functions []ScriptFunction
+}
+
+// ScriptFunction is a package script the model calls as a function script.<Name>: what a runner needs
+// to run it, copied into the version when it is published.
+type ScriptFunction struct {
+	Name        string            `json:"name"`
+	Description string            `json:"description"`
+	InputSchema json.RawMessage   `json:"input_schema,omitempty"`
+	Runtime     string            `json:"runtime"`
+	Argv        []string          `json:"argv,omitempty"`
+	Env         map[string]string `json:"env,omitempty"`
+	Endpoints   []string          `json:"endpoints,omitempty"`
+	Limits      ScriptLimits      `json:"limits"`
+	// Skill and Path name the script: a skill of the agent and a path in its folder, or a path in the
+	// package; Commit is the commit of a skill of a skill source.
+	Skill  string `json:"skill,omitempty"`
+	Path   string `json:"path"`
+	Commit string `json:"commit,omitempty"`
+	// Entry is the script within Files; Files are its folder.
+	Entry  string       `json:"entry"`
+	Files  []ScriptFile `json:"files"`
+	Digest string       `json:"digest"`
+	// FromPackage: the files are the package's own (its folder or a skill folder of it), not a skill
+	// source's. A version a model wrote (published from an object) may not run them.
+	FromPackage bool `json:"from_package,omitempty"`
+	// FromObject: the version was published from an object.
+	FromObject bool `json:"from_object,omitempty"`
+}
+
+// ScriptFile is a text file of the folder of a script.
+type ScriptFile struct {
+	Path string `json:"path"`
+	Text string `json:"text"`
+}
+
+// ScriptLimits are the limits a package names for a function; zero is the default of the installation.
+type ScriptLimits struct {
+	TimeoutMS   int64 `json:"timeout_ms,omitempty"`
+	CPUMS       int64 `json:"cpu_ms,omitempty"`
+	MemoryBytes int64 `json:"memory_bytes,omitempty"`
+	OutputBytes int64 `json:"output_bytes,omitempty"`
 }
 
 // ToolNote is a declared tool the step cannot use, with the reason the model and people see.

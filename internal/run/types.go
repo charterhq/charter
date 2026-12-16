@@ -109,10 +109,12 @@ type Scenario struct {
 	InputSchema  json.RawMessage `json:"input_schema,omitempty"`
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	Tools        []string        `json:"tools,omitempty"`
-	MaxSteps     int             `json:"max_steps,omitempty"`
-	MaxToolCalls int             `json:"max_tool_calls,omitempty"`
-	Autonomy     string          `json:"autonomy"` // advise, act
-	Action       string          `json:"action,omitempty"`
+	// Functions are the package scripts the scenario declares in Tools (script.<name>).
+	Functions    []driver.ScriptFunction `json:"functions,omitempty"`
+	MaxSteps     int                     `json:"max_steps,omitempty"`
+	MaxToolCalls int                     `json:"max_tool_calls,omitempty"`
+	Autonomy     string                  `json:"autonomy"` // advise, act
+	Action       string                  `json:"action,omitempty"`
 	// ActionInput is the output field with the action arguments; empty means the whole output.
 	ActionInput string    `json:"action_input,omitempty"`
 	Approval    *Approval `json:"approval,omitempty"`

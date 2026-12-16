@@ -26,6 +26,12 @@ func (s *Snapshot) HasKeys(ctx context.Context, store *secret.Store, name string
 			return true, nil
 		}
 	}
+	// a pool of script runners runs code of the agents it names: their names are taken like names with keys
+	for _, p := range s.Pools {
+		if slices.Contains(p.Agents, name) {
+			return true, nil
+		}
+	}
 	for _, srv := range s.Servers {
 		if srv.Auth.Type != AuthAgentHeader {
 			continue

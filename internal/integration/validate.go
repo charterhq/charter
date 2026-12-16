@@ -20,6 +20,7 @@ type Desired struct {
 	Secrets      []*Secret
 	Access       []Access
 	SkillSources []*SkillSource
+	Pools        []*Pool
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -150,6 +151,10 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 			for j, ref := range fsv.Refs.List {
 				if !nameRe.MatchString(ref) {
 					add(fmt.Sprintf("%s.refs[%d]", p, j), "a ref is [a-z][a-z0-9-]*")
+					continue
+				}
+				if ref == ScriptRef {
+					add(fmt.Sprintf("%s.refs[%d]", p, j), "ref %s is reserved for package scripts", ScriptRef)
 					continue
 				}
 				if other, ok := direct[ref]; ok && other != fsv.Name {
@@ -387,6 +392,23 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 			src.AnyAgent = true
 		}
 		d.SkillSources = append(d.SkillSources, src)
+	}
+	seenPools := map[string]bool{}
+	for i, fp := range f.Scripts.Pools {
+		p := fmt.Sprintf("scripts.pools[%d]", i)
+		if !nameRe.MatchString(fp.Name) {
+			add(p+".name", "lower-case letters, digits and dashes")
+		} else if seenPools[fp.Name] {
+			add(p+".name", "pool %s is named twice", fp.Name)
+		}
+		seenPools[fp.Name] = true
+		pool := &Pool{Name: fp.Name, Owner: OwnerFile}
+		if fp.Agents.Set && !fp.Agents.Any {
+			pool.Agents = append([]string{}, fp.Agents.List...)
+		} else {
+			pool.AnyAgent = true
+		}
+		d.Pools = append(d.Pools, pool)
 	}
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)

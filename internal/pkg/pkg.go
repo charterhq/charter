@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -48,6 +49,8 @@ type Package struct {
 	ViewTemplates map[string]string
 	// TransitionChecks are the checks templates of spec.object.transitions, read, by target stage.
 	TransitionChecks map[string]string
+	// scriptFiles are the folders of the scripts of spec.functions, by function.
+	scriptFiles map[string][]driver.ScriptFile
 }
 
 type Metadata struct {
@@ -77,6 +80,7 @@ type AgentSpec struct {
 	Identities      []Identity     `json:"identities,omitempty"`
 	Tools           []Tool         `json:"tools,omitempty"`
 	Skills          []Skill        `json:"skills,omitempty"`
+	Functions       []Function     `json:"functions,omitempty"`
 	Knowledge       []Knowledge    `json:"knowledge,omitempty"`
 	Budgets         Budgets        `json:"budgets"`
 	Memory          string         `json:"memory"`

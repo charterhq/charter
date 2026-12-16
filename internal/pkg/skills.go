@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"path"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -40,12 +41,16 @@ type SkillFiles struct {
 	// Digest is the SHA-256 of the paths and contents of Files.
 	Digest string
 	Files  []SkillFile
+	// Folder is the whole folder of a skill of a skill source: the scripts of spec.functions come from it.
+	Folder []SkillFile `json:"-"`
 }
 
 // SkillFile is a file of a skill the model gets.
 type SkillFile struct {
 	Path string
 	Text string
+	// Skipped: the file is binary or a link; its text is not kept.
+	Skipped bool `json:",omitempty"`
 }
 
 var skillName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -123,7 +128,7 @@ func loadSkills(fsys fs.FS, p *Package, ps *Problems) {
 		}
 		sf.Digest = skillDigest(sf.Files)
 		p.SkillFiles = append(p.SkillFiles, sf)
-		if hasScripts(fsys, dir) {
+		if hasScripts(fsys, dir) && !slices.ContainsFunc(p.Agent.Spec.Functions, func(f Function) bool { return f.Script.Skill == name }) {
 			p.Warnings.add("agent.yml", "skill %s has scripts; they do not run (see package scripts)", name)
 		}
 	}
@@ -207,6 +212,7 @@ func AddSkills(p *Package, fetched []SkillFiles) Problems {
 	p.SkillFiles = append(p.SkillFiles, fetched...)
 	sort.SliceStable(p.SkillFiles, func(i, j int) bool { return p.SkillFiles[i].Index < p.SkillFiles[j].Index })
 	var ps Problems
+	attachSkillScripts(p, &ps)
 	checkKnowledgeLimit(p, &ps)
 	return ps
 }

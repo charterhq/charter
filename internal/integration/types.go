@@ -179,6 +179,8 @@ type Snapshot struct {
 	Secrets    map[string]*Secret
 	Access     []Access
 	Bindings   map[string]Binding
+	// Pools are the pools of script runners.
+	Pools map[string]*Pool
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string
@@ -190,8 +192,8 @@ type Snapshot struct {
 
 type accessKey struct{ agent, ref, function string }
 
-// Empty says the registry has no servers: the tools port is off.
-func (s *Snapshot) Empty() bool { return s == nil || len(s.Servers) == 0 }
+// Empty says the registry has no servers and no pools of script runners: the tools port is off.
+func (s *Snapshot) Empty() bool { return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0) }
 
 // index builds the lookups of a snapshot.
 func (s *Snapshot) index() *Snapshot {
@@ -213,7 +215,7 @@ func (s *Snapshot) index() *Snapshot {
 
 // Resolve finds the server of a ref: a direct server that names it, else the gateway, else none.
 func (s *Snapshot) Resolve(ref string) (*Server, bool) {
-	if s == nil {
+	if s == nil || ref == ScriptRef {
 		return nil, false
 	}
 	if srv, ok := s.direct[ref]; ok {
@@ -259,6 +261,9 @@ func NewSnapshot(s Snapshot) *Snapshot {
 	}
 	if s.Bindings == nil {
 		s.Bindings = map[string]Binding{}
+	}
+	if s.Pools == nil {
+		s.Pools = map[string]*Pool{}
 	}
 	return s.index()
 }

@@ -81,12 +81,14 @@ func Secrets() ([]string, error) {
 			out = append(out, v)
 		}
 	}
-	tokens, err := Tokens()
-	if err != nil {
-		return nil, err
-	}
-	for tok := range tokens {
-		out = append(out, tok)
+	for _, v := range []string{"CHARTER_API_TOKENS", "CHARTER_RUNNER_TOKENS"} {
+		tokens, err := tokensFrom(v)
+		if err != nil {
+			return nil, err
+		}
+		for tok := range tokens {
+			out = append(out, tok)
+		}
 	}
 	bots, err := MMBots()
 	if err != nil {

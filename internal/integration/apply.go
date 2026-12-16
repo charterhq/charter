@@ -70,7 +70,15 @@ type Result struct {
 	Warnings     []string       `json:"warnings"`
 	// SkillSources are the skill sources of the file: name and address.
 	SkillSources []SkillSourceReport `json:"skill_sources"`
-	checked      map[string][]def    `json:"-"`
+	// Pools are the pools of script runners of the file.
+	Pools   []PoolReport     `json:"script_pools"`
+	checked map[string][]def `json:"-"`
+}
+
+// PoolReport is a pool of script runners of the file as apply reports it.
+type PoolReport struct {
+	Name   string   `json:"name"`
+	Agents []string `json:"agents"`
 }
 
 // SkillSourceReport is a skill source of the file as apply reports it.
@@ -194,6 +202,14 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, body []byte, who Caller, opt
 		if a.Via == ViaLoop {
 			res.LoopAccess = append(res.LoopAccess, a)
 		}
+	}
+	res.Pools = []PoolReport{}
+	for _, p := range d.Pools {
+		agents := p.Agents
+		if p.AnyAgent {
+			agents = []string{"*"}
+		}
+		res.Pools = append(res.Pools, PoolReport{Name: p.Name, Agents: agents})
 	}
 	res.SkillSources = []SkillSourceReport{}
 	for _, s := range d.SkillSources {
@@ -527,7 +543,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if base == "" {
 		base = NoRevision
 	}
-	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources...)
+	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools)
 	res.BaseRevision, res.Revision = base, target
 	if opt.OnlyIfEmpty && base != NoRevision {
 		res.Skipped = true
@@ -807,6 +823,25 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 			INSERT INTO skill_sources (name, owner, url, origin, auth, agents, updated_by) VALUES ($1, 'file', $2, $3, $4, $5, $6)
 			ON CONFLICT (name) DO UPDATE SET owner = 'file', url = $2, origin = $3, auth = $4, agents = $5, updated_by = $6, updated_at = now()`,
 			s.Name, s.URL, s.Origin, auth, agents, who.Name); err != nil {
+			return err
+		}
+	}
+	poolNames := make([]string, 0, len(d.Pools))
+	for _, p := range d.Pools {
+		poolNames = append(poolNames, p.Name)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM script_pools WHERE owner = 'file' AND NOT (name = ANY($1))`, poolNames); err != nil {
+		return err
+	}
+	for _, p := range d.Pools {
+		var agents []string
+		if !p.AnyAgent {
+			agents = append([]string{}, p.Agents...)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO script_pools (name, owner, agents, updated_by) VALUES ($1, 'file', $2, $3)
+			ON CONFLICT (name) DO UPDATE SET owner = 'file', agents = $2, updated_by = $3, updated_at = now()`,
+			p.Name, agents, who.Name); err != nil {
 			return err
 		}
 	}

@@ -49,6 +49,9 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 		srv.service = service
 		s.Servers[srv.Name] = srv
 	}
+	if s.Pools, err = loadPools(ctx, q, service); err != nil {
+		return nil, err
+	}
 	secrets, err := loadSecrets(ctx, q)
 	if err != nil {
 		return nil, err

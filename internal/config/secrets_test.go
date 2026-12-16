@@ -14,7 +14,7 @@ import (
 func clean(t *testing.T) {
 	for _, n := range []string{"CHARTER_MODEL_KEY", "CHARTER_BIFROST_KEY", "CHARTER_API_TOKENS", "CHARTER_SECRETS_KEY", "CHARTER_SECRETS_KEY_OLD", "CHARTER_VAULT_TOKEN",
 		"CHARTER_MM_TOKEN", "CHARTER_MM_BOTS", "CHARTER_APPROVAL_SECRET", "CHARTER_OIDC_CLIENT_SECRET",
-		"CHARTER_CH_PASSWORD", "CHARTER_CH_URL", "CHARTER_DATABASE_URL"} {
+		"CHARTER_CH_PASSWORD", "CHARTER_CH_URL", "CHARTER_DATABASE_URL", "CHARTER_RUNNER_TOKENS"} {
 		t.Setenv(n, "")
 		t.Setenv(n+"_FILE", "")
 	}
@@ -37,6 +37,7 @@ func TestSecrets(t *testing.T) {
 		{"CHARTER_SECRETS_KEY_OLD", "b2xkLWtleS0wMDAx", []string{"b2xkLWtleS0wMDAx"}},
 		{"CHARTER_VAULT_TOKEN", "hvs.vault-token-0001", []string{"hvs.vault-token-0001"}},
 		{"CHARTER_API_TOKENS", "ops:api-token-0000000001", []string{"api-token-0000000001"}},
+		{"CHARTER_RUNNER_TOKENS", "qa:runner-token-000000001", []string{"runner-token-000000001"}},
 		{"CHARTER_MM_TOKEN", "mm-token-0001", []string{"mm-token-0001"}},
 		{"CHARTER_MM_BOTS", "bot-a:bot-token-0001\nbot-b:bot-token-0002", []string{"bot-token-0001", "bot-token-0002"}},
 		{"CHARTER_APPROVAL_SECRET", "approval-0001", []string{"approval-0001"}},

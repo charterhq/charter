@@ -90,6 +90,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 		if len(s.Spec.Params) > 0 {
 			rs.Params = ParamDefaults(s.Spec.Params)
 		}
+		rs.Functions = p.compileFunctions(s.Spec.Tools)
 		if c := s.Spec.Checks; c != nil {
 			rs.Checks = &run.Checks{Template: s.ChecksText}
 			if c.Count != nil {
