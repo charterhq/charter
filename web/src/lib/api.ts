@@ -191,8 +191,10 @@ export type PublishSummary = {
     commit?: string;
     digest: string;
     runtime: string;
-    endpoints: string[];
+    endpoints: { name: string; origin: string; prefixes: string[]; methods: string[]; secret: string }[];
     own_files: boolean;
+    visible: boolean;
+    reason: string;
   }[];
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };

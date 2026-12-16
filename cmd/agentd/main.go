@@ -314,6 +314,7 @@ func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store
 	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"), Scripts: rules,
 		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
 		ToolKeys: toolKeys(live, store),
+		Registry: live.Snapshot,
 		Warnings: func(agent string, stored []byte) []string {
 			a, err := integration.DecodeAgent(agent, "", stored)
 			if err != nil {

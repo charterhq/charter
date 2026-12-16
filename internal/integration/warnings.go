@@ -32,6 +32,12 @@ func (s *Snapshot) HasKeys(ctx context.Context, store *secret.Store, name string
 			return true, nil
 		}
 	}
+	// an endpoint reads with a key of the installation: a new agent of a name it lets in would read too
+	for _, e := range s.Endpoints {
+		if slices.Contains(e.Agents, name) {
+			return true, nil
+		}
+	}
 	for _, srv := range s.Servers {
 		if srv.Auth.Type != AuthAgentHeader {
 			continue

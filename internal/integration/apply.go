@@ -71,8 +71,10 @@ type Result struct {
 	// SkillSources are the skill sources of the file: name and address.
 	SkillSources []SkillSourceReport `json:"skill_sources"`
 	// Pools are the pools of script runners of the file.
-	Pools   []PoolReport     `json:"script_pools"`
-	checked map[string][]def `json:"-"`
+	Pools []PoolReport `json:"script_pools"`
+	// Endpoints are the HTTP endpoints of the file scripts read through the core.
+	Endpoints []EndpointReport `json:"http_endpoints"`
+	checked   map[string][]def `json:"-"`
 }
 
 // PoolReport is a pool of script runners of the file as apply reports it.
@@ -211,6 +213,15 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, body []byte, who Caller, opt
 		}
 		res.Pools = append(res.Pools, PoolReport{Name: p.Name, Agents: agents})
 	}
+	res.Endpoints = []EndpointReport{}
+	for _, e := range d.Endpoints {
+		agents := e.Agents
+		if e.AnyAgent {
+			agents = []string{"*"}
+		}
+		res.Endpoints = append(res.Endpoints, EndpointReport{Name: e.Name, Origin: e.Origin, Prefixes: e.Prefixes, Secret: e.Auth.Secret, Agents: agents})
+	}
+	res.Warnings = append(res.Warnings, endpointWarnings(d)...)
 	res.SkillSources = []SkillSourceReport{}
 	for _, s := range d.SkillSources {
 		res.SkillSources = append(res.SkillSources, SkillSourceReport{Name: s.Name, URL: s.URL, Auth: s.Auth.Type})
@@ -543,7 +554,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if base == "" {
 		base = NoRevision
 	}
-	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools)
+	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools, d.Endpoints)
 	res.BaseRevision, res.Revision = base, target
 	if opt.OnlyIfEmpty && base != NoRevision {
 		res.Skipped = true
@@ -842,6 +853,29 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 			INSERT INTO script_pools (name, owner, agents, updated_by) VALUES ($1, 'file', $2, $3)
 			ON CONFLICT (name) DO UPDATE SET owner = 'file', agents = $2, updated_by = $3, updated_at = now()`,
 			p.Name, agents, who.Name); err != nil {
+			return err
+		}
+	}
+	endpointNames := make([]string, 0, len(d.Endpoints))
+	for _, e := range d.Endpoints {
+		endpointNames = append(endpointNames, e.Name)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM http_endpoints WHERE owner = 'file' AND NOT (name = ANY($1))`, endpointNames); err != nil {
+		return err
+	}
+	for _, e := range d.Endpoints {
+		var agents []string
+		if !e.AnyAgent {
+			agents = append([]string{}, e.Agents...)
+		}
+		auth, err := json.Marshal(e.Auth)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO http_endpoints (name, owner, url, auth, prefixes, agents, updated_by) VALUES ($1, 'file', $2, $3, $4, $5, $6)
+			ON CONFLICT (name) DO UPDATE SET owner = 'file', url = $2, auth = $3, prefixes = $4, agents = $5, updated_by = $6, updated_at = now()`,
+			e.Name, e.Origin, auth, e.Prefixes, agents, who.Name); err != nil {
 			return err
 		}
 	}

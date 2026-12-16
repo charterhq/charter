@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -206,4 +207,12 @@ func (s *Server) setLive(grant bool) http.HandlerFunc {
 				"mode": req.Mode, "reply_redirect": req.ReplyRedirect})
 		}
 	}
+}
+
+// registry is the registry of integrations of this replica; nil without one.
+func (s *Server) registry() *integration.Snapshot {
+	if s.Live == nil {
+		return nil
+	}
+	return s.Live.Snapshot()
 }

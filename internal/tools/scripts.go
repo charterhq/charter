@@ -26,8 +26,9 @@ const (
 
 // Reasons a script call is refused before it is queued.
 const (
-	ReasonSourceObject = "source_object"
-	ReasonNoPool       = "no_pool"
+	ReasonSourceObject    = "source_object"
+	ReasonNoPool          = "no_pool"
+	ReasonEndpointUnknown = "endpoint_unknown"
 )
 
 // Scripts runs package scripts: a queue of calls the runners take (internal/scripts).
@@ -78,6 +79,9 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonNoPool}
 	}
 	f := s.Functions[i]
+	if !g.endpointsOpen(s.Agent, f) {
+		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonEndpointUnknown}
+	}
 	if f.FromPackage && f.FromObject {
 		if events {
 			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": ReasonSourceObject})
@@ -85,6 +89,19 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonSourceObject}
 	}
 	return f, nil
+}
+
+// endpointsOpen says whether every endpoint the function reads is in the registry and lets the agent in:
+// a function that would be refused on its first request is not offered at all.
+func (g *Guard) endpointsOpen(agent string, f driver.ScriptFunction) bool {
+	snap := g.snapshot()
+	for _, name := range f.Endpoints {
+		e := snap.Endpoints[name]
+		if e == nil || !e.Admits(agent) {
+			return false
+		}
+	}
+	return true
 }
 
 // scriptDefs are the functions script.* or script.<name> of the scope offers the model.
@@ -95,7 +112,7 @@ func (g *Guard) scriptDefs(s driver.ToolScope, decl string) []driver.ToolDef {
 	_, name := integration.SplitTool(decl)
 	var out []driver.ToolDef
 	for _, f := range s.Functions {
-		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) {
+		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) || !g.endpointsOpen(s.Agent, f) {
 			continue
 		}
 		out = append(out, g.def(integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,

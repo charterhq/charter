@@ -21,6 +21,7 @@ type Desired struct {
 	Access       []Access
 	SkillSources []*SkillSource
 	Pools        []*Pool
+	Endpoints    []*Endpoint
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -410,6 +411,7 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 		}
 		d.Pools = append(d.Pools, pool)
 	}
+	validateEndpoints(f, d, secrets, add)
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)
 	}

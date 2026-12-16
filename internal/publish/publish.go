@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -163,6 +164,8 @@ type Publisher struct {
 	// Warnings are what the installation says of the tools of a package (refs without a server,
 	// functions without access); nil says nothing.
 	Warnings func(agent string, stored []byte) []string
+	// Registry is the registry of integrations: the endpoints package scripts read; nil knows none.
+	Registry func() *integration.Snapshot
 	// URL is the public address of the core, for the link of the artifact; empty leaves the link out.
 	URL string
 	// Skills fetches skills of skill sources; nil refuses packages that name them.
@@ -240,12 +243,13 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
-		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored)}
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, p.registry())}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
+	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, p.registry())...)
 	// a publication from an object grants nothing: each connection runs as its grant says, or in
 	// shadow on the journal only until the platform grants it
 	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {
@@ -376,4 +380,11 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+func (p *Publisher) registry() *integration.Snapshot {
+	if p.Registry == nil {
+		return nil
+	}
+	return p.Registry()
 }

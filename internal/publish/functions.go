@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -90,13 +91,47 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject bool) error {
 	return nil
 }
 
-// FunctionSummaries are the package scripts of a publication as people confirm them.
-func FunctionSummaries(stored []byte) []run.PublishFunction {
+// FunctionSummaries are the package scripts of a publication as people confirm them: what code runs and
+// what it reads through the core with the keys of the installation. snap is the registry of integrations.
+func FunctionSummaries(stored []byte, agent string, snap *integration.Snapshot) []run.PublishFunction {
 	out := []run.PublishFunction{}
 	for _, f := range Functions(stored) {
-		out = append(out, run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
-			Runtime: f.Runtime, Endpoints: append([]string{}, f.Endpoints...), OwnFiles: f.FromPackage,
-			Note: "reads everything its endpoint keys allow under their prefixes, whoever starts the run"})
+		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
+			Runtime: f.Runtime, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
+		for _, name := range f.Endpoints {
+			pe := run.PublishEndpoint{Name: name, Prefixes: []string{}, Methods: []string{}}
+			var e *integration.Endpoint
+			if snap != nil {
+				e = snap.Endpoints[name]
+			}
+			if e != nil {
+				pe.Origin, pe.Prefixes, pe.Methods, pe.Secret = e.Origin, append(pe.Prefixes, e.Prefixes...), []string{"GET", "HEAD"}, e.Auth.Secret
+			}
+			if e == nil || !e.Admits(agent) {
+				s.Visible, s.Reason = false, "endpoint_unknown"
+			}
+			s.Endpoints = append(s.Endpoints, pe)
+		}
+		if len(f.Endpoints) > 0 {
+			s.Note = "reads everything the keys of its endpoints allow under their prefixes, whoever starts the run"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// FunctionWarnings are what a publication should know of the endpoints of its scripts: an endpoint the
+// registry does not know or that does not let the agent in hides the function from the model.
+func FunctionWarnings(stored []byte, agent string, snap *integration.Snapshot) []string {
+	var out []string
+	for _, f := range FunctionSummaries(stored, agent, snap) {
+		for _, e := range f.Endpoints {
+			if e.Origin == "" {
+				out = append(out, fmt.Sprintf("%s: endpoint %s is not in http_endpoints (endpoint_unknown): the model is not offered the function", f.Name, e.Name))
+			} else if snap != nil && !snap.Endpoints[e.Name].Admits(agent) {
+				out = append(out, fmt.Sprintf("%s: endpoint %s does not let %s in (endpoint_unknown): the model is not offered the function", f.Name, e.Name, agent))
+			}
+		}
 	}
 	return out
 }

@@ -456,6 +456,7 @@ export const en = {
     publishSkillFrom: (name: string, source: string, version: string) => `${name} · ${source}, tag ${version}`,
     publishSkillOwner: (version: string) => `version ${version} (SKILL.md)`,
     publishScripts: "Runs scripts",
+    publishScriptHidden: "not offered to the model: an endpoint is unknown or does not let the agent in",
     publishScriptFrom: (path: string, skill: string, commit: string) => `${skill}/${path}, commit ${commit}`,
     publishScriptReads: (endpoints: string) => `reads ${endpoints}: everything their keys allow under the prefixes, whoever starts the run`,
     publishNone: "nothing",

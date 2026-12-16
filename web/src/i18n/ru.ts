@@ -463,6 +463,7 @@ export const ru: Messages = {
     publishSkillFrom: (name: string, source: string, version: string) => `${name} · ${source}, тег ${version}`,
     publishSkillOwner: (version: string) => `версия ${version} (SKILL.md)`,
     publishScripts: "Запускает скрипты",
+    publishScriptHidden: "модели не предлагается: endpoint неизвестен или не пускает агента",
     publishScriptFrom: (path: string, skill: string, commit: string) => `${skill}/${path}, коммит ${commit}`,
     publishScriptReads: (endpoints: string) => `читает ${endpoints}: все, что доступно их ключам в префиксах, кто бы ни запустил прогон`,
     publishNone: "ничего",

@@ -54,16 +54,30 @@ type PublishSummary struct {
 
 // PublishFunction is a package script of a publication.
 type PublishFunction struct {
-	Name      string   `json:"name"`
-	Skill     string   `json:"skill,omitempty"`
-	Path      string   `json:"path"`
-	Commit    string   `json:"commit,omitempty"`
-	Digest    string   `json:"digest"`
-	Runtime   string   `json:"runtime"`
-	Endpoints []string `json:"endpoints"`
+	Name      string            `json:"name"`
+	Skill     string            `json:"skill,omitempty"`
+	Path      string            `json:"path"`
+	Commit    string            `json:"commit,omitempty"`
+	Digest    string            `json:"digest"`
+	Runtime   string            `json:"runtime"`
+	Endpoints []PublishEndpoint `json:"endpoints"`
 	// OwnFiles: the script is the package's own file, not a skill source's at a commit.
-	OwnFiles bool   `json:"own_files"`
-	Note     string `json:"note"`
+	OwnFiles bool `json:"own_files"`
+	// Visible: the model is offered the function; Reason says why not (endpoint_unknown).
+	Visible bool   `json:"visible"`
+	Reason  string `json:"reason"`
+	// Note says what reading through the endpoints means; empty without endpoints.
+	Note string `json:"note"`
+}
+
+// PublishEndpoint is an HTTP endpoint a package script reads through the core, as the registry has it.
+// Origin is empty when the registry does not know the endpoint.
+type PublishEndpoint struct {
+	Name     string   `json:"name"`
+	Origin   string   `json:"origin"`
+	Prefixes []string `json:"prefixes"`
+	Methods  []string `json:"methods"`
+	Secret   string   `json:"secret"`
 }
 
 // PublishConnection is a connection of a published package and the status it gets.

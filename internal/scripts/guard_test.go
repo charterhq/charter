@@ -123,6 +123,18 @@ func TestGuardRunsScripts(t *testing.T) {
 	if _, err := g.Call(ctx, written, "script.wordcount", json.RawMessage(`{"text":"x"}`)); !errors.Is(err, driver.ErrDenied) {
 		t.Fatalf("a version from an object ran its own script: %v", err)
 	}
+	// a function reading an endpoint the registry does not have is not offered and does not run
+	reads := f
+	reads.Endpoints = []string{"wiki"}
+	closed := s
+	closed.Functions = []driver.ScriptFunction{reads}
+	if list, _ := g.List(ctx, closed); len(list.Defs) != 0 {
+		t.Fatalf("a function with an unknown endpoint is offered: %v", list.Defs)
+	}
+	var de *tools.DeniedError
+	if _, err := g.Call(ctx, closed, "script.wordcount", json.RawMessage(`{"text":"x"}`)); !errors.As(err, &de) || de.Reason != tools.ReasonEndpointUnknown {
+		t.Fatalf("a function with an unknown endpoint ran: %v", err)
+	}
 	// an action is no way to a script
 	action := s
 	action.Via = driver.ViaAction

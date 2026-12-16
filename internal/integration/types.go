@@ -181,6 +181,8 @@ type Snapshot struct {
 	Bindings   map[string]Binding
 	// Pools are the pools of script runners.
 	Pools map[string]*Pool
+	// Endpoints are the HTTP endpoints scripts read through the core.
+	Endpoints map[string]*Endpoint
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string
@@ -264,6 +266,9 @@ func NewSnapshot(s Snapshot) *Snapshot {
 	}
 	if s.Pools == nil {
 		s.Pools = map[string]*Pool{}
+	}
+	if s.Endpoints == nil {
+		s.Endpoints = map[string]*Endpoint{}
 	}
 	return s.index()
 }
