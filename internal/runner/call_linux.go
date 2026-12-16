@@ -60,6 +60,12 @@ func (c *Config) callDir() string { return filepath.Join(c.Work, "call") }
 // Run runs the script of a start frame and returns its exit frame. A cancelled ctx kills the call.
 // Run leaves processes and files behind; Clean removes them.
 func (c *Config) Run(ctx context.Context, st runnerproto.Frame) runnerproto.Frame {
+	return c.RunWith(ctx, st, nil)
+}
+
+// RunWith is Run with the relay of HTTP requests: a call whose function reads endpoints gets the socket
+// CHARTER_HTTP_SOCK, its requests go to the core through relay.
+func (c *Config) RunWith(ctx context.Context, st runnerproto.Frame, relay *Relay) runnerproto.Frame {
 	c.defaults()
 	began := time.Now()
 	fail := func(msg string) runnerproto.Frame {
@@ -90,11 +96,23 @@ func (c *Config) Run(ctx context.Context, st runnerproto.Frame) runnerproto.Fram
 	if err != nil {
 		return fail(err.Error())
 	}
+	env := scriptEnv(tmp, st.Env)
+	if len(st.Endpoints) > 0 && relay != nil {
+		sock := filepath.Join(c.callDir(), SockName)
+		sctx, stopSock := context.WithCancel(ctx)
+		closeSock, err := relay.Listen(sctx, sock)
+		if err != nil {
+			stopSock()
+			return fail("the socket of the call: " + err.Error())
+		}
+		defer func() { stopSock(); closeSock() }()
+		env = append(env, "CHARTER_HTTP_SOCK="+sock)
+	}
 	cpuSec := (lim.CPUMS + 999) / 1000
 	cmd := &exec.Cmd{
 		Path:   c.Self,
 		Args:   append([]string{c.Self}, launchArgs(lim.MemoryBytes, cpuSec, c.WorkBytes, interp, filepath.Join(scripts, st.Entry), st.Argv)...),
-		Env:    scriptEnv(tmp, st.Env),
+		Env:    env,
 		Dir:    tmp,
 		Stdin:  inR,
 		Stdout: outW,

@@ -171,15 +171,19 @@ func (c *Client) once(ctx context.Context, hc *http.Client) (served bool, err er
 
 	// the call: a cancel frame or a lost connection kills it
 	callCtx, stopCall := context.WithCancel(cctx)
+	relay := NewRelay(func(f runnerproto.Frame) error { return c.send(cctx, conn, f) })
 	go func() {
 		for f := range frames {
-			if f.T == runnerproto.TCancel {
+			switch f.T {
+			case runnerproto.TCancel:
 				stopCall()
+			case runnerproto.THTTPRes, runnerproto.THTTPBody:
+				relay.Deliver(f)
 			}
 		}
 		stopCall()
 	}()
-	ex := c.Config.Run(callCtx, start)
+	ex := c.Config.RunWith(callCtx, start, relay)
 	stopCall()
 	ex.T = runnerproto.TExit
 	sendErr := c.send(cctx, conn, ex)

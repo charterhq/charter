@@ -157,6 +157,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		var scriptSvc *scripts.Service
 		if scriptCfg.Listen != "" {
 			scriptSvc = scripts.New(pool, scriptCfg, live.Snapshot, log)
+			// the proxy of endpoints puts their keys and refuses a URL that carries a secret
+			scriptSvc.Keys, scriptSvc.Masker = vault, masker
 			guard.SetScripts(scriptSvc)
 			scriptSvc.Start(ctx)
 			runners := scriptSvc.Server()

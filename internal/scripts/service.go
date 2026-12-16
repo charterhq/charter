@@ -10,6 +10,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"sync"
 	"time"
@@ -23,6 +24,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -44,6 +46,14 @@ type Service struct {
 	log  *slog.Logger
 	// Core names this replica in the rows it takes.
 	Core string
+	// Keys reads the keys of endpoints, Masker tells a secret in a URL a script asks for; HTTP is the
+	// client of the proxy (nil – a default one). Set before Start.
+	Keys   *secret.Store
+	Masker *secret.Set
+	HTTP   *http.Client
+
+	httpOnce   sync.Once
+	httpClient *http.Client
 
 	mu      sync.Mutex
 	waiters map[string][]chan struct{} // by call id: done or cancel
@@ -314,11 +324,16 @@ func (s *Service) outcome(out tools.ScriptOutcome, fn driver.ScriptFunction, sta
 		out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptAborted, Data: map[string]any{"reason": reason}})
 		return out
 	}
-	var ex runnerproto.Frame
-	if err := json.Unmarshal(result, &ex); err != nil {
+	var res struct {
+		runnerproto.Frame
+		Net *NetReport `json:"net,omitempty"`
+	}
+	if err := json.Unmarshal(result, &res); err != nil {
 		out.Failure, out.Text = "aborted", "the result of the runner does not read"
 		return out
 	}
+	ex := res.Frame
+	out.Events = append(out.Events, netEvents(res.Net)...)
 	out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptCall, Data: map[string]any{"digest": fn.Digest, "pool": pool,
 		"instance": instance, "duration_ms": ex.DurationMS, "cpu_ms": ex.CPUMS, "max_rss": ex.MaxRSS, "exit": ex.Code, "waited_ms": waited}})
 	switch {

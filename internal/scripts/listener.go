@@ -218,8 +218,8 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	db := context.WithoutCancel(rc.ctx)
 	var b bundle
 	var raw, args []byte
-	var runtime string
-	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime FROM script_calls WHERE id = $1`, id).Scan(&raw, &args, &runtime); err != nil {
+	var runtime, agent string
+	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime, agent FROM script_calls WHERE id = $1`, id).Scan(&raw, &args, &runtime, &agent); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -242,6 +242,8 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	}
 	cancelled, stop := s.subscribe(chanCancel, id)
 	defer stop()
+	net := s.newNet(rc, agent, b.Endpoints)
+	defer net.stop()
 	deadline := time.NewTimer(time.Duration(limits.TimeoutMS)*time.Millisecond + 10*time.Second)
 	defer deadline.Stop()
 	for {
@@ -252,7 +254,10 @@ func (s *Service) run(rc *conn, id, instance string) error {
 			}
 			switch f.T {
 			case runnerproto.TExit:
-				res, _ := json.Marshal(f)
+				res, _ := json.Marshal(struct {
+					runnerproto.Frame
+					Net *NetReport `json:"net,omitempty"`
+				}{f, net.stop()})
 				if _, err := s.pool.Exec(db, `UPDATE script_calls SET state = 'done', result = $2 WHERE id = $1 AND state = 'running'`, id, res); err != nil {
 					return err
 				}
@@ -260,8 +265,8 @@ func (s *Service) run(rc *conn, id, instance string) error {
 				_ = rc.c.Close(websocket.StatusNormalClosure, "")
 				return nil
 			case runnerproto.THTTPReq:
-				// endpoints come with spec 014 S5: until then every request of a script is refused
-				if err := send(rc, runnerproto.Frame{T: runnerproto.THTTPRes, ID: f.ID, Error: "endpoint"}); err != nil {
+				if !net.take(f) {
+					_ = rc.c.Close(websocket.StatusPolicyViolation, "request ids do not grow")
 					return fail("aborted")
 				}
 			default:

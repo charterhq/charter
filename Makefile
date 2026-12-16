@@ -16,7 +16,7 @@ test-runner:
 		--user 64198:64198 --read-only --cap-drop ALL --security-opt no-new-privileges \
 		--tmpfs /work:size=64m,mode=0700,uid=64198,gid=64198 --tmpfs /dev/shm:size=16m \
 		--pids-limit 128 --memory 1280m --cpus 1 --network none \
-		-v $(CURDIR)/bin:/t:ro python:3.12-slim /t/runner.test -test.v -test.count=1
+		-v $(CURDIR)/bin:/t:ro -v $(CURDIR)/deploy/runner:/py:ro python:3.12-slim /t/runner.test -test.v -test.count=1
 	docker run --rm --platform linux/$(RUNNER_ARCH) -v $(CURDIR)/bin:/t:ro python:3.12-slim /t/runnerproto.test -test.count=1
 
 lint:
