@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -100,8 +101,20 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	if st.Object != nil {
 		objectSchema = json.RawMessage(st.Object.Schema)
 	}
+	digest, err := pkg.SourceDigest(fsys)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	// a script of a case runs code on a runner: an evaluation has no journal, the audit tells who ran which
+	onScript := func(ctx context.Context, f driver.ScriptFunction) {
+		if err := s.agents().Audit(ctx, actor(r.Context()), "scripts.eval", agent,
+			map[string]any{"function": f.Name, "digest": f.Digest, "package": digest, "scenario": scenario, "case": caseID}); err != nil {
+			s.Log.Error("audit of a script in an eval", "agent", agent, "err", err)
+		}
+	}
 	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input,
-		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc})
+		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc, Version: "eval:" + digest, OnScript: onScript})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "model step: "+err.Error())
 		return

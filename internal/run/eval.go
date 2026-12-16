@@ -23,6 +23,11 @@ type EvalOptions struct {
 	Catalog      string
 	// Scope is who runs the case: the catalog names the agents it sees and those of the service account.
 	Scope access.Scope
+	// Version names the package in the calls of its scripts: eval:<digest of the package>.
+	Version string
+	// OnScript hears every call of a package script the model makes: an evaluation has no journal, the
+	// caller keeps the trace (the audit).
+	OnScript func(ctx context.Context, f driver.ScriptFunction)
 }
 
 // EvalResult is what one evaluation case produced.
@@ -66,8 +71,15 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	}
 	if len(tools) > 0 && e.drv.Tools != nil {
 		// an evaluation sees the functions to read only: nothing it does writes
+		version := opts.Version
+		if version == "" {
+			version = "eval"
+		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: "eval", Functions: scn.Functions})
+			Version: version, Functions: scn.Functions})
+		if opts.OnScript != nil && len(scn.Functions) > 0 {
+			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
+		}
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}
@@ -256,4 +268,20 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	return ""
+}
+
+// scriptPort tells of every call of a package script of an evaluation before it is made.
+type scriptPort struct {
+	driver.ScopedTools
+	functions []driver.ScriptFunction
+	on        func(context.Context, driver.ScriptFunction)
+}
+
+func (p scriptPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	if name, ok := strings.CutPrefix(tool, "script."); ok {
+		if i := slices.IndexFunc(p.functions, func(f driver.ScriptFunction) bool { return f.Name == name }); i >= 0 {
+			p.on(context.WithoutCancel(ctx), p.functions[i])
+		}
+	}
+	return p.ScopedTools.Call(ctx, tool, args)
 }
