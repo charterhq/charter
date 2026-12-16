@@ -334,7 +334,8 @@ function Confirm({ d }: { d: Draft }) {
           {/* the publish summary is a few rows and is read whole; raw action arguments may be long */}
           <dl className={cn("mt-3 space-y-1.5 rounded-lg border bg-card px-3.5 py-3 text-[13px]", !w.summary && "max-h-56 overflow-y-auto")}>
             {(w.summary ? summaryRows(w.summary, t) : Object.entries(w.action ?? {})).map(([k, v]) => (
-              <div key={k} className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)] gap-3">
+              // a phone has no room for two columns: the name goes above its value
+              <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:gap-3">
                 <dt className="truncate text-muted-foreground">{k}</dt>
                 <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
               </div>
@@ -381,7 +382,25 @@ function summaryRows(p: PublishSummary, t: ReturnType<typeof useT>): [string, st
         ),
       ),
     ],
+    // most agents run no scripts: the row is there only when the package has some
+    ...(!p.functions?.length ? [] : [[
+      t.canvas.publishScripts,
+      list(
+        p.functions.map(
+          (f) =>
+            `${f.name} · ${f.runtime}\n` +
+            [f.skill && f.commit ? t.canvas.publishScriptFrom(f.path, f.skill, f.commit.slice(0, 8)) : f.path, shortDigest(f.digest)].join(" · ") +
+            (f.endpoints.length ? "\n" + t.canvas.publishScriptReads(f.endpoints.join(", ")) : ""),
+        ),
+      ),
+    ] as [string, string]]),
   ];
+}
+
+// shortDigest keeps the algorithm and 12 hex digits: enough to tell versions apart by eye.
+function shortDigest(d: string): string {
+  const [alg, hex] = d.includes(":") ? d.split(":", 2) : ["", d];
+  return (alg ? alg + ":" : "") + hex.slice(0, 12);
 }
 
 // Sent says the object moved on and links what the transition made.

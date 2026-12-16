@@ -183,6 +183,17 @@ export type PublishSummary = {
   identities: string[];
   model_class: string;
   skills?: { name: string; source: string; version: string; commit?: string; digest?: string; owner_version?: string }[];
+  // Package scripts: what code runs, from where and what it reads through the core.
+  functions?: {
+    name: string;
+    skill?: string;
+    path: string;
+    commit?: string;
+    digest: string;
+    runtime: string;
+    endpoints: string[];
+    own_files: boolean;
+  }[];
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 
