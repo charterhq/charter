@@ -126,6 +126,18 @@ func PrintResult(w io.Writer, r *Result, dryRun bool) {
 			fmt.Fprintf(w, "  %s %s.%s on %s\n", a.Agent, a.Ref, a.Function, a.Server)
 		}
 	}
+	if len(r.Pools) > 0 {
+		fmt.Fprintf(w, "\nscript pools\n")
+		for _, p := range r.Pools {
+			fmt.Fprintf(w, "  %s: %s\n", p.Name, strings.Join(p.Agents, ", "))
+		}
+	}
+	if len(r.Endpoints) > 0 {
+		fmt.Fprintf(w, "\nhttp endpoints (scripts read them with the key of the installation)\n")
+		for _, e := range r.Endpoints {
+			fmt.Fprintf(w, "  %s  %s %s  key %s  agents %s\n", e.Name, e.Origin, strings.Join(e.Prefixes, " "), e.Secret, strings.Join(e.Agents, ", "))
+		}
+	}
 	if len(r.Unreferenced) > 0 {
 		fmt.Fprintf(w, "\nunreferenced bindings (the platform team removes them with --unbind)\n  %s\n", strings.Join(r.Unreferenced, "\n  "))
 	}
