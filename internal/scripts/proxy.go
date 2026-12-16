@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
@@ -35,6 +36,8 @@ const (
 const (
 	maxTarget = 8 << 10
 	maxQuery  = 4 << 10
+	// defaultProxyTimeout is CHARTER_SCRIPTS_PROXY_TIMEOUT when a service is built without settings.
+	defaultProxyTimeout = 30 * time.Second
 )
 
 // Headers a request of a script and a response of an endpoint keep; everything else is dropped.
@@ -213,7 +216,11 @@ func (n *netCall) serve(f runnerproto.Frame) {
 		n.deny(f, DenyUpstream)
 		return
 	}
-	ctx, done := context.WithTimeout(n.ctx, cfg.ProxyTimeout)
+	timeout := cfg.ProxyTimeout
+	if timeout <= 0 {
+		timeout = defaultProxyTimeout
+	}
+	ctx, done := context.WithTimeout(n.ctx, timeout)
 	defer done()
 	req, err := http.NewRequestWithContext(ctx, strings.ToUpper(f.Method), e.Origin+f.Target, nil)
 	if err != nil || req.URL.Host != strings.TrimPrefix(strings.TrimPrefix(e.Origin, "https://"), "http://") {

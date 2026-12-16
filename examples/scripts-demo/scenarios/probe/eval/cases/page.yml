@@ -1,0 +1,6 @@
+id: page
+input:
+  page: /api/page
+  away: /api/away
+expected:
+  status: 200

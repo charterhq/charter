@@ -93,7 +93,7 @@ func TestRunCallsScript(t *testing.T) {
 			t.Fatalf("in a pool: offered %v, calls %d", model.Defs, len(q.scopes))
 		}
 		s, f := q.scopes[0], q.fns[0]
-		if s.RunID != id || s.Version != "1.0.0" || s.Via != driver.ViaLoop || s.Agent != "scripts-demo" {
+		if s.RunID != id || s.Version != "1.1.0" || s.Via != driver.ViaLoop || s.Agent != "scripts-demo" {
 			t.Fatalf("scope of the call: %+v", s)
 		}
 		files := []string{}

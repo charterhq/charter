@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: probe
+  description: reads a page of the endpoint demo with the script netprobe and reports what the core refused
+spec:
+  triggers:
+    - {type: event, source: probes}
+  level: 2
+  tools: [script.netprobe]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.page], on_repeat: skip}
+  on_failure: requester
+  eval: eval/
