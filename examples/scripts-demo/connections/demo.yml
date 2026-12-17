@@ -1,0 +1,14 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: demo
+  team: demo
+  owner: jane.doe
+spec:
+  agent: {name: scripts-demo, versions: "^1"}
+  scenarios: [count, probe]
+  triggers:
+    texts: {receiver: raw}
+    probes: {receiver: raw}
+  channels: {reply: demo-texts, shadow: demo-texts-shadow}
+  status: shadow

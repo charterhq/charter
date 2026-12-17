@@ -164,8 +164,10 @@ type Publisher struct {
 	// Warnings are what the installation says of the tools of a package (refs without a server,
 	// functions without access); nil says nothing.
 	Warnings func(agent string, stored []byte) []string
-	// Registry is the registry of integrations: the endpoints package scripts read; nil knows none.
+	// Registry is the registry of integrations: the pools and the endpoints of package scripts; nil knows none.
 	Registry func() *integration.Snapshot
+	// Runners are the runtimes of connected runners by pool; nil – not known.
+	Runners func(ctx context.Context) map[string][]string
 	// URL is the public address of the core, for the link of the artifact; empty leaves the link out.
 	URL string
 	// Skills fetches skills of skill sources; nil refuses packages that name them.
@@ -243,13 +245,13 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
-		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, p.registry())}
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, p.installation(ctx))}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
-	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, p.registry())...)
+	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, p.installation(ctx))...)
 	// a publication from an object grants nothing: each connection runs as its grant says, or in
 	// shadow on the journal only until the platform grants it
 	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {
@@ -382,9 +384,13 @@ func sortedKeys[V any](m map[string]V) []string {
 	return out
 }
 
-func (p *Publisher) registry() *integration.Snapshot {
-	if p.Registry == nil {
-		return nil
+func (p *Publisher) installation(ctx context.Context) Installation {
+	var in Installation
+	if p.Registry != nil {
+		in.Registry = p.Registry()
 	}
-	return p.Registry()
+	if p.Runners != nil {
+		in.Runners = p.Runners(ctx)
+	}
+	return in
 }

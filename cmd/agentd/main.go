@@ -216,7 +216,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 				MemoryBytes: scriptCfg.Max.Memory, OutputBytes: scriptCfg.Max.Output}}
 		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: publisher(pool, drv, live, vault, scriptRules), Catalog: catalogBase(drv)})
+			Masker: masker, Packages: publisher(pool, drv, live, vault, scriptRules, scriptSvc), Catalog: catalogBase(drv)})
 		if err != nil {
 			return err
 		}
@@ -308,7 +308,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 // publisher publishes packages made of an object's files: the formats of the installation, the names a
 // new agent may not take (agents with access, names in agents of a server, an own key by template)
 // and the public address.
-func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules) *publish.Publisher {
+func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules,
+	svc *scripts.Service) *publish.Publisher {
 	formats := map[string]bool{}
 	for name := range drv.Formats {
 		formats[name] = true
@@ -317,6 +318,16 @@ func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store
 		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
 		ToolKeys: toolKeys(live, store),
 		Registry: live.Snapshot,
+		Runners: func(ctx context.Context) map[string][]string {
+			if svc == nil {
+				return nil
+			}
+			st, err := svc.Status(ctx)
+			if err != nil {
+				return nil
+			}
+			return st.RuntimesByPool()
+		},
 		Warnings: func(agent string, stored []byte) []string {
 			a, err := integration.DecodeAgent(agent, "", stored)
 			if err != nil {

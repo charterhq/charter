@@ -72,7 +72,7 @@ func TestRunCallsScript(t *testing.T) {
 			ToolCalls: [][]stub.ToolCall{{{Tool: "script.wordcount", Args: `{"text": "the quick brown fox jumps over the lazy dog"}`}}}}
 		eng, _ := engineWith(t, pool, model, g)
 		env := envelope("d1", "t1")
-		env.Trigger.Source, env.Connection = "texts", ""
+		env.Trigger.Source, env.Connection = "texts", "demo"
 		env.Payload = json.RawMessage(`{"text": "the quick brown fox jumps over the lazy dog"}`)
 		id, _, err := eng.Accept(context.Background(), "scripts-demo", "count", env)
 		if err != nil {
@@ -93,7 +93,7 @@ func TestRunCallsScript(t *testing.T) {
 			t.Fatalf("in a pool: offered %v, calls %d", model.Defs, len(q.scopes))
 		}
 		s, f := q.scopes[0], q.fns[0]
-		if s.RunID != id || s.Version != "1.1.0" || s.Via != driver.ViaLoop || s.Agent != "scripts-demo" {
+		if s.RunID != id || s.Version != "1.2.0" || s.Via != driver.ViaLoop || s.Agent != "scripts-demo" {
 			t.Fatalf("scope of the call: %+v", s)
 		}
 		files := []string{}

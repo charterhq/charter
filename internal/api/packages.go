@@ -109,8 +109,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
-			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.registry()),
-			"warnings": append(append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...), publish.FunctionWarnings(stored, m.Name, s.registry())...)}
+			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.installation(ctx)),
+			"warnings": append(append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...), publish.FunctionWarnings(stored, m.Name, s.installation(ctx))...)}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -145,7 +145,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	// a publication of the platform granted the connections as they declare; of an owner, nothing
 	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "owner": owner, "new": !name.Exists,
-		"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.registry())}
+		"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.installation(ctx))}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	for _, msg := range l.Warnings {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
@@ -158,7 +158,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, msg := range publish.FunctionWarnings(stored, m.Name, s.registry()) {
+	for _, msg := range publish.FunctionWarnings(stored, m.Name, s.installation(ctx)) {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 	}
 	if len(warnings) > 0 {

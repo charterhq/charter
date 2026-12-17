@@ -191,6 +191,7 @@ export type PublishSummary = {
     commit?: string;
     digest: string;
     runtime: string;
+    pools?: { name: string; runner: "ready" | "missing" | "unknown" }[];
     endpoints: { name: string; origin: string; prefixes: string[]; methods: string[]; secret: string }[];
     own_files: boolean;
     visible: boolean;

@@ -412,6 +412,15 @@ type Status struct {
 	OldestWaitMS int64          `json:"oldest_wait_ms"`
 }
 
+// RuntimesByPool are the runtimes of the connected runners, by pool.
+func (st Status) RuntimesByPool() map[string][]string {
+	out := map[string][]string{}
+	for _, r := range st.Runners {
+		out[r.Pool] = append(out[r.Pool], r.Runtimes...)
+	}
+	return out
+}
+
 // Status reads the runners and the queue.
 func (s *Service) Status(ctx context.Context) (Status, error) {
 	st := Status{Listen: s.cfg.Listen != "", Runners: []Runner{}, Queued: map[string]int{}}

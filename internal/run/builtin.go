@@ -54,12 +54,14 @@ type PublishSummary struct {
 
 // PublishFunction is a package script of a publication.
 type PublishFunction struct {
-	Name      string            `json:"name"`
-	Skill     string            `json:"skill,omitempty"`
-	Path      string            `json:"path"`
-	Commit    string            `json:"commit,omitempty"`
-	Digest    string            `json:"digest"`
-	Runtime   string            `json:"runtime"`
+	Name    string `json:"name"`
+	Skill   string `json:"skill,omitempty"`
+	Path    string `json:"path"`
+	Commit  string `json:"commit,omitempty"`
+	Digest  string `json:"digest"`
+	Runtime string `json:"runtime"`
+	// Pools are the pools that run the scripts of the agent and whether a runner of the runtime is there.
+	Pools     []PublishPool     `json:"pools"`
 	Endpoints []PublishEndpoint `json:"endpoints"`
 	// OwnFiles: the script is the package's own file, not a skill source's at a commit.
 	OwnFiles bool `json:"own_files"`
@@ -68,6 +70,13 @@ type PublishFunction struct {
 	Reason  string `json:"reason"`
 	// Note says what reading through the endpoints means; empty without endpoints.
 	Note string `json:"note"`
+}
+
+// PublishPool is a pool of runners of a script: Runner is ready, missing, or unknown on a replica without
+// a runner listener.
+type PublishPool struct {
+	Name   string `json:"name"`
+	Runner string `json:"runner"`
 }
 
 // PublishEndpoint is an HTTP endpoint a package script reads through the core, as the registry has it.

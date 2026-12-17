@@ -388,7 +388,8 @@ function summaryRows(p: PublishSummary, t: ReturnType<typeof useT>): [string, st
       list(
         p.functions.map(
           (f) =>
-            `${f.name} · ${f.runtime}${f.visible === false ? ` · ${t.canvas.publishScriptHidden}` : ""}\n` +
+            `${f.name} · ${f.runtime}${(f.pools ?? []).map((p) => ` · ${t.canvas.publishScriptPool(p.name, p.runner)}`).join("")}` +
+            `${f.visible === false ? ` · ${t.canvas.publishScriptHidden}` : ""}\n` +
             [f.skill && f.commit ? t.canvas.publishScriptFrom(f.path, f.skill, f.commit.slice(0, 8)) : f.path, shortDigest(f.digest)].join(" · ") +
             (f.endpoints.length ? "\n" + t.canvas.publishScriptReads(f.endpoints.map((e) => (e.origin ? `${e.name} (${e.origin}${e.prefixes.join(", ")})` : e.name)).join("; ")) : ""),
         ),

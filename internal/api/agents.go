@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -11,7 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
-	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -209,10 +210,17 @@ func (s *Server) setLive(grant bool) http.HandlerFunc {
 	}
 }
 
-// registry is the registry of integrations of this replica; nil without one.
-func (s *Server) registry() *integration.Snapshot {
-	if s.Live == nil {
-		return nil
+// installation is what a summary of package scripts reads here: the registry of integrations and the
+// runners connected now (unknown without a runner listener on this replica).
+func (s *Server) installation(ctx context.Context) publish.Installation {
+	var in publish.Installation
+	if s.Live != nil {
+		in.Registry = s.Live.Snapshot()
 	}
-	return s.Live.Snapshot()
+	if s.Scripts != nil {
+		if st, err := s.Scripts.Status(ctx); err == nil {
+			in.Runners = st.RuntimesByPool()
+		}
+	}
+	return in
 }

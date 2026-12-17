@@ -463,6 +463,8 @@ export const ru: Messages = {
     publishSkillFrom: (name: string, source: string, version: string) => `${name} · ${source}, тег ${version}`,
     publishSkillOwner: (version: string) => `версия ${version} (SKILL.md)`,
     publishScripts: "Запускает скрипты",
+    publishScriptPool: (pool: string, runner: string) =>
+      `пул ${pool}: ${({ ready: "раннер подключен", missing: "раннера нет" } as Record<string, string>)[runner] ?? "раннеры неизвестны"}`,
     publishScriptHidden: "модели не предлагается: endpoint неизвестен или не пускает агента",
     publishScriptFrom: (path: string, skill: string, commit: string) => `${skill}/${path}, коммит ${commit}`,
     publishScriptReads: (endpoints: string) => `читает ${endpoints}: все, что доступно их ключам в префиксах, кто бы ни запустил прогон`,

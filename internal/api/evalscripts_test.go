@@ -168,6 +168,11 @@ func TestEvalScripts(t *testing.T) {
 	if err := os.WriteFile(manifest, bytes.Replace(b, []byte("name: scripts-demo"), []byte("name: words-new"), 1), 0o644); err != nil {
 		t.Fatal(err)
 	}
+	conn := filepath.Join(renamed, "connections", "demo.yml")
+	b, _ = os.ReadFile(conn)
+	if err := os.WriteFile(conn, bytes.Replace(b, []byte("name: scripts-demo"), []byte("name: words-new"), 1), 0o644); err != nil {
+		t.Fatal(err)
+	}
 	other, err := pkg.Pack(renamed)
 	if err != nil {
 		t.Fatal(err)

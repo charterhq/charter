@@ -3,7 +3,9 @@ package publish
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/charterhq/charter/internal/driver"
@@ -91,13 +93,39 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject bool) error {
 	return nil
 }
 
-// FunctionSummaries are the package scripts of a publication as people confirm them: what code runs and
-// what it reads through the core with the keys of the installation. snap is the registry of integrations.
-func FunctionSummaries(stored []byte, agent string, snap *integration.Snapshot) []run.PublishFunction {
+// Installation is what a summary of scripts reads of the installation: the registry of integrations and
+// the runners connected now.
+type Installation struct {
+	Registry *integration.Snapshot
+	// Runners are the runtimes of the runners connected now, by pool; nil – not known on this replica.
+	Runners map[string][]string
+}
+
+// runner says whether a pool has a connected runner with the runtime: ready, missing, or unknown.
+func (in Installation) runner(pool, runtime string) string {
+	if in.Runners == nil {
+		return "unknown"
+	}
+	if slices.Contains(in.Runners[pool], runtime) {
+		return "ready"
+	}
+	return "missing"
+}
+
+// FunctionSummaries are the package scripts of a publication as people confirm them: what code runs, on
+// which pools and what it reads through the core with the keys of the installation.
+func FunctionSummaries(stored []byte, agent string, in Installation) []run.PublishFunction {
+	snap := in.Registry
 	out := []run.PublishFunction{}
 	for _, f := range Functions(stored) {
 		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
-			Runtime: f.Runtime, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
+			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
+		for _, pool := range snap.PoolsOf(agent) {
+			s.Pools = append(s.Pools, run.PublishPool{Name: pool, Runner: in.runner(pool, f.Runtime)})
+		}
+		if snap != nil && len(s.Pools) == 0 {
+			s.Visible, s.Reason = false, "no_pool"
+		}
 		for _, name := range f.Endpoints {
 			pe := run.PublishEndpoint{Name: name, Prefixes: []string{}, Methods: []string{}}
 			var e *integration.Endpoint
@@ -107,7 +135,7 @@ func FunctionSummaries(stored []byte, agent string, snap *integration.Snapshot) 
 			if e != nil {
 				pe.Origin, pe.Prefixes, pe.Methods, pe.Secret = e.Origin, append(pe.Prefixes, e.Prefixes...), []string{"GET", "HEAD"}, e.Auth.Secret
 			}
-			if e == nil || !e.Admits(agent) {
+			if (e == nil || !e.Admits(agent)) && s.Visible {
 				s.Visible, s.Reason = false, "endpoint_unknown"
 			}
 			s.Endpoints = append(s.Endpoints, pe)
@@ -120,15 +148,29 @@ func FunctionSummaries(stored []byte, agent string, snap *integration.Snapshot) 
 	return out
 }
 
-// FunctionWarnings are what a publication should know of the endpoints of its scripts: an endpoint the
-// registry does not know or that does not let the agent in hides the function from the model.
-func FunctionWarnings(stored []byte, agent string, snap *integration.Snapshot) []string {
+// FunctionWarnings are what a publication should know of its scripts in this installation: no pool runs
+// them or no runner of their runtime is connected, an endpoint is unknown or does not let the agent in.
+// None stops a publication.
+func FunctionWarnings(stored []byte, agent string, in Installation) []string {
 	var out []string
-	for _, f := range FunctionSummaries(stored, agent, snap) {
+	for _, f := range FunctionSummaries(stored, agent, in) {
+		if f.Reason == "no_pool" {
+			out = append(out, fmt.Sprintf("%s: no pool of runners (scripts.pools) takes calls of %s (no_pool): the model is not offered the function", f.Name, agent))
+		}
+		var missing []string
+		for _, p := range f.Pools {
+			if p.Runner == "missing" {
+				missing = append(missing, p.Name)
+			}
+		}
+		if len(missing) > 0 && len(missing) == len(f.Pools) {
+			out = append(out, fmt.Sprintf("%s: no runner with %s is connected in pools %s (runner_missing): calls fail until one connects",
+				f.Name, f.Runtime, strings.Join(missing, ", ")))
+		}
 		for _, e := range f.Endpoints {
 			if e.Origin == "" {
 				out = append(out, fmt.Sprintf("%s: endpoint %s is not in http_endpoints (endpoint_unknown): the model is not offered the function", f.Name, e.Name))
-			} else if snap != nil && !snap.Endpoints[e.Name].Admits(agent) {
+			} else if in.Registry != nil && !in.Registry.Endpoints[e.Name].Admits(agent) {
 				out = append(out, fmt.Sprintf("%s: endpoint %s does not let %s in (endpoint_unknown): the model is not offered the function", f.Name, e.Name, agent))
 			}
 		}

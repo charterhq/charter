@@ -59,7 +59,7 @@ func TestCheckFunctions(t *testing.T) {
 	if err := publish.CheckFunctions(stored(t, src), rules, true); err != nil {
 		t.Fatalf("a skill source script from an object: %v", err)
 	}
-	if s := publish.FunctionSummaries(stored(t, src), "qa", nil); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||
+	if s := publish.FunctionSummaries(stored(t, src), "qa", publish.Installation{}); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||
 		!s[0].Visible || s[0].Note != "" {
 		t.Fatalf("summary %+v", s)
 	}
@@ -72,27 +72,49 @@ func TestFunctionEndpoints(t *testing.T) {
 	snap := integration.NewSnapshot(integration.Snapshot{Endpoints: map[string]*integration.Endpoint{
 		"wiki": {Name: "wiki", Origin: "https://wiki.example.com:443", Prefixes: []string{"/rest/api/"},
 			Auth: integration.Auth{Type: "header", Secret: "wiki-token"}, Agents: []string{"qa"}},
-	}})
+	}, Pools: map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{"qa", "other"}}}})
+	in := publish.Installation{Registry: snap, Runners: map[string][]string{"qa": {"python3"}}}
 	f := driver.ScriptFunction{Name: "trace", Runtime: "python3", Endpoints: []string{"wiki"}}
-	s := publish.FunctionSummaries(stored(t, f), "qa", snap)
-	if len(s) != 1 || !s[0].Visible || s[0].Note == "" || len(s[0].Endpoints) != 1 {
+	s := publish.FunctionSummaries(stored(t, f), "qa", in)
+	if len(s) != 1 || !s[0].Visible || s[0].Note == "" || len(s[0].Endpoints) != 1 || len(s[0].Pools) != 1 || s[0].Pools[0].Runner != "ready" {
 		t.Fatalf("summary: %+v", s)
 	}
 	if e := s[0].Endpoints[0]; e.Origin != "https://wiki.example.com:443" || e.Secret != "wiki-token" || strings.Join(e.Methods, ",") != "GET,HEAD" ||
 		strings.Join(e.Prefixes, ",") != "/rest/api/" {
 		t.Fatalf("endpoint: %+v", e)
 	}
-	if w := publish.FunctionWarnings(stored(t, f), "qa", snap); len(w) != 0 {
+	if w := publish.FunctionWarnings(stored(t, f), "qa", in); len(w) != 0 {
 		t.Fatalf("warnings of a known endpoint: %v", w)
 	}
 	for agent, fn := range map[string]driver.ScriptFunction{
 		"other": f, // the endpoint does not let the agent in
 		"qa":    {Name: "trace", Runtime: "python3", Endpoints: []string{"nope"}},
 	} {
-		s := publish.FunctionSummaries(stored(t, fn), agent, snap)
-		w := publish.FunctionWarnings(stored(t, fn), agent, snap)
+		s := publish.FunctionSummaries(stored(t, fn), agent, in)
+		w := publish.FunctionWarnings(stored(t, fn), agent, in)
 		if s[0].Visible || s[0].Reason != "endpoint_unknown" || len(w) != 1 || !strings.Contains(w[0], "endpoint_unknown") {
 			t.Fatalf("%s %v: summary %+v warnings %v", agent, fn.Endpoints, s, w)
 		}
+	}
+}
+
+// The pools of a script and their runners: ready, missing – a warning runner_missing, no pool – the
+// function is not offered and the publication warns no_pool.
+func TestFunctionPools(t *testing.T) {
+	snap := integration.NewSnapshot(integration.Snapshot{Pools: map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{"qa"}}}})
+	f := driver.ScriptFunction{Name: "count", Runtime: "python3"}
+	missing := publish.Installation{Registry: snap, Runners: map[string][]string{"qa": {"node"}}}
+	s := publish.FunctionSummaries(stored(t, f), "qa", missing)
+	w := publish.FunctionWarnings(stored(t, f), "qa", missing)
+	if s[0].Pools[0].Runner != "missing" || !s[0].Visible || len(w) != 1 || !strings.Contains(w[0], "runner_missing") {
+		t.Fatalf("no runner of the runtime: %+v %v", s, w)
+	}
+	s = publish.FunctionSummaries(stored(t, f), "other", missing)
+	w = publish.FunctionWarnings(stored(t, f), "other", missing)
+	if s[0].Visible || s[0].Reason != "no_pool" || len(w) != 1 || !strings.Contains(w[0], "no_pool") {
+		t.Fatalf("an agent of no pool: %+v %v", s, w)
+	}
+	if s := publish.FunctionSummaries(stored(t, f), "qa", publish.Installation{Registry: snap}); s[0].Pools[0].Runner != "unknown" {
+		t.Fatalf("runners not known here: %+v", s)
 	}
 }

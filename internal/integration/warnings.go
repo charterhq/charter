@@ -73,11 +73,6 @@ func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) 
 			out = append(out, w)
 		}
 	}
-	for _, sc := range scenarios {
-		if slices.ContainsFunc(sc.Tools, func(t string) bool { return strings.HasPrefix(t, ScriptRef+".") }) && len(s.PoolsOf(agent)) == 0 {
-			add("package scripts: no pool of runners (scripts.pools) takes calls of %s: the model is not offered them", agent)
-		}
-	}
 	if s.Empty() {
 		return out
 	}

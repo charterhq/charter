@@ -456,6 +456,8 @@ export const en = {
     publishSkillFrom: (name: string, source: string, version: string) => `${name} · ${source}, tag ${version}`,
     publishSkillOwner: (version: string) => `version ${version} (SKILL.md)`,
     publishScripts: "Runs scripts",
+    publishScriptPool: (pool: string, runner: string) =>
+      `pool ${pool}: ${({ ready: "a runner is connected", missing: "no runner connected" } as Record<string, string>)[runner] ?? "runners unknown"}`,
     publishScriptHidden: "not offered to the model: an endpoint is unknown or does not let the agent in",
     publishScriptFrom: (path: string, skill: string, commit: string) => `${skill}/${path}, commit ${commit}`,
     publishScriptReads: (endpoints: string) => `reads ${endpoints}: everything their keys allow under the prefixes, whoever starts the run`,
