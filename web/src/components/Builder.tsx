@@ -13,7 +13,15 @@ export default function Builder() {
   const total = counted(d).length;
   const filled = total - d.missing.length;
   return (
-    <main className="flex min-h-0 flex-1 flex-col gap-3 p-3 lg:grid lg:grid-cols-[minmax(300px,1fr)_minmax(0,2fr)] lg:gap-4 lg:p-4">
+    // another draft being read: this one stays, dimmed after a beat (a quick switch never dims), and the
+    // next one replaces it whole
+    <main
+      aria-busy={d.switching || undefined}
+      className={cn(
+        "flex min-h-0 flex-1 flex-col gap-3 p-3 transition-opacity duration-200 lg:grid lg:grid-cols-[minmax(300px,1fr)_minmax(0,2fr)] lg:gap-4 lg:p-4",
+        d.switching && "pointer-events-none opacity-60 delay-200",
+      )}
+    >
       <div role="tablist" aria-label={t.app.tabs} className="grid shrink-0 grid-cols-2 gap-1 rounded-lg border bg-surface p-1 lg:hidden">
         {(
           [

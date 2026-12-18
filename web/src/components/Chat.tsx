@@ -25,7 +25,7 @@ import { Boat } from "./Mascot";
 import { locale, useT, type Messages } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
-import { fieldOf, focusField, label, openRoom, rate, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { fieldOf, focusField, label, openRoom, prefetchRooms, rate, say, selectRoom, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { Feedback } from "@/components/blocks/Feedback";
 import { cn } from "@/lib/utils";
 
@@ -72,6 +72,8 @@ function RoomSwitcher({ rooms, current, live }: { rooms: Room[]; current: string
       trigger={
         <button
           type="button"
+          onPointerEnter={prefetchRooms}
+          onFocus={prefetchRooms}
           className="flex max-w-full min-w-0 items-center gap-2 rounded-md px-2 py-1 text-[13px] font-medium text-muted-foreground hover:bg-surface hover:text-foreground data-[state=open]:bg-surface data-[state=open]:text-foreground"
         >
           <span
@@ -160,6 +162,8 @@ function RoomThread({ room }: { room: Room }) {
   const d = useDraft();
   const t = useT();
   const att = useAttachments(d.id, room.id);
+  // a room opens with its messages already read: they are there at once, only new answers fade in
+  const [seen] = useState(() => new Set(room.messages.map((m) => m.message_id || `seq-${m.seq}`)));
   const runtime = useExternalStoreRuntime<Message>({
     messages: room.messages,
     isRunning: room.running,
@@ -196,7 +200,7 @@ function RoomThread({ room }: { room: Room }) {
                     )}
                   </MessagePrimitive.Root>
                 ) : (
-                  <MessagePrimitive.Root className="animate-[fade-in_.2s_ease-out]">
+                  <MessagePrimitive.Root className={seen.has(message.id) ? undefined : "animate-[fade-in_.2s_ease-out]"}>
                     <Bot>
                       <AnswerParts run={room.run} />
                       <AnswerRating roomId={room.id} />

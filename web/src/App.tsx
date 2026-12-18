@@ -10,7 +10,7 @@ import { Hello, greeted } from "./components/Hello";
 import { Plus } from "lucide-react";
 import { useT } from "./i18n";
 import { ApiError, authConfig, login, status, tokenLogin, type AuthConfig } from "./lib/api";
-import { boot, draft, newAgent, useDraft } from "./lib/store";
+import { boot, draft, followAddress, newAgent, useDraft } from "./lib/store";
 import { replaceParams, useSearch } from "./lib/url";
 
 const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
@@ -86,6 +86,40 @@ export default function App() {
   useEffect(() => {
     void boot();
   }, []);
+  // a draft named in the address later (a wait or an object opened from another section) opens
+  const askedDraft = search.get("draft");
+  useEffect(() => followAddress(askedDraft), [askedDraft]);
+  // Coming to the builder for another draft (a wait or an object opened from Agents) is an entry into
+  // the section: one loading screen until that draft is read, not the last draft for a moment.
+  const [lastView, setLastView] = useState(view);
+  const [arrived, setArrived] = useState(false);
+  if (lastView !== view) {
+    setLastView(view);
+    setArrived(view === "builder");
+  }
+  const otherDraft = !!askedDraft && askedDraft !== d.id && d.status === "ready";
+  if (arrived && !otherDraft) setArrived(false);
+  const waitDraft = view === "builder" && arrived && otherDraft;
+
+  // The platform sees what the installation is missing (a strip under the bar); others get 403 and see
+  // nothing. It is asked at the start, beside the person, and the first screen of every section
+  // waits for it (1.5 s at most), so the strip comes with the screen instead of pushing it down later.
+  const [modelMissing, setModelMissing] = useState<string[]>();
+  const [modelKnown, setModelKnown] = useState(false);
+  useEffect(() => {
+    let live = true;
+    const known = () => live && setModelKnown(true);
+    status()
+      .then((s) => live && setModelMissing(s.drivers.model.configured ? undefined : s.drivers.model.missing))
+      .catch(() => live && setModelMissing(undefined))
+      .finally(known);
+    const id = window.setTimeout(known, 1500);
+    return () => {
+      live = false;
+      window.clearTimeout(id);
+    };
+  }, [d.me]);
+  const waitModel = d.status !== "login" && !modelKnown;
 
   // The first screen waits for the draft and the messages of its open conversation, so the builder
   // appears whole instead of panel by panel. Later loads (another draft) draw as they come.
@@ -104,7 +138,7 @@ export default function App() {
   useEffect(() => {
     if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
   }, [d.platform]);
-  if (!settled && d.status !== "loading" && (d.status !== "ready" || (room?.loaded && Builder))) setSettled(true);
+  if (!settled && d.status !== "loading" && !waitModel && (d.status !== "ready" || ((room?.loaded || !d.rooms.length) && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
   useEffect(() => {
     if (d.status !== "ready" || settled) return;
@@ -143,14 +177,6 @@ export default function App() {
   }, [reduceMotion]);
 
   // The platform sees what the installation is missing; others get 403 and see nothing.
-  const [modelMissing, setModelMissing] = useState<string[]>();
-  const inside = d.status === "ready" || d.status === "empty";
-  useEffect(() => {
-    if (!inside) return;
-    status()
-      .then((s) => setModelMissing(s.drivers.model.configured ? undefined : s.drivers.model.missing))
-      .catch(() => setModelMissing(undefined));
-  }, [inside]);
 
   // ⌘K opens the palette from anywhere, before its code is loaded too.
   const [paletteUsed, setPaletteUsed] = useState(false);
@@ -202,17 +228,19 @@ export default function App() {
           onDark={setDark}
           reduceMotion={reduceMotion}
           onReduceMotion={setReduceMotion}
-          modelMissing={inside ? modelMissing : undefined}
+          modelMissing={d.status !== "login" ? modelMissing : undefined}
           platform={d.platform}
         />
         {view === "builder" && d.status === "empty" ? (
           <FirstAgent />
         ) : view === "builder" && d.status !== "ready" ? (
           <Gate />
-        ) : view === "builder" && !settled ? (
+        ) : (view === "builder" && !settled) || waitDraft ? (
           <Loading />
         ) : view === "builder" ? (
           Builder ? <Builder /> : <Loading />
+        ) : waitModel ? (
+          <Loading />
         ) : d.status === "login" || (d.status === "error" && !d.me) ? (
           // the other sections need the person too: the login or a core that did not answer, as in the builder
           <Gate />
