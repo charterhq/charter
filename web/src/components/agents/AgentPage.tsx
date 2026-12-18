@@ -9,8 +9,9 @@ import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
 import type { Connection, Nodes, ObjectRow, ScenarioAccess, Topology as Topo } from "./topo-data";
-import { agentSwitch, type AgentRow } from "./types";
+import { agentSwitch, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
+import { cn } from "@/lib/utils";
 import "./topo.css";
 
 // The page of an agent (spec 012, stories 3–7): the head with the cube, the switch and the menu, then the
@@ -31,8 +32,10 @@ export function AgentPage({
   onBack,
   initial,
   live,
+  waits,
 }: {
   live?: Live;
+  waits?: WaitRow[];
   agent: AgentRow;
   topo?: Topo;
   nodes?: Nodes;
@@ -59,7 +62,7 @@ export function AgentPage({
 
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
+      <div className={cn("mx-auto w-full max-w-6xl px-4 py-5 transition-[margin] duration-300 md:px-6 md:py-8", node && "xl:mr-[25rem] xl:w-[calc(100%-25rem)]")}>
         <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
           <ArrowLeft size={15} /> {av.title}
         </button>
@@ -133,12 +136,9 @@ export function AgentPage({
                 nodes={nodes}
                 access={access}
                 live={live}
+                waits={waits}
                 selected={selected}
                 onNode={(n) => setSelected(selected === n ? undefined : n)}
-                onStage={(id) => {
-                  setStage(id);
-                  setTab("objects");
-                }}
               />
             ) : (
               <div className="grid place-items-center py-16">

@@ -25,7 +25,7 @@ export function NodePanel({ node, access, fallback, onClose, onAccess }: { node:
   }, [onClose]);
   return (
     <>
-      <div className="fixed inset-0 z-40 bg-black/20 lg:bg-transparent" onClick={onClose} aria-hidden />
+      <div className="fixed inset-0 z-40 bg-black/20 lg:bg-transparent xl:hidden" onClick={onClose} aria-hidden />
       <aside
         aria-label={node.label || node.name}
         className="crew-panel fixed inset-x-0 bottom-0 z-50 max-h-[88dvh] overflow-y-auto rounded-t-2xl border bg-popover p-5 shadow-floating lg:inset-x-auto lg:top-4 lg:right-4 lg:bottom-4 lg:max-h-none lg:w-[24rem] lg:rounded-xl"

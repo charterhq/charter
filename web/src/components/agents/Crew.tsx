@@ -1,26 +1,36 @@
 import { Check, CircleAlert, CornerDownRight, Hand } from "lucide-react";
-import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import * as PopoverPrimitive from "@radix-ui/react-popover";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Popover, PopoverContent } from "../arc/popover/popover";
+import { Collapse } from "../blocks/Collapse";
+import { Shimmer } from "../blocks/Shimmer";
 import { Cube } from "./Cube";
+import { Peek } from "./Peek";
 import type { Nodes, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
-import type { AgentRow } from "./types";
+import type { AgentRow, WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import "./crew.css";
 
 // The overview of an agent as one live tree (spec 012, story 3; the look after affectUI agent-crew, our own
 // code): the agent on top, its scenarios under it, the systems each scenario reaches under that. Every
-// card says what it does right now; a pulse runs down the line to whoever works; a card that waits for a
-// person turns amber. Lines are measured from the cards, so the tree reflows with the width.
+// card says what it does right now; a card that waits for a person turns amber. Lines stay still: only an
+// event moves them – a scenario starts, a scenario calls a system – and then a light runs down the line once
+// and the card it reaches lights up from that side. Lines are measured from the cards, so the tree reflows
+// with the width; on a narrow screen every level hangs off a line on the left.
 
 export type Live = {
   // what a running scenario does now and how far its run has gone (steps of max_steps)
-  scenarios: Record<string, { doing?: string; step?: number; handoff?: { to: string; what: string } }>;
+  // elapsed: seconds the run has gone; cost: dollars it spent so far
+  scenarios: Record<string, { doing?: string; step?: number; elapsed?: number; cost?: number; handoff?: { to: string; what: string } }>;
   // a system a scenario is calling right now
   calling?: { scenario: string; system: string };
 };
 
 const HUES = ["violet", "sky", "green", "amber", "rose", "teal", "orchid"] as const;
-type Hue = (typeof HUES)[number];
+type Hue = (typeof HUES)[number] | "graphite";
+const ROOT = "@root";
+const hueVar = (h: Hue) => (h === "graphite" ? "var(--muted-foreground)" : `var(--crew-${h})`);
 
 type System = { name: string; functions: string[]; state: "read" | "change" | "missing" | "builtin" };
 
@@ -49,155 +59,366 @@ function systemsOf(s: TopoScenario, access?: ScenarioAccess): System[] {
   return [...by.values()];
 }
 
+const reduced = () => document.documentElement.classList.contains("reduce-motion") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+type Link = { id: string; d: string; hue: Hue; from: Hue; on: boolean; dot: [number, number]; side: "top" | "left" };
+type Light = { key: number; link: string; to: string };
+
 export function Crew({
   agent,
   topo,
   nodes,
   access = [],
   live,
+  waits = [],
   selected,
   onNode,
-  onStage,
 }: {
   agent: AgentRow;
   topo: Topology;
   nodes?: Nodes;
   access?: ScenarioAccess[];
   live?: Live;
+  waits?: WaitRow[];
   selected?: string;
   onNode?: (name: string) => void;
-  onStage?: (id: string) => void;
 }) {
   const t = useT();
   const c = t.crew;
   const box = useRef<HTMLDivElement>(null);
-  const [paths, setPaths] = useState<{ id: string; d: string; hue: Hue; on: boolean }[]>([]);
+  const [links, setLinks] = useState<Link[]>([]);
+  const [size, setSize] = useState({ w: 0, h: 0 });
+  const linksRef = useRef<Link[]>([]);
+  const shapeRef = useRef("");
+  const [lights, setLights] = useState<Light[]>([]);
+  // the card whose popover is open; on a phone the same body comes up as a sheet
+  const [peek, setPeek] = useState<string>();
+  const narrow = useNarrow();
+  const [got, setGot] = useState<Record<string, { n: number; side: Link["side"] }>>({});
 
   const scenarios = [...topo.scenarios].sort((a, b) => order(a) - order(b));
   const counter = (n: string) => nodes?.scenarios.find((s) => s.scenario === n);
   const working = scenarios.filter((s) => (counter(s.name)?.running ?? 0) > 0).length;
 
-  // lines: from the bottom of the root to the top of each scenario card, an elbow with rounded corners
+  // Lines, measured by offsets and not by getBoundingClientRect: a card that comes in with a transform
+  // must not bend them. Wide: the agent hangs its scenarios on elbows from the middle of its bottom edge.
+  // Narrow, and from a scenario to its systems: a line down from under the parent's icon, turning into
+  // the middle of the child's icon row. Every line starts at a dot on the parent's edge.
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;
+    const at = (n: HTMLElement) => {
+      let x = 0;
+      let y = 0;
+      for (let p: HTMLElement | null = n; p && p !== el; p = p.offsetParent as HTMLElement | null) {
+        x += p.offsetLeft;
+        y += p.offsetTop;
+      }
+      return { x, y, w: n.offsetWidth, h: n.offsetHeight };
+    };
     const draw = () => {
-      const base = el.getBoundingClientRect();
-      const root = el.querySelector<HTMLElement>("[data-crew-root]");
-      if (!root) return;
-      const r = root.getBoundingClientRect();
-      const x0 = r.left + r.width / 2 - base.left;
-      const y0 = r.bottom - base.top;
-      const out: typeof paths = [];
-      el.querySelectorAll<HTMLElement>("[data-crew-child]").forEach((ch) => {
-        const b = ch.getBoundingClientRect();
-        const x1 = b.left + b.width / 2 - base.left;
-        const y1 = b.top - base.top;
-        // a child in a lower row: the line runs down the side of the row above
-        const mid = y0 + Math.min(28, (y1 - y0) / 2);
-        const rad = Math.min(10, Math.abs(x1 - x0) / 2, (y1 - mid) / 2);
-        const dir = Math.sign(x1 - x0);
-        const d =
-          Math.abs(x1 - x0) < 1
-            ? `M${x0} ${y0} V${y1}`
-            : `M${x0} ${y0} V${mid - rad} Q${x0} ${mid} ${x0 + dir * rad} ${mid} H${x1 - dir * rad} Q${x1} ${mid} ${x1} ${mid + rad} V${y1}`;
-        out.push({ id: ch.dataset.crewChild!, d, hue: ch.dataset.hue as Hue, on: ch.dataset.on === "1" });
+      const wide = el.offsetWidth >= 768;
+      const card = new Map<string, HTMLElement>();
+      el.querySelectorAll<HTMLElement>("[data-crew-node]").forEach((n) => card.set(n.dataset.crewNode!, n));
+      const level = el.querySelector<HTMLElement>("[data-crew-level]");
+      const levelTop = level ? at(level).y : 0;
+      const out: Link[] = [];
+      card.forEach((child, id) => {
+        const pid = child.dataset.crewParent;
+        const parent = pid ? card.get(pid) : undefined;
+        if (!parent || !pid) return;
+        const p = at(parent);
+        const ch = at(child);
+        const hue = (parent.dataset.hue ?? "graphite") as Hue;
+        const on = child.dataset.on === "1";
+        if (wide && pid === ROOT) {
+          const x0 = p.x + p.w / 2;
+          const y0 = p.y + p.h;
+          const x1 = ch.x + ch.w / 2;
+          const y1 = ch.y;
+          const mid = Math.round(y0 + (Math.min(levelTop, y1) - y0) / 2);
+          const dx = x1 - x0;
+          const dir = Math.sign(dx);
+          const r1 = Math.max(0, Math.min(10, Math.abs(dx) / 2, (mid - y0) / 2));
+          const r2 = Math.max(0, Math.min(10, Math.abs(dx) / 2, (y1 - mid) / 2));
+          const d =
+            Math.abs(dx) < 1
+              ? `M${x0} ${y0}V${y1}`
+              : `M${x0} ${y0}V${mid - r1}Q${x0} ${mid} ${x0 + dir * r1} ${mid}H${x1 - dir * r2}Q${x1} ${mid} ${x1} ${mid + r2}V${y1}`;
+          out.push({ id: `${pid}>${id}`, d, hue: (child.dataset.hue ?? hue) as Hue, from: hue, on, dot: [x0, y0], side: "top" });
+          return;
+        }
+        const pi = parent.querySelector<HTMLElement>("[data-crew-icon]");
+        const ci = child.querySelector<HTMLElement>("[data-crew-icon]");
+        const x0 = pi ? at(pi).x + pi.offsetWidth / 2 : p.x + 28;
+        const y0 = p.y + p.h;
+        const x1 = ch.x;
+        const y1 = ci ? at(ci).y + ci.offsetHeight / 2 : ch.y + 24;
+        const r = Math.max(0, Math.min(10, (x1 - x0) / 2, (y1 - y0) / 2));
+        const d = x1 - x0 < 2 ? `M${x0} ${y0}V${ch.y}` : `M${x0} ${y0}V${y1 - r}Q${x0} ${y1} ${x0 + r} ${y1}H${x1}`;
+        out.push({ id: `${pid}>${id}`, d, hue: pid === ROOT ? ((child.dataset.hue ?? hue) as Hue) : hue, from: hue, on, dot: [x0, y0], side: "left" });
       });
-      setPaths(out);
+      linksRef.current = out;
+      // Geometry goes straight into the DOM, in the frame the cards moved in: through React state the
+      // lines would land a frame later and trail the cards. State changes only when lines come or go.
+      const shape = JSON.stringify(out.map((l) => [l.id, l.hue, l.from, l.on]));
+      for (const l of out) {
+        el.querySelector(`path[data-link="${CSS.escape(l.id)}"]`)?.setAttribute("d", l.d);
+        const dot = el.querySelector(`circle[data-dot="${CSS.escape(l.id.split(">")[0])}"]`);
+        dot?.setAttribute("cx", String(l.dot[0]));
+        dot?.setAttribute("cy", String(l.dot[1]));
+      }
+      if (shape !== shapeRef.current) {
+        shapeRef.current = shape;
+        setLinks(out);
+      }
+      setSize((s) => (s.w === el.scrollWidth && s.h === el.scrollHeight ? s : { w: el.scrollWidth, h: el.scrollHeight }));
     };
     draw();
+    // the box grows with a card that grows; a card that changes alone (its foot opens) is watched too
     const ro = new ResizeObserver(draw);
     ro.observe(el);
+    el.querySelectorAll("[data-crew-node]").forEach((n) => ro.observe(n));
     return () => ro.disconnect();
-  }, [topo, nodes]);
+  }, [topo, nodes, access]);
 
-  const stages = topo.object?.stages ?? [];
+  // Events out of the live feed: a scenario that starts, a call into a system, a handoff to a system.
+  const prev = useRef<Live | undefined>(undefined);
+  const seq = useRef(0);
+  useEffect(() => {
+    const was = prev.current;
+    prev.current = live;
+    if (!live || !was) return;
+    const fire: { link: string; to: string }[] = [];
+    for (const [name, now] of Object.entries(live.scenarios)) {
+      const before = was.scenarios[name];
+      if (!before || (now.step ?? 0) < (before.step ?? 0)) fire.push({ link: `${ROOT}>${name}`, to: name });
+      const h = now.handoff;
+      if (h && (h.to !== before?.handoff?.to || h.what !== before?.handoff?.what)) fire.push({ link: `${name}>${name}/${h.to}`, to: `${name}/${h.to}` });
+    }
+    const call = live.calling;
+    if (call && (call.scenario !== was.calling?.scenario || call.system !== was.calling?.system)) {
+      const to = `${call.scenario}/${call.system}`;
+      if (!fire.some((f) => f.to === to)) fire.push({ link: `${call.scenario}>${to}`, to });
+    }
+    const known = fire.filter((f) => linksRef.current.some((l) => l.id === f.link));
+    if (!known.length) return;
+    if (reduced()) return;
+    setLights((ls) => [...ls.slice(-8), ...known.map((f) => ({ key: ++seq.current, ...f }))]);
+  }, [live]);
+
+  const arrive = (l: Light) => {
+    const side = linksRef.current.find((x) => x.id === l.link)?.side ?? "top";
+    setGot((g) => ({ ...g, [l.to]: { n: (g[l.to]?.n ?? 0) + 1, side } }));
+  };
+  const done = (l: Light) => setLights((ls) => ls.filter((x) => x.key !== l.key));
+
+  // a dot where lines leave a card, one per parent: all its lines leave from the same point
+  const dots = new Map<string, { at: [number, number]; hue: Hue; on: boolean }>();
+  for (const l of links) {
+    const k = l.id.split(">")[0];
+    dots.set(k, { at: l.dot, hue: l.from, on: (dots.get(k)?.on ?? false) || l.on });
+  }
+
+  const waiting = scenarios.filter((s) => (counter(s.name)?.waiting ?? 0) > 0).length;
+  // The root is the agent at work, not its name again (the page header has that): what goes on now over
+  // all scenarios, the runs of the day, and the last thing it handed on. A click leads to what waits.
+  const all = nodes?.scenarios ?? [];
+  const total = {
+    running: all.reduce((a, x) => a + x.running, 0),
+    waiting: all.reduce((a, x) => a + x.waiting, 0),
+    runs: all.reduce((a, x) => a + x.day_runs, 0),
+    failed: all.reduce((a, x) => a + x.day_failed, 0),
+  };
+  const busy = Object.entries(live?.scenarios ?? {}).find(([name, x]) => x.doing && (counter(name)?.running ?? 0) > 0);
+  const now = busy && ([busy[0], busy[1].doing!] as const);
+  const statusOf = (s: TopoScenario): Status => {
+    const cnt = counter(s.name);
+    return (cnt?.running ?? 0) > 0 ? "working" : (cnt?.waiting ?? 0) > 0 ? "waiting" : (cnt?.day_failed ?? 0) > 0 && !cnt?.day_runs ? "failed" : "idle";
+  };
+  const maxOf = (s: TopoScenario) => {
+    const m = s.rail.find((x) => x.step === "model");
+    return m && "max_steps" in m ? (m.max_steps ?? 0) : 0;
+  };
+  const iconOf = (s: TopoScenario, busy: boolean) => (s.kind === "transition" ? <Hand size={14} /> : <Pixels seed={s.name} busy={busy} />);
+  // what the popover of a scenario says: the run now, what waits, or the last run and the day
+  const peekOf = (s: TopoScenario, i: number) => {
+    const cnt = counter(s.name);
+    const l = live?.scenarios[s.name];
+    const running = (cnt?.running ?? 0) > 0;
+    const call = live?.calling?.scenario === s.name ? live.calling.system : undefined;
+    return (
+      <Peek
+        title={s.label || s.name}
+        sub={sub(s, t)}
+        hue={hueVar(HUES[i % HUES.length])}
+        icon={iconOf(s, running)}
+        run={
+          running
+            ? {
+                doing: l?.doing ?? c.running,
+                step: l?.step ?? 1,
+                max: maxOf(s) || (l?.step ?? 1),
+                elapsed: l?.elapsed,
+                cost: l?.cost,
+                call: call ? { system: call, what: l?.handoff?.to === call ? l.handoff.what : undefined } : undefined,
+              }
+            : undefined
+        }
+        waits={waits.filter((w) => w.agent.name === agent.name)}
+        waiting={cnt?.waiting ?? 0}
+        rest={{ last: cnt?.last_run_at ? ago(cnt.last_run_at, t) : c.never, day: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
+        onJournal={() => {}}
+        onStop={running ? () => {} : undefined}
+        onHow={() => {
+          setPeek(undefined);
+          onNode?.(s.name);
+        }}
+      />
+    );
+  };
+  const peekIndex = scenarios.findIndex((s) => s.name === peek);
+  const lastAt = all.map((x) => x.last_run_at).filter((x): x is string => !!x).sort().at(-1);
+  // the root's popover: every run going on (a row opens its scenario), what waits, the day
+  const rootPeek = () => (
+    <Peek
+      title={c.root.title}
+      sub={[total.running ? c.root.runs(total.running) : c.resting, total.waiting ? c.root.wait(total.waiting) : ""].filter(Boolean).join(" · ")}
+      hue={hueVar("graphite")}
+      icon={<Cube name={agent.name} color={agent.color} state={agent.state} size={20} />}
+      runs={scenarios.flatMap((s, i) => {
+        if (!((counter(s.name)?.running ?? 0) > 0)) return [];
+        const l = live?.scenarios[s.name];
+        return [{ name: s.name, label: s.label || s.name, doing: l?.doing ?? c.running, step: l?.step ?? 1, max: maxOf(s) || (l?.step ?? 1), hue: hueVar(HUES[i % HUES.length]) }];
+      })}
+      onOpen={(name) => setPeek(name)}
+      waits={waits.filter((w) => w.agent.name === agent.name)}
+      waiting={total.waiting}
+      rest={{ last: lastAt ? ago(lastAt, t) : c.never, day: c.day(total.runs, total.failed) }}
+      onJournal={() => {}}
+    />
+  );
+
+  let n = 0; // the order cards come in
   return (
-    <div className="crew">
-      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-2">
-        {stages.length > 0 && (
-          <ol className="flex min-w-0 flex-wrap items-center gap-1 text-[13px]">
-            {stages.map((s, i) => (
-              <li key={s.id} className="flex items-center gap-1">
-                {i > 0 && <span className="text-border">—</span>}
-                <button type="button" onClick={() => onStage?.(s.id)} className="rounded-md px-1.5 py-0.5 hover:bg-accent">
-                  <span className="text-muted-foreground">{s.title}</span> <span className="tabular-nums font-medium">{nodes?.stages.find((x) => x.id === s.id)?.objects ?? 0}</span>
-                </button>
-              </li>
-            ))}
-          </ol>
-        )}
-        <span className="ml-auto flex items-center gap-3 text-[13px]">
-          {working > 0 && <span className="text-info">{c.working(working)}</span>}
-          <span className="text-faint">{c.scenarios(scenarios.length)}</span>
-        </span>
+    <div className="crew" data-peek={peek ? "" : undefined}>
+      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+        {working > 0 && <span className="text-info">{c.working(working)}</span>}
+        {waiting > 0 && <span className="text-warning">{c.needYou(waiting)}</span>}
+        <span className="text-faint">{c.scenarios(scenarios.length)}</span>
       </div>
 
       <div ref={box} className="relative">
-        <svg className="pointer-events-none absolute inset-0 hidden h-full w-full overflow-visible md:block" aria-hidden>
-          {paths.map((p) => (
-            <g key={p.id} style={{ "--hue": `var(--crew-${p.hue})` } as CSSProperties}>
-              <path d={p.d} className={cn("crew-line", p.on && "crew-line-on")} />
-              {p.on && <circle r="3" className="crew-pulse" style={{ offsetPath: `path("${p.d}")` } as CSSProperties} />}
-            </g>
+        <svg className="pointer-events-none absolute top-0 left-0 overflow-visible" width={size.w} height={size.h} aria-hidden>
+          {links.map((l) => (
+            <path key={l.id} data-link={l.id} d={l.d} pathLength={1} className={cn("crew-line", l.on && "crew-line-on")} style={{ "--hue": hueVar(l.hue) } as CSSProperties} />
           ))}
+          {lights.map((l) => {
+            const link = linksRef.current.find((x) => x.id === l.link);
+            return link ? <Comet key={l.key} d={link.d} hue={link.hue} onArrive={() => arrive(l)} onDone={() => done(l)} /> : null;
+          })}
         </svg>
 
         <div className="flex justify-center">
-          <div data-crew-root className="w-full md:w-72">
+          <div className="w-full md:w-72">
+            <Popover open={!narrow && peek === ROOT} onOpenChange={(o) => !o && setPeek(undefined)}>
+            <PopoverPrimitive.Anchor asChild>
+            <div>
             <Card
+              node={ROOT}
+              order={n++}
+              got={got[ROOT]}
               hue="graphite"
               icon={<Cube name={agent.name} color={agent.color} state={agent.state} size={26} />}
-              title={agent.alias || agent.name}
-              sub={`${topo.version} · ${t.agentsView.modes[agent.mode || "shadow"] ?? ""}`}
-              status={agent.state === "working" ? "working" : agent.state === "waiting" ? "waiting" : agent.state === "broken" ? "failed" : "idle"}
-              doing={agent.now?.label ?? (agent.state === "waiting" ? c.waitsYou(agent.open?.waiting ?? 0) : c.resting)}
-              bar={{ value: agent.open?.running ?? 0, max: 10, label: c.concurrent(agent.open?.running ?? 0, 10) }}
-              foot={
-                live?.calling ? (
-                  <Handoff to={label(topo, live.calling.scenario)} what={live.calling.system} />
-                ) : undefined
-              }
+              title={c.root.title}
+              sub={[total.running ? c.root.runs(total.running) : c.resting, total.waiting ? c.root.wait(total.waiting) : ""].filter(Boolean).join(" · ")}
+              status={total.waiting ? "waiting" : total.running ? "working" : agent.state === "broken" ? "failed" : "idle"}
+              doing={now ? `${label(topo, now[0])}: ${now[1]}` : (agent.now?.label ?? c.root.quiet)}
+              bar={{ value: total.running, max: 10, quiet: true, label: c.day(total.runs, total.failed) }}
+              peeked={peek === ROOT}
+              selected={peek === ROOT}
+              onClick={() => setPeek((p) => (p === ROOT ? undefined : ROOT))}
+              foot={live?.calling ? <Handoff to={label(topo, live.calling.scenario)} what={live.calling.system} /> : undefined}
             />
+            </div>
+            </PopoverPrimitive.Anchor>
+            <PopoverContent
+              side="bottom"
+              align="center"
+              sideOffset={10}
+              className="w-[21rem]"
+              onOpenAutoFocus={(e) => e.preventDefault()}
+              onInteractOutside={(e) => (e.target as Element | null)?.closest?.(`[data-crew-node="${ROOT}"]`) && e.preventDefault()}
+            >
+              {rootPeek()}
+              <PopoverPrimitive.Arrow width={14} height={7} className="fill-[var(--arc-surface-raised)]" />
+            </PopoverContent>
+            </Popover>
           </div>
         </div>
 
-        <ul className="mt-6 grid gap-x-4 gap-y-6 md:mt-14 md:grid-cols-[repeat(auto-fit,minmax(15rem,1fr))]">
+        <ul data-crew-level className="mt-14 grid gap-y-14 md:mt-20 md:flex md:flex-wrap md:justify-center md:gap-x-4">
           {scenarios.map((s, i) => {
-            const n = counter(s.name);
+            const cnt = counter(s.name);
             const l = live?.scenarios[s.name];
             const hue = HUES[i % HUES.length];
-            const running = (n?.running ?? 0) > 0;
-            const waiting = (n?.waiting ?? 0) > 0;
+            const running = (cnt?.running ?? 0) > 0;
             const systems = systemsOf(s, access.find((a) => a.scenario === s.name));
-            const max = s.rail.find((x) => x.step === "model");
-            const maxSteps = max && "max_steps" in max ? (max.max_steps ?? 0) : 0;
+            const maxSteps = maxOf(s);
             return (
-              <li key={s.name} className="crew-branch relative min-w-0 pl-5 md:pl-0" style={{ "--hue": `var(--crew-${hue})` } as CSSProperties}>
-                <div data-crew-child={s.name} data-hue={hue} data-on={running ? "1" : "0"}>
-                  <Card
-                    hue={hue}
-                    selected={selected === s.name}
-                    onClick={() => onNode?.(s.name)}
-                    icon={s.kind === "transition" ? <Hand size={14} /> : <Pixels seed={s.name} />}
-                    title={s.label || s.name}
-                    sub={sub(s, t)}
-                    status={running ? "working" : waiting ? "waiting" : (n?.day_failed ?? 0) > 0 && !n?.day_runs ? "failed" : "idle"}
-                    doing={running ? (l?.doing ?? c.running) : waiting ? c.waitsYou(n!.waiting) : n?.last_run_at ? t.agentsView.lastRun(ago(n.last_run_at, t)) : c.never}
-                    bar={running && maxSteps ? { value: l?.step ?? 1, max: maxSteps, label: c.step(l?.step ?? 1, maxSteps) } : { value: 0, max: 1, label: c.day(n?.day_runs ?? 0, n?.day_failed ?? 0) }}
-                    foot={l?.handoff ? <Handoff to={l.handoff.to} what={l.handoff.what} /> : undefined}
-                  />
+              <li key={s.name} className="relative min-w-0 pl-11 md:max-w-[18rem] md:flex-[1_1_12rem] md:pl-0">
+                <Popover open={!narrow && peek === s.name} onOpenChange={(o) => !o && setPeek(undefined)}>
+                <PopoverPrimitive.Anchor asChild>
+                <div>
+                <Card
+                  node={s.name}
+                  parent={ROOT}
+                  on={running}
+                  order={n++}
+                  got={got[s.name]}
+                  hue={hue}
+                  selected={selected === s.name || peek === s.name}
+                  peeked={peek === s.name}
+                  onClick={() => setPeek((p) => (p === s.name ? undefined : s.name))}
+                  icon={iconOf(s, running)}
+                  title={s.label || s.name}
+                  sub={sub(s, t)}
+                  status={statusOf(s)}
+                  doing={running ? (l?.doing ?? c.running) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
+                  bar={running && maxSteps ? { value: l?.step ?? 1, max: maxSteps, label: c.step(l?.step ?? 1, maxSteps) } : { value: 0, max: 1, label: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
+                  foot={l?.handoff ? <Handoff to={l.handoff.to} what={l.handoff.what} /> : undefined}
+                />
                 </div>
+                </PopoverPrimitive.Anchor>
+                <PopoverContent
+                  side="bottom"
+                  align="center"
+                  sideOffset={10}
+                  className="w-[21rem]"
+                  onOpenAutoFocus={(e) => e.preventDefault()}
+                  // a click on the card itself toggles it; the popover must not close first and open again
+                  onInteractOutside={(e) => (e.target as Element | null)?.closest?.(`[data-crew-node="${CSS.escape(s.name)}"]`) && e.preventDefault()}
+                >
+                  {peekOf(s, i)}
+                  <PopoverPrimitive.Arrow width={14} height={7} className="fill-[var(--arc-surface-raised)]" />
+                </PopoverContent>
+                </Popover>
                 {systems.length > 0 && (
-                  <ul className="crew-sub mt-2 ml-4 space-y-2 border-l pl-4">
+                  <ul className="mt-12 space-y-2 pl-11">
                     {systems.map((sys) => {
+                      const id = `${s.name}/${sys.name}`;
                       const on = live?.calling?.scenario === s.name && live.calling.system === sys.name;
                       return (
-                        <li key={sys.name} className={cn("crew-elbow relative", on && "crew-elbow-on")}>
+                        <li key={sys.name}>
                           <Card
+                            node={id}
+                            parent={s.name}
+                            on={on}
+                            order={n++}
+                            got={got[id]}
                             hue={hue}
                             small
-                            icon={<Pixels seed={sys.name} />}
+                            icon={<Pixels seed={sys.name} busy={on} />}
                             title={sys.name}
                             status={on ? "working" : sys.state === "missing" ? "missing" : "idle"}
                             doing={sys.functions.join(", ")}
@@ -212,8 +433,89 @@ export function Crew({
             );
           })}
         </ul>
+
+        <svg className="pointer-events-none absolute top-0 left-0 z-10 overflow-visible" width={size.w} height={size.h} aria-hidden>
+          {[...dots].map(([k, d]) => (
+            <circle key={k} data-dot={k} cx={d.at[0]} cy={d.at[1]} r="3" className={cn("crew-dot", d.on && "crew-dot-on")} style={{ "--hue": hueVar(d.hue) } as CSSProperties} />
+          ))}
+        </svg>
       </div>
+      {narrow && peek && (peek === ROOT || peekIndex >= 0) && (
+        <Sheet onClose={() => setPeek(undefined)}>{peek === ROOT ? rootPeek() : peekOf(scenarios[peekIndex], peekIndex)}</Sheet>
+      )}
     </div>
+  );
+}
+
+// the popover's body on a phone: a sheet from the bottom over a dimmed page
+function Sheet({ onClose, children }: { onClose: () => void; children: ReactNode }) {
+  useEffect(() => {
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", esc);
+    return () => window.removeEventListener("keydown", esc);
+  }, [onClose]);
+  return (
+    <>
+      <div className="fixed inset-0 z-40 bg-black/30" onClick={onClose} aria-hidden />
+      <div role="dialog" className="crew-panel fixed inset-x-0 bottom-0 z-50 max-h-[85dvh] overflow-y-auto rounded-t-2xl border bg-popover p-4 pb-6 shadow-floating">
+        <div className="mx-auto mb-3 h-1 w-10 rounded-full bg-border" />
+        {children}
+      </div>
+    </>
+  );
+}
+
+function useNarrow() {
+  const q = "(max-width: 767px)";
+  const [narrow, setNarrow] = useState(() => window.matchMedia(q).matches);
+  useEffect(() => {
+    const m = window.matchMedia(q);
+    const on = () => setNarrow(m.matches);
+    m.addEventListener("change", on);
+    return () => m.removeEventListener("change", on);
+  }, []);
+  return narrow;
+}
+
+// A light that runs down a line once: a few strokes of the same path, the longest faint, the shortest
+// bright, all with the head at one point, so it reads as a spark with a tail. Web Animations on
+// stroke-dashoffset, no frame loop; the time grows with the length of the line, within bounds.
+const TAIL = 46;
+const STROKES = 7;
+function Comet({ d, hue, onArrive, onDone }: { d: string; hue: Hue; onArrive: () => void; onDone: () => void }) {
+  const refs = useRef<(SVGPathElement | null)[]>([]);
+  const cb = useRef({ onArrive, onDone });
+  cb.current = { onArrive, onDone };
+  useEffect(() => {
+    const paths = refs.current.filter((p): p is SVGPathElement => !!p);
+    if (!paths.length) return;
+    const len = paths[0].getTotalLength();
+    const ms = Math.max(420, Math.min(760, (len / 160) * 520));
+    const runs = paths.map((p, i) => {
+      const dash = (TAIL * (STROKES - i)) / STROKES;
+      p.style.strokeDasharray = `${dash} ${len + TAIL * 2}`;
+      // the head of every stroke goes from just before the start to just past the end
+      const off = (head: number) => -(head - dash);
+      return p.animate([{ strokeDashoffset: off(-4) }, { strokeDashoffset: off(len + TAIL) }], {
+        duration: ms,
+        easing: "cubic-bezier(0.45, 0, 0.3, 1)",
+        fill: "both",
+      });
+    });
+    // the card lights up as the head reaches it, not when the tail has gone
+    const arrive = window.setTimeout(() => cb.current.onArrive(), ms * 0.8);
+    runs[0].onfinish = () => cb.current.onDone();
+    return () => {
+      window.clearTimeout(arrive);
+      runs.forEach((r) => r.cancel());
+    };
+  }, [d]);
+  return (
+    <g className="crew-light" style={{ "--hue": hueVar(hue) } as CSSProperties}>
+      {Array.from({ length: STROKES }, (_, i) => (
+        <path key={i} ref={(p) => void (refs.current[i] = p)} d={d} />
+      ))}
+    </g>
   );
 }
 
@@ -235,6 +537,11 @@ function sub(s: TopoScenario, t: ReturnType<typeof useT>) {
 type Status = "working" | "waiting" | "idle" | "failed" | "missing";
 
 function Card({
+  node,
+  parent,
+  on,
+  order,
+  got,
   hue,
   icon,
   title,
@@ -246,56 +553,106 @@ function Card({
   tag,
   small,
   selected,
+  peeked,
   onClick,
 }: {
-  hue: Hue | "graphite";
+  node: string;
+  parent?: string;
+  on?: boolean;
+  order: number;
+  got?: { n: number; side: "top" | "left" };
+  hue: Hue;
   icon: ReactNode;
   title: string;
   sub?: string;
   status: Status;
   doing: string;
-  bar?: { value: number; max: number; label: string };
+  // quiet: the track shows only while the value is above zero
+  bar?: { value: number; max: number; label: string; quiet?: boolean };
   foot?: ReactNode;
   tag?: string;
   small?: boolean;
   selected?: boolean;
+  peeked?: boolean;
   onClick?: () => void;
 }) {
   const Tag = onClick ? "button" : "div";
+  // the foot opens and closes with the height, and keeps its last words while it closes
+  const lastFoot = useRef(foot);
+  if (foot) lastFoot.current = foot;
+  // The foot hangs into the gap under the card: the card gives back as much margin as the foot takes,
+  // so the rows below stay where they are and only the lines move. Set in the frame the height changes.
+  const self = useRef<HTMLElement>(null);
+  const footBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const f = footBox.current;
+    const card = self.current;
+    if (!f || !card) return;
+    const fit = () => void (card.style.marginBottom = `${-parseFloat(getComputedStyle(f).height)}px`);
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(f);
+    return () => ro.disconnect();
+  }, []);
   return (
     <Tag
+      ref={self as never}
       type={onClick ? "button" : undefined}
       onClick={onClick}
+      data-crew-node={node}
+      data-crew-parent={parent}
+      data-hue={hue}
+      data-on={on ? "1" : "0"}
+      data-peeked={peeked || undefined}
       className={cn(
-        "crew-card relative flex w-full flex-col rounded-[10px] border bg-card text-left shadow-panel transition-[border-color,box-shadow] duration-200",
+        "crew-card relative flex w-full flex-col rounded-[10px] border bg-card text-left shadow-panel transition-[border-color,box-shadow,opacity] duration-200",
         small ? "gap-1 px-3 py-2.5" : "gap-2 px-3.5 py-3",
         onClick && "hover:border-foreground/20",
         status === "waiting" && "crew-waiting",
         selected && "border-foreground/35 ring-2 ring-ring/20",
       )}
-      style={{ "--hue": hue === "graphite" ? "var(--muted-foreground)" : `var(--crew-${hue})` } as CSSProperties}
+      style={{ "--hue": hueVar(hue), animationDelay: `${Math.min(order, 12) * 35}ms` } as CSSProperties}
     >
-      <div className="flex items-start gap-2.5">
-        <span className="grid size-7 shrink-0 place-items-center rounded-md border bg-card text-[var(--hue)]">{icon}</span>
+      {got && <Got key={got.n} side={got.side} />}
+      <div className="relative flex items-start gap-2.5">
+        <span data-crew-icon className="grid size-7 shrink-0 place-items-center rounded-md border bg-card text-[var(--hue)]">
+          {icon}
+        </span>
         <div className="min-w-0 flex-1">
           <div className={cn("truncate font-medium", small ? "text-[13px]" : "text-[14px]")}>{title}</div>
           {sub && <div className="truncate text-[12px] text-faint">{sub}</div>}
         </div>
         <Chip status={status} compact={small} tag={tag} />
       </div>
-      <div key={doing} className={cn("crew-doing truncate text-muted-foreground", small ? "text-[12px]" : "text-[13px]", status === "working" && "text-foreground")}>
-        {doing}
+      <div key={doing} className={cn("crew-doing relative truncate text-muted-foreground", small ? "text-[12px]" : "text-[13px]", status === "working" && "text-foreground")}>
+        <Shimmer active={status === "working" && !small}>{doing}</Shimmer>
       </div>
       {bar && (
-        <div className="flex items-center gap-2.5">
-          <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
+        <div className="relative flex items-center gap-2.5">
+          <span className={cn("h-1 flex-1 overflow-hidden rounded-full bg-muted transition-opacity duration-300", bar.quiet && !bar.value && "opacity-0")}>
             <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, bar.value / bar.max))})` }} />
           </span>
           <span className="shrink-0 text-[12px] text-faint tabular-nums">{bar.label}</span>
         </div>
       )}
-      {foot}
+      {!small && (
+        <div ref={footBox} className="relative -mt-2">
+          <Collapse open={!!foot}>
+            <div className="pt-2">{foot ?? lastFoot.current}</div>
+          </Collapse>
+        </div>
+      )}
     </Tag>
+  );
+}
+
+// The card takes a light that came down its line: a soft glow of its hue rises from the side it came in
+// and fades. Transform and opacity only.
+function Got({ side }: { side: "top" | "left" }) {
+  return (
+    <span className="pointer-events-none absolute inset-0 overflow-hidden rounded-[inherit]" aria-hidden>
+      <span className={cn("crew-got absolute", side === "top" ? "crew-got-top" : "crew-got-left")} />
+    </span>
   );
 }
 
@@ -347,14 +704,28 @@ function Handoff({ to, what }: { to: string; what: string }) {
   );
 }
 
-// a small glyph of dots, one pattern per name: tells cards apart without words, in the card's hue
-function Pixels({ seed }: { seed: string }) {
+// A small glyph of dots, one pattern per name: tells cards apart without words, in the card's hue. While
+// the card works, the dots blink in a wave from the top left corner, and the empty cells show faintly.
+const WAVE = [0, 120, 240, 120, 240, 360, 240, 360, 480];
+function Pixels({ seed, busy }: { seed: string; busy?: boolean }) {
   let h = 2166136261;
   for (const ch of seed) h = Math.imul(h ^ ch.charCodeAt(0), 16777619) >>> 0;
   const cells = Array.from({ length: 9 }, (_, i) => ((h >> i) & 1) === 1 || i === 4);
   return (
-    <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden>
-      {cells.map((on, i) => (on ? <rect key={i} x={(i % 3) * 4 + 0.6} y={Math.floor(i / 3) * 4 + 0.6} width="2.8" height="2.8" rx="0.8" fill="currentColor" opacity={i % 2 ? 0.55 : 1} /> : null))}
+    <svg viewBox="0 0 12 12" width="14" height="14" aria-hidden className={cn("crew-px", busy && "crew-px-busy")}>
+      {cells.map((on, i) => (
+        <rect
+          key={i}
+          x={(i % 3) * 4 + 0.6}
+          y={Math.floor(i / 3) * 4 + 0.6}
+          width="2.8"
+          height="2.8"
+          rx="0.8"
+          fill="currentColor"
+          data-on={on || undefined}
+          style={{ "--o": on ? (i % 2 ? 0.55 : 1) : 0, animationDelay: `${WAVE[i]}ms` } as CSSProperties}
+        />
+      ))}
     </svg>
   );
 }

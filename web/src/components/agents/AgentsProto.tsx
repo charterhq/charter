@@ -20,27 +20,29 @@ export default function AgentsProto() {
   const [data, setData] = useState<Data>((q.get("data") as Data) || "full");
   const [dark, setDark] = useState(() => document.documentElement.classList.contains("dark"));
   const lang = useLang();
-  // a made-up run that goes on, so the tree moves as it would on a live agent
+  // a made-up run that goes on, so the tree moves as it would on a live agent: each beat holds for its
+  // own time, as real steps do, not to a metronome
   const [tick, setTick] = useState(0);
-  useEffect(() => {
-    const id = window.setInterval(() => setTick((x) => x + 1), 1800);
-    return () => window.clearInterval(id);
-  }, []);
-  const SCRIPT: Live[] = [
-    { scenarios: { review: { doing: "Reading: Payment limits for new clients", step: 1 } } },
-    { scenarios: { review: { doing: "Reading the standard", step: 2 } }, calling: { scenario: "review", system: "tracker" } },
-    { scenarios: { review: { doing: "Looking up the linked tasks", step: 3, handoff: { to: "tracker", what: "search: payment limits" } } }, calling: { scenario: "review", system: "tracker" } },
-    { scenarios: { review: { doing: "Comparing with the standard", step: 4 } } },
-    { scenarios: { review: { doing: "Writing the gaps", step: 5 } } },
+  const SCRIPT: (Live & { hold: number })[] = [
+    { scenarios: { review: { doing: "Reading: Payment limits for new clients", step: 1, elapsed: 4, cost: 0.01 } }, hold: 1600 },
+    { scenarios: { review: { doing: "Reading the standard", step: 2, elapsed: 12, cost: 0.02 } }, calling: { scenario: "review", system: "tracker" }, hold: 2400 },
+    { scenarios: { review: { doing: "Looking up the linked tasks", step: 3, elapsed: 19, cost: 0.04, handoff: { to: "tracker", what: "search: payment limits" } } }, calling: { scenario: "review", system: "tracker" }, hold: 2200 },
+    { scenarios: { review: { doing: "Comparing with the standard", step: 4, elapsed: 27, cost: 0.05 } }, hold: 1500 },
+    { scenarios: { review: { doing: "Writing the gaps", step: 5, elapsed: 36, cost: 0.07 } }, hold: 3200 },
   ];
-  const TRIAGE: Live[] = [
-    { scenarios: { classify: { doing: "Ticket 4471: “Charged twice for March”", step: 1 } } },
-    { scenarios: { classify: { doing: "Choosing the queue", step: 2, handoff: { to: "answer", what: "billing · double charge" } } } },
+  const TRIAGE: (Live & { hold: number })[] = [
+    { scenarios: { classify: { doing: "Ticket 4471: “Charged twice for March”", step: 1, elapsed: 3, cost: 0.004 } }, hold: 2000 },
+    { scenarios: { classify: { doing: "Choosing the queue", step: 2, elapsed: 9, cost: 0.01, handoff: { to: "answer", what: "billing · double charge" } } }, hold: 2800 },
   ];
   const cubes = q.get("cubes") !== null;
   const [open, setOpen] = useState<string | null>(q.get("agent"));
   const openAgent = open ? MOCK_AGENTS.find((a) => a.name === open) : undefined;
-  const live = open === "ticket-triage" ? TRIAGE[tick % TRIAGE.length] : SCRIPT[tick % SCRIPT.length];
+  const script = open === "ticket-triage" ? TRIAGE : SCRIPT;
+  const live = script[tick % script.length];
+  useEffect(() => {
+    const id = window.setTimeout(() => setTick((x) => x + 1), live.hold);
+    return () => window.clearTimeout(id);
+  }, [tick, live.hold]);
   const topo = open === "ticket-triage" ? [TOPO_TRIAGE, NODES_TRIAGE] as const : [TOPO_REVIEW, NODES_REVIEW] as const;
 
   const platform = data !== "owner";
@@ -97,6 +99,7 @@ export default function AgentsProto() {
             objects={open === "ticket-triage" ? [] : OBJECTS_REVIEW}
             accounts={ACCOUNTS}
             live={live}
+            waits={MOCK_WAITS}
             platform={platform}
             onBack={() => setOpen(null)}
             initial={{ node: q.get("node") ?? undefined, tab: (q.get("tab") as "overview" | "objects" | "access") ?? undefined, dialog: (q.get("dialog") as DialogKind) ?? undefined }}
