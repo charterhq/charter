@@ -238,6 +238,19 @@ What a caller sees is one scope. An owner sees their agents and everything of th
 
 A delivery id is kept per agent; a repeated delivery tells its run only to whom it is visible.
 
+## Agents
+
+The "Agents" tab is the console of the agents a person sees: an owner their own agents, the platform every agent.
+
+- `GET /v1/agents` gives each agent with its description, `digest`, alias and colour, its `state` (`stopped`, `broken`, `waiting`, `working`, `idle`, by that priority; `unknown` while the journal does not answer), its `mode` (`awaiting_grant`, `live`, `shadow` or `mixed`, from the grants of its connections), what it does now, its runs and failures of 24 hours, the runs going on, stuck and waiting for a person, and its last finished run. The number of queries does not grow with the number of agents; the UI asks again every 3 seconds while the tab is shown.
+- `GET /v1/agents/{name}` adds `nodes`: the objects on each stage and, by scenario, what goes on, the day and the run going on now in words of the journal – its last call of a function or its step, the number of model calls, how long it runs and what it spent so far.
+- `GET /v1/agents/{name}/topology` is the scheme of the latest version: the stages and transitions of its object, and for each scenario how it starts and the steps of its run – input, the model with its tools, the check of the answer, the checks of the result, a person's approval, the action, the answer. Instructions, persona, templates, knowledge, parameter values, channels and people are not in it.
+- `GET /v1/agents/{name}/flow?period=24h|7d|30d` counts how far objects get by the moves of their stages: how many reached each stage, stand on it, were sent back, and how often each transition moved them (`409 not_enabled` for an agent without an object).
+- `GET /v1/waits[?agent=]` lists the open approvals the caller may answer, by the same rule an answer is checked with; a member of an object of someone else's agent sees the agent's name only. An approval is answered on its object, as before.
+- `GET /v1/agents/{name}/versions` lists the versions, newest first, with what each changed against the previous one with files; `GET /v1/agents/{name}/versions/{version}/files` lists the files of a version and `?path=` gives one with its content (text up to 256 KiB, a longer file is cut and says so, a binary file has no content). A version keeps the files of its package as its publisher sent them – through `agentctl publish`, `agentd apply` and `@publish` alike, at most 2000 files and 32 MiB, without files and folders starting with a dot and without the brief. Versions published before keep none.
+- `PATCH /v1/agents/{name}` `{"alias", "color"}` sets the alias and the colour of the agent in this installation (the owner or the platform; a field left out stays, `null` or `""` clears it). An alias is unique in any case (`409 alias_taken`); a new version and a transfer keep both.
+- The page of an agent stops and starts it with a reason, stops one run, and for the platform transfers the agent and grants or revokes the live mode of a connection, through the routes above in [Accounts and owners](#accounts-and-owners).
+
 ## Tools and secrets
 
 Agents call MCP servers the installation lists in an integrations file ([`examples/integrations.yaml`](examples/integrations.yaml)), kept in git of the installation. The core checks every call itself, in one place, for the model loop and for actions alike.
