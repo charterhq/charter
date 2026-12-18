@@ -226,6 +226,8 @@ export type AgentActions = {
   revoke?: (c: Connection) => Promise<void>;
   // stop one run (015): the run a card of the tree shows, with a reason
   stopRun?: (run: string, reason: string) => Promise<void>;
+  // the alias and the colour of this installation; "" clears
+  settings?: (alias: string, color: string) => Promise<void>;
 };
 
 export function AgentDialogs({
@@ -425,6 +427,7 @@ export function AgentDialogs({
               <div className="mt-1 text-[12px] text-faint">
                 {u.aliasHint(agent.name)} · {alias.length}/40
               </div>
+              {failure}
             </div>
           </div>
           <div className="mt-4 text-[13px] font-medium">{u.color}</div>
@@ -439,7 +442,9 @@ export function AgentDialogs({
             <DialogClose asChild>
               <Button variant="ghost">{u.cancel}</Button>
             </DialogClose>
-            <Button>{u.save}</Button>
+            <Button disabled={busy} onClick={run(actions.settings && (() => actions.settings!(alias.trim(), color === cubeColor(agent.name) && !agent.color ? "" : color)))}>
+              {u.save}
+            </Button>
           </div>
         </DialogContent>
       </Dialog>

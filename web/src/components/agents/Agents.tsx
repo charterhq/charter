@@ -11,6 +11,7 @@ import {
   accounts as listAccounts,
   agents as listAgents,
   grantLive,
+  patchAgent,
   resumeAgent,
   revokeLive,
   suspendAgent,
@@ -106,6 +107,10 @@ export default function Agents() {
         done(u.done.granted(c.name));
       },
       revoke: async (c) => done(u.done.revoked(c.name, (await revokeLive(name, c.name)).cancelled_waits ?? 0)),
+      settings: async (alias, color) => {
+        await patchAgent(name, { alias, color });
+        done(u.done.saved);
+      },
     };
   }, [name, people, refresh, toast, u]);
 

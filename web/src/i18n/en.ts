@@ -491,12 +491,16 @@ export const en = {
     revokeText: "The connection goes to shadow: answers go to the shadow channel, actions wait. What waits for approval is closed.",
     done: {
       stopped: (n: number) => (n ? `Stopped. ${n} waiting approvals closed.` : "Stopped."),
+      saved: "Saved.",
       started: "Started.",
       transferred: (to: string) => `Transferred to ${to}.`,
       granted: (c: string) => `${c} is live.`,
       revoked: (c: string, n: number) => (n ? `${c} is in shadow. ${n} waiting approvals closed.` : `${c} is in shadow.`),
     },
     failed: {
+      alias_taken: "Another agent has this alias.",
+      invalid_alias: "An alias is 1 to 40 characters.",
+      invalid_color: "Pick a colour of the palette.",
       off_platform: "The platform switched it off: only the platform switches it on.",
       version_mismatch: "A newer version came meanwhile: look at what changed and grant again.",
       unknown_account: "No such account.",

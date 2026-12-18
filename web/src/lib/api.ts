@@ -414,3 +414,6 @@ export const agentObjects = (agent: string, stage?: string) =>
 // The life of the object of an agent over a period.
 export const agentFlow = (agent: string, period: "24h" | "7d" | "30d") =>
   api<import("@/components/agents/topo-data").FlowData & { period: string }>("GET", `/agents/${encodeURIComponent(agent)}/flow?period=${period}`);
+
+export const patchAgent = (name: string, body: { alias?: string | null; color?: string | null }) =>
+  api<import("@/components/agents/types").AgentRow>("PATCH", `/agents/${encodeURIComponent(name)}`, body);
