@@ -89,15 +89,24 @@ func TestAgentsSection(t *testing.T) {
 	// expire before each count; the packages stay cold: each list reads versions not read before
 	list("?owner=" + uuid.NewString())
 	time.Sleep(2100 * time.Millisecond)
+	// cold: the packages may be in the cache already (the running engine reads them), so at most one
+	// query of packages more than warm; warm: the same for one agent and for fifty-one
+	_, cold1 := list("?owner=" + other.String())
+	time.Sleep(2100 * time.Millisecond)
+	_, cold50 := list("?owner=" + service.String())
+	time.Sleep(2100 * time.Millisecond)
 	one, n1 := list("?owner=" + other.String())
 	time.Sleep(2100 * time.Millisecond)
 	many, n50 := list("?owner=" + service.String())
+	if cold1 > n1+1 || cold50 > n50+1 {
+		t.Errorf("cold queries: %d and %d against warm %d and %d", cold1, cold50, n1, n50)
+	}
 	// fifty and alert-triage of the setup
 	if len(one) != 1 || len(many) != 51 {
 		t.Fatalf("agents: %d and %d", len(one), len(many))
 	}
 	if n1 != n50 {
-		t.Errorf("queries: %d for one agent, %d for fifty-one:\n%q\n%q", n1, n50, c.SQL(marks[1])[:n1], c.SQL(marks[2]))
+		t.Errorf("queries: %d for one agent, %d for fifty-one:\n%q\n%q", n1, n50, c.SQL(marks[3])[:n1], c.SQL(marks[4]))
 	}
 
 	w := one[0]
@@ -146,5 +155,91 @@ func TestAgentsSection(t *testing.T) {
 		if a["state"] != want || a["day"] != nil || a["open"] != nil || a["now"] != nil {
 			t.Errorf("%s without the journal: state %v, day %v, open %v", a["name"], a["state"], a["day"], a["open"])
 		}
+	}
+}
+
+// GET /v1/agents/{name} gives the live counters of the nodes: objects by stage (archived not counted),
+// by scenario what goes on and the run that goes on now in words of the journal (spec 012, T027,
+// T027a); GET /v1/agents/{name}/topology the topology of the latest version.
+func TestAgentNodes(t *testing.T) {
+	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
+	e.s.Journal = journal.New(e.pool, journal.Options{})
+	ctx := context.Background()
+	p, _ := json.Marshal(run.Package{
+		Scenarios: map[string]run.Scenario{
+			"triage": {Name: "triage", Description: "triages an alert", Level: 1, ModelClass: "c", Autonomy: "advise"},
+			"digest": {Name: "digest", Level: 1, ModelClass: "c", Autonomy: "advise"},
+		},
+		Object: &run.ObjectSpec{Stages: []run.Stage{{ID: "new", Title: "New"}, {ID: "done", Title: "Done"}}}})
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "n-demo", Team: "t"}, "1.0.0", "sha", p); err != nil {
+		t.Fatal(err)
+	}
+	var runID string
+	if err := e.pool.QueryRow(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at, started_at, cost, cost_unknown)
+		SELECT gen_random_uuid(), v.id, 'n-demo', 'triage', 'c', '{}', 'model', now() - interval '90 s', now() - interval '80 s', 0.012, false
+		FROM agent_versions v WHERE v.agent = 'n-demo' RETURNING id::text`).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	for _, st := range []struct{ kind, name string }{{"model_call", ""}, {"tool_call", "jira.get_issue"}, {"model_call", ""}, {"delivery", "answer"}} {
+		if _, err := e.pool.Exec(ctx, `INSERT INTO run_steps (run_id, state, attempt, outcome, kind, name, status, started_at)
+			VALUES ($1, 'model', 1, '', $2, $3, 'ok', now())`, runID, st.kind, st.name); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, stage := range []string{"new", "new", "done", "gone"} {
+		archived := "NULL"
+		if i == 1 {
+			archived = "now()"
+		}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by, stage, archived_at)
+			SELECT gen_random_uuid(), 'n-demo', 'c', $1, id, 'test', $2, `+archived+` FROM agent_versions WHERE agent = 'n-demo'`,
+			fmt.Sprintf("k%d", i), stage); err != nil {
+			t.Fatal(err)
+		}
+	}
+	code, out := call(t, e, "GET", "/v1/agents/n-demo", "cli-token", nil)
+	if code != 200 {
+		t.Fatalf("GET /v1/agents/n-demo: %d %v", code, out)
+	}
+	nodes := out["nodes"].(map[string]any)
+	stages, _ := json.Marshal(nodes["stages"])
+	if string(stages) != `[{"id":"done","objects":1},{"id":"gone","objects":1},{"id":"new","objects":1}]` {
+		t.Errorf("stages: %s", stages)
+	}
+	scns := map[string]map[string]any{}
+	for _, x := range nodes["scenarios"].([]any) {
+		m := x.(map[string]any)
+		scns[m["scenario"].(string)] = m
+	}
+	tri, dig := scns["triage"], scns["digest"]
+	if tri == nil || dig == nil || tri["running"] != 1.0 || dig["live"] != nil || dig["last_run_at"] != nil {
+		t.Fatalf("scenarios: %v", nodes["scenarios"])
+	}
+	live := tri["live"].(map[string]any)
+	callOf, _ := live["call"].(map[string]any)
+	if live["run_id"] != runID || live["doing"] != "jira.get_issue" || live["step"] != 2.0 || live["cost"] != 0.012 ||
+		live["elapsed_s"].(float64) < 79 || callOf["system"] != "jira" || callOf["function"] != "get_issue" {
+		t.Errorf("live: %v", live)
+	}
+	// the cost unknown: no field; no call yet: the step of the machine
+	for _, q := range []string{`UPDATE runs SET cost_unknown = true WHERE id = $1`, `DELETE FROM run_steps WHERE run_id = $1 AND kind <> 'model_call'`} {
+		if _, err := e.pool.Exec(ctx, q, runID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, out = call(t, e, "GET", "/v1/agents/n-demo", "cli-token", nil)
+	for _, x := range out["nodes"].(map[string]any)["scenarios"].([]any) {
+		if m := x.(map[string]any); m["scenario"] == "triage" {
+			l := m["live"].(map[string]any)
+			if _, has := l["cost"]; has || l["doing"] != "model" || l["call"] != nil {
+				t.Errorf("live without a call and a cost: %v", l)
+			}
+		}
+	}
+
+	code, topo := call(t, e, "GET", "/v1/agents/n-demo/topology", "cli-token", nil)
+	if code != 200 || topo["version"] != "1.0.0" || len(topo["scenarios"].([]any)) != 2 || topo["object"] == nil {
+		t.Errorf("topology: %d %v", code, topo)
 	}
 }

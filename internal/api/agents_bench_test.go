@@ -24,7 +24,8 @@ import (
 //	CHARTER_BENCH_DATABASE_URL=$URL go test ./internal/api -run '^$' -bench AgentsList -benchtime 200x
 //
 // It hands agent-01 to one account and the next 40 agents to another, as journalgen -measure -owners
-// does, and reports the p95 of the platform and of an owner of 1 and of 40 agents. The bar: 150 ms.
+// does, and reports the p95 of the platform and of an owner of 1 and of 40 agents (the bar: 150 ms) and
+// of the page of one agent with its nodes (the bar: 100 ms).
 func BenchmarkAgentsList(b *testing.B) {
 	url := os.Getenv("CHARTER_BENCH_DATABASE_URL")
 	if url == "" {
@@ -66,11 +67,12 @@ func BenchmarkAgentsList(b *testing.B) {
 	s := &api.Server{Pool: pool, Journal: journal.New(jp, journal.Options{}), Tokens: tokens,
 		Platform: map[string]bool{"ops": true}, Log: slog.New(slog.DiscardHandler)}
 	h := s.Handler()
-	for _, who := range []struct{ name, token string }{{"platform", "platform-token"}, {"owner-1", "one-token"}, {"owner-40", "many-token"}} {
+	for _, who := range []struct{ name, token, path string }{{"platform", "platform-token", "/v1/agents"}, {"owner-1", "one-token", "/v1/agents"},
+		{"owner-40", "many-token", "/v1/agents"}, {"page", "platform-token", "/v1/agents/agent-02"}} {
 		b.Run(who.name, func(b *testing.B) {
 			var ms []float64
 			for b.Loop() {
-				req := httptest.NewRequest("GET", "/v1/agents", nil)
+				req := httptest.NewRequest("GET", who.path, nil)
 				req.Header.Set("Authorization", "Bearer "+who.token)
 				rec := httptest.NewRecorder()
 				t := time.Now()

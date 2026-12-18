@@ -132,6 +132,7 @@ func TestIsolationMatrix(t *testing.T) {
 	cases := map[string]isolationCase{
 		"GET /v1/agents":                                                 {"GET", "/v1/agents", nil, 200, named, false},
 		"GET /v1/agents/{name}":                                          {"GET", "/v1/agents/b-demo", nil, 200, nil, false},
+		"GET /v1/agents/{name}/topology":                                 {"GET", "/v1/agents/b-demo/topology", nil, 200, nil, false},
 		"GET /v1/waits":                                                  {"GET", "/v1/waits", nil, 200, func(b string) bool { return strings.Contains(b, waitID) }, false},
 		"POST /v1/agents/{name}/suspend":                                 {"POST", "/v1/agents/b-demo/suspend", reason, 200, nil, false},
 		"POST /v1/agents/{name}/resume":                                  {"POST", "/v1/agents/b-demo/resume", reason, 200, nil, false},

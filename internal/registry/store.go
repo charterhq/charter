@@ -305,3 +305,46 @@ func (s *Store) LatestPackages(ctx context.Context, scope access.Scope, names []
 	}
 	return run.LatestPackages(ctx, s.Pool, seenNames)
 }
+
+// Latest is the stored package of the latest version of agent name, its number and digest; the
+// scope's sight is checked first: an agent it does not see is ErrNotFound.
+func (s *Store) Latest(ctx context.Context, scope access.Scope, name string) (json.RawMessage, string, string, error) {
+	if err := s.Visible(ctx, scope, name); err != nil {
+		return nil, "", "", err
+	}
+	var pkg json.RawMessage
+	var version, digest string
+	err := s.Pool.QueryRow(ctx, `SELECT package, version, digest FROM agent_versions
+		WHERE agent = $1 AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`, name).Scan(&pkg, &version, &digest)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "", "", ErrNotFound
+	}
+	return pkg, version, digest, err
+}
+
+// StageCount is how many objects of an agent stand on a stage (archived ones not counted).
+type StageCount struct {
+	ID      string `json:"id"`
+	Objects int    `json:"objects"`
+}
+
+// ObjectStages are the stages of the objects of agent name with how many stand on each, by stage; the
+// scope's sight is checked in the query: an agent it does not see has none.
+func (s *Store) ObjectStages(ctx context.Context, scope access.Scope, name string) ([]StageCount, error) {
+	platform, owners := scopeArgs(scope)
+	rows, err := s.Pool.Query(ctx, `
+		SELECT o.stage, count(*) FROM objects o JOIN agents a ON a.name = o.agent
+		WHERE o.agent = $3 AND o.archived_at IS NULL AND `+seen+`
+		GROUP BY o.stage ORDER BY o.stage`, platform, owners, name)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (StageCount, error) {
+		var c StageCount
+		return c, r.Scan(&c.ID, &c.Objects)
+	})
+	if out == nil {
+		out = []StageCount{}
+	}
+	return out, err
+}

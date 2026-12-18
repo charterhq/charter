@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -123,26 +125,118 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"agents": docs, "as_of": asOf})
 }
 
-// getAgent: GET /v1/agents/{name} – one agent as in the list; someone else's is not found.
+// agentPage is one agent as its page reads it: the row of the list and the live counters of its nodes.
+type agentPage struct {
+	agentDoc
+	Nodes *agentNodes `json:"nodes"`
+}
+
+// agentNodes are the live counters of the nodes of an agent (contracts/api.md): objects by stage, and
+// by scenario what goes on, the day, the last run and the run that goes on now.
+type agentNodes struct {
+	Stages    []registry.StageCount `json:"stages"`
+	Scenarios []nodeScenario        `json:"scenarios"`
+}
+
+type nodeScenario struct {
+	Scenario  string           `json:"scenario"`
+	Running   int              `json:"running"`
+	Stuck     int              `json:"stuck"`
+	Waiting   int              `json:"waiting"`
+	DayRuns   int              `json:"day_runs"`
+	DayFailed int              `json:"day_failed"`
+	LastRunAt *time.Time       `json:"last_run_at"`
+	Live      *journal.LiveRun `json:"live"`
+}
+
+// getAgent: GET /v1/agents/{name} – one agent as in the list, with the live counters of its nodes;
+// someone else's is not found. Without the journal the scenarios of the nodes are empty.
 func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 	sc := s.scope(r.Context())
-	row, err := s.agents().Get(r.Context(), sc, chi.URLParam(r, "name"))
+	name := chi.URLParam(r, "name")
+	row, err := s.agents().Get(r.Context(), sc, name)
 	if errors.Is(err, registry.ErrNotFound) {
 		writeNotFound(w)
 		return
 	}
+	if err == nil {
+		var docs []agentDoc
+		var acts map[string]*journal.AgentActivity
+		if docs, acts, err = s.agentDocs(r.Context(), sc, []registry.Row{row}); err == nil {
+			var nodes *agentNodes
+			if nodes, err = s.agentNodes(r.Context(), sc, name, acts[name]); err == nil {
+				writeJSON(w, http.StatusOK, agentPage{agentDoc: docs[0], Nodes: nodes})
+				return
+			}
+		}
+	}
+	s.Log.Error("get agent", "agent", name, "err", err)
+	writeErr(w, http.StatusInternalServerError, "internal error")
+}
+
+// agentNodes are the counters of the nodes of agent name: the scenarios of its latest version and any
+// other that has runs going on or in 24 hours.
+func (s *Server) agentNodes(ctx context.Context, sc access.Scope, name string, act *journal.AgentActivity) (*agentNodes, error) {
+	stages, err := s.agents().ObjectStages(ctx, sc, name)
 	if err != nil {
-		s.Log.Error("get agent", "err", err)
+		return nil, err
+	}
+	nodes := &agentNodes{Stages: stages, Scenarios: []nodeScenario{}}
+	if act == nil || s.Journal == nil {
+		return nodes, nil
+	}
+	var names []string
+	seenName := map[string]bool{}
+	if pkgs, err := s.agents().LatestPackages(ctx, sc, []string{name}); err != nil {
+		return nil, err
+	} else {
+		for scn := range pkgs[name].Scenarios {
+			names, seenName[scn] = append(names, scn), true
+		}
+	}
+	for scn := range act.Scenarios {
+		if !seenName[scn] {
+			names, seenName[scn] = append(names, scn), true
+		}
+	}
+	sort.Strings(names)
+	live, last, err := s.Journal.For(sc).Live(ctx, name, names)
+	if errors.Is(err, journal.ErrUnavailable) {
+		return nodes, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	for _, scn := range names {
+		n := nodeScenario{Scenario: scn, LastRunAt: last[scn], Live: live[scn]}
+		if a := act.Scenarios[scn]; a != nil {
+			n.Running, n.Stuck, n.Waiting, n.DayRuns, n.DayFailed = a.Running, a.Stuck, a.Waiting, a.DayRuns, a.DayFailed
+		}
+		nodes.Scenarios = append(nodes.Scenarios, n)
+	}
+	return nodes, nil
+}
+
+// getTopology: GET /v1/agents/{name}/topology – the topology of the latest version (contracts/api.md);
+// the client asks again when the digest of the agent changes.
+func (s *Server) getTopology(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	raw, version, digest, err := s.agents().Latest(r.Context(), s.scope(r.Context()), name)
+	if errors.Is(err, registry.ErrNotFound) {
+		writeNotFound(w)
+		return
+	}
+	var stored pkg.Stored
+	if err == nil {
+		err = json.Unmarshal(raw, &stored)
+	}
+	if err != nil {
+		s.Log.Error("topology", "agent", name, "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	docs, _, err := s.agentDocs(r.Context(), sc, []registry.Row{row})
-	if err != nil {
-		s.Log.Error("get agent", "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	writeJSON(w, http.StatusOK, docs[0])
+	w.Header().Set("Cache-Control", "private, no-store")
+	writeJSON(w, http.StatusOK, pkg.Topology(stored, name, version, digest))
 }
 
 // setSwitch: POST /v1/agents/{name}/suspend|resume {connection, reason} – the owner switches as
