@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -29,17 +30,67 @@ type Store struct {
 // seen is the condition on agent a for a scope: $1 platform, $2 owners.
 const seen = `($1 OR a.owner_id = ANY($2))`
 
-// agentRow is the JSON of an agent as GET /v1/agents gives it.
+// agentRow is the JSON of an agent a with its owner o and its latest version lv (agentFrom).
 const agentRow = `jsonb_build_object(
 	'name', a.name, 'team', a.team,
 	'owner', jsonb_build_object('id', a.owner_id, 'name', o.username),
-	'version', (SELECT version FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
-	            ORDER BY applied_at DESC LIMIT 1),
-	'source_object', (SELECT source_object FROM agent_versions v WHERE v.agent = a.name AND applied_at IS NOT NULL
-	            ORDER BY applied_at DESC LIMIT 1),
+	'version', lv.version, 'digest', lv.digest, 'source_object', lv.source_object,
+	'description', coalesce(lv.package -> 'agent' -> 'spec' ->> 'description', ''),
+	'alias', '', 'color', '',
 	'switches', coalesce((SELECT jsonb_agg(jsonb_build_object('connection', s.connection, 'state', s.state,
 		'reason', s.reason, 'changed_by', s.changed_by, 'changed_at', s.changed_at))
 		FROM switches s WHERE s.agent = a.name), '[]'::jsonb))`
+
+// agentFrom joins an agent a with its owner o and its latest version lv.
+const agentFrom = `agents a JOIN accounts o ON o.id = a.owner_id
+	LEFT JOIN LATERAL (SELECT v.version, v.digest, v.source_object, v.package FROM agent_versions v
+	                   WHERE v.agent = a.name AND v.applied_at IS NOT NULL ORDER BY v.applied_at DESC LIMIT 1) lv ON true`
+
+// SwitchInfo is a switch of an agent as people see it: who switched and why.
+type SwitchInfo struct {
+	Connection string    `json:"connection"`
+	State      string    `json:"state"`
+	Reason     string    `json:"reason"`
+	ChangedBy  string    `json:"changed_by"`
+	ChangedAt  time.Time `json:"changed_at"`
+}
+
+// Row is an agent as GET /v1/agents gives it before its activity: who it is, its latest version, its
+// switches and how its connections run.
+type Row struct {
+	Name  string `json:"name"`
+	Team  string `json:"team"`
+	Owner struct {
+		ID   uuid.UUID `json:"id"`
+		Name string    `json:"name"`
+	} `json:"owner"`
+	Version      *string               `json:"version"`
+	Digest       *string               `json:"digest"`
+	SourceObject *uuid.UUID            `json:"source_object"`
+	Description  string                `json:"description,omitempty"`
+	Alias        string                `json:"alias"`
+	Color        string                `json:"color"`
+	Switches     []SwitchInfo          `json:"switches"`
+	Connections  []run.ConnectionState `json:"connections"`
+}
+
+// SwitchStates are the switches of the agent as AgentState reads them.
+func (r Row) SwitchStates() []Switch {
+	out := make([]Switch, len(r.Switches))
+	for i, s := range r.Switches {
+		out[i] = Switch{Connection: s.Connection, State: s.State}
+	}
+	return out
+}
+
+// ConnectionNames are the names of the connections of its latest version.
+func (r Row) ConnectionNames() []string {
+	out := make([]string, len(r.Connections))
+	for i, c := range r.Connections {
+		out[i] = c.Name
+	}
+	return out
+}
 
 func scopeArgs(scope access.Scope) (bool, []uuid.UUID) {
 	owners := scope.Owners()
@@ -50,49 +101,42 @@ func scopeArgs(scope access.Scope) (bool, []uuid.UUID) {
 }
 
 // List is the agents the scope sees, by name; owner narrows them to one owner (the platform's filter).
-func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) (json.RawMessage, error) {
+// The same number of queries for one agent or many.
+func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) ([]Row, error) {
 	platform, owners := scopeArgs(scope)
-	var doc json.RawMessage
+	var doc []byte
 	err := s.Pool.QueryRow(ctx, `
 		SELECT coalesce(jsonb_agg(`+agentRow+` ORDER BY a.name), '[]'::jsonb)
-		FROM agents a JOIN accounts o ON o.id = a.owner_id
+		FROM `+agentFrom+`
 		WHERE `+seen+` AND ($3::uuid IS NULL OR a.owner_id = $3)`, platform, owners, owner).Scan(&doc)
 	if err != nil {
 		return nil, err
 	}
-	return s.withConnections(ctx, doc, true)
+	var rows []Row
+	if err := json.Unmarshal(doc, &rows); err != nil {
+		return nil, err
+	}
+	if err := s.withConnections(ctx, rows); err != nil {
+		return nil, err
+	}
+	return rows, nil
 }
 
-// withConnections adds to the JSON of agents (a list, or one agent) how each connection runs:
-// declared, effective, pending (run.ConnectionStatesFor: the same queries for one agent or many).
-func (s *Store) withConnections(ctx context.Context, doc json.RawMessage, list bool) (json.RawMessage, error) {
-	var rows []map[string]any
-	if list {
-		if err := json.Unmarshal(doc, &rows); err != nil {
-			return nil, err
-		}
-	} else {
-		var one map[string]any
-		if err := json.Unmarshal(doc, &one); err != nil {
-			return nil, err
-		}
-		rows = []map[string]any{one}
-	}
+// withConnections adds to the agents how each connection runs: declared, effective, pending
+// (run.ConnectionStatesFor: the same queries for one agent or many).
+func (s *Store) withConnections(ctx context.Context, rows []Row) error {
 	names := make([]string, len(rows))
 	for i, a := range rows {
-		names[i], _ = a["name"].(string)
+		names[i] = a.Name
 	}
 	states, err := run.ConnectionStatesFor(ctx, s.Pool, names)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	for i, a := range rows {
-		a["connections"] = states[names[i]]
+	for i := range rows {
+		rows[i].Connections = states[rows[i].Name]
 	}
-	if list {
-		return json.Marshal(rows)
-	}
-	return json.Marshal(rows[0])
+	return nil
 }
 
 // ConnectionStates are the connections of agent and how each runs.
@@ -106,18 +150,25 @@ func (s *Store) PublishedStates(ctx context.Context, agent string, stored []byte
 }
 
 // Get is one agent the scope sees.
-func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (json.RawMessage, error) {
+func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (Row, error) {
 	platform, owners := scopeArgs(scope)
-	var doc json.RawMessage
-	err := s.Pool.QueryRow(ctx, `SELECT `+agentRow+` FROM agents a JOIN accounts o ON o.id = a.owner_id
+	var doc []byte
+	err := s.Pool.QueryRow(ctx, `SELECT `+agentRow+` FROM `+agentFrom+`
 		WHERE a.name = $3 AND `+seen, platform, owners, name).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrNotFound
+		return Row{}, ErrNotFound
 	}
 	if err != nil {
-		return nil, err
+		return Row{}, err
 	}
-	return s.withConnections(ctx, doc, false)
+	rows := make([]Row, 1)
+	if err := json.Unmarshal(doc, &rows[0]); err != nil {
+		return Row{}, err
+	}
+	if err := s.withConnections(ctx, rows); err != nil {
+		return Row{}, err
+	}
+	return rows[0], nil
 }
 
 // Visible says whether the scope sees agent name: ErrNotFound when not.
@@ -238,4 +289,19 @@ func (s *Store) Exists(ctx context.Context, name string) (bool, error) {
 // Audit writes a row of the audit log about an agent.
 func (s *Store) Audit(ctx context.Context, by audit.Actor, action, agent string, details any) error {
 	return audit.Write(ctx, s.Pool, by, action, agent, details)
+}
+
+// LatestPackages are the packages of the latest versions of the agents named that the scope sees, by
+// agent: one query to cut the names to the scope, then run.LatestPackages.
+func (s *Store) LatestPackages(ctx context.Context, scope access.Scope, names []string) (map[string]run.Package, error) {
+	platform, owners := scopeArgs(scope)
+	rows, err := s.Pool.Query(ctx, `SELECT a.name FROM agents a WHERE a.name = ANY($3) AND `+seen, platform, owners, names)
+	if err != nil {
+		return nil, err
+	}
+	seenNames, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	return run.LatestPackages(ctx, s.Pool, seenNames)
 }

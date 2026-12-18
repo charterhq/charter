@@ -2,6 +2,8 @@ package testdb
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 
@@ -12,12 +14,34 @@ import (
 // Counter counts the queries of the pools that trace through it: a test of "the number of queries
 // does not grow with the number of agents" reads N before and after a call. Batches and COPY are not
 // counted (pgx traces them apart); a transaction counts its BEGIN and COMMIT.
-type Counter struct{ n atomic.Int64 }
+type Counter struct {
+	n   atomic.Int64
+	mu  sync.Mutex
+	sql []string
+}
 
-// TraceQueryStart counts a query.
-func (c *Counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.TraceQueryStartData) context.Context {
+// TraceQueryStart counts a query and keeps its text.
+func (c *Counter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, d pgx.TraceQueryStartData) context.Context {
+	c.mu.Lock()
+	c.sql = append(c.sql, d.SQL)
+	c.mu.Unlock()
 	c.n.Add(1)
 	return ctx
+}
+
+// SQL are the texts of the queries after mark, cut to 120 characters each: what a failed count shows.
+func (c *Counter) SQL(mark int64) []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []string
+	for _, q := range c.sql[mark:] {
+		q = strings.Join(strings.Fields(q), " ")
+		if len(q) > 120 {
+			q = q[:120]
+		}
+		out = append(out, q)
+	}
+	return out
 }
 
 // TraceQueryEnd does nothing.

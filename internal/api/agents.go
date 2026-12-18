@@ -8,10 +8,13 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -20,8 +23,100 @@ import (
 // agents is the store of agents.
 func (s *Server) agents() *registry.Store { return &registry.Store{Pool: s.Pool} }
 
-// listAgents: GET /v1/agents?owner= – the agents the caller sees; owner (an account id) narrows them,
-// for the platform only.
+// agentDoc is an agent as the section "Agents" reads it (spec 012, contracts/api.md): who it is and how
+// its connections run (registry.Row), its state and mode, and what goes on in it. Without the journal
+// the activity is null and the state unknown (stopped is still known by the switches).
+type agentDoc struct {
+	registry.Row
+	State        string            `json:"state"`
+	Mode         string            `json:"mode"`
+	Now          *agentNow         `json:"now"`
+	Day          *journal.Day      `json:"day"`
+	Open         *journal.Open     `json:"open"`
+	LastRunAt    *time.Time        `json:"last_run_at"`
+	LastFinished *journal.Finished `json:"last_finished"`
+}
+
+// agentNow is the scenario with the most runs going on (by name on a tie), its label from the package
+// and how many runs of the agent go on in all.
+type agentNow struct {
+	Scenario string `json:"scenario"`
+	Label    string `json:"label"`
+	Running  int    `json:"running"`
+}
+
+// agentDocs adds to the agents their activity, state and mode: the queries of the activity and of the
+// packages are the same for one agent or many.
+func (s *Server) agentDocs(ctx context.Context, sc access.Scope, rows []registry.Row) ([]agentDoc, map[string]*journal.AgentActivity, error) {
+	names := make([]string, len(rows))
+	for i, a := range rows {
+		names[i] = a.Name
+	}
+	var acts map[string]*journal.AgentActivity
+	if s.Journal != nil {
+		var err error
+		acts, err = s.Journal.For(sc).Activity(ctx, names)
+		if errors.Is(err, journal.ErrUnavailable) {
+			acts = nil
+		} else if err != nil {
+			return nil, nil, err
+		}
+	}
+	pkgs, err := s.agents().LatestPackages(ctx, sc, names)
+	if err != nil {
+		return nil, nil, err
+	}
+	docs := make([]agentDoc, len(rows))
+	for i, a := range rows {
+		d := agentDoc{Row: a, Mode: run.AgentMode(a.Connections)}
+		act := acts[a.Name]
+		d.State = registry.AgentState(a.SwitchStates(), a.ConnectionNames(), act)
+		if act != nil {
+			d.Day, d.Open, d.LastRunAt, d.LastFinished = &act.Day, &act.Open, act.LastRunAt, act.LastFinished
+			d.Now = nowOf(act, pkgs[a.Name])
+		}
+		docs[i] = d
+	}
+	return docs, acts, nil
+}
+
+// nowOf is what an agent does now: its scenario with the most runs going on; nil when none goes on.
+func nowOf(a *journal.AgentActivity, p run.Package) *agentNow {
+	if a.Open.Running == 0 {
+		return nil
+	}
+	best, most := "", 0
+	for name, sa := range a.Scenarios {
+		if sa.Running > most || sa.Running == most && sa.Running > 0 && name < best {
+			best, most = name, sa.Running
+		}
+	}
+	return &agentNow{Scenario: best, Label: scenarioLabel(p, best), Running: a.Open.Running}
+}
+
+// scenarioLabel is the words of the package for a scenario: the label of its transition or of its
+// action over the object, else its description, else its name.
+func scenarioLabel(p run.Package, name string) string {
+	if p.Object != nil {
+		for _, tr := range p.Object.Transitions {
+			if run.TransitionPrefix+tr.To == name && tr.Label != "" {
+				return tr.Label
+			}
+		}
+		for _, act := range p.Object.Actions {
+			if act.Scenario == name && act.Label != "" {
+				return act.Label
+			}
+		}
+	}
+	if sc, ok := p.Scenarios[name]; ok && sc.Description != "" {
+		return sc.Description
+	}
+	return name
+}
+
+// listAgents: GET /v1/agents?owner= – the agents the caller sees with their state and activity; owner
+// (an account id) narrows them, for the platform only.
 func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 	sc := s.scope(r.Context())
 	var owner *uuid.UUID
@@ -33,19 +128,26 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 		}
 		owner = &id
 	}
-	doc, err := s.agents().List(r.Context(), sc, owner)
+	asOf := time.Now().UTC()
+	rows, err := s.agents().List(r.Context(), sc, owner)
 	if err != nil {
 		s.Log.Error("list agents", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(`{"agents":` + string(doc) + `}`))
+	docs, _, err := s.agentDocs(r.Context(), sc, rows)
+	if err != nil {
+		s.Log.Error("list agents", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"agents": docs, "as_of": asOf})
 }
 
 // getAgent: GET /v1/agents/{name} – one agent as in the list; someone else's is not found.
 func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
-	doc, err := s.agents().Get(r.Context(), s.scope(r.Context()), chi.URLParam(r, "name"))
+	sc := s.scope(r.Context())
+	row, err := s.agents().Get(r.Context(), sc, chi.URLParam(r, "name"))
 	if errors.Is(err, registry.ErrNotFound) {
 		writeNotFound(w)
 		return
@@ -55,8 +157,13 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write(doc)
+	docs, _, err := s.agentDocs(r.Context(), sc, []registry.Row{row})
+	if err != nil {
+		s.Log.Error("get agent", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, docs[0])
 }
 
 // setSwitch: POST /v1/agents/{name}/suspend|resume {connection, reason} – the owner switches as

@@ -59,6 +59,8 @@ type Metadata struct {
 	Owner   string `json:"owner,omitempty"`
 	Version string `json:"version,omitempty"`
 	Status  string `json:"status,omitempty"`
+	// Description says in a line what the agent or the scenario does; people read it in the section Agents.
+	Description string `json:"description,omitempty"`
 }
 
 type Agent struct {

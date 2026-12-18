@@ -101,7 +101,9 @@ type Initiator struct {
 // Scenario is the part of a package scenario the run engine needs.
 // The full v1 package format is loaded by the registry.
 type Scenario struct {
-	Name         string          `json:"name"`
+	Name string `json:"name"`
+	// Description is metadata.description of the scenario, for people (spec 012): the label of its node.
+	Description  string          `json:"description,omitempty"`
 	Level        int             `json:"level"`
 	ModelClass   string          `json:"model_class"`
 	ModelParams  map[string]any  `json:"model_params,omitempty"`

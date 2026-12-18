@@ -208,3 +208,33 @@ func ConnectionStatesFor(ctx context.Context, q Querier, agents []string) (map[s
 	}
 	return out, nil
 }
+
+// LatestPackages are the packages of the latest versions of the agents named, by agent, in a constant
+// number of queries (the decoded ones come from the cache). An agent without a version is not there.
+// For reading only: what runs is ConnectionVersion's to say.
+func LatestPackages(ctx context.Context, q Querier, agents []string) (map[string]Package, error) {
+	if agents == nil {
+		agents = []string{}
+	}
+	latest, err := latestVersions(ctx, q, agents)
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]uuid.UUID, len(latest))
+	for i, l := range latest {
+		ids[i] = l.id
+	}
+	pkgs, bad, err := packagesOf(ctx, q, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[string]Package, len(latest))
+	for _, l := range latest {
+		if p, ok := pkgs[l.id]; ok {
+			out[l.agent] = p
+		} else {
+			return nil, fmt.Errorf("package of %s: %w", l.agent, bad[l.id])
+		}
+	}
+	return out, nil
+}

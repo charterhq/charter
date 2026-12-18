@@ -66,6 +66,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 	for name, s := range p.Scenarios {
 		rs := run.Scenario{
 			Name:            name,
+			Description:     s.Metadata.Description,
 			Level:           s.Spec.Level,
 			ModelClass:      p.Agent.Spec.Model.Class,
 			ModelParams:     p.Agent.Spec.Model.Params,
