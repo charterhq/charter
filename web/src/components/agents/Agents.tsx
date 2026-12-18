@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
-import { AgentScreen } from "./AgentScreen";
+import { AgentScreen, prefetchAgent } from "./AgentScreen";
 import type { AgentActions } from "./AgentParts";
 import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
@@ -69,15 +69,24 @@ export default function Agents() {
   useEffect(() => {
     if (waitPoll.data) shownWaits = waitPoll.data;
   }, [waitPoll.data]);
-  const rows = poll.data?.agents ?? shown;
+  // the box and the waits over it come in one frame: on the first entry the agents wait for the waits
+  // (or their error, or 1.2 s), so the plaque of waits never drops in over a drawn box
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setLate(true), 1200);
+    return () => clearTimeout(t);
+  }, []);
+  const waitsIn = !!waitsNow || !!waitPoll.error || late;
+  const rows = poll.data?.agents && waitsIn ? poll.data.agents : shown;
   useEffect(() => {
     if (poll.data) shown = poll.data.agents;
   }, [poll.data]);
-  const agent = open ? rows?.find((a) => a.name === open) : undefined;
+  // the page of one agent does not wait for the waits of the box
+  const agent = open ? (poll.data?.agents ?? shown)?.find((a) => a.name === open) : undefined;
   // an agent that is not there (another's, gone after a transfer) leaves the page for the box
   useEffect(() => {
-    if (open && poll.data && !agent) setParams({ agent: null });
-  }, [open, poll.data, agent]);
+    if (open && poll.data && !poll.data.agents.some((a) => a.name === open)) setParams({ agent: null });
+  }, [open, poll.data]);
   // the accounts to transfer to: the platform's only, asked when a page opens
   const [people, setPeople] = useState<AccountRow[]>([]);
   useEffect(() => {
@@ -126,6 +135,7 @@ export default function Agents() {
           failed={!!poll.error && !rows}
           onRetry={refresh}
           onOpen={(n) => setParams({ agent: n }, true)}
+          onPoint={(a) => prefetchAgent(a.name, a.digest ?? "")}
           onCreate={() => {
             setParams({ view: null, agent: null }, true);
             void newAgent();

@@ -1,6 +1,7 @@
 import { ChevronRight, GitCommitHorizontal } from "lucide-react";
 import { Code, FileIcon, FolderIcon } from "./code";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { Later } from "./later";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
 import { locale, useT } from "@/i18n";
@@ -126,16 +127,6 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
       )}
     </div>
   );
-}
-
-// Later shows what it holds only when a wait has lasted: a file read in a blink never flashes "Loading".
-function Later({ children }: { children: ReactNode }) {
-  const [on, setOn] = useState(false);
-  useEffect(() => {
-    const t = setTimeout(() => setOn(true), 400);
-    return () => clearTimeout(t);
-  }, []);
-  return on ? children : null;
 }
 
 // useFit holds the tree and the file at one height on a wide screen: from where they stand on the page to

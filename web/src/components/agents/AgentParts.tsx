@@ -108,7 +108,8 @@ export function ObjectsTab({
   onObject,
 }: {
   onObject?: (id: string) => void;
-  objects: ObjectRow[];
+  // undefined: not answered yet
+  objects?: ObjectRow[];
   topo?: Topology;
   nodes?: Nodes;
   stats?: FlowStats;
@@ -118,7 +119,9 @@ export function ObjectsTab({
   const t = useT();
   const u = t.agentUi;
   const o = u.flow;
-  if (!topo?.object) return <p className="py-10 text-center text-[14px] text-faint">{u.noObject}</p>;
+  if (topo && !topo.object) return <p className="py-10 text-center text-[14px] text-faint">{u.noObject}</p>;
+  // the graph, the funnel and the list come in one frame: until all three answered, their place waits
+  if (!topo?.object || !objects || !stats) return <div className="min-h-[24rem]" aria-busy="true" />;
   const title = (id: string) => topo.object?.stages.find((s) => s.id === id)?.title;
   const shown = stage ? objects.filter((x) => x.stage === stage) : objects;
   return (

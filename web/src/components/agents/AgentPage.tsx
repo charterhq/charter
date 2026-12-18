@@ -8,6 +8,7 @@ import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type Agent
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
+import { Later } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import type { Connection, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, type AgentRow, type WaitRow } from "./types";
@@ -25,14 +26,15 @@ export function AgentPage({
   agent,
   topo,
   nodes,
-  access = [],
+  access,
   connections = [],
-  objects = [],
+  objects,
   accounts = [],
   platform,
   onBack,
   initial,
   live,
+  nodesSettled = true,
   waits,
   files,
   versions,
@@ -54,6 +56,8 @@ export function AgentPage({
   onDecide?: (w: WaitRow) => void;
   flow?: FlowStats;
   live?: Live;
+  // the counters of the nodes have answered (or failed): the tree is drawn with them, not before
+  nodesSettled?: boolean;
   waits?: WaitRow[];
   files?: PackageFile[];
   versions?: VersionRow[];
@@ -153,11 +157,11 @@ export function AgentPage({
             <TabsTrigger value="overview">{v.tabs.overview}</TabsTrigger>
             <TabsTrigger value="objects">{v.tabs.objects}</TabsTrigger>
             <TabsTrigger value="access">{v.tabs.access}</TabsTrigger>
-            {files && <TabsTrigger value="package">{v.tabs.package}</TabsTrigger>}
-            {versions && <TabsTrigger value="versions">{v.tabs.versions}</TabsTrigger>}
+            <TabsTrigger value="package">{v.tabs.package}</TabsTrigger>
+            <TabsTrigger value="versions">{v.tabs.versions}</TabsTrigger>
           </TabsList>
           <TabsContent value="overview" className="pt-6">
-            {topo ? (
+            {topo && nodesSettled ? (
               <Crew
                 agent={agent}
                 topo={topo}
@@ -179,14 +183,16 @@ export function AgentPage({
                 }
               />
             ) : (
-              <div className="grid place-items-center py-16">
-                <Cube name="loading" color="graphite" state="working" size={48} />
+              <div className="grid min-h-[22rem] place-items-center">
+                <Later>
+                  <Cube name="loading" color="graphite" state="working" size={48} />
+                </Later>
               </div>
             )}
             {node && (
               <NodePanel
                 node={node}
-                access={access.find((a) => a.scenario === node.name)}
+                access={access?.find((a) => a.scenario === node.name)}
                 fallback={topo?.fallback}
                 onClose={() => setSelected(undefined)}
                 onAccess={(fn) => {
@@ -200,13 +206,11 @@ export function AgentPage({
           <TabsContent value="objects" className="pt-5">
             <ObjectsTab objects={objects} topo={topo} nodes={nodes} stats={flow} stage={stage} onStage={setStage} onObject={onObject} />
           </TabsContent>
-          {files && (
-            <TabsContent value="package" className="pt-5">
-              <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} onRead={onReadFile} />
-            </TabsContent>
-          )}
-          {versions && (
-            <TabsContent value="versions" className="pt-5">
+          <TabsContent value="package" className="pt-5">
+            {files ? <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} onRead={onReadFile} /> : <Waiting />}
+          </TabsContent>
+          <TabsContent value="versions" className="pt-5">
+            {versions ? (
               <VersionsTab
                 versions={versions}
                 onFile={(path) => {
@@ -214,8 +218,10 @@ export function AgentPage({
                   setTab("package");
                 }}
               />
-            </TabsContent>
-          )}
+            ) : (
+              <Waiting />
+            )}
+          </TabsContent>
           <TabsContent value="access" className="pt-5">
             <Connections
               items={connections}
@@ -230,12 +236,23 @@ export function AgentPage({
               }}
             />
             <div className="mt-8">
-              <AccessTab access={access} topo={topo} focus={focus} />
+              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting />}
             </div>
           </TabsContent>
         </Tabs>
       </div>
       <AgentDialogs kind={dialog} agent={agent} connection={conn} run={runToStop} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
     </main>
+  );
+}
+
+// Waiting is a tab whose answers are not in yet: its place, and the cube only when the wait has lasted
+function Waiting() {
+  return (
+    <div className="grid min-h-[16rem] place-items-center">
+      <Later>
+        <Cube name="loading" color="graphite" state="working" size={40} />
+      </Later>
+    </div>
   );
 }

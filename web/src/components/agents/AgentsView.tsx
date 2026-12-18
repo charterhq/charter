@@ -36,6 +36,7 @@ export function AgentsView({
   failed,
   onRetry,
   onOpen,
+  onPoint,
   onOpenWait,
   onCreate,
   waitsTotal,
@@ -47,6 +48,8 @@ export function AgentsView({
   failed?: boolean;
   onRetry?: () => void;
   onOpen?: (name: string) => void;
+  // pointing at an agent: its page can be asked for ahead
+  onPoint?: (a: AgentRow) => void;
   onOpenWait?: (w: WaitRow) => void;
   onCreate?: () => void;
 }) {
@@ -179,7 +182,7 @@ export function AgentsView({
           <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shown.map((a) => (
               <li key={a.name}>
-                <AgentCard a={a} platform={platform} onOpen={onOpen} />
+                <AgentCard a={a} platform={platform} onOpen={onOpen} onPoint={onPoint} />
               </li>
             ))}
           </ul>
@@ -218,7 +221,7 @@ function Dot({ state }: { state: AgentState }) {
   return <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[state])} />;
 }
 
-function AgentCard({ a, platform, onOpen }: { a: AgentRow; platform: boolean; onOpen?: (name: string) => void }) {
+function AgentCard({ a, platform, onOpen, onPoint }: { a: AgentRow; platform: boolean; onOpen?: (name: string) => void; onPoint?: (a: AgentRow) => void }) {
   const t = useT();
   const v = t.agentsView;
   const off = a.switches.filter((s) => s.connection !== "" && s.state !== "on").length;
@@ -226,6 +229,8 @@ function AgentCard({ a, platform, onOpen }: { a: AgentRow; platform: boolean; on
     <button
       type="button"
       onClick={() => onOpen?.(a.name)}
+      onPointerEnter={() => onPoint?.(a)}
+      onFocus={() => onPoint?.(a)}
       className="group flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left shadow-panel transition-colors hover:border-foreground/20"
     >
       <div className="flex w-full items-start gap-3">
