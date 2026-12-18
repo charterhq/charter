@@ -33,6 +33,11 @@ type AccountsView = typeof import("./components/Accounts").default;
 let Accounts: AccountsView | undefined;
 let accountsCode: Promise<unknown> | undefined;
 const loadAccounts = () => (accountsCode ??= import("./components/Accounts").then((m) => (Accounts = m.default)));
+// The section "Agents" is every account's (its own agents), loaded the same way.
+type AgentsView = typeof import("./components/agents/Agents").default;
+let Agents: AgentsView | undefined;
+let agentsCode: Promise<unknown> | undefined;
+const loadAgents = () => (agentsCode ??= import("./components/agents/Agents").then((m) => (Agents = m.default)));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -90,9 +95,11 @@ export default function App() {
   useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
   const [, accountsLoaded] = useState(!!Accounts);
+  const [, agentsLoaded] = useState(!!Agents);
   // the journal is every account's: the runs of its agents; the accounts are the platform's
   useEffect(() => {
     if (d.me) void loadJournal().then(() => journalLoaded(true));
+    if (d.me) void loadAgents().then(() => agentsLoaded(true));
   }, [d.me]);
   useEffect(() => {
     if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
@@ -206,6 +213,11 @@ export default function App() {
           <Loading />
         ) : view === "builder" ? (
           Builder ? <Builder /> : <Loading />
+        ) : d.status === "login" || (d.status === "error" && !d.me) ? (
+          // the other sections need the person too: the login or a core that did not answer, as in the builder
+          <Gate />
+        ) : view === "agents" ? (
+          Agents ? <Agents /> : <Loading />
         ) : view === "journal" ? (
           Journal ? <Journal /> : <Loading />
         ) : view === "accounts" && d.platform ? (

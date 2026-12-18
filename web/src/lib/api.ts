@@ -360,3 +360,9 @@ export function subscribe(
   void run();
   return () => ctl.abort();
 }
+
+// The section "Agents" (spec 012, contracts/api.md).
+
+export type AgentsList = { agents: import("@/components/agents/types").AgentRow[]; as_of?: string };
+
+export const agents = () => api<AgentsList>("GET", "/agents");
