@@ -172,6 +172,13 @@ func TestPublish(t *testing.T) {
 	if source != obj.ID || by != "alice" || owner != "alice" {
 		t.Fatalf("version from %s by %s, owner %s", source, by, owner)
 	}
+	// the files of the package are kept with the version (spec 012, T050)
+	var kept int
+	var hasAgent bool
+	if err := pool.QueryRow(ctx, `SELECT count(*), bool_or(f.path = 'agent.yml') FROM agent_version_files f JOIN agent_versions v ON v.id = f.version_id
+		WHERE v.agent = 'ticket-triage' AND v.version = '1.0.0'`).Scan(&kept, &hasAgent); err != nil || kept == 0 || !hasAgent {
+		t.Fatalf("@publish kept %d files (agent.yml %v): %v", kept, hasAgent, err)
+	}
 	var grants int
 	_ = pool.QueryRow(ctx, `SELECT count(*) FROM connection_live WHERE agent = 'ticket-triage'`).Scan(&grants)
 	if grants != 0 {

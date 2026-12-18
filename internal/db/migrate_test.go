@@ -548,3 +548,27 @@ func TestMigrateAgentSettings(t *testing.T) {
 		t.Fatalf("after down and up: %q %v", alias, err)
 	}
 }
+
+// 00036 keeps the files of a version, gone with the version, and goes down and up again.
+func TestMigrateVersionFiles(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO agent_version_files (version_id, path, content, size, sha256)
+		SELECT id, 'agent.yml', 'kind: Agent', 11, 'x' FROM agent_versions WHERE agent = 'a'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO agent_version_files (version_id, path, content, size, sha256)
+		SELECT id, '', '', 0, 'x' FROM agent_versions WHERE agent = 'a'`); err == nil {
+		t.Fatal("an empty path")
+	}
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 35); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

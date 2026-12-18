@@ -11,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/pkg"
 )
 
 var (
@@ -77,7 +78,7 @@ func (s *Store) CheckName(ctx context.Context, scope access.Scope, name string, 
 // Publish stores a version published through the API and checks, in the same transaction, that the
 // agent it wrote is one the scope may publish: a name taken by someone else meanwhile is refused, not
 // written over. The audit names who published it.
-func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, version, gitSHA, sourceDigest string, pkg json.RawMessage, by audit.Actor) (string, error) {
+func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, version, gitSHA, sourceDigest string, stored json.RawMessage, files []pkg.SourceFile, by audit.Actor) (string, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return "", err
@@ -88,7 +89,7 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 		return "", err
 	}
 	// a publication of the platform grants the connections as they declare; of an owner, nothing
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{Grant: scope.Platform(), GrantBy: by})
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: scope.Platform(), GrantBy: by, PublishedBy: by.Name, Files: files})
 	if err != nil {
 		return "", err
 	}

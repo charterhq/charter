@@ -104,7 +104,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		p, stored, src := l.Package, l.Stored, l.Source
 		m := p.Agent.Metadata
-		id, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored)
+		id, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored, l.Files...)
 		if err != nil {
 			return err
 		}

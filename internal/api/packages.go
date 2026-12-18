@@ -118,7 +118,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if sha == "" {
 		sha = "api"
 	}
-	id, err := s.agents().Publish(ctx, sc, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: owner}, m.Version, sha, src, stored, actor(ctx))
+	id, err := s.agents().Publish(ctx, sc, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: owner}, m.Version, sha, src, stored, l.Files, actor(ctx))
 	if writeNameErr(w, err) {
 		return
 	}

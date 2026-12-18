@@ -37,6 +37,8 @@ type Loaded struct {
 	Package *pkg.Package
 	Stored  json.RawMessage
 	Source  string // the source digest
+	// Files are the files of the package as its publisher sent them, kept with the version (spec 012).
+	Files []pkg.SourceFile
 	// Skills are the skills the version carries; Warnings what fetching them said.
 	Skills   []run.SkillInfo
 	Warnings []string
@@ -94,7 +96,11 @@ func FromFS(ctx context.Context, fsys fs.FS, formats map[string]bool, sk Skills,
 	if err != nil {
 		return Loaded{}, nil, err
 	}
-	l := Loaded{Package: p, Source: src}
+	files, err := pkg.SourceFiles(fsys)
+	if err != nil {
+		return Loaded{}, nil, err
+	}
+	l := Loaded{Package: p, Source: src, Files: files}
 	if len(p.SkillRefs) > 0 && fetch != FetchNone {
 		if sk == nil {
 			return Loaded{}, pkg.Problems{{File: "agent.yml", Msg: "skills of skill sources are fetched by a core with the integrations of an installation"}}, nil
@@ -354,7 +360,7 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	}
 	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
 	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: pub.Owner}, m.Version, sha, l.Source, l.Stored,
-		registry.Origin{Object: &objectID, PublishedBy: by})
+		registry.Origin{Object: &objectID, PublishedBy: by, Files: l.Files})
 	if err != nil {
 		return nil, registryErr(err)
 	}

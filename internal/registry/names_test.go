@@ -59,7 +59,7 @@ func TestCheckName(t *testing.T) {
 	// bob publishes a version under the name alice holds: refused in the transaction, nothing written
 	store := &registry.Store{Pool: pool}
 	_, err := store.Publish(ctx, access.ForAccount(bob), registry.Agent{Name: "a-demo", Team: "t", OwnerID: bob}, "9.0.0", "api", "",
-		[]byte(`{"scenarios":{}}`), audit.Actor{Name: "bob", Account: bob})
+		[]byte(`{"scenarios":{}}`), nil, audit.Actor{Name: "bob", Account: bob})
 	if !errors.Is(err, registry.ErrNameTaken) {
 		t.Fatalf("a version over the agent of someone else: %v", err)
 	}
@@ -69,7 +69,7 @@ func TestCheckName(t *testing.T) {
 		t.Fatal("the refused version was written")
 	}
 	if _, err := store.Publish(ctx, access.ForAccount(bob), registry.Agent{Name: "b-new", Team: "t", OwnerID: bob}, "1.0.0", "api", "",
-		[]byte(`{"scenarios":{}}`), audit.Actor{Name: "bob", Account: bob}); err != nil {
+		[]byte(`{"scenarios":{}}`), nil, audit.Actor{Name: "bob", Account: bob}); err != nil {
 		t.Fatal(err)
 	}
 	var owner uuid.UUID

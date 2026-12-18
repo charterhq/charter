@@ -127,9 +127,9 @@ func notPackaged(rel string) bool { return rel == Brief }
 
 func readFile(p string) ([]byte, error) { return os.ReadFile(p) }
 
-// SourceDigest is the SHA-256 of the package files as Pack would take them: paths and contents in
-// path order. It identifies a version independently of how a core compiles it.
-func SourceDigest(fsys fs.FS) (string, error) {
+// sourcePaths are the files of a package as Pack would take them, in path order: regular files, no
+// file or folder starting with a dot, not the brief.
+func sourcePaths(fsys fs.FS) ([]string, error) {
 	var files []string
 	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -146,10 +146,17 @@ func SourceDigest(fsys fs.FS) (string, error) {
 		}
 		return nil
 	})
+	sort.Strings(files)
+	return files, err
+}
+
+// SourceDigest is the SHA-256 of the package files as Pack would take them: paths and contents in
+// path order. It identifies a version independently of how a core compiles it.
+func SourceDigest(fsys fs.FS) (string, error) {
+	files, err := sourcePaths(fsys)
 	if err != nil {
 		return "", err
 	}
-	sort.Strings(files)
 	h := sha256.New()
 	for _, f := range files {
 		b, err := fs.ReadFile(fsys, f)
@@ -160,4 +167,40 @@ func SourceDigest(fsys fs.FS) (string, error) {
 		h.Write(b)
 	}
 	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// SourceFile is a file of a package as its publisher sent it (spec 012, FR-070).
+type SourceFile struct {
+	Path    string
+	Content []byte
+	SHA256  string
+}
+
+// ErrTooLarge means a package goes past the limits of an archive: 2000 files, 32 MiB.
+var ErrTooLarge = fmt.Errorf("a package is at most %d files and %d MiB", maxArchiveFiles, maxArchiveBytes>>20)
+
+// SourceFiles are the files of a package as SourceDigest takes them, within the limits of an archive
+// whatever the way of the publication (agentd apply reads a directory with no limit of its own).
+func SourceFiles(fsys fs.FS) ([]SourceFile, error) {
+	files, err := sourcePaths(fsys)
+	if err != nil {
+		return nil, err
+	}
+	if len(files) > maxArchiveFiles {
+		return nil, ErrTooLarge
+	}
+	out := make([]SourceFile, 0, len(files))
+	total := 0
+	for _, f := range files {
+		b, err := fs.ReadFile(fsys, f)
+		if err != nil {
+			return nil, err
+		}
+		if total += len(b); total > maxArchiveBytes {
+			return nil, ErrTooLarge
+		}
+		sum := sha256.Sum256(b)
+		out = append(out, SourceFile{Path: f, Content: b, SHA256: hex.EncodeToString(sum[:])})
+	}
+	return out, nil
 }

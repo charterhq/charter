@@ -144,6 +144,8 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/agents/{name}", s.getAgent)
 			r.Get("/v1/agents/{name}/topology", s.getTopology)
 			r.Get("/v1/agents/{name}/flow", s.getFlow)
+			r.Get("/v1/agents/{name}/versions", s.getVersions)
+			r.Get("/v1/agents/{name}/versions/{version}/files", s.getVersionFiles)
 			r.Get("/v1/waits", s.listWaits)
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Patch("/v1/agents/{name}", s.patchAgent)

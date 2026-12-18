@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"strings"
 
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
+	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -40,14 +42,14 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA str
 // again, and its compiled form is replaced when a newer core compiles it differently. Other source
 // under the same version is refused. A version stored before source digests existed accepts its
 // first digest once; from then on it is checked.
-func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA, sourceDigest string, pkg json.RawMessage) (string, error) {
+func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA, sourceDigest string, stored json.RawMessage, files ...pkg.SourceFile) (string, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// the platform's own apply (agentd apply): its connections are granted as they declare
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, pkg, Origin{Grant: true})
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: true, Files: files})
 	if err != nil {
 		return "", err
 	}
@@ -63,6 +65,10 @@ type Origin struct {
 	// A publication from an object never grants.
 	Grant   bool
 	GrantBy audit.Actor
+	// Files are the files of the package as its publisher sent them: kept with the version, never
+	// changed after (spec 012, FR-070). A version applied again keeps its files; one without files
+	// (from before them) takes them.
+	Files []pkg.SourceFile
 }
 
 // serviceOwner is the service account in SQL: the owner of an agent nobody was named for.
@@ -111,7 +117,7 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 	insert := `INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now())`
 	args := []any{id, a.Name, version, gitSHA, hex.EncodeToString(sum[:]), sourceDigest, b}
-	if o.Object != nil {
+	if o.Object != nil || o.PublishedBy != "" {
 		insert = `INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at, source_object, published_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, now(), $8, $9)`
 		args = append(args, o.Object, o.PublishedBy)
@@ -131,6 +137,9 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 			// A version is immutable: the same number with other content would silently keep the old package.
 			return "", fmt.Errorf("%w: %s %s", ErrVersionChanged, a.Name, version)
 		}
+		return "", err
+	}
+	if err := writeFiles(ctx, tx, id, o.Files); err != nil {
 		return "", err
 	}
 	if o.Grant && o.Object == nil {
@@ -228,4 +237,23 @@ func CheckApply(ctx context.Context, tx pgx.Tx, agent, version, sourceDigest str
 		return fmt.Errorf("%w: %s %s", ErrVersionChanged, agent, version)
 	}
 	return checkObjectSchema(ctx, tx, agent, pkg)
+}
+
+// writeFiles keeps the files of version id; a file it has already stays as it was.
+func writeFiles(ctx context.Context, tx pgx.Tx, id uuid.UUID, files []pkg.SourceFile) error {
+	if len(files) == 0 {
+		return nil
+	}
+	paths, contents, sums := make([]string, len(files)), make([][]byte, len(files)), make([]string, len(files))
+	for i, f := range files {
+		if !fs.ValidPath(f.Path) || f.Path == "." {
+			return fmt.Errorf("a file of the package: bad path %q", f.Path)
+		}
+		paths[i], contents[i], sums[i] = f.Path, f.Content, f.SHA256
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO agent_version_files (version_id, path, content, size, sha256)
+		SELECT $1, p, c, length(c), s FROM unnest($2::text[], $3::bytea[], $4::text[]) AS f(p, c, s)
+		ON CONFLICT (version_id, path) DO NOTHING`, id, paths, contents, sums)
+	return err
 }

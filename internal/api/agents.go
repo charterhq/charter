@@ -496,3 +496,46 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		s.getAgent(w, r)
 	}
 }
+
+// getVersions: GET /v1/agents/{name}/versions – the versions of the agent, the newest first, with what
+// each changed against the one before it with files (spec 012, FR-071). The owner and the platform.
+func (s *Server) getVersions(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	rows, total, err := s.agents().Versions(r.Context(), s.scope(r.Context()), name)
+	switch {
+	case errors.Is(err, registry.ErrNotFound):
+		writeNotFound(w)
+	case err != nil:
+		s.Log.Error("versions", "agent", name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		writeJSON(w, http.StatusOK, map[string]any{"versions": rows, "total": total})
+	}
+}
+
+// getVersionFiles: GET /v1/agents/{name}/versions/{version}/files[?path=] – the files of a version
+// without their content, or one file with it (spec 012, FR-070, FR-072).
+func (s *Server) getVersionFiles(w http.ResponseWriter, r *http.Request) {
+	name, version, path := chi.URLParam(r, "name"), chi.URLParam(r, "version"), r.URL.Query().Get("path")
+	sc := s.scope(r.Context())
+	var out any
+	var err error
+	if path == "" {
+		var files []registry.FileRow
+		files, err = s.agents().Files(r.Context(), sc, name, version)
+		out = map[string]any{"version": version, "files": files}
+	} else {
+		var f registry.FileRow
+		f, err = s.agents().File(r.Context(), sc, name, version, path)
+		out = map[string]any{"version": version, "path": f.Path, "size": f.Size, "sha256": f.SHA256, "content": f.Content, "truncated": f.Truncated}
+	}
+	switch {
+	case errors.Is(err, registry.ErrNotFound):
+		writeNotFound(w)
+	case err != nil:
+		s.Log.Error("version files", "agent", name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		writeJSON(w, http.StatusOK, out)
+	}
+}
