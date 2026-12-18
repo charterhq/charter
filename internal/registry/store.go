@@ -348,3 +348,27 @@ func (s *Store) ObjectStages(ctx context.Context, scope access.Scope, name strin
 	}
 	return out, err
 }
+
+// ErrNoObject means the latest version of the agent has no object: there is no life of it to count.
+var ErrNoObject = errors.New("the agent has no object")
+
+// Flow is the life of the object of agent name over period (run.Flow) in the order of the stages of its
+// latest version; the scope's sight is checked first.
+func (s *Store) Flow(ctx context.Context, scope access.Scope, name, period string) (run.FlowDoc, error) {
+	raw, _, _, err := s.Latest(ctx, scope, name)
+	if err != nil {
+		return run.FlowDoc{}, err
+	}
+	var p run.Package
+	if err := json.Unmarshal(raw, &p); err != nil {
+		return run.FlowDoc{}, err
+	}
+	if p.Object == nil {
+		return run.FlowDoc{}, ErrNoObject
+	}
+	order := make([]string, len(p.Object.Stages))
+	for i, st := range p.Object.Stages {
+		order[i] = st.ID
+	}
+	return run.Flow(ctx, s.Pool, name, order, period)
+}

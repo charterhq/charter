@@ -418,3 +418,29 @@ func (s *Server) listWaits(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"waits": rows, "total": total})
 }
+
+// getFlow: GET /v1/agents/{name}/flow?period=24h|7d|30d – the life of the object of the agent over the
+// period (7d by default): how far objects get, stand and go back, how often each transition moves them.
+func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
+	name := chi.URLParam(r, "name")
+	period := r.URL.Query().Get("period")
+	if period == "" {
+		period = "7d"
+	}
+	if _, ok := run.FlowPeriods[period]; !ok {
+		writeErrCode(w, http.StatusBadRequest, "invalid_period", "period is 24h, 7d or 30d")
+		return
+	}
+	doc, err := s.agents().Flow(r.Context(), s.scope(r.Context()), name, period)
+	switch {
+	case errors.Is(err, registry.ErrNotFound):
+		writeNotFound(w)
+	case errors.Is(err, registry.ErrNoObject):
+		writeErrCode(w, http.StatusConflict, "not_enabled", err.Error())
+	case err != nil:
+		s.Log.Error("flow", "agent", name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		writeJSON(w, http.StatusOK, doc)
+	}
+}

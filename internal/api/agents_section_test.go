@@ -238,6 +238,16 @@ func TestAgentNodes(t *testing.T) {
 		}
 	}
 
+	// the life of the object: 200 on an agent with an object, 409 without one, 400 on a period it does not know
+	if code, out := call(t, e, "GET", "/v1/agents/n-demo/flow?period=30d", "cli-token", nil); code != 200 || out["period"] != "30d" || len(out["stages"].([]any)) < 2 {
+		t.Errorf("flow: %d %v", code, out)
+	}
+	if code, out := call(t, e, "GET", "/v1/agents/alert-triage/flow", "cli-token", nil); code != 409 || out["code"] != "not_enabled" {
+		t.Errorf("flow of an agent without an object: %d %v", code, out)
+	}
+	if code, out := call(t, e, "GET", "/v1/agents/n-demo/flow?period=1y", "cli-token", nil); code != 400 || out["code"] != "invalid_period" {
+		t.Errorf("flow of 1y: %d %v", code, out)
+	}
 	code, topo := call(t, e, "GET", "/v1/agents/n-demo/topology", "cli-token", nil)
 	if code != 200 || topo["version"] != "1.0.0" || len(topo["scenarios"].([]any)) != 2 || topo["object"] == nil {
 		t.Errorf("topology: %d %v", code, topo)
