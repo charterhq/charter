@@ -377,3 +377,6 @@ export const grantLive = (name: string, connection: string, version: string, rep
   api<unknown>("PUT", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`, { version, mode: "live", reply_redirect: replyRedirect });
 export const revokeLive = (name: string, connection: string) =>
   api<{ cancelled_waits?: number }>("DELETE", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`);
+
+export const waits = (agent?: string) =>
+  api<{ waits: import("@/components/agents/types").WaitRow[]; total: number }>("GET", `/waits${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);

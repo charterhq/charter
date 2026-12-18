@@ -38,7 +38,9 @@ export function AgentsView({
   onOpen,
   onOpenWait,
   onCreate,
+  waitsTotal,
 }: {
+  waitsTotal?: number;
   agents: AgentRow[] | undefined;
   waits: WaitRow[];
   platform: boolean;
@@ -114,7 +116,7 @@ export function AgentsView({
         <h1 className="text-xl font-semibold tracking-tight">{v.title}</h1>
         <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{platform ? v.hintPlatform : v.hint}</p>
 
-        {waits.length > 0 && <Waits waits={waits} onOpen={onOpenWait} />}
+        {waits.length > 0 && <Waits waits={waits} total={waitsTotal ?? waits.length} onOpen={onOpenWait} />}
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <label className={cn(CONTROL, "flex min-w-0 flex-1 items-center gap-2 px-3 sm:max-w-xs focus-within:ring-2 focus-within:ring-ring/40")}>
@@ -302,7 +304,7 @@ function StatusLine({ a, off }: { a: AgentRow; off: number }) {
 }
 
 // The plaque "Waiting for you": collapsed to a line with the count, opens into the list. No waits – no plaque.
-function Waits({ waits, onOpen }: { waits: WaitRow[]; onOpen?: (w: WaitRow) => void }) {
+function Waits({ waits, total, onOpen }: { waits: WaitRow[]; total: number; onOpen?: (w: WaitRow) => void }) {
   const t = useT();
   const v = t.agentsView;
   const [open, setOpen] = useState(true);
@@ -311,7 +313,7 @@ function Waits({ waits, onOpen }: { waits: WaitRow[]; onOpen?: (w: WaitRow) => v
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left">
         <span className="size-2 rounded-full bg-warning" aria-hidden />
         <span className="text-[14px] font-medium">{v.waitsTitle}</span>
-        <span className="tabular-nums text-[14px] text-muted-foreground">{waits.length}</span>
+        <span className="tabular-nums text-[14px] text-muted-foreground">{Math.max(total, waits.length)}</span>
         <ChevronDown size={16} className={cn("ml-auto text-faint transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -340,6 +342,7 @@ function Waits({ waits, onOpen }: { waits: WaitRow[]; onOpen?: (w: WaitRow) => v
               </button>
             </li>
           ))}
+          {total > waits.length && <li className="px-4 py-2.5 text-[12px] text-faint">{v.waitsMore(total - waits.length)}</li>}
         </ul>
       )}
     </section>

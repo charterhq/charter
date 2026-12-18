@@ -112,6 +112,18 @@ func TestIsolationMatrix(t *testing.T) {
 		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
 		t.Fatalf("carol on the second object: %d %v", code, out)
 	}
+	// an open approval on john's object (T003 of spec 012): carol is a member without the role of an
+	// approver (owner by default), so the list of waits shows her nothing
+	waitID := uuid.NewString()
+	if _, err := e.pool.Exec(ctx, `
+		WITH r AS (INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at, object_id)
+		           SELECT gen_random_uuid(), v.id, 'b-obj', 'review', 'platform', '{}', 'approving', now(), $1::uuid
+		           FROM agent_versions v WHERE v.agent = 'b-obj' RETURNING id),
+		     d AS (INSERT INTO drafts (id, run_id, action, fingerprint) SELECT gen_random_uuid(), r.id, '{}', 'fp' FROM r RETURNING id, run_id)
+		INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state)
+		SELECT $2::uuid, d.run_id, 'approval', d.id, now() + interval '1 day', 'cancel', 'open' FROM d`, objID, waitID); err != nil {
+		t.Fatal(err)
+	}
 	ob := "/v1/objects/" + objID
 	conv := ob + "/conversations/" + convID
 	hasObj := func(body string) bool { return strings.Contains(body, objID) }
@@ -120,6 +132,7 @@ func TestIsolationMatrix(t *testing.T) {
 	cases := map[string]isolationCase{
 		"GET /v1/agents":                                                 {"GET", "/v1/agents", nil, 200, named, false},
 		"GET /v1/agents/{name}":                                          {"GET", "/v1/agents/b-demo", nil, 200, nil, false},
+		"GET /v1/waits":                                                  {"GET", "/v1/waits", nil, 200, func(b string) bool { return strings.Contains(b, waitID) }, false},
 		"POST /v1/agents/{name}/suspend":                                 {"POST", "/v1/agents/b-demo/suspend", reason, 200, nil, false},
 		"POST /v1/agents/{name}/resume":                                  {"POST", "/v1/agents/b-demo/resume", reason, 200, nil, false},
 		"GET /v1/runs":                                                   {"GET", "/v1/runs", nil, 200, named, false},
@@ -130,7 +143,7 @@ func TestIsolationMatrix(t *testing.T) {
 		"GET /v1/journal/runs/{id}/steps/{seq}/body":                     {"GET", "/v1/journal/runs/" + runID + "/steps/1/body", nil, 200, nil, false},
 		"GET /v1/journal/runs/{id}/steps/{seq}/context":                  {"GET", "/v1/journal/runs/" + runID + "/steps/1/context", nil, 409, nil, false},
 		"GET /v1/journal/runs/{id}/neighbors":                            {"GET", "/v1/journal/runs/" + runID + "/neighbors", nil, 200, nil, false},
-		"GET /v1/journal/stats":                                          {"GET", "/v1/journal/stats?period=24h", nil, 200, func(b string) bool { return strings.Contains(b, `"window":{"runs":1`) }, false},
+		"GET /v1/journal/stats":                                          {"GET", "/v1/journal/stats?period=24h", nil, 200, func(b string) bool { return strings.Contains(b, `"window":{"runs":2`) }, false},
 		"GET /v1/journal/histogram":                                      {"GET", "/v1/journal/histogram?period=24h&group=agent", nil, 200, named, false},
 		"GET /v1/journal/facets":                                         {"GET", "/v1/journal/facets?period=24h", nil, 200, named, false},
 		"GET /v1/integrations/access":                                    {"GET", "/v1/integrations/access?agent=b-demo", nil, 200, nil, false},

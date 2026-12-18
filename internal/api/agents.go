@@ -91,28 +91,7 @@ func nowOf(a *journal.AgentActivity, p run.Package) *agentNow {
 			best, most = name, sa.Running
 		}
 	}
-	return &agentNow{Scenario: best, Label: scenarioLabel(p, best), Running: a.Open.Running}
-}
-
-// scenarioLabel is the words of the package for a scenario: the label of its transition or of its
-// action over the object, else its description, else its name.
-func scenarioLabel(p run.Package, name string) string {
-	if p.Object != nil {
-		for _, tr := range p.Object.Transitions {
-			if run.TransitionPrefix+tr.To == name && tr.Label != "" {
-				return tr.Label
-			}
-		}
-		for _, act := range p.Object.Actions {
-			if act.Scenario == name && act.Label != "" {
-				return act.Label
-			}
-		}
-	}
-	if sc, ok := p.Scenarios[name]; ok && sc.Description != "" {
-		return sc.Description
-	}
-	return name
+	return &agentNow{Scenario: best, Label: p.ScenarioLabel(best), Running: a.Open.Running}
 }
 
 // listAgents: GET /v1/agents?owner= – the agents the caller sees with their state and activity; owner
@@ -330,4 +309,18 @@ func (s *Server) installation(ctx context.Context) publish.Installation {
 		}
 	}
 	return in
+}
+
+// listWaits: GET /v1/waits?agent= – the open approvals the caller may answer, the oldest first (spec 012,
+// FR-020, FR-021); agent narrows them to one agent, a name not seen gives none.
+func (s *Server) listWaits(w http.ResponseWriter, r *http.Request) {
+	sc := s.scope(r.Context())
+	rows, total, err := s.Engine.OpenWaits(r.Context(), run.Caller{Platform: sc.Platform(), Account: sc.Account(), Name: caller(r.Context())},
+		r.URL.Query().Get("agent"))
+	if err != nil {
+		s.Log.Error("list waits", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"waits": rows, "total": total})
 }

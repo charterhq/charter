@@ -31,6 +31,7 @@ export type WaitRow = {
   id: string;
   as: "platform" | "owner" | "member";
   agent: { name: string; alias?: string; color?: string };
+  scenario?: string;
   kind: "transition" | "action";
   label: string;
   object: { id: string; title: string; stage: string } | null;

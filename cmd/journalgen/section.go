@@ -111,8 +111,10 @@ func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 				if _, err := tx.Exec(ctx, `
 					WITH r AS (UPDATE runs SET state = 'approving' WHERE id = (
 						SELECT id FROM runs WHERE agent = $1 AND state NOT IN ('done') ORDER BY received_at DESC LIMIT 1) RETURNING id)
-					INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state)
-					SELECT gen_random_uuid(), r.id, 'approval', now() + interval '1 day', 'cancel', 'open' FROM r`, v.agent); err != nil {
+					, d AS (INSERT INTO drafts (id, run_id, action, fingerprint, initiator)
+					        SELECT gen_random_uuid(), r.id, '{"function": "jira.create_issue"}', 'fp-' || r.id, 'journalgen' FROM r RETURNING id, run_id)
+					INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state)
+					SELECT gen_random_uuid(), d.run_id, 'approval', d.id, now() + interval '1 day', 'cancel', 'open' FROM d`, v.agent); err != nil {
 					return err
 				}
 			}

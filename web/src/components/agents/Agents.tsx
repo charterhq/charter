@@ -5,11 +5,21 @@ import type { AgentActions } from "./AgentParts";
 import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
 import type { Connection } from "./topo-data";
-import type { AgentRow } from "./types";
+import type { AgentRow, WaitRow } from "./types";
 import { useT } from "@/i18n";
-import { accounts as listAccounts, agents as listAgents, grantLive, resumeAgent, revokeLive, suspendAgent, transferAgent, type AccountRow } from "@/lib/api";
+import {
+  accounts as listAccounts,
+  agents as listAgents,
+  grantLive,
+  resumeAgent,
+  revokeLive,
+  suspendAgent,
+  transferAgent,
+  waits as listWaits,
+  type AccountRow,
+} from "@/lib/api";
 import { newAgent, useDraft } from "@/lib/store";
-import { setParams, useSearch } from "@/lib/url";
+import { replaceParams, setParams, useSearch } from "@/lib/url";
 
 // The section "Agents" on the API (spec 012): the box of agents and, with ?agent=<name>, the page of one.
 // The box stays mounted under the page, so Back shows it as it was – the search and the filters too –
@@ -17,6 +27,19 @@ import { setParams, useSearch } from "@/lib/url";
 // core is asked again (UI rule: a screen appears whole).
 
 let shown: AgentRow[] | undefined;
+let shownWaits: { waits: WaitRow[]; total: number } | undefined;
+
+// openWait leads to where a wait is answered, as now: its object (a draft of the builder's view), or the
+// run in the journal when it has no object.
+function openWait(w: WaitRow) {
+  const next = new URLSearchParams();
+  if (w.object) next.set("draft", w.object.id);
+  else if (w.run_id) {
+    next.set("view", "journal");
+    next.set("run", w.run_id);
+  } else return;
+  replaceParams((k) => k !== "kit", next, true);
+}
 
 // connectionsOf are the connections of an agent as the page draws them: what waits for a grant is the
 // latest version (the one the agent shows) with the fields past the surface.
@@ -39,6 +62,12 @@ export default function Agents() {
   const { toast } = useToastStack();
   const open = useSearch().get("agent");
   const poll = usePoll(listAgents, []);
+  // the waits beside the agents, asked as often: one answered by someone else is gone within a beat
+  const waitPoll = usePoll(() => listWaits(), []);
+  const waitsNow = waitPoll.data ?? shownWaits;
+  useEffect(() => {
+    if (waitPoll.data) shownWaits = waitPoll.data;
+  }, [waitPoll.data]);
   const rows = poll.data?.agents ?? shown;
   useEffect(() => {
     if (poll.data) shown = poll.data.agents;
@@ -85,7 +114,9 @@ export default function Agents() {
       <div hidden={!!agent}>
         <AgentsView
           agents={rows}
-          waits={[]}
+          waits={waitsNow?.waits ?? []}
+          waitsTotal={waitsNow?.total}
+          onOpenWait={openWait}
           platform={platform}
           failed={!!poll.error && !rows}
           onRetry={refresh}

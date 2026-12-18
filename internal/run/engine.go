@@ -595,9 +595,7 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 	err = tx.QueryRow(ctx, `
 		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
 		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
-		       EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.account_id = $2
-		               AND m.role IN (SELECT jsonb_array_elements_text(coalesce(
-		                   v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]'))))
+		       `+approverRole("$2")+`
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
 		JOIN runs r ON r.id = w.run_id

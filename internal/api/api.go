@@ -142,6 +142,7 @@ func (s *Server) Handler() http.Handler {
 			r.Use(s.notService)
 			r.Get("/v1/agents", s.listAgents)
 			r.Get("/v1/agents/{name}", s.getAgent)
+			r.Get("/v1/waits", s.listWaits)
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
 			r.Get("/v1/runs", s.listRuns)
