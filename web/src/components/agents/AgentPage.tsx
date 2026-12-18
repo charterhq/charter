@@ -8,7 +8,8 @@ import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type Dialo
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
-import type { Connection, Nodes, ObjectRow, ScenarioAccess, Topology as Topo } from "./topo-data";
+import { PackageTab, VersionsTab } from "./PackageTab";
+import type { Connection, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -18,7 +19,7 @@ import "./topo.css";
 // tabs every package gets – Overview (the topology, the rails of a node in a side panel, the connections),
 // Objects, Access – and the dialogs. A view: data through props.
 
-type Tab = "overview" | "objects" | "access";
+type Tab = "overview" | "objects" | "access" | "package" | "versions";
 
 export function AgentPage({
   agent,
@@ -33,9 +34,15 @@ export function AgentPage({
   initial,
   live,
   waits,
+  files,
+  versions,
+  flow,
 }: {
+  flow?: FlowStats;
   live?: Live;
   waits?: WaitRow[];
+  files?: PackageFile[];
+  versions?: VersionRow[];
   agent: AgentRow;
   topo?: Topo;
   nodes?: Nodes;
@@ -54,6 +61,7 @@ export function AgentPage({
   const [tab, setTab] = useState<Tab>(initial?.tab ?? "overview");
   const [stage, setStage] = useState<string>();
   const [focus, setFocus] = useState<string>();
+  const [pkgFile, setPkgFile] = useState<string>();
   const [dialog, setDialog] = useState<DialogKind | null>(initial?.dialog ?? null);
   const [conn, setConn] = useState<Connection | undefined>(initial?.dialog === "grant" ? connections.find((c) => c.pending) : undefined);
   const sw = agentSwitch(agent);
@@ -62,7 +70,7 @@ export function AgentPage({
 
   return (
     <main className="flex-1 overflow-y-auto">
-      <div className={cn("mx-auto w-full max-w-6xl px-4 py-5 transition-[margin] duration-300 md:px-6 md:py-8", node && "xl:mr-[25rem] xl:w-[calc(100%-25rem)]")}>
+      <div className={cn("mx-auto w-full max-w-6xl px-4 py-5 transition-[margin] duration-300 md:px-6 md:py-8", node && "xl:mr-[max(25rem,calc((100%-72rem)/2))] xl:w-[calc(100%-25rem)]")}>
         <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
           <ArrowLeft size={15} /> {av.title}
         </button>
@@ -127,6 +135,8 @@ export function AgentPage({
             <TabsTrigger value="overview">{v.tabs.overview}</TabsTrigger>
             <TabsTrigger value="objects">{v.tabs.objects}</TabsTrigger>
             <TabsTrigger value="access">{v.tabs.access}</TabsTrigger>
+            {files && <TabsTrigger value="package">{v.tabs.package}</TabsTrigger>}
+            {versions && <TabsTrigger value="versions">{v.tabs.versions}</TabsTrigger>}
           </TabsList>
           <TabsContent value="overview" className="pt-6">
             {topo ? (
@@ -160,8 +170,24 @@ export function AgentPage({
             )}
           </TabsContent>
           <TabsContent value="objects" className="pt-5">
-            <ObjectsTab objects={objects} topo={topo} stage={stage} onStage={setStage} />
+            <ObjectsTab objects={objects} topo={topo} nodes={nodes} stats={flow} stage={stage} onStage={setStage} />
           </TabsContent>
+          {files && (
+            <TabsContent value="package" className="pt-5">
+              <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} />
+            </TabsContent>
+          )}
+          {versions && (
+            <TabsContent value="versions" className="pt-5">
+              <VersionsTab
+                versions={versions}
+                onFile={(path) => {
+                  setPkgFile(path);
+                  setTab("package");
+                }}
+              />
+            </TabsContent>
+          )}
           <TabsContent value="access" className="pt-5">
             <Connections
               items={connections}

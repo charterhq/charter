@@ -24,17 +24,20 @@
 /* Lines stay still and draw themselves in once; a line to a card that works is brighter. */
 .crew-line {
   fill: none;
-  stroke: color-mix(in oklab, var(--hue), transparent 50%);
+  stroke: color-mix(in oklab, var(--hue), transparent 20%);
   stroke-width: 1.5;
   stroke-linecap: round;
-  opacity: 0.55;
+  opacity: 0.6;
   stroke-dasharray: 1 1;
   animation: crew-draw 520ms var(--crew-ease) 120ms both;
   transition: opacity 500ms ease;
 }
 .crew-line-on { opacity: 1; }
+/* on a dark ground the same hue reads stronger: the line steps back further */
+.dark .crew-line { stroke: color-mix(in oklab, var(--hue), transparent 50%); opacity: 0.55; }
+.dark .crew-line-on { opacity: 1; }
 @keyframes crew-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
-.crew-dot { fill: var(--card); stroke: color-mix(in oklab, var(--hue), transparent 50%); stroke-width: 1.5; opacity: 0.8; transition: opacity 500ms ease; }
+.crew-dot { fill: var(--card); stroke: color-mix(in oklab, var(--hue), transparent 20%); stroke-width: 1.5; opacity: 0.8; transition: opacity 500ms ease; }
 .crew-dot-on { opacity: 1; }
 
 /* the light of an event: strokes stack into a bright head and a fading tail */

@@ -54,7 +54,7 @@ function systemsOf(s: TopoScenario, access?: ScenarioAccess): System[] {
         if (t.kind === "pattern") (access?.visible ?? []).filter((f) => f.startsWith(t.name.slice(0, -1))).forEach((f) => add(f, access?.read.includes(f) ? "read" : "change"));
         else add(t.name, missing ? "missing" : access?.read.includes(t.name) ? "read" : "change");
       }
-    if (step.step === "executing" && !step.builtin) add(step.function, "change");
+    if (step.step === "executing" && !step.builtin) add(step.function, access?.missing.some((m) => m.function === step.function) ? "missing" : "change");
   }
   return [...by.values()];
 }
@@ -226,6 +226,7 @@ export function Crew({
   const all = nodes?.scenarios ?? [];
   const total = {
     running: all.reduce((a, x) => a + x.running, 0),
+    stuck: all.reduce((a, x) => a + x.stuck, 0),
     waiting: all.reduce((a, x) => a + x.waiting, 0),
     runs: all.reduce((a, x) => a + x.day_runs, 0),
     failed: all.reduce((a, x) => a + x.day_failed, 0),
@@ -234,7 +235,7 @@ export function Crew({
   const now = busy && ([busy[0], busy[1].doing!] as const);
   const statusOf = (s: TopoScenario): Status => {
     const cnt = counter(s.name);
-    return (cnt?.running ?? 0) > 0 ? "working" : (cnt?.waiting ?? 0) > 0 ? "waiting" : (cnt?.day_failed ?? 0) > 0 && !cnt?.day_runs ? "failed" : "idle";
+    return (cnt?.stuck ?? 0) > 0 ? "failed" : (cnt?.running ?? 0) > 0 ? "working" : (cnt?.waiting ?? 0) > 0 ? "waiting" : (cnt?.day_failed ?? 0) > 0 && !cnt?.day_runs ? "failed" : "idle";
   };
   const maxOf = (s: TopoScenario) => {
     const m = s.rail.find((x) => x.step === "model");
@@ -331,8 +332,8 @@ export function Crew({
               hue="graphite"
               icon={<Cube name={agent.name} color={agent.color} state={agent.state} size={26} />}
               title={c.root.title}
-              sub={[total.running ? c.root.runs(total.running) : c.resting, total.waiting ? c.root.wait(total.waiting) : ""].filter(Boolean).join(" · ")}
-              status={total.waiting ? "waiting" : total.running ? "working" : agent.state === "broken" ? "failed" : "idle"}
+              sub={[total.running ? c.root.runs(total.running) : c.resting, total.stuck ? c.stuck(total.stuck) : "", total.waiting ? c.root.wait(total.waiting) : ""].filter(Boolean).join(" · ")}
+              status={agent.state === "broken" || total.stuck ? "failed" : total.waiting ? "waiting" : total.running ? "working" : "idle"}
               doing={now ? `${label(topo, now[0])}: ${now[1]}` : (agent.now?.label ?? c.root.quiet)}
               bar={{ value: total.running, max: 10, quiet: true, label: c.day(total.runs, total.failed) }}
               peeked={peek === ROOT}
@@ -384,7 +385,7 @@ export function Crew({
                   title={s.label || s.name}
                   sub={sub(s, t)}
                   status={statusOf(s)}
-                  doing={running ? (l?.doing ?? c.running) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
+                  doing={(cnt?.stuck ?? 0) > 0 ? c.stuck(cnt!.stuck) : running ? (l?.doing ?? c.running) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
                   bar={running && maxSteps ? { value: l?.step ?? 1, max: maxSteps, label: c.step(l?.step ?? 1, maxSteps) } : { value: 0, max: 1, label: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
                   foot={l?.handoff ? <Handoff to={l.handoff.to} what={l.handoff.what} /> : undefined}
                 />

@@ -227,6 +227,26 @@
     outline: 2px solid var(--ring);
     outline-offset: 2px;
   }
+  /* Containers take focus only to pass it on (a tab panel, a dialog, a popover): no ring around a whole
+     region. Controls keep theirs, and only from the keyboard. */
+  [role="tabpanel"]:focus-visible,
+  [role="dialog"]:focus-visible,
+  [data-radix-popper-content-wrapper] [tabindex="-1"]:focus-visible,
+  [tabindex="-1"]:focus-visible {
+    outline: none !important;
+  }
+  /* The page scrolls without a bar of its own: a bar that comes and goes with the length of the page
+     would move everything sideways. Scroll areas inside the page keep theirs. */
+  html,
+  body,
+  main {
+    scrollbar-width: none;
+  }
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  main::-webkit-scrollbar {
+    display: none;
+  }
   body {
     background: var(--background);
     color: var(--foreground);

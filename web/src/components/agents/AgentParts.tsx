@@ -5,7 +5,8 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Cube, CUBE_COLORS, cubeColor } from "./Cube";
 import { NodeRail } from "./NodeRail";
-import type { Connection, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
+import { ObjectFlow } from "./ObjectFlow";
+import type { Connection, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
 import type { AgentRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -89,25 +90,40 @@ export function Connections({ items, platform, onGrant, onRevoke }: { items: Con
 
 // ---- tab Objects: the objects of the agent by stage ----
 
-export function ObjectsTab({ objects, topo, stage, onStage }: { objects: ObjectRow[]; topo?: Topology; stage?: string; onStage: (s?: string) => void }) {
+// The life of the object over the list (ObjectFlow): its stages as a state machine and the funnel of the
+// period; a stage chosen there filters the list.
+export function ObjectsTab({
+  objects,
+  topo,
+  nodes,
+  stats,
+  stage,
+  onStage,
+}: {
+  objects: ObjectRow[];
+  topo?: Topology;
+  nodes?: Nodes;
+  stats?: FlowStats;
+  stage?: string;
+  onStage: (s?: string) => void;
+}) {
   const t = useT();
   const u = t.agentUi;
-  const title = (id: string) => topo?.object?.stages.find((s) => s.id === id)?.title;
-  const stages = [...new Set(objects.map((o) => o.stage))];
-  const shown = stage ? objects.filter((o) => o.stage === stage) : objects;
+  const o = u.flow;
   if (!topo?.object) return <p className="py-10 text-center text-[14px] text-faint">{u.noObject}</p>;
+  const title = (id: string) => topo.object?.stages.find((s) => s.id === id)?.title;
+  const shown = stage ? objects.filter((x) => x.stage === stage) : objects;
   return (
-    <div>
-      <div className="-mx-4 mb-3 flex gap-1.5 overflow-x-auto px-4 sm:mx-0 sm:px-0 [scrollbar-width:none]">
-        <Chip active={!stage} onClick={() => onStage(undefined)}>
-          {t.agentsView.allStates} <span className="text-faint">{objects.length}</span>
-        </Chip>
-        {stages.map((s) => (
-          <Chip key={s} active={stage === s} onClick={() => onStage(s)}>
-            {title(s) ?? <span className="font-mono">{s}</span>} <span className="text-faint">{objects.filter((o) => o.stage === s).length}</span>
-          </Chip>
-        ))}
-      </div>
+    <div className="grid gap-4">
+      <ObjectFlow topo={topo} nodes={nodes} stats={stats} stage={stage} onStage={onStage} />
+      {stage && (
+        <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+          {o.only(title(stage) ?? stage)}
+          <button type="button" onClick={() => onStage(undefined)} className="rounded-md px-1.5 py-0.5 text-[12px] hover:bg-accent hover:text-foreground">
+            {o.all(objects.length)}
+          </button>
+        </div>
+      )}
       <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
         {shown.map((o) => (
           <li key={o.id}>
@@ -186,18 +202,6 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
   );
 }
 
-function Chip({ active, onClick, children }: { active: boolean; onClick: () => void; children: React.ReactNode }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-pressed={active}
-      className={cn("flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] border bg-card px-3 text-[13px]", active ? "border-foreground/25 bg-accent" : "text-muted-foreground hover:bg-accent/60")}
-    >
-      {children}
-    </button>
-  );
-}
 
 // ---- dialogs ----
 

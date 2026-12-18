@@ -158,6 +158,63 @@ export const NODES_TRIAGE: Nodes = {
   scenarios: [{ scenario: "classify", running: 3, stuck: 0, waiting: 0, day_runs: 412, day_failed: 3, last_run_at: ago(0.2) }],
 };
 
+// ---- the life of the object over a period (an addition to the contract of 012): how many objects
+// reached each stage, stand on it now, were sent back from it; how often each transition ran ----
+
+export type FlowPeriod = "24h" | "7d" | "30d";
+export type FlowData = { stages: { id: string; reached: number; here: number; back: number }[]; transitions: { scenario: string; count: number }[] };
+export type FlowStats = FlowData & { period: FlowPeriod; periods?: Partial<Record<FlowPeriod, FlowData>> };
+
+const FLOW_7D: FlowData = {
+  stages: [
+    { id: "new", reached: 54, here: 4, back: 0 },
+    { id: "review", reached: 50, here: 2, back: 6 },
+    { id: "commented", reached: 42, here: 11, back: 0 },
+    { id: "closed", reached: 31, here: 31, back: 0 },
+  ],
+  transitions: [
+    { scenario: "@transition/review", count: 50 },
+    { scenario: "@transition/commented", count: 42 },
+    { scenario: "@transition/closed", count: 31 },
+    { scenario: "@transition/new", count: 6 },
+  ],
+};
+export const FLOW_REVIEW: FlowStats = {
+  period: "7d",
+  ...FLOW_7D,
+  periods: {
+    "24h": {
+      stages: [
+        { id: "new", reached: 9, here: 4, back: 0 },
+        { id: "review", reached: 5, here: 2, back: 1 },
+        { id: "commented", reached: 2, here: 2, back: 0 },
+        { id: "closed", reached: 0, here: 0, back: 0 },
+      ],
+      transitions: [
+        { scenario: "@transition/review", count: 5 },
+        { scenario: "@transition/commented", count: 2 },
+        { scenario: "@transition/closed", count: 0 },
+        { scenario: "@transition/new", count: 1 },
+      ],
+    },
+    "7d": FLOW_7D,
+    "30d": {
+      stages: [
+        { id: "new", reached: 212, here: 4, back: 0 },
+        { id: "review", reached: 205, here: 2, back: 23 },
+        { id: "commented", reached: 180, here: 11, back: 0 },
+        { id: "closed", reached: 169, here: 37, back: 0 },
+      ],
+      transitions: [
+        { scenario: "@transition/review", count: 205 },
+        { scenario: "@transition/commented", count: 180 },
+        { scenario: "@transition/closed", count: 169 },
+        { scenario: "@transition/new", count: 23 },
+      ],
+    },
+  },
+};
+
 // ---- access of the agent (GET /v1/integrations/access?agent=, with read from spec 012) ----
 
 export type ScenarioAccess = {
@@ -197,6 +254,24 @@ export const CONNECTIONS_REVIEW: Connection[] = [
   { name: "sandbox", effective: "ungranted", version: "0.3.0" },
 ];
 export const CONNECTIONS_TRIAGE: Connection[] = [{ name: "helpdesk", effective: "active", version: "1.4.2" }];
+
+// ---- what is inside: the files of the current version and the versions (spec 012, story 8) ----
+// The core keeps every version in agent_versions (version, git_sha, digest, created_at, published_by,
+// source_object); the files as the owner wrote them are an addition to the stored package.
+
+export type PackageFile = { path: string; content: string };
+export type VersionRow = {
+  version: string;
+  git_sha: string;
+  created_at: string;
+  published_by: string;
+  from_draft?: boolean;
+  current: boolean;
+  // the subject of the commit, when the version came from git
+  note?: string;
+  // files the version changed against the one before it
+  changed: { status: "A" | "M" | "D"; path: string }[];
+};
 
 // ---- objects of the agent (GET /v1/agents/{agent}/objects?stage=) ----
 
