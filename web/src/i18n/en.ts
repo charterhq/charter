@@ -484,6 +484,7 @@ export const en = {
     stopRunTitle: "Stop this run?",
     stopRunText: "The run stops before its action; what it did so far stays in the journal.",
     stopRun: "Stop the run",
+    noFunctions: "The agent declares no functions: it reaches no system, only the model and the rules of the core.",
     startTitle: (name: string) => `Start ${name}?`,
     startText: "New runs start again from its triggers.",
     revokeTitle: (c: string) => `Revoke the live mode of ${c}?`,

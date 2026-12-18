@@ -198,6 +198,7 @@ func (v *AccessView) ForOwner() *AccessView {
 	out.Scenarios = make([]ScenarioAccess, len(v.Scenarios))
 	for i, s := range v.Scenarios {
 		s.Missing = slicesClone(s.Missing)
+		s.Read = slicesClone(s.Read)
 		for k := range s.Missing {
 			s.Missing[k].Server, s.Missing[k].Hint = "", ""
 		}
@@ -221,11 +222,14 @@ type AccessView struct {
 
 // ScenarioAccess is the breakdown of one scenario.
 type ScenarioAccess struct {
-	Scenario            string              `json:"scenario"`
-	Declared            []string            `json:"declared"`
-	Visible             map[string][]string `json:"visible"`
-	Missing             []MissingAccess     `json:"missing"`
-	ActsWithoutApproval []ActWithout        `json:"acts_without_approval"`
+	Scenario string              `json:"scenario"`
+	Declared []string            `json:"declared"`
+	Visible  map[string][]string `json:"visible"`
+	// Read are the declared functions that only read, by the registry of the installation: the scheme
+	// of a node tells reading from changing by it (spec 012). A function of a server not connected is not here.
+	Read                []string        `json:"read"`
+	Missing             []MissingAccess `json:"missing"`
+	ActsWithoutApproval []ActWithout    `json:"acts_without_approval"`
 }
 
 // MissingAccess is a declared function the agent does not see, with the line of the file that would
@@ -322,7 +326,7 @@ func AgentAccess(ctx context.Context, q querier, agent string, now time.Time) (*
 // scenarioAccess is the breakdown of a scenario: its tools and, for the action path, its action.
 func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioAccess {
 	sa := ScenarioAccess{Scenario: s.Name, Declared: []string{}, Visible: map[string][]string{PathLoop: {}, PathAction: {}},
-		Missing: []MissingAccess{}, ActsWithoutApproval: []ActWithout{}}
+		Read: []string{}, Missing: []MissingAccess{}, ActsWithoutApproval: []ActWithout{}}
 	for _, t := range s.Tools {
 		if !strings.HasPrefix(t, "@") && !slices.Contains(sa.Declared, t) {
 			sa.Declared = append(sa.Declared, t)
@@ -345,6 +349,13 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 		}
 		if act.Reason == "" {
 			sa.Visible[PathAction] = append(sa.Visible[PathAction], t)
+		}
+		srv := loop.Server
+		if srv == nil {
+			srv = act.Server
+		}
+		if srv != nil && srv.IsRead(ref, fn) {
+			sa.Read = append(sa.Read, t)
 		}
 		// missing: the path the scenario needs the function on does not see it
 		need := loop

@@ -121,6 +121,10 @@ func TestIntegrationAccess(t *testing.T) {
 		fmt.Sprint(vis["action"]) != "[jira.create_issue jira.get_issue]" || fmt.Sprint(scn["acts_without_approval"]) != "[]" {
 		t.Fatalf("scenario %v", scn)
 	}
+	// read: by the registry, get_issue only reads; create_issue and delete_issue change (spec 012, T032)
+	if fmt.Sprint(scn["read"]) != "[jira.get_issue]" {
+		t.Fatalf("read %v", scn["read"])
+	}
 	missing := scn["missing"].([]any)
 	if len(missing) != 1 {
 		t.Fatalf("missing %v", missing)

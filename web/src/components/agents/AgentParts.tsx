@@ -161,6 +161,8 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
   const u = t.agentUi;
   const label = (s: string) => topo?.scenarios.find((x) => x.name === s)?.label ?? s;
   const missing = access.reduce((n, a) => n + a.missing.length, 0);
+  // an agent that declares no function reaches no system: say so instead of an empty frame
+  if (!access.some((a) => a.declared.length)) return <p className="text-[13px] text-muted-foreground">{u.noFunctions}</p>;
   return (
     <div className="space-y-3">
       {missing > 0 && (
