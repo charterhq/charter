@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPage } from "./AgentPage";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
@@ -83,22 +83,38 @@ export function AgentScreen({
   const version = page.data?.version ?? row.version;
   const [versions, setVersions] = useState<VersionRow[]>();
   const [files, setFiles] = useState<PackageFile[]>();
-  useEffect(() => {
-    let live = true;
-    void agentVersions(name).then((v) => live && setVersions(v.versions), () => live && setVersions([]));
-    void versionFiles(name, version).then((f) => live && setFiles(f), () => live && setFiles([]));
-    return () => {
-      live = false;
-    };
-  }, [name, version, digest]);
+  // a file is read once per version: on opening it, on pointing at it in the tree, and the first file
+  // together with the list, so the tab opens whole and a switch to a file shows it at once
+  const asked = useRef(new Set<string>());
   const readFile = useCallback(
-    (path: string) =>
+    (path: string) => {
+      const key = `${version}\u0000${path}`;
+      if (asked.current.has(key)) return;
+      asked.current.add(key);
       void versionFile(name, version, path).then(
         (f) => setFiles((fs) => fs?.map((x) => (x.path === path ? { ...x, content: f.content ?? null, truncated: f.truncated } : x))),
         () => setFiles((fs) => fs?.map((x) => (x.path === path ? { ...x, content: null } : x))),
-      ),
+      );
+    },
     [name, version],
   );
+  useEffect(() => {
+    let live = true;
+    asked.current.clear();
+    void agentVersions(name).then((v) => live && setVersions(v.versions), () => live && setVersions([]));
+    void versionFiles(name, version).then(
+      (f) => {
+        if (!live) return;
+        setFiles(f);
+        const first = f.find((x) => x.path === "agent.yml") ?? f[0];
+        if (first) readFile(first.path);
+      },
+      () => live && setFiles([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [name, version, digest, readFile]);
   const nodes = page.data?.nodes;
   const live = useMemo<Live | undefined>(() => {
     if (!nodes) return undefined;

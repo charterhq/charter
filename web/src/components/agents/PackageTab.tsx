@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, Folder, GitCommitHorizontal } from "lucide-react";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
 import { locale, useT } from "@/i18n";
@@ -41,10 +41,15 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   const [open, setOpen] = useState(() => start ?? files.find((f) => f.path === "agent.yml")?.path ?? files[0]?.path);
   const [shut, setShut] = useState<Set<string>>(() => new Set(files.filter((f) => f.path.includes("/eval/")).map((f) => f.path.slice(0, f.path.indexOf("/eval/") + 5))));
   const file = files.find((f) => f.path === open);
-  // a file is read when it is opened: the list comes without content
+  // a file is read when it is opened (the list comes without content); until it is read the last file
+  // read stays on screen, its name and text together, and the new one replaces it in one frame
   useEffect(() => {
     if (file && file.content === undefined) onRead?.(file.path);
   }, [file, onRead]);
+  const [last, setLast] = useState(open);
+  if (file && file.content !== undefined && last !== file.path) setLast(file.path);
+  const prev = files.find((f) => f.path === last);
+  const view = file?.content !== undefined ? file : prev?.content !== undefined ? prev : file;
   const fit = useFit(files.length > 0);
   if (!files.length) return <p className="text-[13px] text-muted-foreground">{p.empty}</p>;
 
@@ -62,6 +67,8 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
               })
             : setOpen(n.path)
         }
+        onPointerEnter={n.dir ? undefined : () => onRead?.(n.path)}
+        onFocus={n.dir ? undefined : () => onRead?.(n.path)}
         className={cn(
           "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[13px] hover:bg-accent",
           !n.dir && open === n.path ? "bg-accent text-foreground" : "text-muted-foreground",
@@ -89,33 +96,45 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
           <span>{p.files}</span>
           <span className="font-mono">{version}</span>
         </div>
-        <ul className="max-h-64 min-h-0 overflow-y-auto overscroll-contain lg:max-h-none lg:flex-1">{nodes.map((n) => row(n, 0))}</ul>
+        <ul className="max-h-64 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">{nodes.map((n) => row(n, 0))}</ul>
       </nav>
-      {file && (
+      {view && (
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
           <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{file.path}</span>
-            {typeof file.content === "string" && (
+            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{view.path}</span>
+            {typeof view.content === "string" && (
               <>
-                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(file.content.split("\n").length)}</span>
-                <CopyButton text={file.content} small />
+                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(view.content.split("\n").length)}</span>
+                <CopyButton text={view.content} small />
               </>
             )}
           </header>
-          {file.content === undefined ? (
-            <p className="px-4 py-3 text-[13px] text-faint">{p.loading}</p>
-          ) : file.content === null ? (
-            <p className="px-4 py-3 text-[13px] text-muted-foreground">{p.binary(bytes(file.size ?? 0))}</p>
+          {view.content === undefined ? (
+            <Later>
+              <p className="px-4 py-3 text-[13px] text-faint">{p.loading}</p>
+            </Later>
+          ) : view.content === null ? (
+            <p className="px-4 py-3 text-[13px] text-muted-foreground">{p.binary(bytes(view.size ?? 0))}</p>
           ) : (
             <>
-              {file.truncated && <p className="shrink-0 border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(file.size ?? 0))}</p>}
-              <Code path={file.path} text={file.content} />
+              {view.truncated && <p className="shrink-0 border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(view.size ?? 0))}</p>}
+              <Code key={view.path} path={view.path} text={view.content} />
             </>
           )}
         </section>
       )}
     </div>
   );
+}
+
+// Later shows what it holds only when a wait has lasted: a file read in a blink never flashes "Loading".
+function Later({ children }: { children: ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setOn(true), 400);
+    return () => clearTimeout(t);
+  }, []);
+  return on ? children : null;
 }
 
 // useFit holds the tree and the file at one height on a wide screen: from where they stand on the page to
@@ -145,7 +164,7 @@ function Code({ path, text }: { path: string; text: string }) {
   const kind = path.endsWith(".md") ? "md" : /\.(ya?ml)$/.test(path) ? "yaml" : path.endsWith(".json") ? "json" : "text";
   const lines = text.replace(/\n$/, "").split("\n");
   return (
-    <div className="max-h-[70vh] min-h-0 overflow-auto overscroll-contain lg:max-h-none lg:flex-1">
+    <div className="max-h-[70vh] min-h-0 overflow-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">
       <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.6]">
         <tbody>
           {lines.map((l, i) => (
