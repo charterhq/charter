@@ -76,7 +76,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string) ([]WaitRo
 		account = &c.Account
 	}
 	rows, err := q.Query(ctx, `
-		SELECT w.id::text, w.created_at, r.id::text, r.agent, r.scenario, r.agent_version_id, d.initiator,
+		SELECT w.id::text, w.created_at, r.id::text, r.agent, a.alias, a.color, r.scenario, r.agent_version_id, d.initiator,
 		       o.id::text, o.title, o.stage,
 		       CASE WHEN $1 THEN 'platform' WHEN a.owner_id = $2 THEN 'owner' ELSE 'member' END,
 		       count(*) OVER ()
@@ -101,7 +101,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string) ([]WaitRo
 	out, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (WaitRow, error) {
 		var w WaitRow
 		var objID, title, stage *string
-		err := row.Scan(&w.ID, &w.Since, &w.RunID, &w.Agent.Name, &w.Scenario, &w.version, &w.Initiator,
+		err := row.Scan(&w.ID, &w.Since, &w.RunID, &w.Agent.Name, &w.Agent.Alias, &w.Agent.Color, &w.Scenario, &w.version, &w.Initiator,
 			&objID, &title, &stage, &w.As, &total)
 		if objID != nil {
 			w.Object = &WaitObject{ID: *objID, Title: *title, Stage: *stage}
@@ -130,8 +130,9 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string) ([]WaitRo
 			w.Kind = "transition"
 		}
 		w.Label = pkgs[w.version].ScenarioLabel(w.Scenario)
+		// a member of an object of someone else's agent sees its name only (FR-052)
 		if w.As == "member" {
-			w.RunID = ""
+			w.RunID, w.Agent.Alias, w.Agent.Color = "", "", ""
 		}
 	}
 	return out, total, nil

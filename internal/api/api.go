@@ -146,6 +146,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/agents/{name}/flow", s.getFlow)
 			r.Get("/v1/waits", s.listWaits)
 			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
+			r.Patch("/v1/agents/{name}", s.patchAgent)
 			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
 			r.Get("/v1/runs", s.listRuns)
 			r.Post("/v1/runs/{id}/cancel", s.cancelRun)

@@ -135,6 +135,7 @@ func TestIsolationMatrix(t *testing.T) {
 		"GET /v1/agents/{name}/flow":                                     {"GET", "/v1/agents/b-obj/flow", nil, 200, nil, false},
 		"GET /v1/agents/{name}/topology":                                 {"GET", "/v1/agents/b-demo/topology", nil, 200, nil, false},
 		"GET /v1/waits":                                                  {"GET", "/v1/waits", nil, 200, func(b string) bool { return strings.Contains(b, waitID) }, false},
+		"PATCH /v1/agents/{name}":                                        {"PATCH", "/v1/agents/b-demo", map[string]string{"color": "violet"}, 200, nil, false},
 		"POST /v1/agents/{name}/suspend":                                 {"POST", "/v1/agents/b-demo/suspend", reason, 200, nil, false},
 		"POST /v1/agents/{name}/resume":                                  {"POST", "/v1/agents/b-demo/resume", reason, 200, nil, false},
 		"GET /v1/runs":                                                   {"GET", "/v1/runs", nil, 200, named, false},

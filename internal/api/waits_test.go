@@ -71,6 +71,9 @@ func TestWaitsMatchResolve(t *testing.T) {
 		}
 		return wait
 	}
+	if _, err := pool.Exec(ctx, `UPDATE agents SET alias = 'Writer', color = 'violet' WHERE name = 'w-demo'`); err != nil {
+		t.Fatal(err)
+	}
 	waits := map[string]string{"act on the object": open("act", &obj, ""), "all by ivan": open("all", &obj, "ivan"), "act without an object": open("act", nil, "")}
 
 	// the engine answers but does not run: a rejected run stays where the test puts it back
@@ -139,7 +142,8 @@ func TestWaitsMatchResolve(t *testing.T) {
 			}
 			obj, _ := row["object"].(map[string]any)
 			if row["as"] != wantAs || row["kind"] != "action" || row["label"] != "acts on the object" || row["scenario"] != "act" ||
-				obj["title"] != "Report" || obj["stage"] != "draft" || (wantAs == "member") != (row["run_id"] == nil) {
+				obj["title"] != "Report" || obj["stage"] != "draft" || (wantAs == "member") != (row["run_id"] == nil) ||
+				(wantAs == "member") != (row["agent"].(map[string]any)["alias"] == nil) {
 				t.Errorf("%s: the row %v", who, row)
 			}
 		}

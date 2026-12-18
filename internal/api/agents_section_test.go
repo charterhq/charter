@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -251,5 +252,37 @@ func TestAgentNodes(t *testing.T) {
 	code, topo := call(t, e, "GET", "/v1/agents/n-demo/topology", "cli-token", nil)
 	if code != 200 || topo["version"] != "1.0.0" || len(topo["scenarios"].([]any)) != 2 || topo["object"] == nil {
 		t.Errorf("topology: %d %v", code, topo)
+	}
+}
+
+// PATCH /v1/agents/{name}: the alias and the colour; 422 on a bad one, 409 on a taken alias without
+// naming its agent, null clears, a field not given stays; the answer is the agent (spec 012, T039).
+func TestPatchAgent(t *testing.T) {
+	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
+	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "o-demo", Team: "t"}, "1.0.0", "sha", []byte(`{}`)); err != nil {
+		t.Fatal(err)
+	}
+	patch := func(name string, body any) (int, map[string]any) {
+		return call(t, e, "PATCH", "/v1/agents/"+name, "cli-token", body)
+	}
+	if code, out := patch("alert-triage", map[string]any{"alias": "Triage", "color": "violet"}); code != 200 || out["alias"] != "Triage" || out["color"] != "violet" || out["name"] != "alert-triage" {
+		t.Fatalf("set: %d %v", code, out)
+	}
+	if code, out := patch("o-demo", map[string]any{"alias": "triage"}); code != 409 || out["code"] != "alias_taken" || strings.Contains(fmt.Sprint(out), "alert-triage") {
+		t.Fatalf("taken: %d %v", code, out)
+	}
+	for _, bad := range []map[string]any{{"alias": strings.Repeat("x", 41)}, {"alias": 7}} {
+		if code, out := patch("o-demo", bad); code != 422 || out["code"] != "invalid_alias" {
+			t.Fatalf("alias %v: %d %v", bad, code, out)
+		}
+	}
+	if code, out := patch("o-demo", map[string]any{"color": "#ff0000"}); code != 422 || out["code"] != "invalid_color" {
+		t.Fatalf("colour: %d %v", code, out)
+	}
+	if code, out := patch("alert-triage", map[string]any{"alias": nil}); code != 200 || out["alias"] != "" || out["color"] != "violet" {
+		t.Fatalf("null clears the alias, the colour stays: %d %v", code, out)
+	}
+	if code, _ := patch("nobody", map[string]any{"alias": "x"}); code != 404 {
+		t.Fatalf("an agent not there: %d", code)
 	}
 }

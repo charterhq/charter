@@ -520,3 +520,31 @@ func TestMigrateConnectionLive(t *testing.T) {
 		}
 	}
 }
+
+// 00035 gives agents an alias and a colour, unique aliases in any case, and goes down and up again.
+func TestMigrateAgentSettings(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	testdb.Agent(t, pool, "a", testdb.Service(t, pool))
+	testdb.Agent(t, pool, "b", testdb.Service(t, pool))
+	if _, err := pool.Exec(ctx, `UPDATE agents SET alias = 'Reviewer', color = 'violet' WHERE name = 'a'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE agents SET alias = 'REVIEWER' WHERE name = 'b'`); err == nil || !strings.Contains(err.Error(), "agents_alias_idx") {
+		t.Fatalf("an alias taken in another case: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE agents SET alias = repeat('x', 41) WHERE name = 'b'`); err == nil {
+		t.Fatal("an alias of 41 characters")
+	}
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 34); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+	var alias string
+	if err := pool.QueryRow(ctx, `SELECT alias FROM agents WHERE name = 'a'`).Scan(&alias); err != nil || alias != "" {
+		t.Fatalf("after down and up: %q %v", alias, err)
+	}
+}

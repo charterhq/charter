@@ -444,3 +444,55 @@ func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, doc)
 	}
 }
+
+// patchAgent: PATCH /v1/agents/{name} {"alias"?, "color"?} – the settings of the agent in this
+// installation (spec 012, FR-040); a field not given stays, null or "" clears it. The owner and the
+// platform. The answer is the agent as GET /v1/agents/{name} gives it.
+func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
+	var body map[string]json.RawMessage
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "the body is a JSON object")
+		return
+	}
+	field := func(k string) (registry.Optional, bool) {
+		raw, ok := body[k]
+		if !ok {
+			return registry.Optional{}, true
+		}
+		if string(raw) == "null" {
+			return registry.Optional{Set: true}, true
+		}
+		var v string
+		if json.Unmarshal(raw, &v) != nil {
+			return registry.Optional{}, false
+		}
+		return registry.Optional{Set: true, Value: v}, true
+	}
+	alias, okA := field("alias")
+	color, okC := field("color")
+	if !okA {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_alias", registry.ErrInvalidAlias.Error())
+		return
+	}
+	if !okC {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_color", registry.ErrInvalidColor.Error())
+		return
+	}
+	name := chi.URLParam(r, "name")
+	err := s.agents().Settings(r.Context(), s.scope(r.Context()), name, alias, color, actor(r.Context()))
+	switch {
+	case errors.Is(err, registry.ErrNotFound):
+		writeNotFound(w)
+	case errors.Is(err, registry.ErrInvalidAlias):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_alias", err.Error())
+	case errors.Is(err, registry.ErrInvalidColor):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_color", err.Error())
+	case errors.Is(err, registry.ErrAliasTaken):
+		writeErrCode(w, http.StatusConflict, "alias_taken", err.Error())
+	case err != nil:
+		s.Log.Error("agent settings", "agent", name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		s.getAgent(w, r)
+	}
+}

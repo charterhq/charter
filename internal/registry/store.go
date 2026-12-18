@@ -36,7 +36,7 @@ const agentRow = `jsonb_build_object(
 	'owner', jsonb_build_object('id', a.owner_id, 'name', o.username),
 	'version', lv.version, 'digest', lv.digest, 'source_object', lv.source_object,
 	'description', coalesce(lv.package -> 'agent' -> 'spec' ->> 'description', ''),
-	'alias', '', 'color', '',
+	'alias', a.alias, 'color', a.color,
 	'switches', coalesce((SELECT jsonb_agg(jsonb_build_object('connection', s.connection, 'state', s.state,
 		'reason', s.reason, 'changed_by', s.changed_by, 'changed_at', s.changed_at))
 		FROM switches s WHERE s.agent = a.name), '[]'::jsonb))`
