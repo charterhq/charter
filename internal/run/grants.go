@@ -247,3 +247,49 @@ func PublishedStates(ctx context.Context, q Querier, agent string, stored []byte
 	}
 	return out, nil
 }
+
+// The modes of a connection and an agent as the section "Agents" shows them (spec 012, FR-012).
+const (
+	ModeAwaitingGrant = "awaiting_grant"
+	ModeLive          = "live"
+	ModeShadow        = "shadow"
+	ModeMixed         = "mixed"
+)
+
+// ConnectionMode is the mode of a connection: anything waiting for a grant (pending, the mode too) –
+// awaiting_grant; else active – live; shadow or ungranted – shadow. A paused connection has none ("").
+func ConnectionMode(c ConnectionState) string {
+	if len(c.Pending) > 0 {
+		return ModeAwaitingGrant
+	}
+	switch c.Effective {
+	case EffActive:
+		return ModeLive
+	case EffShadow, EffUngranted:
+		return ModeShadow
+	}
+	return ""
+}
+
+// AgentMode is the mode of an agent by its connections: any awaiting_grant – awaiting_grant; all live –
+// live; all shadow – shadow; else mixed. No connection with a mode – "" (no label). Switches do not
+// count: they are in the state.
+func AgentMode(cs []ConnectionState) string {
+	seen := map[string]bool{}
+	for _, c := range cs {
+		if m := ConnectionMode(c); m != "" {
+			seen[m] = true
+		}
+	}
+	switch {
+	case seen[ModeAwaitingGrant]:
+		return ModeAwaitingGrant
+	case len(seen) == 0:
+		return ""
+	case len(seen) > 1:
+		return ModeMixed
+	case seen[ModeLive]:
+		return ModeLive
+	}
+	return ModeShadow
+}
