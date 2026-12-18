@@ -397,7 +397,11 @@ export const ru: Messages = {
     tabs: { overview: "Обзор", objects: "Объекты", access: "Доступы", package: "Пакет", versions: "Версии" },
     pkg: {
       files: "Файлы",
-      empty: "В версии нет файлов для показа",
+      empty: "Версия опубликована до того, как ядро стало хранить файлы: они появятся со следующей публикацией.",
+      loading: "Загружаю…",
+      binary: (size: string) => `Не текст: ${size}`,
+      truncated: (size: string) => `Показано начало: файл – ${size}`,
+      sha: { api: "через API", local: "agentd apply" } as Record<string, string>,
       lines: (n: number) => `строк: ${n}`,
       noVersions: "Версий пока нет",
       current: "текущая",

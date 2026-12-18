@@ -417,3 +417,14 @@ export const agentFlow = (agent: string, period: "24h" | "7d" | "30d") =>
 
 export const patchAgent = (name: string, body: { alias?: string | null; color?: string | null }) =>
   api<import("@/components/agents/types").AgentRow>("PATCH", `/agents/${encodeURIComponent(name)}`, body);
+
+// The versions of an agent with what each changed, and the files of one: a list, or one with its content.
+export const agentVersions = (agent: string) =>
+  api<{ versions: import("@/components/agents/topo-data").VersionRow[]; total: number }>("GET", `/agents/${encodeURIComponent(agent)}/versions`);
+export const versionFiles = (agent: string, version: string) =>
+  api<{ files: import("@/components/agents/topo-data").PackageFile[] }>("GET", `/agents/${encodeURIComponent(agent)}/versions/${encodeURIComponent(version)}/files`).then((r) => r.files);
+export const versionFile = (agent: string, version: string, path: string) =>
+  api<import("@/components/agents/topo-data").PackageFile>(
+    "GET",
+    `/agents/${encodeURIComponent(agent)}/versions/${encodeURIComponent(version)}/files?path=${encodeURIComponent(path)}`,
+  );

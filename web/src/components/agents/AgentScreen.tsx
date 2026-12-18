@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { AgentPage } from "./AgentPage";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
 import { usePoll } from "./poll";
-import type { Connection, FlowStats, ObjectRow, ScenarioAccess, Topology } from "./topo-data";
+import type { Connection, FlowStats, ObjectRow, PackageFile, ScenarioAccess, Topology, VersionRow } from "./topo-data";
 import type { AgentRow, WaitRow } from "./types";
-import { agentAccess, agentFlow, agentObjects, agentPage, topology, waits as listWaits } from "@/lib/api";
+import { agentAccess, agentFlow, agentObjects, agentPage, agentVersions, topology, versionFile, versionFiles, waits as listWaits } from "@/lib/api";
 import { cancelRun } from "@/lib/journal";
 import { replaceParams } from "@/lib/url";
 
@@ -78,6 +78,27 @@ export function AgentScreen({
       live = false;
     };
   }, [name, stage, hasObject]);
+  // the package of the current version and the versions, asked again with a new version; a file is
+  // read when it is opened
+  const version = page.data?.version ?? row.version;
+  const [versions, setVersions] = useState<VersionRow[]>();
+  const [files, setFiles] = useState<PackageFile[]>();
+  useEffect(() => {
+    let live = true;
+    void agentVersions(name).then((v) => live && setVersions(v.versions), () => live && setVersions([]));
+    void versionFiles(name, version).then((f) => live && setFiles(f), () => live && setFiles([]));
+    return () => {
+      live = false;
+    };
+  }, [name, version, digest]);
+  const readFile = useCallback(
+    (path: string) =>
+      void versionFile(name, version, path).then(
+        (f) => setFiles((fs) => fs?.map((x) => (x.path === path ? { ...x, content: f.content ?? null, truncated: f.truncated } : x))),
+        () => setFiles((fs) => fs?.map((x) => (x.path === path ? { ...x, content: null } : x))),
+      ),
+    [name, version],
+  );
   const nodes = page.data?.nodes;
   const live = useMemo<Live | undefined>(() => {
     if (!nodes) return undefined;
@@ -103,6 +124,9 @@ export function AgentScreen({
       actions={{ ...actions, stopRun: (run, reason) => cancelRun(run, reason).then(() => page.refresh()) }}
       onJournal={(scenario, run) => openJournal(name, scenario, run)}
       flow={flow}
+      files={files}
+      versions={versions}
+      onReadFile={readFile}
       objects={objects}
       stage={stage}
       onStage={setStage}

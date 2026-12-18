@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, Folder, GitCommitHorizontal } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
 import { locale, useT } from "@/i18n";
@@ -34,13 +34,17 @@ function tree(files: PackageFile[]): Node[] {
   return root.children;
 }
 
-export function PackageTab({ files, version, start }: { files: PackageFile[]; version: string; start?: string }) {
+export function PackageTab({ files, version, start, onRead }: { files: PackageFile[]; version: string; start?: string; onRead?: (path: string) => void }) {
   const t = useT();
   const p = t.agentPage.pkg;
   const nodes = useMemo(() => tree(files), [files]);
   const [open, setOpen] = useState(() => start ?? files.find((f) => f.path === "agent.yml")?.path ?? files[0]?.path);
   const [shut, setShut] = useState<Set<string>>(() => new Set(files.filter((f) => f.path.includes("/eval/")).map((f) => f.path.slice(0, f.path.indexOf("/eval/") + 5))));
   const file = files.find((f) => f.path === open);
+  // a file is read when it is opened: the list comes without content
+  useEffect(() => {
+    if (file && file.content === undefined) onRead?.(file.path);
+  }, [file, onRead]);
   if (!files.length) return <p className="text-[13px] text-muted-foreground">{p.empty}</p>;
 
   const row = (n: Node, depth: number) => (
@@ -90,10 +94,23 @@ export function PackageTab({ files, version, start }: { files: PackageFile[]; ve
         <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel">
           <header className="flex items-center gap-3 border-b px-4 py-2.5">
             <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{file.path}</span>
-            <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(file.content.split("\n").length)}</span>
-            <CopyButton text={file.content} small />
+            {typeof file.content === "string" && (
+              <>
+                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(file.content.split("\n").length)}</span>
+                <CopyButton text={file.content} small />
+              </>
+            )}
           </header>
-          <Code path={file.path} text={file.content} />
+          {file.content === undefined ? (
+            <p className="px-4 py-3 text-[13px] text-faint">{p.loading}</p>
+          ) : file.content === null ? (
+            <p className="px-4 py-3 text-[13px] text-muted-foreground">{p.binary(bytes(file.size ?? 0))}</p>
+          ) : (
+            <>
+              {file.truncated && <p className="border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(file.size ?? 0))}</p>}
+              <Code path={file.path} text={file.content} />
+            </>
+          )}
         </section>
       )}
     </div>
@@ -177,8 +194,7 @@ export function VersionsTab({ versions, onFile }: { versions: VersionRow[]; onFi
                 {v.current && <span className="rounded-md bg-info/10 px-1.5 py-0.5 text-[12px] text-info">{p.current}</span>}
                 {v.from_draft && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">{p.fromDraft}</span>}
                 <span className="text-[12px] text-faint">{p.published(when(v.created_at), v.published_by)}</span>
-                <span className="ml-auto font-mono text-[12px] text-faint">{v.git_sha.slice(0, 7)}</span>
-                {v.note && <span className="basis-full truncate text-[13px] text-muted-foreground">{v.note}</span>}
+                <span className="ml-auto font-mono text-[12px] text-faint">{p.sha[v.git_sha] ?? (v.git_sha.startsWith("object:") ? "" : v.git_sha.slice(0, 7))}</span>
               </button>
               {expanded && v.changed.length > 0 && (
                 <ul className="grid gap-0.5 border-t px-4 py-2.5">
@@ -203,4 +219,11 @@ export function VersionsTab({ versions, onFile }: { versions: VersionRow[]; onFi
       })}
     </ol>
   );
+}
+
+// bytes says a size for people
+function bytes(n: number) {
+  if (n < 1024) return `${n} B`;
+  if (n < 1 << 20) return `${(n / 1024).toFixed(n < 10 << 10 ? 1 : 0)} KiB`;
+  return `${(n / (1 << 20)).toFixed(1)} MiB`;
 }

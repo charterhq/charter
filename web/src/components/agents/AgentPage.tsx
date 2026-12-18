@@ -43,7 +43,9 @@ export function AgentPage({
   stage: stageProp,
   onStage: onStageProp,
   onObject,
+  onReadFile,
 }: {
+  onReadFile?: (path: string) => void;
   stage?: string;
   onStage?: (s?: string) => void;
   onObject?: (id: string) => void;
@@ -200,7 +202,7 @@ export function AgentPage({
           </TabsContent>
           {files && (
             <TabsContent value="package" className="pt-5">
-              <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} />
+              <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} onRead={onReadFile} />
             </TabsContent>
           )}
           {versions && (

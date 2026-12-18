@@ -261,7 +261,8 @@ export const CONNECTIONS_TRIAGE: Connection[] = [{ name: "helpdesk", effective: 
 // The core keeps every version in agent_versions (version, git_sha, digest, created_at, published_by,
 // source_object); the files as the owner wrote them are an addition to the stored package.
 
-export type PackageFile = { path: string; content: string };
+// content: undefined – not read yet; null – not text (size only); truncated – the beginning only
+export type PackageFile = { path: string; content?: string | null; size?: number; truncated?: boolean };
 export type VersionRow = {
   version: string;
   git_sha: string;
@@ -269,8 +270,7 @@ export type VersionRow = {
   published_by: string;
   from_draft?: boolean;
   current: boolean;
-  // the subject of the commit, when the version came from git
-  note?: string;
+
   // files the version changed against the one before it
   changed: { status: "A" | "M" | "D"; path: string }[];
 };

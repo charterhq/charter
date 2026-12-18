@@ -390,7 +390,11 @@ export const en = {
     tabs: { overview: "Overview", objects: "Objects", access: "Access", package: "Package", versions: "Versions" },
     pkg: {
       files: "Files",
-      empty: "The version has no files to show",
+      empty: "The version was published before the core kept files: they come with the next publication.",
+      loading: "Loading…",
+      binary: (size: string) => `Not text: ${size}`,
+      truncated: (size: string) => `The beginning is shown: the file is ${size}`,
+      sha: { api: "through the API", local: "agentd apply" } as Record<string, string>,
       lines: (n: number) => (n === 1 ? "1 line" : `${n} lines`),
       noVersions: "No versions yet",
       current: "current",
