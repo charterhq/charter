@@ -166,7 +166,7 @@ export function AgentPage({
                 live={live}
                 waits={waits}
                 selected={selected}
-                onNode={(n) => setSelected(selected === n ? undefined : n)}
+                onNode={setSelected}
                 onJournal={onJournal}
                 onDecide={onDecide}
                 onStopRun={

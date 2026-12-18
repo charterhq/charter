@@ -65,12 +65,13 @@ type TopoTrigger struct {
 }
 
 // RailStep is a step of the run of a scenario, by the names of run.State in the order of the machine;
-// by says who decides at it: the core, the model or a person. Only the fields of its step are set.
+// by says who decides at it: the core, the model or a person. Only the fields of its step are set;
+// the fields of the input and the output and the tools of the model are there even when empty.
 type RailStep struct {
 	Step string `json:"step"`
 	By   string `json:"by"`
 
-	Fields       []RailField   `json:"fields,omitempty"`
+	Fields       *[]RailField  `json:"fields,omitempty"`
 	Outcomes     []RailOutcome `json:"outcomes,omitempty"`
 	Class        string        `json:"class,omitempty"`
 	Autonomy     string        `json:"autonomy,omitempty"`
@@ -205,17 +206,17 @@ func rail(s run.Scenario) []RailStep {
 
 // schemaFields are the properties of a JSON schema in the order it names them, without their
 // descriptions; a schema that does not decode has none.
-func schemaFields(raw json.RawMessage) []RailField {
+func schemaFields(raw json.RawMessage) *[]RailField {
 	out := []RailField{}
 	if len(raw) == 0 {
-		return out
+		return &out
 	}
 	var s struct {
 		Properties json.RawMessage `json:"properties"`
 		Required   []string        `json:"required"`
 	}
 	if json.Unmarshal(raw, &s) != nil || len(s.Properties) == 0 {
-		return out
+		return &out
 	}
 	required := map[string]bool{}
 	for _, r := range s.Required {
@@ -223,12 +224,12 @@ func schemaFields(raw json.RawMessage) []RailField {
 	}
 	dec := json.NewDecoder(bytes.NewReader(s.Properties))
 	if t, err := dec.Token(); err != nil || t != json.Delim('{') {
-		return out
+		return &out
 	}
 	for dec.More() {
 		key, err := dec.Token()
 		if err != nil {
-			return out
+			return &out
 		}
 		var prop struct {
 			Title string `json:"title"`
@@ -236,7 +237,7 @@ func schemaFields(raw json.RawMessage) []RailField {
 			Enum  []any  `json:"enum"`
 		}
 		if err := dec.Decode(&prop); err != nil {
-			return out
+			return &out
 		}
 		name, _ := key.(string)
 		typ := "any"
@@ -256,5 +257,5 @@ func schemaFields(raw json.RawMessage) []RailField {
 		}
 		out = append(out, RailField{Name: name, Title: prop.Title, Type: typ, Required: required[name]})
 	}
-	return out
+	return &out
 }

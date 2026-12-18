@@ -39,7 +39,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "model",
@@ -86,7 +87,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "model",
@@ -133,7 +135,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "model",
@@ -179,7 +182,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "model",
@@ -243,7 +247,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "model",
@@ -284,7 +289,8 @@
       "rail": [
         {
           "step": "preparing",
-          "by": "core"
+          "by": "core",
+          "fields": []
         },
         {
           "step": "approving",
