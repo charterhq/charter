@@ -64,7 +64,7 @@ func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) 
 }
 
 // withConnections adds to the JSON of agents (a list, or one agent) how each connection runs:
-// declared, effective, pending (run.ConnectionStates).
+// declared, effective, pending (run.ConnectionStatesFor: the same queries for one agent or many).
 func (s *Store) withConnections(ctx context.Context, doc json.RawMessage, list bool) (json.RawMessage, error) {
 	var rows []map[string]any
 	if list {
@@ -78,13 +78,16 @@ func (s *Store) withConnections(ctx context.Context, doc json.RawMessage, list b
 		}
 		rows = []map[string]any{one}
 	}
-	for _, a := range rows {
-		name, _ := a["name"].(string)
-		states, err := run.ConnectionStates(ctx, s.Pool, name)
-		if err != nil {
-			return nil, err
-		}
-		a["connections"] = states
+	names := make([]string, len(rows))
+	for i, a := range rows {
+		names[i], _ = a["name"].(string)
+	}
+	states, err := run.ConnectionStatesFor(ctx, s.Pool, names)
+	if err != nil {
+		return nil, err
+	}
+	for i, a := range rows {
+		a["connections"] = states[names[i]]
 	}
 	if list {
 		return json.Marshal(rows)

@@ -179,45 +179,16 @@ func (c connVersion) only() Package {
 }
 
 // connectionVersions are the connections of the latest version of every agent, each with the version
-// it runs on. A package that does not decode is left out with a warning.
+// it runs on, by agent and connection. A package that does not decode is left out with a warning.
 func connectionVersions(ctx context.Context, q Querier, warn func(string, ...any)) ([]connVersion, error) {
-	rows, err := q.Query(ctx, `
-		SELECT DISTINCT ON (agent) agent, id FROM agent_versions WHERE applied_at IS NOT NULL
-		ORDER BY agent, applied_at DESC`)
+	byAgent, err := connectionVersionsOf(ctx, q, nil, warn)
 	if err != nil {
 		return nil, err
 	}
-	type latest struct {
-		agent string
-		id    uuid.UUID
-	}
-	var all []latest
-	for rows.Next() {
-		var l latest
-		if err := rows.Scan(&l.agent, &l.id); err != nil {
-			rows.Close()
-			return nil, err
-		}
-		all = append(all, l)
-	}
-	rows.Close()
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
 	var out []connVersion
-	for _, l := range all {
-		p, err := packageOf(ctx, q, l.id)
-		if err != nil {
-			warn("bad package", "agent", l.agent, "err", err)
-			continue
-		}
-		for _, name := range sortedNames(p.Connections) {
-			cv, err := ConnectionVersion(ctx, q, l.agent, name)
-			if err != nil {
-				warn("version of a connection", "agent", l.agent, "connection", name, "err", err)
-				continue
-			}
-			out = append(out, connVersion{agent: l.agent, connection: name, cv: cv})
+	for _, agent := range sortedNames(byAgent) {
+		for _, c := range byAgent[agent] {
+			out = append(out, c.connVersion)
 		}
 	}
 	return out, nil
