@@ -481,6 +481,9 @@ export const en = {
     aliasHint: (n: string) => `The package name ${n} stays next to it`,
     color: "Colour of the cube",
     save: "Save",
+    stopRunTitle: "Stop this run?",
+    stopRunText: "The run stops before its action; what it did so far stays in the journal.",
+    stopRun: "Stop the run",
     startTitle: (name: string) => `Start ${name}?`,
     startText: "New runs start again from its triggers.",
     revokeTitle: (c: string) => `Revoke the live mode of ${c}?`,
@@ -501,6 +504,7 @@ export const en = {
     },
   },
   crew: {
+    doingState: { accepted: "Accepted", filtering: "Filtering", preparing: "Preparing the input", model: "Thinking", validating: "Checking the answer", checking: "Checking the result", approving: "Waits for approval", executing: "Acting", responding: "Answering", recording: "Recording" },
     working: (n: number) => `${n} working`,
     needYou: (n: number) => `${n} need${n === 1 ? "s" : ""} you`,
     scenarios: (n: number) => (n === 1 ? "1 scenario" : `${n} scenarios`),
@@ -523,6 +527,7 @@ export const en = {
     status: { working: "Working", waiting: "Needs you", idle: "Idle", failed: "Failed" },
     access: { read: "reads", change: "changes", missing: "no access", builtin: "built in" },
     peek: {
+      decide: "Open and decide",
       elapsed: "Running for",
       seconds: (n: number) => (n < 60 ? `${n} s` : `${Math.floor(n / 60)} min ${n % 60} s`),
       cost: "Spent",

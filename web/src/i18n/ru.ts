@@ -488,6 +488,9 @@ export const ru: Messages = {
     aliasHint: (n: string) => `Имя пакета ${n} остается рядом`,
     color: "Цвет куба",
     save: "Сохранить",
+    stopRunTitle: "Остановить прогон?",
+    stopRunText: "Прогон остановится до действия; что он успел, останется в журнале.",
+    stopRun: "Остановить прогон",
     startTitle: (name: string) => `Запустить ${name}?`,
     startText: "Новые прогоны снова пойдут от его запусков.",
     revokeTitle: (c: string) => `Отозвать боевой режим ${c}?`,
@@ -508,6 +511,7 @@ export const ru: Messages = {
     },
   },
   crew: {
+    doingState: { accepted: "Принят", filtering: "Фильтрует", preparing: "Готовит вход", model: "Думает", validating: "Проверяет ответ", checking: "Проверяет результат", approving: "Ждет подтверждения", executing: "Действует", responding: "Отвечает", recording: "Записывает" },
     working: (n: number) => `работает: ${n}`,
     needYou: (n: number) => `ждут вас: ${n}`,
     scenarios: (n: number) => `сценариев: ${n}`,
@@ -530,6 +534,7 @@ export const ru: Messages = {
     status: { working: "Работает", waiting: "Ждет тебя", idle: "Спит", failed: "Провал" },
     access: { read: "читает", change: "меняет", missing: "нет доступа", builtin: "встроенный" },
     peek: {
+      decide: "Открыть и решить",
       elapsed: "Идет",
       seconds: (n: number) => (n < 60 ? `${n} с` : `${Math.floor(n / 60)} мин ${n % 60} с`),
       cost: "Потрачено",

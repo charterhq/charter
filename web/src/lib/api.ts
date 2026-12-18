@@ -380,3 +380,27 @@ export const revokeLive = (name: string, connection: string) =>
 
 export const waits = (agent?: string) =>
   api<{ waits: import("@/components/agents/types").WaitRow[]; total: number }>("GET", `/waits${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);
+
+// One agent as its page reads it: the row of the list with the live counters of its nodes.
+export type AgentPageDoc = import("@/components/agents/types").AgentRow & {
+  nodes: import("@/components/agents/topo-data").Nodes & {
+    scenarios: (import("@/components/agents/topo-data").Nodes["scenarios"][number] & {
+      live: { run_id: string; doing: string; step: number; elapsed_s: number; cost?: number; call: { system: string; function: string } | null } | null;
+    })[];
+  };
+};
+export const agentPage = (name: string) => api<AgentPageDoc>("GET", `/agents/${encodeURIComponent(name)}`);
+export const topology = (name: string) => api<import("@/components/agents/topo-data").Topology>("GET", `/agents/${encodeURIComponent(name)}/topology`);
+
+// The access of an agent's scenarios (005): what each declared, sees, reads and misses.
+type AccessDoc = {
+  scenarios: { scenario: string; declared: string[]; visible: { action: string[]; loop: string[] } | string[]; read?: string[]; missing: { function: string; reason: string; hint?: string }[]; acts_without_approval?: string[] }[];
+};
+export async function agentAccess(name: string): Promise<import("@/components/agents/topo-data").ScenarioAccess[]> {
+  const doc = await api<AccessDoc>("GET", `/integrations/access?agent=${encodeURIComponent(name)}`);
+  return doc.scenarios.map((s) => ({
+    ...s,
+    visible: Array.isArray(s.visible) ? s.visible : [...s.visible.action, ...s.visible.loop],
+    read: s.read ?? [],
+  }));
+}

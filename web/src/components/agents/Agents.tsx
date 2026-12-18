@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
-import { AgentPage } from "./AgentPage";
+import { AgentScreen } from "./AgentScreen";
 import type { AgentActions } from "./AgentParts";
 import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
@@ -128,13 +128,14 @@ export default function Agents() {
         />
       </div>
       {agent && (
-        <AgentPage
+        <AgentScreen
           key={agent.name}
-          agent={agent}
+          row={agent}
           platform={platform}
           connections={connectionsOf(agent)}
           accounts={people.filter((p) => !p.service).map((p) => ({ id: p.id, username: p.username, name: p.name || p.username }))}
           actions={actions}
+          onDecide={openWait}
           onBack={() => setParams({ agent: null }, true)}
         />
       )}

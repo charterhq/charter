@@ -40,30 +40,33 @@ func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 	}
 	scenario := sortedKeys(p.Scenarios)[0]
 	conn := sortedKeys(p.Connections)[0]
-	// a newer version: the reply channel moved, the surface of the grant does not hold it
-	newer := p
-	newer.Connections = map[string]run.Connection{}
-	for name, c := range p.Connections {
-		ch := map[string]string{}
-		for k, v := range c.Channels {
-			ch[k] = v
+	// the variants change the stored package as JSON, so what run.Package does not decode (the card of
+	// the agent: its description) stays: a newer version whose reply channel moved, the surface of the
+	// grant does not hold it; the same package declaring its connections active
+	variant := func(change func(c map[string]any)) ([]byte, error) {
+		var raw map[string]any
+		if err := json.Unmarshal(l.Stored, &raw); err != nil {
+			return nil, err
 		}
-		ch["reply"] += "-next"
-		c.Channels = ch
-		newer.Connections[name] = c
+		conns, _ := raw["connections"].(map[string]any)
+		for _, c := range conns {
+			change(c.(map[string]any))
+		}
+		return json.Marshal(raw)
 	}
-	newerJSON, err := json.Marshal(newer)
+	newerJSON, err := variant(func(c map[string]any) {
+		ch, _ := c["channels"].(map[string]any)
+		if ch == nil {
+			ch = map[string]any{}
+			c["channels"] = ch
+		}
+		reply, _ := ch["reply"].(string)
+		ch["reply"] = reply + "-next"
+	})
 	if err != nil {
 		return err
 	}
-	// the same package declaring its connections active: granted live it is live, without a grant it waits
-	active := p
-	active.Connections = map[string]run.Connection{}
-	for name, c := range p.Connections {
-		c.Status = run.ConnActive
-		active.Connections[name] = c
-	}
-	activeJSON, err := json.Marshal(active)
+	activeJSON, err := variant(func(c map[string]any) { c["status"] = run.ConnActive })
 	if err != nil {
 		return err
 	}

@@ -38,8 +38,12 @@ export function AgentPage({
   versions,
   flow,
   actions,
+  onJournal,
+  onDecide,
 }: {
   actions?: AgentActions;
+  onJournal?: (scenario?: string, run?: string) => void;
+  onDecide?: (w: WaitRow) => void;
   flow?: FlowStats;
   live?: Live;
   waits?: WaitRow[];
@@ -66,6 +70,7 @@ export function AgentPage({
   const [pkgFile, setPkgFile] = useState<string>();
   const [dialog, setDialog] = useState<DialogKind | null>(initial?.dialog ?? null);
   const [conn, setConn] = useState<Connection | undefined>(initial?.dialog === "grant" ? connections.find((c) => c.pending) : undefined);
+  const [runToStop, setRunToStop] = useState<string>();
   const sw = agentSwitch(agent);
   const stopped = !!sw && sw.state !== "on";
   const node = topo?.scenarios.find((s) => s.name === selected);
@@ -126,7 +131,7 @@ export function AgentPage({
               items={[
                 { key: "settings", label: v.aliasColor, onSelect: () => setDialog("settings") },
                 ...(platform ? [{ key: "transfer", label: v.transfer, onSelect: () => setDialog("transfer") }] : []),
-                { key: "journal", label: v.openJournal, separatorBefore: true },
+                { key: "journal", label: v.openJournal, separatorBefore: true, onSelect: () => onJournal?.() },
               ]}
             />
           </div>
@@ -151,6 +156,16 @@ export function AgentPage({
                 waits={waits}
                 selected={selected}
                 onNode={(n) => setSelected(selected === n ? undefined : n)}
+                onJournal={onJournal}
+                onDecide={onDecide}
+                onStopRun={
+                  actions?.stopRun
+                    ? (r) => {
+                        setRunToStop(r);
+                        setDialog("stoprun");
+                      }
+                    : undefined
+                }
               />
             ) : (
               <div className="grid place-items-center py-16">
@@ -209,7 +224,7 @@ export function AgentPage({
           </TabsContent>
         </Tabs>
       </div>
-      <AgentDialogs kind={dialog} agent={agent} connection={conn} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
+      <AgentDialogs kind={dialog} agent={agent} connection={conn} run={runToStop} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
     </main>
   );
 }

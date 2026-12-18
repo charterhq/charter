@@ -211,7 +211,7 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
 
 // ---- dialogs ----
 
-export type DialogKind = "stop" | "start" | "transfer" | "grant" | "revoke" | "settings";
+export type DialogKind = "stop" | "start" | "stoprun" | "transfer" | "grant" | "revoke" | "settings";
 
 // What the dialogs do: each returns when the core answered; a rejection is shown in the dialog by its code.
 export type AgentActions = {
@@ -220,12 +220,15 @@ export type AgentActions = {
   transfer?: (account: string) => Promise<void>;
   grant?: (c: Connection) => Promise<void>;
   revoke?: (c: Connection) => Promise<void>;
+  // stop one run (015): the run a card of the tree shows, with a reason
+  stopRun?: (run: string, reason: string) => Promise<void>;
 };
 
 export function AgentDialogs({
   kind,
   agent,
   connection,
+  run: runID,
   accounts,
   actions = {},
   onClose,
@@ -233,6 +236,7 @@ export function AgentDialogs({
   kind: DialogKind | null;
   agent: AgentRow;
   connection?: Connection;
+  run?: string;
   accounts: { id: string; username: string; name: string }[];
   actions?: AgentActions;
   onClose: () => void;
@@ -299,6 +303,21 @@ export function AgentDialogs({
             </DialogClose>
             <Button disabled={!reason.trim() || busy} onClick={run(actions.stop && (() => actions.stop!(reason.trim())))}>
               <Pause size={14} /> {t.agentPage.stop}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open("stoprun")} onOpenChange={set}>
+        <DialogContent title={u.stopRunTitle} description={u.stopRunText}>
+          {reasonField}
+          {failure}
+          <div className="flex justify-end gap-2 pt-4">
+            <DialogClose asChild>
+              <Button variant="ghost">{u.cancel}</Button>
+            </DialogClose>
+            <Button disabled={!reason.trim() || busy} onClick={run(actions.stopRun && runID ? () => actions.stopRun!(runID, reason.trim()) : undefined)}>
+              <Pause size={14} /> {u.stopRun}
             </Button>
           </div>
         </DialogContent>

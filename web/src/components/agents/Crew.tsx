@@ -20,11 +20,10 @@ import "./crew.css";
 // with the width; on a narrow screen every level hangs off a line on the left.
 
 export type Live = {
-  // what a running scenario does now and how far its run has gone (steps of max_steps)
-  // elapsed: seconds the run has gone; cost: dollars it spent so far
-  scenarios: Record<string, { doing?: string; step?: number; elapsed?: number; cost?: number; handoff?: { to: string; what: string } }>;
-  // a system a scenario is calling right now
-  calling?: { scenario: string; system: string };
+  // the freshest running run of a scenario, as GET /v1/agents/{name} gives it (nodes.scenarios[].live):
+  // doing – words of the journal (a function, else a step of the machine); step of max_steps; elapsed –
+  // seconds; cost – what it spent so far; call – its last call of a function
+  scenarios: Record<string, { run_id?: string; doing?: string; step?: number; elapsed?: number; cost?: number; call?: { system: string; function: string } | null }>;
 };
 
 const HUES = ["violet", "sky", "green", "amber", "rose", "teal", "orchid"] as const;
@@ -73,7 +72,15 @@ export function Crew({
   waits = [],
   selected,
   onNode,
+  onJournal,
+  onStopRun,
+  onDecide,
 }: {
+  // the journal of the agent, of one scenario, of one run
+  onJournal?: (scenario?: string, run?: string) => void;
+  onStopRun?: (run: string) => void;
+  // a wait is decided where it is decided now: its object (FR-022)
+  onDecide?: (w: WaitRow) => void;
   agent: AgentRow;
   topo: Topology;
   nodes?: Nodes;
@@ -97,6 +104,8 @@ export function Crew({
   const [got, setGot] = useState<Record<string, { n: number; side: Link["side"] }>>({});
 
   const scenarios = [...topo.scenarios].sort((a, b) => order(a) - order(b));
+  // the words of the journal for what a run does: a function as it is, a step of the machine by the dictionary
+  const words = (d?: string) => (d ? (c.doingState[d as keyof typeof c.doingState] ?? d) : c.running);
   const counter = (n: string) => nodes?.scenarios.find((s) => s.scenario === n);
   const working = scenarios.filter((s) => (counter(s.name)?.running ?? 0) > 0).length;
 
@@ -182,7 +191,8 @@ export function Crew({
     return () => ro.disconnect();
   }, [topo, nodes, access]);
 
-  // Events out of the live feed: a scenario that starts, a call into a system, a handoff to a system.
+  // Events out of the difference of two polls: a new run of a scenario lights the line to it, a new last
+  // call the line from it to the system; several events between two polls light once.
   const prev = useRef<Live | undefined>(undefined);
   const seq = useRef(0);
   useEffect(() => {
@@ -192,14 +202,10 @@ export function Crew({
     const fire: { link: string; to: string }[] = [];
     for (const [name, now] of Object.entries(live.scenarios)) {
       const before = was.scenarios[name];
-      if (!before || (now.step ?? 0) < (before.step ?? 0)) fire.push({ link: `${ROOT}>${name}`, to: name });
-      const h = now.handoff;
-      if (h && (h.to !== before?.handoff?.to || h.what !== before?.handoff?.what)) fire.push({ link: `${name}>${name}/${h.to}`, to: `${name}/${h.to}` });
-    }
-    const call = live.calling;
-    if (call && (call.scenario !== was.calling?.scenario || call.system !== was.calling?.system)) {
-      const to = `${call.scenario}/${call.system}`;
-      if (!fire.some((f) => f.to === to)) fire.push({ link: `${call.scenario}>${to}`, to });
+      if (!before || (now.run_id && now.run_id !== before.run_id)) fire.push({ link: `${ROOT}>${name}`, to: name });
+      const call = now.call;
+      if (call && (!before?.call || call.system !== before.call.system || call.function !== before.call.function || now.run_id !== before.run_id))
+        fire.push({ link: `${name}>${name}/${call.system}`, to: `${name}/${call.system}` });
     }
     const known = fire.filter((f) => linksRef.current.some((l) => l.id === f.link));
     if (!known.length) return;
@@ -232,10 +238,14 @@ export function Crew({
     failed: all.reduce((a, x) => a + x.day_failed, 0),
   };
   const busy = Object.entries(live?.scenarios ?? {}).find(([name, x]) => x.doing && (counter(name)?.running ?? 0) > 0);
-  const now = busy && ([busy[0], busy[1].doing!] as const);
+  const now = busy && ([busy[0], words(busy[1].doing)] as const);
+  // the last call of a running scenario, for the foot of the root
+  const callingAt = Object.entries(live?.scenarios ?? {}).find(([name, x]) => x.call && (counter(name)?.running ?? 0) > 0);
+  const calling = callingAt && ([callingAt[0], callingAt[1].call!.system] as const);
   const statusOf = (s: TopoScenario): Status => {
     const cnt = counter(s.name);
-    return (cnt?.stuck ?? 0) > 0 ? "failed" : (cnt?.running ?? 0) > 0 ? "working" : (cnt?.waiting ?? 0) > 0 ? "waiting" : (cnt?.day_failed ?? 0) > 0 && !cnt?.day_runs ? "failed" : "idle";
+    // as the cube: broken (a run hangs) over waiting for a person over working (FR-010)
+    return (cnt?.stuck ?? 0) > 0 ? "failed" : (cnt?.waiting ?? 0) > 0 ? "waiting" : (cnt?.running ?? 0) > 0 ? "working" : "idle";
   };
   const maxOf = (s: TopoScenario) => {
     const m = s.rail.find((x) => x.step === "model");
@@ -247,7 +257,6 @@ export function Crew({
     const cnt = counter(s.name);
     const l = live?.scenarios[s.name];
     const running = (cnt?.running ?? 0) > 0;
-    const call = live?.calling?.scenario === s.name ? live.calling.system : undefined;
     return (
       <Peek
         title={s.label || s.name}
@@ -257,20 +266,21 @@ export function Crew({
         run={
           running
             ? {
-                doing: l?.doing ?? c.running,
+                doing: words(l?.doing),
                 step: l?.step ?? 1,
                 max: maxOf(s) || (l?.step ?? 1),
                 elapsed: l?.elapsed,
                 cost: l?.cost,
-                call: call ? { system: call, what: l?.handoff?.to === call ? l.handoff.what : undefined } : undefined,
+                call: l?.call ? { system: l.call.system, what: l.call.function } : undefined,
               }
             : undefined
         }
-        waits={waits.filter((w) => w.agent.name === agent.name)}
+        waits={waits.filter((w) => w.agent.name === agent.name && w.scenario === s.name)}
         waiting={cnt?.waiting ?? 0}
         rest={{ last: cnt?.last_run_at ? ago(cnt.last_run_at, t) : c.never, day: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
-        onJournal={() => {}}
-        onStop={running ? () => {} : undefined}
+        onJournal={() => onJournal?.(s.name, l?.run_id)}
+        onStop={running && l?.run_id && onStopRun ? () => onStopRun(l.run_id!) : undefined}
+        onDecide={onDecide}
         onHow={() => {
           setPeek(undefined);
           onNode?.(s.name);
@@ -290,13 +300,14 @@ export function Crew({
       runs={scenarios.flatMap((s, i) => {
         if (!((counter(s.name)?.running ?? 0) > 0)) return [];
         const l = live?.scenarios[s.name];
-        return [{ name: s.name, label: s.label || s.name, doing: l?.doing ?? c.running, step: l?.step ?? 1, max: maxOf(s) || (l?.step ?? 1), hue: hueVar(HUES[i % HUES.length]) }];
+        return [{ name: s.name, label: s.label || s.name, doing: words(l?.doing), step: l?.step ?? 1, max: maxOf(s) || (l?.step ?? 1), hue: hueVar(HUES[i % HUES.length]) }];
       })}
       onOpen={(name) => setPeek(name)}
       waits={waits.filter((w) => w.agent.name === agent.name)}
       waiting={total.waiting}
       rest={{ last: lastAt ? ago(lastAt, t) : c.never, day: c.day(total.runs, total.failed) }}
-      onJournal={() => {}}
+      onJournal={() => onJournal?.()}
+      onDecide={onDecide}
     />
   );
 
@@ -339,7 +350,7 @@ export function Crew({
               peeked={peek === ROOT}
               selected={peek === ROOT}
               onClick={() => setPeek((p) => (p === ROOT ? undefined : ROOT))}
-              foot={live?.calling ? <Handoff to={label(topo, live.calling.scenario)} what={live.calling.system} /> : undefined}
+              foot={calling ? <Handoff to={label(topo, calling[0])} what={calling[1]} /> : undefined}
             />
             </div>
             </PopoverPrimitive.Anchor>
@@ -385,9 +396,9 @@ export function Crew({
                   title={s.label || s.name}
                   sub={sub(s, t)}
                   status={statusOf(s)}
-                  doing={(cnt?.stuck ?? 0) > 0 ? c.stuck(cnt!.stuck) : running ? (l?.doing ?? c.running) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
+                  doing={(cnt?.stuck ?? 0) > 0 ? c.stuck(cnt!.stuck) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : running ? words(l?.doing) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
                   bar={running && maxSteps ? { value: l?.step ?? 1, max: maxSteps, label: c.step(l?.step ?? 1, maxSteps) } : { value: 0, max: 1, label: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
-                  foot={l?.handoff ? <Handoff to={l.handoff.to} what={l.handoff.what} /> : undefined}
+                  foot={running && l?.call ? <Handoff to={l.call.system} what={l.call.function} /> : undefined}
                 />
                 </div>
                 </PopoverPrimitive.Anchor>
@@ -408,7 +419,7 @@ export function Crew({
                   <ul className="mt-12 space-y-2 pl-11">
                     {systems.map((sys) => {
                       const id = `${s.name}/${sys.name}`;
-                      const on = live?.calling?.scenario === s.name && live.calling.system === sys.name;
+                      const on = running && live?.scenarios[s.name]?.call?.system === sys.name;
                       return (
                         <li key={sys.name}>
                           <Card

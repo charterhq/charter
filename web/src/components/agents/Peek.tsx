@@ -29,7 +29,10 @@ export function Peek({
   onJournal,
   onStop,
   onHow,
+  onDecide,
 }: {
+  // a wait is decided on its object, as now (FR-022): the button leads there
+  onDecide?: (w: WaitRow) => void;
   title: string;
   sub?: string;
   hue: string;
@@ -118,14 +121,11 @@ export function Peek({
                 <div className="truncate font-medium">{w.label}</div>
                 {w.object && <div className="truncate text-[12px] text-faint">{w.object.title}</div>}
               </div>
-              <div className="flex gap-2">
-                <Button size="sm" variant="secondary" className="flex-1">
-                  {p.decline}
+              {onDecide && (
+                <Button size="sm" variant="secondary" onClick={() => onDecide(w)}>
+                  {p.decide}
                 </Button>
-                <Button size="sm" className="flex-1">
-                  {p.approve}
-                </Button>
-              </div>
+              )}
             </div>
           ))}
           {waiting > shown.length && <div className="text-[12px] text-faint">{p.more(waiting - shown.length)}</div>}

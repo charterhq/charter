@@ -42,20 +42,19 @@ const ago = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
 const rest: MockKit["script"] = [{ scenarios: {}, hold: 4000 }];
 
 const REVIEW_SCRIPT: MockKit["script"] = [
-  { scenarios: { review: { doing: "Reading: Payment limits for new clients", step: 1, elapsed: 4, cost: 0.01 } }, hold: 1600 },
-  { scenarios: { review: { doing: "Reading the standard", step: 2, elapsed: 12, cost: 0.02 } }, calling: { scenario: "review", system: "tracker" }, hold: 2400 },
+  { scenarios: { review: { doing: "model", step: 1, elapsed: 4, cost: 0.01 } }, hold: 1600 },
+  { scenarios: { review: { doing: "tracker.get_issue", step: 2, elapsed: 12, cost: 0.02, call: { system: "tracker", function: "get_issue" } } }, hold: 2400 },
   {
-    scenarios: { review: { doing: "Looking up the linked tasks", step: 3, elapsed: 19, cost: 0.04, handoff: { to: "tracker", what: "search: payment limits" } } },
-    calling: { scenario: "review", system: "tracker" },
+    scenarios: { review: { doing: "tracker.search", step: 3, elapsed: 19, cost: 0.04, call: { system: "tracker", function: "search" } } },
     hold: 2200,
   },
-  { scenarios: { review: { doing: "Comparing with the standard", step: 4, elapsed: 27, cost: 0.05 } }, hold: 1500 },
-  { scenarios: { review: { doing: "Writing the gaps", step: 5, elapsed: 36, cost: 0.07 } }, hold: 3200 },
+  { scenarios: { review: { doing: "model", step: 4, elapsed: 27, cost: 0.05 } }, hold: 1500 },
+  { scenarios: { review: { doing: "checking", step: 5, elapsed: 36, cost: 0.07 } }, hold: 3200 },
 ];
 
 const TRIAGE_SCRIPT: MockKit["script"] = [
-  { scenarios: { classify: { doing: "Ticket 4471: “Charged twice for March”", step: 1, elapsed: 3, cost: 0.004 } }, hold: 2000 },
-  { scenarios: { classify: { doing: "Choosing the queue", step: 2, elapsed: 9, cost: 0.01, handoff: { to: "answer", what: "billing · double charge" } } }, hold: 2800 },
+  { scenarios: { classify: { doing: "model", step: 1, elapsed: 3, cost: 0.004 } }, hold: 2000 },
+  { scenarios: { classify: { doing: "checking", step: 2, elapsed: 9, cost: 0.01 } }, hold: 2800 },
 ];
 
 // an agent on alerts, broken: one run hangs, and paging the on-call waits for a person
