@@ -215,12 +215,12 @@ func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, v)
 }
 
-// listObjects: GET /v1/agents/{agent}/objects?connection=&archived=&cursor=&limit=&mine=1
+// listObjects: GET /v1/agents/{agent}/objects?connection=&archived=&stage=&cursor=&limit=&mine=1
 // The owner of the agent and the platform see every object of it, others the objects where they have
 // a role by account; mine=1 – only those for everyone.
 func (s *Server) listObjects(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	f := run.ObjectFilter{Agent: chi.URLParam(r, "agent"), Connection: q.Get("connection"), Archived: q.Get("archived") == "true"}
+	f := run.ObjectFilter{Agent: chi.URLParam(r, "agent"), Connection: q.Get("connection"), Archived: q.Get("archived") == "true", Stage: q.Get("stage")}
 	owns, err := s.ownsAgent(r, f.Agent)
 	if err != nil {
 		s.objectErr(w, err)

@@ -542,6 +542,8 @@ type ObjectFilter struct {
 	// Member limits the list to objects where the account has a role; uuid.Nil – every object.
 	Member   uuid.UUID
 	Archived bool
+	// Stage limits the list to the objects on this stage; empty – any (spec 012, FR-004).
+	Stage string
 	// Before is the cursor: the updated_at and id of the last object of the previous page.
 	Before *ObjectCursor
 	Limit  int
@@ -570,8 +572,9 @@ func (e *Engine) ListObjects(ctx context.Context, f ObjectFilter) ([]ObjectSumma
 		  AND ($3::uuid IS NULL OR EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = o.id AND m.account_id = $3))
 		  AND (o.archived_at IS NOT NULL) = $4
 		  AND ($5::timestamptz IS NULL OR (o.updated_at, o.id::text) < ($5, $6))
+		  AND ($8 = '' OR o.stage = $8)
 		ORDER BY o.updated_at DESC, o.id::text DESC LIMIT $7`,
-		f.Agent, f.Connection, nullAccount(f.Member), f.Archived, beforeAt, beforeID, f.Limit)
+		f.Agent, f.Connection, nullAccount(f.Member), f.Archived, beforeAt, beforeID, f.Limit, f.Stage)
 	if err != nil {
 		return nil, err
 	}
