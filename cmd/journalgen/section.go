@@ -1,0 +1,167 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log"
+	"os"
+	"slices"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/publish"
+	"github.com/charterhq/charter/internal/run"
+)
+
+// section turns the made-up agents into a stand of the agents section (spec 012): every version
+// carries the package in dir (its scenarios and connections), the runs take its first scenario, and
+// the agents differ in turn – one stopped, one with an open wait, one declaring active and granted
+// live, one granted shadow, one declaring active without a grant (it waits for the grant); every
+// seventh has a newer version past the surface of its grant, every eleventh is stopped on its
+// connection only. Run it on a fresh database: filling twice doubles the runs.
+func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
+	l, problems, err := publish.FromFS(ctx, os.DirFS(dir), nil, nil, publish.FetchNone)
+	if problems != nil {
+		return fmt.Errorf("package %s has problems:\n%w", dir, problems)
+	}
+	if err != nil {
+		return err
+	}
+	var p run.Package
+	if err := json.Unmarshal(l.Stored, &p); err != nil {
+		return err
+	}
+	if len(p.Scenarios) == 0 || len(p.Connections) == 0 {
+		return fmt.Errorf("package %s: a scenario and a connection are needed", dir)
+	}
+	scenario := sortedKeys(p.Scenarios)[0]
+	conn := sortedKeys(p.Connections)[0]
+	// a newer version: the reply channel moved, the surface of the grant does not hold it
+	newer := p
+	newer.Connections = map[string]run.Connection{}
+	for name, c := range p.Connections {
+		ch := map[string]string{}
+		for k, v := range c.Channels {
+			ch[k] = v
+		}
+		ch["reply"] += "-next"
+		c.Channels = ch
+		newer.Connections[name] = c
+	}
+	newerJSON, err := json.Marshal(newer)
+	if err != nil {
+		return err
+	}
+	// the same package declaring its connections active: granted live it is live, without a grant it waits
+	active := p
+	active.Connections = map[string]run.Connection{}
+	for name, c := range p.Connections {
+		c.Status = run.ConnActive
+		active.Connections[name] = c
+	}
+	activeJSON, err := json.Marshal(active)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE agent_versions SET package = $1`, []byte(l.Stored)); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runs SET scenario = $1, connection = $2`, scenario, conn); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM waits WHERE state = 'open'; DELETE FROM switches; DELETE FROM connection_live`); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `SELECT v.agent, v.id FROM agent_versions v WHERE v.version = '1.0.0' ORDER BY v.agent`)
+		if err != nil {
+			return err
+		}
+		type ver struct {
+			agent string
+			id    uuid.UUID
+		}
+		var vs []ver
+		for rows.Next() {
+			var v ver
+			if err := rows.Scan(&v.agent, &v.id); err != nil {
+				return err
+			}
+			vs = append(vs, v)
+		}
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		by := audit.Actor{Name: "journalgen"}
+		surface, err := json.Marshal(run.SurfaceOf(p, conn))
+		if err != nil {
+			return err
+		}
+		for k, v := range vs {
+			switch k % 5 {
+			case 0:
+				if _, err := tx.Exec(ctx, `INSERT INTO switches (agent, state, reason, changed_by) VALUES ($1, 'off_owner', 'made up: stopped', 'journalgen')`, v.agent); err != nil {
+					return err
+				}
+			case 1:
+				if _, err := tx.Exec(ctx, `
+					WITH r AS (UPDATE runs SET state = 'approving' WHERE id = (
+						SELECT id FROM runs WHERE agent = $1 AND state NOT IN ('done') ORDER BY received_at DESC LIMIT 1) RETURNING id)
+					INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state)
+					SELECT gen_random_uuid(), r.id, 'approval', now() + interval '1 day', 'cancel', 'open' FROM r`, v.agent); err != nil {
+					return err
+				}
+			}
+			if k%5 == 2 || k%5 == 4 {
+				if _, err := tx.Exec(ctx, `UPDATE agent_versions SET package = $2 WHERE id = $1`, v.id, activeJSON); err != nil {
+					return err
+				}
+			}
+			mode := ""
+			switch k % 5 {
+			case 2:
+				mode = run.GrantLive
+			case 1, 3:
+				mode = run.GrantShadow
+			}
+			if mode != "" {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO connection_live (agent, connection, version_id, mode, reply_redirect, surface, approved_by, approved_at)
+					VALUES ($1, $2, $3, $4, true, $5, `+serviceAccount+`, now())`, v.agent, conn, v.id, mode, surface); err != nil {
+					return err
+				}
+			}
+			if k%7 == 0 {
+				if _, err := tx.Exec(ctx, `
+					INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+					VALUES (gen_random_uuid(), $1, '1.1.0', 'gen', 'gen-next-' || $1, $2, now() + interval '1 second')
+					ON CONFLICT DO NOTHING`, v.agent, newerJSON); err != nil {
+					return err
+				}
+			}
+			if k%11 == 4 {
+				if _, err := tx.Exec(ctx, `INSERT INTO switches (agent, connection, state, reason, changed_by) VALUES ($1, $2, 'off_owner', 'made up: one connection', 'journalgen')`, v.agent, conn); err != nil {
+					return err
+				}
+			}
+		}
+		log.Printf("section: %d agents on %s (scenario %s, connection %s)", len(vs), l.Package.Agent.Metadata.Name, scenario, conn)
+		return audit.Write(ctx, tx, by, "journalgen.section", "", map[string]any{"agents": len(vs)})
+	})
+}
+
+// serviceAccount is the service account in SQL, as in internal/run.
+const serviceAccount = `(SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')`
+
+func sortedKeys[V any](m map[string]V) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	return keys
+}

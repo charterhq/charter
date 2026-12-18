@@ -2,6 +2,7 @@
 // SC-002) and measures its reads. A tool of development: it is not in the image.
 //
 //	journalgen -url postgres://... [-runs 1000000] [-days 90] [-steps 20] [-agents 20] [-models 5] [-big]
+//	journalgen -url postgres://... -runs 50000 -agents 50 -section examples/ticket-triage   (spec 012: waits, grants, switches)
 //	journalgen -url postgres://... -measure
 //	journalgen -url postgres://... -measure -owners   (spec 016, SC-005: an owner of 1 and of 40 agents against the platform)
 package main
@@ -37,6 +38,7 @@ func main() {
 	big := flag.Bool("big", false, "add one run of 5000 steps (SC-002)")
 	measure := flag.Bool("measure", false, "measure the reads of the journal instead of filling")
 	owners := flag.Bool("owners", false, "with -measure: the feed and the numbers of an owner of 1 and of 40 agents against the platform")
+	sectionDir := flag.String("section", "", "after filling: give the agents this package, waits, grants and switches (spec 012)")
 	flag.Parse()
 	ctx := context.Background()
 	pool, err := db.Open(ctx, *dbURL, 8)
@@ -64,6 +66,11 @@ func main() {
 		log.Fatal(err)
 	}
 	log.Printf("filled in %v", time.Since(start).Round(time.Second))
+	if *sectionDir != "" {
+		if err := section(ctx, pool, *sectionDir); err != nil {
+			log.Fatal(err)
+		}
+	}
 }
 
 // fill makes the agents and the runs: spread evenly over the window with a daily wave (more by day
