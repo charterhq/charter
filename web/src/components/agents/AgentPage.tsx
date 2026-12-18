@@ -40,7 +40,13 @@ export function AgentPage({
   actions,
   onJournal,
   onDecide,
+  stage: stageProp,
+  onStage: onStageProp,
+  onObject,
 }: {
+  stage?: string;
+  onStage?: (s?: string) => void;
+  onObject?: (id: string) => void;
   actions?: AgentActions;
   onJournal?: (scenario?: string, run?: string) => void;
   onDecide?: (w: WaitRow) => void;
@@ -65,7 +71,10 @@ export function AgentPage({
   const av = t.agentsView;
   const [selected, setSelected] = useState<string | undefined>(initial?.node);
   const [tab, setTab] = useState<Tab>(initial?.tab ?? "overview");
-  const [stage, setStage] = useState<string>();
+  const [ownStage, setOwnStage] = useState<string>();
+  // the stage chosen in the graph or the funnel: the page's own on mocks, the container's on the API
+  const stage = stageProp !== undefined || onStageProp ? stageProp : ownStage;
+  const setStage = onStageProp ?? setOwnStage;
   const [focus, setFocus] = useState<string>();
   const [pkgFile, setPkgFile] = useState<string>();
   const [dialog, setDialog] = useState<DialogKind | null>(initial?.dialog ?? null);
@@ -187,7 +196,7 @@ export function AgentPage({
             )}
           </TabsContent>
           <TabsContent value="objects" className="pt-5">
-            <ObjectsTab objects={objects} topo={topo} nodes={nodes} stats={flow} stage={stage} onStage={setStage} />
+            <ObjectsTab objects={objects} topo={topo} nodes={nodes} stats={flow} stage={stage} onStage={setStage} onObject={onObject} />
           </TabsContent>
           {files && (
             <TabsContent value="package" className="pt-5">

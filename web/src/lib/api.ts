@@ -404,3 +404,13 @@ export async function agentAccess(name: string): Promise<import("@/components/ag
     read: s.read ?? [],
   }));
 }
+
+// The objects of an agent, the most recently changed first; stage narrows them to one stage (012).
+export const agentObjects = (agent: string, stage?: string) =>
+  api<{ objects: import("@/components/agents/topo-data").ObjectRow[] }>(
+    "GET",
+    `/agents/${encodeURIComponent(agent)}/objects?limit=100${stage ? `&stage=${encodeURIComponent(stage)}` : ""}`,
+  ).then((r) => r.objects ?? []);
+// The life of the object of an agent over a period.
+export const agentFlow = (agent: string, period: "24h" | "7d" | "30d") =>
+  api<import("@/components/agents/topo-data").FlowData & { period: string }>("GET", `/agents/${encodeURIComponent(agent)}/flow?period=${period}`);

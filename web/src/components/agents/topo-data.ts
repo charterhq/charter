@@ -277,7 +277,8 @@ export type VersionRow = {
 
 // ---- objects of the agent (GET /v1/agents/{agent}/objects?stage=) ----
 
-export type ObjectRow = { id: string; title: string; stage: string; updated_at: string; members: string[]; waiting: number };
+// members and waiting are of the mockup only: the list of the core does not give them (EGM 18.12, M12)
+export type ObjectRow = { id: string; title: string; stage: string; updated_at: string; members?: string[]; waiting?: number };
 
 export const OBJECTS_REVIEW: ObjectRow[] = [
   { id: "o1", title: "Payment limits for new clients", stage: "review", updated_at: ago(42), members: ["carol", "alice"], waiting: 1 },

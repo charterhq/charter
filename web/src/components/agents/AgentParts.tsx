@@ -105,7 +105,9 @@ export function ObjectsTab({
   stats,
   stage,
   onStage,
+  onObject,
 }: {
+  onObject?: (id: string) => void;
   objects: ObjectRow[];
   topo?: Topology;
   nodes?: Nodes;
@@ -133,10 +135,10 @@ export function ObjectsTab({
       <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
         {shown.map((o) => (
           <li key={o.id}>
-            <button type="button" className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:gap-4">
+            <button type="button" onClick={() => onObject?.(o.id)} className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:gap-4">
               <span className="min-w-0 flex-1 truncate text-[14px]">{o.title}</span>
               <span className="flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground">
-                {o.waiting > 0 && (
+                {(o.waiting ?? 0) > 0 && (
                   <Badge size="sm" tone="warning" dot>
                     {o.waiting} {t.agentsView.waits}
                   </Badge>
@@ -144,7 +146,7 @@ export function ObjectsTab({
                 <Badge size="sm" outline={!title(o.stage)}>
                   {title(o.stage) ?? o.stage}
                 </Badge>
-                <span className="truncate">{o.members.join(", ")}</span>
+                {o.members && <span className="truncate">{o.members.join(", ")}</span>}
               </span>
             </button>
           </li>
