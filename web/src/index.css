@@ -213,9 +213,14 @@
   .dark {
     color-scheme: dark;
   }
-  /* Thin scrollbars on a transparent track, so they sit inside rounded fields in both themes. */
+  /* Thin scrollbars on a transparent track, so they sit inside rounded fields in both themes. The thumb
+     shows only while its area scrolls (lib/scrollbars.ts marks it) and a second after; at rest it is clear
+     and its gutter stays, so nothing moves sideways. */
   * {
     scrollbar-width: thin;
+    scrollbar-color: transparent transparent;
+  }
+  [data-scrolling] {
     scrollbar-color: var(--border-strong) transparent;
   }
   /* The theme switches at once: no element lags behind on its own color transition. */
