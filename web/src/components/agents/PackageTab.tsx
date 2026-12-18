@@ -1,5 +1,5 @@
 import { ChevronRight, FileText, Folder, GitCommitHorizontal } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
 import { locale, useT } from "@/i18n";
@@ -45,6 +45,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   useEffect(() => {
     if (file && file.content === undefined) onRead?.(file.path);
   }, [file, onRead]);
+  const fit = useFit(files.length > 0);
   if (!files.length) return <p className="text-[13px] text-muted-foreground">{p.empty}</p>;
 
   const row = (n: Node, depth: number) => (
@@ -82,17 +83,17 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   );
 
   return (
-    <div className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <nav aria-label={p.files} className="min-w-0 rounded-xl border bg-card p-2 shadow-panel lg:sticky lg:top-4 lg:self-start">
-        <div className="flex items-center justify-between px-2 pt-1 pb-2 text-[12px] text-faint">
+    <div ref={fit} className="grid gap-4 lg:h-[var(--fit)] lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
+      <nav aria-label={p.files} className="flex min-h-0 min-w-0 flex-col rounded-xl border bg-card p-2 shadow-panel">
+        <div className="flex shrink-0 items-center justify-between px-2 pt-1 pb-2 text-[12px] text-faint">
           <span>{p.files}</span>
           <span className="font-mono">{version}</span>
         </div>
-        <ul className="max-h-64 overflow-y-auto lg:max-h-[70vh]">{nodes.map((n) => row(n, 0))}</ul>
+        <ul className="max-h-64 min-h-0 overflow-y-auto overscroll-contain lg:max-h-none lg:flex-1">{nodes.map((n) => row(n, 0))}</ul>
       </nav>
       {file && (
-        <section className="min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <header className="flex items-center gap-3 border-b px-4 py-2.5">
+        <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
+          <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2.5">
             <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{file.path}</span>
             {typeof file.content === "string" && (
               <>
@@ -107,7 +108,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
             <p className="px-4 py-3 text-[13px] text-muted-foreground">{p.binary(bytes(file.size ?? 0))}</p>
           ) : (
             <>
-              {file.truncated && <p className="border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(file.size ?? 0))}</p>}
+              {file.truncated && <p className="shrink-0 border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(file.size ?? 0))}</p>}
               <Code path={file.path} text={file.content} />
             </>
           )}
@@ -117,12 +118,34 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   );
 }
 
+// useFit holds the tree and the file at one height on a wide screen: from where they stand on the page to
+// the bottom of the window, so the page does not scroll and only the lists inside do; the height is the
+// same whatever file is open.
+function useFit(on: boolean) {
+  const ref = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    const box = el?.closest("main");
+    if (!el || !box) return;
+    const set = () => {
+      const top = el.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop;
+      const pad = parseFloat(getComputedStyle(el.closest("main > div") ?? box).paddingBottom) || 0;
+      el.style.setProperty("--fit", `${Math.max(360, box.clientHeight - top - pad)}px`);
+    };
+    set();
+    const ro = new ResizeObserver(set);
+    ro.observe(box);
+    return () => ro.disconnect();
+  }, [on]);
+  return ref;
+}
+
 // a file with line numbers and a light tint: comments faint, keys and headings in the ink color
 function Code({ path, text }: { path: string; text: string }) {
   const kind = path.endsWith(".md") ? "md" : /\.(ya?ml)$/.test(path) ? "yaml" : path.endsWith(".json") ? "json" : "text";
   const lines = text.replace(/\n$/, "").split("\n");
   return (
-    <div className="max-h-[70vh] overflow-auto">
+    <div className="max-h-[70vh] min-h-0 overflow-auto overscroll-contain lg:max-h-none lg:flex-1">
       <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.6]">
         <tbody>
           {lines.map((l, i) => (
