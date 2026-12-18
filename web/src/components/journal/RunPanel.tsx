@@ -87,6 +87,9 @@ function checksText(data: Record<string, unknown>, t: ReturnType<typeof useT>): 
 
 // Neighbors of runs already asked: stepping back to a run shows them at once.
 const neighborCache = new Map<string, Neighbors>();
+// the details of finished runs, so opening one again draws it at once; a run still going is asked anew
+const detailCache = new Map<string, RunDetail>();
+const DETAIL_CACHE = 50;
 function rememberNeighbors(id: string, v: Neighbors) {
   neighborCache.set(id, v);
   if (neighborCache.size > 200) neighborCache.delete(neighborCache.keys().next().value!);
@@ -289,8 +292,10 @@ export function RunPanel({
   const p = t.journal.panel;
   // the last loaded detail, possibly of the previous run: it stays, dimmed, until the next one comes,
   // so switching runs redraws once instead of blinking through a skeleton
-  const [shownDetail, setDetail] = useState<RunDetail>();
-  const [slow, setSlow] = useState(false);
+  const [shownDetail, setDetail] = useState<RunDetail | undefined>(() => detailCache.get(run.id));
+  // the run whose answer is late: a flag of the previous run must not dim the next one for a frame
+  const [slowFor, setSlowFor] = useState<string>();
+  const slow = slowFor === run.id;
   const [failed, setFailed] = useState(false);
   const [neighbors, setNeighbors] = useState(false);
   const [now, setNow] = useState(() => Date.now());
@@ -303,8 +308,7 @@ export function RunPanel({
     let live = true;
     let timer = 0;
     // a skeleton only when the next run takes long; a quick answer swaps the runs in one frame
-    const slowTimer = window.setTimeout(() => live && setSlow(true), 400);
-    setSlow(false);
+    const slowTimer = window.setTimeout(() => live && setSlowFor(run.id), 400);
     setFailed(false);
     asOf.current = undefined;
     const load = () => {
@@ -312,6 +316,11 @@ export function RunPanel({
         .then((d) => {
           if (!live) return;
           window.clearTimeout(slowTimer);
+          if (d.run.state === "done") {
+            detailCache.delete(d.run.id);
+            detailCache.set(d.run.id, d);
+            if (detailCache.size > DETAIL_CACHE) detailCache.delete(detailCache.keys().next().value!);
+          }
           setDetail((old) => (old && asOf.current && old.run.id === d.run.id ? { ...d, steps: mergeSteps(old.steps, d.steps), events: mergeEvents(old.events, d.events) } : d));
           asOf.current = d.as_of;
           setNow(Date.parse(d.as_of));
@@ -330,11 +339,20 @@ export function RunPanel({
   useEffect(() => {
     void loadViewer();
   }, []);
-  const fresh = shownDetail?.run.id === run.id;
-  const detail = fresh || !slow ? shownDetail : undefined;
+  // the detail on screen: the run's own, its cached copy at once, or the previous run's until the answer –
+  // whole, header and all, so a quick answer swaps the runs in one frame; a slow one dims it
+  const own = shownDetail?.run.id === run.id ? shownDetail : detailCache.get(run.id);
+  const fresh = !!own;
+  const detail = own ?? shownDetail;
+  const dim = !fresh && slow;
 
-  const r = fresh ? shownDetail!.run : run;
-  const step = detail?.steps.find((s) => s.seq === sel);
+  const r = fresh ? own.run : detail && !slow ? detail.run : run;
+  // the step chosen in the run on screen: a new run clears the choice, the previous run keeps its own
+  // until the new one lands
+  const [selOf, setSelOf] = useState<{ run: string; seq?: number }>();
+  if (fresh && (selOf?.run !== run.id || selOf.seq !== sel)) setSelOf({ run: run.id, seq: sel });
+  const seq = fresh ? sel : selOf?.run === detail?.run.id ? selOf?.seq : sel;
+  const step = detail?.steps.find((s) => s.seq === seq);
   const stages = detail?.steps.filter((s) => s.kind === "stage") ?? [];
   const repeated = [...new Set(stages.filter((s) => s.attempt > 1 || s.status !== "ok").map((s) => s.state))]
     .map((state) => [state, stages.filter((s) => s.state === state).length] as const)
@@ -350,7 +368,7 @@ export function RunPanel({
         <StatusBadge s={shown(r)} />
         <span className="min-w-0 truncate font-mono text-[13px] text-muted-foreground">{r.id}</span>
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {fresh && STOPPABLE.has(r.state) && (
+          {r.id === run.id && STOPPABLE.has(r.state) && (
             <button
               aria-label={p.stop}
               title={p.stopHint}
@@ -399,40 +417,44 @@ export function RunPanel({
             <NeighborList id={run.id} onOpen={onOpen} now={now} />
           </div>
         )}
-        {fresh && detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
-        {fresh && detail && detail.ratings.length > 0 && <RatingsBlock ratings={detail.ratings} />}
-        {fresh && detail?.run.error && (
-          <div className="border-b px-4 py-3 text-[13px]">
-            <div className="mb-1 text-[11px] text-faint">{p.error}</div>
-            <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
-          </div>
-        )}
-        {fresh && detail && (detail.run.skills?.length ?? 0) > 0 && (
-          <div className="border-b px-4 py-3 text-[13px]">
-            <div className="mb-1 text-[11px] text-faint">{p.skills}</div>
-            {detail.run.skills!.map((s) => (
-              <div key={s.name} className="flex min-w-0 gap-2">
-                <span className="shrink-0">{s.name}</span>
-                {/* a phone wraps the origin instead of cutting the package off */}
-                <span className="min-w-0 break-words text-muted-foreground sm:truncate">
-                  {[
-                    s.owner_version && p.skillOwner(s.owner_version),
-                    s.source ? p.skillFrom(s.source, s.version, s.commit.slice(0, 7)) : p.skillPackage(r.agent, s.version),
-                    !s.source && s.digest.slice(0, 8),
-                  ]
-                    .filter(Boolean)
-                    .join(" · ")}
-                </span>
-              </div>
-            ))}
-          </div>
-        )}
-        {fresh && detail?.wait && detail.wait.state === "open" && (
-          <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
-        )}
+        {/* what the run came to: from the detail on screen, dimmed while it is the previous run's, so the
+            steps below do not jump when the next run lands */}
+        <div className={cn("transition-opacity duration-150", dim && "pointer-events-none opacity-50")}>
+          {detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
+          {detail && detail.ratings.length > 0 && <RatingsBlock ratings={detail.ratings} />}
+          {detail?.run.error && (
+            <div className="border-b px-4 py-3 text-[13px]">
+              <div className="mb-1 text-[11px] text-faint">{p.error}</div>
+              <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
+            </div>
+          )}
+          {detail && (detail.run.skills?.length ?? 0) > 0 && (
+            <div className="border-b px-4 py-3 text-[13px]">
+              <div className="mb-1 text-[11px] text-faint">{p.skills}</div>
+              {detail.run.skills!.map((s) => (
+                <div key={s.name} className="flex min-w-0 gap-2">
+                  <span className="shrink-0">{s.name}</span>
+                  {/* a phone wraps the origin instead of cutting the package off */}
+                  <span className="min-w-0 break-words text-muted-foreground sm:truncate">
+                    {[
+                      s.owner_version && p.skillOwner(s.owner_version),
+                      s.source ? p.skillFrom(s.source, s.version, s.commit.slice(0, 7)) : p.skillPackage(r.agent, s.version),
+                      !s.source && s.digest.slice(0, 8),
+                    ]
+                      .filter(Boolean)
+                      .join(" · ")}
+                  </span>
+                </div>
+              ))}
+            </div>
+          )}
+          {detail?.wait && detail.wait.state === "open" && (
+            <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
+          )}
+        </div>
         <div
-          className={cn("px-4 py-3 transition-opacity duration-150", detail && !fresh && "pointer-events-none opacity-50")}
-          aria-busy={!!detail && !fresh}
+          className={cn("px-4 py-3 transition-opacity duration-150", dim && "pointer-events-none opacity-50")}
+          aria-busy={dim}
         >
           <div className="mb-2 flex items-center gap-2">
             <span className="text-[13px] font-medium">{p.steps}</span>
@@ -442,7 +464,8 @@ export function RunPanel({
           {failed ? (
             <div className="text-[13px] text-destructive">{t.journal.failed}</div>
           ) : !detail ? (
-            <Skeleton lines={6} label={p.steps} />
+            // a quick answer lands in one frame; the skeleton comes only when the wait lasts
+            <div className="min-h-[9rem]">{slow && <Skeleton lines={6} label={p.steps} />}</div>
           ) : (
             <>
               {detail.legacy && (
@@ -454,7 +477,7 @@ export function RunPanel({
               {detail.steps_truncated && (
                 <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
               )}
-              <StepTree key={detail.run.id} steps={detail.steps} events={detail.events} selected={sel} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
+              <StepTree key={detail.run.id} steps={detail.steps} events={detail.events} selected={seq} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
             </>
           )}
         </div>
@@ -478,7 +501,7 @@ export function RunPanel({
       </div>
       <StopDialog
         open={stopping}
-        runID={r.id}
+        runID={run.id}
         onClose={() => setStopping(false)}
         onStopped={() => {
           setStopping(false);

@@ -18,24 +18,38 @@ type Message = {
   seq?: number;
 };
 
-// Contexts of calls: one read per call while the page lives; each read is in the audit of the core.
+// Contexts of calls: one read per call while the page lives; each read is in the audit of the core. A
+// context that came is also kept as is, so a call shown again draws it in its first frame.
 const contexts = new Map<string, Promise<CallContext>>();
+const resolved = new Map<string, CallContext>();
 function context(runId: string, seq: number): Promise<CallContext> {
   const key = `${runId}/${seq}`;
   let c = contexts.get(key);
   if (!c) {
     c = journalContext(runId, seq);
-    c.catch(() => contexts.delete(key));
+    c.then(
+      (ctx) => resolved.set(key, ctx),
+      () => contexts.delete(key),
+    );
     contexts.set(key, c);
   }
   return c;
 }
 
+// contextFor is read before a body of a call is shown: when its messages refer to the run input or to
+// tool results, the body waits for them (up to `ms`) and lands whole instead of with gaps filled later.
+export function contextFor(runId: string, seq: number, doc: StepBodyDoc, ms: number): Promise<void> {
+  const input = doc.input_truncated ? null : messages(doc.input);
+  if (!input?.some((m) => m.ref)) return Promise.resolve();
+  return Promise.race([context(runId, seq).then(() => {}, () => {}), new Promise<void>((r) => setTimeout(r, ms))]);
+}
+
 function useContext(runId: string, seq: number, on: boolean) {
   const [state, setState] = useState<{ key: string; ctx?: CallContext; failed?: boolean }>();
   const key = `${runId}/${seq}`;
+  const ready = on ? resolved.get(key) : undefined;
   useEffect(() => {
-    if (!on) return;
+    if (!on || resolved.has(key)) return;
     let live = true;
     context(runId, seq).then(
       (ctx) => live && setState({ key, ctx }),
@@ -45,6 +59,7 @@ function useContext(runId: string, seq: number, on: boolean) {
       live = false;
     };
   }, [runId, seq, on, key]);
+  if (ready) return { key, ctx: ready };
   return state?.key === key ? state : undefined;
 }
 

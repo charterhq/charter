@@ -284,8 +284,13 @@ export default function Journal() {
 
   // a run opened by a link or from the neighbors may be outside the feed: its row comes with its detail
   const inFeed = runs?.find((r) => r.id === sel);
+  // the last row the panel showed: a new period or filter without the open run keeps the panel on it
+  // instead of closing the column and opening it again with a skeleton
+  const [lastRow, setLastRow] = useState<JournalRun>();
+  if (inFeed && lastRow !== inFeed) setLastRow(inFeed);
+  const lastOpen = lastRow?.id === sel ? lastRow : undefined;
   useEffect(() => {
-    if (!sel || inFeed || opened?.id === sel || !runs) return;
+    if (!sel || inFeed || lastOpen || opened?.id === sel || !runs) return;
     let live = true;
     journalRun(sel)
       .then((d) => live && setOpened(d.run))
@@ -293,8 +298,8 @@ export default function Journal() {
     return () => {
       live = false;
     };
-  }, [sel, inFeed, opened, runs]);
-  const run = inFeed ?? (opened?.id === sel ? opened : undefined);
+  }, [sel, inFeed, lastOpen, opened, runs]);
+  const run = inFeed ?? (opened?.id === sel ? opened : lastOpen);
 
   const select = (id?: string) => setParams({ run: id ?? null, step: null, steps: null }, true);
   const step = (d: -1 | 1) => {

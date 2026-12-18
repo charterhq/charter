@@ -1,10 +1,10 @@
 import { Download } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useT } from "@/i18n";
 import { journalBody, type Step, type StepBodyDoc } from "@/lib/journal";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Skeleton } from "../arc/skeleton/skeleton";
-import { ChatBody, WholeContext } from "./ChatBody";
+import { ChatBody, contextFor, WholeContext } from "./ChatBody";
 
 type Viewer = typeof import("../arc/json-viewer/json-viewer").JsonViewer;
 let viewer: Viewer | undefined;
@@ -98,19 +98,23 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
   const b = t.journal.body;
   const [view, setView] = useState(callView);
   const key = `${runId}/${step.seq}`;
-  const [loaded, setLoaded] = useState<{ key: string; doc: StepBodyDoc }>();
+  // the body on screen with the step it belongs to: while the next one loads it stays, whole and dimmed
+  const [loaded, setLoaded] = useState<{ key: string; doc: StepBodyDoc; step: Step }>();
   const [failed, setFailed] = useState<string>();
   const cached = cache.get(key);
   const load = useCallback(() => {
     setFailed(undefined);
-    journalBody(runId, step.seq).then(
-      (doc) => {
-        if (step.status !== "running") remember(key, doc);
-        setLoaded({ key, doc });
-      },
-      () => setFailed(key),
-    );
-  }, [runId, step.seq, step.status, key]);
+    journalBody(runId, step.seq)
+      // a call lands with the context its messages refer to, in one frame
+      .then((doc) => (step.kind === "model_call" ? contextFor(runId, step.seq, doc, 1200).then(() => doc) : doc))
+      .then(
+        (doc) => {
+          if (step.status !== "running") remember(key, doc);
+          setLoaded({ key, doc, step });
+        },
+        () => setFailed(key),
+      );
+  }, [runId, step, key]);
   // a running step may get its output later: load again when it ends
   useEffect(() => {
     if (step.body === "stored" && !(cached && step.status !== "running")) load();
@@ -129,11 +133,21 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
     );
   const doc = cached ?? loaded?.doc;
   const stale = !cached && loaded?.key !== key;
-  if (!doc) return <Skeleton className="h-24 w-full" aria-label={b.loading} />;
+  // the step whose body is on screen: the selected one, or the previous one until the next body lands
+  const shown = stale && loaded ? loaded.step : step;
+  const shownKey = stale && loaded ? loaded.key : key;
+  if (!doc)
+    return (
+      <div className="min-h-24">
+        <Later>
+          <Skeleton className="h-24 w-full" aria-label={b.loading} />
+        </Later>
+      </div>
+    );
   if (doc.state === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
-  const [inTitle, outTitle] = b.sides[step.kind] ?? b.sides.stage;
-  const call = step.kind === "model_call" && !stale;
-  const chat = call && view === "chat" ? <ChatBody runId={runId} step={step} doc={doc} onOpenStep={onOpenStep} /> : null;
+  const [inTitle, outTitle] = b.sides[shown.kind] ?? b.sides.stage;
+  const call = shown.kind === "model_call";
+  const chat = call && view === "chat" ? <ChatBody runId={runId} step={shown} doc={doc} onOpenStep={onOpenStep} /> : null;
   const pick = (v: string) => {
     callView = v as "chat" | "raw";
     setView(callView);
@@ -153,7 +167,7 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
           />
           <button
             type="button"
-            onClick={() => download([doc.input, doc.output].filter(Boolean).join("\n\n"), `step-${step.seq}.txt`)}
+            onClick={() => download([doc.input, doc.output].filter(Boolean).join("\n\n"), `step-${shown.seq}.txt`)}
             className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-faint hover:bg-accent hover:text-foreground"
           >
             <Download size={12} aria-hidden="true" />
@@ -167,12 +181,22 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
           {b.clipped(size((doc.input?.length ?? 0) + (doc.output?.length ?? 0)), size(doc.input_bytes + doc.output_bytes))}
         </div>
       )}
-      {call && <WholeContext key={`${runId}/${step.seq}`} runId={runId} step={step} onOpenStep={onOpenStep} />}
+      {call && <WholeContext key={shownKey} runId={runId} step={shown} onOpenStep={onOpenStep} />}
       {(!chat || view === "raw") && <>
-      <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${stale ? "prev" : step.seq}-input`} />
-      <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${stale ? "prev" : step.seq}-output`} />
+      <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${shown.seq}-input`} />
+      <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${shown.seq}-output`} />
       </>}
       <div className="text-[11px] text-faint">{b.masked}</div>
     </div>
   );
+}
+
+// Later shows what it holds only when a wait has lasted: a body read in a blink never flashes a skeleton.
+function Later({ children }: { children: ReactNode }) {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    const t = setTimeout(() => setOn(true), 400);
+    return () => clearTimeout(t);
+  }, []);
+  return on ? children : null;
 }
