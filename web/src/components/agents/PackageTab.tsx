@@ -1,4 +1,5 @@
-import { ChevronRight, FileText, Folder, GitCommitHorizontal } from "lucide-react";
+import { ChevronRight, GitCommitHorizontal } from "lucide-react";
+import { Code, FileIcon, FolderIcon } from "./code";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
@@ -77,11 +78,11 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
       >
         {n.dir ? (
           <>
-            <ChevronRight size={13} className={cn("shrink-0 transition-transform", !shut.has(n.path) && "rotate-90")} />
-            <Folder size={14} className="shrink-0 text-faint" />
+            <ChevronRight size={13} className={cn("shrink-0 text-faint transition-transform", !shut.has(n.path) && "rotate-90")} />
+            <FolderIcon open={!shut.has(n.path)} />
           </>
         ) : (
-          <FileText size={14} className="ml-[19px] shrink-0 text-faint" />
+          <FileIcon path={n.path} className="ml-[19px]" />
         )}
         <span className="truncate font-mono text-[12.5px]">{n.name}</span>
       </button>
@@ -104,7 +105,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
             <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{view.path}</span>
             {typeof view.content === "string" && (
               <>
-                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(view.content.split("\n").length)}</span>
+                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(view.content.replace(/\n$/, "").split("\n").length)}</span>
                 <CopyButton text={view.content} small />
               </>
             )}
@@ -157,60 +158,6 @@ function useFit(on: boolean) {
     return () => ro.disconnect();
   }, [on]);
   return ref;
-}
-
-// a file with line numbers and a light tint: comments faint, keys and headings in the ink color
-function Code({ path, text }: { path: string; text: string }) {
-  const kind = path.endsWith(".md") ? "md" : /\.(ya?ml)$/.test(path) ? "yaml" : path.endsWith(".json") ? "json" : "text";
-  const lines = text.replace(/\n$/, "").split("\n");
-  return (
-    <div className="max-h-[70vh] min-h-0 overflow-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">
-      <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.6]">
-        <tbody>
-          {lines.map((l, i) => (
-            <tr key={i}>
-              <td className="w-px select-none border-r px-3 text-right align-top text-faint tabular-nums">{i + 1}</td>
-              <td className="px-4 align-top whitespace-pre-wrap break-words">{tint(kind, l)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function tint(kind: string, l: string) {
-  if (kind === "yaml") {
-    if (/^\s*#/.test(l)) return <span className="text-faint">{l}</span>;
-    const m = /^(\s*-?\s*)([\w.@/-]+)(:)(.*)$/.exec(l);
-    if (m)
-      return (
-        <>
-          {m[1]}
-          <span className="text-info">{m[2]}</span>
-          {m[3]}
-          <span className="text-muted-foreground">{m[4]}</span>
-        </>
-      );
-    return <span className="text-muted-foreground">{l}</span>;
-  }
-  if (kind === "md") {
-    if (/^#{1,6}\s/.test(l)) return <span className="font-semibold text-foreground">{l}</span>;
-    return <span className="text-muted-foreground">{l}</span>;
-  }
-  if (kind === "json") {
-    const m = /^(\s*)("[^"]+")(\s*:)(.*)$/.exec(l);
-    if (m)
-      return (
-        <>
-          {m[1]}
-          <span className="text-info">{m[2]}</span>
-          {m[3]}
-          <span className="text-muted-foreground">{m[4]}</span>
-        </>
-      );
-  }
-  return <span className="text-muted-foreground">{l}</span>;
 }
 
 const MARK: Record<VersionRow["changed"][number]["status"], string> = { A: "text-success", M: "text-info", D: "text-destructive" };

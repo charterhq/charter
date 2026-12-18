@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPage } from "./AgentPage";
+import { loadHighlight } from "./code";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
 import { usePoll } from "./poll";
@@ -40,6 +41,8 @@ export function AgentScreen({
   onBack: () => void;
 }) {
   const name = row.name;
+  // the highlighter of the Package tab, started with the page so the tab opens in color
+  useEffect(() => void loadHighlight(), []);
   const page = usePoll(() => agentPage(name), [name]);
   const waitPoll = usePoll(() => listWaits(name), [name]);
   const digest = page.data?.digest ?? row.digest;
