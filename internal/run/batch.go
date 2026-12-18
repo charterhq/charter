@@ -198,7 +198,8 @@ func ConnectionStatesFor(ctx context.Context, q Querier, agents []string) (map[s
 	for _, a := range agents {
 		states := []ConnectionState{}
 		for _, c := range conns[a] {
-			st := ConnectionState{Name: c.connection, Declared: c.declared, Effective: c.cv.Mode, Pending: c.cv.Pending, Version: c.version}
+			st := ConnectionState{Name: c.connection, Declared: c.declared, Effective: c.cv.Mode, Pending: c.cv.Pending, Version: c.version,
+				ReplyRedirect: c.cv.Grant == nil || c.cv.Grant.ReplyRedirect}
 			if st.Pending == nil {
 				st.Pending = []string{}
 			}

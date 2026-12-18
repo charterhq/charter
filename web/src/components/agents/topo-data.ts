@@ -247,6 +247,8 @@ export type Connection = {
   version: string;
   pending?: { version: string; fields: string[] };
   reply_redirect?: boolean;
+  // the switch of this connection when it is off: off_owner or off_platform, with why
+  off?: { state: string; reason?: string };
 };
 
 export const CONNECTIONS_REVIEW: Connection[] = [

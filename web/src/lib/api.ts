@@ -366,3 +366,14 @@ export function subscribe(
 export type AgentsList = { agents: import("@/components/agents/types").AgentRow[]; as_of?: string };
 
 export const agents = () => api<AgentsList>("GET", "/agents");
+
+export const suspendAgent = (name: string, reason: string, connection = "") =>
+  api<{ cancelled_waits?: number }>("POST", `/agents/${encodeURIComponent(name)}/suspend`, { connection, reason });
+export const resumeAgent = (name: string, reason: string, connection = "") =>
+  api<unknown>("POST", `/agents/${encodeURIComponent(name)}/resume`, { connection, reason });
+export const transferAgent = (name: string, account: string) => api<unknown>("POST", `/agents/${encodeURIComponent(name)}/transfer`, { account });
+// grantLive gives a connection the live mode on the version that waits; a redirect stays as it is.
+export const grantLive = (name: string, connection: string, version: string, replyRedirect: boolean) =>
+  api<unknown>("PUT", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`, { version, mode: "live", reply_redirect: replyRedirect });
+export const revokeLive = (name: string, connection: string) =>
+  api<{ cancelled_waits?: number }>("DELETE", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`);

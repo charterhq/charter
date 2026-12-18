@@ -161,6 +161,9 @@ type ConnectionState struct {
 	Pending   []string `json:"pending"`
 	// Version is the version the connection runs on.
 	Version string `json:"version,omitempty"`
+	// ReplyRedirect is whether a launch may send the answer elsewhere: the grant's, true without one
+	// (what a first grant gives). A grant from the UI passes it back as it is.
+	ReplyRedirect bool `json:"reply_redirect"`
 }
 
 // ConnectionStates are the connections of the latest version of agent, by name.
@@ -189,7 +192,8 @@ func ConnectionStates(ctx context.Context, q Querier, agent string) ([]Connectio
 		if err != nil {
 			return nil, err
 		}
-		st := ConnectionState{Name: name, Declared: p.Connections[name].Status, Effective: cv.Mode, Pending: cv.Pending}
+		st := ConnectionState{Name: name, Declared: p.Connections[name].Status, Effective: cv.Mode, Pending: cv.Pending,
+			ReplyRedirect: cv.Grant == nil || cv.Grant.ReplyRedirect}
 		if st.Pending == nil {
 			st.Pending = []string{}
 		}
@@ -243,7 +247,9 @@ func PublishedStates(ctx context.Context, q Querier, agent string, stored []byte
 		if pending == nil {
 			pending = []string{}
 		}
-		out = append(out, ConnectionState{Name: name, Declared: p.Connections[name].Status, Effective: mode, Pending: pending})
+		g := grants[name]
+		out = append(out, ConnectionState{Name: name, Declared: p.Connections[name].Status, Effective: mode, Pending: pending,
+			ReplyRedirect: g == nil || g.ReplyRedirect})
 	}
 	return out, nil
 }

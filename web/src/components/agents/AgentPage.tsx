@@ -4,7 +4,7 @@ import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../arc/tabs/tabs";
-import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type DialogKind } from "./AgentParts";
+import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type AgentActions, type DialogKind } from "./AgentParts";
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
@@ -37,7 +37,9 @@ export function AgentPage({
   files,
   versions,
   flow,
+  actions,
 }: {
+  actions?: AgentActions;
   flow?: FlowStats;
   live?: Live;
   waits?: WaitRow[];
@@ -109,7 +111,7 @@ export function AgentPage({
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {stopped ? (
-              <Button size="sm">
+              <Button size="sm" onClick={() => setDialog("start")}>
                 <Play size={14} /> {v.start}
               </Button>
             ) : (
@@ -196,7 +198,10 @@ export function AgentPage({
                 setConn(c);
                 setDialog("grant");
               }}
-              onRevoke={() => {}}
+              onRevoke={(c) => {
+                setConn(c);
+                setDialog("revoke");
+              }}
             />
             <div className="mt-8">
               <AccessTab access={access} topo={topo} focus={focus} />
@@ -204,7 +209,7 @@ export function AgentPage({
           </TabsContent>
         </Tabs>
       </div>
-      <AgentDialogs kind={dialog} agent={agent} connection={conn} accounts={accounts} onClose={() => setDialog(null)} />
+      <AgentDialogs kind={dialog} agent={agent} connection={conn} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
     </main>
   );
 }

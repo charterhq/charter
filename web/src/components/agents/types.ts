@@ -23,6 +23,8 @@ export type AgentRow = {
   open: { running: number; stuck: number; waiting: number } | null;
   last_run_at: string | null;
   last_finished: { run_id: string; status: string; at: string } | null;
+  // how each connection runs (016): what its latest version declares, how it runs, what waits for a grant
+  connections?: { name: string; declared: string; effective: string; pending: string[]; version?: string; reply_redirect: boolean }[];
 };
 
 export type WaitRow = {

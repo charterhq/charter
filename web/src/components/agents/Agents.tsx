@@ -1,9 +1,13 @@
-import { useEffect } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { AgentPage } from "./AgentPage";
+import type { AgentActions } from "./AgentParts";
 import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
+import type { Connection } from "./topo-data";
 import type { AgentRow } from "./types";
-import { agents as listAgents } from "@/lib/api";
+import { useT } from "@/i18n";
+import { accounts as listAccounts, agents as listAgents, grantLive, resumeAgent, revokeLive, suspendAgent, transferAgent, type AccountRow } from "@/lib/api";
 import { newAgent, useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
 
@@ -14,8 +18,25 @@ import { setParams, useSearch } from "@/lib/url";
 
 let shown: AgentRow[] | undefined;
 
+// connectionsOf are the connections of an agent as the page draws them: what waits for a grant is the
+// latest version (the one the agent shows) with the fields past the surface.
+function connectionsOf(a: AgentRow): Connection[] {
+  return (a.connections ?? []).map((c) => ({
+    name: c.name,
+    effective: c.effective as Connection["effective"],
+    version: c.version ?? a.version,
+    pending: c.pending.length ? { version: a.version, fields: c.pending } : undefined,
+    reply_redirect: c.reply_redirect,
+    off: a.switches.filter((s) => s.connection === c.name && s.state !== "on").map((s) => ({ state: s.state, reason: s.reason }))[0],
+  }));
+}
+
 export default function Agents() {
+  const t = useT();
+  const u = t.agentUi;
   const d = useDraft();
+  const platform = !!d.platform;
+  const { toast } = useToastStack();
   const open = useSearch().get("agent");
   const poll = usePoll(listAgents, []);
   const rows = poll.data?.agents ?? shown;
@@ -27,6 +48,37 @@ export default function Agents() {
   useEffect(() => {
     if (open && poll.data && !agent) setParams({ agent: null });
   }, [open, poll.data, agent]);
+  // the accounts to transfer to: the platform's only, asked when a page opens
+  const [people, setPeople] = useState<AccountRow[]>([]);
+  useEffect(() => {
+    if (platform && open) void listAccounts().then(setPeople, () => setPeople([]));
+  }, [platform, open]);
+
+  const name = agent?.name;
+  const { refresh } = poll;
+  const actions = useMemo<AgentActions | undefined>(() => {
+    if (!name) return undefined;
+    const done = (title: string) => {
+      toast({ type: "success", title });
+      refresh();
+    };
+    return {
+      stop: async (reason) => done(u.done.stopped((await suspendAgent(name, reason)).cancelled_waits ?? 0)),
+      start: async (reason) => {
+        await resumeAgent(name, reason);
+        done(u.done.started);
+      },
+      transfer: async (account) => {
+        await transferAgent(name, account);
+        done(u.done.transferred(people.find((p) => p.id === account)?.username ?? account));
+      },
+      grant: async (c) => {
+        await grantLive(name, c.name, c.pending?.version ?? c.version, c.reply_redirect ?? true);
+        done(u.done.granted(c.name));
+      },
+      revoke: async (c) => done(u.done.revoked(c.name, (await revokeLive(name, c.name)).cancelled_waits ?? 0)),
+    };
+  }, [name, people, refresh, toast, u]);
 
   return (
     <>
@@ -34,17 +86,27 @@ export default function Agents() {
         <AgentsView
           agents={rows}
           waits={[]}
-          platform={!!d.platform}
+          platform={platform}
           failed={!!poll.error && !rows}
-          onRetry={poll.refresh}
-          onOpen={(name) => setParams({ agent: name }, true)}
+          onRetry={refresh}
+          onOpen={(n) => setParams({ agent: n }, true)}
           onCreate={() => {
             setParams({ view: null, agent: null }, true);
             void newAgent();
           }}
         />
       </div>
-      {agent && <AgentPage key={agent.name} agent={agent} platform={!!d.platform} onBack={() => setParams({ agent: null }, true)} />}
+      {agent && (
+        <AgentPage
+          key={agent.name}
+          agent={agent}
+          platform={platform}
+          connections={connectionsOf(agent)}
+          accounts={people.filter((p) => !p.service).map((p) => ({ id: p.id, username: p.username, name: p.name || p.username }))}
+          actions={actions}
+          onBack={() => setParams({ agent: null }, true)}
+        />
+      )}
     </>
   );
 }

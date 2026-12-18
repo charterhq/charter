@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CircleAlert, Pause, ShieldCheck, X } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, Pause, Play, ShieldCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -63,6 +63,12 @@ export function Connections({ items, platform, onGrant, onRevoke }: { items: Con
                 <Badge size="sm" tone={mode === "live" ? "success" : mode === "awaiting_grant" ? "warning" : "neutral"}>
                   {t.agentsView.modes[mode]}
                 </Badge>
+                {c.off && (
+                  <Badge size="sm" tone="neutral" dot>
+                    {t.agentsView.states.stopped}
+                  </Badge>
+                )}
+                {c.off?.reason && <span>{c.off.reason}</span>}
                 {c.effective === "ungranted" && !c.pending && <span>{u.noGrant}</span>}
                 {c.pending && <span>{u.pending(c.pending.version, c.pending.fields.map((f) => u.surface[f as keyof typeof u.surface] ?? f).join(", "))}</span>}
               </div>
@@ -205,19 +211,30 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
 
 // ---- dialogs ----
 
-export type DialogKind = "stop" | "transfer" | "grant" | "settings";
+export type DialogKind = "stop" | "start" | "transfer" | "grant" | "revoke" | "settings";
+
+// What the dialogs do: each returns when the core answered; a rejection is shown in the dialog by its code.
+export type AgentActions = {
+  stop?: (reason: string) => Promise<void>;
+  start?: (reason: string) => Promise<void>;
+  transfer?: (account: string) => Promise<void>;
+  grant?: (c: Connection) => Promise<void>;
+  revoke?: (c: Connection) => Promise<void>;
+};
 
 export function AgentDialogs({
   kind,
   agent,
   connection,
   accounts,
+  actions = {},
   onClose,
 }: {
   kind: DialogKind | null;
   agent: AgentRow;
   connection?: Connection;
   accounts: { id: string; username: string; name: string }[];
+  actions?: AgentActions;
   onClose: () => void;
 }) {
   const t = useT();
@@ -226,29 +243,77 @@ export function AgentDialogs({
   const [to, setTo] = useState("");
   const [alias, setAlias] = useState(agent.alias);
   const [color, setColor] = useState(agent.color || cubeColor(agent.name));
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
   const name = agent.alias || agent.name;
   const open = (k: DialogKind) => kind === k;
-  const set = (o: boolean) => !o && onClose();
+  const set = (o: boolean) => {
+    if (o || busy) return;
+    setReason("");
+    setTo("");
+    setError(undefined);
+    onClose();
+  };
+  // run does the action and closes the dialog, or keeps it open with what went wrong
+  const run = (f?: () => Promise<void>) => async () => {
+    if (!f || busy) return;
+    setBusy(true);
+    setError(undefined);
+    try {
+      await f();
+      setBusy(false);
+      setReason("");
+      setTo("");
+      onClose();
+    } catch (e) {
+      setBusy(false);
+      const code = (e as { code?: string }).code ?? "";
+      const status = (e as { status?: number }).status;
+      setError(status === 404 ? u.failed.not_found : code in u.failed && code !== "other" ? (u.failed[code as keyof typeof u.failed] as string) : u.failed.other((e as Error).message));
+    }
+  };
+  const failure = error && <p role="alert" className="mt-3 rounded-[10px] bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{error}</p>;
+  const reasonField = (
+    <>
+      <label className="mt-3 block text-[13px] font-medium">{u.reason}</label>
+      <textarea
+        value={reason}
+        onChange={(e) => setReason(e.target.value)}
+        rows={3}
+        placeholder={u.reasonPlaceholder}
+        className="mt-1.5 w-full resize-none rounded-[10px] border bg-card px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-ring/40"
+      />
+    </>
+  );
 
   return (
     <>
       <Dialog open={open("stop")} onOpenChange={set}>
         <DialogContent title={u.stopTitle(name)} description={u.stopText}>
-          <label className="mt-3 block text-[13px] font-medium">{u.reason}</label>
-          <textarea
-            value={reason}
-            onChange={(e) => setReason(e.target.value)}
-            rows={3}
-            placeholder={u.reasonPlaceholder}
-            className="mt-1.5 w-full resize-none rounded-[10px] border bg-card px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-ring/40"
-          />
+          {reasonField}
           <p className="mt-2 text-[12px] text-muted-foreground">{u.stopWaits(agent.open?.waiting ?? 0)}</p>
+          {failure}
           <div className="flex justify-end gap-2 pt-4">
             <DialogClose asChild>
               <Button variant="ghost">{u.cancel}</Button>
             </DialogClose>
-            <Button disabled={!reason.trim()}>
+            <Button disabled={!reason.trim() || busy} onClick={run(actions.stop && (() => actions.stop!(reason.trim())))}>
               <Pause size={14} /> {t.agentPage.stop}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open("start")} onOpenChange={set}>
+        <DialogContent title={u.startTitle(name)} description={u.startText}>
+          {reasonField}
+          {failure}
+          <div className="flex justify-end gap-2 pt-4">
+            <DialogClose asChild>
+              <Button variant="ghost">{u.cancel}</Button>
+            </DialogClose>
+            <Button disabled={!reason.trim() || busy} onClick={run(actions.start && (() => actions.start!(reason.trim())))}>
+              <Play size={14} /> {t.agentPage.start}
             </Button>
           </div>
         </DialogContent>
@@ -270,11 +335,12 @@ export function AgentDialogs({
               ))}
           </ul>
           <div className="mt-3 rounded-[10px] bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground">{u.transferGoes}</div>
+          {failure}
           <div className="flex justify-end gap-2 pt-4">
             <DialogClose asChild>
               <Button variant="ghost">{u.cancel}</Button>
             </DialogClose>
-            <Button disabled={!to}>
+            <Button disabled={!to || busy} onClick={run(actions.transfer && (() => actions.transfer!(to)))}>
               <ArrowRightLeft size={14} /> {u.transfer}
             </Button>
           </div>
@@ -294,12 +360,27 @@ export function AgentDialogs({
             </div>
           )}
           <p className="mt-3 text-[12px] text-muted-foreground">{u.grantWarn}</p>
+          {failure}
           <div className="flex justify-end gap-2 pt-4">
             <DialogClose asChild>
               <Button variant="ghost">{u.cancel}</Button>
             </DialogClose>
-            <Button>
+            <Button disabled={busy} onClick={run(actions.grant && connection && (() => actions.grant!(connection)))}>
               <ShieldCheck size={14} /> {u.grant}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open("revoke")} onOpenChange={set}>
+        <DialogContent title={u.revokeTitle(connection?.name ?? "")} description={u.revokeText}>
+          {failure}
+          <div className="flex justify-end gap-2 pt-4">
+            <DialogClose asChild>
+              <Button variant="ghost">{u.cancel}</Button>
+            </DialogClose>
+            <Button variant="secondary" disabled={busy} onClick={run(actions.revoke && connection && (() => actions.revoke!(connection)))}>
+              {u.revoke}
             </Button>
           </div>
         </DialogContent>
