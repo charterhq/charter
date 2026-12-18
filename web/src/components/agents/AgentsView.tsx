@@ -3,6 +3,7 @@ import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
+import { Boat } from "../Mascot";
 import { Cube } from "./Cube";
 import { agentSwitch, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -80,10 +81,14 @@ export function AgentsView({
       </main>
     );
   }
+  // the same loading screen as the app's and the journal's: a reload shows one, not one after another
   if (!agents) {
     return (
-      <main className="grid flex-1 place-items-center p-4">
-        <Cube name="loading" color="graphite" state="working" size={56} />
+      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3">
+          <Boat size={48} bob />
+          {t.app.loading}
+        </div>
       </main>
     );
   }
