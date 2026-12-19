@@ -144,7 +144,7 @@ export function Feed({
                   {show("owner") && <span className="truncate text-muted-foreground">{r.owner}</span>}
                   {show("scenario") && <span className="truncate text-muted-foreground">{r.scenario}</span>}
                   {show("trigger") && <span className="truncate text-muted-foreground">{r.trigger}</span>}
-                  {show("duration") && <span className="text-right tabular-nums">{seconds(runMs(r, now))}</span>}
+                  {show("duration") && <span className="text-right whitespace-nowrap tabular-nums">{seconds(runMs(r, now))}</span>}
                   {show("cost") && <span className="text-right tabular-nums">{money(r.cost, r.cost_unknown)}</span>}
                 </div>
               ) : (

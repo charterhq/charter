@@ -17,7 +17,14 @@ export function tokens(n: number | null | undefined): string {
 export function seconds(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "–";
   const s = ms / 1000;
-  return s < 1 ? `${s.toFixed(2)} s` : s < 60 ? `${s.toFixed(1)} s` : `${Math.floor(s / 60)} m ${Math.round(s % 60)} s`;
+  if (s < 1) return `${s.toFixed(2)} s`;
+  if (s < 60) return `${s.toFixed(1)} s`;
+  // two units at most, the larger ones past an hour: 19 h 45 m, not 1185 m 34 s
+  const t = Math.floor(s);
+  const [d, h, m] = [Math.floor(t / 86400), Math.floor((t % 86400) / 3600), Math.floor((t % 3600) / 60)];
+  if (d) return `${d} d ${h} h`;
+  if (h) return `${h} h ${m} m`;
+  return `${m} m ${t % 60} s`;
 }
 
 export function stepMs(s: Step, now: number): number {
