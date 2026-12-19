@@ -6,6 +6,7 @@ import { ToastStack, ToastStackProvider, useToastStack } from "./components/arc/
 import type { Action } from "./components/CommandPalette";
 import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
+import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
 import { Plus } from "lucide-react";
 import { useT } from "./i18n";
@@ -234,11 +235,11 @@ export default function App() {
         {view === "builder" && d.status === "empty" ? (
           <FirstAgent />
         ) : view === "builder" && d.status !== "ready" ? (
-          <Gate />
+          <Gate draft />
         ) : (view === "builder" && !settled) || waitDraft ? (
-          <Loading />
+          <Loading draft />
         ) : view === "builder" ? (
-          Builder ? <Builder /> : <Loading />
+          Builder ? <Builder /> : <Loading draft />
         ) : waitModel ? (
           <Loading />
         ) : d.status === "login" || (d.status === "error" && !d.me) ? (
@@ -282,16 +283,10 @@ function Notices() {
   return <ToastStack position="bottom-center" label={t.app.notices} strings={{ dismiss: t.app.dismiss, types: t.app.toastTypes }} />;
 }
 
-function Loading() {
+// Loading is the place of a screen not ready yet; the builder says it loads the draft.
+function Loading({ draft }: { draft?: boolean }) {
   const t = useT();
-  return (
-    <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
-      <div className="flex flex-col items-center gap-3">
-        <Boat size={48} bob />
-        {t.app.loading}
-      </div>
-    </main>
-  );
+  return <Pending label={draft ? t.app.loadingDraft : t.app.loading} />;
 }
 
 // FirstAgent is the builder of a person without drafts: no chat and no canvas yet, one way forward.
@@ -322,10 +317,10 @@ function FirstAgent() {
 }
 
 // Gate is the screen before the draft: loading, the login, or a core that did not answer.
-function Gate() {
+function Gate({ draft }: { draft?: boolean }) {
   const t = useT();
   const d = useDraft();
-  if (d.status === "loading") return <Loading />;
+  if (d.status === "loading") return <Loading draft={draft} />;
   if (d.status === "login") return <Login error={d.error} />;
   return (
     <main className="grid flex-1 place-items-center p-4">

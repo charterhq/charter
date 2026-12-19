@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
-import { Boat } from "../Mascot";
+import { Pending } from "../Pending";
 import { Cube } from "./Cube";
 import { agentSwitch, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -94,14 +94,7 @@ export function AgentsView({
   }
   // the same loading screen as the app's and the journal's: a reload shows one, not one after another
   if (!agents) {
-    return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
-        <div className="flex flex-col items-center gap-3">
-          <Boat size={48} bob />
-          {t.app.loading}
-        </div>
-      </main>
-    );
+    return <Pending label={t.app.loadingAgents} />;
   }
   if (agents.length === 0) {
     return (

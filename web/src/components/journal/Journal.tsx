@@ -2,7 +2,7 @@ import { ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { EmptyState } from "../arc/empty-state/empty-state";
-import { Boat } from "../Mascot";
+import { Pending } from "../Pending";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { useT } from "@/i18n";
 import { ApiError } from "@/lib/api";
@@ -327,14 +327,7 @@ export default function Journal() {
 
   // the first answers of the tab come as one screen, not panel by panel
   if (!runs && !error)
-    return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
-        <div className="flex flex-col items-center gap-3">
-          <Boat size={48} bob />
-          {t.app.loading}
-        </div>
-      </main>
-    );
+    return <Pending label={t.app.loadingJournal} />;
 
   return (
     <main className="flex min-h-0 flex-1 flex-col">
