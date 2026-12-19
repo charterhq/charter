@@ -5,6 +5,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { CopyButton } from "../blocks/CopyButton";
 import type { PackageFile, VersionRow } from "./topo-data";
 import { locale, useT } from "@/i18n";
+import { fadeY } from "@/lib/scroll-fade";
 import { cn } from "@/lib/utils";
 
 // What is inside an agent, read only (spec 012, story 8): the files of the current version as the owner
@@ -98,7 +99,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
           <span>{p.files}</span>
           <span className="font-mono">{version}</span>
         </div>
-        <ul className="max-h-64 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">{nodes.map((n) => row(n, 0))}</ul>
+        <ul ref={fadeY} className="scroll-fade-y max-h-64 min-h-0 overflow-y-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">{nodes.map((n) => row(n, 0))}</ul>
       </nav>
       {view && (
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">

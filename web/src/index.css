@@ -453,6 +453,14 @@
   }
 }
 
+/* A list that scrolls fades at the edges its content goes under (useScrollFade sets how far). */
+@utility scroll-fade-y {
+  mask-image: linear-gradient(to bottom, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+}
+@utility scroll-fade-x {
+  mask-image: linear-gradient(to right, transparent, #000 var(--fade-start, 0px), #000 calc(100% - var(--fade-end, 0px)), transparent);
+}
+
 /* A scroll area without a visible bar: it still scrolls by wheel, touch and keys (the journal columns). */
 @utility no-scrollbar {
   scrollbar-width: none;

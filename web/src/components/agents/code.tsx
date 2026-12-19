@@ -1,5 +1,6 @@
 import { File, FileBraces, FileCode, FileCog, FileImage, FileSpreadsheet, FileTerminal, FileText, Folder, FolderOpen, type LucideIcon } from "lucide-react";
 import { memo, useEffect, useState } from "react";
+import { fadeY } from "@/lib/scroll-fade";
 import { cn } from "@/lib/utils";
 
 // A file of a package as code, with line numbers, and the icons of files and folders by their kind. The
@@ -19,7 +20,7 @@ export const Code = memo(function Code({ path, text }: { path: string; text: str
   }, [mod]);
   const body = text.replace(/\n$/, "");
   return (
-    <div className="max-h-[70vh] min-h-0 overflow-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">
+    <div ref={fadeY} className="scroll-fade-y max-h-[70vh] min-h-0 overflow-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">
       <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.6]">
         {mod ? (
           <mod.Lines path={path} text={body} />

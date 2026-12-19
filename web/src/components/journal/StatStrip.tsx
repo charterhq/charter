@@ -1,5 +1,6 @@
 import { useT } from "@/i18n";
 import type { Numbers, Stats } from "@/lib/journal";
+import { fadeX } from "@/lib/scroll-fade";
 import { cn } from "@/lib/utils";
 import { money, seconds, tokens } from "./format";
 
@@ -91,15 +92,17 @@ export function StatStrip({ stats, windowDays, blocked = false }: { stats?: Stat
   const beyond = stats.retention_days > 0 && windowDays > stats.retention_days;
   return (
     <section aria-label={s.title} className="space-y-1.5">
-      {/* a phone scrolls the numbers in one row; a wider screen wraps them in a grid without overlap */}
-      <div className="no-scrollbar flex overflow-x-auto rounded-xl border bg-card shadow-panel md:grid md:grid-cols-[repeat(auto-fill,minmax(150px,1fr))] md:overflow-hidden">
+      {/* the numbers stay in one row on any width, so the strip keeps its height when a run panel opens
+          beside it; a row too narrow for them scrolls and fades at the edges its numbers go under */}
+      <div className="overflow-hidden rounded-xl border bg-card shadow-panel">
+      <div ref={fadeX} className="no-scrollbar scroll-fade-x flex overflow-x-auto">
         {list.map((c, i) => {
           const d = change(c.now, c.before);
           const good = d === null || c.better === null ? null : (d > 0) === (c.better === "up");
           return (
             <div key={c.key} title={c.hint} className={cn(
-                "min-w-[128px] flex-1 px-3 py-2.5 md:shadow-[1px_0_0_var(--border),0_1px_0_var(--border)]",
-                i > 0 && "max-md:border-l",
+                "min-w-[136px] flex-1 px-3 py-2.5",
+                i > 0 && "border-l",
               )}>
               <div className={cn("truncate text-[11px] text-faint", c.hint && "underline decoration-dotted underline-offset-2")}>{c.label}</div>
               <div className="mt-0.5 flex items-baseline gap-1.5 whitespace-nowrap">
@@ -122,6 +125,7 @@ export function StatStrip({ stats, windowDays, blocked = false }: { stats?: Stat
             </div>
           );
         })}
+      </div>
       </div>
       {beyond && <div className="text-[12px] text-faint">{s.retention(stats.retention_days)}</div>}
     </section>
