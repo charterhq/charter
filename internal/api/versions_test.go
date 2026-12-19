@@ -51,7 +51,7 @@ func TestVersionsAndFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the same version again with other files keeps its own; 1.0.0 again takes them
-	pub("1.2.0", file("agent.yml", "changed"))
+	pub("1.2.0", file("agent.yml", "changed"), file("extra.md", "e"))
 	if _, err := registry.ApplySource(ctx, e.pool, registry.Agent{Name: "v-demo", Team: "t"}, "1.0.0", "local", "src-1", stored, file("agent.yml", "zero")); err != nil {
 		t.Fatal(err)
 	}
@@ -98,6 +98,9 @@ func TestVersionsAndFiles(t *testing.T) {
 	list, _ := json.Marshal(files["files"])
 	if !strings.Contains(string(list), `"path":"agent.yml","sha256"`) || !strings.Contains(string(list), `"size":2}`) || strings.Contains(string(list), "content") {
 		t.Errorf("1.2.0 files kept as first published, without content: %s", list)
+	}
+	if strings.Contains(string(list), "extra.md") {
+		t.Errorf("a file of the second publication of 1.2.0 joined the first set: %s", list)
 	}
 	read := func(path string) map[string]any {
 		_, f := call(t, e, "GET", "/v1/agents/v-demo/versions/1.2.0/files?path="+url.QueryEscape(path), "cli-token", nil)

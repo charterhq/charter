@@ -239,7 +239,8 @@ func CheckApply(ctx context.Context, tx pgx.Tx, agent, version, sourceDigest str
 	return checkObjectSchema(ctx, tx, agent, pkg)
 }
 
-// writeFiles keeps the files of version id; a file it has already stays as it was.
+// writeFiles keeps the files of version id once: a version that has files keeps them as they are, so a
+// version never shows a mix of two sets (the contract: files come only to a version that has none).
 func writeFiles(ctx context.Context, tx pgx.Tx, id uuid.UUID, files []pkg.SourceFile) error {
 	if len(files) == 0 {
 		return nil
@@ -254,6 +255,7 @@ func writeFiles(ctx context.Context, tx pgx.Tx, id uuid.UUID, files []pkg.Source
 	_, err := tx.Exec(ctx, `
 		INSERT INTO agent_version_files (version_id, path, content, size, sha256)
 		SELECT $1, p, c, length(c), s FROM unnest($2::text[], $3::bytea[], $4::text[]) AS f(p, c, s)
+		WHERE NOT EXISTS (SELECT 1 FROM agent_version_files WHERE version_id = $1)
 		ON CONFLICT (version_id, path) DO NOTHING`, id, paths, contents, sums)
 	return err
 }

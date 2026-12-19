@@ -174,7 +174,8 @@ func (s *Store) File(ctx context.Context, scope access.Scope, name, version, pat
 	}
 	var f FileRow
 	var b []byte
-	err = s.Pool.QueryRow(ctx, `SELECT path, size, sha256, content FROM agent_version_files WHERE version_id = $1 AND path = $2`, id, path).
+	// the limit and one byte more: a file of 32 MiB is not read whole to give its first 256 KiB
+	err = s.Pool.QueryRow(ctx, `SELECT path, size, sha256, substring(content from 1 for $3) FROM agent_version_files WHERE version_id = $1 AND path = $2`, id, path, FileTextLimit+1).
 		Scan(&f.Path, &f.Size, &f.SHA256, &b)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return FileRow{}, ErrNotFound
