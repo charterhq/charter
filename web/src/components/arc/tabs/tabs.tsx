@@ -4,14 +4,14 @@ import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ComponentPropsWithoutRef, MouseEvent, RefObject } from "react";
 import { ChevronLeft as NavArrowLeft, ChevronRight as NavArrowRight } from "lucide-react";
-import { AnimatePresence, LayoutGroup, animate, m, useReducedMotionConfig } from "motion/react";
-import type { AnimationPlaybackControls, Variants } from "motion/react";
+import { AnimatePresence, LayoutGroup, m, useReducedMotionConfig } from "motion/react";
+import type { Variants } from "motion/react";
 import { motionTokens } from "../lib/motion-tokens";
 import styles from "./tabs.module.css";
 
 type RootProps = ComponentPropsWithoutRef<typeof TabsPrimitive.Root>;
-/** `direction` is +1 when the new tab sits after the old one; `panelHeightRef` holds the visible panel height so the next panel can morph from it; `leavingRectRef` pins the outgoing panel where it was on screen. */
-const TabsContext = createContext<{ active: string; layoutId: string; direction: number; select?: (value: string) => void; panelHeightRef: RefObject<number | null>; leavingRectRef: RefObject<DOMRect | null> }>({ active: "", layoutId: "tabs", direction: 1, panelHeightRef: { current: null }, leavingRectRef: { current: null } });
+/** `direction` is +1 when the new tab sits after the old one; `leavingRectRef` pins the outgoing panel where it was on screen. */
+const TabsContext = createContext<{ active: string; layoutId: string; direction: number; select?: (value: string) => void; leavingRectRef: RefObject<DOMRect | null> }>({ active: "", layoutId: "tabs", direction: 1, leavingRectRef: { current: null } });
 
 export function Tabs({ value, defaultValue, onValueChange, className, ...props }: RootProps) {
   const [internal, setInternal] = useState(defaultValue ?? "");
@@ -19,7 +19,6 @@ export function Tabs({ value, defaultValue, onValueChange, className, ...props }
   const active = value ?? internal;
   const layoutId = useId();
   const root = useRef<HTMLDivElement>(null);
-  const panelHeightRef = useRef<number | null>(null);
   const leavingRectRef = useRef<DOMRect | null>(null);
   function handleChange(next: string) {
     const frame = root.current;
@@ -29,7 +28,7 @@ export function Tabs({ value, defaultValue, onValueChange, className, ...props }
     if (from >= 0 && to >= 0 && from !== to) setDirection(to > from ? 1 : -1);
     if (value === undefined) setInternal(next); onValueChange?.(next);
   }
-  return <TabsContext.Provider value={{ active, layoutId, direction, select: handleChange, panelHeightRef, leavingRectRef }}><LayoutGroup id={layoutId}><TabsPrimitive.Root {...props} ref={root} className={[styles.root, className].filter(Boolean).join(" ")} value={active} onValueChange={handleChange}/></LayoutGroup></TabsContext.Provider>;
+  return <TabsContext.Provider value={{ active, layoutId, direction, select: handleChange, leavingRectRef }}><LayoutGroup id={layoutId}><TabsPrimitive.Root {...props} ref={root} className={[styles.root, className].filter(Boolean).join(" ")} value={active} onValueChange={handleChange}/></LayoutGroup></TabsContext.Provider>;
 }
 
 export function TabsList({ className, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
@@ -114,31 +113,20 @@ const panelFade: Variants = {
 };
 
 export function TabsContent({ className, value, forceMount, children, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.Content>) {
-  const { active, direction, panelHeightRef, leavingRectRef } = useContext(TabsContext);
+  const { active, direction, leavingRectRef } = useContext(TabsContext);
   const reduced = useReducedMotionConfig();
   const panel = useRef<HTMLDivElement>(null);
   const selected = active === value;
   const classes = [styles.content, className].filter(Boolean).join(" ");
-  // The incoming panel starts at the outgoing panel's height and settles at its own, so content below glides instead of jumping.
+  // The incoming panel takes its own height at once: growing from the outgoing panel's height clipped
+  // its lower part for the length of a spring, as if it were still loading (a switch is one frame).
   useLayoutEffect(() => {
     const node = panel.current;
     if (!node || forceMount) return;
     // Outgoing: the tab root may have changed size around it, so pin the panel to where it was while it fades.
     if (!selected) { const before = leavingRectRef.current; const now = node.getBoundingClientRect(); if (before) node.style.translate = `${before.left - now.left}px ${before.top - now.top}px`; node.inert = true; return; }
     node.style.translate = ""; node.inert = false;
-    const from = panelHeightRef.current;
-    const to = node.offsetHeight;
-    let controls: AnimationPlaybackControls | undefined;
-    const release = () => { node.style.height = ""; node.style.overflow = ""; };
-    if (from !== null && Math.abs(from - to) > 1 && !reduced) {
-      if (to > from) node.style.overflow = "clip";
-      controls = animate(node, { height: [from, to] }, { ...motionTokens.spring.smooth, onComplete: release });
-    }
-    panelHeightRef.current = controls && from !== null ? from : to;
-    const observer = new ResizeObserver(() => { panelHeightRef.current = node.offsetHeight; });
-    observer.observe(node);
-    return () => { observer.disconnect(); controls?.stop(); release(); };
-  }, [selected, reduced, forceMount, panelHeightRef, leavingRectRef]);
+  }, [selected, forceMount, leavingRectRef]);
   if (forceMount) return <TabsPrimitive.Content {...props} value={value} forceMount className={classes}>{children}</TabsPrimitive.Content>;
   return <AnimatePresence initial={false} mode="popLayout" custom={direction}>
     {selected && <TabsPrimitive.Content {...props} key={value} value={value} forceMount asChild>
