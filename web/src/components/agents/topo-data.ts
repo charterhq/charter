@@ -247,7 +247,7 @@ export type Connection = {
   version: string;
   pending?: { version: string; fields: string[] };
   reply_redirect?: boolean;
-  // the switch of this connection when it is off: off_owner or off_platform, with why
+  // the switch of this connection when it holds: paused_* or off_*, by the owner or the platform, with why
   off?: { state: string; reason?: string };
 };
 

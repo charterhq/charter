@@ -623,7 +623,7 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		return ErrSameApprover
 	}
 	if approve {
-		off, err := switchedOff(ctx, tx, agent, connection)
+		off, err := switchedOff(ctx, tx, agent, connection, true)
 		if err != nil {
 			return err
 		}
@@ -674,6 +674,39 @@ func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID
 		return err
 	}
 	return e.transition(ctx, tx, runID, Approving, Recording, StatusSuspended, why, e.now(), 1)
+}
+
+// CancelRunning cuts the runs of a stopped agent, or of one connection, that are asking the model now:
+// a loop of the model with tools goes on for minutes, and the gate before the model stops only the next
+// call. What waits in the queue ends at that gate with no call; what acts or answers finishes (015).
+// A run that moved past the cut meanwhile is skipped. It returns how many were cut.
+func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, who audit.Actor, reason string) (int, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT r.id FROM runs r
+		WHERE r.agent = $1 AND ($2 = '' OR r.connection = $2) AND r.state = $3
+		  AND EXISTS (SELECT 1 FROM river_job j WHERE j.kind = 'charter_run_step' AND j.state = 'running'
+		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agent, connection, string(Modeling))
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		res, err := e.CancelAs(ctx, id, who, "agent stopped: "+reason)
+		switch {
+		case errors.Is(err, ErrRunFinished), errors.Is(err, ErrRunActing), errors.Is(err, errStale), errors.Is(err, ErrRunNotFound):
+			continue
+		case err != nil:
+			return n, err
+		}
+		if !res.Already {
+			n++
+		}
+	}
+	return n, nil
 }
 
 // CancelWaits closes the open waits of an agent, or of one connection, after it is switched off.

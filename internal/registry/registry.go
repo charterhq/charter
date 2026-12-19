@@ -196,6 +196,16 @@ func Suspend(ctx context.Context, pool *pgxpool.Pool, agent, connection string, 
 	return setSwitch(ctx, pool, agent, connection, state, by, reason)
 }
 
+// Pause holds an agent paused (connection "" means the whole agent) with no scope: new runs do not
+// start, begun ones finish. People and tokens go through Store.Switch.
+func Pause(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string, byPlatform bool) error {
+	state := "paused_owner"
+	if byPlatform {
+		state = "paused_platform"
+	}
+	return setSwitch(ctx, pool, agent, connection, state, by, reason)
+}
+
 // Resume switches an agent back on, with no scope.
 func Resume(ctx context.Context, pool *pgxpool.Pool, agent, connection string, by audit.Actor, reason string) error {
 	return setSwitch(ctx, pool, agent, connection, "on", by, reason)

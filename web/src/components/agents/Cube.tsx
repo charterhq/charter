@@ -9,7 +9,7 @@ import "./cube.css";
 // reduced motion, in a still state (stopped, no data) or asked to stand still is drawn once and not
 // animated; the rest rest between their moves (see SETTLE below).
 
-export type CubeState = "idle" | "working" | "waiting" | "broken" | "stopped" | "unknown" | "done";
+export type CubeState = "idle" | "working" | "waiting" | "broken" | "stopped" | "paused" | "unknown" | "done";
 
 // The palette: a slug the core stores, the colour lives in cube.css. An unknown slug falls back to the
 // colour picked from the agent's name, so one agent is always one colour.
@@ -49,7 +49,7 @@ export function Cube({ name, color, state, size = 48, still = false, className }
       height={size}
       aria-hidden
       data-state={state}
-      className={cn("cube shrink-0 overflow-visible", state === "stopped" && "cube-dim", className)}
+      className={cn("cube shrink-0 overflow-visible", state === "stopped" && "cube-dim", state === "paused" && "cube-doze", className)}
       style={{ "--cube-body": `var(--cube-${tone})` } as CSSProperties}
     >
       <defs>
@@ -190,6 +190,13 @@ function pose(state: CubeState, t: number, clock: number): Pose {
       p.mouthW = 0.4;
       p.pitch = 2;
       return p;
+    case "paused": // dozing: eyes half shut, no motion; it keeps its colour – it wakes on its own work
+      p.open = 0.3;
+      p.blink = 0;
+      p.mouth = 0;
+      p.mouthW = 0.45;
+      p.pitch = 1;
+      return p;
     case "unknown":
       p.open = 0.25;
       p.blink = 0;
@@ -199,7 +206,7 @@ function pose(state: CubeState, t: number, clock: number): Pose {
   }
 }
 
-const STILL: CubeState[] = ["stopped", "unknown"];
+const STILL: CubeState[] = ["stopped", "paused", "unknown"];
 const blend = (a: Pose, b: Pose, k: number): Pose => {
   const r = { ...b };
   for (const key of Object.keys(b) as (keyof Pose)[]) r[key] = mix(a[key], b[key], k);

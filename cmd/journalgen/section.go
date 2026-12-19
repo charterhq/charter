@@ -107,7 +107,12 @@ func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 		for k, v := range vs {
 			switch k % 5 {
 			case 0:
-				if _, err := tx.Exec(ctx, `INSERT INTO switches (agent, state, reason, changed_by) VALUES ($1, 'off_owner', 'made up: stopped', 'journalgen')`, v.agent); err != nil {
+				// every other one is paused instead of stopped
+				state, why := "off_owner", "made up: stopped"
+				if k%10 == 5 {
+					state, why = "paused_owner", "made up: paused"
+				}
+				if _, err := tx.Exec(ctx, `INSERT INTO switches (agent, state, reason, changed_by) VALUES ($1, $2, $3, 'journalgen')`, v.agent, state, why); err != nil {
 					return err
 				}
 			case 1:

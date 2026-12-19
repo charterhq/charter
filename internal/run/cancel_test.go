@@ -13,7 +13,9 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -261,5 +263,41 @@ func TestCancelRacesApproval(t *testing.T) {
 	}
 	if tools.CallCount() != acted {
 		t.Fatalf("actions %d, runs that acted %d", tools.CallCount(), acted)
+	}
+}
+
+// A stop cuts the runs asking the model: the call is cut, the run is cancelled with the reason; a run
+// of the queue behind it ends at the gate before the model with no call. A second stop cuts nothing.
+func TestStopCutsRunning(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Block: true}
+	cfg := testConfig()
+	cfg.Workers = 1
+	eng, _, _ := cancelEngine(t, pool, model, cfg)
+	ctx := context.Background()
+
+	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("s1", "fp-s1"))
+	waitFor(t, "model call", func() bool { return model.CallCount() == 1 })
+	queued, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("s2", "fp-s2"))
+
+	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "noisy", false); err != nil {
+		t.Fatal(err)
+	}
+	n, err := eng.CancelRunning(ctx, "alert-triage", "", audit.Actor{Name: "owner"}, "noisy")
+	if err != nil || n != 1 {
+		t.Fatalf("cut %d, %v", n, err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusCancelled {
+		t.Fatalf("the running run: %q", status)
+	}
+	if e := runError(t, pool, id); !strings.Contains(e, "agent stopped: noisy") {
+		t.Fatalf("error %q", e)
+	}
+	if status := waitDone(t, pool, queued); status != run.StatusSuspended || model.CallCount() != 1 {
+		t.Fatalf("the queued run: %q, model calls %d", status, model.CallCount())
+	}
+	if n, err := eng.CancelRunning(ctx, "alert-triage", "", audit.Actor{Name: "owner"}, "noisy"); err != nil || n != 0 {
+		t.Fatalf("second stop cut %d, %v", n, err)
 	}
 }

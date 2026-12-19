@@ -1,4 +1,4 @@
-import { ArrowUpRight, ChevronDown, CircleAlert, Layers, Palette, Pause, Play, ScrollText, Search, UserRoundCog, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert, Layers, Palette, Pause, Play, ScrollText, Search, Square, UserRoundCog, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -9,7 +9,7 @@ import type { DialogKind } from "./AgentParts";
 import { openJournal } from "./AgentScreen";
 import { Cube } from "./Cube";
 import { useCubeState } from "./done";
-import { agentSwitch, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
+import { agentSwitch, holdOf, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ import { cn } from "@/lib/utils";
 // over them the waits a person can decide. A view only: data comes through props, so the same screen
 // runs on mocks in ?kit=agents and on the API in the app.
 
-const STATES: AgentState[] = ["working", "waiting", "broken", "stopped", "idle"];
+const STATES: AgentState[] = ["working", "waiting", "broken", "paused", "stopped", "idle"];
 const MODES: Exclude<AgentMode, "">[] = ["live", "shadow", "awaiting_grant", "mixed"];
 
 export const STATE_TONE: Record<AgentState, BadgeTone> = {
@@ -25,6 +25,7 @@ export const STATE_TONE: Record<AgentState, BadgeTone> = {
   waiting: "warning",
   broken: "danger",
   stopped: "neutral",
+  paused: "neutral",
   idle: "neutral",
   unknown: "neutral",
 };
@@ -226,6 +227,7 @@ const DOT: Record<AgentState, string> = {
   waiting: "bg-warning",
   broken: "bg-destructive",
   stopped: "bg-faint",
+  paused: "bg-faint",
   idle: "bg-border",
   unknown: "bg-border",
 };
@@ -253,14 +255,15 @@ function AgentCard({
   const p = t.agentPage;
   const off = a.switches.filter((s) => s.connection !== "" && s.state !== "on").length;
   const cube = useCubeState(a);
-  const sw = agentSwitch(a);
-  const stopped = !!sw && sw.state !== "on";
+  const hold = holdOf(agentSwitch(a));
+  // on: pause or stop; paused: start or stop; stopped: start – the switch goes up one way, back through start
   const menu: MenuEntry[] = [
     { label: v.open, icon: <ArrowUpRight size={14} />, onSelect: () => onOpen?.(a.name) },
     { label: p.openJournal, icon: <ScrollText size={14} />, onSelect: () => openJournal(a.name) },
-    stopped
-      ? { label: p.start, icon: <Play size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "start") }
-      : { label: p.stop, icon: <Pause size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "stop") },
+    hold === "on"
+      ? { label: p.pause, icon: <Pause size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "pause") }
+      : { label: p.start, icon: <Play size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "start") },
+    ...(hold !== "off" ? [{ label: p.stop, icon: <Square size={14} />, onSelect: () => onMenu?.(a, "stop") }] : []),
     { label: p.aliasColor, icon: <Palette size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "settings") },
     ...(platform ? [{ label: p.transfer, icon: <UserRoundCog size={14} />, onSelect: () => onMenu?.(a, "transfer") }] : []),
   ];
@@ -335,7 +338,8 @@ function StatusLine({ a, off }: { a: AgentRow; off: number }) {
   const v = t.agentsView;
   const sw = agentSwitch(a);
   let text: string;
-  if (a.state === "stopped" && sw && sw.state !== "on") text = `${v.stoppedBy(sw.changed_by ?? "–", ago(sw.changed_at, v))}${sw.reason ? ` – ${sw.reason}` : ""}`;
+  if ((a.state === "stopped" || a.state === "paused") && sw && sw.state !== "on")
+    text = `${(holdOf(sw) === "paused" ? v.pausedBy : v.stoppedBy)(sw.changed_by ?? "–", ago(sw.changed_at, v))}${sw.reason ? ` – ${sw.reason}` : ""}`;
   else if (a.state === "working" && a.now) text = a.now.running > 1 ? `${a.now.label} · ${a.now.running}` : a.now.label;
   else if (a.state === "broken" && a.open && a.open.stuck > 0) text = v.stuck(a.open.stuck);
   else if (a.state === "broken" && a.last_finished) text = `${v.states.broken}: ${a.last_finished.status} · ${ago(a.last_finished.at, v)}`;

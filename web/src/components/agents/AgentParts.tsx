@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CircleAlert, Pause, Play, ShieldCheck, X } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, Pause, Play, ShieldCheck, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -66,7 +66,7 @@ export function Connections({ items, platform, onGrant, onRevoke }: { items: Con
                 </Badge>
                 {c.off && (
                   <Badge size="sm" tone="neutral" dot>
-                    {t.agentsView.states.stopped}
+                    {t.agentsView.states[c.off.state.startsWith("paused_") ? "paused" : "stopped"]}
                   </Badge>
                 )}
                 {c.off?.reason && <span>{c.off.reason}</span>}
@@ -227,10 +227,11 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
 
 // ---- dialogs ----
 
-export type DialogKind = "stop" | "start" | "stoprun" | "transfer" | "grant" | "revoke" | "settings";
+export type DialogKind = "pause" | "stop" | "start" | "stoprun" | "transfer" | "grant" | "revoke" | "settings";
 
 // What the dialogs do: each returns when the core answered; a rejection is shown in the dialog by its code.
 export type AgentActions = {
+  pause?: (reason: string) => Promise<void>;
   stop?: (reason: string) => Promise<void>;
   start?: (reason: string) => Promise<void>;
   transfer?: (account: string) => Promise<void>;
@@ -320,7 +321,22 @@ export function AgentDialogs({
               <Button variant="ghost">{u.cancel}</Button>
             </DialogClose>
             <Button disabled={!reason.trim() || busy} onClick={run(actions.stop && (() => actions.stop!(reason.trim())))}>
-              <Pause size={14} /> {t.agentPage.stop}
+              <Square size={14} /> {t.agentPage.stop}
+            </Button>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={open("pause")} onOpenChange={set}>
+        <DialogContent title={u.pauseTitle(name)} description={u.pauseText}>
+          {reasonField}
+          {failure}
+          <div className="flex justify-end gap-2 pt-4">
+            <DialogClose asChild>
+              <Button variant="ghost">{u.cancel}</Button>
+            </DialogClose>
+            <Button disabled={!reason.trim() || busy} onClick={run(actions.pause && (() => actions.pause!(reason.trim())))}>
+              <Pause size={14} /> {t.agentPage.pause}
             </Button>
           </div>
         </DialogContent>

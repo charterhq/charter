@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,7 +20,9 @@ var (
 	// ErrNotFound means there is no such agent in the scope: missing and unseen are one answer.
 	ErrNotFound = errors.New("not found")
 	// ErrOffPlatform means the platform switched the agent off: only the platform switches it on.
-	ErrOffPlatform = errors.New("the platform switched the agent off: only the platform switches it on")
+	ErrOffPlatform = errors.New("the platform holds the agent: only the platform changes its switch")
+	// ErrStopped means a pause over a stop: a stopped agent is started first.
+	ErrStopped = errors.New("the agent is stopped: start it before pausing")
 )
 
 // Store reads and changes agents within a scope.
@@ -189,10 +192,32 @@ func Visible(ctx context.Context, q interface {
 	return err
 }
 
-// Switch switches an agent (connection "" means the whole agent) off or on for the scope: the
-// platform switches off as off_platform, the owner as off_owner; an agent the platform switched off
-// is switched on by the platform only. An agent out of the scope is ErrNotFound, before any state.
-func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connection string, off bool, by audit.Actor, reason string) error {
+// Hold is what a switch does to an agent: on, paused (new runs do not start, begun ones finish) or off
+// (stopped: new runs do not start, begun ones are cut).
+type Hold int
+
+const (
+	HoldOn Hold = iota
+	HoldPaused
+	HoldOff
+)
+
+// HoldOf is the hold of a state of a switch.
+func HoldOf(state string) Hold {
+	switch {
+	case strings.HasPrefix(state, "off_"):
+		return HoldOff
+	case strings.HasPrefix(state, "paused_"):
+		return HoldPaused
+	}
+	return HoldOn
+}
+
+// Switch sets the switch of an agent (connection "" means the whole agent) for the scope: the platform
+// writes paused_platform or off_platform, the owner paused_owner or off_owner. What the platform holds
+// only the platform changes (ErrOffPlatform); a pause over a stop is ErrStopped – the switch goes on →
+// paused → off, and back only through on. An agent out of the scope is ErrNotFound, before any state.
+func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connection string, hold Hold, by audit.Actor, reason string) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -207,25 +232,24 @@ func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connectio
 	if err != nil {
 		return err
 	}
-	// the owner neither switches on nor switches off over the platform: an off of the owner over
-	// off_platform would turn it into off_owner, which the owner then switches on
-	if !scope.Platform() {
-		var cur string
-		err := tx.QueryRow(ctx, `SELECT state FROM switches WHERE agent = $1 AND connection = $2`, agent, connection).Scan(&cur)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return err
-		}
-		if cur == "off_platform" {
-			return ErrOffPlatform
-		}
+	cur := "on"
+	err = tx.QueryRow(ctx, `SELECT state FROM switches WHERE agent = $1 AND connection = $2`, agent, connection).Scan(&cur)
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return err
 	}
-	state := "on"
-	switch {
-	case off && scope.Platform():
-		state = "off_platform"
-	case off:
-		state = "off_owner"
+	// the owner changes nothing the platform holds: an owner's stop over the platform's would turn it
+	// into off_owner, which the owner then starts
+	if !scope.Platform() && strings.HasSuffix(cur, "_platform") {
+		return ErrOffPlatform
 	}
+	if hold == HoldPaused && HoldOf(cur) == HoldOff {
+		return ErrStopped
+	}
+	who := "_owner"
+	if scope.Platform() {
+		who = "_platform"
+	}
+	state := map[Hold]string{HoldOn: "on", HoldPaused: "paused" + who, HoldOff: "off" + who}[hold]
 	if err := writeSwitch(ctx, tx, agent, connection, state, by, reason); err != nil {
 		return err
 	}

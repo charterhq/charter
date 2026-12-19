@@ -37,6 +37,13 @@ func TestAgentState(t *testing.T) {
 		{"agent on", []registry.Switch{off("", "on")}, act(journal.Open{}, ""), registry.StateIdle},
 		{"one connection off", []registry.Switch{off("c1", "off_platform")}, act(journal.Open{}, ""), registry.StateIdle},
 		{"every connection off", []registry.Switch{off("c1", "off_owner"), off("c2", "off_platform")}, act(journal.Open{}, ""), registry.StateStopped},
+		{"agent paused", []registry.Switch{off("", "paused_owner")}, act(journal.Open{Running: 1, Waiting: 1}, "failed"), registry.StatePaused},
+		{"one connection paused", []registry.Switch{off("c1", "paused_owner")}, act(journal.Open{}, ""), registry.StateIdle},
+		{"every connection paused", []registry.Switch{off("c1", "paused_owner"), off("c2", "paused_platform")}, act(journal.Open{}, ""), registry.StatePaused},
+		{"one paused, one off", []registry.Switch{off("c1", "paused_owner"), off("c2", "off_owner")}, act(journal.Open{}, ""), registry.StatePaused},
+		{"agent paused, one off", []registry.Switch{off("", "paused_owner"), off("c1", "off_owner")}, act(journal.Open{}, ""), registry.StatePaused},
+		{"agent paused, every connection off", []registry.Switch{off("", "paused_owner"), off("c1", "off_owner"), off("c2", "off_owner")}, act(journal.Open{}, ""), registry.StateStopped},
+		{"agent off, connection paused", []registry.Switch{off("", "off_owner"), off("c1", "paused_owner")}, act(journal.Open{}, ""), registry.StateStopped},
 		{"no journal", nil, nil, registry.StateUnknown},
 		{"no journal, off", []registry.Switch{off("", "off_platform")}, nil, registry.StateStopped},
 	} {

@@ -147,9 +147,10 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/agents/{name}/versions", s.getVersions)
 			r.Get("/v1/agents/{name}/versions/{version}/files", s.getVersionFiles)
 			r.Get("/v1/waits", s.listWaits)
-			r.Post("/v1/agents/{name}/suspend", s.setSwitch(true))
+			r.Post("/v1/agents/{name}/pause", s.setSwitch(registry.HoldPaused))
+			r.Post("/v1/agents/{name}/stop", s.setSwitch(registry.HoldOff))
 			r.Patch("/v1/agents/{name}", s.patchAgent)
-			r.Post("/v1/agents/{name}/resume", s.setSwitch(false))
+			r.Post("/v1/agents/{name}/resume", s.setSwitch(registry.HoldOn))
 			r.Get("/v1/runs", s.listRuns)
 			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
 			// the journal: every run for the platform, the runs of their agents for an owner

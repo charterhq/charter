@@ -334,12 +334,13 @@ export const en = {
     hintPlatform: "Every agent of the installation, with its owner.",
     search: "Search agents",
     allStates: "All",
-    states: { working: "Working", waiting: "Waiting", broken: "Broken", stopped: "Stopped", idle: "Idle", unknown: "No data" },
+    states: { working: "Working", waiting: "Waiting", broken: "Broken", stopped: "Stopped", paused: "Paused", idle: "Idle", unknown: "No data" },
     stateHint: {
       working: "Runs are going on",
       waiting: "A run waits for a person's decision",
       broken: "A run is stuck or the last one failed",
       stopped: "Switched off",
+      paused: "New runs do not start, begun ones finish",
       idle: "Nothing is running",
       unknown: "The journal didn't answer: the state is unknown",
     },
@@ -358,6 +359,7 @@ export const en = {
     lastRun: (ago: string) => `last run ${ago}`,
     neverRan: "never ran",
     stoppedBy: (who: string, ago: string) => `Stopped by ${who} ${ago}`,
+    pausedBy: (who: string, ago: string) => `Paused by ${who} ${ago}`,
     connectionOff: (n: number) => (n === 1 ? "1 connection off" : `${n} connections off`),
     stuck: (n: number) => (n === 1 ? "1 stuck run" : `${n} stuck runs`),
     owner: "Owner",
@@ -390,6 +392,7 @@ export const en = {
     trigger: { event: "Event", webhook: "Webhook", schedule: "Schedule", conversation: "Chat", request: "Request", object: "By a person", call: "Called" },
     start: "Start",
     stop: "Stop",
+    pause: "Pause",
     more: "More",
     aliasColor: "Alias and colour",
     transfer: "Transfer to another owner",
@@ -475,7 +478,9 @@ export const en = {
     readOnly: "reads",
     changes: "changes – an action",
     stopTitle: (name: string) => `Stop ${name}?`,
-    stopText: "New runs will not start; what waits for approval is closed. Running ones finish.",
+    stopText: "New runs will not start, what waits for approval is closed, runs asking the model are cut. A run already acting finishes.",
+    pauseTitle: (name: string) => `Pause ${name}?`,
+    pauseText: "New runs will not start. Running ones finish, and what waits for approval can still be answered.",
     reason: "Why",
     reasonPlaceholder: "Wrong answers in the last batch…",
     stopWaits: (n: number) => (n ? `${n} waiting approvals will be closed.` : "Nothing waits for approval now."),
@@ -503,7 +508,9 @@ export const en = {
     revokeTitle: (c: string) => `Revoke the live mode of ${c}?`,
     revokeText: "The connection goes to shadow: answers go to the shadow channel, actions wait. What waits for approval is closed.",
     done: {
-      stopped: (n: number) => (n ? `Stopped. ${n} waiting approvals closed.` : "Stopped."),
+      stopped: (waits: number, runs: number) =>
+        `Stopped.${waits ? ` ${waits} waiting approvals closed.` : ""}${runs ? ` ${runs} running runs cut.` : ""}`,
+      paused: "Paused.",
       saved: "Saved.",
       started: "Started.",
       transferred: (to: string) => `Transferred to ${to}.`,
@@ -514,7 +521,8 @@ export const en = {
       alias_taken: "Another agent has this alias.",
       invalid_alias: "An alias is 1 to 40 characters.",
       invalid_color: "Pick a colour of the palette.",
-      off_platform: "The platform switched it off: only the platform switches it on.",
+      off_platform: "The platform holds it: only the platform changes it.",
+      stopped: "It is stopped: start it before pausing.",
       version_mismatch: "A newer version came meanwhile: look at what changed and grant again.",
       unknown_account: "No such account.",
       not_found: "The agent is no longer here: it was transferred or removed.",
@@ -674,7 +682,7 @@ export const en = {
     publishNext: "next version",
     publishConnections: "Connections",
     publishMode: (mode: string) =>
-      ({ active: "live", shadow: "in shadow", ungranted: "in shadow, journal only, until the platform grants it", paused: "paused" })[mode] ?? mode,
+      ({ active: "live", shadow: "in shadow", ungranted: "in shadow, journal only, until the platform grants it", paused: "off in the package" })[mode] ?? mode,
     publishPending: (fields: string[]) =>
       "waits for a grant: " +
       fields

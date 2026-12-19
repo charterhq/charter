@@ -405,6 +405,12 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			return err
 		}}, nil
 	case Modeling:
+		// a stopped agent does not ask the model again: what waits in the queue ends here with no call
+		if off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, true); err != nil {
+			return outcome{}, err
+		} else if off != "" {
+			return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off before the model: " + off}, nil
+		}
 		return e.model(ctx, r, w)
 	case Validating:
 		return e.validate(ctx, r), nil
@@ -477,28 +483,36 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 	return outcome{}, fmt.Errorf("unknown state %q", r.State)
 }
 
-// switchedOff returns the state of the switch that stops the agent or its connection, or "".
+// switchedOff returns the state of the switch that stops a run of the agent or its connection, or "".
+// A run not begun yet stops at any hold, paused or off; a begun one (past the filter) only at off:
+// a pause lets what began finish. Of a pause and an off on the agent and its connection, off wins.
 func switchedOff(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}, agent, connection string) (string, error) {
+}, agent, connection string, begun bool) (string, error) {
 	var off string
 	err := q.QueryRow(ctx, `
 		SELECT state FROM switches
-		WHERE agent = $1 AND connection IN ('', $2) AND state <> 'on' LIMIT 1`, agent, connection).Scan(&off)
+		WHERE agent = $1 AND connection IN ('', $2) AND state <> 'on' AND (NOT $3 OR state LIKE 'off\_%')
+		ORDER BY (state LIKE 'off\_%') DESC LIMIT 1`, agent, connection, begun).Scan(&off)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", nil
 	}
 	return off, err
 }
 
-// suspended ends a run of a switched-off agent; the switch is checked again before steps 7 and 8.
-func (e *Engine) suspended(ctx context.Context, r runRow, when string) (outcome, bool, error) {
-	off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection)
+// suspended ends a run of a paused or switched-off agent at the filter, and of a switched-off one when
+// the switch is checked again before the model and steps 7 and 8 (begun).
+func (e *Engine) suspended(ctx context.Context, r runRow, when string, begun bool) (outcome, bool, error) {
+	off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, begun)
 	if err != nil {
 		return outcome{}, false, err
 	}
 	if off != "" {
-		return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off" + when + ": " + off}, true, nil
+		what := "agent switched off"
+		if strings.HasPrefix(off, "paused_") {
+			what = "agent paused"
+		}
+		return outcome{next: Recording, status: StatusSuspended, errText: what + when + ": " + off}, true, nil
 	}
 	lost, err := grantLost(ctx, e.pool, r.Agent, r.Connection, r.Env.Shadow)
 	if err != nil || !lost {
@@ -521,7 +535,7 @@ func grantLost(ctx context.Context, q Querier, agent, connection string, shadow 
 }
 
 func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
-	if out, off, err := e.suspended(ctx, r, ""); err != nil || off {
+	if out, off, err := e.suspended(ctx, r, "", false); err != nil || off {
 		return out, err
 	}
 	if r.IdemKey != "" {
@@ -683,7 +697,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 	var waitID, draftID uuid.UUID
 	var fp string
 	var deadline time.Time
-	if out, off, err := e.suspended(ctx, r, " before approval"); err != nil || off {
+	if out, off, err := e.suspended(ctx, r, " before approval", true); err != nil || off {
 		return out, err
 	}
 	err := e.pool.QueryRow(ctx, `
@@ -787,7 +801,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 // it starts; a repeated step that finds the mark does not call again: the outcome is unknown and
 // goes to people. Only a call the driver reports as not sent is repeated.
 func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
-	if out, off, err := e.suspended(ctx, r, " before the action"); err != nil || off {
+	if out, off, err := e.suspended(ctx, r, " before the action", true); err != nil || off {
 		return out, err
 	}
 	if r.Scn.Action == ActionPublish {

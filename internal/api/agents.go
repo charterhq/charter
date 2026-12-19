@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -236,21 +237,23 @@ func (s *Server) getTopology(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, pkg.Topology(stored, name, version, digest))
 }
 
-// setSwitch: POST /v1/agents/{name}/suspend|resume {connection, reason} – the owner switches as
-// off_owner, the platform as off_platform; what the platform switched off only the platform switches on.
-func (s *Server) setSwitch(off bool) http.HandlerFunc {
+// setSwitch: POST /v1/agents/{name}/pause|stop|resume {connection, reason} – the owner holds as
+// *_owner, the platform as *_platform; what the platform holds only the platform changes. A pause lets
+// begun runs and open waits finish; a stop closes the waits and cuts the runs asking the model.
+func (s *Server) setSwitch(hold registry.Hold) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
 			Connection string `json:"connection"`
 			Reason     string `json:"reason"`
 		}
 		_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
-		if strings.TrimSpace(req.Reason) == "" {
-			writeErr(w, http.StatusBadRequest, "reason is required")
+		reason := strings.TrimSpace(req.Reason)
+		if n := utf8.RuneCountInString(reason); n == 0 || n > 500 {
+			writeErr(w, http.StatusBadRequest, "reason is required, up to 500 characters")
 			return
 		}
 		name := chi.URLParam(r, "name")
-		err := s.agents().Switch(r.Context(), s.scope(r.Context()), name, req.Connection, off, actor(r.Context()), req.Reason)
+		err := s.agents().Switch(r.Context(), s.scope(r.Context()), name, req.Connection, hold, actor(r.Context()), reason)
 		switch {
 		case errors.Is(err, registry.ErrNotFound):
 			writeNotFound(w)
@@ -258,21 +261,32 @@ func (s *Server) setSwitch(off bool) http.HandlerFunc {
 		case errors.Is(err, registry.ErrOffPlatform):
 			writeErrCode(w, http.StatusConflict, "off_platform", err.Error())
 			return
+		case errors.Is(err, registry.ErrStopped):
+			writeErrCode(w, http.StatusConflict, "stopped", err.Error())
+			return
 		case err != nil:
 			s.Log.Error("switch", "agent", name, "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
-		resp := map[string]any{"agent": name, "connection": req.Connection, "off": off}
-		if off {
-			// the switch also stops what already waits for approval
+		state := map[registry.Hold]string{registry.HoldOn: "on", registry.HoldPaused: "paused", registry.HoldOff: "stopped"}[hold]
+		resp := map[string]any{"agent": name, "connection": req.Connection, "state": state}
+		if hold == registry.HoldOff {
+			// the stop also closes what waits for approval and cuts what asks the model; a repeat is safe
 			n, err := s.Engine.CancelWaits(r.Context(), name, req.Connection, caller(r.Context()))
 			if err != nil {
 				s.Log.Error("cancel waits", "agent", name, "err", err)
-				writeErr(w, http.StatusInternalServerError, "switched off, but open approvals were not cancelled: "+err.Error())
+				writeErr(w, http.StatusInternalServerError, "stopped, but open approvals were not closed: "+err.Error())
 				return
 			}
 			resp["cancelled_waits"] = n
+			c, err := s.Engine.CancelRunning(r.Context(), name, req.Connection, actor(r.Context()), reason)
+			if err != nil {
+				s.Log.Error("cancel runs", "agent", name, "err", err)
+				writeErr(w, http.StatusInternalServerError, "stopped, but running runs were not cut: "+err.Error())
+				return
+			}
+			resp["cancelled_runs"] = c
 		}
 		writeJSON(w, http.StatusOK, resp)
 	}

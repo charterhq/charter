@@ -34,6 +34,8 @@
 .cube-ink { fill: none; stroke: var(--cube-ink); stroke-linecap: round; stroke-linejoin: round; }
 .cube-spark { fill: var(--cube-top); }
 .cube-dim { opacity: 0.55; filter: grayscale(1); }
+/* a paused cube keeps its colour, faded: it still finishes what began */
+.cube-doze { opacity: 0.6; filter: saturate(0.6); }
 
 /* the hop of a small waiting cube (Cube.tsx): 0.55 s up and down every 2.6 s, moved by the compositor */
 .cube[data-hop] { animation: cube-hop 2.6s linear infinite; }

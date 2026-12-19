@@ -1,4 +1,4 @@
-import { ArrowLeft, MoreHorizontal, Pause, Play } from "lucide-react";
+import { ArrowLeft, MoreHorizontal, Pause, Play, Square } from "lucide-react";
 import { useState } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -12,7 +12,7 @@ import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
-import { agentSwitch, type AgentRow, type WaitRow } from "./types";
+import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import "./topo.css";
@@ -99,9 +99,10 @@ export function AgentPage({
   const [conn, setConn] = useState<Connection | undefined>(initial?.dialog === "grant" ? connections.find((c) => c.pending) : undefined);
   const [runToStop, setRunToStop] = useState<string>();
   const sw = agentSwitch(agent);
-  const stopped = !!sw && sw.state !== "on";
+  const hold = holdOf(sw);
+  const stopped = hold !== "on";
   const cube = useCubeState(agent);
-  const node =topo?.scenarios.find((s) => s.name === selected);
+  const node = topo?.scenarios.find((s) => s.name === selected);
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -137,7 +138,7 @@ export function AgentPage({
             {agent.description && <p className="mt-2 max-w-3xl text-[14px] text-muted-foreground">{agent.description}</p>}
             {stopped && sw && (
               <p className="mt-2 text-[13px] text-muted-foreground">
-                {av.stoppedBy(sw.changed_by ?? "–", "")}
+                {(hold === "paused" ? av.pausedBy : av.stoppedBy)(sw.changed_by ?? "–", "")}
                 {sw.reason ? ` – ${sw.reason}` : ""}
               </p>
             )}
@@ -148,8 +149,13 @@ export function AgentPage({
                 <Play size={14} /> {v.start}
               </Button>
             ) : (
+              <Button size="sm" variant="secondary" onClick={() => setDialog("pause")}>
+                <Pause size={14} /> {v.pause}
+              </Button>
+            )}
+            {hold !== "off" && (
               <Button size="sm" variant="secondary" onClick={() => setDialog("stop")}>
-                <Pause size={14} /> {v.stop}
+                <Square size={14} /> {v.stop}
               </Button>
             )}
             <DropdownMenu

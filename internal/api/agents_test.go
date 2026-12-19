@@ -89,20 +89,20 @@ func TestAgentOwner(t *testing.T) {
 
 	// switches: the owner as off_owner, the platform as off_platform, which the owner cannot undo
 	reason := map[string]string{"reason": "noisy"}
-	if code, body := raw(jane, "POST", "/v1/agents/b-demo/suspend", reason); code != http.StatusNotFound || body != nothing {
+	if code, body := raw(jane, "POST", "/v1/agents/b-demo/stop", reason); code != http.StatusNotFound || body != nothing {
 		t.Fatalf("jane switches john's agent off: %d %s", code, body)
 	}
-	if code, out := john.do(t, "POST", "/v1/agents/b-demo/suspend", reason, true); code != http.StatusOK {
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/stop", reason, true); code != http.StatusOK {
 		t.Fatalf("john switches off: %d %v", code, out)
 	}
-	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/suspend", "platform-token", reason); code != http.StatusOK {
+	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/stop", "platform-token", reason); code != http.StatusOK {
 		t.Fatalf("the platform switches off: %d", code)
 	}
 	if code, out := john.do(t, "POST", "/v1/agents/b-demo/resume", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
 		t.Fatalf("john resumes what the platform switched off: %d %v", code, out)
 	}
 	// an off of the owner over the platform's would turn it into off_owner, which the owner then resumes
-	if code, out := john.do(t, "POST", "/v1/agents/b-demo/suspend", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/stop", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
 		t.Fatalf("john switches off over the platform: %d %v", code, out)
 	}
 	if code, out := john.do(t, "POST", "/v1/agents/b-demo/resume", reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
@@ -111,11 +111,45 @@ func TestAgentOwner(t *testing.T) {
 	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/resume", "platform-token", reason); code != http.StatusOK {
 		t.Fatalf("the platform resumes: %d", code)
 	}
-	if code, out := john.do(t, "POST", "/v1/agents/b-demo/suspend", reason, true); code != http.StatusOK {
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/stop", reason, true); code != http.StatusOK {
 		t.Fatalf("john switches off again: %d %v", code, out)
 	}
 	if code, out := john.do(t, "POST", "/v1/agents/b-demo/resume", reason, true); code != http.StatusOK {
 		t.Fatalf("john resumes his own switch: %d %v", code, out)
+	}
+
+	// pauses: on → paused → off, back only through resume; what the platform holds the owner leaves
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/pause", reason, true); code != http.StatusOK || out["state"] != "paused" {
+		t.Fatalf("john pauses: %d %v", code, out)
+	}
+	_, list := john.do(t, "GET", "/v1/agents", nil, false)
+	for _, a := range list["agents"].([]any) {
+		if a := a.(map[string]any); a["name"] == "b-demo" && a["state"] != "paused" {
+			t.Fatalf("a paused agent: %v", a["state"])
+		}
+	}
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/stop", reason, true); code != http.StatusOK || out["state"] != "stopped" {
+		t.Fatalf("john stops a paused agent: %d %v", code, out)
+	}
+	if code, out := john.do(t, "POST", "/v1/agents/b-demo/pause", reason, true); code != http.StatusConflict || out["code"] != "stopped" {
+		t.Fatalf("john pauses a stopped agent: %d %v", code, out)
+	}
+	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/resume", "platform-token", reason); code != http.StatusOK {
+		t.Fatalf("the platform resumes: %d", code)
+	}
+	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/pause", "platform-token", reason); code != http.StatusOK {
+		t.Fatalf("the platform pauses: %d", code)
+	}
+	for _, path := range []string{"stop", "pause", "resume"} {
+		if code, out := john.do(t, "POST", "/v1/agents/b-demo/"+path, reason, true); code != http.StatusConflict || out["code"] != "off_platform" {
+			t.Fatalf("john %s over the platform's pause: %d %v", path, code, out)
+		}
+	}
+	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/resume", "platform-token", reason); code != http.StatusOK {
+		t.Fatalf("the platform resumes its pause: %d", code)
+	}
+	if code, _ := call(t, e, "POST", "/v1/agents/b-demo/suspend", "platform-token", reason); code != http.StatusNotFound && code != http.StatusMethodNotAllowed {
+		t.Fatalf("the old suspend is gone: %d", code)
 	}
 
 	// a service token reads nothing

@@ -3,7 +3,7 @@ package registry
 import "github.com/charterhq/charter/internal/journal"
 
 // Switch is a switch of an agent: the whole agent (Connection "") or one connection; State is on,
-// off_owner or off_platform.
+// paused_owner, paused_platform, off_owner or off_platform.
 type Switch struct {
 	Connection string `json:"connection"`
 	State      string `json:"state"`
@@ -12,6 +12,7 @@ type Switch struct {
 // States of an agent as the cube shows them (spec 012, FR-010).
 const (
 	StateStopped = "stopped"
+	StatePaused  = "paused"
 	StateBroken  = "broken"
 	StateWaiting = "waiting"
 	StateWorking = "working"
@@ -23,12 +24,15 @@ const (
 var failed = map[string]bool{"failed": true, "invalid": true, "budget_exceeded": true}
 
 // AgentState is the state of an agent by priority: stopped (the agent switched off whole, or every
-// connection off) → broken (a stuck run, or the last finished run that counts failed) → waiting (an
+// connection off) → paused (held at least paused whole, or every connection) → broken (a stuck run, or the last finished run that counts failed) → waiting (an
 // open wait) → working (a run goes on) → idle. connections are the names of its connections. Without
 // the journal (a nil activity) only stopped is known, else unknown.
 func AgentState(switches []Switch, connections []string, a *journal.AgentActivity) string {
-	if stopped(switches, connections) {
+	switch held(switches, connections) {
+	case HoldOff:
 		return StateStopped
+	case HoldPaused:
+		return StatePaused
 	}
 	if a == nil {
 		return StateUnknown
@@ -44,24 +48,24 @@ func AgentState(switches []Switch, connections []string, a *journal.AgentActivit
 	return StateIdle
 }
 
-func stopped(switches []Switch, connections []string) bool {
-	off := map[string]bool{}
+// held is the hold of the agent as a whole: the strongest of the agent's switch and a connection's for
+// each connection, the weakest of those over its connections (one connection still on keeps it on).
+// Without connections, the agent's switch alone.
+func held(switches []Switch, connections []string) Hold {
+	whole, conn := HoldOn, map[string]Hold{}
 	for _, s := range switches {
-		if s.State == "on" {
-			continue
-		}
 		if s.Connection == "" {
-			return true
+			whole = HoldOf(s.State)
+		} else {
+			conn[s.Connection] = HoldOf(s.State)
 		}
-		off[s.Connection] = true
 	}
 	if len(connections) == 0 {
-		return false
+		return whole
 	}
+	least := HoldOff
 	for _, c := range connections {
-		if !off[c] {
-			return false
-		}
+		least = min(least, max(whole, conn[c]))
 	}
-	return true
+	return least
 }

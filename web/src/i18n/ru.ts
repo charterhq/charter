@@ -341,12 +341,13 @@ export const ru: Messages = {
     hintPlatform: "Все агенты установки и их владельцы.",
     search: "Найти агента",
     allStates: "Все",
-    states: { working: "Работает", waiting: "Ждет", broken: "Сломан", stopped: "Остановлен", idle: "Спит", unknown: "Нет данных" },
+    states: { working: "Работает", waiting: "Ждет", broken: "Сломан", stopped: "Остановлен", paused: "На паузе", idle: "Спит", unknown: "Нет данных" },
     stateHint: {
       working: "Идут прогоны",
       waiting: "Прогон ждет решения человека",
       broken: "Прогон завис или последний провален",
       stopped: "Выключен",
+      paused: "Новые прогоны не начинаются, начатые доработают",
       idle: "Ничего не идет",
       unknown: "Журнал не ответил: состояние неизвестно",
     },
@@ -365,6 +366,7 @@ export const ru: Messages = {
     lastRun: (ago: string) => `последний прогон ${ago}`,
     neverRan: "еще не запускался",
     stoppedBy: (who: string, ago: string) => `Остановил ${who} ${ago}`,
+    pausedBy: (who: string, ago: string) => `Поставил на паузу ${who} ${ago}`,
     connectionOff: (n: number) => `выключено подключений: ${n}`,
     stuck: (n: number) => `зависших прогонов: ${n}`,
     owner: "Владелец",
@@ -397,6 +399,7 @@ export const ru: Messages = {
     trigger: { event: "Событие", webhook: "Вебхук", schedule: "Расписание", conversation: "Чат", request: "Запрос", object: "Человек", call: "Вызов" },
     start: "Запустить",
     stop: "Остановить",
+    pause: "Пауза",
     more: "Еще",
     aliasColor: "Псевдоним и цвет",
     transfer: "Передать другому владельцу",
@@ -482,7 +485,9 @@ export const ru: Messages = {
     readOnly: "читает",
     changes: "меняет – действие",
     stopTitle: (name: string) => `Остановить ${name}?`,
-    stopText: "Новые прогоны не начнутся, ждущие подтверждения закроются. Идущие доработают.",
+    stopText: "Новые прогоны не начнутся, ждущие подтверждения закроются, прогоны у модели прервутся. Прогон, который уже действует, доработает.",
+    pauseTitle: (name: string) => `Поставить ${name} на паузу?`,
+    pauseText: "Новые прогоны не начнутся. Идущие доработают, на ждущие подтверждения еще можно ответить.",
     reason: "Почему",
     reasonPlaceholder: "Неверные суммы в последней пачке…",
     stopWaits: (n: number) => (n ? `Закроется ждущих подтверждений: ${n}.` : "Сейчас ничего не ждет подтверждения."),
@@ -510,7 +515,9 @@ export const ru: Messages = {
     revokeTitle: (c: string) => `Отозвать боевой режим ${c}?`,
     revokeText: "Подключение уйдет в тень: ответы – в теневой канал, действия ждут. Ожидания подтверждения закроются.",
     done: {
-      stopped: (n: number) => (n ? `Остановлен. Закрыто ожиданий: ${n}.` : "Остановлен."),
+      stopped: (waits: number, runs: number) =>
+        `Остановлен.${waits ? ` Закрыто ожиданий: ${waits}.` : ""}${runs ? ` Прервано прогонов: ${runs}.` : ""}`,
+      paused: "На паузе.",
       saved: "Сохранено.",
       started: "Запущен.",
       transferred: (to: string) => `Передан: ${to}.`,
@@ -521,7 +528,8 @@ export const ru: Messages = {
       alias_taken: "Такой псевдоним уже у другого агента.",
       invalid_alias: "Псевдоним – от 1 до 40 символов.",
       invalid_color: "Выберите цвет из палитры.",
-      off_platform: "Выключено платформой: включить может только платформа.",
+      off_platform: "Держит платформа: изменить может только платформа.",
+      stopped: "Агент остановлен: сначала запусти его.",
       version_mismatch: "Тем временем вышла новая версия: посмотрите, что изменилось, и выдайте снова.",
       unknown_account: "Такой учетной записи нет.",
       not_found: "Агента здесь уже нет: его передали или удалили.",
@@ -681,7 +689,7 @@ export const ru: Messages = {
     publishNext: "следующая версия",
     publishConnections: "Подключения",
     publishMode: (mode) =>
-      ({ active: "боевое", shadow: "в тени", ungranted: "в тени, только журнал, пока платформа не выдаст", paused: "на паузе" })[mode] ?? mode,
+      ({ active: "боевое", shadow: "в тени", ungranted: "в тени, только журнал, пока платформа не выдаст", paused: "выключено в пакете" })[mode] ?? mode,
     publishPending: (fields) =>
       "ждет выдачи: " +
       fields

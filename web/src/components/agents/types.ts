@@ -1,10 +1,10 @@
 // The shapes of the section "Agents" as the core gives them (spec 012, contracts/api.md). The mockup runs
 // on mocks of these shapes, so the screen does not change when the mocks give way to the API.
 
-export type AgentState = "stopped" | "broken" | "waiting" | "working" | "idle" | "unknown";
+export type AgentState = "stopped" | "paused" | "broken" | "waiting" | "working" | "idle" | "unknown";
 export type AgentMode = "awaiting_grant" | "live" | "shadow" | "mixed" | "";
 
-export type Switch = { connection: string; state: "on" | "off_owner" | "off_platform"; reason?: string; changed_by?: string; changed_at?: string };
+export type Switch = { connection: string; state: "on" | "paused_owner" | "paused_platform" | "off_owner" | "off_platform"; reason?: string; changed_by?: string; changed_at?: string };
 
 export type AgentRow = {
   name: string;
@@ -42,3 +42,5 @@ export type WaitRow = {
 
 // The switch of the whole agent: the row without a connection.
 export const agentSwitch = (a: AgentRow) => a.switches.find((s) => s.connection === "");
+// holdOf is what a switch does: on, paused (new runs do not start, begun ones finish) or off (stopped).
+export const holdOf = (s: Switch | undefined): "on" | "paused" | "off" => (!s || s.state === "on" ? "on" : s.state.startsWith("paused_") ? "paused" : "off");

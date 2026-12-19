@@ -367,8 +367,10 @@ export type AgentsList = { agents: import("@/components/agents/types").AgentRow[
 
 export const agents = () => api<AgentsList>("GET", "/agents");
 
-export const suspendAgent = (name: string, reason: string, connection = "") =>
-  api<{ cancelled_waits?: number }>("POST", `/agents/${encodeURIComponent(name)}/suspend`, { connection, reason });
+export const stopAgent = (name: string, reason: string, connection = "") =>
+  api<{ cancelled_waits?: number; cancelled_runs?: number }>("POST", `/agents/${encodeURIComponent(name)}/stop`, { connection, reason });
+export const pauseAgent = (name: string, reason: string, connection = "") =>
+  api<unknown>("POST", `/agents/${encodeURIComponent(name)}/pause`, { connection, reason });
 export const resumeAgent = (name: string, reason: string, connection = "") =>
   api<unknown>("POST", `/agents/${encodeURIComponent(name)}/resume`, { connection, reason });
 export const transferAgent = (name: string, account: string) => api<unknown>("POST", `/agents/${encodeURIComponent(name)}/transfer`, { account });

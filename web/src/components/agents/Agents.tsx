@@ -12,9 +12,10 @@ import {
   agents as listAgents,
   grantLive,
   patchAgent,
+  pauseAgent,
   resumeAgent,
   revokeLive,
-  suspendAgent,
+  stopAgent,
   transferAgent,
   waitPages,
   type AccountRow,
@@ -147,7 +148,14 @@ export default function Agents() {
         refresh();
       };
       return {
-        stop: async (reason) => done(u.done.stopped((await suspendAgent(name, reason)).cancelled_waits ?? 0)),
+        pause: async (reason) => {
+          await pauseAgent(name, reason);
+          done(u.done.paused);
+        },
+        stop: async (reason) => {
+          const r = await stopAgent(name, reason);
+          done(u.done.stopped(r.cancelled_waits ?? 0, r.cancelled_runs ?? 0));
+        },
         start: async (reason) => {
           await resumeAgent(name, reason);
           done(u.done.started);

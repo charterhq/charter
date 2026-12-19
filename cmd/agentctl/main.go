@@ -31,8 +31,9 @@ const usage = `usage:
   agentctl render <package-dir> <scenario> <output.json> [--failed error]
                                                      show the message a run would post; the parts of
                                                      its thread follow under --- thread N ---
-  agentctl suspend <agent> <reason> [connection]     switch an agent off
-  agentctl resume <agent> <reason> [connection]      switch an agent back on
+  agentctl pause <agent> <reason> [connection]       new runs do not start, begun ones finish
+  agentctl stop <agent> <reason> [connection]        new runs do not start, waits close, runs asking the model are cut
+  agentctl resume <agent> <reason> [connection]      lift a pause or a stop
   agentctl cancel <run-id> <reason>                  stop a run before its action (the platform only)
   agentctl agents [list] [--owner <account>]         list agents with their owners and switches
   agentctl agents [list] [--pending]                 --pending: agents with a connection waiting for a grant
@@ -128,7 +129,7 @@ func run(args []string) int {
 			failed = args[5]
 		}
 		return renderCmd(args[1], args[2], args[3], failed)
-	case "suspend", "resume":
+	case "pause", "stop", "resume":
 		if len(args) < 3 {
 			break
 		}

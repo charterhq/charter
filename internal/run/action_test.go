@@ -180,3 +180,59 @@ func TestSuspendCancelsOpenWaits(t *testing.T) {
 		t.Fatalf("tool calls %d, posts %d", tools.CallCount(), ch.PostCount())
 	}
 }
+
+// A pause lets what began finish: an open wait is still answered and the action runs, while a new
+// event ends at the filter without the model. A stop of the connection under the pause stops it again.
+func TestPauseLetsBegunFinish(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, act)
+	model := &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}
+	eng, tools, ch, _ := startEngine(t, pool, model)
+	ctx := context.Background()
+	id, wait, fp := waitApproval(t, eng, ch)
+
+	if err := registry.Pause(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "calm down", false); err != nil {
+		t.Fatal(err)
+	}
+	calls := model.CallCount()
+	id2, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d-paused", "fp-paused"))
+	if status := waitDone(t, pool, id2); status != run.StatusSuspended {
+		t.Fatalf("a new event on a pause: %q", status)
+	}
+	if e := runError(t, pool, id2); !strings.Contains(e, "agent paused") {
+		t.Fatalf("error %q", e)
+	}
+	if model.CallCount() != calls {
+		t.Fatalf("the model was asked on a pause: %d", model.CallCount()-calls)
+	}
+	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+		t.Fatalf("approve on a pause: %v", err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusOK {
+		t.Fatalf("the begun run on a pause: %q", status)
+	}
+	if tools.CallCount() != 1 {
+		t.Fatalf("the action did not run on a pause: %d", tools.CallCount())
+	}
+}
+
+func TestStopUnderPause(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, act)
+	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
+	ctx := context.Background()
+	id, wait, fp := waitApproval(t, eng, ch)
+
+	if err := registry.Pause(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "calm down", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := registry.Suspend(ctx, pool, "alert-triage", "sre", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrSuspended) {
+		t.Fatalf("approve under a pause and a stop: %v", err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusSuspended || tools.CallCount() != 0 {
+		t.Fatalf("status %q, tool calls %d", status, tools.CallCount())
+	}
+}

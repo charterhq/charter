@@ -159,10 +159,10 @@ func TestInputSchemaRejectsBadInput(t *testing.T) {
 
 func TestSuspendViaAPI(t *testing.T) {
 	e := setup(t, advise, `{"verdict":"noise"}`)
-	if code, _ := call(t, e, "POST", "/v1/agents/alert-triage/suspend", "cli-token", map[string]string{}); code != http.StatusBadRequest {
+	if code, _ := call(t, e, "POST", "/v1/agents/alert-triage/stop", "cli-token", map[string]string{}); code != http.StatusBadRequest {
 		t.Fatalf("suspend without reason: %d", code)
 	}
-	if code, out := call(t, e, "POST", "/v1/agents/alert-triage/suspend", "cli-token", map[string]string{"reason": "noisy"}); code != http.StatusOK {
+	if code, out := call(t, e, "POST", "/v1/agents/alert-triage/stop", "cli-token", map[string]string{"reason": "noisy"}); code != http.StatusOK {
 		t.Fatalf("suspend: %d %v", code, out)
 	}
 	_, out := launch(t, e, "kestra-token")
