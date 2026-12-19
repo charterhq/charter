@@ -2,7 +2,7 @@
 
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState } from "react";
-import type { ComponentPropsWithoutRef, RefObject } from "react";
+import type { ComponentPropsWithoutRef, MouseEvent, RefObject } from "react";
 import { ChevronLeft as NavArrowLeft, ChevronRight as NavArrowRight } from "lucide-react";
 import { AnimatePresence, LayoutGroup, animate, m, useReducedMotionConfig } from "motion/react";
 import type { AnimationPlaybackControls, Variants } from "motion/react";
@@ -11,7 +11,7 @@ import styles from "./tabs.module.css";
 
 type RootProps = ComponentPropsWithoutRef<typeof TabsPrimitive.Root>;
 /** `direction` is +1 when the new tab sits after the old one; `panelHeightRef` holds the visible panel height so the next panel can morph from it; `leavingRectRef` pins the outgoing panel where it was on screen. */
-const TabsContext = createContext<{ active: string; layoutId: string; direction: number; panelHeightRef: RefObject<number | null>; leavingRectRef: RefObject<DOMRect | null> }>({ active: "", layoutId: "tabs", direction: 1, panelHeightRef: { current: null }, leavingRectRef: { current: null } });
+const TabsContext = createContext<{ active: string; layoutId: string; direction: number; select?: (value: string) => void; panelHeightRef: RefObject<number | null>; leavingRectRef: RefObject<DOMRect | null> }>({ active: "", layoutId: "tabs", direction: 1, panelHeightRef: { current: null }, leavingRectRef: { current: null } });
 
 export function Tabs({ value, defaultValue, onValueChange, className, ...props }: RootProps) {
   const [internal, setInternal] = useState(defaultValue ?? "");
@@ -29,7 +29,7 @@ export function Tabs({ value, defaultValue, onValueChange, className, ...props }
     if (from >= 0 && to >= 0 && from !== to) setDirection(to > from ? 1 : -1);
     if (value === undefined) setInternal(next); onValueChange?.(next);
   }
-  return <TabsContext.Provider value={{ active, layoutId, direction, panelHeightRef, leavingRectRef }}><LayoutGroup id={layoutId}><TabsPrimitive.Root {...props} ref={root} className={[styles.root, className].filter(Boolean).join(" ")} value={active} onValueChange={handleChange}/></LayoutGroup></TabsContext.Provider>;
+  return <TabsContext.Provider value={{ active, layoutId, direction, select: handleChange, panelHeightRef, leavingRectRef }}><LayoutGroup id={layoutId}><TabsPrimitive.Root {...props} ref={root} className={[styles.root, className].filter(Boolean).join(" ")} value={active} onValueChange={handleChange}/></LayoutGroup></TabsContext.Provider>;
 }
 
 export function TabsList({ className, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.List>) {
@@ -82,11 +82,20 @@ export function TabsList({ className, ...props }: ComponentPropsWithoutRef<typeo
   </div>;
 }
 
-export function TabsTrigger({ className, children, value, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>) {
-  const { active } = useContext(TabsContext);
+export function TabsTrigger({ className, children, value, onMouseDownCapture, ...props }: ComponentPropsWithoutRef<typeof TabsPrimitive.Trigger>) {
+  const { active, select } = useContext(TabsContext);
   const reduced = useReducedMotionConfig();
+  // Radix focuses a trigger from script on mousedown, and Chrome rings a focus from script after any key
+  // pressed before: a click would draw the keyboard ring. A left click selects here and leaves the focus
+  // to the browser, as on any button.
+  const pick = (event: MouseEvent<HTMLButtonElement>) => {
+    onMouseDownCapture?.(event);
+    if (!select || props.disabled || event.button !== 0 || event.ctrlKey || event.defaultPrevented) return;
+    event.stopPropagation();
+    if (value !== active) select(value);
+  };
   // The LayoutGroup in Tabs scopes the highlight to this instance, so it glides between triggers but never flies in from another tab set.
-  return <TabsPrimitive.Trigger {...props} value={value} data-value={value} className={[styles.trigger, className].filter(Boolean).join(" ")}>
+  return <TabsPrimitive.Trigger {...props} onMouseDownCapture={pick} value={value} data-value={value} className={[styles.trigger, className].filter(Boolean).join(" ")}>
     {active === value && <m.span className={styles.selection} layoutId="selection" layoutDependency={active} transition={reduced ? { duration: 0 } : motionTokens.spring.morph} aria-hidden="true"/>}
     <span className={styles.triggerLabel}>{children}</span>
   </TabsPrimitive.Trigger>;
