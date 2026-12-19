@@ -328,6 +328,8 @@ export const en = {
   },
   agentsView: {
     title: "Agents",
+    open: "Open",
+    menu: (name: string) => `Actions of ${name}`,
     hint: "What each agent is doing now, which ones need you and which ones broke.",
     hintPlatform: "Every agent of the installation, with its owner.",
     search: "Search agents",

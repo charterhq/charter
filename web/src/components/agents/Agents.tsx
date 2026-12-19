@@ -1,7 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { AgentScreen, prefetchAgent } from "./AgentScreen";
-import type { AgentActions } from "./AgentParts";
+import { AgentDialogs, type AgentActions, type DialogKind } from "./AgentParts";
 import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
 import type { Connection } from "./topo-data";
@@ -127,41 +127,51 @@ export default function Agents() {
   useEffect(() => {
     if (open && poll.data && !poll.data.agents.some((a) => a.name === open)) setParams({ agent: null });
   }, [open, poll.data]);
-  // the accounts to transfer to: the platform's only, asked when a page opens
+  // a dialog asked from the menu of a card in the box: kind null while it closes, so it fades out whole
+  const [menu, setMenu] = useState<{ name: string; kind: DialogKind | null }>();
+  const menuAgent = menu && rows?.find((a) => a.name === menu.name);
+  // the accounts to transfer to: the platform's only, asked when a page or a transfer from the menu opens
   const [people, setPeople] = useState<AccountRow[]>([]);
+  const wantPeople = platform && (!!open || menu?.kind === "transfer");
   useEffect(() => {
-    if (platform && open) void listAccounts().then(setPeople, () => setPeople([]));
-  }, [platform, open]);
+    if (wantPeople) void listAccounts().then(setPeople, () => setPeople([]));
+  }, [wantPeople]);
+  const accountList = people.filter((p) => !p.service).map((p) => ({ id: p.id, username: p.username, name: p.name || p.username }));
 
-  const name = agent?.name;
   const { refresh } = poll;
-  const actions = useMemo<AgentActions | undefined>(() => {
-    if (!name) return undefined;
-    const done = (title: string) => {
-      toast({ type: "success", title });
-      refresh();
-    };
-    return {
-      stop: async (reason) => done(u.done.stopped((await suspendAgent(name, reason)).cancelled_waits ?? 0)),
-      start: async (reason) => {
-        await resumeAgent(name, reason);
-        done(u.done.started);
-      },
-      transfer: async (account) => {
-        await transferAgent(name, account);
-        done(u.done.transferred(people.find((p) => p.id === account)?.username ?? account));
-      },
-      grant: async (c) => {
-        await grantLive(name, c.name, c.pending?.version ?? c.version, c.reply_redirect ?? true);
-        done(u.done.granted(c.name));
-      },
-      revoke: async (c) => done(u.done.revoked(c.name, (await revokeLive(name, c.name)).cancelled_waits ?? 0)),
-      settings: async (alias, color) => {
-        await patchAgent(name, { alias, color });
-        done(u.done.saved);
-      },
-    };
-  }, [name, people, refresh, toast, u]);
+  // actionsFor are what the dialogs of one agent do, the same from its page and from the menu of its card
+  const actionsFor = useCallback(
+    (name: string): AgentActions => {
+      const done = (title: string) => {
+        toast({ type: "success", title });
+        refresh();
+      };
+      return {
+        stop: async (reason) => done(u.done.stopped((await suspendAgent(name, reason)).cancelled_waits ?? 0)),
+        start: async (reason) => {
+          await resumeAgent(name, reason);
+          done(u.done.started);
+        },
+        transfer: async (account) => {
+          await transferAgent(name, account);
+          done(u.done.transferred(people.find((p) => p.id === account)?.username ?? account));
+        },
+        grant: async (c) => {
+          await grantLive(name, c.name, c.pending?.version ?? c.version, c.reply_redirect ?? true);
+          done(u.done.granted(c.name));
+        },
+        revoke: async (c) => done(u.done.revoked(c.name, (await revokeLive(name, c.name)).cancelled_waits ?? 0)),
+        settings: async (alias, color) => {
+          await patchAgent(name, { alias, color });
+          done(u.done.saved);
+        },
+      };
+    },
+    [people, refresh, toast, u],
+  );
+  const name = agent?.name;
+  const actions = useMemo(() => (name ? actionsFor(name) : undefined), [name, actionsFor]);
+  const menuActions = useMemo(() => (menu ? actionsFor(menu.name) : undefined), [menu?.name, actionsFor]);
 
   return (
     <>
@@ -179,11 +189,22 @@ export default function Agents() {
           onRetry={refresh}
           onOpen={(n) => setParams({ agent: n }, true)}
           onPoint={(a) => prefetchAgent(a.name, a.digest ?? "")}
+          onMenu={(a, kind) => setMenu({ name: a.name, kind })}
           onCreate={() => {
             setParams({ view: null, agent: null }, true);
             void newAgent();
           }}
         />
+        {menuAgent && (
+          <AgentDialogs
+            key={menuAgent.name}
+            kind={menu.kind}
+            agent={menuAgent}
+            accounts={accountList}
+            actions={menuActions}
+            onClose={() => setMenu({ ...menu, kind: null })}
+          />
+        )}
       </div>
       {agent && (
         <AgentScreen
@@ -191,7 +212,7 @@ export default function Agents() {
           row={agent}
           platform={platform}
           connections={connectionsOf(agent)}
-          accounts={people.filter((p) => !p.service).map((p) => ({ id: p.id, username: p.username, name: p.name || p.username }))}
+          accounts={accountList}
           actions={actions}
           onDecide={openWait}
           onBack={() => setParams({ agent: null }, true)}

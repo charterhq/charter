@@ -8,6 +8,7 @@ import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type Agent
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
+import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
@@ -99,7 +100,8 @@ export function AgentPage({
   const [runToStop, setRunToStop] = useState<string>();
   const sw = agentSwitch(agent);
   const stopped = !!sw && sw.state !== "on";
-  const node = topo?.scenarios.find((s) => s.name === selected);
+  const cube = useCubeState(agent);
+  const node =topo?.scenarios.find((s) => s.name === selected);
 
   return (
     <main className="flex-1 overflow-y-auto">
@@ -109,7 +111,7 @@ export function AgentPage({
         </button>
 
         <header data-cube-host className="flex flex-col gap-4 sm:flex-row sm:items-start">
-          <Cube name={agent.name} color={agent.color} state={agent.state} size={72} className="-my-2 -ml-1" />
+          <Cube name={agent.name} color={agent.color} state={cube} size={72} className="-my-2 -ml-1" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate text-xl font-semibold tracking-tight">{agent.alias || agent.name}</h1>

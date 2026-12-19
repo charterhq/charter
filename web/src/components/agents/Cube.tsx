@@ -48,6 +48,7 @@ export function Cube({ name, color, state, size = 48, still = false, className }
       width={size}
       height={size}
       aria-hidden
+      data-state={state}
       className={cn("cube shrink-0 overflow-visible", state === "stopped" && "cube-dim", className)}
       style={{ "--cube-body": `var(--cube-${tone})` } as CSSProperties}
     >

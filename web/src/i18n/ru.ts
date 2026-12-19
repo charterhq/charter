@@ -335,6 +335,8 @@ export const ru: Messages = {
   },
   agentsView: {
     title: "Агенты",
+    open: "Открыть",
+    menu: (name: string) => `Действия: ${name}`,
     hint: "Что каждый агент делает сейчас, кто ждет тебя и кто сломался.",
     hintPlatform: "Все агенты установки и их владельцы.",
     search: "Найти агента",

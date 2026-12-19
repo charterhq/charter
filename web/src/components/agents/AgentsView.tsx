@@ -1,10 +1,14 @@
-import { ChevronDown, CircleAlert, Layers, Search, X } from "lucide-react";
+import { ArrowUpRight, ChevronDown, CircleAlert, Layers, Palette, Pause, Play, ScrollText, Search, UserRoundCog, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Pending } from "../Pending";
+import { ContextMenu, type MenuEntry } from "../ui/context-menu";
+import type { DialogKind } from "./AgentParts";
+import { openJournal } from "./AgentScreen";
 import { Cube } from "./Cube";
+import { useCubeState } from "./done";
 import { agentSwitch, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -40,6 +44,7 @@ export function AgentsView({
   onPoint,
   onOpenWait,
   onCreate,
+  onMenu,
   waitsTotal,
   onMoreWaits,
 }: {
@@ -58,6 +63,8 @@ export function AgentsView({
   onPoint?: (a: AgentRow) => void;
   onOpenWait?: (w: WaitRow) => void;
   onCreate?: () => void;
+  // a right click on an agent asks for one of the dialogs of its page
+  onMenu?: (a: AgentRow, kind: DialogKind) => void;
 }) {
   const t = useT();
   const v = t.agentsView;
@@ -187,7 +194,7 @@ export function AgentsView({
           <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shown.map((a) => (
               <li key={a.name}>
-                <AgentCard a={a} platform={platform} onOpen={onOpen} onPoint={onPoint} />
+                <AgentCard a={a} platform={platform} onOpen={onOpen} onPoint={onPoint} onMenu={onMenu} />
               </li>
             ))}
           </ul>
@@ -226,11 +233,38 @@ function Dot({ state }: { state: AgentState }) {
   return <span aria-hidden className={cn("size-1.5 shrink-0 rounded-full", DOT[state])} />;
 }
 
-function AgentCard({ a, platform, onOpen, onPoint }: { a: AgentRow; platform: boolean; onOpen?: (name: string) => void; onPoint?: (a: AgentRow) => void }) {
+// AgentCard opens the page of its agent on a click; a right click (a long press) opens the menu of what
+// the page does in its header: stop or start, alias and colour, transfer, the journal.
+function AgentCard({
+  a,
+  platform,
+  onOpen,
+  onPoint,
+  onMenu,
+}: {
+  a: AgentRow;
+  platform: boolean;
+  onOpen?: (name: string) => void;
+  onPoint?: (a: AgentRow) => void;
+  onMenu?: (a: AgentRow, kind: DialogKind) => void;
+}) {
   const t = useT();
   const v = t.agentsView;
+  const p = t.agentPage;
   const off = a.switches.filter((s) => s.connection !== "" && s.state !== "on").length;
-  return (
+  const cube = useCubeState(a);
+  const sw = agentSwitch(a);
+  const stopped = !!sw && sw.state !== "on";
+  const menu: MenuEntry[] = [
+    { label: v.open, icon: <ArrowUpRight size={14} />, onSelect: () => onOpen?.(a.name) },
+    { label: p.openJournal, icon: <ScrollText size={14} />, onSelect: () => openJournal(a.name) },
+    stopped
+      ? { label: p.start, icon: <Play size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "start") }
+      : { label: p.stop, icon: <Pause size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "stop") },
+    { label: p.aliasColor, icon: <Palette size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "settings") },
+    ...(platform ? [{ label: p.transfer, icon: <UserRoundCog size={14} />, onSelect: () => onMenu?.(a, "transfer") }] : []),
+  ];
+  const card = (
     <button
       type="button"
       onClick={() => onOpen?.(a.name)}
@@ -239,7 +273,7 @@ function AgentCard({ a, platform, onOpen, onPoint }: { a: AgentRow; platform: bo
       className="group flex h-full w-full flex-col gap-3 rounded-xl border bg-card p-4 text-left shadow-panel transition-colors hover:border-foreground/20"
     >
       <div className="flex w-full items-start gap-3">
-        <Cube name={a.name} color={a.color} state={a.state} size={48} className="-my-1" />
+        <Cube name={a.name} color={a.color} state={cube} size={48} className="-my-1" />
         <div className="min-w-0 flex-1">
           <div className="truncate text-[15px] font-medium">{a.alias || a.name}</div>
           <div className="truncate font-mono text-[12px] text-faint">
@@ -285,6 +319,13 @@ function AgentCard({ a, platform, onOpen, onPoint }: { a: AgentRow; platform: bo
         )}
       </div>
     </button>
+  );
+  return onMenu ? (
+    <ContextMenu items={menu} label={v.menu(a.alias || a.name)}>
+      {card}
+    </ContextMenu>
+  ) : (
+    card
   );
 }
 
