@@ -7,7 +7,7 @@
 .listShell[data-right="true"] .viewport { mask-image: linear-gradient(to right, black, black calc(100% - 35px), transparent); }
 .listShell[data-left="true"][data-right="true"] .viewport { mask-image: linear-gradient(to right, transparent, black 35px, black calc(100% - 35px), transparent); }
 /* The list owns the stacking context so the gliding highlight passes under every label, not over earlier ones. */
-.list { isolation: isolate; display: inline-flex; width: max-content; align-items: center; gap: var(--arc-space-1); padding: var(--arc-space-1); }
+.list { isolation: isolate; cursor: pointer; display: inline-flex; width: max-content; align-items: center; gap: var(--arc-space-1); padding: var(--arc-space-1); }
 .scrollButton { position: absolute; z-index: 2; top: 0; bottom: 0; display: grid; width: 33px; place-items: center; border: 0; background: var(--arc-surface-muted); color: var(--arc-foreground); }
 .scrollLeft { left: 0; border-radius: var(--arc-radius-control) 0 0 var(--arc-radius-control); }
 .scrollRight { right: 0; border-radius: 0 var(--arc-radius-control) var(--arc-radius-control) 0; }

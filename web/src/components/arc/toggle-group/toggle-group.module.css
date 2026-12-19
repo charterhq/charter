@@ -1,5 +1,5 @@
 /* A flat row on the surface. Pressed options sink into a tinted fill, unlike a segmented control's raised pill on a sunken track. */
-.group { --tg-h: 36px; --tg-gap: 2px; --tg-pad: 3px; --tg-radius: calc(var(--arc-radius-control) - var(--tg-pad)); --tg-fill: color-mix(in oklab, var(--arc-control-on) 11%, var(--arc-surface)); isolation: isolate; display: inline-flex; max-width: 100%; align-items: center; gap: var(--tg-gap); padding: var(--tg-pad); border: 1px solid var(--arc-border); border-radius: var(--arc-radius-control); background: var(--arc-surface); }
+.group { cursor: pointer; --tg-h: 36px; --tg-gap: 2px; --tg-pad: 3px; --tg-radius: calc(var(--arc-radius-control) - var(--tg-pad)); --tg-fill: color-mix(in oklab, var(--arc-control-on) 11%, var(--arc-surface)); isolation: isolate; display: inline-flex; max-width: 100%; align-items: center; gap: var(--tg-gap); padding: var(--tg-pad); border: 1px solid var(--arc-border); border-radius: var(--arc-radius-control); background: var(--arc-surface); }
 .sm { --tg-h: 28px; }
 .md { --tg-h: 36px; }
 .group[aria-disabled="true"] { opacity: .52; }

@@ -202,6 +202,23 @@
   * {
     border-color: var(--border);
   }
+  /* One cursor for whatever is clicked: the hand, as the Arc controls have it. Tailwind 4 gives a button
+     the arrow, so moving across a row of plain buttons and Arc controls switched between the two. */
+  button:not(:disabled),
+  [role="button"]:not([aria-disabled="true"]),
+  [role="tab"]:not([aria-disabled="true"]),
+  [role="radio"]:not([aria-disabled="true"]),
+  [role="checkbox"]:not([aria-disabled="true"]),
+  [role="switch"]:not([aria-disabled="true"]),
+  [role="menuitem"]:not([aria-disabled="true"]),
+  [role="option"]:not([aria-disabled="true"]),
+  summary,
+  label[for] {
+    cursor: pointer;
+  }
+  button:disabled {
+    cursor: default;
+  }
   html,
   body,
   #root {
