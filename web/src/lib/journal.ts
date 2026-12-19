@@ -150,6 +150,12 @@ export function rememberPeriod(p: Period) {
 const OWN = new Set<string>(["period", "from", "to", "run", "step", "steps", "error", ...FIELDS.flatMap((f) => [f, `${f}!`])]);
 export const journalParam = (k: string) => OWN.has(k);
 
+// A run without the value of a field (no trigger, no model) is "" in the facets and "-" in a filter: an
+// empty value cannot travel in a list of values.
+const NO_VALUE = "-";
+const enc = (vs: string[]) => vs.map((v) => v || NO_VALUE).join(",");
+const dec = (s: string) => s.split(",").map((v) => (v === NO_VALUE ? "" : v));
+
 // readQuery reads the window and the filters from the address.
 export function readQuery(sp: URLSearchParams): Query {
   const p = sp.get("period") as Period | null;
@@ -158,8 +164,8 @@ export function readQuery(sp: URLSearchParams): Query {
   if (from && to && !isNaN(Date.parse(from)) && Date.parse(from) < Date.parse(to)) Object.assign(q, { from, to });
   for (const f of FIELDS) {
     const keep = sp.get(f), drop = sp.get(`${f}!`);
-    if (keep) q.keep[f] = keep.split(",");
-    if (drop) q.drop[f] = drop.split(",");
+    if (keep) q.keep[f] = dec(keep);
+    if (drop) q.drop[f] = dec(drop);
   }
   return q;
 }
@@ -173,8 +179,8 @@ export function writeQuery(q: Query, explicitPeriod: boolean): URLSearchParams {
     p.set("to", q.to);
   } else if (explicitPeriod) p.set("period", q.period);
   for (const f of FIELDS) {
-    if (q.keep[f]?.length) p.set(f, q.keep[f]!.join(","));
-    if (q.drop[f]?.length) p.set(`${f}!`, q.drop[f]!.join(","));
+    if (q.keep[f]?.length) p.set(f, enc(q.keep[f]!));
+    if (q.drop[f]?.length) p.set(`${f}!`, enc(q.drop[f]!));
   }
   return p;
 }
@@ -183,8 +189,8 @@ export function queryString(q: Query, extra: Record<string, string> = {}): strin
   const tz = Intl.DateTimeFormat().resolvedOptions().timeZone || "UTC";
   const p = new URLSearchParams(q.from && q.to ? { from: q.from, to: q.to, tz } : { period: q.period, tz });
   for (const f of FIELDS) {
-    if (q.keep[f]?.length) p.set(f, q.keep[f]!.join(","));
-    if (q.drop[f]?.length) p.set(`${f}!`, q.drop[f]!.join(","));
+    if (q.keep[f]?.length) p.set(f, enc(q.keep[f]!));
+    if (q.drop[f]?.length) p.set(`${f}!`, enc(q.drop[f]!));
   }
   for (const [k, v] of Object.entries(extra)) p.set(k, v);
   return p.toString();

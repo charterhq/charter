@@ -44,6 +44,9 @@ var fields = map[string]string{
 	"owner": "(SELECT a.owner_id::text FROM agents a WHERE a.name = r.agent)",
 }
 
+// NoValue is the value of a filter for a run without the value ("trigger=-").
+const NoValue = "-"
+
 // nullable are the fields a run may have no value of.
 var nullable = map[string]bool{"polarity": true, "outcome": true, "outcome_source": true}
 
@@ -68,6 +71,7 @@ type Filter struct {
 
 // ParseFilter reads the window and the filters from the query: period or from and to, tz, a value
 // list per field ("status=failed,invalid"), an exclusion with "!" ("agent!=builder"), error=true.
+// NoValue stands for a run without the value: the facets give it as "", which a list cannot carry.
 func ParseFilter(q url.Values, now time.Time) (Filter, error) {
 	f := Filter{Loc: time.UTC, In: map[string][]string{}, Out: map[string][]string{}}
 	if tz := q.Get("tz"); tz != "" {
@@ -121,7 +125,9 @@ func ParseFilter(q url.Values, now time.Time) (Filter, error) {
 		var list []string
 		for _, v := range vals {
 			for _, s := range strings.Split(v, ",") {
-				if s = strings.TrimSpace(s); s != "" {
+				if s = strings.TrimSpace(s); s == NoValue {
+					list = append(list, "")
+				} else if s != "" {
 					list = append(list, s)
 				}
 			}
@@ -185,13 +191,13 @@ func (f Filter) where(q *query, stuck []string, skip string) string {
 		if name == "category" {
 			col = categoryExpr(q, stuck)
 		}
+		if nullable[name] { // a run without the value has it as "": kept by NoValue, not excluded by another
+			col = "coalesce(" + col + ", '')"
+		}
 		if in := f.In[name]; len(in) > 0 {
 			conds = append(conds, col+" = ANY("+q.arg(in)+"::text[])")
 		}
 		if out := f.Out[name]; len(out) > 0 {
-			if nullable[name] { // a run without the value is not excluded by it
-				col = "coalesce(" + col + ", '')"
-			}
 			conds = append(conds, "NOT ("+col+" = ANY("+q.arg(out)+"::text[]))")
 		}
 	}

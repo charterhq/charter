@@ -47,6 +47,9 @@ func TestFilters(t *testing.T) {
 	c := s.add(run{Agent: "gamma", FailedSteps: 2})
 	d := s.add(run{Agent: "beta", Model: "m2"})
 	old := s.add(run{Ago: 48 * time.Hour})
+	if _, err := s.pool.Exec(context.Background(), `UPDATE runs SET trigger_type = '', model = '' WHERE id = $1`, d); err != nil {
+		t.Fatal(err)
+	}
 	feed := func(q string) []string {
 		t.Helper()
 		f, err := s.j.For(everything).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, q), Limit: 50})
@@ -63,13 +66,17 @@ func TestFilters(t *testing.T) {
 		"period=7d":            sorted(a, b, c, d, old),
 		"agent=beta,gamma":     sorted(b, c, d),
 		"agent!=beta":          sorted(a, c),
-		"agent=beta&model!=m2": sorted(b),
+		"agent=beta&model!=m2": sorted(b, d),
 		"error=true":           sorted(b, c),
 		"error=false":          sorted(a, d),
 		"status=failed":        sorted(b),
 		"category=failed":      sorted(b),
 		"category=undeclared":  sorted(a, c, d),
 		"trigger=message":      nil,
+		"trigger=-":            sorted(d),
+		"trigger!=-":           sorted(a, b, c),
+		"model=-,m2":           sorted(d),
+		"trigger=-,event":      sorted(a, b, c, d),
 	} {
 		if got := feed(q); !slices.Equal(got, want) {
 			t.Errorf("%q: got %v, want %v", q, got, want)
