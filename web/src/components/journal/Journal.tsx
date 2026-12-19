@@ -1,3 +1,4 @@
+import type { CSSProperties } from "react";
 import { ScrollText } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
@@ -26,6 +27,7 @@ import {
   type Stats,
 } from "@/lib/journal";
 import { replaceParams, setParams, useSearch } from "@/lib/url";
+import { fadeY } from "@/lib/scroll-fade";
 import { cn } from "@/lib/utils";
 import { Facets, FacetsRail, picked } from "./Facets";
 import { Feed } from "./Feed";
@@ -49,6 +51,9 @@ const LIVE_MAX = 24 * 3600_000; // live updates watch windows up to 24 hours
 const FIRST_MS = 1200;
 
 // shown is the last journal the screen drew: a return to the tab draws it at once, then refreshes it.
+// PANEL_MS is how long the panel of a run takes to open or close with its column.
+const PANEL_MS = 260;
+
 let shown: { qs: string; runs: JournalRun[]; cursor: string | null; facets?: FacetData; stats?: Stats; hist?: HistogramData; asOf?: string } | undefined;
 
 function readCollapsed(): boolean {
@@ -300,6 +305,22 @@ export default function Journal() {
     };
   }, [sel, inFeed, lastOpen, opened, runs]);
   const run = inFeed ?? (opened?.id === sel ? opened : lastOpen);
+  // the panel of a run slides in and out with its column: a closed panel keeps its last run on screen
+  // while the column closes (PANEL_MS), then goes
+  const [closing, setClosing] = useState<JournalRun>();
+  if (run && closing) setClosing(undefined);
+  const [lastPanel, setLastPanel] = useState(run);
+  if (run && lastPanel !== run) setLastPanel(run);
+  if (!run && lastPanel && !closing) {
+    setClosing(lastPanel);
+    setLastPanel(undefined);
+  }
+  useEffect(() => {
+    if (!closing) return;
+    const t = setTimeout(() => setClosing(undefined), PANEL_MS);
+    return () => clearTimeout(t);
+  }, [closing]);
+  const panel = run ?? closing;
 
   const select = (id?: string) => setParams({ run: id ?? null, step: null, steps: null }, true);
   const step = (d: -1 | 1) => {
@@ -365,22 +386,22 @@ export default function Journal() {
       />
       <div
         className={cn(
-          // on a desktop the three columns fill the window to one bottom line, each scrolls inside itself
-          "grid min-h-0 flex-1 gap-3 p-3 sm:p-4 lg:grid-rows-[minmax(0,1fr)] lg:overflow-clip",
-          collapsed
-            ? run
-              ? "lg:grid-cols-[40px_minmax(0,1fr)_minmax(0,560px)]"
-              : "lg:grid-cols-[40px_minmax(0,1fr)]"
-            : run
-              ? "lg:grid-cols-[208px_minmax(0,1fr)_minmax(0,560px)]"
-              : "lg:grid-cols-[208px_minmax(0,1fr)]",
+          // on a desktop the three columns fill the window to one bottom line, each scrolls inside itself;
+          // the columns of the filters and of a run open and close by their width, the feed gives way
+          "grid min-h-0 flex-1 gap-3 p-3 sm:p-4 lg:grid-cols-[var(--facets)_minmax(0,1fr)_var(--panel)] lg:grid-rows-[minmax(0,1fr)] lg:gap-x-0 lg:overflow-clip",
+          "transition-[grid-template-columns] duration-[260ms] ease-[cubic-bezier(.2,.8,.2,1)]",
         )}
+        style={{ "--facets": collapsed ? "52px" : "220px", "--panel": run ? "572px" : "0px" } as CSSProperties}
       >
         {collapsed ? (
-          <FacetsRail count={count} onOpen={() => collapse(false)} />
+          <div className="hidden min-h-0 lg:mr-3 lg:flex">
+            <FacetsRail count={count} onOpen={() => collapse(false)} />
+          </div>
         ) : (
-          <aside className="no-scrollbar relative hidden min-h-0 overflow-y-auto overscroll-contain rounded-xl border bg-card p-3 shadow-panel lg:block">
-            <Facets data={facets} query={query} onQuery={(q) => setQuery(q)} onCollapse={() => collapse(true)} />
+          <aside className="relative hidden min-h-0 overflow-hidden rounded-xl border bg-card shadow-panel lg:mr-3 lg:flex lg:flex-col">
+            <div ref={fadeY} className="no-scrollbar scroll-fade-y min-h-0 flex-1 overflow-y-auto overscroll-contain p-3">
+              <Facets data={facets} query={query} onQuery={(q) => setQuery(q)} onCollapse={() => collapse(true)} />
+            </div>
           </aside>
         )}
         <div className="flex min-w-0 flex-col gap-3 lg:min-h-0">
@@ -431,9 +452,18 @@ export default function Journal() {
             )}
           </section>
         </div>
-        {run && (
+        {panel && (
+          <div
+            className={cn(
+              "min-w-0 lg:flex lg:min-h-0 lg:justify-end lg:overflow-hidden",
+              // the panel keeps its width and slides in from its edge as the column opens
+              "lg:[&>*]:w-[560px] lg:[&>*]:shrink-0 lg:[&>*]:transition-[translate,opacity] lg:[&>*]:duration-[260ms] lg:[&>*]:ease-[cubic-bezier(.2,.8,.2,1)]",
+              !run && "lg:[&>*]:translate-x-6 lg:[&>*]:opacity-0",
+              run && "lg:[&>*]:starting:translate-x-6 lg:[&>*]:starting:opacity-0",
+            )}
+          >
           <RunPanel
-            run={run}
+            run={panel}
             onClose={() => select(undefined)}
             onStep={step}
             onOpen={(r) => {
@@ -445,6 +475,7 @@ export default function Journal() {
             view={stepsView}
             onView={(v) => setParams({ steps: v === "tree" ? null : v })}
           />
+          </div>
         )}
       </div>
       {sheet && (
