@@ -317,7 +317,9 @@ function wake() {
 
 // A cube moves only while something happens: working turns all the time; idle rests at once; broken
 // rests after its shake, done after it settles; waiting rests between its hops. A resting cube is one
-// still frame, woken by a timer for a blink or the next hop, or by the pointer over its card.
+// still frame, woken by a timer for a blink or the next hop, or by the pointer over its card. A blink
+// redraws the eyes alone. A small waiting cube hops by CSS ([data-hop] in cube.css): its hop is a pixel,
+// the compositor moves it and the page does not redraw.
 const SETTLE: Partial<Record<CubeState, number>> = { idle: 0, broken: 0.7, done: 1.3 };
 const HOP = 2.6;
 const HOP_LEN = 0.55;
@@ -347,11 +349,13 @@ class Animator {
   private blinkFrom = -1; // a blink of a resting cube under way, from this clock
   private timer = 0;
   private host: Element;
+  private svg: SVGSVGElement;
   private visible = true;
   private reduce: MediaQueryList;
   private io: IntersectionObserver;
 
   constructor(svg: SVGSVGElement, state: CubeState, compact: boolean, private still: boolean) {
+    this.svg = svg;
     const q = <T extends Element>(s: string, root: ParentNode = svg) => Array.from(root.querySelectorAll<T>(s));
     this.els = {
       clip: svg.querySelector("[data-clip]")!,
@@ -409,12 +413,16 @@ class Animator {
   private can() {
     return this.visible && !document.hidden && !this.reduce.matches && !this.still && !STILL.includes(this.state);
   }
+  // a small waiting cube hops by CSS
+  private cssHop() {
+    return this.state === "waiting" && this.look === LOOK.compact;
+  }
   // seconds until the cube has to move again: 0 – now, Infinity – not by itself
   private due(): number {
     if (this.hovered || this.state === "working" || this.blinkFrom >= 0) return 0;
     const t = this.time() - this.since;
     if (t < this.fade) return 0;
-    if (this.state === "waiting") {
+    if (this.state === "waiting" && !this.cssHop()) {
       const phase = this.time() % HOP;
       return phase < HOP_LEN ? 0 : HOP - phase;
     }
@@ -422,6 +430,8 @@ class Animator {
   }
   private update = () => {
     window.clearTimeout(this.timer);
+    // an attribute React does not own: a class would be wiped when the card renders again
+    this.svg.toggleAttribute("data-hop", this.can() && this.cssHop() && !this.hovered);
     if (!this.can()) {
       live.delete(this);
       this.now = this.rest();
@@ -460,6 +470,7 @@ class Animator {
   setCompact(c: boolean) {
     this.look = c ? LOOK.compact : LOOK.full;
     this.draw(this.now);
+    this.update();
   }
   setStill(still: boolean) {
     this.still = still;
@@ -467,8 +478,8 @@ class Animator {
   }
 
   step(now: number) {
-    // a small cube moves at 20 frames a second: the eye does not tell, the page does; a blink gets every frame
-    const fps = this.look === LOOK.compact && this.blinkFrom < 0 ? 20 : 120;
+    // a small cube moves and blinks at 20 frames a second: the eye does not tell, the page does
+    const fps = this.look === LOOK.compact ? 20 : 120;
     if (now - this.lastDraw < 1 / (fps + 1)) return;
     this.lastDraw = now;
     this.clock = now - this.t0;
@@ -482,17 +493,31 @@ class Animator {
         return;
       }
       this.now = { ...this.rest(), blink: 0, open: this.rest().open * (1 - sin((Math.PI * Math.min(b, 0.17)) / 0.17) ** 2) };
-      this.draw(this.now);
+      this.drawEyes(this.now);
       return;
     }
     // working: a finished quarter turn starts the next one from zero – the cube looks the same after a
     // quarter turn, and the face is on the front side again; nothing to move
-    const settled = !this.hovered && t >= (SETTLE[this.state] ?? Infinity);
+    const settled = !this.hovered && t >= (SETTLE[this.state] ?? (this.cssHop() ? 0 : Infinity));
     const target = settled ? this.rest() : pose(this.state, t, this.clock);
     const k = t / this.fade;
     this.now = k < 1 ? blend(this.from, target, inOut(k)) : target;
     this.draw(this.now);
     if (this.due() !== 0) this.update();
+  }
+
+  // a blink of a resting cube: only the eyes change, the sides and the face stay where they are
+  private drawEyes(p: Pose) {
+    const L = this.look;
+    const h = Math.max(0.3 * L.eyeW, L.eyeH * p.open * (1 - p.happy));
+    const cy = L.eyeY + p.gy * L.gazeY;
+    for (const f of this.els.faces) {
+      if (f.g.getAttribute("display") === "none") continue;
+      for (const eye of f.eyes) {
+        set(eye, "y", r2(cy - h / 2));
+        set(eye, "height", r2(h));
+      }
+    }
   }
 
   private draw(p: Pose) {
