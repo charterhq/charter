@@ -8,7 +8,7 @@ import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type Agent
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
-import { Later } from "./later";
+import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import type { Connection, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, type AgentRow, type WaitRow } from "./types";
@@ -21,6 +21,8 @@ import "./topo.css";
 // Objects, Access – and the dialogs. A view: data through props.
 
 type Tab = "overview" | "objects" | "access" | "package" | "versions";
+// what the core did not answer: the tab that needs it says so instead of waiting for ever
+export type Failed = Partial<Record<"topo" | "access" | "flow" | "objects" | "versions" | "files", boolean>>;
 
 export function AgentPage({
   agent,
@@ -46,7 +48,11 @@ export function AgentPage({
   onStage: onStageProp,
   onObject,
   onReadFile,
+  failed = {},
+  onRetry,
 }: {
+  failed?: Failed;
+  onRetry?: () => void;
   onReadFile?: (path: string) => void;
   stage?: string;
   onStage?: (s?: string) => void;
@@ -182,6 +188,8 @@ export function AgentPage({
                     : undefined
                 }
               />
+            ) : failed.topo && !topo ? (
+              <LoadFailed onRetry={onRetry} className="min-h-[22rem]" />
             ) : (
               <div className="grid min-h-[22rem] place-items-center">
                 <Later>
@@ -204,10 +212,28 @@ export function AgentPage({
             )}
           </TabsContent>
           <TabsContent value="objects" className="pt-5">
-            <ObjectsTab objects={objects} topo={topo} nodes={nodes} stats={flow} stage={stage} onStage={setStage} onObject={onObject} />
+            {failed.topo && !topo ? (
+              <LoadFailed onRetry={onRetry} />
+            ) : (
+              <ObjectsTab
+                objects={objects}
+                topo={topo}
+                nodes={nodes}
+                stats={flow}
+                stage={stage}
+                onStage={setStage}
+                onObject={onObject}
+                failed={(failed.flow && !flow) || (failed.objects && !objects)}
+                onRetry={onRetry}
+              />
+            )}
           </TabsContent>
           <TabsContent value="package" className="pt-5">
-            {files ? <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} onRead={onReadFile} /> : <Waiting />}
+            {files ? (
+              <PackageTab key={pkgFile} files={files} version={agent.version} start={pkgFile} onRead={onReadFile} />
+            ) : (
+              <Waiting failed={failed.files} onRetry={onRetry} />
+            )}
           </TabsContent>
           <TabsContent value="versions" className="pt-5">
             {versions ? (
@@ -219,7 +245,7 @@ export function AgentPage({
                 }}
               />
             ) : (
-              <Waiting />
+              <Waiting failed={failed.versions} onRetry={onRetry} />
             )}
           </TabsContent>
           <TabsContent value="access" className="pt-5">
@@ -236,7 +262,7 @@ export function AgentPage({
               }}
             />
             <div className="mt-8">
-              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting />}
+              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
             </div>
           </TabsContent>
         </Tabs>
@@ -246,8 +272,10 @@ export function AgentPage({
   );
 }
 
-// Waiting is a tab whose answers are not in yet: its place, and the cube only when the wait has lasted
-function Waiting() {
+// Waiting is a tab whose answers are not in yet: its place, and the cube only when the wait has lasted;
+// an answer the core refused – the failure in the same place
+function Waiting({ failed, onRetry }: { failed?: boolean; onRetry?: () => void }) {
+  if (failed) return <LoadFailed onRetry={onRetry} />;
   return (
     <div className="grid min-h-[16rem] place-items-center">
       <Later>

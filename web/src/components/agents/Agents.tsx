@@ -6,7 +6,7 @@ import { AgentsView } from "./AgentsView";
 import { usePoll } from "./poll";
 import type { Connection } from "./topo-data";
 import type { AgentRow, WaitRow } from "./types";
-import { useT } from "@/i18n";
+import { formatTime, useT } from "@/i18n";
 import {
   accounts as listAccounts,
   agents as listAgents,
@@ -29,6 +29,7 @@ import { replaceParams, setParams, useSearch } from "@/lib/url";
 
 let shown: AgentRow[] | undefined;
 let shownWaits: { waits: WaitRow[]; total: number } | undefined;
+let shownAt: string | undefined;
 
 // openWait leads to where a wait is answered, as now: its object (a draft of the builder's view), or the
 // run in the journal when it has no object.
@@ -64,7 +65,8 @@ export default function Agents() {
   const open = useSearch().get("agent");
   const poll = usePoll(listAgents, []);
   // the waits beside the agents, asked as often: one answered by someone else is gone within a beat
-  const waitPoll = usePoll(() => listWaits(), []);
+  // only while the box is seen: the page of an agent asks for its own waits
+  const waitPoll = usePoll(() => listWaits(), [], { enabled: !open });
   const waitsNow = waitPoll.data ?? shownWaits;
   useEffect(() => {
     if (waitPoll.data) shownWaits = waitPoll.data;
@@ -79,7 +81,10 @@ export default function Agents() {
   const waitsIn = !!waitsNow || !!waitPoll.error || late;
   const rows = poll.data?.agents && waitsIn ? poll.data.agents : shown;
   useEffect(() => {
-    if (poll.data) shown = poll.data.agents;
+    if (poll.data) {
+      shown = poll.data.agents;
+      shownAt = new Date().toISOString();
+    }
   }, [poll.data]);
   // the page of one agent does not wait for the waits of the box
   const agent = open ? (poll.data?.agents ?? shown)?.find((a) => a.name === open) : undefined;
@@ -133,6 +138,8 @@ export default function Agents() {
           onOpenWait={openWait}
           platform={platform}
           failed={!!poll.error && !rows}
+          // the core stopped answering after the box was drawn: the cubes stay, said as of when
+          stale={poll.error && rows && shownAt ? formatTime(shownAt) : undefined}
           onRetry={refresh}
           onOpen={(n) => setParams({ agent: n }, true)}
           onPoint={(a) => prefetchAgent(a.name, a.digest ?? "")}

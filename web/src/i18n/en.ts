@@ -362,6 +362,7 @@ export const en = {
     nothingFound: "No agent matches the search or the filters",
     reset: "Reset filters",
     failed_: "The agents didn't load",
+    stale: (time: string) => `The core does not answer: the agents as of ${time}`,
     retry: "Try again",
     waitsTitle: "Waiting for you",
     waitsMore: (n: number) => `and ${n} more`,
@@ -435,6 +436,8 @@ export const en = {
     journal: "Open the runs in the journal",
   },
   agentUi: {
+    loadFailed: "The core did not answer",
+    retry: "Try again",
     close: "Close",
     connections: "Connections",
     version: (v: string) => `version ${v}`,

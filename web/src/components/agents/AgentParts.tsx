@@ -4,6 +4,7 @@ import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Cube, CUBE_COLORS, cubeColor } from "./Cube";
+import { LoadFailed } from "./later";
 import { NodeRail } from "./NodeRail";
 import { ObjectFlow } from "./ObjectFlow";
 import type { Connection, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
@@ -106,8 +107,13 @@ export function ObjectsTab({
   stage,
   onStage,
   onObject,
+  failed,
+  onRetry,
 }: {
   onObject?: (id: string) => void;
+  // the flow or the list did not come: said so in their place
+  failed?: boolean;
+  onRetry?: () => void;
   // undefined: not answered yet
   objects?: ObjectRow[];
   topo?: Topology;
@@ -121,6 +127,7 @@ export function ObjectsTab({
   const o = u.flow;
   if (topo && !topo.object) return <p className="py-10 text-center text-[14px] text-faint">{u.noObject}</p>;
   // the graph, the funnel and the list come in one frame: until all three answered, their place waits
+  if (failed && topo?.object) return <LoadFailed onRetry={onRetry} className="min-h-[24rem]" />;
   if (!topo?.object || !objects || !stats) return <div className="min-h-[24rem]" aria-busy="true" />;
   const title = (id: string) => topo.object?.stages.find((s) => s.id === id)?.title;
   const shown = stage ? objects.filter((x) => x.stage === stage) : objects;

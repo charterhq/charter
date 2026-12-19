@@ -1,4 +1,4 @@
-import { ChevronDown, Layers, Search, X } from "lucide-react";
+import { ChevronDown, CircleAlert, Layers, Search, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -34,6 +34,7 @@ export function AgentsView({
   waits,
   platform,
   failed,
+  stale,
   onRetry,
   onOpen,
   onPoint,
@@ -46,6 +47,8 @@ export function AgentsView({
   waits: WaitRow[];
   platform: boolean;
   failed?: boolean;
+  // the time of the agents shown when the core stopped answering after them
+  stale?: string;
   onRetry?: () => void;
   onOpen?: (name: string) => void;
   // pointing at an agent: its page can be asked for ahead
@@ -118,6 +121,12 @@ export function AgentsView({
       <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
         <h1 className="text-xl font-semibold tracking-tight">{v.title}</h1>
         <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{platform ? v.hintPlatform : v.hint}</p>
+        {stale && (
+          <p role="status" className="mt-4 flex items-center gap-2 rounded-[10px] bg-warning/10 px-3 py-2 text-[13px] text-warning">
+            <CircleAlert size={14} className="shrink-0" />
+            {v.stale(stale)}
+          </p>
+        )}
 
         {waits.length > 0 && <Waits waits={waits} total={waitsTotal ?? waits.length} onOpen={onOpenWait} />}
 

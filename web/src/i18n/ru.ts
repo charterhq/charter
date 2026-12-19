@@ -369,6 +369,7 @@ export const ru: Messages = {
     nothingFound: "Под поиск и фильтры ни один агент не подходит",
     reset: "Сбросить фильтры",
     failed_: "Агенты не загрузились",
+    stale: (time: string) => `Ядро не отвечает: агенты на ${time}`,
     retry: "Попробовать снова",
     waitsTitle: "Ждут тебя",
     waitsMore: (n: number) => `и еще ${n}`,
@@ -442,6 +443,8 @@ export const ru: Messages = {
     journal: "Открыть прогоны в журнале",
   },
   agentUi: {
+    loadFailed: "Ядро не ответило",
+    retry: "Повторить",
     close: "Закрыть",
     connections: "Подключения",
     version: (v: string) => `версия ${v}`,

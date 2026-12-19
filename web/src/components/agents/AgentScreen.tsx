@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AgentPage } from "./AgentPage";
+import { AgentPage, type Failed } from "./AgentPage";
 import { loadHighlight } from "./code";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
@@ -90,6 +90,10 @@ export function AgentScreen({
     if (waitPoll.data) snap.waits = waitPoll.data.waits;
   }, [snap, page.data, waitPoll.data]);
   const digest = pageData?.digest ?? row.digest ?? "";
+  // what the core did not answer, per tab; "try again" clears it and asks every one of them again
+  const [failed, setFailed] = useState<Failed>({});
+  const [retry, setRetry] = useState(0);
+  const fail = (k: keyof Failed, on: boolean) => setFailed((f) => (!!f[k] === on ? f : { ...f, [k]: on }));
 
   // the tree and the access of the version: kept while the next digest is asked
   const [topoAt, setTopoAt] = useState(snap.topo);
@@ -97,17 +101,29 @@ export function AgentScreen({
   useEffect(() => {
     let live = true;
     if (topoAt?.digest !== digest)
-      void topology(name).then((doc) => live && setTopoAt((snap.topo = { digest, doc })), () => {});
+      void topology(name).then(
+        (doc) => {
+          if (!live) return;
+          setTopoAt((snap.topo = { digest, doc }));
+          fail("topo", false);
+        },
+        () => live && fail("topo", true),
+      );
+    // an access that did not come is not an empty one: the tree would show every system as reachable
     if (accessAt?.digest !== digest)
       void agentAccess(name).then(
-        (list) => live && setAccessAt((snap.access = { digest, list })),
-        () => live && setAccessAt((snap.access = { digest, list: [] })),
+        (list) => {
+          if (!live) return;
+          setAccessAt((snap.access = { digest, list }));
+          fail("access", false);
+        },
+        () => live && fail("access", true),
       );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, digest]);
+  }, [name, digest, retry]);
   const topo = topoAt?.doc;
   const access = accessAt?.list;
 
@@ -122,26 +138,35 @@ export function AgentScreen({
     if (!hasObject || flowAt?.digest === digest) return;
     let live = true;
     void Promise.all((["24h", "7d", "30d"] as const).map((p) => agentFlow(name, p))).then(
-      ([day, week, month]) => live && setFlowAt((snap.flow = { digest, stats: { ...week, period: "7d", periods: { "24h": day, "7d": week, "30d": month } } })),
-      () => {},
+      ([day, week, month]) => {
+        if (!live) return;
+        setFlowAt((snap.flow = { digest, stats: { ...week, period: "7d", periods: { "24h": day, "7d": week, "30d": month } } }));
+        fail("flow", false);
+      },
+      () => live && fail("flow", true),
     );
     return () => {
       live = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [name, digest, hasObject]);
+  }, [name, digest, hasObject, retry]);
   useEffect(() => {
     if (!hasObject) return;
     let live = true;
     const key = stage ?? "";
     void agentObjects(name, stage).then(
-      (o) => live && setLists((ls) => (snap.objects = { ...ls, [key]: o })),
-      () => {},
+      (o) => {
+        if (!live) return;
+        setLists((ls) => (snap.objects = { ...ls, [key]: o }));
+        fail("objects", false);
+      },
+      () => live && fail("objects", true),
     );
     return () => {
       live = false;
     };
-  }, [snap, name, stage, hasObject]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap, name, stage, hasObject, retry]);
   const objects = lists[stage ?? ""] ?? lists[""];
 
   // the package of the current version and the versions, asked again with a new version; a file is
@@ -167,22 +192,30 @@ export function AgentScreen({
     let live = true;
     asked.current.clear();
     void agentVersions(name).then(
-      (v) => live && setVersions((snap.versions = v.versions)),
-      () => live && setVersions([]),
+      (v) => {
+        if (!live) return;
+        setVersions((snap.versions = v.versions));
+        fail("versions", false);
+      },
+      // no versions is not what the core said: the tab says it did not load
+      () => live && fail("versions", true),
     );
     void versionFiles(name, version).then(
       (f) => {
         if (!live) return;
         setFiles(f);
+        fail("files", false);
         const first = f.find((x) => x.path === "agent.yml") ?? f[0];
         if (first) readFile(first.path);
       },
-      () => live && setFiles([]),
+      // an empty list would read "published before the core kept files"
+      () => live && fail("files", true),
     );
     return () => {
       live = false;
     };
-  }, [snap, name, version, digest, readFile]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [snap, name, version, digest, readFile, retry]);
   const nodes = pageData?.nodes;
   const live = useMemo<Live | undefined>(() => {
     if (!nodes) return undefined;
@@ -213,6 +246,11 @@ export function AgentScreen({
       files={files}
       versions={versions}
       onReadFile={readFile}
+      failed={failed}
+      onRetry={() => {
+        setFailed({});
+        setRetry((r) => r + 1);
+      }}
       objects={objects}
       stage={stage}
       onStage={setStage}
