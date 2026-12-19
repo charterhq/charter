@@ -1,0 +1,234 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charter.dev/schemas/v1/agent.schema.json",
+  "title": "Charter agent card",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["apiVersion", "kind", "metadata", "spec"],
+  "properties": {
+    "apiVersion": {"const": "charter.dev/v1"},
+    "kind": {"const": "Agent"},
+    "metadata": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "team", "owner", "version", "status"],
+      "properties": {
+        "name": {"$ref": "#/$defs/name"},
+        "team": {"$ref": "#/$defs/name"},
+        "owner": {"type": "string", "minLength": 1},
+        "version": {"type": "string", "pattern": "^\\d+\\.\\d+\\.\\d+(-[0-9A-Za-z.-]+)?$"},
+        "status": {"enum": ["draft", "shadow", "active", "retired"]}
+      }
+    },
+    "spec": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["description", "duties", "not_duties", "persona", "model", "data_classes", "budgets", "memory", "scenarios", "fallback", "review_every_days"],
+      "properties": {
+        "description": {"type": "string", "minLength": 1},
+        "goals": {"$ref": "#/$defs/strings"},
+        "duties": {"$ref": "#/$defs/nonEmptyStrings"},
+        "not_duties": {"$ref": "#/$defs/nonEmptyStrings"},
+        "persona": {"type": "string", "minLength": 1},
+        "persona_includes": {"$ref": "#/$defs/strings"},
+        "model": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["class"],
+          "properties": {
+            "class": {"type": "string", "minLength": 1},
+            "params": {"type": "object"}
+          }
+        },
+        "data_classes": {"type": "array", "minItems": 1, "items": {"enum": ["public", "internal", "confidential", "personal"]}},
+        "identities": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["system", "account"],
+            "properties": {"system": {"type": "string"}, "account": {"type": "string"}}
+          }
+        },
+        "tools": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["ref"],
+            "properties": {"ref": {"type": "string", "minLength": 1}, "functions": {"$ref": "#/$defs/strings"}}
+          }
+        },
+        "skills": {
+          "type": "array",
+          "description": "Skills of the agent: instructions the model follows. A folder of the package (path), or a folder of a skill source of the installation at a tag (source, path, version).",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "dependentRequired": {"source": ["version"]},
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z0-9][a-z0-9-]*$"},
+              "path": {"type": "string", "minLength": 1},
+              "source": {"type": "string", "minLength": 1},
+              "version": {"type": "string", "minLength": 1},
+              "files": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}, "description": "Files of the skill the model gets; SKILL.md by default."}
+            }
+          }
+        },
+        "functions": {
+          "type": "array",
+          "description": "Package scripts the model calls as functions script.<name>: a runner of the installation runs them in a sandbox, read only.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "description", "script", "runtime"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,55}$"},
+              "description": {"type": "string", "minLength": 1},
+              "input_schema": {"type": "object", "description": "JSON Schema of the arguments; they come to the script as JSON on stdin."},
+              "script": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                  "skill": {"type": "string", "minLength": 1, "description": "A skill of spec.skills; without it the path is in the package."},
+                  "path": {"type": "string", "minLength": 1, "description": "The script file; its whole folder goes with it."}
+                }
+              },
+              "runtime": {"type": "string", "minLength": 1, "description": "A runtime of the runners, python3 say."},
+              "argv": {"type": "array", "items": {"type": "string"}, "description": "Constant arguments of the command line."},
+              "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Environment of the script; names CHARTER_* belong to the core."},
+              "endpoints": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "HTTP endpoints of the installation the script reads through the core."},
+              "limits": {
+                "type": "object",
+                "additionalProperties": false,
+                "properties": {
+                  "timeout": {"$ref": "#/$defs/duration"},
+                  "cpu": {"$ref": "#/$defs/duration"},
+                  "memory": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"},
+                  "output": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"}
+                }
+              }
+            }
+          }
+        },
+        "knowledge": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "oneOf": [{"required": ["path"]}, {"required": ["builtin"]}],
+            "properties": {"path": {"type": "string", "minLength": 1},
+              "builtin": {"enum": ["catalog"], "description": "A document the core writes: catalog – what this installation can run, read when the model step starts."}}
+          }
+        },
+        "budgets": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["timeout", "max_steps", "max_tokens_per_run", "max_runs_per_day", "concurrency"],
+          "properties": {
+            "timeout": {"$ref": "#/$defs/duration"},
+            "max_steps": {"type": "integer", "minimum": 1},
+            "max_tool_calls": {"type": "integer", "minimum": 0},
+            "max_tokens_per_run": {"type": "integer", "minimum": 1},
+            "max_cost_per_run": {"type": "number", "exclusiveMinimum": 0},
+            "max_runs_per_day": {"type": "integer", "minimum": 1},
+            "concurrency": {"type": "integer", "minimum": 1}
+          }
+        },
+        "memory": {"enum": ["none", "thread", "object"]},
+        "object": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["schema"],
+          "properties": {
+            "schema": {"type": "string", "minLength": 1},
+            "opener": {"type": "string", "minLength": 1},
+            "stages": {
+              "type": "array",
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["id", "title"],
+                "properties": {
+                  "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]*$"},
+                  "title": {"type": "string", "minLength": 1},
+                  "artifacts": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["kind", "title"],
+                      "properties": {
+                        "kind": {"type": "string", "minLength": 1},
+                        "title": {"type": "string", "minLength": 1}
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "transitions": {"type": "array", "items": {"type": "object"}},
+            "labels": {
+              "type": "object",
+              "additionalProperties": false,
+              "properties": {"frozen": {"type": "string"}}
+            },
+            "views": {"type": "array", "items": {"type": "object"}}
+          }
+        },
+        "scenarios": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name"],
+            "properties": {"name": {"$ref": "#/$defs/name"}, "from": {"type": "string"}, "with": {"type": "object"}}
+          }
+        },
+        "fallback": {"type": "string", "minLength": 1},
+        "review_every_days": {"type": "integer", "minimum": 1, "maximum": 365},
+        "journal": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {"bodies": {"type": "boolean"}}
+        },
+        "outcomes": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "label", "polarity"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
+              "label": {"type": "string", "minLength": 1, "maxLength": 80},
+              "polarity": {"enum": ["positive", "negative", "neutral"]}
+            }
+          }
+        },
+        "exceptions": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["requirement", "reason", "until", "owner"],
+            "properties": {
+              "requirement": {"type": "string"},
+              "reason": {"type": "string"},
+              "until": {"type": "string", "format": "date"},
+              "owner": {"type": "string"}
+            }
+          }
+        }
+      }
+    }
+  },
+  "$defs": {
+    "name": {"type": "string", "pattern": "^[a-z][a-z0-9-]{0,62}$"},
+    "duration": {"type": "string", "pattern": "^([0-9]+(ms|s|m|h))+$"},
+    "strings": {"type": "array", "items": {"type": "string", "minLength": 1}},
+    "nonEmptyStrings": {"type": "array", "minItems": 1, "items": {"type": "string", "minLength": 1}}
+  }
+}

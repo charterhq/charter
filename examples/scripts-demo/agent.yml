@@ -1,0 +1,48 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: scripts-demo
+  team: demo
+  owner: jane.doe
+  version: 1.2.0
+  status: shadow
+spec:
+  description: counts the words of a text with a package script and reads a page of a system through the core
+  duties:
+    - calls the script wordcount for the text and answers with its result
+    - reads a page of the endpoint demo with the script netprobe and says what the core refused
+  not_duties:
+    - does not count words itself, the script does
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0}
+  data_classes: [internal]
+  tools: []
+  functions:
+    - name: wordcount
+      description: "Counts the words of a text and finds the longest one. Arguments: {\"text\": \"...\"}."
+      input_schema:
+        type: object
+        required: [text]
+        properties: {text: {type: string, maxLength: 100000}}
+      script: {path: scripts/wordcount.py}
+      runtime: python3
+      limits: {timeout: 10s, cpu: 5s, memory: 64Mi, output: 64Ki}
+    - name: netprobe
+      description: "Reads a page of the endpoint demo and tries requests the core refuses. Arguments: {\"page\": \"/path\", \"away\": \"/path\"}."
+      input_schema:
+        type: object
+        required: [page, away]
+        properties: {page: {type: string}, away: {type: string}}
+      script: {path: scripts/netprobe.py}
+      runtime: python3
+      endpoints: [demo]
+      limits: {timeout: 30s, cpu: 5s, memory: 64Mi, output: 64Ki}
+  budgets: {timeout: 120s, max_steps: 4, max_tool_calls: 3, max_tokens_per_run: 8000, max_runs_per_day: 100, concurrency: 2}
+  memory: none
+  scenarios:
+    - name: count
+    - name: probe
+  fallback: the text is left without a count
+  review_every_days: 90

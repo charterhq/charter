@@ -1,0 +1,153 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/schema"
+)
+
+// Events of package scripts. They are written every time, not once per attempt: a limit hit twice is
+// two facts.
+const (
+	EventScriptCall          = "tool.script_call"
+	EventScriptLimit         = "tool.script_limit"
+	EventScriptBusy          = "tool.script_busy"
+	EventScriptRunnerMissing = "tool.script_runner_missing"
+	EventScriptAborted       = "tool.script_aborted"
+	EventScriptDenied        = "tool.script_denied"
+	EventScriptNet           = "tool.script_net"
+)
+
+// Reasons a script call is refused before it is queued.
+const (
+	ReasonSourceObject    = "source_object"
+	ReasonNoPool          = "no_pool"
+	ReasonEndpointUnknown = "endpoint_unknown"
+)
+
+// Scripts runs package scripts: a queue of calls the runners take (internal/scripts).
+type Scripts interface {
+	// Call runs a script for the scope with checked arguments and returns its outcome. An error is a
+	// failure of the core (the database), not of the script.
+	Call(ctx context.Context, s driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (ScriptOutcome, error)
+	// MaxArgs bounds the arguments of a call.
+	MaxArgs() int64
+}
+
+// ScriptOutcome is how a call ended. Failure is empty on success; otherwise a code of contracts/package.md
+// (exit, limit, busy, runner_missing, aborted) and Text is what the model reads.
+type ScriptOutcome struct {
+	Output  json.RawMessage
+	Failure string
+	Text    string
+	// Events are journal events of the call: kind and fields.
+	Events []ScriptEvent
+}
+
+// ScriptEvent is an event of a script call.
+type ScriptEvent struct {
+	Kind string
+	Data map[string]any
+}
+
+// SetScripts gives the guard the queue of script calls; nil turns scripts off.
+func (g *Guard) SetScripts(s Scripts) { g.cfg.Scripts = s }
+
+func isScript(tool string) bool {
+	ref, _ := integration.SplitTool(tool)
+	return ref == integration.ScriptRef
+}
+
+// scriptOf finds a declared function of the scope that the agent may call: the agent is in a pool,
+// the scope declares it, a version a model wrote does not run scripts of the package.
+func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, events bool) (driver.ScriptFunction, error) {
+	_, name := integration.SplitTool(tool)
+	if !declared(s, tool) {
+		if events {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": integration.ReasonNotDeclared})
+		}
+		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
+	}
+	i := slices.IndexFunc(s.Functions, func(f driver.ScriptFunction) bool { return f.Name == name })
+	if i < 0 || g.cfg.Scripts == nil || len(g.snapshot().PoolsOf(s.Agent)) == 0 || s.Via == driver.ViaAction {
+		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonNoPool}
+	}
+	f := s.Functions[i]
+	if !g.endpointsOpen(s.Agent, f) {
+		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonEndpointUnknown}
+	}
+	if f.FromPackage && f.FromObject {
+		if events {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": ReasonSourceObject})
+		}
+		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonSourceObject}
+	}
+	return f, nil
+}
+
+// endpointsOpen says whether every endpoint the function reads is in the registry and lets the agent in:
+// a function that would be refused on its first request is not offered at all.
+func (g *Guard) endpointsOpen(agent string, f driver.ScriptFunction) bool {
+	snap := g.snapshot()
+	for _, name := range f.Endpoints {
+		e := snap.Endpoints[name]
+		if e == nil || !e.Admits(agent) {
+			return false
+		}
+	}
+	return true
+}
+
+// scriptDefs are the functions script.* or script.<name> of the scope offers the model.
+func (g *Guard) scriptDefs(s driver.ToolScope, decl string) []driver.ToolDef {
+	if g.cfg.Scripts == nil || s.Via == driver.ViaAction || len(g.snapshot().PoolsOf(s.Agent)) == 0 {
+		return nil
+	}
+	_, name := integration.SplitTool(decl)
+	var out []driver.ToolDef
+	for _, f := range s.Functions {
+		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) || !g.endpointsOpen(s.Agent, f) {
+			continue
+		}
+		out = append(out, g.def(integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,
+			InputSchema: f.InputSchema, ReadOnlyHint: true}))
+	}
+	return out
+}
+
+// callScript checks the arguments of a script and runs it.
+func (g *Guard) callScript(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	f, err := g.scriptOf(ctx, s, tool, true)
+	if err != nil {
+		return nil, err
+	}
+	if len(args) == 0 {
+		args = json.RawMessage(`{}`)
+	}
+	if n := g.cfg.Scripts.MaxArgs(); n > 0 && int64(len(args)) > n {
+		return nil, &driver.ToolError{Text: fmt.Sprintf("the arguments are %d bytes, at most %d", len(args), n)}
+	}
+	if len(f.InputSchema) > 0 {
+		if problems := schema.Check(f.InputSchema, args); len(problems) > 0 {
+			return nil, &driver.ToolError{Text: "the arguments do not match the schema: " + strings.Join(problems, "; ")}
+		}
+	}
+	out, err := g.cfg.Scripts.Call(ctx, s, f, args)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(err.Error()))
+	}
+	for _, ev := range out.Events {
+		ev.Data["function"] = tool
+		g.event(ctx, s, ev.Kind, ev.Data)
+	}
+	if out.Failure != "" {
+		return nil, &driver.ToolError{Text: clip(g.mask(out.Text), maxErrorText)}
+	}
+	return g.cfg.Masker.JSON(out.Output), nil
+}

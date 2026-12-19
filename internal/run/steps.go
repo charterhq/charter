@@ -1,0 +1,1298 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/render"
+	"github.com/charterhq/charter/internal/schema"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+const (
+	stepMaxAttempts = 5
+	// timeoutPrefix marks a model timeout in the errors River keeps of a job: the second one in the
+	// same stage fails the run instead of a repeat, which would most likely time out again.
+	timeoutPrefix          = "timeout: "
+	defaultApprovalTimeout = 24 * time.Hour
+	validationPrefix       = "validation: "
+)
+
+type stepArgs struct {
+	RunID string `json:"run_id"`
+}
+
+func (stepArgs) Kind() string { return "charter_run_step" }
+
+func (stepArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: stepMaxAttempts} }
+
+type deadlineArgs struct {
+	WaitID string `json:"wait_id"`
+}
+
+func (deadlineArgs) Kind() string { return "charter_wait_deadline" }
+
+type shipArgs struct{}
+
+func (shipArgs) Kind() string { return "charter_journal_ship" }
+
+// runRow is a run with its scenario, as a step sees it.
+type runRow struct {
+	ID         uuid.UUID
+	Agent      string
+	Version    string
+	Scenario   string
+	Connection string
+	State      State
+	Status     string
+	Env        Envelope
+	ObjectKey  string
+	IdemKey    string
+	Input      json.RawMessage
+	Output     json.RawMessage
+	Usage      driver.Usage
+	Error      string
+	ReceivedAt time.Time
+	StartedAt  *time.Time
+	Scn        Scenario
+	Identities map[string]string
+	// Params and Docs are what the run knows beyond its input: the scenario parameters for its
+	// connection and the knowledge files of the agent and the connection.
+	Params map[string]any
+	Docs   []Doc
+	// StageSeq, StageAttempt and StageEntry are the open row of the stage in run_steps; zero without one.
+	StageSeq     int64
+	StageAttempt int
+	StageEntry   int
+	// SubSteps is how many steps under the stages the run has recorded: its limit is 10 000.
+	SubSteps int
+	// BodyBytes is the size of the bodies of steps the run has kept: its limit is MaxRunBodies.
+	// BodiesFull says an earlier stage hit that limit and warned: nothing more is kept.
+	BodyBytes  int64
+	BodiesFull bool
+	// OutcomeSaid is the result the model named in its last attempt; nil when it named none.
+	OutcomeSaid *string
+	// Stopped says the platform stopped the run (event run.cancelled): who and why. A cancelled status
+	// without it is a rejected, expired or superseded approval, which tells nobody.
+	Stopped                  bool
+	StoppedBy, StoppedReason string
+	// UnknownCalls are the functions of calls whose outcome is unknown, for the notice of a stop.
+	UnknownCalls string
+}
+
+func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
+	var r runRow
+	var env, scn, ids, conn []byte
+	err := e.pool.QueryRow(ctx, `
+		SELECT r.id, r.agent, v.version, r.scenario, r.connection, r.state, r.status, r.envelope,
+		       r.object_key, r.idempotency_key, r.input, r.output,
+		       r.tokens_in, r.tokens_out, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.model_calls, r.cost,
+		       r.cost_unknown, r.model, r.provider, r.finish_reason, r.error,
+		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
+		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
+		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
+		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0),
+		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage'),
+		       (SELECT coalesce(sum(octet_length(coalesce(b.input, '')) + octet_length(coalesce(b.output, ''))), 0)
+		        FROM run_step_bodies b WHERE b.run_id = r.id),
+		       EXISTS (SELECT 1 FROM journal_events j WHERE j.run_id = r.id AND j.kind = 'run.warning'
+		               AND j.data ->> 'reason' = 'bodies_limit'),
+		       r.outcome_said,
+		       c.data IS NOT NULL, coalesce(c.data ->> 'by', ''), coalesce(c.data ->> 'reason', ''),
+		       coalesce((SELECT string_agg(DISTINCT f, ', ') FROM (
+		                 SELECT u.data ->> 'function' AS f FROM journal_events u
+		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'
+		                 UNION -- a writing call still running when the stop came: its cut is not written yet
+		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), '')
+		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
+		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
+		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
+		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j
+		                   WHERE j.run_id = r.id AND j.kind = 'run.cancelled' ORDER BY j.id LIMIT 1) c ON true
+		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
+		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
+		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
+		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid,
+		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls)
+	if err != nil {
+		return r, err
+	}
+	var idents []Identity
+	if err := json.Unmarshal(ids, &idents); err != nil {
+		return r, fmt.Errorf("decode identities: %w", err)
+	}
+	for _, i := range idents {
+		if r.Identities == nil {
+			r.Identities = map[string]string{}
+		}
+		r.Identities[i.System] = i.Account
+	}
+	if err := json.Unmarshal(env, &r.Env); err != nil {
+		return r, fmt.Errorf("decode envelope: %w", err)
+	}
+	if err := json.Unmarshal(scn, &r.Scn); err != nil {
+		return r, fmt.Errorf("decode scenario: %w", err)
+	}
+	var c *Connection
+	if err := json.Unmarshal(conn, &c); err != nil {
+		return r, fmt.Errorf("decode connection: %w", err)
+	}
+	r.Params, r.Docs = runContext(r.Scn, c)
+	return r, nil
+}
+
+// runContext: the parameters a scenario runs with for a connection and the knowledge it sees,
+// the agent's files first, then the team's.
+func runContext(s Scenario, c *Connection) (map[string]any, []Doc) {
+	params, docs := s.Params, slices.Clone(s.Knowledge)
+	if c != nil {
+		if p, ok := c.ScenarioParams[s.Name]; ok {
+			params = p
+		}
+		docs = append(docs, c.Knowledge...)
+	}
+	return params, docs
+}
+
+func (r runRow) target() driver.Target {
+	if r.Env.Reply != nil {
+		return *r.Env.Reply
+	}
+	return driver.Target{}
+}
+
+// outcome of a step: where the run goes next and what to write with the transition.
+type outcome struct {
+	next    State
+	status  string
+	errText string
+	apply   func(ctx context.Context, tx pgx.Tx) error
+	stay    bool // the step parked the run itself (approval wait)
+	// usage is what a model stage that ends without apply consumed: settled before the transition
+	usage *stepError
+}
+
+type stepWorker struct {
+	river.WorkerDefaults[stepArgs]
+	e *Engine
+}
+
+func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
+	e := w.e
+	id, err := uuid.Parse(job.Args.RunID)
+	if err != nil {
+		return river.JobCancel(err)
+	}
+	r, err := e.load(ctx, id)
+	if err != nil {
+		return err
+	}
+	if r.State == Done {
+		return nil
+	}
+	if r.StageSeq == 0 || r.StageAttempt != job.Attempt {
+		if err := e.openStage(ctx, &r, job.Attempt); err != nil {
+			return err
+		}
+	}
+	started := e.now()
+	sw := e.newStepWriter(r)
+	out, stepErr := e.step(ctx, r, sw)
+	sw.drain(ctx) // the ends of the last steps, before anything settles the stage
+	var snooze *river.JobSnoozeError
+	if errors.As(stepErr, &snooze) {
+		sw.warnUnflushed()
+		return stepErr // waiting its turn is not a failed attempt
+	}
+	if stepErr != nil {
+		timeout := r.State == Modeling && isTimeout(ctx, stepErr) // the rule of a model timeout, not of a slow channel
+		again := timeout && timedOutBefore(job.Errors)
+		if (job.Attempt < job.MaxAttempts && !again) || r.State == Recording {
+			e.closeStage(ctx, r, sw, stepErr)
+			if timeout {
+				return fmt.Errorf(timeoutPrefix+"%w", stepErr)
+			}
+			return stepErr
+		}
+		// Out of attempts, or a second timeout: the run fails and still reaches the journal.
+		text := fmt.Sprintf("%s: %v", r.State, stepErr)
+		if timeout {
+			text = fmt.Sprintf("%s: model timeout: %v, %d attempts", r.State, stepErr, job.Attempt)
+		}
+		out = outcome{next: Recording, status: StatusFailed, errText: text}
+		var se *stepError
+		if errors.As(stepErr, &se) {
+			out.usage = se
+		}
+	}
+	if out.stay {
+		sw.warnUnflushed()
+		return nil
+	}
+	if ctx.Err() != nil {
+		// the step limit ended the job's context: the outcome is still written, or River would repeat
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
+		defer cancel()
+	}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if out.apply != nil {
+		if err := out.apply(ctx, tx); err != nil {
+			return err
+		}
+	}
+	if out.usage != nil {
+		if err := e.reconcile(ctx, tx, r, sw, out.usage.usage, out.usage.err); err != nil {
+			return err
+		}
+	}
+	if err := sw.flush(ctx, tx); err != nil {
+		return err
+	}
+	if err := e.transition(ctx, tx, r.ID, r.State, out.next, out.status, out.errText, started, job.Attempt); err != nil {
+		if errors.Is(err, errStale) {
+			return nil
+		}
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// openStage starts the row of the stage for this attempt: the first attempt of a stage has it from
+// the transition into it; a repeated attempt, or an attempt after a crashed process, gets a new row of
+// the same entry, and whatever the crashed attempt left open is interrupted.
+func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `
+		UPDATE run_steps SET status = 'interrupted', finished_at = now(), updated_at = now()
+		WHERE run_id = $1 AND status = 'running'`, r.ID); err != nil {
+		return err
+	}
+	entry := r.StageEntry
+	err = tx.QueryRow(ctx, `
+		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+		SELECT $1, $2, $3, CASE WHEN $4 > 0 THEN $4 ELSE coalesce(max(entry), 1) END, 'running', now(), NULL
+		FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2
+		RETURNING seq, entry`, r.ID, r.State, attempt, entry).Scan(&r.StageSeq, &r.StageEntry)
+	if err != nil {
+		return err
+	}
+	r.StageAttempt = attempt
+	return tx.Commit(ctx)
+}
+
+// closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
+// attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s, and
+// touches only its own stage and the steps under it: a stopped run may have opened the next stage already.
+func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
+	status := stepFailed
+	if ctx.Err() != nil {
+		status = stepInterrupted
+	}
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
+	defer cancel()
+	err := pgx.BeginFunc(wctx, e.pool, func(tx pgx.Tx) error {
+		var se *stepError
+		if errors.As(stepErr, &se) {
+			if err := e.reconcile(wctx, tx, r, w, se.usage, se.err); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(wctx, `
+			UPDATE run_steps
+			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
+			    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
+			    finished_at = now(), updated_at = now()
+			WHERE run_id = $1 AND status = 'running' AND seq IN (
+				WITH RECURSIVE tree AS (
+					SELECT seq FROM run_steps WHERE run_id = $1 AND seq = $2
+					UNION ALL
+					SELECT s.seq FROM run_steps s JOIN tree t ON s.parent_seq = t.seq WHERE s.run_id = $1)
+				SELECT seq FROM tree)`, r.ID, r.StageSeq, status, e.mask.String(stepErr.Error())); err != nil {
+			return err
+		}
+		return w.flush(wctx, tx)
+	})
+	if err != nil {
+		var se *stepError
+		errors.As(stepErr, &se)
+		var u driver.Usage
+		if se != nil {
+			u = se.usage
+		}
+		e.log.Warn("journal: close the stage of a failed attempt", "run_id", r.ID, "state", r.State, "err", err,
+			"input_tokens", u.InputTokens, "output_tokens", u.OutputTokens, "cost", u.Cost)
+	}
+}
+
+// isTimeout says a step failed because the model did not answer in time: the driver says so, or the
+// step limit ended the job's context.
+func isTimeout(ctx context.Context, err error) bool {
+	return errors.Is(err, driver.ErrTimeout) ||
+		(errors.Is(err, context.DeadlineExceeded) && errors.Is(ctx.Err(), context.DeadlineExceeded))
+}
+
+// timedOutBefore says an earlier attempt of the job ended in a model timeout.
+func timedOutBefore(errs []rivertype.AttemptError) bool {
+	for _, e := range errs {
+		if strings.HasPrefix(e.Error, timeoutPrefix) {
+			return true
+		}
+	}
+	return false
+}
+
+// finalWriteTimeout bounds the write of a step's outcome after the step's own context ended.
+const finalWriteTimeout = 10 * time.Second
+
+// stepWriteTimeout bounds a write of the journal outside the transition, waiting for a connection included.
+const stepWriteTimeout = 2 * time.Second
+
+func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	switch r.State {
+	case Accepted:
+		return outcome{next: Filtering, apply: func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE runs SET started_at = coalesce(started_at, now()) WHERE id = $1`, r.ID)
+			return err
+		}}, nil
+	case Filtering:
+		return e.filter(ctx, r)
+	case Preparing:
+		if r.Scn.Transition != nil {
+			return e.prepareTransition(ctx, r)
+		}
+		input := r.Env.Payload
+		switch {
+		case r.Env.Conversation != nil:
+			var err error
+			if input, err = e.conversationInput(ctx, r); err != nil {
+				return outcome{}, err
+			}
+		case r.Env.Trigger.Type == TriggerObject:
+			var err error
+			if input, err = e.objectRunInput(ctx, r); err != nil {
+				return outcome{}, err
+			}
+		}
+		if len(r.Scn.InputSchema) > 0 {
+			if problems := schema.Check(r.Scn.InputSchema, input); len(problems) > 0 {
+				return outcome{next: Recording, status: StatusFailed,
+					errText: "input does not match input_schema: " + strings.Join(problems, "; ")}, nil
+			}
+		}
+		return outcome{next: Modeling, apply: func(ctx context.Context, tx pgx.Tx) error {
+			_, err := tx.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(e.mask.JSON(input)))
+			return err
+		}}, nil
+	case Modeling:
+		// a stopped agent does not ask the model again: what waits in the queue ends here with no call
+		if off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, true); err != nil {
+			return outcome{}, err
+		} else if off != "" {
+			return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off before the model: " + off}, nil
+		}
+		return e.model(ctx, r, w)
+	case Validating:
+		return e.validate(ctx, r), nil
+	case Checking:
+		switch {
+		case r.Env.Shadow:
+			return outcome{next: Responding}, nil // a connection in shadow never acts, people see the draft
+		case r.Scn.Autonomy == "act" && r.Scn.Action != "":
+			if _, ok, err := e.actionArgs(r); err != nil {
+				return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+			} else if !ok {
+				return outcome{next: Responding}, nil // no draft in the output: an answer, no action
+			}
+			if nc, off := driver.NotConfigured("tools", e.drv.Tools); off && !strings.HasPrefix(r.Scn.Action, "@") {
+				return notConfigured(r.State, nc), nil // nothing to act with: no draft, no wait, no artifact
+			}
+			if out, stop, err := e.checkAction(ctx, r); stop || err != nil {
+				return out, err // no access: no draft, no wait
+			}
+			if r.Scn.Approval != nil {
+				return outcome{next: Approving}, nil
+			}
+			return outcome{next: Executing}, nil
+		case r.Scn.Approval != nil:
+			return outcome{next: Approving}, nil
+		default:
+			return outcome{next: Responding}, nil
+		}
+	case Approving:
+		return e.approve(ctx, r)
+	case Executing:
+		return e.execute(ctx, r, w)
+	case Responding:
+		m, parts := e.answerParts(r)
+		if om, oparts, ok, err := e.outcomeMessage(ctx, r); err != nil {
+			return outcome{}, err
+		} else if ok {
+			m, parts = om, oparts
+		}
+		out := outcome{next: Recording}
+		if r.Env.Conversation != nil {
+			text := answerText(m.Text, r.Output)
+			out.apply = func(ctx context.Context, tx pgx.Tx) error { return saveAgentMessage(ctx, tx, r, text) }
+		}
+		if r.Env.Shadow && r.Env.Reply == nil {
+			return out, nil // shadow without a shadow channel: journal only
+		}
+		if r.Env.Object.ID != "" && r.Env.Reply == nil {
+			return out, nil // a conversation about an object: people read the answer from the object's stream
+		}
+		if r.Env.Reply == nil && len(e.drv.Channels) == 0 {
+			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run
+		}
+		// the delivery of the answer is a step; a failure notice or an approval request is not
+		if err := e.deliver(ctx, r, w, m, parts); err != nil {
+			var nc *driver.ErrNotConfigured
+			if errors.As(err, &nc) {
+				return notConfigured(r.State, nc), nil
+			}
+			if errors.Is(err, driver.ErrRejected) {
+				// the channel refused the message itself: asking again gets the same answer
+				return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err)}, nil
+			}
+			return outcome{}, err
+		}
+		return out, nil
+	case Recording:
+		return e.record(ctx, r)
+	}
+	return outcome{}, fmt.Errorf("unknown state %q", r.State)
+}
+
+// switchedOff returns the state of the switch that stops a run of the agent or its connection, or "".
+// A run not begun yet stops at any hold, paused or off; a begun one (past the filter) only at off:
+// a pause lets what began finish. Of a pause and an off on the agent and its connection, off wins.
+func switchedOff(ctx context.Context, q interface {
+	QueryRow(context.Context, string, ...any) pgx.Row
+}, agent, connection string, begun bool) (string, error) {
+	var off string
+	err := q.QueryRow(ctx, `
+		SELECT state FROM switches
+		WHERE agent = $1 AND connection IN ('', $2) AND state <> 'on' AND (NOT $3 OR state LIKE 'off\_%')
+		ORDER BY (state LIKE 'off\_%') DESC LIMIT 1`, agent, connection, begun).Scan(&off)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return off, err
+}
+
+// suspended ends a run of a paused or switched-off agent at the filter, and of a switched-off one when
+// the switch is checked again before the model and steps 7 and 8 (begun).
+func (e *Engine) suspended(ctx context.Context, r runRow, when string, begun bool) (outcome, bool, error) {
+	off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, begun)
+	if err != nil {
+		return outcome{}, false, err
+	}
+	if off != "" {
+		what := "agent switched off"
+		if strings.HasPrefix(off, "paused_") {
+			what = "agent paused"
+		}
+		return outcome{next: Recording, status: StatusSuspended, errText: what + when + ": " + off}, true, nil
+	}
+	lost, err := grantLost(ctx, e.pool, r.Agent, r.Connection, r.Env.Shadow)
+	if err != nil || !lost {
+		return outcome{}, false, err
+	}
+	return outcome{next: Recording, status: StatusSuspended, errText: "the connection is no longer live" + when}, true, nil
+}
+
+// grantLost says a live run's connection is no longer live: the grant was revoked or turned to
+// shadow after the run was accepted. A run in shadow loses nothing: it never acts.
+func grantLost(ctx context.Context, q Querier, agent, connection string, shadow bool) (bool, error) {
+	if shadow {
+		return false, nil
+	}
+	cv, err := ConnectionVersion(ctx, q, agent, connection)
+	if err != nil {
+		return false, err
+	}
+	return cv.Mode != EffActive, nil
+}
+
+func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
+	if out, off, err := e.suspended(ctx, r, "", false); err != nil || off {
+		return out, err
+	}
+	if r.IdemKey != "" {
+		if _, err := e.pool.Exec(ctx, `INSERT INTO idempotency (key, run_id) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+			r.IdemKey, r.ID); err != nil {
+			return outcome{}, err
+		}
+		var owner uuid.UUID
+		if err := e.pool.QueryRow(ctx, `SELECT run_id FROM idempotency WHERE key = $1`, r.IdemKey).Scan(&owner); err != nil {
+			return outcome{}, err
+		}
+		if owner != r.ID && r.Scn.Idempotency != "update" {
+			return outcome{next: Recording, status: StatusSkipped, errText: "duplicate of run " + owner.String()}, nil
+		}
+	}
+	return outcome{next: Preparing}, nil
+}
+
+func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	area, err := e.areaOf(ctx, r.Agent, objectID(r.Env))
+	if err != nil {
+		return outcome{}, err
+	}
+	docs, err := e.fillDocs(ctx, r.Docs, "", area)
+	if err != nil {
+		return outcome{}, err
+	}
+	r.Docs = docs
+	req := driver.StepRequest{
+		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
+		Instructions: outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params)), Input: r.Input,
+		OutputSchema: outcomeSchema(r.Scn),
+		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
+		ToolCallsSpent: r.Usage.ToolCalls, ModelCallsSpent: r.Usage.ModelCalls, Traceparent: r.Env.Trace.Traceparent(),
+		Progress: e.observe(ctx, r, w),
+	}
+	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
+		req.ToolPort = readingPort{ScopedTools: e.drv.Tools.For(e.toolScope(r, driver.ViaLoop)),
+			sink: runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, mask: e.mask.JSON}
+		// a new attempt knows what earlier ones read, without calling again
+		calls, err := e.readCalls(ctx, r.ID.String())
+		if err != nil {
+			return outcome{}, err
+		}
+		req.Sources = readSources(calls)
+		// every attempt and every entry: a call of an earlier one with an unknown outcome stops the run
+		// before the model could repeat it; the done ones go to the model as "already done"
+		if out, stop, err := e.toolHistory(ctx, r, &req); err != nil || stop {
+			return out, err
+		}
+	}
+	err = e.resetAnswer(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
+		req.Feedback = []string{r.Error[len(validationPrefix):]}
+		req.Rejected = withOutcome(r.Output, r.OutcomeSaid)
+	}
+	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
+		return outcome{}, err
+	}
+	w.instructions(req.Instructions)
+	res, err := e.drv.Model.Run(ctx, req)
+	res.Output = e.mask.JSON(res.Output)
+	var nc *driver.ErrNotConfigured
+	if errors.As(err, &nc) {
+		return notConfigured(r.State, nc), nil
+	}
+	if errors.Is(err, driver.ErrRejected) {
+		// asking again gets the same refusal: the run fails now, not after every retry
+		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err),
+			usage: &stepError{err: err, usage: res.Usage}}, nil
+	}
+	for _, final := range []error{driver.ErrOutcomeUnknown, driver.ErrNotConnected} {
+		if errors.Is(err, final) {
+			// a call that may have been done, or a ref no server serves: repeating cannot help, people decide
+			return outcome{next: Recording, status: StatusFailed, errText: fromError(err, final),
+				usage: &stepError{err: err, usage: res.Usage}}, nil
+		}
+	}
+	if err != nil {
+		return outcome{}, &stepError{err: err, usage: res.Usage}
+	}
+	return outcome{next: Validating, apply: func(ctx context.Context, tx pgx.Tx) error {
+		// first: the lock of the stage row comes before the lock of the run
+		if err := e.reconcile(ctx, tx, r, w, res.Usage, nil); err != nil {
+			return err
+		}
+		// what the model said the result was is not the output: every attempt writes it, the record reads it
+		output, said := takeOutcome(r.Scn, res.Output)
+		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3 WHERE id = $1`, r.ID, []byte(e.mask.JSON(output)), said)
+		return err
+	}}, nil
+}
+
+// validate checks the output against the scenario schema; one retry with feedback.
+// With an object, the model's state_ops must fit its schema too, and they are saved here: a run with
+// an approval or one that is cancelled never reaches step 9, the state must not wait for it.
+func (e *Engine) validate(ctx context.Context, r runRow) outcome {
+	problem := checkOutput(r.Output, r.Scn.OutputSchema)
+	withObject := problem == "" && r.Scn.Memory == "object" && r.Env.Object.ID != ""
+	if withObject {
+		problem = e.checkStateOps(ctx, r)
+	}
+	if problem != "" && r.Usage.FinishReason == "length" {
+		problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", r.Usage.ReasoningTokens)
+	}
+	// the checks of the result go after its schema; their event is written whatever they find
+	var checked func(ctx context.Context, tx pgx.Tx) error
+	if problem == "" && r.Scn.Checks != nil {
+		res, err := e.checkResult(ctx, r)
+		checked = func(ctx context.Context, tx pgx.Tx) error { return e.writeEvent(ctx, tx, res.event(r)) }
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: "checks of the result: " + err.Error(), apply: checked}
+		}
+		if len(res.Problems) > 0 {
+			problem = strings.Join(res.Problems, "\n- ")
+		}
+	}
+	if problem == "" {
+		return outcome{next: Checking, apply: func(ctx context.Context, tx pgx.Tx) error {
+			if checked != nil {
+				if err := checked(ctx, tx); err != nil {
+					return err
+				}
+			}
+			if withObject {
+				if err := e.applyStateOps(ctx, tx, r); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, `UPDATE runs SET error = '' WHERE id = $1`, r.ID)
+			return err
+		}}
+	}
+	if len(r.Error) >= len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
+		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}
+	}
+	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}
+}
+
+// checkOutput validates the output against the scenario output schema.
+func checkOutput(output, outputSchema json.RawMessage) string {
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(output, &obj); err != nil {
+		return "output is not a JSON object"
+	}
+	if len(outputSchema) == 0 {
+		return ""
+	}
+	if problems := schema.Check(outputSchema, output); len(problems) > 0 {
+		return strings.Join(problems, "; ")
+	}
+	return ""
+}
+
+func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
+	var waitID, draftID uuid.UUID
+	var fp string
+	var deadline time.Time
+	if out, off, err := e.suspended(ctx, r, " before approval", true); err != nil || off {
+		return out, err
+	}
+	err := e.pool.QueryRow(ctx, `
+		SELECT w.id, w.draft_id, d.fingerprint, w.deadline
+		FROM waits w JOIN drafts d ON d.id = w.draft_id
+		WHERE w.run_id = $1 AND w.state = 'open'`, r.ID).Scan(&waitID, &draftID, &fp, &deadline)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		// the access may have been taken back since the check: no draft people would approve in vain
+		if out, stop, err := e.checkAction(ctx, r); stop || err != nil {
+			return out, err
+		}
+		if r.Scn.Transition == nil {
+			// people answer in a chat: without one nobody could, so no draft and no wait
+			m := driver.Message{Identities: r.Identities, Target: r.target()}
+			var nc *driver.ErrNotConfigured
+			if _, err := e.channelFor(&m); errors.As(err, &nc) {
+				return notConfigured(r.State, nc), nil
+			}
+		}
+		args, _, err := e.actionArgs(r)
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+		}
+		fp, err = Fingerprint(args)
+		if err != nil {
+			return outcome{}, err
+		}
+		summary, err := e.publishSummary(ctx, r, args)
+		if out, refused := publishRefused(err); refused {
+			return out, nil
+		} else if err != nil {
+			return outcome{}, err
+		}
+		timeout := time.Duration(r.Scn.Approval.Timeout)
+		if timeout == 0 {
+			timeout = defaultApprovalTimeout
+		}
+		onTimeout := r.Scn.Approval.OnTimeout
+		if onTimeout == "" {
+			onTimeout = "cancel"
+		}
+		waitID, draftID, deadline = uuid.New(), uuid.New(), e.now().Add(timeout)
+		tx, err := e.pool.Begin(ctx)
+		if err != nil {
+			return outcome{}, err
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary) VALUES ($1, $2, $3, $4, $5, $6)`,
+			draftID, r.ID, []byte(e.mask.JSON(args)), fp, r.Env.Initiator.ID, summary); err != nil {
+			return outcome{}, err
+		}
+		if r.Env.Conversation != nil {
+			// the draft is the agent's turn: the next message is read against it
+			if err := saveAgentMessage(ctx, tx, r, answerText(e.answer(r).Text, r.Output)); err != nil {
+				return outcome{}, err
+			}
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state)
+			VALUES ($1, $2, 'approval', $3, $4, $5, 'open')`, waitID, r.ID, draftID, deadline, onTimeout); err != nil {
+			return outcome{}, err
+		}
+		if _, err := e.client.InsertTx(ctx, tx, deadlineArgs{WaitID: waitID.String()},
+			&river.InsertOpts{ScheduledAt: deadline}); err != nil {
+			return outcome{}, err
+		}
+		if tr := r.Scn.Transition; tr != nil {
+			// people see exactly what they confirm: the action and its parameters, with the fingerprint
+			if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "wait.opened", WaitView{
+				ID: waitID.String(), RunID: r.ID.String(), From: tr.From, To: tr.To, Tool: r.Scn.Action, Action: args,
+				Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID, Summary: summary,
+			}); err != nil {
+				return outcome{}, err
+			}
+		}
+		if err := tx.Commit(ctx); err != nil {
+			return outcome{}, err
+		}
+	case err != nil:
+		return outcome{}, err
+	}
+	var action json.RawMessage
+	if err := e.pool.QueryRow(ctx, `SELECT action FROM drafts WHERE id = $1`, draftID).Scan(&action); err != nil {
+		return outcome{}, err
+	}
+	if r.Scn.Transition != nil {
+		return outcome{stay: true}, nil // people answer in the UI of the object, there is no chat to ask in
+	}
+	if _, err := e.askApproval(ctx, driver.ApprovalRequest{
+		Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
+			Target: r.target(), Text: e.answer(r).Text},
+		WaitID: waitID.String(), DraftID: draftID.String(), Fingerprint: fp, Action: action, Deadline: deadline,
+	}); err != nil {
+		return outcome{}, err
+	}
+	return outcome{stay: true}, nil
+}
+
+// execute calls the action at most once. The call is marked in the database before
+// it starts; a repeated step that finds the mark does not call again: the outcome is unknown and
+// goes to people. Only a call the driver reports as not sent is repeated.
+func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	if out, off, err := e.suspended(ctx, r, " before the action", true); err != nil || off {
+		return out, err
+	}
+	if r.Scn.Action == ActionPublish {
+		return e.executePublish(ctx, r, w)
+	}
+	if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return notConfigured(r.State, nc), nil // tools went away while people approved: nothing is called
+	}
+	// with an approval the action runs with the approved draft, exactly; without one, with the output
+	d, hasDraft, err := e.loadDraft(ctx, r.ID)
+	if err != nil {
+		return outcome{}, err
+	}
+	if !hasDraft {
+		args, _, err := e.actionArgs(r)
+		if err != nil {
+			return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+		}
+		fp, err := Fingerprint(args)
+		if err != nil {
+			return outcome{}, err
+		}
+		d = draftRow{ID: uuid.New(), Action: args}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, called_at)
+			VALUES ($1, $2, $3, $4, $5, now())`, d.ID, r.ID, []byte(e.mask.JSON(args)), fp, r.Env.Initiator.ID); err != nil {
+			return outcome{}, err
+		}
+	} else {
+		tag, err := e.pool.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
+		if err != nil {
+			return outcome{}, err
+		}
+		if tag.RowsAffected() == 0 {
+			return unknownOutcome("the previous attempt was interrupted"), nil
+		}
+	}
+	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
+	scope := e.toolScope(r, driver.ViaAction)
+	scope.Approved = d.ApprovedKind == approvedByPerson
+	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), scope, r.Scn.Action, d.Action)
+	res = e.mask.JSON(res)
+	var te *driver.ToolError
+	var nc *driver.ErrNotConfigured
+	switch {
+	case err == nil:
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{}, string(res))
+	case errors.Is(err, driver.ErrDenied), errors.Is(err, driver.ErrNotConnected), errors.As(err, &nc):
+		// refused before anything left the core: final, the draft is not called
+		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
+			return outcome{}, uerr
+		}
+		out := outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
+		return out, nil
+	case errors.Is(err, driver.ErrNotSent):
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
+		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
+			return outcome{}, uerr
+		}
+		if errors.Is(err, driver.ErrKeyRefused) && r.StageAttempt >= 2 {
+			// the key was read again before this attempt and the server refused it again: people fix it
+			return outcome{next: Recording, status: StatusFailed, errText: "not sent: " + driver.ErrKeyRefused.Error()}, nil
+		}
+		return outcome{}, err // nothing left the core: the step may run again
+	case errors.As(err, &te):
+		out := outcome{next: Recording, status: StatusFailed, errText: "action failed, the tool answered: " + te.Text}
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
+		return out, nil
+	default:
+		out := unknownOutcome(err.Error())
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
+		return out, nil
+	}
+	var ref struct {
+		Ref string `json:"ref"`
+	}
+	_ = json.Unmarshal(res, &ref)
+	if ref.Ref == "" {
+		ref.Ref, _ = Fingerprint(res)
+	}
+	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2 WHERE id = $1`, d.ID, []byte(res)); err != nil {
+			return err
+		}
+		// the result stands once the action is done, whatever happens to the answer after it
+		if err := actionOutcome(ctx, tx, r); err != nil {
+			return err
+		}
+		if r.Scn.Transition != nil {
+			return finishTransition(ctx, tx, r, res, d.approver())
+		}
+		_, err := tx.Exec(ctx, `
+			INSERT INTO artifacts (id, run_id, agent, object_key, system, ref) VALUES ($1, $2, $3, $4, $5, $6)
+			ON CONFLICT DO NOTHING`, uuid.New(), r.ID, r.Agent, r.ObjectKey, "tool:"+r.Scn.Action, ref.Ref)
+		return err
+	}}, nil
+}
+
+// checkAction asks the tools port whether the action of the run may be called, before a draft: a
+// refusal ends the run, a key that cannot be read now repeats the step.
+func (e *Engine) checkAction(ctx context.Context, r runRow) (outcome, bool, error) {
+	if r.Scn.Action == "" || strings.HasPrefix(r.Scn.Action, "@") || e.drv.Tools == nil {
+		return outcome{}, false, nil
+	}
+	if _, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return outcome{}, false, nil
+	}
+	err := e.drv.Tools.Check(ctx, e.toolScope(r, driver.ViaAction), r.Scn.Action)
+	var nc *driver.ErrNotConfigured
+	switch {
+	case err == nil:
+		return outcome{}, false, nil
+	case errors.As(err, &nc):
+		return notConfigured(r.State, nc), true, nil
+	case errors.Is(err, driver.ErrDenied), errors.Is(err, driver.ErrNotConnected):
+		return outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}, true, nil
+	}
+	return outcome{}, false, err
+}
+
+// startedCalls is the history of calls with side effects the tools port keeps for the model loop.
+type startedCalls interface {
+	Unknown(ctx context.Context, runID, state string) (*tools.StartedCall, error)
+	Done(ctx context.Context, runID, state string) ([]tools.StartedCall, error)
+}
+
+// toolHistory reads the calls earlier attempts and entries of the stage made.
+func (e *Engine) toolHistory(ctx context.Context, r runRow, req *driver.StepRequest) (outcome, bool, error) {
+	h, ok := e.drv.Tools.(startedCalls)
+	if !ok {
+		return outcome{}, false, nil
+	}
+	u, err := h.Unknown(ctx, r.ID.String(), string(r.State))
+	if err != nil {
+		return outcome{}, false, err
+	}
+	if u != nil {
+		_ = e.ToolEvent(context.WithoutCancel(ctx), tools.Event{Kind: tools.EventOutcomeUnknown, RunID: r.ID.String(), StageSeq: r.StageSeq,
+			Agent: r.Agent, Scenario: r.Scenario, Data: map[string]any{"function": u.Function, "server": u.Server, "args_fp": u.ArgsFP,
+				"previous_attempt": map[string]int{"entry": u.Entry, "attempt": u.Attempt}}})
+		return outcome{next: Recording, status: StatusFailed,
+			errText: "tool call outcome unknown, check by hand: " + u.Function}, true, nil
+	}
+	done, err := h.Done(ctx, r.ID.String(), string(r.State))
+	if err != nil {
+		return outcome{}, false, err
+	}
+	for _, c := range done {
+		d := driver.DoneCall{Tool: c.Function, Args: c.Args}
+		if c.Outcome != nil && *c.Outcome == tools.OutcomeToolError {
+			d.Failed = c.Result
+		} else {
+			d.Result = c.Result
+		}
+		req.AlreadyDone = append(req.AlreadyDone, d)
+	}
+	return outcome{}, false, nil
+}
+
+// toolScope is the scope of the tools of a run in its current stage.
+func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
+	s := driver.ToolScope{RunID: r.ID.String(), State: string(r.State), StageSeq: r.StageSeq, Entry: r.StageEntry,
+		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Initiator: r.Env.Initiator.ID,
+		Version: r.Version, Functions: r.Scn.Functions}
+	if via == driver.ViaAction {
+		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
+	} else {
+		s.Declared = slices.Clone(r.Scn.Tools)
+	}
+	return s
+}
+
+// fromError is the text of an error from where the final one starts: what the port said, without the
+// wrapping of the driver.
+func fromError(err, final error) string {
+	msg := err.Error()
+	if i := strings.Index(msg, final.Error()); i >= 0 {
+		return msg[i:]
+	}
+	return msg
+}
+
+// notConfigured ends a run that needs a driver the installation has not: repeating cannot help.
+func notConfigured(state State, nc *driver.ErrNotConfigured) outcome {
+	return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", state, nc)}
+}
+
+// unknownOutcome ends a run whose action may or may not have happened: people check by hand.
+func unknownOutcome(why string) outcome {
+	return outcome{next: Recording, status: StatusFailed,
+		errText: "action outcome unknown, it may have been done: check by hand before repeating (" + why + ")"}
+}
+
+func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
+	status := r.Status
+	if status == "" {
+		status = StatusOK
+	}
+	var notice *failureNotice
+	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
+		status == StatusCancelled && r.Stopped {
+		notice = e.notifyFailure(ctx, r, status)
+	}
+	finished := e.now()
+	rec, err := json.Marshal(Record(r, status, finished))
+	if err != nil {
+		return outcome{}, err
+	}
+	rec = e.mask.JSON(rec)
+	e.exportTrace(ctx, r, status, finished)
+	return outcome{next: Done, status: status, apply: func(ctx context.Context, tx pgx.Tx) error {
+		// the outbox feeds ClickHouse only; without it the run itself is the journal
+		if e.drv.Journal != nil {
+			if _, err := tx.Exec(ctx, `INSERT INTO journal_outbox (run_id, record) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
+				r.ID, rec); err != nil {
+				return err
+			}
+		}
+		if err := e.agentOutcome(ctx, tx, r, status); err != nil {
+			return err
+		}
+		// the notice is not a step: without the event people reading the journal cannot tell it went
+		if notice != nil {
+			if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventFailureNotice, RunID: &r.ID,
+				Agent: r.Agent, Scenario: r.Scenario, Data: notice}); err != nil {
+				return err
+			}
+		}
+		// the started calls guard only the attempts of a running run
+		if _, err := tx.Exec(ctx, `DELETE FROM tool_calls_started WHERE run_id = $1`, r.ID); err != nil {
+			return err
+		}
+		// what the model read serves the checks and the attempts of a running run only
+		if _, err := tx.Exec(ctx, `DELETE FROM run_messages WHERE run_id = $1`, r.ID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM run_sources WHERE run_id = $1`, r.ID); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `
+			UPDATE runs SET finished_at = now(),
+			       steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'),
+			       failed_steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND status IN ('failed', 'interrupted'))
+			WHERE id = $1`, r.ID)
+		return err
+	}}, nil
+}
+
+// Record builds the run record.
+func Record(r runRow, status string, finished time.Time) map[string]any {
+	op := "invoke_workflow"
+	if r.Scn.Level == 3 {
+		op = "invoke_agent"
+	}
+	rec := map[string]any{
+		"agentic.run.id":                       r.ID.String(),
+		"gen_ai.agent.name":                    r.Agent,
+		"gen_ai.agent.version":                 r.Version,
+		"agentic.scenario":                     r.Scenario,
+		"agentic.connection":                   r.Connection,
+		"gen_ai.operation.name":                op,
+		"agentic.trigger.type":                 r.Env.Trigger.Type,
+		"agentic.trigger.source":               r.Env.Trigger.Source,
+		"agentic.initiator":                    r.Env.Initiator.Kind,
+		"agentic.initiator.ref":                r.Env.Initiator.Ref,
+		"agentic.object.key":                   r.ObjectKey,
+		"agentic.idempotency.key":              r.IdemKey,
+		"agentic.run.received_at":              r.ReceivedAt,
+		"agentic.run.started_at":               r.StartedAt,
+		"agentic.run.finished_at":              finished,
+		"agentic.run.status":                   status,
+		"agentic.output":                       r.Output,
+		"agentic.model.class":                  r.Scn.ModelClass,
+		"gen_ai.response.model":                r.Usage.Model,
+		"gen_ai.provider.name":                 r.Usage.Provider,
+		"gen_ai.response.finish_reasons":       r.Usage.FinishReason,
+		"gen_ai.usage.input_tokens":            r.Usage.InputTokens,
+		"gen_ai.usage.output_tokens":           r.Usage.OutputTokens,
+		"gen_ai.usage.cache_read.input_tokens": r.Usage.CachedTokens,
+		"agentic.usage.reasoning_tokens":       r.Usage.ReasoningTokens,
+		"agentic.usage.cost":                   cost(r.Usage),
+		"agentic.run.tool_calls":               r.Usage.ToolCalls,
+		"agentic.run.tool_errors":              r.Usage.ToolErrors,
+		"agentic.error":                        r.Error,
+		"trace_id":                             r.Env.Trace.TraceID,
+	}
+	return rec
+}
+
+// cost of a run for its record: null when a call had no price, so nobody reads a partial sum as the cost.
+func cost(u driver.Usage) any {
+	if u.CostUnknown {
+		return nil
+	}
+	return u.Cost
+}
+
+func addUsage(a, b driver.Usage) driver.Usage {
+	a.InputTokens += b.InputTokens
+	a.OutputTokens += b.OutputTokens
+	a.CachedTokens += b.CachedTokens
+	a.ReasoningTokens += b.ReasoningTokens
+	a.ToolCalls += b.ToolCalls
+	a.ToolErrors += b.ToolErrors
+	a.ModelCalls += b.ModelCalls
+	a.Cost += b.Cost
+	a.CostUnknown = a.CostUnknown || b.CostUnknown
+	if b.Model != "" {
+		a.Model, a.Provider, a.FinishReason = b.Model, b.Provider, b.FinishReason
+	}
+	return a
+}
+
+type deadlineWorker struct {
+	river.WorkerDefaults[deadlineArgs]
+	e *Engine
+}
+
+// Work applies the timeout outcome if the wait is still open.
+func (w *deadlineWorker) Work(ctx context.Context, job *river.Job[deadlineArgs]) error {
+	e := w.e
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var runID uuid.UUID
+	var state string
+	err = tx.QueryRow(ctx, `SELECT run_id, state FROM waits WHERE id = $1 FOR UPDATE`, job.Args.WaitID).Scan(&runID, &state)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if state != "open" {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `UPDATE waits SET state = 'expired', resolved_at = now() WHERE id = $1`, job.Args.WaitID); err != nil {
+		return err
+	}
+	if err := e.transition(ctx, tx, runID, Approving, Responding, StatusCancelled, "approval expired", e.now(), job.Attempt); err != nil {
+		if errors.Is(err, errStale) {
+			return nil
+		}
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+type shipWorker struct {
+	river.WorkerDefaults[shipArgs]
+	e *Engine
+}
+
+// Work ships pending run records to the journal store.
+func (w *shipWorker) Work(ctx context.Context, _ *river.Job[shipArgs]) error {
+	e := w.e
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	rows, err := tx.Query(ctx, `
+		SELECT run_id, record FROM journal_outbox WHERE shipped_at IS NULL
+		ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED`)
+	if err != nil {
+		return err
+	}
+	var ids []uuid.UUID
+	var recs []json.RawMessage
+	for rows.Next() {
+		var id uuid.UUID
+		var rec []byte
+		if err := rows.Scan(&id, &rec); err != nil {
+			rows.Close()
+			return err
+		}
+		ids = append(ids, id)
+		recs = append(recs, rec)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	if len(ids) > 0 {
+		if err := e.drv.Journal.Write(ctx, recs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE journal_outbox SET shipped_at = now() WHERE run_id = ANY($1)`, ids); err != nil {
+			return err
+		}
+	}
+	// shipped records are in ClickHouse: a week of them is enough to look into a shipping problem
+	if _, err := tx.Exec(ctx, `DELETE FROM journal_outbox WHERE shipped_at < now() - interval '7 days'`); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// renderRun is the run metadata a response template sees.
+func (e *Engine) renderRun(r runRow, status string) render.Run {
+	rr := render.Run{
+		ID: r.ID.String(), ShortID: r.ID.String()[:8], Agent: r.Agent, Version: r.Version, Scenario: r.Scenario,
+		Connection: r.Connection, Autonomy: r.Scn.Autonomy, Status: status, Error: strings.TrimPrefix(r.Error, validationPrefix),
+		Params: r.Params,
+	}
+	if r.Stopped {
+		rr.CancelledBy, rr.CancelReason = r.StoppedBy, escapeMentions(r.StoppedReason)
+	}
+	if r.StartedAt != nil {
+		rr.Seconds = e.now().Sub(*r.StartedAt).Seconds()
+	}
+	return rr
+}
+
+// answer builds the message with the scenario's response template, its pieces joined. Without a
+// template, or when it fails, the driver shows the raw output: the answer still reaches people.
+func (e *Engine) answer(r runRow) driver.Message {
+	m, _ := e.answerParts(r)
+	return m
+}
+
+// answerParts is the answer and, when the template cuts it with {{thread}}, its messages: the main
+// one and the parts of its thread. Without a template, or when it fails, there are no pieces.
+func (e *Engine) answerParts(r runRow) (driver.Message, []string) {
+	m := driver.Message{
+		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
+		Target: r.target(), Data: r.Output,
+	}
+	if r.Scn.Template == "" {
+		return m, nil
+	}
+	parts, _, err := render.Parts(r.Scn.Template, "", e.renderRun(r, StatusOK), r.Input, r.Output, nil)
+	if err != nil {
+		e.log.Warn("response template failed, posting raw output", "run_id", r.ID, "agent", r.Agent, "err", err)
+		return m, nil
+	}
+	m.Text = strings.Join(parts, "\n\n")
+	return m, parts
+}
+
+// awaited says whether people wait for this run: a conversation turn or a drafted action.
+// A switched-off agent stays silent on events nobody asked it about.
+func (e *Engine) awaited(ctx context.Context, r runRow) bool {
+	if r.Env.Conversation != nil {
+		return true
+	}
+	_, ok, err := e.loadDraft(ctx, r.ID)
+	return err == nil && ok
+}
+
+// failureNotice is what the journal keeps of a failure notice.
+type failureNotice struct {
+	Status    string `json:"status"`
+	Delivered bool   `json:"delivered"`
+	Error     string `json:"error,omitempty"`
+}
+
+// notifyFailure tells the place the run would answer in that there is no answer (on_failure).
+// Best effort: a channel error must not keep the run out of the journal. Nil when the run has no place
+// to answer in.
+func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *failureNotice {
+	t := r.target()
+	if t.Channel == "" {
+		return nil
+	}
+	text := ""
+	if r.Scn.Template != "" {
+		if msg, ok, err := render.Failed(r.Scn.Template, e.renderRun(r, status), r.Input); err != nil {
+			e.log.Warn("failure template failed", "run_id", r.ID, "err", err)
+		} else if ok {
+			text = msg
+		}
+	}
+	switch {
+	case text == "" && r.Stopped:
+		text = fmt.Sprintf("**%s**: run `%s` stopped by %s: %s", r.Agent, r.ID.String()[:8],
+			escapeMentions(r.StoppedBy), escapeMentions(r.StoppedReason))
+	case text == "":
+		text = fmt.Sprintf("**%s**: run `%s` ended with status `%s`, no answer – a human is needed.\n%s",
+			r.Agent, r.ID.String()[:8], status, strings.TrimPrefix(r.Error, validationPrefix))
+	}
+	if r.Stopped && r.UnknownCalls != "" {
+		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)
+	}
+	if _, err := e.post(ctx, driver.Message{
+		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities, Target: t, Text: text,
+	}); err != nil {
+		e.log.Warn("failure notice not delivered", "run_id", r.ID, "err", err)
+		return &failureNotice{Status: status, Error: e.mask.String(err.Error())}
+	}
+	return &failureNotice{Status: status, Delivered: true}
+}

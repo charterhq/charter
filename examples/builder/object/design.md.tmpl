@@ -1,0 +1,85 @@
+# Is an agent needed #@need
+{{with .state.need}}{{.}}{{with $.state.extends}} – extends {{.}}{{end}}{{else}}# ← needed, extend an existing agent, not needed or impossible{{end}}
+
+# Inputs #@inputs
+{{- range .state.inputs}}
+- {{.what}}
+  originates: {{or .origin "?"}}
+  reaches the agent: {{or .how "?"}}{{with .launch}}
+  starts it: {{.}}{{end}}
+{{- else}}
+# ← what comes to the agent and where it originates
+{{- end}}
+
+# Model decision #@decision
+{{with .state.decision}}{{.}}{{else}}# ← which fork the model decides and why not a rule{{end}}
+
+# Outcomes #@outcomes
+{{- range .state.outcomes}}
+- {{.what}}{{with .value}} `{{.}}`{{end}}{{if eq .kind "unknown"}} – "I don't know"{{end}}{{with .cases}}  (cases: {{.}}){{end}}
+{{- else}}
+# ← the answers of the agent, including "I don't know"
+{{- end}}
+
+# Level #@level
+{{with .state.level}}{{.}}{{else}}# ← a model call, a process with steps or an agent with tools{{end}}
+
+# What code collects, what the agent looks for #@collects
+{{with .state.collects}}{{.}}{{else}}# ← not discussed yet{{end}}
+
+# Actions #@actions
+{{- range .state.actions}}
+- {{.what}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}
+{{- else}}
+# ← no actions yet
+{{- end}}
+
+# Data, model, memory #@data_class
+data: {{or .state.data_class "?"}} · model: {{or .state.model_class "?"}} · memory: {{or .state.memory "?"}}{{with .state.identity}} · acts as: {{.}}{{end}}
+{{- with .state.load}}
+load: {{or .runs_per_day "?"}} runs a day, answer within {{or .answer_within "?"}}
+{{- end}}
+
+# Tools #@tools
+{{- range .state.tools}}
+- {{.tool}}{{with .functions}}: {{range $i, $f := .}}{{if $i}}, {{end}}{{$f}}{{end}}{{end}}{{with .why}} – {{.}}{{end}}
+{{- else}}
+# ← no tools
+{{- end}}
+
+# What Charter lacks #@gaps
+{{- $s := .state}}{{$found := false}}
+{{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}{{$found = true}}
+- model class {{.}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}
+{{- with $s.data_class}}{{if not (has $.catalog.data_classes .)}}{{$found = true}}
+- data class {{.}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}
+{{- range $s.inputs}}{{$in := .}}{{with .launch}}{{if not (has $.catalog.launch_types .)}}{{$found = true}}
+- input {{$in.id}}: launch {{.}} is not in this installation (counted from the catalog)
+{{- else if $in.receiver}}{{range $.catalog.launch}}{{if and (eq .type $in.launch) .receivers (not (has .receivers $in.receiver))}}{{$found = true}}
+- input {{$in.id}}: receiver {{$in.receiver}} of {{$in.launch}} is not in this installation (counted from the catalog)
+{{- end}}{{end}}{{end}}{{end}}{{end}}
+{{- range $s.gaps}}{{$found = true}}
+- {{.what}}{{with .kind}} ({{.}}){{end}}{{if eq .blocking "yes"}} – blocking{{end}}
+{{- end}}
+{{- if not $found}}
+# ← no gaps found
+{{- end}}
+
+# Rejected options #@rejected
+{{- range .state.rejected}}
+- {{.option}}: {{.why}}
+{{- else}}
+# ← none yet
+{{- end}}
+{{- with .state.assumptions}}
+
+# Assumptions #@assumptions
+{{.}}
+{{- end}}
+{{- with .state.research}}
+
+# Research request #@research
+{{.}}
+{{- end}}

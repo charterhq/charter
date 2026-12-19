@@ -1,0 +1,34 @@
+/* The life of the object: the state machine of its stages and the funnel. Colors from the theme tokens. */
+.flow { --flow-ease: cubic-bezier(0.32, 0.72, 0.24, 1); }
+
+.flow-edge { color: color-mix(in oklab, var(--muted-foreground), transparent 25%); transition: color 280ms ease, opacity 280ms ease; }
+.flow-edge-never { color: color-mix(in oklab, var(--muted-foreground), transparent 70%); }
+.flow-edge-never .flow-line { stroke-dasharray: 0.012 0.012; animation: none; }
+.flow-edge-now { color: var(--info); }
+.flow-edge.flow-dim { opacity: 0.45; }
+.flow-line { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-dasharray: 1 1; animation: flow-draw 560ms var(--flow-ease) 160ms backwards; }
+.flow-head { fill: currentColor; animation: flow-fade 240ms ease 600ms backwards; }
+@keyframes flow-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+@keyframes flow-fade { from { opacity: 0 } }
+
+.flow-card { animation: flow-in 360ms var(--flow-ease) backwards; }
+@keyframes flow-in { from { opacity: 0; transform: scale(0.96) } }
+/* a transition out of the stage runs: a soft light of the run color in the corner */
+.flow-card[data-now] { background: radial-gradient(90% 130% at 0% 0%, color-mix(in oklab, var(--info) 14%, transparent), transparent 70%), var(--card); }
+/* someone has to decide on an object here: a slow amber breath around the card */
+.flow-ask { animation: flow-in 360ms var(--flow-ease) backwards, flow-ask 2.4s ease-in-out 600ms infinite; }
+@keyframes flow-ask {
+  0%, 100% { box-shadow: 0 0 0 1px color-mix(in oklab, var(--warning), transparent 45%); }
+  50% { box-shadow: 0 0 0 4px color-mix(in oklab, var(--warning), transparent 88%), 0 0 0 1px color-mix(in oklab, var(--warning), transparent 45%); }
+}
+.flow-count { animation: flow-chip 260ms var(--flow-ease) 520ms backwards; transition: opacity 200ms ease; }
+@keyframes flow-chip { from { opacity: 0; transform: translate(-50%, -50%) scale(0.85) } }
+
+.flow-taper { fill: var(--info); fill-opacity: 0.05; }
+.flow-bar { transform-box: fill-box; transform-origin: center; animation: flow-grow 800ms var(--flow-ease) backwards; animation-delay: calc(var(--i) * 70ms); }
+.flow-bar-stop { fill: color-mix(in oklab, var(--warning), transparent 75%); stroke: color-mix(in oklab, var(--warning), transparent 45%); stroke-width: 0.5; }
+.flow-bar-core { fill: color-mix(in oklab, var(--info), var(--card) 78%); stroke: color-mix(in oklab, var(--info), transparent 55%); stroke-width: 0.5; }
+@keyframes flow-grow { from { transform: scaleX(0); opacity: 0 } }
+
+.reduce-motion .flow *, .reduce-motion .flow { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .flow *, .flow { animation: none !important; transition: none !important; } }

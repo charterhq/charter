@@ -1,0 +1,962 @@
+package run
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/riverqueue/river"
+	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/telemetry"
+)
+
+// Config tunes the engine. Zero values mean production defaults – Workers DefaultWorkers, StepTimeout
+// 10m, RescueAfter StepTimeout + 5m, ShipInterval 10s, ScheduleInterval 1m, ScheduleLookback 10m,
+// ScheduleLocation UTC, RetentionBudget 4m, the retry policy of River – except Masker: nil masks
+// nothing, which only tests do.
+type Config struct {
+	Workers           int
+	FetchPollInterval time.Duration
+	FetchCooldown     time.Duration
+	StepTimeout       time.Duration
+	// SourcesMaxBytes bounds the text of what the model read in one run that the core keeps for the
+	// checks of the result and a new attempt; 0 means DefaultSourcesMaxBytes.
+	SourcesMaxBytes int
+	ShipInterval    time.Duration
+	// RescueAfter returns jobs of a crashed process to the queue.
+	RescueAfter time.Duration
+	Logger      *slog.Logger
+	// Telemetry exports run traces; nil switches them off.
+	Telemetry *telemetry.Exporter
+	// ScheduleInterval is how often schedule triggers are checked (1m); negative switches the scheduler off.
+	ScheduleInterval time.Duration
+	// ScheduleLookback is how far back a tick looks for missed occurrences (10m): a restart within it loses nothing.
+	ScheduleLookback time.Duration
+	// ScheduleLocation is the time zone of crons without CRON_TZ (UTC).
+	ScheduleLocation *time.Location
+	// RetentionDays deletes finished runs without an object and a conversation older than that; 0 keeps
+	// them. BodyRetentionDays deletes bodies of steps of every run older than that; 0 keeps them (the
+	// installation default of 30 days comes from config.BodyRetentionDays).
+	RetentionDays     int
+	BodyRetentionDays int
+	// MaxBody limits the input and the output of a step body, in bytes after masking (256 KiB);
+	// MaxRunBodies limits all bodies of a run (50 MiB). BodiesOff writes no new bodies.
+	MaxBody      int
+	MaxRunBodies int
+	BodiesOff    bool
+	// RetentionBudget is how long one retention job deletes before it waits its turn again (4m).
+	RetentionBudget time.Duration
+	// Masker masks the secrets of the installation in errors of steps and runs and in journal events.
+	Masker *secret.Set
+	// Packages publishes packages made of an object's files (@publish); nil switches the action off.
+	Packages Packages
+	// Catalog is what the catalog of the installation takes from its settings.
+	Catalog CatalogBase
+	// RetryPolicy is when River repeats a failed step; nil is the policy of River.
+	RetryPolicy river.ClientRetryPolicy
+}
+
+// DefaultWorkers is how many steps run at once by default; the main pool of the database is sized
+// for them.
+const DefaultWorkers = 20
+
+// Engine owns runs: it accepts launches, drives the state machine and resolves waits.
+type Engine struct {
+	pool   *pgxpool.Pool
+	drv    driver.Set
+	client *river.Client[pgx.Tx]
+	log    *slog.Logger
+	tel    *telemetry.Exporter
+	now    func() time.Time
+
+	lookback time.Duration
+	loc      *time.Location
+
+	retentionDays     int
+	bodyRetentionDays int
+	retainBudget      time.Duration
+
+	maxBody      int
+	maxRunBodies int64
+	bodiesOff    bool
+	rescueAfter  time.Duration
+
+	mask       *secret.Set
+	sourcesMax int
+	pkgs       Packages
+	catalog    CatalogBase
+
+	// hooks of tests (export_test.go); nil in production
+	stepWriteHook func(context.Context) error
+	callCloseHook func()
+}
+
+// ErrNoVersion means the agent has no applied package version.
+var ErrNoVersion = errors.New("agent has no applied version")
+
+// Decision errors are shared with channel drivers, which turn them into words for people.
+var (
+	ErrWaitClosed   = driver.ErrWaitClosed
+	ErrFingerprint  = driver.ErrFingerprint
+	ErrSameApprover = driver.ErrSameApprover
+	ErrSuspended    = driver.ErrSuspended
+	// ErrNotApprover means the person has no role on the object that lets them answer the wait,
+	// or the wait is not about an object (those are answered in their chat).
+	ErrNotApprover = errors.New("only a person with an approving role on the object answers this wait")
+)
+
+// ErrNoConnection means the agent's current version does not declare the connection.
+var ErrNoConnection = errors.New("connection is not declared in the agent package")
+
+// ErrNotEnabled means the connection does not run the scenario.
+var ErrNotEnabled = errors.New("scenario is not enabled in the connection")
+
+// ErrPaused means the connection is paused and takes no launches.
+var ErrPaused = errors.New("connection is paused")
+
+// errStale means another worker already moved the run; the job has nothing to do.
+var errStale = errors.New("run state changed concurrently")
+
+// New builds an engine with a River client on the same database.
+func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
+	if cfg.Workers == 0 {
+		cfg.Workers = DefaultWorkers
+	}
+	if cfg.StepTimeout == 0 {
+		cfg.StepTimeout = 10 * time.Minute
+	}
+	if cfg.RescueAfter == 0 {
+		cfg.RescueAfter = cfg.StepTimeout + 5*time.Minute
+	}
+	if cfg.ShipInterval == 0 {
+		cfg.ShipInterval = 10 * time.Second
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
+	}
+	if cfg.ScheduleInterval == 0 {
+		cfg.ScheduleInterval = time.Minute
+	}
+	if cfg.ScheduleLookback == 0 {
+		cfg.ScheduleLookback = 10 * time.Minute
+	}
+	if cfg.ScheduleLocation == nil {
+		cfg.ScheduleLocation = time.UTC
+	}
+	if cfg.RetentionBudget == 0 {
+		cfg.RetentionBudget = defaultRetainTime
+	}
+	if cfg.MaxBody == 0 {
+		cfg.MaxBody = 262144
+	}
+	if cfg.MaxRunBodies == 0 {
+		cfg.MaxRunBodies = 52428800
+	}
+	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
+		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
+		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes}
+	if e.sourcesMax <= 0 {
+		e.sourcesMax = DefaultSourcesMaxBytes
+	}
+
+	workers := river.NewWorkers()
+	river.AddWorker(workers, &stepWorker{e: e})
+	river.AddWorker(workers, &deadlineWorker{e: e})
+	river.AddWorker(workers, &scheduleWorker{e: e})
+	river.AddWorker(workers, &objectCleanupWorker{e: e})
+
+	periodic := []*river.PeriodicJob{
+		river.NewPeriodicJob(river.PeriodicInterval(6*time.Hour),
+			func() (river.JobArgs, *river.InsertOpts) { return objectCleanupArgs{}, nil }, nil),
+	}
+	// run records go to a journal store besides Postgres only when there is one
+	if drv.Journal != nil {
+		river.AddWorker(workers, &shipWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.ShipInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return shipArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
+	// retention runs at start too: a core that restarts more often than every 6 hours still cleans
+	if cfg.RetentionDays > 0 || cfg.BodyRetentionDays > 0 {
+		river.AddWorker(workers, &retentionWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(retentionInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return retentionArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
+	// Periodic jobs run on the River leader only: with several cores one of them schedules.
+	if cfg.ScheduleInterval > 0 {
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.ScheduleInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return scheduleArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
+
+	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}},
+		Workers:              workers,
+		FetchPollInterval:    cfg.FetchPollInterval,
+		FetchCooldown:        cfg.FetchCooldown,
+		JobTimeout:           cfg.StepTimeout,
+		RescueStuckJobsAfter: cfg.RescueAfter,
+		// River reports every poll at INFO; the core keeps only its warnings and errors.
+		Logger:       slog.New(minLevel{h: cfg.Logger.Handler(), min: slog.LevelWarn}),
+		PeriodicJobs: periodic,
+		RetryPolicy:  cfg.RetryPolicy,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("river client: %w", err)
+	}
+	e.client = client
+	return e, nil
+}
+
+// Start starts the workers. Without a journal store besides Postgres the outbox of an earlier
+// configuration is dropped: nothing ships it, and a store connected later gets no history.
+func (e *Engine) Start(ctx context.Context) error {
+	if e.drv.Journal == nil {
+		tag, err := e.pool.Exec(ctx, `DELETE FROM journal_outbox`)
+		if err != nil {
+			return err
+		}
+		if n := tag.RowsAffected(); n > 0 {
+			e.log.Info("journal outbox dropped: CHARTER_CH_URL is not set", "records", n)
+		}
+	}
+	return e.client.Start(ctx)
+}
+
+// RescueAfter is how long a step of a crashed process stays taken before River returns it to the
+// queue: a run open longer than that is stuck.
+func (e *Engine) RescueAfter() time.Duration { return e.rescueAfter }
+
+// Stop waits for running steps to finish.
+func (e *Engine) Stop(ctx context.Context) error { return e.client.Stop(ctx) }
+
+// StopAndCancel cancels running steps; they are retried by the next engine.
+func (e *Engine) StopAndCancel(ctx context.Context) error { return e.client.StopAndCancel(ctx) }
+
+// Accept creates a run for a launch. A repeated delivery returns the existing run, to a caller that
+// sees it. A launch through the API (env.Intake) is checked before anything of the agent is read.
+func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelope) (runID string, duplicate bool, err error) {
+	env = e.maskEnvelope(env)
+	if env.ReceivedAt.IsZero() {
+		env.ReceivedAt = e.now()
+	}
+	if env.Trace.TraceID == "" {
+		env.Trace = telemetry.New("")
+	}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return "", false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := checkIntake(ctx, tx, env.Intake, agent); err != nil {
+		return "", false, err
+	}
+
+	cv, err := ConnectionVersion(ctx, tx, agent, env.Connection)
+	if err != nil {
+		return "", false, err
+	}
+	versionID := cv.VersionID
+	if _, ok := cv.Package.Scenarios[scenario]; !ok {
+		return "", false, fmt.Errorf("%s has no scenario %q", agent, scenario)
+	}
+	if err := applyConnection(cv, agent, scenario, &env); err != nil {
+		return "", false, err
+	}
+	envJSON, err := json.Marshal(env)
+	if err != nil {
+		return "", false, err
+	}
+
+	id := uuid.New()
+	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
+		EnvJSON: envJSON, IdemKey: idempotencyKey(agent, scenario, env), ObjectID: objectID(env)}); err != nil {
+		return "", false, err
+	}
+	if env.DeliveryID != "" {
+		tag, err := tx.Exec(ctx, `
+			INSERT INTO deliveries (agent, source, delivery_id, run_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT DO NOTHING`, agent, env.Trigger.Source, env.DeliveryID, id)
+		if err != nil {
+			return "", false, err
+		}
+		if tag.RowsAffected() == 0 {
+			_ = tx.Rollback(ctx)
+			var existing uuid.UUID
+			if err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND source = $2 AND delivery_id = $3`,
+				agent, env.Trigger.Source, env.DeliveryID).Scan(&existing); err != nil {
+				return "", false, err
+			}
+			// the run of a delivery is told only to whom it is visible (FR-029)
+			if seen, err := duplicateSeen(ctx, e.pool, env.Intake, existing); err != nil {
+				return "", false, err
+			} else if !seen {
+				return "", false, ErrDuplicateUnseen
+			}
+			return existing.String(), true, nil
+		}
+	}
+	if env.Conversation != nil {
+		if err := saveUserMessage(ctx, tx, agent, env, id); err != nil {
+			return "", false, err
+		}
+	}
+	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String()}, nil); err != nil {
+		return "", false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return "", false, err
+	}
+	return id.String(), false, nil
+}
+
+// applyConnection checks that the connection takes this launch and sets where the answer goes, by
+// the mode ConnectionVersion gives: without a grant the journal only; in shadow the shadow channel,
+// if any; live the place of the launch, else the reply channel of the connection. A launch through
+// the API names another place only when the grant lets it (reply_redirect).
+func applyConnection(cv ConnVersion, agent, scenario string, env *Envelope) error {
+	pkg := cv.Package
+	if len(pkg.Connections) == 0 {
+		return nil // package from before connections were stored
+	}
+	c, ok := pkg.Connections[env.Connection]
+	switch {
+	case !ok:
+		return fmt.Errorf("%s/%s: %w", agent, env.Connection, ErrNoConnection)
+	case !c.enables(scenario):
+		return fmt.Errorf("%s/%s, scenario %s: %w", agent, env.Connection, scenario, ErrNotEnabled)
+	case cv.Mode == EffPaused:
+		return fmt.Errorf("%s/%s: %w", agent, env.Connection, ErrPaused)
+	}
+	if env.Intake != nil && env.Reply != nil && (cv.Grant == nil || !cv.Grant.ReplyRedirect) {
+		env.Reply = nil
+	}
+	switch cv.Mode {
+	case EffUngranted:
+		env.Shadow, env.Reply = true, nil
+	case EffShadow:
+		env.Shadow, env.Reply = true, nil
+		if ch := c.Channels["shadow"]; ch != "" {
+			env.Reply = &driver.Target{Channel: ch}
+		}
+	default:
+		if env.Reply == nil && c.Channels["reply"] != "" {
+			env.Reply = &driver.Target{Channel: c.Channels["reply"]}
+		}
+	}
+	return nil
+}
+
+// Route lists the scenarios of a connection that a source of the given trigger type launches,
+// with the connection's settings for the source. A source the connection does not bind launches nothing.
+func (e *Engine) Route(ctx context.Context, agent, connection, triggerType, source string) ([]string, ConnectionTrigger, error) {
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
+	if err != nil {
+		return nil, ConnectionTrigger{}, err
+	}
+	pkg := cv.Package
+	c, ok := pkg.Connections[connection]
+	if !ok {
+		return nil, ConnectionTrigger{}, fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
+	}
+	ct, bound := c.Triggers[source]
+	if !bound {
+		return nil, ct, nil
+	}
+	var out []string
+	for _, s := range c.Scenarios {
+		for _, t := range pkg.Scenarios[s].Triggers {
+			if t.Type == triggerType && t.Source == source {
+				out = append(out, s)
+				break
+			}
+		}
+	}
+	return out, ct, nil
+}
+
+// Listeners lists who hears messages: for every agent identity, the connections that bind a message
+// source of an enabled scenario. Channel drivers listen as these accounts.
+func (e *Engine) Listeners(ctx context.Context) ([]driver.Listener, error) {
+	conns, err := connectionVersions(ctx, e.pool, e.log.Warn)
+	if err != nil {
+		return nil, err
+	}
+	var out []driver.Listener
+	for _, cc := range conns {
+		// a connection without a grant listens to no chat: only its owner talks to it, in the UI
+		if cc.cv.Mode == EffPaused || cc.cv.Mode == EffUngranted {
+			continue
+		}
+		a := struct {
+			agent string
+			pkg   Package
+		}{cc.agent, cc.only()}
+		for cname, c := range a.pkg.Connections {
+			for src, ct := range c.Triggers {
+				if !hasTrigger(a.pkg, c, "message", src) || ct.Receiver == ReceiverWeb {
+					continue // the core API receives web sources, channel drivers do not listen for them
+				}
+				for _, id := range a.pkg.Agent.Spec.Identities {
+					out = append(out, driver.Listener{System: id.System, Account: id.Account,
+						Agent: a.agent, Connection: cname, Source: src, Places: ct.Channels})
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
+func hasTrigger(p Package, c Connection, typ, source string) bool {
+	for _, s := range c.Scenarios {
+		for _, t := range p.Scenarios[s].Triggers {
+			if t.Type == typ && t.Source == source {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Converse takes a message for an agent: the connection must bind the source, the author must be
+// allowed, the source must start exactly one scenario.
+func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool, error) {
+	return e.converse(ctx, nil, m, Object{})
+}
+
+// converse takes a message; obj is the business object a conversation is about, or nothing: then
+// the conversation is the object (a chat thread).
+func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object) (string, bool, error) {
+	scenarios, ct, err := e.Route(ctx, m.Agent, m.Connection, "message", m.Source)
+	if err != nil {
+		return "", false, err
+	}
+	switch {
+	case len(scenarios) == 0:
+		return "", false, fmt.Errorf("%s/%s binds no message source %s: %w", m.Agent, m.Connection, m.Source, ErrNotEnabled)
+	case len(scenarios) > 1:
+		return "", false, fmt.Errorf("message source %s starts several scenarios: %w", m.Source, ErrNotEnabled)
+	case !ct.allows(m.Author, m.Groups):
+		return "", false, driver.ErrForbidden
+	}
+	payload, err := json.Marshal(m)
+	if err != nil {
+		return "", false, err
+	}
+	delivery := m.MessageID
+	if obj.ID == "" {
+		obj = Object{Key: m.Conversation}
+	} else {
+		delivery = m.Conversation + ":" + m.MessageID // a client's message ID is unique within its conversation
+	}
+	env := Envelope{
+		DeliveryID:   delivery,
+		Trigger:      Trigger{Type: "message", Source: m.Source},
+		Connection:   m.Connection,
+		Object:       obj,
+		Initiator:    Initiator{Kind: "human", ID: m.Author},
+		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links},
+		Payload:      payload,
+		Trace:        telemetry.New(""),
+		Intake:       in,
+	}
+	if m.Reply.Channel != "" {
+		reply := m.Reply
+		env.Reply = &reply
+	}
+	return e.Accept(ctx, m.Agent, scenarios[0], env)
+}
+
+// ErrNotCallable means the scenario has no call trigger.
+var ErrNotCallable = errors.New("scenario has no call trigger")
+
+// CallSource returns the source of the scenario's call trigger. A call names the scenario itself,
+// so the connection does not bind it; Accept still checks that the connection enables the scenario.
+func (e *Engine) CallSource(ctx context.Context, agent, connection, scenario string) (string, error) {
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
+	if err != nil {
+		return "", err
+	}
+	pkg := cv.Package
+	scn, ok := pkg.Scenarios[scenario]
+	if !ok {
+		return "", fmt.Errorf("%s has no scenario %q", agent, scenario)
+	}
+	for _, t := range scn.Triggers {
+		if t.Type == "call" {
+			return t.Source, nil
+		}
+	}
+	return "", fmt.Errorf("%s/%s: %w", agent, scenario, ErrNotCallable)
+}
+
+// idempotencyKey: object, scenario and input fingerprint.
+// Messages are deduplicated by message ID only: the same words twice in a conversation are two turns.
+func idempotencyKey(agent, scenario string, env Envelope) string {
+	if env.Object.Key == "" || env.Conversation != nil {
+		return ""
+	}
+	h := sha256.Sum256(env.Payload)
+	return agent + "/" + scenario + "/" + env.Object.Key + "/" + hex.EncodeToString(h[:8])
+}
+
+// Fingerprint is the SHA-256 of an action's canonical JSON parameters.
+func Fingerprint(action json.RawMessage) (string, error) {
+	var v any
+	if err := json.Unmarshal(action, &v); err != nil {
+		return "", err
+	}
+	canon, err := json.Marshal(v) // encoding/json sorts map keys
+	if err != nil {
+		return "", err
+	}
+	h := sha256.Sum256(canon)
+	return hex.EncodeToString(h[:]), nil
+}
+
+// Resolve answers an approval wait. approve=false rejects the draft.
+//
+// A channel driver calls it when a person presses a button: the channel vouches for the person.
+// A publication of a package is not confirmed from a chat: who confirms and the summary are checked
+// only in the UI and the API.
+func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	if approve {
+		builtin, err := e.waitBuiltin(ctx, waitID)
+		if err != nil {
+			return err
+		}
+		if builtin == ActionPublish {
+			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
+		}
+	}
+	return e.resolve(ctx, waitID, Approver{Name: by}, fingerprint, approve, false, approvedByPerson)
+}
+
+// Approver is who answers a wait: the name, the account (uuid.Nil without one) and whether as the
+// platform. A publication without a creator of its object belongs to the account of who approved.
+type Approver struct {
+	Name     string
+	Account  uuid.UUID
+	Platform bool
+}
+
+// ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
+// which an access with approval: required does not take.
+func (e *Engine) ResolveAsSystem(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	return e.ResolveAsToken(ctx, waitID, Approver{Name: by}, fingerprint, approve, true)
+}
+
+// ResolveAsToken is ResolveAsSystem for a token of the API: its account and platform role go with
+// the approval. any is a token that answers any wait of the agent (the platform, a token of its
+// owner); any other token answers as the role of its account on the object, as a person does.
+func (e *Engine) ResolveAsToken(ctx context.Context, waitID string, a Approver, fingerprint string, approve, any bool) error {
+	return e.resolve(ctx, waitID, a, fingerprint, approve, !any, approvedBySystem)
+}
+
+// ResolveAsOwner answers a wait for a person logged in to the UI: an approver by account on the
+// object the run is about (an owner by default), checked in the same transaction that answers. any
+// is a person who answers any wait of the agent: its owner or the platform; the rule of the package
+// that the approver is not the initiator holds for them too.
+func (e *Engine) ResolveAsOwner(ctx context.Context, waitID string, who audit.Actor, fingerprint string, approve, any bool) error {
+	return e.ResolveAsPerson(ctx, waitID, Approver{Name: who.Name, Account: who.Account}, fingerprint, approve, any)
+}
+
+// ResolveAsPerson is ResolveAsOwner with the platform role of the person.
+func (e *Engine) ResolveAsPerson(ctx context.Context, waitID string, a Approver, fingerprint string, approve, any bool) error {
+	return e.resolve(ctx, waitID, a, fingerprint, approve, !any, approvedByPerson)
+}
+
+func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerprint string, approve, owner bool, kind string) error {
+	by, account := a.Name, a.Account
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var runID uuid.UUID
+	var agent, connection, draftFP, initiator, initiatorAccount string
+	var distinct, isOwner bool
+	// a person answers as a role on the object: the approvers of the scenario, an owner by default
+	err = tx.QueryRow(ctx, `
+		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
+		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
+		       `+approverRole("$2")+`
+		FROM waits w
+		JOIN drafts d ON d.id = w.draft_id
+		JOIN runs r ON r.id = w.run_id
+		JOIN agent_versions v ON v.id = r.agent_version_id
+		WHERE w.id = $1 AND w.state = 'open'
+		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrWaitClosed
+	}
+	if err != nil {
+		return err
+	}
+	if owner && !isOwner {
+		return ErrNotApprover
+	}
+	if approve && fingerprint != draftFP {
+		return ErrFingerprint
+	}
+	// the same person: by accounts when both have one, by names otherwise (a chat knows names only)
+	same := initiator != "" && by == initiator
+	if account != uuid.Nil && initiatorAccount != "" {
+		same = account.String() == initiatorAccount
+	}
+	if approve && distinct && same {
+		return ErrSameApprover
+	}
+	if approve {
+		off, err := switchedOff(ctx, tx, agent, connection, true)
+		if err != nil {
+			return err
+		}
+		if off == "" {
+			// a wait opens only in a live run: its connection must still be live to act
+			if lost, err := grantLost(ctx, tx, agent, connection, false); err != nil {
+				return err
+			} else if lost {
+				off = "the connection is no longer live"
+			}
+		}
+		if off != "" {
+			if err := e.cancelWait(ctx, tx, waitID, runID, by, "agent switched off before approval: "+off); err != nil {
+				return err
+			}
+			if err := tx.Commit(ctx); err != nil {
+				return err
+			}
+			return ErrSuspended
+		}
+	}
+
+	state, next, status := "rejected", Responding, StatusCancelled
+	if approve {
+		state, next, status = "approved", Executing, ""
+	}
+	if _, err := tx.Exec(ctx, `UPDATE waits SET state = $2, resolved_by = $3, resolved_at = now() WHERE id = $1`,
+		waitID, state, by); err != nil {
+		return err
+	}
+	if approve {
+		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3, approved_account = $4, approved_platform = $5
+			FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
+			waitID, by, kind, nullAccount(account), a.Platform); err != nil {
+			return err
+		}
+	}
+	if err := e.transition(ctx, tx, runID, Approving, next, status, "", e.now(), 1); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// cancelWait closes an open wait of a switched-off agent in tx: the run ends suspended and the
+// place it answers in hears that nothing was done.
+func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID uuid.UUID, by, why string) error {
+	if err := closeWait(ctx, tx, waitID, by); err != nil {
+		return err
+	}
+	return e.transition(ctx, tx, runID, Approving, Recording, StatusSuspended, why, e.now(), 1)
+}
+
+// CancelRunning cuts the runs of a stopped agent, or of one connection, that are asking the model now:
+// a loop of the model with tools goes on for minutes, and the gate before the model stops only the next
+// call. What waits in the queue ends at that gate with no call; what acts or answers finishes (015).
+// A run that moved past the cut meanwhile is skipped. It returns how many were cut.
+func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, who audit.Actor, reason string) (int, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT r.id FROM runs r
+		WHERE r.agent = $1 AND ($2 = '' OR r.connection = $2) AND r.state = $3
+		  AND EXISTS (SELECT 1 FROM river_job j WHERE j.kind = 'charter_run_step' AND j.state = 'running'
+		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agent, connection, string(Modeling))
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		res, err := e.CancelAs(ctx, id, who, "agent stopped: "+reason)
+		switch {
+		case errors.Is(err, ErrRunFinished), errors.Is(err, ErrRunActing), errors.Is(err, errStale), errors.Is(err, ErrRunNotFound):
+			continue
+		case err != nil:
+			return n, err
+		}
+		if !res.Already {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// CancelWaits closes the open waits of an agent, or of one connection, after it is switched off.
+// It returns how many were closed.
+func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) (int, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id
+		WHERE w.state = 'open' AND r.agent = $1 AND ($2 = '' OR r.connection = $2)`, agent, connection)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	for _, id := range ids {
+		closed, err := e.cancelOne(ctx, id, by)
+		if err != nil {
+			return n, err
+		}
+		if closed {
+			n++
+		}
+	}
+	return n, nil
+}
+
+func (e *Engine) cancelOne(ctx context.Context, waitID, by string) (bool, error) {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	var runID uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT run_id FROM waits WHERE id = $1 AND state = 'open' FOR UPDATE`, waitID).Scan(&runID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // resolved meanwhile
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := e.cancelWait(ctx, tx, waitID, runID, by, "agent switched off while waiting for approval"); err != nil {
+		if errors.Is(err, errStale) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+// transition moves a run from one state to the next in tx and enqueues the next step.
+func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, from, to State,
+	status, errText string, started time.Time, attempt int) error {
+	errText = e.mask.String(errText)
+	stage := stageStatus(from, to, status, errText)
+	stageErr := ""
+	if stage != stepOK {
+		stageErr = errText
+	}
+	// run_steps first, then runs: the same order as a late write of a call
+	// one statement closes what is open and opens the next stage (not after done): the closed rows
+	// and the new one are of different stages, and entry counts the closed ones
+	var closed bool
+	err := tx.QueryRow(ctx, `
+		WITH closed AS (
+			UPDATE run_steps
+			SET status = CASE WHEN kind = 'stage' THEN $2 ELSE 'interrupted' END,
+			    outcome = CASE WHEN kind = 'stage' THEN $3 END,
+			    error = CASE WHEN kind = 'stage' AND $4 <> '' THEN $4 ELSE error END,
+			    finished_at = now(), updated_at = now()
+			WHERE run_id = $1 AND status = 'running' RETURNING 1),
+		next AS (
+			INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+			SELECT $1, $3, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
+			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $3 AND $3 <> 'done'
+			HAVING $3 <> 'done')
+		SELECT EXISTS (SELECT 1 FROM closed)`, runID, stage, string(to), stageErr).Scan(&closed)
+	if err != nil {
+		return err
+	}
+	tag, err := tx.Exec(ctx, `
+		UPDATE runs
+		SET state = $3,
+		    status = CASE WHEN $4 <> '' THEN $4 ELSE status END,
+		    error = CASE WHEN $5 <> '' THEN $5 ELSE error END,
+		    wait_ms = wait_ms + CASE WHEN $2 = 'approving' THEN coalesce((
+		        SELECT (extract(epoch FROM coalesce(w.resolved_at, now()) - w.created_at) * 1000)::bigint
+		        FROM waits w WHERE w.run_id = $1 AND w.kind = 'approval' ORDER BY w.created_at DESC LIMIT 1), 0) ELSE 0 END,
+		    state_changed_at = now(),
+		    updated_at = now()
+		WHERE id = $1 AND state = $2`, runID, from, to, status, errText)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return errStale
+	}
+	if from == Approving {
+		if err := waitClosedEvent(ctx, tx, runID); err != nil {
+			return err
+		}
+	}
+	if !closed {
+		// a run in flight across the upgrade has no open row: its stage is recorded closed, as before
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO run_steps (run_id, state, attempt, outcome, status, error, started_at, finished_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, now())`,
+			runID, from, attempt, string(to), stage, stageErr, started); err != nil {
+			return err
+		}
+	}
+	if err := e.runStateEvent(ctx, tx, runID, to); err != nil {
+		return err
+	}
+	if to == Done {
+		return nil
+	}
+	_, err = e.client.InsertTx(ctx, tx, stepArgs{RunID: runID.String()}, nil)
+	return err
+}
+
+// Statuses of a row of run_steps.
+const (
+	stepRunning     = "running"
+	stepOK          = "ok"
+	stepFailed      = "failed"
+	stepInterrupted = "interrupted"
+)
+
+// stageStatus is how the stage the run leaves ended: failed when the run fails or the answer goes
+// back to the model after validation, interrupted when the run is cancelled. The record that ends the
+// run is done whatever the status it writes: a stopped or failed run was recorded all the same.
+func stageStatus(from, to State, status, errText string) string {
+	switch {
+	case from == Recording && to == Done:
+		return stepOK
+	case status == StatusFailed || status == StatusInvalid:
+		return stepFailed
+	case from == Validating && to == Modeling && errText != "":
+		return stepFailed
+	case status == StatusCancelled:
+		return stepInterrupted
+	}
+	return stepOK
+}
+
+// newRun is a run to insert, with the first row of its journal.
+type newRun struct {
+	ID, VersionID   uuid.UUID
+	Agent, Scenario string
+	Env             Envelope
+	EnvJSON         []byte
+	IdemKey         string
+	ObjectID        *uuid.UUID
+}
+
+// insertRun inserts a run in accepted with the open row of that stage. Its results are declared when
+// the scenario of its version names any.
+func insertRun(ctx context.Context, tx pgx.Tx, n newRun) error {
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
+		                  state, received_at, object_id, trigger_type, shadow, accepted_token, accepted_account,
+		                  steps, state_changed_at, outcomes_declared, trace_id)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, now(),
+		        coalesce((SELECT jsonb_array_length(package -> 'scenarios' -> $4::text -> 'outcomes') > 0
+		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false), $16)`,
+		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
+		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow, acceptedToken(n.Env.Intake), acceptedAccount(n.Env.Intake),
+		n.Env.Trace.TraceID); err != nil {
+		return err
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
+		VALUES ($1, $2, 1, 1, 'running', now(), NULL)`, n.ID, Accepted)
+	return err
+}
+
+// objectID is the run's business object of the core, if any.
+func objectID(env Envelope) *uuid.UUID {
+	if env.Object.ID == "" {
+		return nil
+	}
+	id, err := uuid.Parse(env.Object.ID)
+	if err != nil {
+		return nil
+	}
+	return &id
+}
+
+// runStateEvent tells the object's stream that a run about it is working, waits for people or is done.
+func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, to State) error {
+	state := map[State]string{Preparing: "running", Approving: "waiting", Done: "done"}[to]
+	if state == "" {
+		return nil
+	}
+	var obj *uuid.UUID
+	var status, errText string
+	var env []byte
+	if err := tx.QueryRow(ctx, `SELECT object_id, status, error, envelope FROM runs WHERE id = $1`, runID).
+		Scan(&obj, &status, &errText, &env); err != nil {
+		return err
+	}
+	if obj == nil {
+		return nil
+	}
+	conv, scenario := "", ""
+	var en Envelope
+	if json.Unmarshal(env, &en) == nil && en.Conversation != nil {
+		conv = en.Conversation.ID
+	}
+	if en.Trigger.Type == TriggerObject {
+		scenario = en.Trigger.Source
+	}
+	if state != "done" {
+		status, errText = "", ""
+	} else if err := closeAnswer(ctx, tx, *obj, runID, status); err != nil {
+		return err
+	}
+	return runEvent(ctx, tx, *obj, runID, conv, scenario, state, status, errText)
+}
+
+// minLevel drops records below a level.
+type minLevel struct {
+	h   slog.Handler
+	min slog.Level
+}
+
+func (m minLevel) Enabled(ctx context.Context, l slog.Level) bool {
+	return l >= m.min && m.h.Enabled(ctx, l)
+}
+func (m minLevel) Handle(ctx context.Context, r slog.Record) error { return m.h.Handle(ctx, r) }
+func (m minLevel) WithAttrs(a []slog.Attr) slog.Handler {
+	return minLevel{h: m.h.WithAttrs(a), min: m.min}
+}
+func (m minLevel) WithGroup(n string) slog.Handler { return minLevel{h: m.h.WithGroup(n), min: m.min} }
+
+// ErrWaitNotFound means there is no such wait.
+var ErrWaitNotFound = errors.New("wait not found")
+
+// WaitTarget is the agent of the run a wait belongs to and the object the run is about, nil without
+// one: who may see the wait is decided by them, before its state.
+func (e *Engine) WaitTarget(ctx context.Context, waitID string) (agent string, object *string, err error) {
+	if _, err := uuid.Parse(waitID); err != nil {
+		return "", nil, ErrWaitNotFound
+	}
+	err = e.pool.QueryRow(ctx, `SELECT r.agent, r.object_id::text FROM waits w JOIN runs r ON r.id = w.run_id WHERE w.id = $1`,
+		waitID).Scan(&agent, &object)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil, ErrWaitNotFound
+	}
+	return agent, object, err
+}

@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: count
+  description: counts the words of a text with the script wordcount
+spec:
+  triggers:
+    - {type: event, source: texts}
+  level: 2
+  tools: [script.wordcount]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

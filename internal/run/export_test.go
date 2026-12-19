@@ -1,0 +1,42 @@
+package run
+
+import (
+	"context"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/driver"
+)
+
+// SetStepWriteHook runs f before each write of a step and before counting the steps of a run; an
+// error from f fails that write. Set it before Start.
+func SetStepWriteHook(e *Engine, f func(context.Context) error) { e.stepWriteHook = f }
+
+// SetBeforeCallClose runs f before a call of the model closes and before a closed call is inserted.
+// Set it before Start.
+func SetBeforeCallClose(e *Engine, f func()) { e.callCloseHook = f }
+
+// LateWrites runs the statements of the writer of steps that may come after the stage closed: the
+// close of the call callSeq, the insert of a closed call and the insert of a started step under the
+// stage parent.
+func LateWrites(ctx context.Context, pool *pgxpool.Pool, runID uuid.UUID, parent, callSeq int64, u driver.Usage) error {
+	if err := closeCall(ctx, pool, runID, callSeq, stepOK, "", u, time.Time{}); err != nil {
+		return err
+	}
+	if err := insertClosedCall(ctx, pool, runID, parent, stepOK, "", u, time.Time{}); err != nil {
+		return err
+	}
+	_, err := insertStarted(ctx, pool, runID, parent, kindToolCall, "late.tool", time.Time{})
+	return err
+}
+
+// SetOutcomeForTest records a result of run id from source in a transaction of its own.
+func SetOutcomeForTest(ctx context.Context, pool *pgxpool.Pool, id string, o Outcome, source string) error {
+	return pgx.BeginFunc(ctx, pool, func(tx pgx.Tx) error { return setOutcome(ctx, tx, uuid.MustParse(id), o, source) })
+}
+
+// PoolForTest is the pool of the engine.
+func PoolForTest(e *Engine) *pgxpool.Pool { return e.pool }

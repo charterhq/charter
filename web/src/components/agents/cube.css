@@ -1,0 +1,48 @@
+/* The colours of the cube: one body per slug; the front, top and side tones are mixed from it.
+   The dark theme lifts the bodies a step so the cube does not sink into the background. */
+:root {
+  --cube-graphite: oklch(33% 0 0);
+  --cube-teal: oklch(52% 0.09 182);
+  --cube-sky: oklch(53% 0.1 240);
+  --cube-violet: oklch(52% 0.14 290);
+  --cube-orchid: oklch(54% 0.15 322);
+  --cube-rose: oklch(55% 0.16 12);
+  --cube-amber: oklch(64% 0.12 68);
+  --cube-green: oklch(52% 0.11 162);
+}
+.dark {
+  --cube-graphite: oklch(44% 0 0);
+  --cube-teal: oklch(60% 0.1 182);
+  --cube-sky: oklch(61% 0.1 240);
+  --cube-violet: oklch(60% 0.13 290);
+  --cube-orchid: oklch(62% 0.14 322);
+  --cube-rose: oklch(62% 0.15 12);
+  --cube-amber: oklch(70% 0.12 72);
+  --cube-green: oklch(60% 0.11 162);
+}
+
+.cube {
+  --cube-front: var(--cube-body);
+  --cube-top: color-mix(in oklab, var(--cube-body), white 26%);
+  --cube-side: color-mix(in oklab, var(--cube-body), black 38%);
+  --cube-ink: white;
+}
+.cube-under { fill: var(--cube-side); }
+.cube-side { stroke: none; }
+.cube-shadow { fill: var(--foreground); opacity: 0.1; }
+.cube-eye { fill: var(--cube-ink); }
+.cube-ink { fill: none; stroke: var(--cube-ink); stroke-linecap: round; stroke-linejoin: round; }
+.cube-spark { fill: var(--cube-top); }
+.cube-dim { opacity: 0.55; filter: grayscale(1); }
+/* a paused cube keeps its colour, faded: it still finishes what began */
+.cube-doze { opacity: 0.6; filter: saturate(0.6); }
+
+/* the hop of a small waiting cube (Cube.tsx): 0.55 s up and down every 2.6 s, moved by the compositor */
+.cube[data-hop] { animation: cube-hop 2.6s linear infinite; }
+@keyframes cube-hop {
+  0% { transform: translateY(0); animation-timing-function: cubic-bezier(.33, 0, .67, 1); }
+  10.5% { transform: translateY(-2%); animation-timing-function: cubic-bezier(.33, 0, .67, 1); }
+  21%, 100% { transform: translateY(0); }
+}
+.reduce-motion .cube[data-hop] { animation: none; }
+@media (prefers-reduced-motion: reduce) { .cube[data-hop] { animation: none; } }

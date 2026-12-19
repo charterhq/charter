@@ -1,0 +1,311 @@
+{
+  "agent": "builder",
+  "version": "0.9.6",
+  "digest": "test-digest",
+  "description": "designs an agent together with the person who needs it – a brief and a design of how it works",
+  "fallback": "the person writes the brief and the design by hand in the object fields",
+  "object": {
+    "stages": [
+      {
+        "id": "request",
+        "title": "Request"
+      },
+      {
+        "id": "published",
+        "title": "Published"
+      }
+    ],
+    "transitions": [
+      {
+        "scenario": "@transition/published",
+        "from": "request",
+        "to": "published",
+        "label": "Publish"
+      }
+    ]
+  },
+  "scenarios": [
+    {
+      "name": "conform",
+      "description": "an expert checks that the package does what the design says",
+      "kind": "object_action",
+      "label": "Check the package",
+      "triggers": [
+        {
+          "type": "object",
+          "source": "review"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "critique",
+      "description": "an expert critiques the brief and the design of the agent",
+      "kind": "object_action",
+      "label": "Design critic",
+      "triggers": [
+        {
+          "type": "object",
+          "source": "review"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "describe",
+      "description": "writes the agent package from the brief and the design",
+      "kind": "object_action",
+      "label": "Build the package",
+      "triggers": [
+        {
+          "type": "object",
+          "source": "review"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "intake",
+      "description": "a conversation about the request, the answers go into the brief",
+      "kind": "scenario",
+      "triggers": [
+        {
+          "type": "message",
+          "source": "requests"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
+            }
+          ],
+          "outcomes": [
+            {
+              "id": "brief_ready",
+              "label": "Brief and design are complete",
+              "polarity": "positive"
+            },
+            {
+              "id": "not_an_agent",
+              "label": "No agent needed",
+              "polarity": "neutral"
+            },
+            {
+              "id": "stalled",
+              "label": "Cannot go on without the person's facts",
+              "polarity": "negative"
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "understand",
+      "description": "an expert retells the agent from the brief alone",
+      "kind": "object_action",
+      "label": "Understanding test",
+      "triggers": [
+        {
+          "type": "object",
+          "source": "review"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "@transition/published",
+      "kind": "transition",
+      "label": "Publish",
+      "triggers": [],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "approving",
+          "by": "person",
+          "approvers": [
+            "owner"
+          ]
+        },
+        {
+          "step": "executing",
+          "by": "core",
+          "function": "@publish",
+          "builtin": true
+        }
+      ]
+    }
+  ]
+}

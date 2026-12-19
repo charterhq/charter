@@ -1,0 +1,773 @@
+package pkg
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"sort"
+	"strings"
+	"sync"
+	"text/template/parse"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	yaml "go.yaml.in/yaml/v3"
+
+	"github.com/charterhq/charter/internal/object"
+	"github.com/charterhq/charter/internal/render"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/schema"
+	"github.com/charterhq/charter/schemas"
+)
+
+var (
+	docSchemasOnce sync.Once
+	docSchemas     map[string]*jsonschema.Schema
+	docSchemasErr  error
+)
+
+// formatSchemas compiles the embedded schemas of agent, scenario and connection files.
+func formatSchemas() (map[string]*jsonschema.Schema, error) {
+	docSchemasOnce.Do(func() {
+		c := jsonschema.NewCompiler()
+		names := map[string]string{
+			"Agent":      "agent.schema.json",
+			"Scenario":   "scenario.schema.json",
+			"Connection": "connection.schema.json",
+		}
+		docSchemas = map[string]*jsonschema.Schema{}
+		for kind, file := range names {
+			b, err := schemas.FS.ReadFile(file)
+			if err != nil {
+				docSchemasErr = err
+				return
+			}
+			doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(b))
+			if err != nil {
+				docSchemasErr = fmt.Errorf("%s: %w", file, err)
+				return
+			}
+			url := "https://charter.dev/schemas/v1/" + file
+			if err := c.AddResource(url, doc); err != nil {
+				docSchemasErr = err
+				return
+			}
+			s, err := c.Compile(url)
+			if err != nil {
+				docSchemasErr = fmt.Errorf("%s: %w", file, err)
+				return
+			}
+			docSchemas[kind] = s
+		}
+	})
+	return docSchemas, docSchemasErr
+}
+
+// Load reads a package directory, validates it and returns it with all problems found.
+// A non-empty Problems means the package must not be applied. Fields the core does not execute are
+// problems, required fields it does not enforce are p.Warnings (see Fields).
+func Load(fsys fs.FS) (*Package, Problems) {
+	var ps Problems
+	p := &Package{Scenarios: map[string]*Scenario{}, Connections: map[string]*Connection{}}
+
+	if !readDoc(fsys, "agent.yml", "Agent", &p.Agent, &ps) {
+		return nil, ps
+	}
+	a := p.Agent.Spec
+
+	if b, err := fs.ReadFile(fsys, a.Persona); err != nil {
+		ps.add(a.Persona, "persona file is missing")
+	} else if strings.TrimSpace(string(b)) == "" {
+		ps.add(a.Persona, "persona file is empty")
+	} else {
+		p.Persona = string(b)
+	}
+
+	for _, id := range a.Identities {
+		if toolNames[strings.ToLower(id.System)] {
+			ps.add("agent.yml", "identities: system %q is a tool name; name the logical system (chat, tracker), the installation maps it to a driver", id.System)
+		}
+	}
+
+	agentTools := map[string][]string{}
+	for _, t := range a.Tools {
+		if t.Ref == ScriptRef {
+			ps.add("agent.yml", "spec.tools: ref %s is reserved for package scripts: declare them in spec.functions", ScriptRef)
+			continue
+		}
+		agentTools[t.Ref] = t.Functions
+	}
+	if len(a.Functions) > 0 {
+		names := []string{}
+		for _, f := range a.Functions {
+			names = append(names, f.Name)
+		}
+		agentTools[ScriptRef] = append(names, "*")
+	}
+
+	listed := map[string]bool{}
+	for _, ref := range a.Scenarios {
+		listed[ref.Name] = true
+		if ref.From != "" {
+			ps.add("agent.yml", "scenario %s: templates (from) are not supported yet", ref.Name)
+			continue
+		}
+		s := loadScenario(fsys, ref.Name, agentTools, &ps)
+		if s != nil {
+			p.Scenarios[ref.Name] = s
+		}
+	}
+	if entries, err := fs.ReadDir(fsys, "scenarios"); err == nil {
+		for _, e := range entries {
+			if e.IsDir() && !listed[e.Name()] {
+				ps.add("scenarios/"+e.Name(), "scenario directory is not listed in agent.yml spec.scenarios")
+			}
+		}
+	}
+
+	if entries, err := fs.ReadDir(fsys, "connections"); err == nil {
+		for _, e := range entries {
+			if e.IsDir() || path.Ext(e.Name()) != ".yml" {
+				continue
+			}
+			file := "connections/" + e.Name()
+			var c Connection
+			if !readDoc(fsys, file, "Connection", &c, &ps) {
+				continue
+			}
+			if c.Spec.Agent.Name != p.Agent.Metadata.Name {
+				ps.add(file, "connection is for agent %q, package is %q", c.Spec.Agent.Name, p.Agent.Metadata.Name)
+			}
+			for _, sc := range c.Spec.Scenarios {
+				if !listed[sc] {
+					ps.add(file, "scenario %q is not in the agent", sc)
+				}
+			}
+			checkConnectionTriggers(file, &c, p.Scenarios, &ps)
+			if _, dup := p.Connections[c.Metadata.Name]; dup {
+				ps.add(file, "duplicate connection name %q", c.Metadata.Name)
+			}
+			c.File = file
+			p.Connections[c.Metadata.Name] = &c
+		}
+	}
+
+	loadKnowledge(fsys, p, &ps)
+	loadObject(fsys, p, &ps)
+	checkOutcomes(p, &ps, &p.Warnings)
+	checkParams(p, &ps)
+	checkSupport(p, &ps, &p.Warnings)
+
+	sort.SliceStable(ps, func(i, j int) bool { return ps[i].File < ps[j].File })
+	if len(ps) > 0 {
+		return p, ps
+	}
+	return p, nil
+}
+
+func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *Problems) *Scenario {
+	dir := "scenarios/" + name
+	file := dir + "/scenario.yml"
+	var s Scenario
+	if !readDoc(fsys, file, "Scenario", &s, ps) {
+		return nil
+	}
+	if s.Metadata.Name != name {
+		ps.add(file, "metadata.name %q does not match the directory %q", s.Metadata.Name, name)
+	}
+	sp := s.Spec
+
+	if b, err := fs.ReadFile(fsys, path.Join(dir, sp.Instructions)); err != nil {
+		ps.add(path.Join(dir, sp.Instructions), "instructions file is missing")
+	} else if strings.TrimSpace(string(b)) == "" {
+		ps.add(path.Join(dir, sp.Instructions), "instructions file is empty")
+	} else {
+		s.Instructions = string(b)
+	}
+	s.InputSchema = readSchema(fsys, path.Join(dir, sp.InputSchema), ps)
+	s.OutputSchema = readSchema(fsys, path.Join(dir, sp.OutputSchema), ps)
+	if sp.Response != nil {
+		tf := path.Join(dir, sp.Response.Template)
+		if b, err := fs.ReadFile(fsys, tf); err != nil {
+			ps.add(tf, "response template is missing")
+		} else if _, err := render.Parse(tf, string(b)); err != nil {
+			ps.add(tf, "response template does not parse: %v", err)
+		} else {
+			s.Template = string(b)
+		}
+	}
+
+	loadChecks(fsys, dir, &s, ps)
+
+	for _, t := range sp.Triggers {
+		if toolNames[strings.ToLower(t.Source)] {
+			ps.add(file, "trigger source %q is a tool name; name the logical source (alerts, tickets), the connection binds it", t.Source)
+		}
+		switch {
+		case t.Type == "schedule" && t.Schedule == "":
+			ps.add(file, "trigger %s: type schedule needs a schedule (cron)", t.Source)
+		case t.Type != "schedule" && t.Schedule != "":
+			ps.add(file, "trigger %s: schedule is only meaningful for type schedule", t.Source)
+		case t.Schedule != "":
+			if _, err := run.ParseSchedule(t.Schedule, time.UTC); err != nil {
+				ps.add(file, "trigger %s: schedule %q: %v", t.Source, t.Schedule, err)
+			}
+		}
+	}
+
+	if sp.Level == 1 && len(sp.Tools) > 0 {
+		ps.add(file, "level 1 is a single model call over prepared input and cannot use tools")
+	}
+	for _, t := range sp.Tools {
+		ref, fn, _ := strings.Cut(t, ".")
+		fns, ok := agentTools[ref]
+		if !ok {
+			ps.add(file, "tool %q is not declared in agent.yml spec.tools", t)
+			continue
+		}
+		if fn != "" && len(fns) > 0 && !slices.Contains(fns, fn) {
+			ps.add(file, "function %q of tool %q is not allowed in agent.yml", fn, ref)
+		}
+	}
+	switch {
+	case sp.Autonomy == "act" && sp.Action == "":
+		ps.add(file, "autonomy act needs spec.action: the tool function that performs the action")
+	case sp.Autonomy != "act" && sp.Action != "":
+		ps.add(file, "spec.action is only meaningful for autonomy act")
+	case strings.HasPrefix(sp.Action, ScriptRef+"."):
+		ps.add(file, "action %q: a package script only reads, it is no action", sp.Action)
+	case sp.Action != "":
+		ref, fn, _ := strings.Cut(sp.Action, ".")
+		if fns, ok := agentTools[ref]; !ok {
+			ps.add(file, "action %q: tool %q is not declared in agent.yml spec.tools", sp.Action, ref)
+		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
+			ps.add(file, "action %q: function %q of tool %q is not allowed in agent.yml", sp.Action, fn, ref)
+		}
+	}
+	if sp.ActionInput != "" {
+		if sp.Action == "" {
+			ps.add(file, "action_input is only meaningful with spec.action")
+		} else if !schemaHasProperty(s.OutputSchema, sp.ActionInput) {
+			ps.add(file, "action_input %q is not a property of the output schema", sp.ActionInput)
+		}
+	}
+	if sp.Approval != nil && sp.Approval.Required && sp.Autonomy != "act" {
+		ps.add(file, "approval is only meaningful for autonomy act")
+	}
+
+	s.Cases = loadCases(fsys, path.Join(dir, sp.Eval), s.InputSchema, sp.Params, ps)
+	if len(s.Cases) == 0 {
+		ps.add(path.Join(dir, sp.Eval), "evaluation set has no cases (cases/*.yml)")
+	}
+	s.EvalCases = len(s.Cases)
+	return &s
+}
+
+// loadObject reads the state schema and the opener of an agent with memory: object.
+func loadObject(fsys fs.FS, p *Package, ps *Problems) {
+	a := p.Agent.Spec
+	switch {
+	case a.Memory == "object" && a.Object == nil:
+		ps.add("agent.yml", "memory: object needs spec.object: the schema of the object state")
+		return
+	case a.Memory != "object" && a.Object != nil:
+		ps.add("agent.yml", "spec.object is only meaningful with memory: object")
+		return
+	case a.Object == nil:
+		for name, s := range p.Scenarios {
+			if slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
+				ps.add("scenarios/"+name+"/scenario.yml", "a trigger of type object needs memory: object")
+			}
+		}
+		return
+	}
+	o := a.Object
+	if b, err := fs.ReadFile(fsys, o.Schema); err != nil {
+		ps.add(o.Schema, "object schema file is missing")
+	} else {
+		for _, problem := range object.CheckSchema(b) {
+			ps.add(o.Schema, "%s", problem)
+		}
+		p.ObjectSchema = json.RawMessage(b)
+	}
+	if o.Opener != "" {
+		if b, err := fs.ReadFile(fsys, o.Opener); err != nil {
+			ps.add(o.Opener, "opener template is missing")
+		} else if _, err := object.ParseOpener(o.Opener, string(b)); err != nil {
+			ps.add(o.Opener, "opener template does not parse: %v", err)
+		} else {
+			p.ObjectOpener = string(b)
+		}
+	}
+	seen := map[string]bool{}
+	for _, st := range o.Stages {
+		if seen[st.ID] {
+			ps.add("agent.yml", "spec.object.stages: duplicate stage %q", st.ID)
+		}
+		seen[st.ID] = true
+	}
+	checkTransitions(fsys, p, seen, ps)
+	checkViews(fsys, p, ps)
+	checkObjectScenarios(fsys, p, ps)
+}
+
+// checkObjectScenarios: a scenario a person starts over an object has a label, reads and writes
+// fields of the state, and only it has spec.object.
+func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
+	fields, err := object.Fields(p.ObjectSchema)
+	if err != nil {
+		return // the schema problem is already reported
+	}
+	known := map[string]bool{}
+	for _, f := range fields {
+		known[f.Name] = true
+	}
+	for name, s := range p.Scenarios {
+		file := "scenarios/" + name + "/scenario.yml"
+		started := slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" })
+		switch {
+		case started && s.Spec.Object == nil:
+			ps.add(file, "a trigger of type object needs spec.object with its label")
+			continue
+		case !started && s.Spec.Object != nil:
+			ps.add(file, "spec.object is only meaningful with a trigger of type object")
+			continue
+		case !started:
+			continue
+		}
+		for _, f := range append(slices.Clone(s.Spec.Object.Reads), s.Spec.Object.Writes...) {
+			if !known[f] {
+				ps.add(file, "spec.object: %q is not a field of the object state", f)
+			}
+		}
+		if c := s.Spec.Object.Checks; c != "" {
+			at := path.Join("scenarios", name, c)
+			b, err := fs.ReadFile(fsys, at)
+			if err != nil {
+				ps.add(at, "checks template is missing")
+				continue
+			}
+			if _, err := object.ParseView(at, string(b)); err != nil {
+				ps.add(at, "checks template does not parse: %v", err)
+				continue
+			}
+			s.ObjectChecks = string(b)
+		}
+	}
+}
+
+// checkViews: a view has a unique id, a title and a template that parses.
+func checkViews(fsys fs.FS, p *Package, ps *Problems) {
+	ids := map[string]bool{}
+	for i, v := range p.Agent.Spec.Object.Views {
+		at := fmt.Sprintf("spec.object.views[%d]", i)
+		switch {
+		case v.ID == "":
+			ps.add("agent.yml", "%s: id is empty", at)
+			continue
+		case ids[v.ID]:
+			ps.add("agent.yml", "%s: duplicate view %q", at, v.ID)
+			continue
+		case v.Title == "":
+			ps.add("agent.yml", "%s: title is empty", at)
+		}
+		ids[v.ID] = true
+		if v.Template == "" {
+			ps.add("agent.yml", "%s: template is empty", at)
+			continue
+		}
+		b, err := fs.ReadFile(fsys, v.Template)
+		if err != nil {
+			ps.add(v.Template, "view template is missing")
+			continue
+		}
+		if _, err := object.ParseView(v.Template, string(b)); err != nil {
+			ps.add(v.Template, "view template does not parse: %v", err)
+			continue
+		}
+		if p.ViewTemplates == nil {
+			p.ViewTemplates = map[string]string{}
+		}
+		p.ViewTemplates[v.ID] = string(b)
+	}
+}
+
+// checkTransitions: a transition joins two stages, at most one leads into a stage, its action is a
+// declared tool function, its parameters template parses, its approvers are roles of an object.
+func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Problems) {
+	a := p.Agent.Spec
+	agentTools := map[string][]string{}
+	for _, t := range a.Tools {
+		agentTools[t.Ref] = t.Functions
+	}
+	into := map[string]bool{}
+	for i, tr := range a.Object.Transitions {
+		at := fmt.Sprintf("spec.object.transitions[%d]", i)
+		switch {
+		case !stages[tr.From]:
+			ps.add("agent.yml", "%s: from %q is not a stage", at, tr.From)
+		case !stages[tr.To]:
+			ps.add("agent.yml", "%s: to %q is not a stage", at, tr.To)
+		case tr.From == tr.To:
+			ps.add("agent.yml", "%s: from and to are the same stage", at)
+		case into[tr.To]:
+			ps.add("agent.yml", "%s: another transition already leads to %q", at, tr.To)
+		}
+		into[tr.To] = true
+		if tr.Requires != "" && tr.Requires != "complete" {
+			ps.add("agent.yml", "%s: requires %q is unknown (complete)", at, tr.Requires)
+		}
+		for _, r := range tr.Approvers {
+			if r != "owner" && r != "member" {
+				ps.add("agent.yml", "%s: approver %q is not a role of an object (owner, member)", at, r)
+			}
+		}
+		if tr.Timeout != "" {
+			if _, err := time.ParseDuration(tr.Timeout); err != nil {
+				ps.add("agent.yml", "%s: timeout %q is not a duration", at, tr.Timeout)
+			}
+		}
+		ref, fn, _ := strings.Cut(tr.Action, ".")
+		if tr.Action == run.ActionPublish {
+			// a built-in action of the core: it publishes the files of the object, no tool calls it
+		} else if fns, ok := agentTools[ref]; tr.Action == "" || !ok {
+			ps.add("agent.yml", "%s: action %q is not a tool declared in spec.tools", at, tr.Action)
+		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
+			ps.add("agent.yml", "%s: function %q of tool %q is not allowed in spec.tools", at, fn, ref)
+		}
+		if tr.Params == "" {
+			ps.add("agent.yml", "%s: params needs the template of the action's parameters", at)
+			continue
+		}
+		b, err := fs.ReadFile(fsys, tr.Params)
+		if err != nil {
+			ps.add(tr.Params, "transition params template is missing")
+			continue
+		}
+		if _, err := object.ParseParams(tr.Params, string(b)); err != nil {
+			ps.add(tr.Params, "transition params template does not parse: %v", err)
+			continue
+		}
+		if p.TransitionParams == nil {
+			p.TransitionParams = map[string]string{}
+		}
+		p.TransitionParams[tr.To] = string(b)
+		if tr.Checks == "" {
+			continue
+		}
+		cb, err := fs.ReadFile(fsys, tr.Checks)
+		if err != nil {
+			ps.add(tr.Checks, "transition checks template is missing")
+			continue
+		}
+		if _, err := object.ParseView(tr.Checks, string(cb)); err != nil {
+			ps.add(tr.Checks, "transition checks template does not parse: %v", err)
+			continue
+		}
+		if p.TransitionChecks == nil {
+			p.TransitionChecks = map[string]string{}
+		}
+		p.TransitionChecks[tr.To] = string(cb)
+	}
+}
+
+// checkConnectionTriggers: every trigger of a connection binds a source of a scenario the connection
+// enables, receiver goes with event sources, schedule and input with schedule sources.
+func checkConnectionTriggers(file string, c *Connection, scenarios map[string]*Scenario, ps *Problems) {
+	kinds := map[string]map[string]bool{}      // source -> trigger types
+	byType := map[string]map[string][]string{} // source -> type -> scenarios
+	for _, sn := range c.Spec.Scenarios {
+		s := scenarios[sn]
+		if s == nil {
+			continue
+		}
+		for _, t := range s.Spec.Triggers {
+			if kinds[t.Source] == nil {
+				kinds[t.Source] = map[string]bool{}
+				byType[t.Source] = map[string][]string{}
+			}
+			kinds[t.Source][t.Type] = true
+			byType[t.Source][t.Type] = append(byType[t.Source][t.Type], sn)
+		}
+	}
+	srcs := make([]string, 0, len(c.Spec.Triggers))
+	for src := range c.Spec.Triggers {
+		srcs = append(srcs, src)
+	}
+	sort.Strings(srcs)
+	for _, src := range srcs {
+		t := c.Spec.Triggers[src]
+		k := kinds[src]
+		if k == nil {
+			ps.add(file, "trigger %q is not a source of the scenarios this connection enables", src)
+			continue
+		}
+		switch {
+		case t.Receiver == "" || k["event"]:
+		case k["message"] && t.Receiver != run.ReceiverWeb:
+			ps.add(file, "trigger %q: a message source takes receiver %s (the core API) or none (channel drivers)", src, run.ReceiverWeb)
+		case !k["message"]:
+			ps.add(file, "trigger %q: receiver is only meaningful for event and message sources", src)
+		}
+		if (t.Schedule != "" || t.Input != nil) && !k["schedule"] {
+			ps.add(file, "trigger %q: schedule and input are only meaningful for schedule sources", src)
+		}
+		if t.Schedule != "" {
+			if _, err := run.ParseSchedule(t.Schedule, time.UTC); err != nil {
+				ps.add(file, "trigger %q: schedule %q: %v", src, t.Schedule, err)
+			}
+		}
+		if (len(t.Users) > 0 || len(t.Channels) > 0) && !k["message"] {
+			ps.add(file, "trigger %q: users and channels are only meaningful for message sources", src)
+		}
+		if len(t.Groups) > 0 && (!k["message"] || t.Receiver != run.ReceiverWeb) {
+			ps.add(file, "trigger %q: groups are only meaningful for message sources with receiver %s (people of the UI)", src, run.ReceiverWeb)
+		}
+		if k["message"] && len(byType[src]["message"]) > 1 {
+			ps.add(file, "trigger %q: a message source must start one scenario, it starts %v", src, byType[src]["message"])
+		}
+	}
+}
+
+// schemaHasProperty reports whether an object schema declares the property at the top level.
+func schemaHasProperty(schema json.RawMessage, name string) bool {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	_, ok := s.Properties[name]
+	return ok
+}
+
+// readDoc parses a YAML document, validates it against the format schema and decodes it into out.
+func readDoc(fsys fs.FS, file, kind string, out any, ps *Problems) bool {
+	b, err := fs.ReadFile(fsys, file)
+	if err != nil {
+		ps.add(file, "file is missing")
+		return false
+	}
+	var raw any
+	if err := yaml.Unmarshal(b, &raw); err != nil {
+		ps.add(file, "not valid YAML: %v", err)
+		return false
+	}
+	j, err := json.Marshal(raw)
+	if err != nil {
+		ps.add(file, "cannot convert to JSON: %v", err)
+		return false
+	}
+	sch, err := formatSchemas()
+	if err != nil {
+		ps.add(file, "format schemas: %v", err)
+		return false
+	}
+	inst, err := jsonschema.UnmarshalJSON(bytes.NewReader(j))
+	if err != nil {
+		ps.add(file, "%v", err)
+		return false
+	}
+	if err := sch[kind].Validate(inst); err != nil {
+		var ve *jsonschema.ValidationError
+		if errors.As(err, &ve) {
+			for _, line := range schema.Leaves(ve) {
+				ps.add(file, "%s", line)
+			}
+		} else {
+			ps.add(file, "%v", err)
+		}
+		return false
+	}
+	if err := json.Unmarshal(j, out); err != nil {
+		ps.add(file, "decode: %v", err)
+		return false
+	}
+	return true
+}
+
+// readSchema reads a JSON Schema file of a scenario and checks that it compiles.
+func readSchema(fsys fs.FS, file string, ps *Problems) json.RawMessage {
+	b, err := fs.ReadFile(fsys, file)
+	if err != nil {
+		ps.add(file, "schema file is missing")
+		return nil
+	}
+	if _, err := schema.Compile(b); err != nil {
+		ps.add(file, "not a valid JSON Schema: %v", err)
+		return nil
+	}
+	return json.RawMessage(b)
+}
+
+// toolNames are tools a package must not name: it says what, the installation says with what.
+var toolNames = map[string]bool{
+	"mattermost": true, "slack": true, "telegram": true, "teams": true, "discord": true,
+	"jira": true, "youtrack": true, "gitlab": true, "github": true, "confluence": true,
+	"alertmanager": true, "prometheus": true, "grafana": true, "sentry": true,
+	"kestra": true, "airflow": true, "n8n": true, "bifrost": true, "librefang": true,
+}
+
+// loadChecks reads the templates of the checks of the result and of the drawn action fields: they
+// must exist and parse, and the counted array and its field must be in the output schema.
+func loadChecks(fsys fs.FS, dir string, s *Scenario, ps *Problems) {
+	read := func(file, what string) (string, bool) {
+		tf := path.Join(dir, file)
+		b, err := fs.ReadFile(fsys, tf)
+		if err != nil {
+			ps.add(tf, "%s template is missing", what)
+			return "", false
+		}
+		if _, err := render.Parse(tf, string(b)); err != nil {
+			ps.add(tf, "%s template does not parse: %v", what, err)
+			return "", false
+		}
+		if render.UsesThread(string(b)) {
+			ps.add(tf, "%s template: thread is allowed only in the response template", what)
+		}
+		return string(b), true
+	}
+	file := dir + "/scenario.yml"
+	if c := s.Spec.Checks; c != nil {
+		if text, ok := read(c.Template, "checks"); ok {
+			s.ChecksText = text
+			for _, msg := range quoteSources(text, s.Spec.Tools) {
+				ps.add(path.Join(dir, c.Template), "%s", msg)
+			}
+		}
+		if n := c.Count; n != nil && s.OutputSchema != nil {
+			if !schemaHasItemField(s.OutputSchema, n.Items, n.By) {
+				ps.add(file, "checks.count: %s is not a top-level array of objects with the field %s in the output schema", n.Items, n.By)
+			}
+		}
+	}
+	seen := map[string]bool{}
+	for _, a := range s.Spec.ActionRender {
+		if seen[a.Field] {
+			ps.add(file, "action_render: field %s is drawn twice", a.Field)
+			continue
+		}
+		seen[a.Field] = true
+		if text, ok := read(a.Template, "action_render "+a.Field); ok {
+			if s.ActionTexts == nil {
+				s.ActionTexts = map[string]string{}
+			}
+			s.ActionTexts[a.Field] = text
+		}
+	}
+	if len(s.Spec.ActionRender) > 0 && s.Spec.Action == "" {
+		ps.add(file, "action_render draws fields of an action, the scenario has none")
+	}
+}
+
+// schemaHasItemField says whether the schema has a top-level array field whose items have the field.
+func schemaHasItemField(schema json.RawMessage, items, field string) bool {
+	var s struct {
+		Properties map[string]struct {
+			Type  any `json:"type"`
+			Items *struct {
+				Properties map[string]json.RawMessage `json:"properties"`
+			} `json:"items"`
+		} `json:"properties"`
+	}
+	if json.Unmarshal(schema, &s) != nil {
+		return false
+	}
+	p, ok := s.Properties[items]
+	if !ok || p.Items == nil {
+		return false
+	}
+	_, ok = p.Items.Properties[field]
+	return ok
+}
+
+// quoteSources checks the sources the quote and source functions of a checks template name: strings
+// the scenario knows – "input", "knowledge" or one of its tools.
+func quoteSources(text string, tools []string) []string {
+	t, err := render.Parse("checks", text)
+	if err != nil || t.Tree == nil {
+		return nil
+	}
+	known := func(fn string) bool {
+		ref, _, _ := strings.Cut(fn, ".")
+		for _, tl := range tools {
+			if tl == fn || tl == ref || tl == ref+".*" {
+				return true
+			}
+		}
+		return false
+	}
+	var out []string
+	var walk func(n parse.Node)
+	walk = func(n parse.Node) {
+		switch x := n.(type) {
+		case *parse.ListNode:
+			if x == nil {
+				return
+			}
+			for _, c := range x.Nodes {
+				walk(c)
+			}
+		case *parse.ActionNode:
+			walk(x.Pipe)
+		case *parse.PipeNode:
+			if x == nil {
+				return
+			}
+			for _, c := range x.Cmds {
+				walk(c)
+			}
+		case *parse.IfNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.RangeNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.WithNode:
+			walk(x.Pipe)
+			walk(x.List)
+			walk(x.ElseList)
+		case *parse.TemplateNode:
+			walk(x.Pipe)
+		case *parse.CommandNode:
+			if len(x.Args) > 0 {
+				if id, ok := x.Args[0].(*parse.IdentifierNode); ok {
+					switch id.Ident {
+					case "quote":
+						for _, a := range x.Args[min(2, len(x.Args)):] {
+							switch v := a.(type) {
+							case *parse.StringNode:
+								if v.Text != "input" && v.Text != "knowledge" && !known(v.Text) {
+									out = append(out, fmt.Sprintf("quote: %q is not \"input\", \"knowledge\" or a tool of the scenario", v.Text))
+								}
+							case *parse.PipeNode:
+							default:
+								out = append(out, fmt.Sprintf("quote: a source is a string or (source ...), not %s", a))
+							}
+						}
+					case "source":
+						if len(x.Args) < 2 {
+							break
+						}
+						if v, ok := x.Args[1].(*parse.StringNode); !ok {
+							out = append(out, fmt.Sprintf("source: the function is a string, not %s", x.Args[1]))
+						} else if !known(v.Text) {
+							out = append(out, fmt.Sprintf("source: %q is not a tool of the scenario", v.Text))
+						}
+					}
+				}
+			}
+			for _, a := range x.Args {
+				walk(a)
+			}
+		}
+	}
+	walk(t.Tree.Root)
+	return out
+}

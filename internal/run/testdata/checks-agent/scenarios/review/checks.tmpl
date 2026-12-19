@@ -1,0 +1,5 @@
+{{- $c := where "severity" "critical" .output.findings -}}
+{{- if and $c (ne .output.verdict "blockers") }}verdict must be blockers: {{ len $c }} critical
+{{ end -}}
+{{- if gt (len (where "severity" "minor" .output.findings)) 3 }}warning: more than 3 minor findings
+{{ end -}}

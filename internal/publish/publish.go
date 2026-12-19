@@ -1,0 +1,402 @@
+// Package publish loads, checks and stores agent packages for every way a package reaches the
+// registry: POST /v1/packages, agentd apply and the built-in action @publish of an object's transition.
+package publish
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"sort"
+	"strings"
+	"testing/fstest"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/skills"
+)
+
+// Limits of a package published from an object: it is written by a model and kept in the object's
+// state, so it is far smaller than an archive from Git may be.
+const (
+	MaxFiles = 200
+	MaxBytes = 256 << 10
+)
+
+// Loaded is a package checked and compiled, ready to store.
+type Loaded struct {
+	Package *pkg.Package
+	Stored  json.RawMessage
+	Source  string // the source digest
+	// Files are the files of the package as its publisher sent them, kept with the version (spec 012).
+	Files []pkg.SourceFile
+	// Skills are the skills the version carries; Warnings what fetching them said.
+	Skills   []run.SkillInfo
+	Warnings []string
+}
+
+// Skills fetches the skills a package names from skill sources (internal/skills.Resolver).
+type Skills interface {
+	// Stored is the compiled package of the version already published from the same source files.
+	Stored(ctx context.Context, agent, version, sourceDigest string) (json.RawMessage, error)
+	Resolve(ctx context.Context, agent string, refs []pkg.SkillRef, dryRun bool) ([]pkg.SkillFiles, []string, error)
+}
+
+// Fetch says what FromFS does with skills of skill sources.
+type Fetch int
+
+const (
+	// FetchNone leaves them out: a check of the files only.
+	FetchNone Fetch = iota
+	// FetchDry fetches them without keeping a snapshot.
+	FetchDry
+	// FetchKeep fetches them and keeps the snapshots: a publication.
+	FetchKeep
+)
+
+// UnknownFormats lists connections that name a webhook format this core has no driver for. The format
+// schema only checks the name, the installation decides which formats exist.
+func UnknownFormats(p *pkg.Package, formats map[string]bool) pkg.Problems {
+	var ps pkg.Problems
+	for _, c := range p.Connections {
+		for src, t := range c.Spec.Triggers {
+			if t.Receiver == "" || t.Receiver == "raw" || t.Receiver == run.ReceiverWeb {
+				continue
+			}
+			if !formats[t.Receiver] {
+				ps = append(ps, pkg.Problem{File: c.File, Msg: "trigger " + src + ": this core has no webhook format " + t.Receiver})
+			}
+		}
+	}
+	return ps
+}
+
+// FromFS loads a package directory, checks it like agentctl validate and against the formats of the
+// installation (nil skips that check), and compiles it.
+func FromFS(ctx context.Context, fsys fs.FS, formats map[string]bool, sk Skills, fetch Fetch) (Loaded, pkg.Problems, error) {
+	p, problems := pkg.Load(fsys)
+	if problems != nil {
+		return Loaded{}, problems, nil
+	}
+	if formats != nil {
+		if missing := UnknownFormats(p, formats); len(missing) > 0 {
+			return Loaded{}, missing, nil
+		}
+	}
+	src, err := pkg.SourceDigest(fsys)
+	if err != nil {
+		return Loaded{}, nil, err
+	}
+	files, err := pkg.SourceFiles(fsys)
+	if err != nil {
+		return Loaded{}, nil, err
+	}
+	l := Loaded{Package: p, Source: src, Files: files}
+	if len(p.SkillRefs) > 0 && fetch != FetchNone {
+		if sk == nil {
+			return Loaded{}, pkg.Problems{{File: "agent.yml", Msg: "skills of skill sources are fetched by a core with the integrations of an installation"}}, nil
+		}
+		m := p.Agent.Metadata
+		// the same version from the same files again: its package is kept, no git is read
+		if stored, err := sk.Stored(ctx, m.Name, m.Version, src); err != nil {
+			return Loaded{}, nil, err
+		} else if stored != nil {
+			var st pkg.Stored
+			_ = json.Unmarshal(stored, &st)
+			l.Stored, l.Skills = stored, st.Skills
+			return l, nil, nil
+		}
+		fetched, warnings, err := sk.Resolve(ctx, m.Name, p.SkillRefs, fetch == FetchDry)
+		if err != nil {
+			return Loaded{}, nil, err
+		}
+		if ps := pkg.AddSkills(p, fetched); ps != nil {
+			return Loaded{}, ps, nil
+		}
+		l.Warnings = warnings
+	}
+	if l.Stored, err = pkg.Compile(p); err != nil {
+		return Loaded{}, nil, err
+	}
+	l.Skills = pkg.SkillInfos(p.SkillFiles)
+	return l, nil, nil
+}
+
+// Files turns the files of an object into a package directory.
+func Files(files []run.PublishFile) (fs.FS, error) {
+	if len(files) == 0 {
+		return nil, &run.PublishError{Code: "invalid", Msg: "the package has no files"}
+	}
+	if len(files) > MaxFiles {
+		return nil, &run.PublishError{Code: "too_large", Msg: fmt.Sprintf("%d files, at most %d", len(files), MaxFiles)}
+	}
+	out := fstest.MapFS{}
+	total := 0
+	for _, f := range files {
+		name := path.Clean(strings.TrimPrefix(f.Path, "./"))
+		if !fs.ValidPath(name) || name == "." {
+			return nil, &run.PublishError{Code: "invalid", Msg: fmt.Sprintf("bad path %q", f.Path)}
+		}
+		if _, dup := out[name]; dup {
+			return nil, &run.PublishError{Code: "invalid", Msg: fmt.Sprintf("%s is there twice", name)}
+		}
+		total += len(f.Content)
+		out[name] = &fstest.MapFile{Data: []byte(f.Content), Mode: 0o644}
+	}
+	if total > MaxBytes {
+		return nil, &run.PublishError{Code: "too_large", Msg: fmt.Sprintf("%d bytes, at most %d", total, MaxBytes)}
+	}
+	return out, nil
+}
+
+// Publisher publishes packages made of an object's files (run.Packages).
+type Publisher struct {
+	Pool *pgxpool.Pool
+	// Formats are the webhook formats of the installation besides raw.
+	Formats map[string]bool
+	// ToolKeys says whether the registry of integrations knows a name already (access, agents of a
+	// server, an own key by template): a new agent may not take it, it would get what is meant for
+	// another. nil knows no names.
+	ToolKeys registry.ToolKeys
+	// Warnings are what the installation says of the tools of a package (refs without a server,
+	// functions without access); nil says nothing.
+	Warnings func(agent string, stored []byte) []string
+	// Registry is the registry of integrations: the pools and the endpoints of package scripts; nil knows none.
+	Registry func() *integration.Snapshot
+	// Runners are the runtimes of connected runners by pool; nil – not known.
+	Runners func(ctx context.Context) map[string][]string
+	// URL is the public address of the core, for the link of the artifact; empty leaves the link out.
+	URL string
+	// Skills fetches skills of skill sources; nil refuses packages that name them.
+	Skills Skills
+	// Scripts are the rules of package scripts; nil refuses packages that have them.
+	Scripts *ScriptRules
+}
+
+var _ run.Packages = (*Publisher)(nil)
+
+// ownedSkills fetches skills for an agent of an owner: a skill source of "*" is for agents of the
+// service account only (skills.Resolver).
+type ownedSkills interface {
+	For(owner uuid.UUID) *skills.Resolver
+}
+
+func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch, owner uuid.UUID) (Loaded, error) {
+	fsys, err := Files(files)
+	if err != nil {
+		return Loaded{}, err
+	}
+	sk := p.Skills
+	if o, ok := sk.(ownedSkills); ok && fetch != FetchNone {
+		sk = o.For(owner)
+	}
+	l, problems, err := FromFS(ctx, fsys, p.Formats, sk, fetch)
+	var se interface{ Status() int }
+	if errors.As(err, &se) {
+		return Loaded{}, &run.PublishError{Code: "invalid", Msg: err.Error()}
+	}
+	if err != nil {
+		return Loaded{}, &run.PublishError{Code: "invalid", Msg: err.Error()}
+	}
+	if problems != nil {
+		var ps []string
+		for _, pr := range problems {
+			ps = append(ps, pr.String())
+		}
+		return Loaded{}, &run.PublishError{Code: "invalid", Msg: "the package has problems", Problems: ps}
+	}
+	return l, nil
+}
+
+// NameError turns a refusal of registry.CheckName into a refusal of a publication; other errors
+// stay as they are.
+func NameError(err error) error {
+	switch {
+	case errors.Is(err, registry.ErrNameTaken):
+		return &run.PublishError{Code: "name_taken", Msg: err.Error()}
+	case errors.Is(err, registry.ErrToolKey):
+		return &run.PublishError{Code: "tool_key", Msg: err.Error()}
+	}
+	return err
+}
+
+// check runs every refusal of the publication, in q, and makes the summary. The name goes first:
+// someone else's agent is refused before anything else of it is read.
+func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publication) (run.PublishSummary, error) {
+	m := l.Package.Agent.Metadata
+	if m.Name == pub.ObjectAgent {
+		return run.PublishSummary{}, &run.PublishError{Code: "self_target", Msg: "the package is named " + m.Name + ", the agent that writes it"}
+	}
+	// an owner not known yet (a draft without an account before it is confirmed): the confirmation
+	// checks whose the name is, here only a new name is checked against the registry of integrations
+	platform := pub.Platform || pub.Owner == uuid.Nil
+	name, err := registry.CheckName(ctx, q, m.Name, pub.Owner, platform, p.ToolKeys)
+	if err != nil {
+		return run.PublishSummary{}, NameError(err)
+	}
+	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
+		return run.PublishSummary{}, registryErr(err)
+	}
+	if err := CheckFunctions(l.Stored, p.Scripts, true); err != nil {
+		return run.PublishSummary{}, err
+	}
+	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
+		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, p.installation(ctx))}
+	s.Skills = append(s.Skills, l.Skills...)
+	s.Warnings = append(s.Warnings, l.Warnings...)
+	if p.Warnings != nil {
+		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
+	}
+	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, p.installation(ctx))...)
+	// a publication from an object grants nothing: each connection runs as its grant says, or in
+	// shadow on the journal only until the platform grants it
+	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {
+		return run.PublishSummary{}, err
+	}
+	for _, name := range sortedKeys(l.Package.Scenarios) {
+		for _, t := range l.Package.Scenarios[name].Spec.Triggers {
+			launch := t.Type + ":" + t.Source
+			if t.Schedule != "" {
+				launch += " (" + t.Schedule + ")"
+			}
+			s.Launches = append(s.Launches, launch)
+		}
+	}
+	for _, t := range l.Package.Agent.Spec.Tools {
+		s.Tools = append(s.Tools, run.PublishTool{Tool: t.Ref, Functions: append([]string{}, t.Functions...)})
+	}
+	for _, id := range l.Package.Agent.Spec.Identities {
+		var other string
+		err := q.QueryRow(ctx, `
+			SELECT v.agent FROM agent_versions v
+			WHERE v.agent <> $1 AND v.applied_at = (SELECT max(applied_at) FROM agent_versions WHERE agent = v.agent)
+			  AND v.package -> 'agent' -> 'spec' -> 'identities' @> jsonb_build_array(jsonb_build_object('system', $2::text, 'account', $3::text))
+			LIMIT 1`, m.Name, id.System, id.Account).Scan(&other)
+		if err == nil {
+			// the other agent is not named: it may be someone else's
+			return run.PublishSummary{}, &run.PublishError{Code: "identity_taken", Msg: id.System + ":" + id.Account + " is the account of another agent"}
+		}
+		if !errors.Is(err, pgx.ErrNoRows) {
+			return run.PublishSummary{}, err
+		}
+		s.Identities = append(s.Identities, id.System+":"+id.Account)
+	}
+	return s, nil
+}
+
+func registryErr(err error) error {
+	switch {
+	case errors.Is(err, registry.ErrVersionChanged):
+		return &run.PublishError{Code: "version_changed", Msg: err.Error()}
+	case errors.Is(err, registry.ErrSchemaChanged):
+		return &run.PublishError{Code: "schema_changed", Msg: err.Error()}
+	}
+	return err
+}
+
+// Check says whether the files load as a package and, for an owner, whether the name is free or the
+// owner's (the registry of integrations included); uuid.Nil reads no registry.
+func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uuid.UUID) error {
+	l, err := p.load(ctx, files, FetchNone, uuid.Nil)
+	if err != nil || owner == uuid.Nil {
+		return err
+	}
+	_, err = registry.CheckName(ctx, p.Pool, l.Package.Agent.Metadata.Name, owner, false, p.ToolKeys)
+	return NameError(err)
+}
+
+// Prepare checks the files against the registry without writing and says what publishing them does.
+func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
+	l, err := p.load(ctx, files, FetchDry, pub.Owner)
+	if err != nil {
+		return run.PublishSummary{}, err
+	}
+	tx, err := p.Pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return run.PublishSummary{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	return p.check(ctx, tx, l, pub)
+}
+
+// Publish stores the version in tx, under a lock of the agent's row: two publications of one name do
+// not pass each other. The team and the owner of an existing agent stay; a new one is owned by
+// pub.Owner (the service account without one).
+func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, pub run.Publication) (json.RawMessage, error) {
+	// the files are read without skills first: a name of someone else is refused before any git is read
+	head, err := p.load(ctx, files, FetchNone, uuid.Nil)
+	if err != nil {
+		return nil, err
+	}
+	m := head.Package.Agent.Metadata
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, m.Name); err != nil {
+		return nil, err
+	}
+	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
+		return nil, NameError(err)
+	}
+	l, err := p.load(ctx, files, FetchKeep, pub.Owner)
+	if err != nil {
+		return nil, err
+	}
+	objectID, by := pub.ObjectID, pub.By
+	s, err := p.check(ctx, tx, l, pub)
+	if err != nil {
+		return nil, err
+	}
+	var rev int64
+	if err := tx.QueryRow(ctx, `SELECT rev FROM objects WHERE id = $1`, objectID).Scan(&rev); err != nil {
+		return nil, err
+	}
+	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
+	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: pub.Owner}, m.Version, sha, l.Source, l.Stored,
+		registry.Origin{Object: &objectID, PublishedBy: by, Files: l.Files})
+	if err != nil {
+		return nil, registryErr(err)
+	}
+	// two new agents of one name: the row is locked only once it exists, so whose it is now is checked
+	// after the write as well
+	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
+		return nil, NameError(err)
+	}
+	if err := audit.Write(ctx, tx, audit.Actor{Name: by, Account: pub.ByAccount}, "package.publish", m.Name,
+		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform}); err != nil {
+		return nil, err
+	}
+	url := ""
+	if p.URL != "" {
+		url = strings.TrimSuffix(p.URL, "/") + "/v1/agents/" + m.Name
+	}
+	return json.Marshal(map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "created": s.New,
+		"artifacts": []run.Artifact{{Kind: "package", Title: m.Name + " " + m.Version, System: "charter", Ref: m.Name + "@" + m.Version, URL: url}}})
+}
+
+func sortedKeys[V any](m map[string]V) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func (p *Publisher) installation(ctx context.Context) Installation {
+	var in Installation
+	if p.Registry != nil {
+		in.Registry = p.Registry()
+	}
+	if p.Runners != nil {
+		in.Runners = p.Runners(ctx)
+	}
+	return in
+}

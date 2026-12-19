@@ -1,0 +1,64 @@
+# Agent packages
+
+## Validate a package
+
+```sh
+go run ./cmd/agentctl validate examples/ticket-triage
+```
+
+The format is ahead of the core. `agentctl fields` prints what this core does with each field: `executed`, `described` (kept for people and review), `unenforced` (required by the format, not enforced yet: validation warns) or `unsupported` (validation fails when the field is set). A package never passes with a field the core would silently ignore.
+
+A `brief.md` at the package root – the request in plain words, why the agent exists – is not part of a version: it is neither published nor counted in the source digest, so editing it needs no new version.
+
+## Parameters and knowledge
+
+A scenario declares parameters as JSON Schemas with defaults (`spec.params`); a connection sets the team's values (`spec.params`), checked against those schemas, and a parameter without a default must be set by every connection that enables the scenario. Knowledge files live in the package under `knowledge/` and are named in `agent.yml` and in connections (`knowledge: [{path: knowledge/people.yml}]`), up to 256 KiB per agent; the core does not read other repositories. Skills are instructions the model follows, unlike knowledge, which is data: a skill is a folder of the package named in `agent.yml` (`skills: [{path: skills/review, files: [SKILL.md, reference.md]}]`, `SKILL.md` by default), its files count into the same 256 KiB, and the journal shows which skills of which version a run had. Scripts in a skill folder do not run; `validate` says so. `metadata.version` in the front matter of `SKILL.md` is the version its owner gives; the journal and the publish summary show it apart from the version of the package or the tag. A skill may also live in a git repository of its owner: the integrations file names the repository (`skill_sources: [{name: team-skills, url: https://git.example.com/qa/skills.git, auth: {type: basic, username: reader, secret: skills-read}, agents: [req-review]}]`, the secret bound to the origin of the repository like the keys of servers), and the package names the folder and the tag (`skills: [{source: team-skills, path: skills/req-review, version: v0.4.0}]`). The core fetches the folder when a new version of the package is published and keeps a snapshot with the commit; publishing the same version again, replicas and runs never read git. A tag moved to another commit refuses the publication (`409 skill_moved` with both commits) until a new tag or until the platform team forgets the snapshot (`agentctl skills forget <source> <path> <tag>`); git that does not answer is a warning when the snapshot exists. `agentctl publish <dir> --dry-run` checks the package and fetches its skills without storing anything. A new agent belongs to an owner: a platform token names it (`agentctl publish <dir> --owner <account-id>`, `422 owner_required` without it), the agent keeps its owner on every next version, and a name of another owner's agent is refused before skills are fetched (`409 name_taken`). A run gets, after the persona and the instructions, the skills, the agent's knowledge, then its connection's, then the parameters; the response template sees them as `.params`.
+
+A scenario may check its result after the schema (`checks: {template: checks.tmpl, count: {items: findings, by: severity}}`): the template, in the dialect of the response template with `where field value list`, prints one problem per line, and a problem sends the answer back to the model once, with the rejected answer; a second failure makes the run invalid. A line that starts with `warning: ` is only written to the journal. `count` counts the items of an array of the result by a field in the event of each check. `quote text "tracker.get_issue" (source "wiki.get_page" "id" .output.pages)` in the checks searches a quote of the result in what the model got in the run – the input (`"input"`), the knowledge and skills (`"knowledge"`), the answers of a function, or of the calls whose argument is one of the values – and gives `""` when it is there, `other_source`, `not_found`, or `unverifiable` when the answer it should be in was cut. Texts are compared by letters and digits, without case, diacritics, JSON escapes, HTML entities and tags. What the model read is kept until the run is recorded, up to `CHARTER_RUN_SOURCES_MAX_BYTES` (4 MiB by default), and a new attempt of the model gets it as already read. `action_render: [{field: body, template: comment.tmpl}]` draws a field of the action arguments from the result, so the model gives data and the template the text people read. `agentctl eval --connection <name>` runs cases with a team's parameters and knowledge, a case may set its own `params`.
+
+## Evaluate a package
+
+```sh
+CHARTER_URL=... CHARTER_TOKEN=... go run ./cmd/agentctl eval examples/ticket-triage
+```
+
+Every case of `eval/cases/*.yml` goes through the core the way a live run goes: input schema, the model step with the scenario tools, output schema with one retry. Nothing is published or recorded, no action runs, nobody gets an answer, and the action function is not offered to the model. `expected` fields and typed checks (`path` with `equals`, `matches`, `contains`, `exists`; `action`; `outcome` – the result the model named, `null` for none) are checked by code; a check written as plain text is a criterion for the judge model (`CHARTER_EVAL_JUDGE_CLASS`, the scenario model class by default). Evaluation calls the model and costs money, so it takes a platform token, runs only an agent of the caller or a new name, and goes to the audit (`eval.run`).
+
+## Launches
+
+A scenario names logical sources in `spec.triggers`; a team's connection (`connections/<team>.yml`) binds them to its events. A source the connection does not list does not launch the agent for that team.
+
+```yaml
+spec:
+  scenarios: [triage]
+  triggers:
+    alerts: {receiver: alertmanager}            # event source: webhook format, alertmanager or raw
+    smoke: {schedule: "CRON_TZ=Europe/Moscow 0 9 * * *", input: {probe: true}}  # schedule source
+  channels: {reply: <channel-id>, shadow: <channel-id>}
+  status: active                                # shadow: answers go to the shadow channel only, nothing is executed; paused: no launches
+```
+
+| Trigger type | How it reaches the core |
+|---|---|
+| `event` | `POST /v1/hooks/{agent}/{connection}/{source}` with a bearer token, body in the receiver format |
+| `schedule` | the core: every minute the River leader launches occurrences due in the last 10 minutes, each once (`CHARTER_SCHEDULE_TZ` for crons without `CRON_TZ`, UTC by default) |
+| `call` | `POST /v1/agents/{agent}/scenarios/{scenario}/call?connection=&wait=` or `agentctl call` |
+| `message` | a channel driver: `POST /v1/conversations/{agent}/{connection}/{source}` with `conversation`, `message_id`, `author`, `text`, `reply`; or `agentctl say` |
+
+The answer goes to the thread the launch came from, else to `channels.reply`.
+
+## Conversations
+
+A message is a run like any other. The core keeps the conversation (`conversation_messages`), answers messages of one conversation in order and, with `memory: thread`, puts earlier turns into the input:
+
+```json
+{"conversation": "...", "message": {"author": "...", "text": "..."}, "history": [{"role": "user|agent", "author": "...", "text": "...", "at": "..."}]}
+```
+
+The response template may cut a long answer into messages with `{{ thread }}`: the text before its first call is the main message, each next piece a message in the thread of the main one. The main message goes where the run answers (the thread of the launch, if any, else the root of the channel), the parts follow under it in order, at most 50 messages: the main one, 48 parts and one that says how many did not go out. Each message the channel took is remembered at once, so a repeated delivery posts only the rest, under the same main message. The blocks `done` and `rejected` are cut the same way; a conversation about an object keeps the pieces as one message of the agent, joined with an empty line. `{{ thread }}` in checks or `action_render` fails `validate`. A message the channel refuses (4xx other than 408 and 429: over its length limit, a root that is gone) fails the run at once, without repeats. In Mattermost a thread of a channel is a conversation of its own, while a direct message channel is one conversation and a thread in it only says where the answer goes.
+
+`users` on a message source in the connection lists who may talk to the agent; others get 403 and the driver tells them. A source with `receiver: web` may also name `groups`: OIDC groups of people who talk to the agent in the UI. The core knows no chat: a driver maps its threads to conversation IDs.
+
+An act scenario in a conversation names the output field with the action arguments, `spec.action_input: draft`. A turn without the field is an answer; a turn with it shows the answer with Approve and Reject buttons bound to the draft fingerprint. A newer message in the conversation replaces a pending draft. After the decision the template block `done` or `rejected` renders the outcome, with `.action.input`, `.action.result` and `.action.by`.
+
+The Mattermost driver serves the logical system `chat` (`CHARTER_MM_SYSTEM`) and listens as each agent bot named in `spec.identities` with that system and a token in `CHARTER_MM_BOTS`, over a websocket pinged every 30 seconds and reconnected when a pong is late. A post reaches the agent when it names the bot as `@name` (not `@channel` or `@here`) or comes in a direct message; a thread is a conversation, in direct messages the channel is. `channels` on the message source binds a connection to channel IDs. The agent answers as its own bot.

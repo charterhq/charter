@@ -1,0 +1,62 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reply",
+    "state_ops"
+  ],
+  "properties": {
+    "reply": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "A short summary for the journal"
+    },
+    "state_ops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "field",
+          "id"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "put",
+              "remove"
+            ]
+          },
+          "field": {
+            "enum": [
+              "package"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1
+          },
+          "value": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "path",
+              "content"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9_./-]*$"
+              },
+              "content": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

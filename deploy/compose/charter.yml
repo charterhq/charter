@@ -1,0 +1,70 @@
+# Charter core with its PostgreSQL. Secrets come from files in ./secrets (mode 0600),
+# settings from charter.env next to this file.
+#   docker compose -f charter.yml up -d
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: charter
+      POSTGRES_DB: charter
+      POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./secrets/pg_password:/run/secrets/pg_password:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U charter"]
+      interval: 5s
+      retries: 30
+  agentd:
+    image: ${CHARTER_IMAGE:-ghcr.io/charterhq/charter:latest}
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file: charter.env
+    environment:
+      CHARTER_DATABASE_URL_FILE: /run/secrets/database_url
+      CHARTER_BIFROST_KEY_FILE: /run/secrets/bifrost_key
+      CHARTER_MM_TOKEN_FILE: /run/secrets/mm_token
+      CHARTER_CH_PASSWORD_FILE: /run/secrets/ch_password
+      CHARTER_APPROVAL_SECRET_FILE: /run/secrets/approval_secret
+      CHARTER_API_TOKENS_FILE: /run/secrets/api_tokens
+    volumes:
+      - ./secrets:/run/secrets:ro
+      - ./packages:/packages:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+    networks: [default, runners]
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/agentctl", "version"]
+      interval: 30s
+  # Runner of package scripts (profile scripts). agentd needs CHARTER_RUNNER_LISTEN=:8090 and
+  # CHARTER_RUNNER_TOKENS_FILE=/run/secrets/runner_tokens ("pool:token"); the runner gets its token in
+  # the environment only – a file would be readable by the scripts it runs.
+  #   CHARTER_RUNNER_TOKEN=<token> docker compose -f charter.yml --profile scripts up -d runner
+  runner:
+    image: ${CHARTER_RUNNER_IMAGE:-ghcr.io/charterhq/charter-runner:latest}
+    profiles: [scripts]
+    restart: always
+    user: "64198:64198"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    tmpfs:
+      - /work:size=64m,mode=0700,uid=64198,gid=64198
+      - /dev/shm:size=16m
+    pids_limit: 128
+    mem_limit: 1280m
+    cpus: 1.0
+    environment:
+      CHARTER_RUNNER_URL: ws://agentd:8090/runner/v1/connect
+      CHARTER_RUNNER_INSECURE: "1"
+      CHARTER_RUNNER_TOKEN: ${CHARTER_RUNNER_TOKEN:-}
+    networks: [runners]
+networks:
+  # the runner reaches agentd and nothing else: no way out of the host
+  runners:
+    internal: true
+volumes:
+  pgdata:

@@ -1,0 +1,257 @@
+package api_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+)
+
+// isolationPending are the routes of the classes own, agent and object the matrix does not call, with
+// the slice of spec 016 that brings them or the test that covers them. The list only shrinks.
+var isolationPending = map[string]string{
+	// bearer only, no session: a token with an owner and the platform's are TestOwnerToken and TestPublish
+	"POST /v1/packages": "TestOwnerToken",
+	"POST /v1/eval":     "TestOwnerToken",
+	// a stream answers with its headers and stays open: TestObjectStreamEnds covers it
+	"GET /v1/objects/{id}/events": "TestObjectStreamEnds",
+	// a file of a message not sent yet is its uploader's alone: TestFilesOverHTTP covers who sees it
+	"GET /v1/objects/{id}/files/{fid}":    "TestFilesOverHTTP",
+	"DELETE /v1/objects/{id}/files/{fid}": "TestFilesOverHTTP",
+}
+
+// isolationCase is how the matrix calls a route: a path with john's agent b-demo or its run, and what
+// the owner gets. A list answers everyone 200; has says the answer shows john's data.
+type isolationCase struct {
+	method, path string
+	body         any
+	owner        int
+	has          func(body string) bool
+	// member: carol, with a role on john's object, sees it (by id: not the canonical 404; by filter: has)
+	member bool
+}
+
+// TestIsolationMatrix calls every route of the classes own and agent as the owner of the agent
+// (john), someone else (jane), the platform and a service token. Someone else gets the canonical 404
+// by id and an empty answer by filter; a service token gets 403.
+func TestIsolationMatrix(t *testing.T) {
+	p := newIDP(t)
+	base, _ := setupObjects(t)
+	e := withOIDC(t, base, p)
+	e.s.Journal = journal.New(e.pool, journal.Options{})
+	ctx := context.Background()
+	jane, john := login(t, e, p, "jane.doe", "/"), login(t, e, p, "john.roe", "/")
+	var johnID uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE username = 'john.roe'`).Scan(&johnID); err != nil {
+		t.Fatal(err)
+	}
+	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"s": {Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"}}})
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "b-demo", Team: "t", OwnerID: johnID}, "1.0.0", "sha", pkg); err != nil {
+		t.Fatal(err)
+	}
+	var runID string
+	if err := e.pool.QueryRow(ctx, `
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, started_at, finished_at, steps)
+		SELECT gen_random_uuid(), v.id, 'b-demo', 's', 'c', '{}', 'done', 'ok', now() - interval '1 minute', now() - interval '1 minute', now(), 1
+		FROM agent_versions v WHERE v.agent = 'b-demo' RETURNING id`).Scan(&runID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO run_steps (run_id, state, attempt, outcome, started_at) VALUES ($1, 'model', 1, 'recording', now())`, runID); err != nil {
+		t.Fatal(err)
+	}
+	named := func(body string) bool { return strings.Contains(body, "b-demo") || strings.Contains(body, runID) }
+	// john's token of CI: bound by the platform, it acts as john
+	e.s.Tokens["john-ci-token"] = "john-ci"
+	if code, out := bearer(t, e, "PUT", "/v1/tokens/john-ci/owner", "platform-token", map[string]string{"account": johnID.String()}); code != http.StatusOK {
+		t.Fatalf("bind john's token: %d %v", code, out)
+	}
+
+	// john's agent with objects: carol has a role on his object by account, jane has none
+	carol := login(t, e, p, "carol", "/")
+	objPkg, _ := json.Marshal(run.Package{
+		Scenarios: map[string]run.Scenario{"intake": {Name: "intake", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+			OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+			Triggers: []run.Trigger{{Type: "message", Source: "requests"}}}},
+		Object: &run.ObjectSpec{Schema: briefSchema, Stages: []run.Stage{{ID: "request", Title: "Request"}}},
+		Connections: map[string]run.Connection{"platform": {Name: "platform", Scenarios: []string{"intake"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb, Users: []string{"john.roe", "carol"}}}}},
+	})
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "b-obj", Team: "t", OwnerID: johnID}, "1.0.0", "sha", objPkg); err != nil {
+		t.Fatal(err)
+	}
+	code, obj := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "john's"}, true)
+	objID, _ := obj["id"].(string)
+	if code != http.StatusCreated || objID == "" {
+		t.Fatalf("john creates an object: %d %v", code, obj)
+	}
+	if code, out := john.do(t, "PUT", "/v1/objects/"+objID+"/members",
+		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("john adds carol: %d %v", code, out)
+	}
+	var convID string
+	if code, out := john.do(t, "POST", "/v1/objects/"+objID+"/conversations", map[string]any{}, true); code == http.StatusCreated {
+		convID = out["conversation"].(map[string]any)["id"].(string)
+	} else {
+		t.Fatalf("a conversation: %d %v", code, out)
+	}
+	// a second object to archive, and a file to read and delete
+	code, obj2 := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "to archive"}, true)
+	if code != http.StatusCreated {
+		t.Fatalf("a second object: %d %v", code, obj2)
+	}
+	if code, out := john.do(t, "PUT", "/v1/objects/"+obj2["id"].(string)+"/members",
+		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("carol on the second object: %d %v", code, out)
+	}
+	// an open approval on john's object (T003 of spec 012): carol is a member without the role of an
+	// approver (owner by default), so the list of waits shows her nothing
+	waitID := uuid.NewString()
+	if _, err := e.pool.Exec(ctx, `
+		WITH r AS (INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at, object_id)
+		           SELECT gen_random_uuid(), v.id, 'b-obj', 'review', 'platform', '{}', 'approving', now(), $1::uuid
+		           FROM agent_versions v WHERE v.agent = 'b-obj' RETURNING id),
+		     d AS (INSERT INTO drafts (id, run_id, action, fingerprint) SELECT gen_random_uuid(), r.id, '{}', 'fp' FROM r RETURNING id, run_id)
+		INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state)
+		SELECT $2::uuid, d.run_id, 'approval', d.id, now() + interval '1 day', 'cancel', 'open' FROM d`, objID, waitID); err != nil {
+		t.Fatal(err)
+	}
+	ob := "/v1/objects/" + objID
+	conv := ob + "/conversations/" + convID
+	hasObj := func(body string) bool { return strings.Contains(body, objID) }
+	missing := uuid.NewString()
+	reason := map[string]string{"reason": "matrix"}
+	cases := map[string]isolationCase{
+		"GET /v1/agents":                                                 {"GET", "/v1/agents", nil, 200, named, false},
+		"GET /v1/agents/{name}":                                          {"GET", "/v1/agents/b-demo", nil, 200, nil, false},
+		"GET /v1/agents/{name}/versions":                                 {"GET", "/v1/agents/b-demo/versions", nil, 200, nil, false},
+		"GET /v1/agents/{name}/versions/{version}/files":                 {"GET", "/v1/agents/b-demo/versions/1.0.0/files", nil, 200, nil, false},
+		"GET /v1/agents/{name}/flow":                                     {"GET", "/v1/agents/b-obj/flow", nil, 200, nil, false},
+		"GET /v1/agents/{name}/topology":                                 {"GET", "/v1/agents/b-demo/topology", nil, 200, nil, false},
+		"GET /v1/waits":                                                  {"GET", "/v1/waits", nil, 200, func(b string) bool { return strings.Contains(b, waitID) }, false},
+		"PATCH /v1/agents/{name}":                                        {"PATCH", "/v1/agents/b-demo", map[string]string{"color": "violet"}, 200, nil, false},
+		"POST /v1/agents/{name}/pause":                                   {"POST", "/v1/agents/b-obj/pause", reason, 200, nil, false},
+		"POST /v1/agents/{name}/stop":                                    {"POST", "/v1/agents/b-demo/stop", reason, 200, nil, false},
+		"POST /v1/agents/{name}/resume":                                  {"POST", "/v1/agents/b-demo/resume", reason, 200, nil, false},
+		"GET /v1/runs":                                                   {"GET", "/v1/runs", nil, 200, named, false},
+		"GET /v1/runs/{id}":                                              {"GET", "/v1/runs/" + runID, nil, 200, nil, false},
+		"POST /v1/runs/{id}/cancel":                                      {"POST", "/v1/runs/" + runID + "/cancel", reason, 409, nil, false},
+		"GET /v1/journal/runs":                                           {"GET", "/v1/journal/runs?period=24h", nil, 200, named, false},
+		"GET /v1/journal/runs/{id}":                                      {"GET", "/v1/journal/runs/" + runID, nil, 200, nil, false},
+		"GET /v1/journal/runs/{id}/steps/{seq}/body":                     {"GET", "/v1/journal/runs/" + runID + "/steps/1/body", nil, 200, nil, false},
+		"GET /v1/journal/runs/{id}/steps/{seq}/context":                  {"GET", "/v1/journal/runs/" + runID + "/steps/1/context", nil, 409, nil, false},
+		"GET /v1/journal/runs/{id}/neighbors":                            {"GET", "/v1/journal/runs/" + runID + "/neighbors", nil, 200, nil, false},
+		"GET /v1/journal/stats":                                          {"GET", "/v1/journal/stats?period=24h", nil, 200, func(b string) bool { return strings.Contains(b, `"window":{"runs":2`) }, false},
+		"GET /v1/journal/histogram":                                      {"GET", "/v1/journal/histogram?period=24h&group=agent", nil, 200, named, false},
+		"GET /v1/journal/facets":                                         {"GET", "/v1/journal/facets?period=24h", nil, 200, named, false},
+		"GET /v1/integrations/access":                                    {"GET", "/v1/integrations/access?agent=b-demo", nil, 200, nil, false},
+		"GET /v1/agents/{agent}/objects":                                 {"GET", "/v1/agents/b-obj/objects?connection=platform", nil, 200, hasObj, true},
+		"POST /v1/agents/{agent}/objects":                                {"POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "from": objID}, 201, nil, true},
+		"GET /v1/objects/{id}":                                           {"GET", ob, nil, 200, nil, true},
+		"GET /v1/search":                                                 {"GET", "/v1/search?kinds=objects&q=" + objID, nil, 200, hasObj, true},
+		"PATCH /v1/objects/{id}":                                         {"PATCH", ob, map[string]any{"title": "renamed"}, 200, nil, true},
+		"PATCH /v1/objects/{id}/state":                                   {"PATCH", ob + "/state", map[string]any{"fields": map[string]any{"work": map[string]any{"value": "w", "rev": 99}}}, 0, nil, true},
+		"PUT /v1/objects/{id}/members":                                   {"PUT", ob + "/members", []map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, 200, nil, true},
+		"POST /v1/objects/{id}/transitions":                              {"POST", ob + "/transitions", map[string]any{"to": "nowhere", "rev": 0}, 409, nil, true},
+		"POST /v1/objects/{id}/runs":                                     {"POST", ob + "/runs", map[string]any{}, 400, nil, true},
+		"POST /v1/objects/{id}/conversations":                            {"POST", ob + "/conversations", map[string]any{}, 201, nil, true},
+		"PATCH /v1/objects/{id}/conversations/{cid}":                     {"PATCH", conv, map[string]any{"title": "t"}, 200, nil, true},
+		"GET /v1/objects/{id}/conversations/{cid}/messages":              {"GET", conv + "/messages", nil, 200, nil, true},
+		"POST /v1/objects/{id}/conversations/{cid}/messages":             {"POST", conv + "/messages", map[string]any{"message_id": "m-" + missing, "text": ""}, 400, nil, true},
+		"PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating": {"PUT", conv + "/messages/1/rating", map[string]any{"value": nil}, 0, nil, true},
+		"POST /v1/objects/{id}/conversations/{cid}/files":                {"POST", conv + "/files?name=a.txt", nil, 0, nil, true},
+		"DELETE /v1/objects/{id}":                                        {"DELETE", "/v1/objects/" + obj2["id"].(string), nil, 0, nil, true},
+		"POST /v1/waits/{id}/resolve":                                    {"POST", "/v1/waits/" + missing + "/resolve", map[string]any{"decision": "reject"}, 404, nil, false},
+	}
+	// every route of the classes own and agent has a row or a slice that brings it
+	for route, class := range routeTable {
+		if class != classOwn && class != classAgent && class != classObject || route == "GET /v1/me" {
+			continue
+		}
+		_, has := cases[route]
+		if _, pending := isolationPending[route]; !has && !pending {
+			t.Errorf("%s (%s) has no row in the isolation matrix", route, class)
+		}
+	}
+
+	do := func(b *browser, token, method, path string, body any) (int, string) {
+		t.Helper()
+		var rd io.Reader
+		if body != nil {
+			j, _ := json.Marshal(body)
+			rd = bytes.NewReader(j)
+		}
+		req, _ := http.NewRequest(method, e.srv.URL+path, rd)
+		c := http.DefaultClient
+		if b != nil {
+			c = b.c
+			req.Header.Set("Origin", e.srv.URL)
+			req.Header.Set("X-Charter-Request", "1")
+		} else {
+			req.Header.Set("Authorization", "Bearer "+token)
+		}
+		resp, err := c.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
+	}
+	const notFound = `{"code":"not_found","error":"not found"}` + "\n"
+	for route, c := range cases {
+		// someone else: by id the canonical 404, by filter an answer without john's data
+		code, body := do(jane, "", c.method, c.path, c.body)
+		if c.has == nil && (code != http.StatusNotFound || body != notFound) {
+			t.Errorf("%s as someone else: %d %s", route, code, body)
+		}
+		if c.has != nil && (code != http.StatusOK || c.has(body)) {
+			t.Errorf("%s as someone else: %d, shows john's data: %s", route, code, body)
+		}
+		// carol, a member of john's object: sees what is about the object, nothing of john's agent else
+		code, body = do(carol, "", c.method, c.path, c.body)
+		switch {
+		case c.member && c.has == nil && body == notFound:
+			t.Errorf("%s as a member: the canonical 404", route)
+		case c.member && c.has != nil && (code != http.StatusOK || !c.has(body)):
+			t.Errorf("%s as a member: %d %s", route, code, body)
+		case !c.member && c.has == nil && (code != http.StatusNotFound || body != notFound):
+			t.Errorf("%s as a member of another object: %d %s", route, code, body)
+		case !c.member && c.has != nil && (code != http.StatusOK || c.has(body)):
+			t.Errorf("%s as a member of another object: %d, shows john's data: %s", route, code, body)
+		}
+		// the owner and the platform: the answer of the route; 0 is any answer but the canonical 404
+		for who, call := range map[string]func() (int, string){
+			"the owner":         func() (int, string) { return do(john, "", c.method, c.path, c.body) },
+			"the owner's token": func() (int, string) { return do(nil, "john-ci-token", c.method, c.path, c.body) },
+			"the platform":      func() (int, string) { return do(nil, "platform-token", c.method, c.path, c.body) },
+		} {
+			// each caller starts from no switch: the platform's off_platform would refuse the owner's resume
+			if _, err := e.pool.Exec(ctx, `DELETE FROM switches`); err != nil {
+				t.Fatal(err)
+			}
+			code, body := call()
+			if c.owner == 0 && body == notFound || c.owner != 0 && code != c.owner || c.has != nil && !c.has(body) {
+				t.Errorf("%s as %s: %d %s", route, who, code, body)
+			}
+		}
+		// a service token reads nothing; a run by id only if it handed it in (TestIntakeOfServiceTokens)
+		code, body = do(nil, "hook-token", c.method, c.path, c.body)
+		if route == "GET /v1/runs/{id}" && (code != http.StatusNotFound || body != notFound) || route != "GET /v1/runs/{id}" && code != http.StatusForbidden {
+			t.Errorf("%s as a service token: %d %s", route, code, body)
+		}
+	}
+}
+
+func bearer(t *testing.T, e env, method, path, token string, body any) (int, map[string]any) {
+	t.Helper()
+	return call(t, e, method, path, token, body)
+}

@@ -1,0 +1,86 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "reply",
+    "state_ops"
+  ],
+  "properties": {
+    "reply": {
+      "type": "string",
+      "maxLength": 600,
+      "description": "A short summary for the journal"
+    },
+    "state_ops": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "op",
+          "field",
+          "id",
+          "value"
+        ],
+        "properties": {
+          "op": {
+            "enum": [
+              "put"
+            ]
+          },
+          "field": {
+            "enum": [
+              "remarks"
+            ]
+          },
+          "id": {
+            "type": "string"
+          },
+          "value": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "priority",
+              "about",
+              "text",
+              "status",
+              "rule",
+              "to"
+            ],
+            "properties": {
+              "priority": {
+                "enum": [
+                  "gap",
+                  "doubt"
+                ]
+              },
+              "about": {
+                "type": "string"
+              },
+              "text": {
+                "type": "string",
+                "minLength": 1
+              },
+              "status": {
+                "enum": [
+                  "open",
+                  "closed",
+                  "compromise"
+                ]
+              },
+              "rule": {
+                "type": "string"
+              },
+              "to": {
+                "enum": [
+                  "person",
+                  "platform"
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

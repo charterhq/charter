@@ -1,0 +1,478 @@
+// The core's public API: the UI talks to nothing else. People sign in through the core's OIDC
+// login; the session is an HttpOnly cookie the UI never sees.
+
+// The builder is an ordinary agent with memory: object; the installation may name it differently.
+export const BUILDER = {
+  agent: (import.meta.env.VITE_BUILDER_AGENT as string | undefined) ?? "builder",
+  connection: (import.meta.env.VITE_BUILDER_CONNECTION as string | undefined) ?? "platform",
+};
+
+// The API sits next to the UI: /charter/ui/ → /charter/v1/, /ui/ → /v1/.
+const BASE = new URL("../v1/", new URL(".", location.href)).pathname.replace(/\/$/, "");
+
+// The UI before the provider login kept an API token in localStorage: drop it.
+try {
+  localStorage.removeItem("charter.token");
+} catch {
+  // storage is off: nothing was kept either
+}
+
+// login sends the browser to the provider; it comes back to the page it left.
+export function login() {
+  location.href = `${BASE}/auth/login?return_to=${encodeURIComponent(location.pathname + location.search)}`;
+}
+
+// missing names the settings that would open a login when the core offers none.
+export type AuthConfig = { oidc: boolean; token: boolean; missing?: string[] };
+
+// authConfig says which logins the core offers.
+export async function authConfig(): Promise<AuthConfig> {
+  return api<AuthConfig>("GET", "/auth/config");
+}
+
+// Status is what the installation runs with (GET /v1/status, for the platform only).
+export type PortStatus = { configured: boolean; missing: string[] };
+export type Status = {
+  version: string;
+  drivers: { model: PortStatus; tools: PortStatus; channels: PortStatus; journal: { store: "postgres" | "postgres+clickhouse" } };
+  retention_days: number;
+};
+
+export async function status(): Promise<Status> {
+  return api<Status>("GET", "/status");
+}
+
+// Me is who signed in (GET /v1/me): account is null for a service token; a platform token and the
+// session it opened are the service account of the platform.
+export type Account = { id: string; username: string; name: string; email: string };
+export type Me = { person: string; account: Account | null; kind: "person" | "system"; groups: string[]; platform: boolean };
+
+// AccountRow is an account in the list of the platform (GET /v1/accounts): idle_days is null for the
+// service account, platform_source says where the role comes from.
+export type AccountRow = Account & {
+  last_login_at: string | null;
+  idle_days: number | null;
+  agents: number;
+  service: boolean;
+  platform: boolean;
+  platform_source?: "core" | "group";
+};
+
+export async function accounts(): Promise<AccountRow[]> {
+  return (await api<{ accounts: AccountRow[] }>("GET", "/accounts")).accounts;
+}
+
+// tokenLogin trades a platform token for a session cookie; the token is not kept anywhere.
+export async function tokenLogin(token: string): Promise<void> {
+  const res = await fetch(`${BASE}/auth/token`, {
+    method: "POST",
+    headers: { "X-Charter-Request": "1", Authorization: `Bearer ${token}` },
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (!res.ok) throw new ApiError(res.status, String(data.code ?? "internal"), String(data.error ?? res.statusText), data);
+}
+
+// logout ends the session in the core, then at the provider.
+export async function logout() {
+  const out = await api<{ logout_url?: string }>("POST", "/auth/logout", { return_to: location.pathname }).catch(() => ({}) as { logout_url?: string });
+  if (out.logout_url) location.href = out.logout_url;
+  else location.reload();
+}
+
+// sessionEnded is called when the core says the session is gone (401): the store shows the login.
+let sessionEnded = () => {};
+export function onSessionEnd(f: () => void) {
+  sessionEnded = f;
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public body: Record<string, unknown> = {},
+  ) {
+    super(message);
+  }
+}
+
+function headers(json: boolean): HeadersInit {
+  // with the session cookie the core takes changes only with this header (CSRF)
+  const h: Record<string, string> = { "X-Charter-Request": "1" };
+  if (json) h["Content-Type"] = "application/json";
+  return h;
+}
+
+// opts.signal drops a question that is no longer wanted (a newer one was typed): it rejects with AbortError.
+export async function api<T>(method: string, path: string, body?: unknown, opts: { signal?: AbortSignal } = {}): Promise<T> {
+  const res = await fetch(BASE + path, {
+    method,
+    headers: headers(body !== undefined),
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: opts.signal,
+  });
+  const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+  if (res.status === 401 && path !== "/me") sessionEnded();
+  if (!res.ok) throw new ApiError(res.status, String(data.code ?? "internal"), String(data.error ?? res.statusText), data);
+  return data as T;
+}
+
+// Shapes of the core's answers (internal/run/object.go).
+
+export type Field = {
+  name: string;
+  title?: string;
+  question?: string;
+  type?: string;
+  required?: boolean;
+  collection?: boolean;
+  min_items?: number;
+  readonly_model?: boolean;
+  // Where the field sits when the state is drawn as a flow (x-charter-node in the schema).
+  // "none": not drawn in the flow; a view of the object leads to it.
+  node?: "input" | "subject" | "limits" | "output" | "check" | "note" | "none";
+  // The label where the title does not fit (x-charter-short).
+  short?: string;
+};
+
+export type FieldSource = {
+  rev: number;
+  source: "conversation" | "person";
+  conversation_id?: string;
+  run_id?: string;
+  by: string;
+  at: string;
+};
+
+export type Stage = { id: string; title: string; artifacts?: { kind: string; title: string }[] };
+export type Member = { person: string; role: "owner" | "member" };
+// A move to the next stage a person starts; people in approvers confirm its parameters.
+// label is the button that starts it, hint what happens once it is confirmed – both from the package.
+// problems: what keeps it from starting now, by the package's checks.
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[] };
+// A scenario people start over the object, a review say: ran is the revision its last successful run left (0 – never).
+// stale: a field it reads changed after that run.
+export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean };
+// The words the package uses for the object; empty ones fall back to the UI's neutral ones.
+export type ObjectLabels = { frozen?: string };
+// A read-only rendering of the object by a template of the package; a line ending in " #@<field>" leads to that field.
+export type ObjectViewText = { id: string; title: string; text: string; error?: string };
+// Something a transition made outside: an MR, an epic.
+export type Artifact = { system: string; ref: string; run_id: string; created_at: string; kind?: string; title?: string; url?: string; stage?: string };
+// An open approval: the parameters people confirm, with the fingerprint that ties the answer to them.
+export type Wait = {
+  id: string;
+  run_id: string;
+  action: Record<string, unknown>;
+  fingerprint: string;
+  deadline: string;
+  tool?: string;
+  from?: string;
+  to?: string;
+  approvers?: string[];
+  initiator?: string;
+  // what a built-in action will do, in words people check: for @publish the agent and what it may call
+  summary?: PublishSummary;
+};
+// PublishSummary is what publishing a package from the object does in this installation.
+export type PublishSummary = {
+  agent: string;
+  version: string;
+  new: boolean;
+  connections: { name: string; declared: string; effective: string; pending: string[] }[];
+  launches: string[];
+  tools: { tool: string; functions: string[] }[];
+  identities: string[];
+  model_class: string;
+  skills?: { name: string; source: string; version: string; commit?: string; digest?: string; owner_version?: string }[];
+  // Package scripts: what code runs, from where and what it reads through the core.
+  functions?: {
+    name: string;
+    skill?: string;
+    path: string;
+    commit?: string;
+    digest: string;
+    runtime: string;
+    pools?: { name: string; runner: "ready" | "missing" | "unknown" }[];
+    endpoints: { name: string; origin: string; prefixes: string[]; methods: string[]; secret: string }[];
+    own_files: boolean;
+    visible: boolean;
+    reason: string;
+  }[];
+};
+export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
+
+export type Message = {
+  seq: number;
+  message_id?: string;
+  conversation: string;
+  role: "user" | "agent";
+  author: string;
+  text: string;
+  run_id?: string;
+  fields: string[];
+  at: string;
+  // An agent's answer in parts, and whether it is still being written (.tmp design: answer in parts).
+  // Without parts the answer is its text and the fields it wrote.
+  status?: "running" | "done" | "failed";
+  parts?: MessagePart[];
+  // The reader's own rating of an agent's answer.
+  rating?: "up" | "down";
+};
+
+// Parts follow the AI SDK names, so another stream format is a thin translation away.
+export type MessagePart =
+  | { type: "text"; id?: string; text: string }
+  | { type: "reasoning"; id?: string; text: string }
+  | {
+      type: "tool-call";
+      id: string;
+      tool: string;
+      state: "input-available" | "approval-requested" | "output-available" | "output-error" | "output-denied";
+      input?: Record<string, unknown>;
+      output?: unknown;
+      error?: string;
+    }
+  | { type: "source"; id: string; url: string; title?: string }
+  | { type: "data"; id?: string; name: string; data: unknown }
+  // In a person's message: a file they attached and a link.
+  | { type: "file"; id: string; name: string; media_type: string; size: number }
+  | { type: "link"; url: string };
+
+// What a person sends along with the text of a message.
+export type SentPart = { type: "file"; id: string } | { type: "link"; url: string };
+
+export type UploadedFile = { id: string; name: string; kind: "image" | "text" | "pdf"; media_type: string; size: number };
+
+// uploadFile sends one file as the body; XMLHttpRequest because fetch reports no upload progress.
+export function uploadFile(objectId: string, roomId: string, file: File, onProgress: (share: number) => void, signal: AbortSignal): Promise<UploadedFile> {
+  return new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open("POST", `${BASE}/objects/${objectId}/conversations/${roomId}/files?name=${encodeURIComponent(file.name)}`);
+    x.setRequestHeader("X-Charter-Request", "1");
+    x.setRequestHeader("Content-Type", "application/octet-stream");
+    x.responseType = "json";
+    x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
+    x.onload = () => {
+      const data = (x.response ?? {}) as Record<string, unknown>;
+      if (x.status === 401) sessionEnded();
+      if (x.status >= 200 && x.status < 300) resolve(data as UploadedFile);
+      else reject(new ApiError(x.status, String(data.code ?? "internal"), String(data.error ?? x.statusText), data));
+    };
+    x.onerror = () => reject(new ApiError(0, "network", "network error"));
+    x.onabort = () => reject(new DOMException("aborted", "AbortError"));
+    signal.addEventListener("abort", () => x.abort(), { once: true });
+    x.send(file);
+  });
+}
+
+export const fileUrl = (objectId: string, fileId: string) => `${BASE}/objects/${objectId}/files/${fileId}`;
+
+export type ObjectView = {
+  id: string;
+  agent: string;
+  connection: string;
+  title: string;
+  attrs: Record<string, unknown>;
+  state: Record<string, unknown>;
+  rev: number;
+  fields: Field[];
+  missing: string[];
+  sources: Record<string, FieldSource>;
+  stage: string;
+  stages: Stage[];
+  transitions: Transition[];
+  labels?: ObjectLabels;
+  views?: ObjectViewText[];
+  actions?: ObjectAction[];
+  artifacts: Artifact[];
+  waits: Wait[];
+  members: Member[];
+  conversations: Conversation[];
+  last_seq: number;
+  created_by: string;
+  archived_at?: string;
+};
+
+export type ObjectSummary = { id: string; title: string; stage: string; missing: number; updated_at: string };
+
+export type ObjectEvent = { seq: number; type: string; data: any };
+
+// Server-sent events over fetch, to send the CSRF header and read statuses. The stream resumes after the
+// last event it saw; "reset" means events were lost and the snapshot must be read again.
+export function subscribe(
+  objectID: string,
+  after: number,
+  on: { event: (e: ObjectEvent) => void; reset: () => void; status?: (live: boolean) => void },
+): () => void {
+  const ctl = new AbortController();
+  let last = after;
+  let delay = 500;
+  const run = async () => {
+    while (!ctl.signal.aborted) {
+      try {
+        const res = await fetch(`${BASE}/objects/${objectID}/events?after=${last}`, {
+          headers: { ...headers(false), Accept: "text/event-stream" },
+          signal: ctl.signal,
+        });
+        if (res.status === 401) {
+          sessionEnded();
+          return;
+        }
+        if (!res.ok || !res.body) throw new Error(`events: ${res.status}`);
+        on.status?.(true);
+        delay = 500;
+        const reader = res.body.pipeThrough(new TextDecoderStream()).getReader();
+        let buf = "";
+        for (;;) {
+          const { value, done } = await reader.read();
+          if (done) break;
+          buf += value;
+          let i: number;
+          while ((i = buf.indexOf("\n\n")) >= 0) {
+            const block = buf.slice(0, i);
+            buf = buf.slice(i + 2);
+            let id = "";
+            let type = "";
+            let data = "";
+            for (const line of block.split("\n")) {
+              if (line.startsWith("id: ")) id = line.slice(4);
+              else if (line.startsWith("event: ")) type = line.slice(7);
+              else if (line.startsWith("data: ")) data += line.slice(6);
+            }
+            // reset: events were lost; end: the core closed the stream because access ended –
+            // reading the snapshot again shows the login or the error
+            if (type === "reset" || type === "end") {
+              on.reset();
+              return;
+            }
+            if (!type) continue;
+            if (id) last = Number(id);
+            on.event({ seq: last, type, data: data ? JSON.parse(data) : null });
+          }
+        }
+      } catch {
+        if (ctl.signal.aborted) return;
+      }
+      on.status?.(false);
+      await new Promise((r) => setTimeout(r, delay));
+      delay = Math.min(delay * 2, 10_000);
+    }
+  };
+  void run();
+  return () => ctl.abort();
+}
+
+// The section "Agents" (spec 012, contracts/api.md).
+
+export type AgentsList = { agents: import("@/components/agents/types").AgentRow[]; as_of?: string };
+
+export const agents = () => api<AgentsList>("GET", "/agents");
+
+export const stopAgent = (name: string, reason: string, connection = "") =>
+  api<{ cancelled_waits?: number; cancelled_runs?: number }>("POST", `/agents/${encodeURIComponent(name)}/stop`, { connection, reason });
+export const pauseAgent = (name: string, reason: string, connection = "") =>
+  api<unknown>("POST", `/agents/${encodeURIComponent(name)}/pause`, { connection, reason });
+export const resumeAgent = (name: string, reason: string, connection = "") =>
+  api<unknown>("POST", `/agents/${encodeURIComponent(name)}/resume`, { connection, reason });
+export const transferAgent = (name: string, account: string) => api<unknown>("POST", `/agents/${encodeURIComponent(name)}/transfer`, { account });
+// grantLive gives a connection the live mode on the version that waits; a redirect stays as it is.
+export const grantLive = (name: string, connection: string, version: string, replyRedirect: boolean) =>
+  api<unknown>("PUT", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`, { version, mode: "live", reply_redirect: replyRedirect });
+export const revokeLive = (name: string, connection: string) =>
+  api<{ cancelled_waits?: number }>("DELETE", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`);
+
+type WaitsPage = { waits: import("@/components/agents/types").WaitRow[]; total: number; next?: string };
+export const waits = (agent?: string, after?: string) => {
+  const q = new URLSearchParams();
+  if (agent) q.set("agent", agent);
+  if (after) q.set("after", after);
+  return api<WaitsPage>("GET", `/waits${q.size ? `?${q}` : ""}`);
+};
+
+// waitPages are the first pages of the waits read one after another, so a list shown past its first
+// page is asked again whole; pages is how many came, next is there when more are left.
+export async function waitPages(pages: number, agent?: string): Promise<WaitsPage & { pages: number }> {
+  let page = await waits(agent);
+  const all = [...page.waits];
+  let n = 1;
+  for (; n < pages && page.next; n++) {
+    page = await waits(agent, page.next);
+    all.push(...page.waits);
+  }
+  return { waits: all, total: all.length - page.waits.length + page.total, next: page.next, pages: n };
+}
+
+// One agent as its page reads it: the row of the list with the live counters of its nodes.
+export type AgentPageDoc = import("@/components/agents/types").AgentRow & {
+  nodes: import("@/components/agents/topo-data").Nodes & {
+    scenarios: (import("@/components/agents/topo-data").Nodes["scenarios"][number] & {
+      live: { run_id: string; doing: string; step: number; elapsed_s: number; cost?: number; call: { system: string; function: string } | null } | null;
+    })[];
+  };
+};
+export const agentPage = (name: string) => api<AgentPageDoc>("GET", `/agents/${encodeURIComponent(name)}`);
+export const topology = (name: string) => api<import("@/components/agents/topo-data").Topology>("GET", `/agents/${encodeURIComponent(name)}/topology`);
+
+// The access of an agent's scenarios (005): what each declared, sees, reads and misses.
+type AccessDoc = {
+  scenarios: { scenario: string; declared: string[]; visible: { action: string[]; loop: string[] } | string[]; read?: string[]; missing: { function: string; reason: string; hint?: string }[]; acts_without_approval?: string[] }[];
+};
+export async function agentAccess(name: string): Promise<import("@/components/agents/topo-data").ScenarioAccess[]> {
+  const doc = await api<AccessDoc>("GET", `/integrations/access?agent=${encodeURIComponent(name)}`);
+  return doc.scenarios.map((s) => ({
+    ...s,
+    visible: Array.isArray(s.visible) ? s.visible : [...s.visible.action, ...s.visible.loop],
+    read: s.read ?? [],
+  }));
+}
+
+// The objects of an agent, the most recently changed first; stage narrows them to one stage (012).
+export const agentObjects = (agent: string, stage?: string) =>
+  api<{ objects: import("@/components/agents/topo-data").ObjectRow[] }>(
+    "GET",
+    `/agents/${encodeURIComponent(agent)}/objects?limit=100${stage ? `&stage=${encodeURIComponent(stage)}` : ""}`,
+  ).then((r) => r.objects ?? []);
+// The life of the object of an agent over a period.
+export const agentFlow = (agent: string, period: "24h" | "7d" | "30d") =>
+  api<import("@/components/agents/topo-data").FlowData & { period: string }>("GET", `/agents/${encodeURIComponent(agent)}/flow?period=${period}`);
+
+export const patchAgent = (name: string, body: { alias?: string | null; color?: string | null }) =>
+  api<import("@/components/agents/types").AgentRow>("PATCH", `/agents/${encodeURIComponent(name)}`, body);
+
+// The versions of an agent with what each changed, and the files of one: a list, or one with its content.
+export const agentVersions = (agent: string) =>
+  api<{ versions: import("@/components/agents/topo-data").VersionRow[]; total: number }>("GET", `/agents/${encodeURIComponent(agent)}/versions`);
+export const versionFiles = (agent: string, version: string) =>
+  api<{ files: import("@/components/agents/topo-data").PackageFile[] }>("GET", `/agents/${encodeURIComponent(agent)}/versions/${encodeURIComponent(version)}/files`).then((r) => r.files);
+export const versionFile = (agent: string, version: string, path: string) =>
+  api<import("@/components/agents/topo-data").PackageFile>(
+    "GET",
+    `/agents/${encodeURIComponent(agent)}/versions/${encodeURIComponent(version)}/files?path=${encodeURIComponent(path)}`,
+  );
+
+// FoundObject is an object the search of the core found (GET /v1/search, spec 018).
+export type FoundObject = { id: string; agent: string; key: string; title: string; stage: string; updated_at: string; archived: boolean };
+
+// FoundRun is a run the search found; match says by what.
+export type FoundRun = {
+  id: string;
+  agent: string;
+  scenario: string;
+  state: string;
+  status: string;
+  received_at: string;
+  object_key: string;
+  error: string;
+  match: "id" | "object_key" | "delivery_id" | "trace_id" | "error";
+};
+
+export type Found = { objects: FoundObject[]; runs: FoundRun[] };
+
+// search asks the core for what the person sees by a query, one kind at a time (spec 018): a slow
+// search of runs does not hold the objects back.
+export const search = <K extends keyof Found>(kind: K, q: string, signal?: AbortSignal) =>
+  api<Partial<Found>>("GET", `/search?kinds=${kind}&q=${encodeURIComponent(q)}`, undefined, { signal }).then((r) => (r[kind] ?? []) as Found[K]);
+
+// objectView reads one object (its snapshot) – for a look at it, not to open it.
+export const objectView = (id: string, signal?: AbortSignal) => api<ObjectView>("GET", `/objects/${encodeURIComponent(id)}`, undefined, { signal });

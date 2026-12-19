@@ -1,0 +1,425 @@
+// Command agentd is the Charter core service.
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"log/slog"
+	"net/http"
+	"os"
+	"os/signal"
+	"sort"
+	"strings"
+	"syscall"
+	"time"
+	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
+
+	"github.com/charterhq/charter/drivers/mcp"
+	"github.com/charterhq/charter/internal/api"
+	"github.com/charterhq/charter/internal/config"
+	"github.com/charterhq/charter/internal/db"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/publish"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/scripts"
+	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/skills"
+	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+var version = "dev"
+
+func main() {
+	// the log of the core is masked from its first line: settings that are secrets are known now, the
+	// values of secrets join the set as the core reads them
+	secrets, serr := config.Secrets()
+	masker := secret.NewSet(secrets)
+	log := slog.New(slog.NewJSONHandler(secret.NewWriter(os.Stderr, masker), nil))
+	if serr != nil {
+		log.Error("agentd failed", "err", serr)
+		os.Exit(1)
+	}
+	if err := runMain(log, masker, os.Args[1:]); err != nil {
+		log.Error("agentd failed", "err", err)
+		os.Exit(1)
+	}
+}
+
+func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
+	// first, for any command: a core that ignored these would leave agents without tools silently
+	if err := legacyTools(); err != nil {
+		return err
+	}
+	if err := config.Removed(); err != nil {
+		return err
+	}
+	if len(args) == 0 {
+		return errors.New("usage: agentd migrate | serve | apply <package-dir> [git-sha] | integrations apply <file> [flags]")
+	}
+	url := config.Env("CHARTER_DATABASE_URL")
+	if url == "" {
+		return errors.New("CHARTER_DATABASE_URL is not set")
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// the workers and the API share the pool; package scripts listen on one more connection
+	pool, err := db.Open(ctx, url, run.DefaultWorkers+6)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	switch args[0] {
+	case "migrate":
+		return db.Migrate(ctx, pool)
+	case "apply":
+		if len(args) < 2 {
+			return errors.New("usage: agentd apply <package-dir> [git-sha]")
+		}
+		sha := "local"
+		if len(args) > 2 {
+			sha = args[2]
+		}
+		if err := db.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		fsys := os.DirFS(args[1])
+		store, _, err := secretStore(pool, masker, log)
+		if err != nil {
+			return err
+		}
+		l, problems, err := publish.FromFS(ctx, fsys, nil, &skills.Resolver{Pool: pool, Store: store, By: "agentd"}, publish.FetchKeep)
+		if problems != nil {
+			return fmt.Errorf("package has problems:\n%w", problems)
+		}
+		if err != nil {
+			return err
+		}
+		p, stored, src := l.Package, l.Stored, l.Source
+		m := p.Agent.Metadata
+		id, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored, l.Files...)
+		if err != nil {
+			return err
+		}
+		log.Info("package applied", "agent", m.Name, "version", m.Version, "version_id", id)
+		return nil
+	case "integrations":
+		return integrationsCmd(ctx, log, masker, pool, args[1:])
+	case "serve":
+		// a token from an example or a broken list stops the start before anything runs
+		tokens, err := config.Tokens()
+		if err != nil {
+			return err
+		}
+		names := map[string]bool{}
+		for _, n := range tokens {
+			names[n] = true
+		}
+		for n := range config.Platform() {
+			if !names[n] {
+				log.Warn("CHARTER_PLATFORM names no API token: a person gets the platform role with agentctl accounts platform", "name", n)
+			}
+		}
+		if err := db.Migrate(ctx, pool); err != nil {
+			return err
+		}
+		drv, store, err := config.Drivers(log, masker.String)
+		if err != nil {
+			return err
+		}
+		appliers, err := config.RegistryAppliers()
+		if err != nil {
+			return err
+		}
+		vault, values, err := secretStore(pool, masker, log)
+		if err != nil {
+			return err
+		}
+		live, err := integration.NewLive(ctx, pool, vault, log)
+		if err != nil {
+			return err
+		}
+		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
+		guard := tools.New(tools.Config{Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log})
+		drv.Tools = guard
+		// package scripts: a queue of calls and the listener of runners, when the installation has one
+		scriptCfg, err := config.ScriptsSettings()
+		if err != nil {
+			return err
+		}
+		var scriptSvc *scripts.Service
+		if scriptCfg.Listen != "" {
+			scriptSvc = scripts.New(pool, scriptCfg, live.Snapshot, log)
+			// the proxy of endpoints puts their keys and refuses a URL that carries a secret
+			scriptSvc.Keys, scriptSvc.Masker = vault, masker
+			guard.SetScripts(scriptSvc)
+			scriptSvc.Start(ctx)
+			runners := scriptSvc.Server()
+			go func() {
+				if err := runners.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Error("runner listener stopped", "err", err)
+				}
+			}()
+			defer func() { _ = runners.Close() }()
+			log.Info("runner listener started", "listen", scriptCfg.Listen, "pools", len(scriptCfg.Runners))
+		}
+		// Where the platform owns the journal schema (migrations elsewhere), set CHARTER_CH_ENSURE_SCHEMA=false.
+		if store != nil && config.Env("CHARTER_CH_ENSURE_SCHEMA") != "false" {
+			if err := store.EnsureSchema(ctx); err != nil {
+				return err
+			}
+		}
+		tel, err := telemetry.Setup(ctx, "charter-agentd", version)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			sctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			_ = tel.Shutdown(sctx)
+		}()
+		loc := time.UTC
+		if tz := config.Env("CHARTER_SCHEDULE_TZ"); tz != "" {
+			if loc, err = time.LoadLocation(tz); err != nil {
+				return fmt.Errorf("CHARTER_SCHEDULE_TZ: %w", err)
+			}
+		}
+		retention, err := config.RetentionDays()
+		if err != nil {
+			return err
+		}
+		step, err := config.StepTimeout()
+		if err != nil {
+			return err
+		}
+		sourcesMax, err := config.RunSourcesMaxBytes()
+		if err != nil {
+			return err
+		}
+		bodyRetention, err := config.BodyRetentionDays()
+		if err != nil {
+			return err
+		}
+		jcfg, err := config.JournalSettings()
+		if err != nil {
+			return err
+		}
+		scriptRules := &publish.ScriptRules{Listen: scriptCfg.Listen != "", QueueWait: scriptCfg.QueueWait, StepTimeout: step,
+			Max: driver.ScriptLimits{TimeoutMS: scriptCfg.Max.Timeout.Milliseconds(), CPUMS: scriptCfg.Max.CPU.Milliseconds(),
+				MemoryBytes: scriptCfg.Max.Memory, OutputBytes: scriptCfg.Max.Output}}
+		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
+			Masker: masker, Packages: publisher(pool, drv, live, vault, scriptRules, scriptSvc), Catalog: catalogBase(drv)})
+		if err != nil {
+			return err
+		}
+		guard.SetEvents(eng)
+		if err := eng.Start(ctx); err != nil {
+			return err
+		}
+		go live.Run(ctx)
+		go vault.Run(ctx, nil)
+		checks := &integration.Checks{Live: live, Store: vault, Pool: pool, Check: checkServer, Replica: integration.ReplicaID(),
+			Mask: masker.String, Log: log}
+		go checks.Run(ctx)
+		// Channel drivers that receive messages listen as the agents' bots; drivers with callbacks
+		// (chat buttons) get a path under /v1/drivers/.
+		var callbacks []driver.Callbacks
+		for sys, ch := range drv.Channels {
+			if rcv, ok := ch.(driver.Receiver); ok {
+				go func() {
+					if err := rcv.Receive(ctx, eng); err != nil {
+						log.Error("channel driver stopped receiving", "system", sys, "err", err)
+					}
+				}()
+			}
+			if cb, ok := ch.(driver.Callbacks); ok {
+				callbacks = append(callbacks, cb)
+			}
+		}
+		listen := config.Env("CHARTER_LISTEN")
+		if listen == "" {
+			listen = ":8080"
+		}
+		journalPool, err := db.OpenJournal(ctx, url)
+		if err != nil {
+			return err
+		}
+		defer journalPool.Close()
+		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
+			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
+				Masker: masker, MaxBody: jcfg.MaxBody}),
+			Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
+			Appliers: appliers, ToolKeys: toolKeys(live, vault), Integrations: integrationEnv(vault, masker, log, step), Live: live,
+			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
+			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
+		apiSrv.ScriptRules = scriptRules
+		if scriptSvc != nil {
+			apiSrv.Scripts = scriptSvc
+		}
+		// the UI login: CHARTER_PUBLIC_URL is where the browser reaches the core, e.g. https://host/charter/
+		if pub := config.Env("CHARTER_PUBLIC_URL"); pub != "" {
+			apiSrv.OIDC = &api.OIDC{Issuer: config.Env("CHARTER_OIDC_ISSUER"), ClientID: config.Env("CHARTER_OIDC_CLIENT_ID"),
+				ClientSecret: config.Env("CHARTER_OIDC_CLIENT_SECRET"), RedirectURL: strings.TrimSuffix(pub, "/") + "/v1/auth/callback",
+				CookiePath: config.Env("CHARTER_COOKIE_PATH")}
+			if err := apiSrv.OIDC.Validate(); err != nil {
+				return err
+			}
+			if apiSrv.OIDC.Issuer == "" {
+				log.Warn("OIDC is off: only platform tokens log in", "public_url", pub)
+			} else {
+				log.Info("browser login", "public_url", pub, "oidc_issuer", apiSrv.OIDC.Issuer)
+			}
+		} else if config.Env("CHARTER_OIDC_ISSUER") != "" {
+			return fmt.Errorf("CHARTER_OIDC_ISSUER needs CHARTER_PUBLIC_URL, where the browser reaches the core")
+		} else {
+			log.Warn("browser login is off: set CHARTER_PUBLIC_URL")
+		}
+		srv := &http.Server{
+			Addr:              listen,
+			Handler:           apiSrv.Handler(),
+			ReadHeaderTimeout: 10 * time.Second,
+		}
+		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
+		errc := make(chan error, 1)
+		go func() { errc <- srv.ListenAndServe() }()
+		log.Info("agentd started", "listen", listen)
+		select {
+		case <-ctx.Done():
+		case err := <-errc:
+			return err
+		}
+		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shutdown)
+		return eng.Stop(shutdown)
+	default:
+		return fmt.Errorf("unknown command %q", args[0])
+	}
+}
+
+// publisher publishes packages made of an object's files: the formats of the installation, the names a
+// new agent may not take (agents with access, names in agents of a server, an own key by template)
+// and the public address.
+func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules,
+	svc *scripts.Service) *publish.Publisher {
+	formats := map[string]bool{}
+	for name := range drv.Formats {
+		formats[name] = true
+	}
+	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"), Scripts: rules,
+		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
+		ToolKeys: toolKeys(live, store),
+		Registry: live.Snapshot,
+		Runners: func(ctx context.Context) map[string][]string {
+			if svc == nil {
+				return nil
+			}
+			st, err := svc.Status(ctx)
+			if err != nil {
+				return nil
+			}
+			return st.RuntimesByPool()
+		},
+		Warnings: func(agent string, stored []byte) []string {
+			a, err := integration.DecodeAgent(agent, "", stored)
+			if err != nil {
+				return nil
+			}
+			return live.Snapshot().PackageWarnings(agent, a.Scenarios)
+		}}
+}
+
+// toolKeys says whether the registry of integrations knows a name already (access, agents of a
+// server, an own key by template): a new agent may not take it.
+func toolKeys(live *integration.Live, store *secret.Store) registry.ToolKeys {
+	return func(ctx context.Context, name string) (bool, error) { return live.Snapshot().HasKeys(ctx, store, name) }
+}
+
+// legacyTools refuses the settings of the tool gateway this core no longer reads.
+func legacyTools() error {
+	var set []string
+	for _, n := range []string{"CHARTER_MCP_URL", "CHARTER_MCP_KEYS", "CHARTER_MCP_TOOL_SEPARATOR"} {
+		for _, v := range []string{n, n + "_FILE"} {
+			if os.Getenv(v) != "" {
+				set = append(set, v)
+			}
+		}
+	}
+	if len(set) == 0 {
+		return nil
+	}
+	verb := "is"
+	if len(set) > 1 {
+		verb = "are"
+	}
+	return fmt.Errorf("%s %s not read since %s: describe the gateway in an integrations file (refs: \"*\"), see Upgrade in the release notes",
+		strings.Join(set, ", "), verb, version)
+}
+
+// secretStore reads secrets of the env, file, vault and db backends; values is the db backend, nil
+// without CHARTER_SECRETS_KEY.
+func secretStore(pool *pgxpool.Pool, masker *secret.Set, log *slog.Logger) (*secret.Store, *secret.Values, error) {
+	dir, err := config.SecretsDir()
+	if err != nil {
+		return nil, nil, err
+	}
+	vault, err := config.Vault()
+	if err != nil {
+		return nil, nil, err
+	}
+	key, old, err := config.SecretsKeys()
+	if err != nil {
+		return nil, nil, err
+	}
+	values, err := secret.NewValues(pool, key, old)
+	if err != nil {
+		return nil, nil, err
+	}
+	store, err := secret.NewStore(secret.StoreConfig{Dir: dir, Masker: masker, Log: log, Vault: vault, Values: values})
+	return store, values, err
+}
+
+// backends builds the MCP client of a server of the registry.
+func backends(srv *integration.Server, header integration.HeaderFunc) (tools.Backend, error) {
+	return mcp.NewBackend(mcp.BackendConfig{URL: srv.URL, MaxResultBytes: mcp.HardResultLimit, Header: header, Version: version})
+}
+
+// checkServer lists a server with a key, for apply and the checks of replicas.
+func checkServer(ctx context.Context, srv *integration.Server, header integration.HeaderFunc) ([]driver.ToolDef, error) {
+	b, err := mcp.NewBackend(mcp.BackendConfig{URL: srv.URL, Header: header, Version: version})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = b.Close() }()
+	return b.List(ctx, "")
+}
+
+// integrationEnv is what an apply needs from the installation.
+// A tool call is bounded by step, the step timeout of the installation.
+func integrationEnv(store *secret.Store, masker *secret.Set, log *slog.Logger, step time.Duration) integration.Env {
+	dir, _ := config.SecretsDir()
+	return integration.Env{Store: store, Check: checkServer, StepTimeout: step, SecretsDir: dir, Mask: masker.String, Log: log}
+}
+
+// catalogBase is what the catalog of the installation takes from its settings: names, never addresses.
+func catalogBase(drv driver.Set) run.CatalogBase {
+	var b run.CatalogBase
+	for name := range drv.Formats {
+		b.Receivers = append(b.Receivers, name)
+	}
+	for name := range drv.Channels {
+		b.Channels = append(b.Channels, name)
+	}
+	sort.Strings(b.Receivers)
+	sort.Strings(b.Channels)
+	b.ModelClasses, b.AnyModel = config.ModelClasses()
+	return b
+}

@@ -1,0 +1,58 @@
+name: ci
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: charter
+          POSTGRES_PASSWORD: charter
+          POSTGRES_DB: charter
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U charter" --health-interval 2s --health-retries 30
+      clickhouse:
+        image: clickhouse/clickhouse-server:25.8
+        env:
+          CLICKHOUSE_USER: charter
+          CLICKHOUSE_PASSWORD: charter
+        ports: ["8123:8123"]
+    env:
+      CHARTER_TEST_CLICKHOUSE_URL: http://localhost:8123
+      CHARTER_TEST_DATABASE_URL: postgres://charter:charter@localhost:5432/charter?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make lint
+      - run: make test
+      - run: go run ./cmd/agentctl validate examples/builder
+  test-runner:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: make test-runner RUNNER_ARCH=amd64
+  web:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.18
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci --no-audit --no-fund
+      - run: npm test
+      - run: npm run build

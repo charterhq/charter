@@ -1,0 +1,9 @@
+{
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["status", "denied"],
+  "properties": {
+    "status": {"type": "integer"},
+    "denied": {"type": "array", "items": {"type": "string"}}
+  }
+}

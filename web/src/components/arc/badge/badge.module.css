@@ -1,0 +1,104 @@
+/*
+ * One formula tints every tone and colour from the shared --arc-tone-* family, so they read as one set in both themes:
+ *   background  the tone mixed into the surface (10% light, a barely tinted 12% dark)
+ *   text        the tone, deepened toward the foreground in light (AA on the tint) and the bright pastel itself in dark
+ *   mark        the icon or dot, closer to the pure tone
+ *   ring        transparent by default; `outline` draws a hairline of the tone
+ * All mixes run in oklab: oklch tints turn pink after the production build.
+ */
+.badge {
+  --arc-badge-tone: var(--arc-text-secondary);
+  --arc-badge-tint: 10%;
+  --arc-badge-ink: 84%;
+  --arc-badge-background: color-mix(in oklab, var(--arc-badge-tone) var(--arc-badge-tint), var(--arc-surface));
+  --arc-badge-foreground: color-mix(in oklab, var(--arc-badge-tone) var(--arc-badge-ink), var(--arc-foreground));
+  --arc-badge-color: color-mix(in oklab, var(--arc-badge-tone) 88%, var(--arc-foreground));
+  --arc-badge-border: transparent;
+  --arc-badge-radius: 6px;
+  --arc-badge-height: 24px;
+  --arc-badge-pad: 10px;
+  --arc-badge-gap: 5px;
+  --arc-badge-icon: 14px;
+  --arc-badge-dot: 6px;
+  box-sizing: border-box;
+  display: inline-flex;
+  min-height: var(--arc-badge-height);
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  border: 1px solid var(--arc-badge-border);
+  border-radius: var(--arc-badge-radius);
+  padding: 0 var(--arc-badge-pad);
+  color: var(--arc-badge-foreground);
+  background: var(--arc-badge-background);
+  font-family: var(--arc-font-body);
+  font-size: var(--arc-text-xs);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -.005em;
+  line-height: 1;
+  white-space: nowrap;
+  /* Clip keeps the corners clean while the badge morphs around swapped text. */
+  overflow: clip;
+  transition: border-color var(--arc-duration-standard) var(--arc-ease-standard), background-color var(--arc-duration-standard) var(--arc-ease-standard), color var(--arc-duration-standard) var(--arc-ease-standard);
+}
+
+:global(:root[data-theme="dark"]) .badge { --arc-badge-tint: 12%; --arc-badge-ink: 94%; }
+.outline { --arc-badge-border: color-mix(in oklab, var(--arc-badge-tone) 14%, var(--arc-border)); }
+:global(:root[data-theme="dark"]) .outline { --arc-badge-border: color-mix(in oklab, var(--arc-badge-tone) 22%, var(--arc-border)); }
+
+/* Sizes on the four point grid. The leading edge tightens beside a mark so the visual padding matches the trailing edge. */
+.sm { --arc-badge-height: 20px; --arc-badge-radius: 5px; --arc-badge-pad: 8px; --arc-badge-gap: 4px; --arc-badge-icon: 12px; --arc-badge-dot: 5px; font-size: 11px; }
+.md { --arc-badge-height: 24px; --arc-badge-radius: 6px; --arc-badge-pad: 10px; --arc-badge-gap: 5px; --arc-badge-icon: 14px; --arc-badge-dot: 6px; }
+.lg { --arc-badge-height: 28px; --arc-badge-radius: 7px; --arc-badge-pad: 12px; --arc-badge-gap: 6px; --arc-badge-icon: 16px; --arc-badge-dot: 7px; font-size: var(--arc-text-sm); }
+/* Full round ends, the original look. Declared after the sizes so it wins over their radius. */
+.pill { --arc-badge-radius: var(--arc-radius-pill); }
+.withIcon { padding-inline-start: calc(var(--arc-badge-pad) - 2px); }
+.withDot { padding-inline-start: calc(var(--arc-badge-pad) - 1px); }
+
+/* Flex all the way down: an inline box here would sit on a text baseline and push the label off centre. */
+.body { display: flex; align-items: center; }
+.content { position: relative; display: flex; width: max-content; align-items: center; gap: var(--arc-badge-gap); }
+.label, .glyph { position: relative; display: inline-flex; align-items: center; }
+/* Trim the line box to cap height and baseline, so flex centring puts the letters on the badge's optical centre at every size. */
+.text { display: block; text-box: trim-both cap alphabetic; }
+
+.icon {
+  position: relative;
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  color: var(--arc-badge-color);
+  line-height: 0;
+}
+.glyph > svg { display: block; width: var(--arc-badge-icon); height: var(--arc-badge-icon); }
+
+.dot {
+  display: block;
+  width: var(--arc-badge-dot);
+  height: var(--arc-badge-dot);
+  flex: none;
+  border-radius: 50%;
+  background: var(--arc-badge-color);
+}
+
+.neutral { --arc-badge-tone: var(--arc-text-secondary); }
+.info { --arc-badge-tone: var(--arc-info, var(--arc-tone-sky)); }
+.success { --arc-badge-tone: var(--arc-success); }
+.warning { --arc-badge-tone: var(--arc-warning); }
+.danger { --arc-badge-tone: var(--arc-danger); }
+/* Categorical colours (method tags, labels) override the tone. */
+.teal { --arc-badge-tone: var(--arc-tone-teal); }
+.sky { --arc-badge-tone: var(--arc-tone-sky); }
+.orchid { --arc-badge-tone: var(--arc-tone-orchid); }
+.violet { --arc-badge-tone: var(--arc-tone-violet); }
+.rose { --arc-badge-tone: var(--arc-tone-rose); }
+.amber { --arc-badge-tone: var(--arc-tone-amber); }
+/* Amber is the lightest hue, so light mode deepens its text a little further. */
+.warning, .amber { --arc-badge-ink: 76%; }
+
+@media (prefers-reduced-motion: reduce) {
+  .badge { transition-duration: var(--arc-duration-instant); }
+}

@@ -1,0 +1,9 @@
+id: refund
+input:
+  ticket: {id: "T-1", subject: "Refund", body: "I was charged twice, please refund."}
+expected:
+  category: billing
+  queue: billing
+checks:
+  - {path: reason, matches: "(?i)charge|refund"}
+  - the reason mentions that the customer was charged twice

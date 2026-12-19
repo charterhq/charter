@@ -1,0 +1,5 @@
+{
+  "type": "object",
+  "required": ["page", "away"],
+  "properties": {"page": {"type": "string", "minLength": 1}, "away": {"type": "string", "minLength": 1}}
+}

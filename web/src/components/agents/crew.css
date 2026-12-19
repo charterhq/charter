@@ -1,0 +1,91 @@
+/* The tree of the agent's overview: a hue per branch for the line, the icon and the bar. */
+:root {
+  --crew-violet: oklch(60% 0.15 295);
+  --crew-sky: oklch(62% 0.12 235);
+  --crew-green: oklch(62% 0.12 160);
+  --crew-amber: oklch(68% 0.13 70);
+  --crew-rose: oklch(62% 0.16 12);
+  --crew-teal: oklch(60% 0.09 185);
+  --crew-orchid: oklch(62% 0.15 325);
+}
+.dark {
+  --crew-violet: oklch(72% 0.13 295);
+  --crew-sky: oklch(74% 0.1 235);
+  --crew-green: oklch(74% 0.11 160);
+  --crew-amber: oklch(80% 0.12 75);
+  --crew-rose: oklch(72% 0.14 12);
+  --crew-teal: oklch(72% 0.09 185);
+  --crew-orchid: oklch(74% 0.13 325);
+}
+
+/* one curve for everything that settles: fast out, long soft landing */
+.crew { --crew-ease: cubic-bezier(0.32, 0.72, 0.24, 1); }
+
+/* Lines stay still and draw themselves in once; a line to a card that works is brighter. */
+.crew-line {
+  fill: none;
+  stroke: color-mix(in oklab, var(--hue), transparent 20%);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  opacity: 0.6;
+  stroke-dasharray: 1 1;
+  animation: crew-draw 520ms var(--crew-ease) 120ms both;
+  transition: opacity 500ms ease;
+}
+.crew-line-on { opacity: 1; }
+/* on a dark ground the same hue reads stronger: the line steps back further */
+.dark .crew-line { stroke: color-mix(in oklab, var(--hue), transparent 50%); opacity: 0.55; }
+.dark .crew-line-on { opacity: 1; }
+@keyframes crew-draw { from { stroke-dashoffset: 1 } to { stroke-dashoffset: 0 } }
+.crew-dot { fill: var(--card); stroke: color-mix(in oklab, var(--hue), transparent 20%); stroke-width: 1.5; opacity: 0.8; transition: opacity 500ms ease; }
+.crew-dot-on { opacity: 1; }
+
+/* the light of an event: strokes stack into a bright head and a fading tail */
+.crew-light path {
+  fill: none;
+  stroke: var(--hue);
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-opacity: 0.22;
+  stroke-dasharray: 0 1;
+  filter: drop-shadow(0 0 1.5px color-mix(in oklab, var(--hue), transparent 60%));
+}
+
+/* cards come in once, a little after one another */
+.crew-card { animation: crew-enter 380ms var(--crew-ease) backwards; }
+/* a popover is open: the rest of the tree steps back */
+.crew[data-peek] .crew-card:not([data-peeked]) { opacity: 0.45; }
+.crew[data-peek] .crew-line, .crew[data-peek] .crew-dot { opacity: 0.3; }
+@keyframes crew-enter { from { opacity: 0; transform: translateY(6px) scale(0.98) } }
+
+/* a card took a light: a glow of its hue rises from the side it came in and fades */
+.crew-got {
+  background: radial-gradient(closest-side, color-mix(in oklab, var(--hue), transparent 55%), transparent);
+  animation: crew-got 950ms var(--crew-ease) both;
+}
+.crew-got-top { left: 10%; right: 10%; top: -60%; height: 120%; transform-origin: 50% 0; }
+.crew-got-left { top: -10%; bottom: -10%; left: -40%; width: 80%; transform-origin: 0 50%; }
+@keyframes crew-got {
+  0% { opacity: 0; transform: scale(0.5) }
+  25% { opacity: 1 }
+  100% { opacity: 0; transform: scale(1.35) }
+}
+
+/* the dot glyph blinks in a wave while its card works */
+.crew-px rect { opacity: var(--o); }
+.crew-px-busy rect:not([data-on]) { opacity: 0.16; }
+.crew-px-busy rect[data-on] { animation: crew-pixel 1.2s ease-in-out infinite both; }
+@keyframes crew-pixel { 0%, 100% { opacity: var(--o) } 50% { opacity: 0.2 } }
+
+.crew-waiting { border-color: color-mix(in oklab, var(--warning), transparent 50%); box-shadow: 0 0 0 3px color-mix(in oklab, var(--warning), transparent 85%); }
+.crew-bar { transform-origin: left; transition: transform 700ms var(--crew-ease), background-color 400ms ease; }
+.crew-doing { animation: crew-in 300ms var(--crew-ease); }
+@keyframes crew-in { from { opacity: 0; transform: translateY(4px); filter: blur(2px) } }
+.crew-spin { animation: crew-spin 0.9s linear infinite; }
+@keyframes crew-spin { to { transform: rotate(360deg) } }
+
+.reduce-motion .crew *, .reduce-motion .crew *::before { animation: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) { .crew *, .crew *::before { animation: none !important; transition: none !important; } }
+.crew-panel { animation: crew-panel-in 0.24s cubic-bezier(.16, 1, .3, 1); }
+@keyframes crew-panel-in { from { opacity: 0; transform: translateX(12px) } }
+@media (max-width: 1023px) { @keyframes crew-panel-in { from { opacity: 0; transform: translateY(24px) } } }

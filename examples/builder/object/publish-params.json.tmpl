@@ -1,0 +1,1 @@
+{"files": [{{range $i, $f := .state.package}}{{if $i}}, {{end}}{"path": {{json $f.path}}, "content": {{json $f.content}}}{{end}}]}

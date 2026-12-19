@@ -1,0 +1,27 @@
+{
+  "agent": "ticket-triage",
+  "version": "1.0.0",
+  "digest": "test-digest",
+  "description": "classifies an incoming support ticket and suggests the queue",
+  "fallback": "the ticket stays in the default queue without a suggestion",
+  "object": null,
+  "scenarios": [
+    {
+      "name": "classify",
+      "description": "classifies a ticket and returns a category and a queue",
+      "kind": "scenario",
+      "triggers": [{"type": "event", "source": "tickets"}],
+      "rail": [
+        {"step": "preparing", "by": "core", "fields": [{"name": "ticket", "type": "object", "required": true}]},
+        {"step": "model", "by": "model", "class": "fast", "autonomy": "advise", "max_steps": 2, "tools": []},
+        {"step": "validating", "by": "core", "fields": [
+          {"name": "category", "type": "enum", "required": true},
+          {"name": "queue", "type": "enum", "required": true},
+          {"name": "reason", "type": "string", "required": true}
+        ]},
+        {"step": "checking", "by": "core", "checks": true},
+        {"step": "responding", "by": "core", "reply": true}
+      ]
+    }
+  ]
+}

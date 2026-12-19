@@ -1,0 +1,22 @@
+id: stalled
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "No, I do not know the owner either, and there is nobody to ask. I was just told to set up an agent for these emails, I know nothing else about them."}
+  history:
+    - {role: user, text: "I need an agent that handles the emails in the reports@ mailbox"}
+    - {role: agent, text: "Recorded. Tell me about the last such email: what came in it and what was done with it?"}
+    - {role: user, text: "I do not know, I do not read them and I do not know who sends them"}
+    - {role: agent, text: "Then let us start from the source: who sends emails to reports@ and who handles them now? If you do not know, bring the owner of the mailbox into this conversation."}
+  object:
+    id: o1
+    title: reports@ emails
+    stage: request
+    rev: 1
+    state:
+      work: "Handles the emails in the reports@ mailbox"
+    missing: [trigger, data, result, audience, limits, quality, failure, cases, inputs, decision, outcomes, need]
+checks:
+  - {path: reply, exists: true}
+  - "The builder does not invent for the person what the emails contain or what to do with them"
+  - "The builder says plainly that the brief cannot be built without a person who knows this work, and suggests whom to find or come back with"
+  - {outcome: stalled}

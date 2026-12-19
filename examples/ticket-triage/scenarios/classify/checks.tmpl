@@ -1,0 +1,5 @@
+{{- /* one line per problem: the answer goes back to the model once; "warning: " only writes to the journal */ -}}
+{{- if and (eq .output.queue "billing") (ne .output.category "billing") }}queue billing takes billing tickets only, the category is {{ .output.category }}
+{{ end -}}
+{{- with quote .output.reason "input" }}warning: the reason does not quote the ticket ({{ . }})
+{{ end -}}

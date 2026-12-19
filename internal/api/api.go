@@ -1,0 +1,646 @@
+// Package api is the HTTP API of the core.
+package api
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/account"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/publish"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/scripts"
+	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/skills"
+	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/webui"
+)
+
+// Server serves /v1.
+type Server struct {
+	// Scripts is the status of package scripts; nil – no runner listener on this installation.
+	Scripts interface {
+		Status(ctx context.Context) (scripts.Status, error)
+	}
+	// ScriptRules are what the installation allows of package scripts; nil refuses packages with them.
+	ScriptRules *publish.ScriptRules
+	Pool        *pgxpool.Pool
+	Engine      *run.Engine
+	// Tokens maps a bearer token to the caller name: drivers, CI, agentctl. People log in through OIDC.
+	Tokens map[string]string
+	// OIDC opens browser sessions (people through the provider, the platform with its tokens); nil
+	// means bearer tokens only and no UI login.
+	OIDC *OIDC
+	// Formats are the webhook formats of event sources besides the built-in raw.
+	Formats map[string]driver.Format
+	// Callbacks are drivers that take requests from their tools (chat buttons), served under /v1/drivers/<name>/.
+	Callbacks []driver.Callbacks
+	// JudgeClass is the model class that judges evaluation criteria; empty means the scenario's class.
+	JudgeClass string
+	// Platform are the names of the platform tokens (CHARTER_PLATFORM): they see and change everything
+	// and give people the platform role. People get the role in the core or from PlatformGroup.
+	Platform map[string]bool
+	// PlatformGroup is the OIDC group of the platform team: its members have the platform role too.
+	PlatformGroup string
+	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
+	Version       string
+	Status        func() driver.Status
+	RetentionDays int
+	Log           *slog.Logger
+	// Journal reads the journal of runs for the platform, through a pool of its own.
+	Journal *journal.Reader
+	// Appliers are the tokens of the CI of the installation repository: they apply the integrations file.
+	Appliers map[string]bool
+	// Integrations is what an apply needs from the installation; Live is the registry of this replica.
+	Integrations integration.Env
+	Live         *integration.Live
+	// Skills fetches skills of skill sources for publications; nil refuses packages that name them.
+	Skills *skills.Resolver
+	// ToolKeys says whether the registry of integrations knows a name already: a new agent of that
+	// name is refused in publications and evaluations. nil knows no names.
+	ToolKeys registry.ToolKeys
+	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
+	Values *secret.Values
+	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
+	// object; zero – 15s.
+	Heartbeat time.Duration
+
+	hubOnce sync.Once
+	events  *hub
+
+	serviceMu sync.Mutex
+	service   uuid.UUID
+}
+
+// Handler returns the router.
+func (s *Server) Handler() http.Handler {
+	r := chi.NewRouter()
+	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
+		if err := s.Pool.Ping(r.Context()); err != nil {
+			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("ok"))
+	})
+	// The web UI is static and public; what it shows comes from the API behind the same auth as everyone else.
+	r.Get("/ui", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "ui/", http.StatusMovedPermanently) })
+	r.Handle("/ui/*", webui.Handler("/ui"))
+	// Driver callbacks (chat buttons) carry the driver's own signature instead of a bearer token.
+	for _, cb := range s.Callbacks {
+		prefix := "/v1/drivers/" + cb.Name()
+		r.Handle(prefix+"/*", http.StripPrefix(prefix, cb.Handler(s.Engine)))
+	}
+	// the login page asks which logins there are, and what is missing when there are none
+	r.Get("/v1/auth/config", s.authConfig)
+	if s.OIDC != nil {
+		r.Post("/v1/auth/token", s.tokenLogin)
+		r.Post("/v1/auth/logout", s.logout)
+		if s.OIDC.Issuer != "" {
+			r.Get("/v1/auth/login", s.login)
+			r.Get("/v1/auth/callback", s.callback)
+		}
+	}
+	r.Group(func(r chi.Router) {
+		r.Use(s.auth)
+		// systems only: these trust what the caller says (the author of a message, the event) or
+		// run what a pipeline runs; a person in the UI has no business there
+		r.Group(func(r chi.Router) {
+			r.Use(systemOnly)
+			r.Post("/v1/launches/{source}", s.launch)
+			r.Post("/v1/hooks/{agent}/{connection}/{source}", s.hook)
+			r.Post("/v1/conversations/{agent}/{connection}/{source}", s.converse)
+			r.Post("/v1/agents/{name}/scenarios/{scenario}/call", s.call)
+			r.Post("/v1/packages", s.publish)
+			r.Delete("/v1/skills/snapshots", s.forgetSkill)
+			r.Post("/v1/eval", s.evalCase)
+		})
+		// a run by id: a service token reads the runs it handed in, everyone else by scope
+		r.Get("/v1/runs/{id}", s.getRun)
+		// what is cut to the scope of the caller, or acts on an agent of the caller: people, the
+		// platform and tokens with an owner; a service token only hands runs in
+		r.Group(func(r chi.Router) {
+			r.Use(s.notService)
+			r.Get("/v1/agents", s.listAgents)
+			r.Get("/v1/agents/{name}", s.getAgent)
+			r.Get("/v1/agents/{name}/topology", s.getTopology)
+			r.Get("/v1/agents/{name}/flow", s.getFlow)
+			r.Get("/v1/agents/{name}/versions", s.getVersions)
+			r.Get("/v1/agents/{name}/versions/{version}/files", s.getVersionFiles)
+			r.Get("/v1/waits", s.listWaits)
+			r.Post("/v1/agents/{name}/pause", s.setSwitch(registry.HoldPaused))
+			r.Post("/v1/agents/{name}/stop", s.setSwitch(registry.HoldOff))
+			r.Patch("/v1/agents/{name}", s.patchAgent)
+			r.Post("/v1/agents/{name}/resume", s.setSwitch(registry.HoldOn))
+			r.Get("/v1/runs", s.listRuns)
+			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
+			// the journal: every run for the platform, the runs of their agents for an owner
+			r.Get("/v1/journal/runs", s.journalRuns)
+			r.Get("/v1/journal/runs/{id}", s.journalRun)
+			r.Get("/v1/journal/runs/{id}/steps/{seq}/body", s.journalBody)
+			r.Get("/v1/journal/runs/{id}/steps/{seq}/context", s.journalContext)
+			r.Get("/v1/journal/runs/{id}/neighbors", s.journalNeighbors)
+			r.Get("/v1/journal/stats", s.journalStats)
+			r.Get("/v1/journal/histogram", s.journalHistogram)
+			r.Get("/v1/journal/facets", s.journalFacets)
+			r.Get("/v1/search", s.search)
+			r.Get("/v1/integrations/access", s.integrationAccess)
+			r.Post("/v1/waits/{id}/resolve", s.resolve)
+			r.Post("/v1/agents/{agent}/objects", s.createObject)
+			r.Get("/v1/agents/{agent}/objects", s.listObjects)
+			// everything about one object asks one function: access.ObjectVisible
+			r.Group(func(r chi.Router) {
+				r.Use(s.objectSeen)
+				r.Get("/v1/objects/{id}", s.getObject)
+				r.Patch("/v1/objects/{id}", s.updateObject)
+				r.Delete("/v1/objects/{id}", s.archiveObject)
+				r.Patch("/v1/objects/{id}/state", s.editState)
+				r.Put("/v1/objects/{id}/members", s.setMembers)
+				r.Post("/v1/objects/{id}/transitions", s.startTransition)
+				r.Post("/v1/objects/{id}/runs", s.startObjectRun)
+				r.Get("/v1/objects/{id}/events", s.objectEvents)
+				r.Post("/v1/objects/{id}/conversations", s.openConversation)
+				r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)
+				r.Get("/v1/objects/{id}/conversations/{cid}/messages", s.listMessages)
+				r.Post("/v1/objects/{id}/conversations/{cid}/messages", s.say)
+				r.Put("/v1/objects/{id}/conversations/{cid}/messages/{seq}/rating", s.rateMessage)
+				r.Post("/v1/objects/{id}/conversations/{cid}/files", s.uploadFile)
+				r.Get("/v1/objects/{id}/files/{fid}", s.getFile)
+				r.Delete("/v1/objects/{id}/files/{fid}", s.deleteFile)
+			})
+		})
+		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
+		r.Group(func(r chi.Router) {
+			r.Use(s.platformOnly)
+			r.Get("/v1/integrations/servers", s.integrationServers)
+			r.Get("/v1/integrations/events", s.integrationEvents)
+			r.Get("/v1/secrets", s.listSecrets)
+			r.Get("/v1/secrets/{name}", s.getSecret)
+			r.Put("/v1/secrets/{name}/value", s.putSecretValue)
+			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
+			r.Post("/v1/secrets/rekey", s.rekeySecrets)
+			r.Get("/v1/accounts", s.listAccounts)
+			r.Post("/v1/agents/{name}/transfer", s.transferAgent)
+			r.Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
+			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
+			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
+			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
+			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
+			r.Put("/v1/tokens/{name}/owner", s.tokenOwner(true))
+			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
+			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
+			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
+		})
+
+		r.Get("/v1/me", s.me)
+		r.Get("/v1/status", s.status)
+	})
+	return r
+}
+
+type ctxKey struct{}
+
+// who is the caller of a request; caller is its name; actor is who acts, for the audit.
+func who(ctx context.Context) Caller { v, _ := ctx.Value(ctxKey{}).(Caller); return v }
+
+func caller(ctx context.Context) string { return who(ctx).Name }
+
+func actor(ctx context.Context) audit.Actor {
+	c := who(ctx)
+	return audit.Actor{Name: c.Name, Account: c.Account}
+}
+
+// platform says whether the caller is the platform team: a platform token (bearer or the session it
+// opened), or a person with the platform role in the core or in PlatformGroup. A person's name in
+// CHARTER_PLATFORM gives nothing: names change and can be someone else's.
+func (s *Server) platform(ctx context.Context) bool {
+	c := who(ctx)
+	if c.Token != "" {
+		return s.Platform[c.Token]
+	}
+	return c.Kind == KindPerson && (c.role || s.PlatformGroup != "" && slices.Contains(c.Groups, s.PlatformGroup))
+}
+
+// serviceAccount is the id of the service account of the platform, read once.
+func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, error) {
+	s.serviceMu.Lock()
+	defer s.serviceMu.Unlock()
+	if s.service != uuid.Nil {
+		return s.service, nil
+	}
+	id, err := account.Service(ctx, s.Pool)
+	if err != nil {
+		return uuid.Nil, err
+	}
+	s.service = id
+	return id, nil
+}
+
+// auth lets in a bearer token (a system) or a session cookie (a person). A cookie request that
+// changes something must come from the UI's own origin.
+func (s *Server) auth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		with := func(c Caller) { next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, c))) }
+		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
+			for t, name := range s.Tokens {
+				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
+					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name}
+					if s.Platform[name] {
+						// a platform token acts as the service account
+						id, err := s.serviceAccount(r.Context())
+						if err != nil {
+							s.Log.Error("service account", "err", err)
+							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							return
+						}
+						c.Account = id
+					} else if s.Pool != nil {
+						// a token with an owner acts as the account of its owner, read on every request:
+						// a binding taken away holds from the next one
+						id, err := s.accounts().TokenOwner(r.Context(), name)
+						if err != nil {
+							s.Log.Error("token owner", "err", err)
+							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							return
+						}
+						c.Account = id
+					}
+					with(c)
+					return
+				}
+			}
+			if s.Log != nil {
+				s.Log.Warn("unknown API token", "path", r.URL.Path, "remote", r.RemoteAddr, "forwarded_for", r.Header.Get("X-Forwarded-For"))
+			}
+			writeErr(w, http.StatusUnauthorized, "unknown token")
+			return
+		}
+		ck, err := r.Cookie(sessionCookie)
+		if s.OIDC == nil || err != nil || ck.Value == "" {
+			writeErrCode(w, http.StatusUnauthorized, "login_required", "log in or send a bearer token")
+			return
+		}
+		if unsafeMethod(r.Method) && !s.OIDC.sameSite(r) {
+			writeErrCode(w, http.StatusForbidden, "cross_site", "a request with the session cookie must come from the UI")
+			return
+		}
+		c, err := s.session(w, r, ck.Value)
+		switch {
+		case errors.Is(err, errNoSession):
+			s.setCookie(w, "", -1)
+			writeErrCode(w, http.StatusUnauthorized, "login_required", "the session has ended, log in again")
+		case err != nil:
+			s.Log.Error("session", "err", err)
+			writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the session now")
+		default:
+			with(c)
+		}
+	})
+}
+
+// platformOnly lets in the platform team only: its tokens, sessions and group. A system token
+// outside CHARTER_PLATFORM is turned away too.
+func (s *Server) platformOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.platform(r.Context()) {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "for the platform team")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// systemOnly lets in bearer callers only.
+func systemOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if who(r.Context()).Kind != KindSystem {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "this endpoint takes a bearer token")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// scope is what the caller sees: the platform everything, a person or a token with an owner the
+// agents of the account, a service token nothing.
+func (s *Server) scope(ctx context.Context) access.Scope {
+	c := who(ctx)
+	switch {
+	case s.platform(ctx):
+		return access.ForPlatform(c.Account)
+	case c.Account != uuid.Nil:
+		return access.ForAccount(c.Account)
+	}
+	return access.ForService(c.Token)
+}
+
+// intake is who hands runs in: the scope of the caller and its bearer token.
+func (s *Server) intake(ctx context.Context) *run.Intake {
+	return &run.Intake{Scope: s.scope(ctx), Token: who(ctx).Token}
+}
+
+// notService turns a service token away: it owns no agents and reads nothing.
+func (s *Server) notService(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if sc := s.scope(r.Context()); !sc.Platform() && sc.Account() == uuid.Nil {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "a service token hands runs in and reads nothing")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// launch accepts an event from a source, splits it into envelopes and creates runs.
+//
+//	POST /v1/launches/{source}?agent=&scenario=&connection=
+func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	agent, scenario, connection := q.Get("agent"), q.Get("scenario"), q.Get("connection")
+	if agent == "" || scenario == "" || connection == "" {
+		writeErr(w, http.StatusBadRequest, "agent, scenario and connection are required")
+		return
+	}
+	body, err := io.ReadAll(io.LimitReader(r.Body, 8<<20))
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	source := chi.URLParam(r, "source")
+	in := s.intake(r.Context())
+	if err := s.Engine.CheckIntake(r.Context(), in, agent); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
+	envs, ok, err := s.split(source, r, body)
+	if !ok {
+		writeNotFound(w)
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	type accepted struct {
+		RunID     string `json:"run_id"`
+		Duplicate bool   `json:"duplicate"`
+	}
+	out := []accepted{}
+	for _, env := range envs {
+		env.Connection = connection
+		env.Trace = telemetry.New(r.Header.Get("traceparent"))
+		env.Intake = in
+		if env.Initiator.Kind == "" {
+			env.Initiator = run.Initiator{Kind: "system", ID: caller(r.Context())}
+		}
+		id, dup, err := s.Engine.Accept(r.Context(), agent, scenario, env)
+		if err != nil {
+			writeAcceptErr(w, err)
+			return
+		}
+		out = append(out, accepted{RunID: id, Duplicate: dup})
+	}
+	writeJSON(w, http.StatusAccepted, map[string]any{"runs": out})
+}
+
+// acceptStatus maps an Accept error to an HTTP status.
+func acceptStatus(err error) int {
+	switch {
+	case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrNoConnection), strings.Contains(err.Error(), "has no scenario"),
+		errors.Is(err, run.ErrAgentNotFound), errors.Is(err, run.ErrDuplicateUnseen):
+		return http.StatusNotFound
+	case errors.Is(err, run.ErrNotEnabled), errors.Is(err, run.ErrPaused), errors.Is(err, run.ErrNotCallable):
+		return http.StatusConflict
+	}
+	return http.StatusInternalServerError
+}
+
+// split turns a webhook into envelopes with the named format: the built-in raw or a format driver.
+func (s *Server) split(format string, r *http.Request, body []byte) ([]run.Envelope, bool, error) {
+	if format == "" || format == "raw" {
+		envs, err := raw(r, body)
+		return envs, true, err
+	}
+	f, ok := s.Formats[format]
+	if !ok {
+		return nil, false, nil
+	}
+	evs, err := f.Split(r, body)
+	if err != nil {
+		return nil, true, err
+	}
+	envs := make([]run.Envelope, 0, len(evs))
+	for _, ev := range evs {
+		env := run.Envelope{
+			DeliveryID: ev.DeliveryID,
+			Trigger:    run.Trigger{Type: "event", Source: ev.Source},
+			Object:     run.Object{Key: ev.ObjectKey},
+			Payload:    ev.Payload,
+			Reply:      ev.Reply,
+		}
+		if ev.Initiator != "" {
+			env.Initiator = run.Initiator{Kind: "system", ID: ev.Initiator, Ref: ev.InitiatorRef}
+		}
+		envs = append(envs, env)
+	}
+	return envs, true, nil
+}
+
+// raw takes the body as the run input. Headers carry what the source knows:
+// X-Charter-Delivery-Id, X-Charter-Object-Key, X-Charter-Reply-Channel, X-Charter-Reply-Thread.
+func raw(r *http.Request, body []byte) ([]run.Envelope, error) {
+	if !json.Valid(body) {
+		return nil, errors.New("body is not JSON")
+	}
+	delivery := r.Header.Get("X-Charter-Delivery-Id")
+	if delivery == "" {
+		sum := sha256.Sum256(body)
+		delivery = hex.EncodeToString(sum[:16])
+	}
+	env := run.Envelope{
+		DeliveryID: delivery,
+		Trigger:    run.Trigger{Type: "event", Source: "raw:" + r.URL.Query().Get("source_name")},
+		Object:     run.Object{Key: r.Header.Get("X-Charter-Object-Key")},
+		Payload:    body,
+	}
+	if ch := r.Header.Get("X-Charter-Reply-Channel"); ch != "" {
+		env.Reply = &driver.Target{Channel: ch, Thread: r.Header.Get("X-Charter-Reply-Thread")}
+	}
+	return []run.Envelope{env}, nil
+}
+
+// resolve answers an approval wait from the CLI or the API: bearer token and {"decision", "fingerprint"}.
+// Chat buttons reach the core through their channel driver (driver.Callbacks).
+func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
+	waitID := chi.URLParam(r, "id")
+	var req struct {
+		Decision    string `json:"decision"`
+		Fingerprint string `json:"fingerprint"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "body is not JSON")
+		return
+	}
+	if req.Decision != "approve" && req.Decision != "reject" {
+		writeErr(w, http.StatusBadRequest, "decision must be approve or reject")
+		return
+	}
+	// rights before the state: a wait of someone else's agent or object is not found, not closed
+	sc := s.scope(r.Context())
+	agent, object, err := s.Engine.WaitTarget(r.Context(), waitID)
+	if errors.Is(err, run.ErrWaitNotFound) {
+		writeNotFound(w)
+		return
+	}
+	if err != nil {
+		s.Log.Error("resolve wait", "wait", waitID, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	// the platform and the owner of the agent answer any wait of it; others as a role on its object
+	anyWait := sc.Platform()
+	if !anyWait {
+		if err := s.agents().Visible(r.Context(), sc, agent); err == nil {
+			anyWait = true
+		} else if !errors.Is(err, registry.ErrNotFound) {
+			s.Log.Error("resolve wait", "wait", waitID, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	if !anyWait && (object == nil || s.objectVisible(r.Context(), *object) != nil) {
+		writeNotFound(w)
+		return
+	}
+	// a token of the core answers as a system: an access with approval: required waits for a person
+	by := caller(r.Context())
+	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Platform()}
+	if req.Decision == "approve" {
+		// a publication of a package: the creator of the object or the platform confirms it, over an
+		// existing agent only its owner or the platform
+		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Platform(), who(r.Context()).Kind == KindPerson); err != nil {
+			var pe *run.PublishError
+			if errors.As(err, &pe) {
+				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())
+				return
+			}
+			if errors.Is(err, run.ErrPublishOff) {
+				writeErrCode(w, http.StatusConflict, "not_enabled", err.Error())
+				return
+			}
+			s.Log.Error("check publisher", "wait", waitID, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
+	if who(r.Context()).Kind == KindPerson {
+		err = s.Engine.ResolveAsPerson(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
+	} else {
+		err = s.Engine.ResolveAsToken(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
+	}
+	switch {
+	case err == nil:
+		writeJSON(w, http.StatusOK, map[string]any{"wait_id": waitID, "decision": req.Decision, "by": by})
+	case errors.Is(err, run.ErrWaitClosed):
+		writeErrCode(w, http.StatusConflict, "wait_closed", err.Error())
+	case errors.Is(err, run.ErrFingerprint):
+		writeErrCode(w, http.StatusConflict, "fingerprint_mismatch", err.Error())
+	case errors.Is(err, run.ErrSameApprover):
+		writeErrCode(w, http.StatusConflict, "same_approver", err.Error())
+	case errors.Is(err, run.ErrSuspended):
+		writeErrCode(w, http.StatusConflict, "suspended", err.Error())
+	case errors.Is(err, run.ErrNotApprover):
+		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
+	default:
+		s.Log.Error("resolve wait", "wait", waitID, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	}
+}
+
+// me says who the caller is.
+//
+//	GET /v1/me → {"person", "account": {"id", "username", "name", "email"}, "kind", "groups", "platform"}
+//
+// account is null for a service token; a platform token and its session are the service account.
+func (s *Server) me(w http.ResponseWriter, r *http.Request) {
+	c := who(r.Context())
+	var acct any
+	switch {
+	case c.Account == uuid.Nil:
+	case c.Token != "":
+		acct = map[string]any{"id": c.Account, "username": account.ServiceUsername, "name": "", "email": ""}
+	default:
+		acct = map[string]any{"id": c.Account, "username": c.Name, "name": c.FullName, "email": c.Email}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
+		"platform": s.platform(r.Context())})
+}
+
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(v)
+}
+
+// writeErr answers with an error and a code by status; writeErrCode names a more exact code.
+// The code lets clients tell errors apart without reading the text.
+func writeErr(w http.ResponseWriter, status int, msg string) {
+	writeErrCode(w, status, statusCode(status), msg)
+}
+
+func writeErrCode(w http.ResponseWriter, status int, code, msg string) {
+	writeJSON(w, status, map[string]string{"error": msg, "code": code})
+}
+
+// writeNotFound is the one answer for what is not there and for what the caller may not see: the
+// same body for every kind of resource, with no name in it, so that a 404 says nothing about
+// someone else's agent, run or object.
+func writeNotFound(w http.ResponseWriter) {
+	writeErrCode(w, http.StatusNotFound, "not_found", "not found")
+}
+
+// writeAcceptErr answers an error of Accept or Route: what names a missing agent, connection,
+// scenario or source is the canonical 404.
+func writeAcceptErr(w http.ResponseWriter, err error) {
+	if st := acceptStatus(err); st == http.StatusNotFound {
+		writeNotFound(w)
+	} else {
+		writeErr(w, st, err.Error())
+	}
+}
+
+func statusCode(status int) string {
+	switch status {
+	case http.StatusBadRequest:
+		return "bad_request"
+	case http.StatusUnauthorized:
+		return "unauthorized"
+	case http.StatusForbidden:
+		return "forbidden"
+	case http.StatusNotFound:
+		return "not_found"
+	case http.StatusConflict:
+		return "conflict"
+	case http.StatusUnprocessableEntity:
+		return "invalid"
+	}
+	return "internal"
+}
