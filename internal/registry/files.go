@@ -3,7 +3,6 @@ package registry
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -33,8 +32,6 @@ type VersionRow struct {
 	Current     bool          `json:"current"`
 	HasFiles    bool          `json:"has_files"`
 	Changed     []ChangedFile `json:"changed"`
-
-	id uuid.UUID
 }
 
 // ChangedFile is a file a version added (A), changed (M) or removed (D) against the version before it
@@ -60,9 +57,9 @@ func (s *Store) Versions(ctx context.Context, scope access.Scope, name string) (
 		return nil, 0, err
 	}
 	rows, err := s.Pool.Query(ctx, `
-		SELECT v.id, v.version, v.git_sha, v.digest, v.created_at, v.published_by, v.source_object IS NOT NULL,
-		       v.id = (SELECT c.id FROM agent_versions c WHERE c.agent = v.agent AND c.applied_at IS NOT NULL ORDER BY c.applied_at DESC LIMIT 1),
-		       EXISTS (SELECT 1 FROM agent_version_files f WHERE f.version_id = v.id),
+		SELECT v.version, v.git_sha, v.digest, v.created_at, v.published_by, v.source_object IS NOT NULL,
+		       v.id = (SELECT c.id FROM agent_versions c WHERE c.agent = $1 AND c.applied_at IS NOT NULL ORDER BY c.applied_at DESC LIMIT 1),
+		       v.has_files, v.changed,
 		       count(*) OVER ()
 		FROM agent_versions v WHERE v.agent = $1
 		ORDER BY v.created_at DESC, v.version DESC LIMIT $2`, name, VersionsLimit)
@@ -72,71 +69,11 @@ func (s *Store) Versions(ctx context.Context, scope access.Scope, name string) (
 	total := 0
 	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (VersionRow, error) {
 		var v VersionRow
-		err := r.Scan(&v.id, &v.Version, &v.GitSHA, &v.Digest, &v.CreatedAt, &v.PublishedBy, &v.FromDraft, &v.Current, &v.HasFiles, &total)
-		v.Changed = []ChangedFile{}
+		err := r.Scan(&v.Version, &v.GitSHA, &v.Digest, &v.CreatedAt, &v.PublishedBy, &v.FromDraft, &v.Current, &v.HasFiles, &v.Changed, &total)
 		return v, err
 	})
 	if err != nil {
 		return nil, 0, err
-	}
-	// what changed: the paths and digests of the versions listed, compared each with the one before it
-	// that has files (the list goes newest first, so "before" is further down)
-	var ids []uuid.UUID
-	for _, v := range out {
-		if v.HasFiles {
-			ids = append(ids, v.id)
-		}
-	}
-	files := map[uuid.UUID]map[string]string{}
-	if len(ids) > 0 {
-		rows, err := s.Pool.Query(ctx, `SELECT version_id, path, sha256 FROM agent_version_files WHERE version_id = ANY($1)`, ids)
-		if err != nil {
-			return nil, 0, err
-		}
-		for rows.Next() {
-			var id uuid.UUID
-			var path, sum string
-			if err := rows.Scan(&id, &path, &sum); err != nil {
-				rows.Close()
-				return nil, 0, err
-			}
-			if files[id] == nil {
-				files[id] = map[string]string{}
-			}
-			files[id][path] = sum
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, 0, err
-		}
-	}
-	for i := range out {
-		if !out[i].HasFiles {
-			continue
-		}
-		var prev map[string]string
-		for j := i + 1; j < len(out); j++ {
-			if out[j].HasFiles {
-				prev = files[out[j].id]
-				break
-			}
-		}
-		if prev == nil {
-			continue // the first version with files: nothing to compare with
-		}
-		cur := files[out[i].id]
-		for _, p := range sortedKeys(cur) {
-			if old, ok := prev[p]; !ok {
-				out[i].Changed = append(out[i].Changed, ChangedFile{Status: "A", Path: p})
-			} else if old != cur[p] {
-				out[i].Changed = append(out[i].Changed, ChangedFile{Status: "M", Path: p})
-			}
-		}
-		for _, p := range sortedKeys(prev) {
-			if _, ok := cur[p]; !ok {
-				out[i].Changed = append(out[i].Changed, ChangedFile{Status: "D", Path: p})
-			}
-		}
 	}
 	if out == nil {
 		out = []VersionRow{}
@@ -209,13 +146,4 @@ func (s *Store) versionID(ctx context.Context, scope access.Scope, name, version
 		return uuid.Nil, ErrNotFound
 	}
 	return id, err
-}
-
-func sortedKeys(m map[string]string) []string {
-	out := make([]string, 0, len(m))
-	for k := range m {
-		out = append(out, k)
-	}
-	slices.Sort(out)
-	return out
 }

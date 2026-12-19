@@ -3,6 +3,7 @@ package db_test
 import (
 	"context"
 	"database/sql"
+	"fmt"
 	"io/fs"
 	"strings"
 	"testing"
@@ -567,6 +568,61 @@ func TestMigrateVersionFiles(t *testing.T) {
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 35); err != nil {
 		t.Fatalf("down: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}
+
+// 00037 keeps with each version what it changed against the version before it with files, fills the
+// versions from before it, and goes down and up again.
+func TestMigrateVersionChanges(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 36); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	files := map[string][][2]string{
+		"1.0.0": {{"agent.yml", "a"}, {"old.md", "o"}},
+		"1.1.0": {{"agent.yml", "b"}, {"new.md", "n"}},
+		"1.2.0": nil,
+		"1.3.0": {{"agent.yml", "b"}, {"new.md", "n"}, {"a.md", "x"}},
+	}
+	testdb.Agent(t, pool, "a", testdb.Service(t, pool))
+	for i, v := range []string{"1.0.0", "1.1.0", "1.2.0", "1.3.0"} {
+		if _, err := pool.Exec(ctx, `INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, created_at)
+			VALUES (gen_random_uuid(), 'a', $1, 's', $1, '{}', now() + make_interval(secs => $2))`, v, i); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files[v] {
+			if _, err := pool.Exec(ctx, `INSERT INTO agent_version_files (version_id, path, content, size, sha256)
+				SELECT id, $2, '', 0, $3 FROM agent_versions WHERE agent = 'a' AND version = $1`, v, f[0], f[1]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	want := map[string]string{
+		"1.0.0": `true []`,
+		"1.1.0": `true [{"path": "agent.yml", "status": "M"}, {"path": "new.md", "status": "A"}, {"path": "old.md", "status": "D"}]`,
+		"1.2.0": `false []`,
+		"1.3.0": `true [{"path": "a.md", "status": "A"}]`,
+	}
+	for v, w := range want {
+		var has bool
+		var changed string
+		if err := pool.QueryRow(ctx, `SELECT has_files, changed::text FROM agent_versions WHERE agent = 'a' AND version = $1`, v).Scan(&has, &changed); err != nil {
+			t.Fatal(err)
+		}
+		if got := fmt.Sprintf("%v %s", has, changed); got != w {
+			t.Errorf("%s: %s, want %s", v, got, w)
+		}
+	}
+	if _, err := p.DownTo(ctx, 36); err != nil {
+		t.Fatalf("down again: %v", err)
 	}
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatalf("up again: %v", err)

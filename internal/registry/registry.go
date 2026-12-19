@@ -252,10 +252,40 @@ func writeFiles(ctx context.Context, tx pgx.Tx, id uuid.UUID, files []pkg.Source
 		}
 		paths[i], contents[i], sums[i] = f.Path, f.Content, f.SHA256
 	}
-	_, err := tx.Exec(ctx, `
+	tag, err := tx.Exec(ctx, `
 		INSERT INTO agent_version_files (version_id, path, content, size, sha256)
 		SELECT $1, p, c, length(c), s FROM unnest($2::text[], $3::bytea[], $4::text[]) AS f(p, c, s)
 		WHERE NOT EXISTS (SELECT 1 FROM agent_version_files WHERE version_id = $1)
 		ON CONFLICT (version_id, path) DO NOTHING`, id, paths, contents, sums)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	// what changed is kept with the version: its own against the version before it with files, and the
+	// next one with files against it, as a version from before files may get its files after newer ones
+	if _, err := tx.Exec(ctx, `UPDATE agent_versions SET has_files = true WHERE id = $1`, id); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE agent_versions x SET changed = `+changedOf+`
+		WHERE x.id = $1 OR x.id = (
+		    SELECT n.id FROM agent_versions n, agent_versions me
+		    WHERE me.id = $1 AND n.agent = me.agent AND n.has_files AND (n.created_at, n.version) > (me.created_at, me.version)
+		    ORDER BY n.created_at, n.version LIMIT 1)`, id)
 	return err
 }
+
+// changedOf is what version x changed against the version before it with files (the order of the list
+// of versions): files added (A) and changed (M) by path, then removed (D); none for the first one.
+// Migration 00037 fills the versions from before it with the same query.
+const changedOf = `coalesce((
+	SELECT jsonb_agg(jsonb_build_object('status', d.status, 'path', d.path) ORDER BY d.gone, d.path COLLATE "C")
+	FROM (
+	    SELECT p.id FROM agent_versions p
+	    WHERE p.agent = x.agent AND p.has_files AND (p.created_at, p.version) < (x.created_at, x.version)
+	    ORDER BY p.created_at DESC, p.version DESC LIMIT 1
+	) prev, LATERAL (
+	    SELECT CASE WHEN o.path IS NULL THEN 'A' WHEN c.path IS NULL THEN 'D' ELSE 'M' END AS status,
+	           coalesce(c.path, o.path) AS path, c.path IS NULL AS gone
+	    FROM (SELECT path, sha256 FROM agent_version_files WHERE version_id = x.id) c
+	    FULL JOIN (SELECT path, sha256 FROM agent_version_files WHERE version_id = prev.id) o ON o.path = c.path
+	    WHERE c.sha256 IS DISTINCT FROM o.sha256
+	) d), '[]')`
