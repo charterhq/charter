@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState, type CSSProperties } from "react";
-import type { FlowStats, Nodes, Topology } from "./topo-data";
+import type { FlowPeriod, FlowStats, Nodes, Topology } from "./topo-data";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import "./flow.css";
@@ -22,12 +22,14 @@ export function ObjectFlow({
   topo,
   nodes,
   stats,
+  onPeriod,
   stage,
   onStage,
 }: {
   topo: Topology;
   nodes?: Nodes;
   stats?: FlowStats;
+  onPeriod?: (p: FlowPeriod) => void;
   stage?: string;
   onStage: (s?: string) => void;
 }) {
@@ -145,7 +147,7 @@ export function ObjectFlow({
           </span>
         ))}
       </div>
-      {stats && <Funnel stages={object.stages} stats={stats} stage={stage} onStage={onStage} />}
+      {stats && <Funnel stages={object.stages} stats={stats} onPeriod={onPeriod} stage={stage} onStage={onStage} />}
     </div>
   );
 }
@@ -236,11 +238,27 @@ function arrow(x: number, y: number, dir: "right" | "left" | "up" | "down") {
 
 const PERIODS = ["24h", "7d", "30d"] as const;
 
-function Funnel({ stages, stats, stage, onStage }: { stages: { id: string; title: string }[]; stats: FlowStats; stage?: string; onStage: (s?: string) => void }) {
+function Funnel({
+  stages,
+  stats,
+  onPeriod,
+  stage,
+  onStage,
+}: {
+  stages: { id: string; title: string }[];
+  stats: FlowStats;
+  onPeriod?: (p: FlowPeriod) => void;
+  stage?: string;
+  onStage: (s?: string) => void;
+}) {
   const t = useT();
   const f = t.agentUi.flow;
-  const [period, setPeriod] = useState<(typeof PERIODS)[number]>(stats.period);
-  const data = stats.periods?.[period] ?? stats;
+  // a period not asked yet is asked when chosen or pointed at; the one shown stays until it has come
+  const has = (p: FlowPeriod) => p === stats.period || !!stats.periods?.[p];
+  const [period, setPeriod] = useState<FlowPeriod>(stats.period);
+  const [shownPeriod, setShownPeriod] = useState<FlowPeriod>(stats.period);
+  if (shownPeriod !== period && has(period)) setShownPeriod(period);
+  const data = (shownPeriod !== stats.period && stats.periods?.[shownPeriod]) || stats;
   const rows = stages.map((s) => ({ ...s, ...(data.stages.find((x) => x.id === s.id) ?? { reached: 0, here: 0, back: 0 }) }));
   const max = Math.max(1, ...rows.map((r) => r.reached));
   const first = rows[0]?.reached || 1;
@@ -259,7 +277,11 @@ function Funnel({ stages, stats, stage, onStage }: { stages: { id: string; title
               type="button"
               role="radio"
               aria-checked={period === p}
-              onClick={() => setPeriod(p)}
+              onClick={() => {
+                setPeriod(p);
+                if (!has(p)) onPeriod?.(p);
+              }}
+              onPointerEnter={() => !has(p) && onPeriod?.(p)}
               className={cn("h-6 rounded-md px-2 text-[11.5px] font-medium", period === p ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
               {f.period[p]}

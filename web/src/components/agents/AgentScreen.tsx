@@ -4,7 +4,7 @@ import { loadHighlight } from "./code";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
 import { usePoll } from "./poll";
-import type { Connection, FlowStats, ObjectRow, PackageFile, ScenarioAccess, Topology, VersionRow } from "./topo-data";
+import type { Connection, FlowPeriod, FlowStats, ObjectRow, PackageFile, ScenarioAccess, Topology, VersionRow } from "./topo-data";
 import type { AgentRow, WaitRow } from "./types";
 import { agentAccess, agentFlow, agentObjects, agentPage, agentVersions, topology, versionFile, versionFiles, waits as listWaits } from "@/lib/api";
 import { cancelRun } from "@/lib/journal";
@@ -127,20 +127,23 @@ export function AgentScreen({
   const topo = topoAt?.doc;
   const access = accessAt?.list;
 
-  // the life of the object over the three periods, asked once per version: the funnel switches between
-  // them at once; the list of objects asked again when a stage is chosen (?stage=), each stage's list kept,
-  // and a stage not asked yet filtered out of the whole list until its answer
+  // the life of the object, asked when the tab of objects is pointed at or opened (wanted), once per
+  // version: the week first, another period when the funnel asks it; the list of objects asked again
+  // when a stage is chosen (?stage=), each stage's list kept, and a stage not asked yet filtered out of
+  // the whole list until its answer
   const [flowAt, setFlowAt] = useState(snap.flow);
   const [stage, setStage] = useState<string>();
   const [lists, setLists] = useState(snap.objects);
-  const hasObject = !!topo?.object;
+  const [wanted, setWanted] = useState(!!snap.flow);
+  const want = useCallback(() => setWanted(true), []);
+  const hasObject = !!topo?.object && wanted;
   useEffect(() => {
     if (!hasObject || flowAt?.digest === digest) return;
     let live = true;
-    void Promise.all((["24h", "7d", "30d"] as const).map((p) => agentFlow(name, p))).then(
-      ([day, week, month]) => {
+    void agentFlow(name, "7d").then(
+      (week) => {
         if (!live) return;
-        setFlowAt((snap.flow = { digest, stats: { ...week, period: "7d", periods: { "24h": day, "7d": week, "30d": month } } }));
+        setFlowAt((snap.flow = { digest, stats: { ...week, period: "7d", periods: { "7d": week } } }));
         fail("flow", false);
       },
       () => live && fail("flow", true),
@@ -150,6 +153,21 @@ export function AgentScreen({
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [name, digest, hasObject, retry]);
+  const periodsAsked = useRef(new Set<string>());
+  const askPeriod = useCallback(
+    (p: FlowPeriod) => {
+      const key = `${digest}\u0000${p}`;
+      if (periodsAsked.current.has(key)) return;
+      periodsAsked.current.add(key);
+      void agentFlow(name, p).then(
+        (data) =>
+          setFlowAt((at) => (at?.digest === digest ? (snap.flow = { digest, stats: { ...at.stats, periods: { ...at.stats.periods, [p]: data } } }) : at)),
+        // not come: the funnel stays on the period it shows, pointing again asks again
+        () => periodsAsked.current.delete(key),
+      );
+    },
+    [snap, name, digest],
+  );
   useEffect(() => {
     if (!hasObject) return;
     let live = true;
@@ -243,6 +261,8 @@ export function AgentScreen({
       actions={{ ...actions, stopRun: (run, reason) => cancelRun(run, reason).then(() => page.refresh()) }}
       onJournal={(scenario, run) => openJournal(name, scenario, run)}
       flow={flowAt?.stats}
+      onPeriod={askPeriod}
+      onObjectsWanted={want}
       files={files}
       versions={versions}
       onReadFile={readFile}

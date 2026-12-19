@@ -10,7 +10,7 @@ import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
-import type { Connection, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
+import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -41,6 +41,8 @@ export function AgentPage({
   files,
   versions,
   flow,
+  onPeriod,
+  onObjectsWanted,
   actions,
   onJournal,
   onDecide,
@@ -61,6 +63,9 @@ export function AgentPage({
   onJournal?: (scenario?: string, run?: string) => void;
   onDecide?: (w: WaitRow) => void;
   flow?: FlowStats;
+  // the funnel asks a period it does not have; the tab of objects is pointed at or opened
+  onPeriod?: (p: FlowPeriod) => void;
+  onObjectsWanted?: () => void;
   live?: Live;
   // the counters of the nodes have answered (or failed): the tree is drawn with them, not before
   nodesSettled?: boolean;
@@ -158,10 +163,19 @@ export function AgentPage({
           </div>
         </header>
 
-        <Tabs value={tab} onValueChange={(x) => setTab(x as Tab)} className="mt-6">
+        <Tabs
+          value={tab}
+          onValueChange={(x) => {
+            if (x === "objects") onObjectsWanted?.();
+            setTab(x as Tab);
+          }}
+          className="mt-6"
+        >
           <TabsList>
             <TabsTrigger value="overview">{v.tabs.overview}</TabsTrigger>
-            <TabsTrigger value="objects">{v.tabs.objects}</TabsTrigger>
+            <TabsTrigger value="objects" onPointerEnter={onObjectsWanted} onFocus={onObjectsWanted}>
+              {v.tabs.objects}
+            </TabsTrigger>
             <TabsTrigger value="access">{v.tabs.access}</TabsTrigger>
             <TabsTrigger value="package">{v.tabs.package}</TabsTrigger>
             <TabsTrigger value="versions">{v.tabs.versions}</TabsTrigger>
@@ -220,6 +234,7 @@ export function AgentPage({
                 topo={topo}
                 nodes={nodes}
                 stats={flow}
+                onPeriod={onPeriod}
                 stage={stage}
                 onStage={setStage}
                 onObject={onObject}

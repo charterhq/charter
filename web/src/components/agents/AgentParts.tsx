@@ -7,7 +7,7 @@ import { Cube, CUBE_COLORS, cubeColor } from "./Cube";
 import { LoadFailed } from "./later";
 import { NodeRail } from "./NodeRail";
 import { ObjectFlow } from "./ObjectFlow";
-import type { Connection, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
+import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
 import type { AgentRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -104,12 +104,14 @@ export function ObjectsTab({
   topo,
   nodes,
   stats,
+  onPeriod,
   stage,
   onStage,
   onObject,
   failed,
   onRetry,
 }: {
+  onPeriod?: (p: FlowPeriod) => void;
   onObject?: (id: string) => void;
   // the flow or the list did not come: said so in their place
   failed?: boolean;
@@ -133,7 +135,7 @@ export function ObjectsTab({
   const shown = stage ? objects.filter((x) => x.stage === stage) : objects;
   return (
     <div className="grid gap-4">
-      <ObjectFlow topo={topo} nodes={nodes} stats={stats} stage={stage} onStage={onStage} />
+      <ObjectFlow topo={topo} nodes={nodes} stats={stats} onPeriod={onPeriod} stage={stage} onStage={onStage} />
       {stage && (
         <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
           {o.only(title(stage) ?? stage)}
