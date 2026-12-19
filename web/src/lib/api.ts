@@ -378,8 +378,26 @@ export const grantLive = (name: string, connection: string, version: string, rep
 export const revokeLive = (name: string, connection: string) =>
   api<{ cancelled_waits?: number }>("DELETE", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`);
 
-export const waits = (agent?: string) =>
-  api<{ waits: import("@/components/agents/types").WaitRow[]; total: number }>("GET", `/waits${agent ? `?agent=${encodeURIComponent(agent)}` : ""}`);
+type WaitsPage = { waits: import("@/components/agents/types").WaitRow[]; total: number; next?: string };
+export const waits = (agent?: string, after?: string) => {
+  const q = new URLSearchParams();
+  if (agent) q.set("agent", agent);
+  if (after) q.set("after", after);
+  return api<WaitsPage>("GET", `/waits${q.size ? `?${q}` : ""}`);
+};
+
+// waitPages are the first pages of the waits read one after another, so a list shown past its first
+// page is asked again whole; pages is how many came, next is there when more are left.
+export async function waitPages(pages: number, agent?: string): Promise<WaitsPage & { pages: number }> {
+  let page = await waits(agent);
+  const all = [...page.waits];
+  let n = 1;
+  for (; n < pages && page.next; n++) {
+    page = await waits(agent, page.next);
+    all.push(...page.waits);
+  }
+  return { waits: all, total: all.length - page.waits.length + page.total, next: page.next, pages: n };
+}
 
 // One agent as its page reads it: the row of the list with the live counters of its nodes.
 export type AgentPageDoc = import("@/components/agents/types").AgentRow & {

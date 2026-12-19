@@ -50,7 +50,7 @@ type WaitObject struct {
 }
 
 // WaitsLimit is how many waits the list gives at most, the oldest first.
-const WaitsLimit = 200
+var WaitsLimit = 200
 
 // Caller is who asks for the waits: the platform, an account (a person or a token of an owner) and
 // its name (a chat knows the initiator by name only).
@@ -61,16 +61,17 @@ type Caller struct {
 }
 
 // OpenWaits are the open approvals the caller may answer, the oldest first, at most WaitsLimit, and how
-// many there are; agent narrows them to one agent. The platform any; the owner of the agent any of it;
+// many there are; agent narrows them to one agent; after, the id of the last wait of the page before,
+// gives the next page, and how many there are from it. The platform any; the owner of the agent any of it;
 // a member of the object by its role (approverRole). The initiator of a run whose scenario wants a
 // distinct approver does not see it, as resolve does not let him answer it. What a publication checks
 // in its content is the answer's to say.
-func (e *Engine) OpenWaits(ctx context.Context, c Caller, agent string) ([]WaitRow, int, error) {
-	return OpenWaits(ctx, e.pool, c, agent)
+func (e *Engine) OpenWaits(ctx context.Context, c Caller, agent string, after *uuid.UUID) ([]WaitRow, int, error) {
+	return OpenWaits(ctx, e.pool, c, agent, after)
 }
 
 // OpenWaits is Engine.OpenWaits in q.
-func OpenWaits(ctx context.Context, q Querier, c Caller, agent string) ([]WaitRow, int, error) {
+func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uuid.UUID) ([]WaitRow, int, error) {
 	var account *uuid.UUID
 	if c.Account != uuid.Nil {
 		account = &c.Account
@@ -92,8 +93,9 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string) ([]WaitRo
 		           AND CASE WHEN $2::uuid IS NOT NULL AND coalesce(r.envelope -> 'initiator' ->> 'account', '') <> ''
 		                    THEN r.envelope -> 'initiator' ->> 'account' = $2::text
 		                    ELSE d.initiator <> '' AND d.initiator = $4 END)
+		  AND ($6::uuid IS NULL OR (w.created_at, w.id) > (SELECT a.created_at, a.id FROM waits a WHERE a.id = $6))
 		ORDER BY w.created_at, w.id
-		LIMIT $5`, c.Platform, account, agent, c.Name, WaitsLimit)
+		LIMIT $5`, c.Platform, account, agent, c.Name, WaitsLimit, after)
 	if err != nil {
 		return nil, 0, err
 	}

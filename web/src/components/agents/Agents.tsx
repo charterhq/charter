@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { AgentScreen, prefetchAgent } from "./AgentScreen";
 import type { AgentActions } from "./AgentParts";
@@ -16,7 +16,7 @@ import {
   revokeLive,
   suspendAgent,
   transferAgent,
-  waits as listWaits,
+  waitPages,
   type AccountRow,
 } from "@/lib/api";
 import { newAgent, useDraft } from "@/lib/store";
@@ -28,7 +28,7 @@ import { replaceParams, setParams, useSearch } from "@/lib/url";
 // core is asked again (UI rule: a screen appears whole).
 
 let shown: AgentRow[] | undefined;
-let shownWaits: { waits: WaitRow[]; total: number } | undefined;
+let shownWaits: { waits: WaitRow[]; total: number; next?: string; pages: number } | undefined;
 let shownAt: string | undefined;
 
 // openWait leads to where a wait is answered, as now: its object (a draft of the builder's view), or the
@@ -66,8 +66,17 @@ export default function Agents() {
   const poll = usePoll(listAgents, []);
   // the waits beside the agents, asked as often: one answered by someone else is gone within a beat
   // only while the box is seen: the page of an agent asks for its own waits
-  const waitPoll = usePoll(() => listWaits(), [], { enabled: !open });
+  // "show more" asks one page more: the poll asks all the pages shown, the last ones stay on screen meanwhile
+  const pages = useRef(shownWaits?.pages ?? 1);
+  const waitPoll = usePoll(() => waitPages(pages.current), [], { enabled: !open });
   const waitsNow = waitPoll.data ?? shownWaits;
+  const moreWaits =
+    waitsNow?.next && waitsNow.pages === pages.current
+      ? () => {
+          pages.current += 1;
+          waitPoll.refresh();
+        }
+      : undefined;
   useEffect(() => {
     if (waitPoll.data) shownWaits = waitPoll.data;
   }, [waitPoll.data]);
@@ -135,6 +144,7 @@ export default function Agents() {
           agents={rows}
           waits={waitsNow?.waits ?? []}
           waitsTotal={waitsNow?.total}
+          onMoreWaits={moreWaits}
           onOpenWait={openWait}
           platform={platform}
           failed={!!poll.error && !rows}

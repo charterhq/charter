@@ -155,4 +155,20 @@ func TestWaitsMatchResolve(t *testing.T) {
 	if _, out := call(t, e, "GET", "/v1/waits?agent=other", "john", nil); len(out["waits"].([]any)) != 0 {
 		t.Errorf("waits of another agent: %v", out)
 	}
+	// pages: next leads on from the last wait of a page, total counts from there, the last page has no next
+	limit := run.WaitsLimit
+	run.WaitsLimit = 2
+	defer func() { run.WaitsLimit = limit }()
+	_, first := call(t, e, "GET", "/v1/waits?agent=w-demo", "john", nil)
+	next, _ := first["next"].(string)
+	if len(first["waits"].([]any)) != 2 || first["total"] != 3.0 || next != first["waits"].([]any)[1].(map[string]any)["id"] {
+		t.Fatalf("the first page: %v", first)
+	}
+	_, second := call(t, e, "GET", "/v1/waits?agent=w-demo&after="+next, "john", nil)
+	if len(second["waits"].([]any)) != 1 || second["total"] != 1.0 || second["next"] != nil {
+		t.Errorf("the second page: %v", second)
+	}
+	if code, _ := call(t, e, "GET", "/v1/waits?after=x", "john", nil); code != 400 {
+		t.Errorf("a bad after: %d", code)
+	}
 }

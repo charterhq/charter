@@ -373,6 +373,7 @@ export const ru: Messages = {
     retry: "Попробовать снова",
     waitsTitle: "Ждут тебя",
     waitsMore: (n: number) => `и еще ${n}`,
+    waitsShowMore: "Показать еще",
     waitKind: { transition: "Переход", action: "Действие" },
     initiator: (who: string) => `от ${who}`,
     noObject: "В чате",

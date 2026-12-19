@@ -366,6 +366,7 @@ export const en = {
     retry: "Try again",
     waitsTitle: "Waiting for you",
     waitsMore: (n: number) => `and ${n} more`,
+    waitsShowMore: "Show more",
     waitKind: { transition: "Transition", action: "Action" },
     initiator: (who: string) => `by ${who}`,
     noObject: "In a chat",

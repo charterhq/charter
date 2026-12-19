@@ -41,8 +41,11 @@ export function AgentsView({
   onOpenWait,
   onCreate,
   waitsTotal,
+  onMoreWaits,
 }: {
   waitsTotal?: number;
+  // asks the next page of the waits; none while it is asked or when all are shown
+  onMoreWaits?: () => void;
   agents: AgentRow[] | undefined;
   waits: WaitRow[];
   platform: boolean;
@@ -128,7 +131,7 @@ export function AgentsView({
           </p>
         )}
 
-        {waits.length > 0 && <Waits waits={waits} total={waitsTotal ?? waits.length} onOpen={onOpenWait} />}
+        {waits.length > 0 && <Waits waits={waits} total={waitsTotal ?? waits.length} onOpen={onOpenWait} onMore={onMoreWaits} />}
 
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <label className={cn(CONTROL, "flex min-w-0 flex-1 items-center gap-2 px-3 sm:max-w-xs focus-within:ring-2 focus-within:ring-ring/40")}>
@@ -318,7 +321,7 @@ function StatusLine({ a, off }: { a: AgentRow; off: number }) {
 }
 
 // The plaque "Waiting for you": collapsed to a line with the count, opens into the list. No waits – no plaque.
-function Waits({ waits, total, onOpen }: { waits: WaitRow[]; total: number; onOpen?: (w: WaitRow) => void }) {
+function Waits({ waits, total, onOpen, onMore }: { waits: WaitRow[]; total: number; onOpen?: (w: WaitRow) => void; onMore?: () => void }) {
   const t = useT();
   const v = t.agentsView;
   const [open, setOpen] = useState(true);
@@ -356,7 +359,14 @@ function Waits({ waits, total, onOpen }: { waits: WaitRow[]; total: number; onOp
               </button>
             </li>
           ))}
-          {total > waits.length && <li className="px-4 py-2.5 text-[12px] text-faint">{v.waitsMore(total - waits.length)}</li>}
+          {total > waits.length && (
+            <li className="flex items-center gap-3 px-4 py-2 text-[12px] text-faint">
+              {v.waitsMore(total - waits.length)}
+              <Button size="sm" variant="ghost" className="ml-auto" disabled={!onMore} onClick={onMore}>
+                {v.waitsShowMore}
+              </Button>
+            </li>
+          )}
         </ul>
       )}
     </section>

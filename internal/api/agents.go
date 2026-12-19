@@ -49,7 +49,7 @@ type agentNow struct {
 
 // agentDocs adds to the agents their activity, state and mode: the queries of the activity and of the
 // packages are the same for one agent or many.
-func (s *Server) agentDocs(ctx context.Context, sc access.Scope, rows []registry.Row) ([]agentDoc, map[string]*journal.AgentActivity, error) {
+func (s *Server) agentDocs(ctx context.Context, sc access.Scope, rows []registry.Row) ([]agentDoc, map[string]*journal.AgentActivity, map[string]run.Package, error) {
 	names := make([]string, len(rows))
 	for i, a := range rows {
 		names[i] = a.Name
@@ -61,12 +61,12 @@ func (s *Server) agentDocs(ctx context.Context, sc access.Scope, rows []registry
 		if errors.Is(err, journal.ErrUnavailable) {
 			acts = nil
 		} else if err != nil {
-			return nil, nil, err
+			return nil, nil, nil, err
 		}
 	}
 	pkgs, err := s.agents().LatestPackages(ctx, sc, names)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	docs := make([]agentDoc, len(rows))
 	for i, a := range rows {
@@ -79,7 +79,7 @@ func (s *Server) agentDocs(ctx context.Context, sc access.Scope, rows []registry
 		}
 		docs[i] = d
 	}
-	return docs, acts, nil
+	return docs, acts, pkgs, nil
 }
 
 // nowOf is what an agent does now: its scenario with the most runs going on; nil when none goes on.
@@ -116,7 +116,7 @@ func (s *Server) listAgents(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	docs, _, err := s.agentDocs(r.Context(), sc, rows)
+	docs, _, _, err := s.agentDocs(r.Context(), sc, rows)
 	if err != nil {
 		s.Log.Error("list agents", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -162,9 +162,10 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 	if err == nil {
 		var docs []agentDoc
 		var acts map[string]*journal.AgentActivity
-		if docs, acts, err = s.agentDocs(r.Context(), sc, []registry.Row{row}); err == nil {
+		var pkgs map[string]run.Package
+		if docs, acts, pkgs, err = s.agentDocs(r.Context(), sc, []registry.Row{row}); err == nil {
 			var nodes *agentNodes
-			if nodes, err = s.agentNodes(r.Context(), sc, name, acts[name]); err == nil {
+			if nodes, err = s.agentNodes(r.Context(), sc, name, acts[name], pkgs[name]); err == nil {
 				writeJSON(w, http.StatusOK, agentPage{agentDoc: docs[0], Nodes: nodes})
 				return
 			}
@@ -174,9 +175,9 @@ func (s *Server) getAgent(w http.ResponseWriter, r *http.Request) {
 	writeErr(w, http.StatusInternalServerError, "internal error")
 }
 
-// agentNodes are the counters of the nodes of agent name: the scenarios of its latest version and any
-// other that has runs going on or in 24 hours.
-func (s *Server) agentNodes(ctx context.Context, sc access.Scope, name string, act *journal.AgentActivity) (*agentNodes, error) {
+// agentNodes are the counters of the nodes of agent name: the scenarios of its latest version (latest,
+// read once with the agent) and any other that has runs going on or in 24 hours.
+func (s *Server) agentNodes(ctx context.Context, sc access.Scope, name string, act *journal.AgentActivity, latest run.Package) (*agentNodes, error) {
 	stages, err := s.agents().ObjectStages(ctx, sc, name)
 	if err != nil {
 		return nil, err
@@ -187,12 +188,8 @@ func (s *Server) agentNodes(ctx context.Context, sc access.Scope, name string, a
 	}
 	var names []string
 	seenName := map[string]bool{}
-	if pkgs, err := s.agents().LatestPackages(ctx, sc, []string{name}); err != nil {
-		return nil, err
-	} else {
-		for scn := range pkgs[name].Scenarios {
-			names, seenName[scn] = append(names, scn), true
-		}
+	for scn := range latest.Scenarios {
+		names, seenName[scn] = append(names, scn), true
 	}
 	for scn := range act.Scenarios {
 		if !seenName[scn] {
@@ -405,18 +402,33 @@ func (s *Server) installation(ctx context.Context) publish.Installation {
 	return in
 }
 
-// listWaits: GET /v1/waits?agent= – the open approvals the caller may answer, the oldest first (spec 012,
-// FR-020, FR-021); agent narrows them to one agent, a name not seen gives none.
+// listWaits: GET /v1/waits?agent=&after= – the open approvals the caller may answer, the oldest first
+// (spec 012, FR-020, FR-021); agent narrows them to one agent, a name not seen gives none. A page holds
+// run.WaitsLimit of them; next, when there are more, is the after of the next page; total is how many
+// there are from after on (all of them on the first page).
 func (s *Server) listWaits(w http.ResponseWriter, r *http.Request) {
 	sc := s.scope(r.Context())
+	var after *uuid.UUID
+	if a := r.URL.Query().Get("after"); a != "" {
+		id, err := uuid.Parse(a)
+		if err != nil {
+			writeErrCode(w, http.StatusBadRequest, "invalid_after", "after is the id of a wait")
+			return
+		}
+		after = &id
+	}
 	rows, total, err := s.Engine.OpenWaits(r.Context(), run.Caller{Platform: sc.Platform(), Account: sc.Account(), Name: caller(r.Context())},
-		r.URL.Query().Get("agent"))
+		r.URL.Query().Get("agent"), after)
 	if err != nil {
 		s.Log.Error("list waits", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"waits": rows, "total": total})
+	out := map[string]any{"waits": rows, "total": total}
+	if len(rows) < total {
+		out["next"] = rows[len(rows)-1].ID
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // getFlow: GET /v1/agents/{name}/flow?period=24h|7d|30d – the life of the object of the agent over the
