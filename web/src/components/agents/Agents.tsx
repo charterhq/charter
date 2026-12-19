@@ -31,6 +31,29 @@ let shown: AgentRow[] | undefined;
 let shownWaits: { waits: WaitRow[]; total: number; next?: string; pages: number } | undefined;
 let shownAt: string | undefined;
 
+// The last box is kept in the tab (sessionStorage) for its person too: a reload draws it at once while the
+// core is asked again, as a return to the section does. Another person's box is never drawn.
+const KEPT = "charter.agents.kept";
+type Kept = { me: string; at: string; agents: AgentRow[]; waits?: typeof shownWaits };
+function restore(me: string | undefined) {
+  if (shown || !me) return;
+  try {
+    const k = JSON.parse(sessionStorage.getItem(KEPT) ?? "null") as Kept | null;
+    if (k?.me !== me) return;
+    [shown, shownAt, shownWaits] = [k.agents, k.at, k.waits];
+  } catch {
+    sessionStorage.removeItem(KEPT);
+  }
+}
+function keep(me: string | undefined) {
+  if (!me || !shown || !shownAt) return;
+  try {
+    sessionStorage.setItem(KEPT, JSON.stringify({ me, at: shownAt, agents: shown, waits: shownWaits } satisfies Kept));
+  } catch {
+    // a full storage keeps nothing: the next reload waits for the core
+  }
+}
+
 // openWait leads to where a wait is answered, as now: its object (a draft of the builder's view), or the
 // run in the journal when it has no object.
 function openWait(w: WaitRow) {
@@ -63,6 +86,7 @@ export default function Agents() {
   const platform = !!d.platform;
   const { toast } = useToastStack();
   const open = useSearch().get("agent");
+  restore(d.me);
   const poll = usePoll(listAgents, []);
   // the waits beside the agents, asked as often: one answered by someone else is gone within a beat
   // only while the box is seen: the page of an agent asks for its own waits
@@ -79,7 +103,8 @@ export default function Agents() {
       : undefined;
   useEffect(() => {
     if (waitPoll.data) shownWaits = waitPoll.data;
-  }, [waitPoll.data]);
+    keep(d.me);
+  }, [waitPoll.data, d.me]);
   // the box and the waits over it come in one frame: on the first entry the agents wait for the waits
   // (or their error, or 1.2 s), so the plaque of waits never drops in over a drawn box
   const [late, setLate] = useState(false);
@@ -93,8 +118,9 @@ export default function Agents() {
     if (poll.data) {
       shown = poll.data.agents;
       shownAt = new Date().toISOString();
+      keep(d.me);
     }
-  }, [poll.data]);
+  }, [poll.data, d.me]);
   // the page of one agent does not wait for the waits of the box
   const agent = open ? (poll.data?.agents ?? shown)?.find((a) => a.name === open) : undefined;
   // an agent that is not there (another's, gone after a transfer) leaves the page for the box
