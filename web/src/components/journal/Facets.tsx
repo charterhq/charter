@@ -100,12 +100,14 @@ export function Facets({
                   const on = query.keep[f]?.includes(v.value);
                   const off = query.drop[f]?.includes(v.value);
                   return (
-                    <div key={v.value} className="group flex items-center gap-1 rounded-md hover:bg-surface">
+                    // the count stands at the edge; the minus to exclude takes its place when the row has been
+                    // pointed at for a moment, so passing over the list moves nothing
+                    <div key={v.value} className="group relative flex items-center rounded-md hover:bg-surface">
                       <button
                         role="checkbox"
                         aria-checked={!!on}
                         onClick={() => toggle(f, v.value, false)}
-                        className="flex min-w-0 flex-1 items-center gap-2 px-1.5 py-1 text-left text-[13px]"
+                        className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2 pl-1.5 text-left text-[13px]"
                       >
                         <span className={cn("grid size-3.5 shrink-0 place-items-center rounded border", on ? "border-primary bg-primary" : off ? "border-destructive" : "border-border-strong")}>
                           {on && <span className="size-1.5 rounded-sm bg-primary-foreground" />}
@@ -114,13 +116,20 @@ export function Facets({
                         <span className={cn("min-w-0 flex-1 truncate", off && "text-faint line-through")} title={f === "outcome" ? v.value : undefined}>
                           {label(f, v.value, v.label) || "–"}
                         </span>
-                        <span className="text-[12px] tabular-nums text-faint">{v.count}</span>
+                        <span
+                          className={cn(
+                            "text-[12px] tabular-nums text-faint transition-[margin] duration-150",
+                            f !== "error" && "group-focus-within:mr-6 group-hover:mr-6 group-hover:delay-150",
+                          )}
+                        >
+                          {v.count}
+                        </span>
                       </button>
                       {f !== "error" && (
                         <button
                           aria-label={t.journal.filters.exclude(label(f, v.value, v.label))}
                           onClick={() => toggle(f, v.value, true)}
-                          className="rounded p-1 text-faint opacity-0 hover:text-destructive focus:opacity-100 group-hover:opacity-100"
+                          className="absolute right-0.5 rounded p-1 text-faint opacity-0 transition-opacity duration-150 hover:text-destructive focus:opacity-100 group-hover:opacity-100 group-hover:delay-150"
                         >
                           <Minus size={12} />
                         </button>
