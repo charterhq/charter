@@ -13,6 +13,9 @@ image=${CHARTER_IMAGE:-charter:demo}
 container=${CHARTER_PG_CONTAINER:-compose-postgres-1}
 pg() { docker exec -i "$container" psql -U charter -v ON_ERROR_STOP=1 -q "$@"; }
 url() { echo "postgres://charter:charter@localhost:55432/$1?sslmode=disable"; }
+# the core works as charter_app, a role of rows only; charter owns the schema and migrates it (spec 022)
+pg -d postgres -c "DO \$\$ BEGIN IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'charter_app') THEN
+  CREATE ROLE charter_app LOGIN PASSWORD 'charter_app'; END IF; END \$\$"
 
 # the stored package of examples/ticket-triage, its active variant and a grant surface, from a scratch base
 pg -d postgres -c "DROP DATABASE IF EXISTS charter_demo_pkg" -c "CREATE DATABASE charter_demo_pkg"
@@ -36,7 +39,8 @@ CHARTER_DATABASE_URL="$(url charter_demo)" CHARTER_API_TOKENS=ops:ops-token-0123
 host=()
 [ "$(uname)" = Linux ] && host=(--add-host=host.docker.internal:host-gateway)
 docker run -d --name charter-demo --restart unless-stopped -p 127.0.0.1:8096:8080 ${host[@]+"${host[@]}"} \
-  -e CHARTER_DATABASE_URL="postgres://charter:charter@host.docker.internal:55432/charter_demo?sslmode=disable" \
+  -e CHARTER_DATABASE_URL="postgres://charter_app:charter_app@host.docker.internal:55432/charter_demo?sslmode=disable" \
+  -e CHARTER_MIGRATE_DATABASE_URL="postgres://charter:charter@host.docker.internal:55432/charter_demo?sslmode=disable" \
   -e CHARTER_API_TOKENS="ops:ops-token-0123456789" -e CHARTER_PLATFORM=ops -e CHARTER_LISTEN=:8080 \
   -e CHARTER_PUBLIC_URL=http://127.0.0.1:8096/ \
   -e CHARTER_MODEL_URL=http://127.0.0.1:9/v1 -e CHARTER_MODEL_KEY=demo -e CHARTER_MODEL=demo-model \

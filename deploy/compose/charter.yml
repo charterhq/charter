@@ -9,9 +9,13 @@ services:
       POSTGRES_USER: charter
       POSTGRES_DB: charter
       POSTGRES_PASSWORD_FILE: /run/secrets/pg_password
+      # charter owns the schema and migrates it; the core works as charter_app (initdb/10-charter-app.sh)
+      CHARTER_APP_PASSWORD_FILE: /run/secrets/app_pg_password
     volumes:
       - pgdata:/var/lib/postgresql/data
       - ./secrets/pg_password:/run/secrets/pg_password:ro
+      - ./secrets/app_pg_password:/run/secrets/app_pg_password:ro
+      - ./initdb:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U charter"]
       interval: 5s
@@ -24,7 +28,10 @@ services:
         condition: service_healthy
     env_file: charter.env
     environment:
+      # postgres://charter_app:...: the role the core works under
       CHARTER_DATABASE_URL_FILE: /run/secrets/database_url
+      # postgres://charter:...: the owner of the schema, for migrations only
+      CHARTER_MIGRATE_DATABASE_URL_FILE: /run/secrets/migrate_database_url
       CHARTER_BIFROST_KEY_FILE: /run/secrets/bifrost_key
       CHARTER_MM_TOKEN_FILE: /run/secrets/mm_token
       CHARTER_CH_PASSWORD_FILE: /run/secrets/ch_password

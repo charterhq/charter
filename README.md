@@ -31,6 +31,10 @@ docker compose -f deploy/compose/quickstart.yml up -d
 
 Open http://127.0.0.1:8080/ui/, sign in with the API token, press **Create an agent** and describe the job.
 
+### Roles of the database
+
+The core works under a role that owns no table and is no superuser (`charter_app` in `deploy/compose`): row-level security then keeps the data of each organization to itself, even in a query that forgot its organization. The owner of the schema migrates it through `CHARTER_MIGRATE_DATABASE_URL`, and `agentd` gives the role of `CHARTER_DATABASE_URL` its rights after every migration. One role for both still works: an installation with one organization runs as before, and `GET /v1/status` says `tenancy.rls: bypassed`. Back up with a role that has `BYPASSRLS`.
+
 ## What an agent looks like
 
 A shortened `agent.yml`:

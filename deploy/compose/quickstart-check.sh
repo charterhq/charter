@@ -14,6 +14,7 @@ cd "$(dirname "$0")"
 : "${QS_MODEL:?set QS_MODEL, the model to run the builder on}"
 TOKEN="qs-$(head -c 16 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 PASSWORD="pg-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+APP_PASSWORD="app-$(head -c 12 /dev/urandom | od -An -tx1 | tr -d ' \n')"
 BASE=http://127.0.0.1:8080
 compose() { docker compose -f quickstart.yml "$@"; }
 fail() { echo "FAIL: $*" >&2; compose logs --tail 50 agentd >&2 || true; exit 1; }
@@ -38,8 +39,9 @@ write_env() {
 
 GOOD=(
   "CHARTER_MODEL_URL=$QS_MODEL_URL" "CHARTER_MODEL_KEY=$QS_MODEL_KEY" "CHARTER_MODEL=$QS_MODEL"
-  "CHARTER_API_TOKENS=admin:$TOKEN" "POSTGRES_PASSWORD=$PASSWORD"
-  "CHARTER_DATABASE_URL=postgres://charter:$PASSWORD@postgres:5432/charter?sslmode=disable"
+  "CHARTER_API_TOKENS=admin:$TOKEN" "POSTGRES_PASSWORD=$PASSWORD" "CHARTER_APP_PASSWORD=$APP_PASSWORD"
+  "CHARTER_DATABASE_URL=postgres://charter_app:$APP_PASSWORD@postgres:5432/charter?sslmode=disable"
+  "CHARTER_MIGRATE_DATABASE_URL=postgres://charter:$PASSWORD@postgres:5432/charter?sslmode=disable"
 )
 
 cleanup() { [[ "${QS_KEEP:-}" == 1 ]] || compose down -v >/dev/null 2>&1 || true; }
@@ -75,6 +77,9 @@ answered() {
 }
 wait_for $((300 - (SECONDS - start))) answered || fail "no answer of the builder within five minutes of up"
 echo "answer of the builder in $((SECONDS - start)) s"
+# the core works as charter_app: the policies of organizations hold it
+api "$BASE/v1/status" | jq -e '.tenancy.rls == "on" and .tenancy.reason == ""' >/dev/null ||
+  fail "the core passes the policies by: $(api "$BASE/v1/status" | jq -c .tenancy)"
 
 api "$BASE/v1/runs?agent=builder" | jq -e --arg run "$run" '.runs[] | select(.id == $run and .status == "ok")' >/dev/null ||
   fail "the run of the builder did not end ok"

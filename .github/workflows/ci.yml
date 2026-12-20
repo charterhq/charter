@@ -31,7 +31,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make lint
+      # the tests work as charter_test_app, a role testdb makes: the policies of organizations hold it
       - run: make test
+      - name: the owner migrates, the core works as charter_app (spec 022)
+        env:
+          PGPASSWORD: charter
+          APP: postgres://charter_app:charter_app@localhost:5432/charter_roles?sslmode=disable
+        run: |
+          psql -h localhost -U charter -d charter -v ON_ERROR_STOP=1 \
+            -c "CREATE ROLE charter_app LOGIN PASSWORD 'charter_app'" -c "CREATE DATABASE charter_roles"
+          CHARTER_DATABASE_URL=$APP CHARTER_MIGRATE_DATABASE_URL=postgres://charter:charter@localhost:5432/charter_roles?sslmode=disable \
+            go run ./cmd/agentd migrate
+          CHARTER_DATABASE_URL=$APP go run ./cmd/agentd migrate
       - run: go run ./cmd/agentctl validate examples/builder
   ee:
     # the commercial build (spec 021): it builds and passes its tests; the default build links none of

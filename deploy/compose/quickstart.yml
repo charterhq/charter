@@ -17,7 +17,8 @@ services:
     environment:
       POSTGRES_USER: charter
       POSTGRES_DB: charter
-    volumes: [postgres:/var/lib/postgresql/data]
+    # charter owns the schema and migrates it; the core works as charter_app (initdb/10-charter-app.sh)
+    volumes: [postgres:/var/lib/postgresql/data, ./initdb:/docker-entrypoint-initdb.d:ro]
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U charter -d charter"]
       interval: 2s
