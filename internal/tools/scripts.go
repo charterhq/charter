@@ -75,7 +75,7 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
 	}
 	i := slices.IndexFunc(s.Functions, func(f driver.ScriptFunction) bool { return f.Name == name })
-	if i < 0 || g.cfg.Scripts == nil || len(g.snapshot().PoolsOf(s.Agent)) == 0 || s.Via == driver.ViaAction {
+	if i < 0 || g.cfg.Scripts == nil || !g.pooled(s.Agent, s.Functions[i]) || s.Via == driver.ViaAction {
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonNoPool}
 	}
 	f := s.Functions[i]
@@ -89,6 +89,12 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonSourceObject}
 	}
 	return f, nil
+}
+
+// pooled says whether a pool takes calls of the function of the agent: a function of an integration goes
+// only to the pool of generated code, an ordinary one to the pools of the agent.
+func (g *Guard) pooled(agent string, f driver.ScriptFunction) bool {
+	return len(g.snapshot().PoolsOfFunction(agent, f.Integration != "")) > 0
 }
 
 // endpointsOpen says whether every endpoint the function reads is in the registry and lets the agent in:
@@ -106,13 +112,13 @@ func (g *Guard) endpointsOpen(agent string, f driver.ScriptFunction) bool {
 
 // scriptDefs are the functions script.* or script.<name> of the scope offers the model.
 func (g *Guard) scriptDefs(s driver.ToolScope, decl string) []driver.ToolDef {
-	if g.cfg.Scripts == nil || s.Via == driver.ViaAction || len(g.snapshot().PoolsOf(s.Agent)) == 0 {
+	if g.cfg.Scripts == nil || s.Via == driver.ViaAction {
 		return nil
 	}
 	_, name := integration.SplitTool(decl)
 	var out []driver.ToolDef
 	for _, f := range s.Functions {
-		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) || !g.endpointsOpen(s.Agent, f) {
+		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) || !g.pooled(s.Agent, f) || !g.endpointsOpen(s.Agent, f) {
 			continue
 		}
 		out = append(out, g.def(integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,

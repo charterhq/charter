@@ -68,6 +68,9 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 			return nil, fmt.Errorf("integrations_state.owners: %w", err)
 		}
 	}
+	if p := s.Pools[s.Owners.GeneratedPool]; p != nil {
+		p.Generated = true
+	}
 	secrets, err := loadSecrets(ctx, q)
 	if err != nil {
 		return nil, err

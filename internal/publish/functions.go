@@ -120,7 +120,7 @@ func FunctionSummaries(stored []byte, agent string, in Installation) []run.Publi
 	for _, f := range Functions(stored) {
 		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
 			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
-		for _, pool := range snap.PoolsOf(agent) {
+		for _, pool := range snap.PoolsOfFunction(agent, f.Integration != "") {
 			s.Pools = append(s.Pools, run.PublishPool{Name: pool, Runner: in.runner(pool, f.Runtime)})
 		}
 		if snap != nil && len(s.Pools) == 0 {

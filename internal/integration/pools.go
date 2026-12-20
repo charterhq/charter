@@ -27,20 +27,43 @@ type Pool struct {
 	AnyAgent bool     `json:"any_agent"`
 	Agents   []string `json:"agents"`
 
+	// Generated: the pool owners.generated_pool names – it runs functions of integrations of any agent and
+	// nothing else (spec 019).
+	Generated bool `json:"generated,omitempty"`
+
 	// service are the agents of the service account in a snapshot: "*" lets in only them (rule of 016).
 	service map[string]bool
 }
 
-// Admits says whether the pool takes calls of the agent: by its name, or by "*" an agent of the service
-// account.
+// Admits says whether the pool takes calls of ordinary functions of the agent: by its name, or by "*" an
+// agent of the service account. The pool of generated code takes none.
 func (p *Pool) Admits(agent string) bool {
+	if p.Generated {
+		return false
+	}
 	if slices.Contains(p.Agents, agent) {
 		return true
 	}
 	return p.AnyAgent && (p.service == nil || p.service[agent])
 }
 
-// PoolsOf are the names of the pools that take calls of the agent.
+// PoolsOfFunction are the names of the pools that take a call of a function of the agent. A function of
+// an integration goes only to the pool of generated code, which takes any agent; without that pool – to
+// the pools of the agent, as a function people wrote (a version a model wrote is refused before, at
+// publication and by the guard). An ordinary function never goes to the pool of generated code.
+func (s *Snapshot) PoolsOfFunction(agent string, integration bool) []string {
+	if s == nil {
+		return nil
+	}
+	if integration {
+		if p := s.Pools[s.Owners.GeneratedPool]; p != nil && p.Generated {
+			return []string{p.Name}
+		}
+	}
+	return s.PoolsOf(agent)
+}
+
+// PoolsOf are the names of the pools that take calls of ordinary functions of the agent.
 func (s *Snapshot) PoolsOf(agent string) []string {
 	if s == nil {
 		return nil

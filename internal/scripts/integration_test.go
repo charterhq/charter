@@ -61,6 +61,8 @@ type accSetup struct {
 	rate     int
 	requests int  // requests of a call; 0 – 50
 	public   bool // the listener of runners on all interfaces: a runner in a container reaches it
+	// generated: pool other is owners.generated_pool
+	generated bool
 }
 
 // accReplica is a replica whose registry has an access of agentA to integration crm at the system.
@@ -116,6 +118,11 @@ func accReplica(t *testing.T, u *upstream, s accSetup) (replica, driver.ScriptFu
 	if s.owners != nil {
 		owners = *s.owners
 	}
+	pools := map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{agentA}}}
+	if s.generated {
+		owners.GeneratedPool = "other"
+		pools["other"] = &integration.Pool{Name: "other", AnyAgent: true, Generated: true}
+	}
 	accesses := map[string]*integration.IntegrationAccess{}
 	if !s.noAccess {
 		a := &integration.IntegrationAccess{ID: id, Agent: agentA, Integration: "crm", Owner: accOwner, Origin: u.srv.URL,
@@ -123,7 +130,7 @@ func accReplica(t *testing.T, u *upstream, s accSetup) (replica, driver.ScriptFu
 		accesses[agentA+"\x1f"+"crm"] = a
 	}
 	snap := integration.NewSnapshot(integration.Snapshot{
-		Pools:               map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{agentA}}},
+		Pools:               pools,
 		IntegrationAccesses: accesses,
 		Owners:              owners,
 	})
@@ -180,6 +187,40 @@ func accCall(t *testing.T, r replica, f driver.ScriptFunction, reqs []runnerprot
 // A request through an integration goes to the origin of the access with the key of the owner, only under
 // the prefixes of the operations; the script never sees the key, a redirect comes back as an address of
 // the integration.
+// A function of an integration goes only to the pool of generated code; an ordinary function of the same
+// agent never goes there.
+func TestGeneratedPool(t *testing.T) {
+	r, f := accReplica(t, crmSystem(t), accSetup{generated: true})
+	qa := runFake(t, r.url, tokQA, []string{"python3"}, echo)
+	gen := runFake(t, r.url, tokOther, []string{"python3"}, echo)
+	waitRunner(t, r.svc, 2)
+	sc := driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}
+	for _, c := range []struct {
+		f      driver.ScriptFunction
+		runner *fakeRunner
+	}{{f, gen}, {fn("plain", "python3"), qa}, {f, gen}} {
+		c.runner.mu.Lock()
+		before := len(c.runner.starts)
+		c.runner.mu.Unlock()
+		if out, err := r.svc.Call(context.Background(), sc, c.f, json.RawMessage(`{}`)); err != nil || out.Failure != "" {
+			t.Fatalf("%s: %+v %v", c.f.Name, out, err)
+		}
+		c.runner.mu.Lock()
+		after := len(c.runner.starts)
+		c.runner.mu.Unlock()
+		if after != before+1 {
+			t.Fatalf("%s ran on the wrong pool", c.f.Name)
+		}
+	}
+	qa.mu.Lock()
+	defer qa.mu.Unlock()
+	gen.mu.Lock()
+	defer gen.mu.Unlock()
+	if len(qa.starts) != 1 || len(gen.starts) != 2 {
+		t.Fatalf("qa took %d, generated took %d", len(qa.starts), len(gen.starts))
+	}
+}
+
 func TestIntegrationProxy(t *testing.T) {
 	u := crmSystem(t)
 	r, f := accReplica(t, u, accSetup{})

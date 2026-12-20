@@ -25,6 +25,9 @@ type PublishedScenario struct {
 	Action   string
 	Autonomy string
 	Approval bool
+	// Integrated are the package scripts of the scenario that read through an integration (spec 019): they
+	// run in the pool of generated code, not in the pools of the agent.
+	Integrated []string
 }
 
 // Acts says whether the scenario calls its action.
@@ -58,6 +61,10 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 			Autonomy   string          `json:"autonomy"`
 			Approval   json.RawMessage `json:"approval"`
 			Transition json.RawMessage `json:"transition"`
+			Functions  []struct {
+				Name        string `json:"name"`
+				Integration string `json:"integration"`
+			} `json:"functions"`
 		} `json:"scenarios"`
 	}
 	if err := json.Unmarshal(pkg, &p); err != nil {
@@ -65,8 +72,14 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 	}
 	a := PublishedAgent{Name: name, Version: version}
 	for n, s := range p.Scenarios {
-		a.Scenarios = append(a.Scenarios, PublishedScenario{Name: n, Tools: s.Tools, Action: s.Action, Autonomy: s.Autonomy,
-			Approval: len(s.Approval) > 0 && string(s.Approval) != "null"})
+		ps := PublishedScenario{Name: n, Tools: s.Tools, Action: s.Action, Autonomy: s.Autonomy,
+			Approval: len(s.Approval) > 0 && string(s.Approval) != "null"}
+		for _, f := range s.Functions {
+			if f.Integration != "" {
+				ps.Integrated = append(ps.Integrated, f.Name)
+			}
+		}
+		a.Scenarios = append(a.Scenarios, ps)
 	}
 	sort.Slice(a.Scenarios, func(i, j int) bool { return a.Scenarios[i].Name < a.Scenarios[j].Name })
 	return a, nil

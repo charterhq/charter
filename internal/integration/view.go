@@ -345,7 +345,7 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 		if ref == "script" {
 			// a package script runs on a runner of a pool of the agent, no server serves it; what it reads
 			// through an integration is the access of the owner (spec 019), shown with the integration
-			if len(snap.PoolsOf(agent)) > 0 {
+			if len(snap.PoolsOfFunction(agent, slices.Contains(s.Integrated, fn))) > 0 {
 				sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
 				sa.Read = append(sa.Read, t)
 			} else {

@@ -207,7 +207,7 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 // Call queues a call and waits for its end (tools.Scripts).
 func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
 	var out tools.ScriptOutcome
-	pools := s.live().PoolsOf(sc.Agent)
+	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "")
 	lim, clamped := s.limits(fn.Limits)
 	for _, c := range clamped {
 		out.Events = append(out.Events, tools.ScriptEvent{Kind: "tool.script_limit_clamped", Data: map[string]any{"limit": c}})

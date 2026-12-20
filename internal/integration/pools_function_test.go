@@ -1,0 +1,43 @@
+package integration_test
+
+import (
+	"slices"
+	"testing"
+
+	"github.com/charterhq/charter/internal/integration"
+)
+
+// A function of an integration goes only to the pool of generated code, which takes any agent; an
+// ordinary function never goes there; without that pool a function of an integration goes to the pools
+// of the agent.
+func TestPoolsOfFunction(t *testing.T) {
+	snap := &integration.Snapshot{
+		Pools: map[string]*integration.Pool{
+			"qa":        {Name: "qa", Agents: []string{"tracer"}},
+			"generated": {Name: "generated", Agents: []string{"tracer"}, Generated: true},
+		},
+		Owners: integration.Owners{Enabled: true, GeneratedPool: "generated"},
+	}
+	for _, c := range []struct {
+		agent string
+		integ bool
+		want  []string
+	}{
+		{"tracer", false, []string{"qa"}},
+		{"tracer", true, []string{"generated"}},
+		{"stranger", true, []string{"generated"}},
+		{"stranger", false, nil},
+	} {
+		if got := snap.PoolsOfFunction(c.agent, c.integ); !slices.Equal(got, c.want) {
+			t.Errorf("%s, integration %v: %v, want %v", c.agent, c.integ, got, c.want)
+		}
+	}
+	if got := snap.PoolsOf("tracer"); !slices.Equal(got, []string{"qa"}) {
+		t.Errorf("pools of ordinary functions: %v", got)
+	}
+
+	snap.Owners.GeneratedPool, snap.Pools["generated"].Generated = "", false
+	if got := snap.PoolsOfFunction("tracer", true); !slices.Equal(got, []string{"generated", "qa"}) {
+		t.Errorf("without a pool of generated code: %v", got)
+	}
+}
