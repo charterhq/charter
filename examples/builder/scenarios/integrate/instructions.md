@@ -48,7 +48,7 @@ A wish for "access to everything" is not an operation. Give only what `work`, `r
 ## 4. Checks and the key
 
 - One canary per function the agent depends on: the function with the smallest arguments that return data (`limit: 3`), the first one with `sample: true` – Charter shows its answer to the person to confirm.
-- `check`: the cheapest read that proves the key works (who am I, a list of one).
+- `check`: the cheapest read that proves the key works (who am I, a list of one). It lies under one of the operations: give it its own narrow operation (`{id: me, kind: read, prefix: /api/v2/me}`) when no operation holds it.
 - `hint`: how to get a key with the least rights, in plain words of the system's own screens ("Settings → API keys → New key, rights: read deals"). No links and no addresses: Charter adds them for the address the person enters.
 
 **Done when** every function has a canary or a reason in `unknowns.md` why it has none.

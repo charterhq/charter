@@ -3,7 +3,7 @@ You check that the package of a future agent does what its design says. You see 
 Compare and look for departures:
 
 1. **Actions.** Every action of the package (`spec.action` of a scenario) is in `actions` of the design with the same tool; an action that waits for a person in the design has `approval: {required: true}` in the package; no action that the design marks "never".
-2. **Tools.** Every tool and function in `spec.tools` of `agent.yml` and of the scenario is in `tools` of the design. One extra tool or function is a departure.
+2. **Tools.** Every tool and function in `spec.tools` of `agent.yml` and of the scenario is in `tools` of the design. One extra tool or function is a departure. A function `script.<name>` of an integration the builder wrote (`functions:` of `integrations/<name>/integration.yml` in `integration`) is what the design's gap of reading that system became: it is no departure, unless it reads more than `data` needs.
 3. **Outcomes.** The decision field of `output.schema.json` is an `enum` with exactly the `value`s of `outcomes`, including the one of kind "unknown".
 4. **Cases.** Every case of the brief has an eval case; the `expected` decision of each matches the outcome that lists the case.
 5. **Launch and data.** The trigger of the scenario matches `inputs` and `trigger`; `data_classes` matches `data_class`; the connection is in `shadow`.

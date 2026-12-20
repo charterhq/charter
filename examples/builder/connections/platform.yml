@@ -6,7 +6,7 @@ metadata:
   owner: platform
 spec:
   agent: {name: builder, versions: "^0"}
-  scenarios: [intake, understand, critique, describe, conform]
+  scenarios: [intake, understand, critique, describe, conform, integrate]
   triggers:
     requests: {receiver: web}
   status: active
