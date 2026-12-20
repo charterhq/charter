@@ -112,6 +112,10 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		Scan(&created, &service, &org, &ownerID); err != nil {
 		return "", err
 	}
+	// an organization read only or stopped publishes nothing (spec 021, plan Р13)
+	if err := o.Points.Managed(ctx, org); err != nil {
+		return "", err
+	}
 	if o.Points.Checks() {
 		// the subject is the owner of the agent in its organization; a publication of the platform
 		// (Grant) acts with the platform role

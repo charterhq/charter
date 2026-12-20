@@ -134,7 +134,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/hooks/{agent}/{connection}/{source}", s.hook)
 			r.Post("/v1/conversations/{agent}/{connection}/{source}", s.converse)
 			r.Post("/v1/agents/{name}/scenarios/{scenario}/call", s.call)
-			r.Post("/v1/packages", s.publish)
+			r.With(s.orgActive).Post("/v1/packages", s.publish)
 			r.Delete("/v1/skills/snapshots", s.forgetSkill)
 			r.Post("/v1/eval", s.evalCase)
 		})
@@ -154,7 +154,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/agents/{name}/pause", s.setSwitch(registry.HoldPaused))
 			r.Post("/v1/agents/{name}/stop", s.setSwitch(registry.HoldOff))
 			r.Patch("/v1/agents/{name}", s.patchAgent)
-			r.Post("/v1/agents/{name}/resume", s.setSwitch(registry.HoldOn))
+			r.With(s.orgActive).Post("/v1/agents/{name}/resume", s.setSwitch(registry.HoldOn))
 			r.Get("/v1/runs", s.listRuns)
 			r.Post("/v1/runs/{id}/cancel", s.cancelRun)
 			// the journal: every run for the platform, the runs of their agents for an owner
@@ -169,7 +169,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/search", s.search)
 			r.Get("/v1/integrations/access", s.integrationAccess)
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
-			r.Post("/v1/agents/{agent}/objects", s.createObject)
+			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)
 			// everything about one object asks one function: access.ObjectVisible
 			r.Group(func(r chi.Router) {
@@ -203,8 +203,8 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.Post("/v1/secrets/rekey", s.rekeySecrets)
 			r.Get("/v1/accounts", s.listAccounts)
-			r.Post("/v1/agents/{name}/transfer", s.transferAgent)
-			r.Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
+			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
+			r.With(s.orgActive).Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
 			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
 			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
@@ -216,10 +216,12 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/entitlements/overrides", s.listOverrides)
 			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
 			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
+			r.Put("/v1/organization/state", s.putOrgState)
 		})
 
 		r.Get("/v1/me", s.me)
 		r.With(s.notService).Get("/v1/entitlements", s.entitlements)
+		r.With(s.notService).Get("/v1/organization", s.organization)
 		r.Get("/v1/status", s.status)
 	})
 	return r

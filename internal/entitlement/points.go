@@ -26,6 +26,7 @@ type Points struct {
 	log      *slog.Logger
 	subs     []Subscriber
 	orgs     *Orgs
+	st       states
 
 	mu    sync.Mutex
 	last  map[cacheKey]*list.Element

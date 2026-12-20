@@ -25,12 +25,16 @@ func agentSubject(ctx context.Context, q Querier, agent string) (entitlement.Sub
 // writes the run: runs.start counts the run in its windows, models.tokens refuses a window spent
 // already. nil when it may start; a refusal leaves nothing counted. The open build asks nothing.
 func (e *Engine) startAllowed(ctx context.Context, tx pgx.Tx, agent string) (*entitlement.Denied, error) {
-	if !e.points.Checks() {
+	if !e.points.Checks() && !e.points.Holds() {
 		return nil, nil
 	}
 	s, err := agentSubject(ctx, tx, agent)
 	if err != nil {
 		return nil, err
+	}
+	// an organization read only or stopped starts nothing new (plan Р22: the state comes first)
+	if st := e.points.OrgState(ctx, s.Org); st.State != entitlement.Active {
+		return &entitlement.Denied{Entitlement: entitlement.RunsStart.String(), Reason: "org_state", Source: st.Source, State: st.State}, nil
 	}
 	var d *entitlement.Denied
 	if err := e.points.Within(ctx, tx, entitlement.ModelsTokens, s); errors.As(err, &d) {

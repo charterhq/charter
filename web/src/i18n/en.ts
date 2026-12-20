@@ -630,6 +630,11 @@ export const en = {
     },
     loginRefused: "Your organization takes no new members now. Ask its administrator.",
     used: (used: number, limit: number) => `${used} of ${limit}`,
+    orgBanner: {
+      read_only: "Your organization is read only: nothing new starts, what began finishes.",
+      stopped: "Your organization is stopped: agents do not run.",
+      reason: (r: string) => `Reason: ${r}`,
+    },
     names: {
       "agents.create": { title: "Create agents", hint: "A new agent appears in the organization." },
       "agents.publish": { title: "Publish agents", hint: "A new version of an agent goes live." },

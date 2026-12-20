@@ -15,7 +15,7 @@ import (
 
 // withOverrides are points over res and the organizations of a fresh database, with a store that
 // writes overrides of the default organization.
-func withOverrides(t *testing.T, res *entitlementtest.Resolver) (*entitlement.Points, *entitlement.OverrideStore, *pgxpool.Pool) {
+func withOverrides(t *testing.T, res entitlement.Resolver) (*entitlement.Points, *entitlement.OverrideStore, *pgxpool.Pool) {
 	t.Helper()
 	pool := testdb.New(t)
 	orgs, err := entitlement.NewOrgs(context.Background(), pool, nil)

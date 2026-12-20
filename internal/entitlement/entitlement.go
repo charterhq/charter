@@ -146,6 +146,9 @@ func (d *Denied) Error() string {
 	case "limit":
 		return fmt.Sprintf("entitlement %s: limit %d reached (%d used)", d.Entitlement, d.Limit, d.Used)
 	case "org_state":
+		if d.Entitlement == "" {
+			return fmt.Sprintf("the organization is %s", d.State)
+		}
 		return fmt.Sprintf("entitlement %s: the organization is %s", d.Entitlement, d.State)
 	}
 	return fmt.Sprintf("entitlement %s: %s", d.Entitlement, d.Reason)

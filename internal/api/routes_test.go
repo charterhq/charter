@@ -39,6 +39,7 @@ var routeTable = map[string]routeClass{
 	"POST /v1/auth/logout":                    classPublic,
 	"GET /v1/me":                              classOwn,
 	"GET /v1/entitlements":                    classOwn,
+	"GET /v1/organization":                    classOwn,
 	"GET /v1/status":                          classPlatform,
 	"GET /v1/accounts":                        classPlatform,
 	"PUT /v1/accounts/{id}/platform":          classPlatform,
@@ -98,6 +99,7 @@ var routeTable = map[string]routeClass{
 	"GET /v1/entitlements/overrides":           classPlatform,
 	"PUT /v1/entitlements/overrides/{name}":    classPlatform,
 	"DELETE /v1/entitlements/overrides/{name}": classPlatform,
+	"PUT /v1/organization/state":               classPlatform,
 	"POST /v1/secrets/rekey":                   classPlatform,
 
 	"POST /v1/agents/{agent}/objects":                                classOwn,

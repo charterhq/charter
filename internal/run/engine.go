@@ -207,6 +207,13 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 			func() (river.JobArgs, *river.InsertOpts) { return retentionArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
+	// a stopped organization: what still asks the model is cut and its waits closed (spec 021)
+	if cfg.Points != nil {
+		river.AddWorker(workers, &orgStopWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(OrgStopInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return orgStopArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
 	// Periodic jobs run on the River leader only: with several cores one of them schedules.
 	if cfg.ScheduleInterval > 0 {
 		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.ScheduleInterval),
@@ -653,7 +660,7 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		return ErrSameApprover
 	}
 	if approve {
-		off, err := switchedOff(ctx, tx, agent, connection, true)
+		off, err := e.held(ctx, tx, agent, connection, true)
 		if err != nil {
 			return err
 		}
@@ -711,11 +718,16 @@ func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID
 // call. What waits in the queue ends at that gate with no call; what acts or answers finishes (015).
 // A run that moved past the cut meanwhile is skipped. It returns how many were cut.
 func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, who audit.Actor, reason string) (int, error) {
+	return e.cancelRunning(ctx, []string{agent}, connection, who, "agent stopped: "+reason)
+}
+
+// cancelRunning is CancelRunning for a set of agents in one query; why is the reason in the journal.
+func (e *Engine) cancelRunning(ctx context.Context, agents []string, connection string, who audit.Actor, why string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
 		SELECT r.id FROM runs r
-		WHERE r.agent = $1 AND ($2 = '' OR r.connection = $2) AND r.state = $3
+		WHERE r.agent = ANY($1) AND ($2 = '' OR r.connection = $2) AND r.state = $3
 		  AND EXISTS (SELECT 1 FROM river_job j WHERE j.kind = 'charter_run_step' AND j.state = 'running'
-		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agent, connection, string(Modeling))
+		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agents, connection, string(Modeling))
 	if err != nil {
 		return 0, err
 	}
@@ -725,7 +737,7 @@ func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, wh
 	}
 	n := 0
 	for _, id := range ids {
-		res, err := e.CancelAs(ctx, id, who, "agent stopped: "+reason)
+		res, err := e.CancelAs(ctx, id, who, why)
 		switch {
 		case errors.Is(err, ErrRunFinished), errors.Is(err, ErrRunActing), errors.Is(err, errStale), errors.Is(err, ErrRunNotFound):
 			continue
@@ -742,9 +754,14 @@ func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, wh
 // CancelWaits closes the open waits of an agent, or of one connection, after it is switched off.
 // It returns how many were closed.
 func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) (int, error) {
+	return e.cancelWaits(ctx, []string{agent}, connection, by, "agent switched off while waiting for approval")
+}
+
+// cancelWaits is CancelWaits for a set of agents in one query; why is the reason in the journal.
+func (e *Engine) cancelWaits(ctx context.Context, agents []string, connection, by, why string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
 		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id
-		WHERE w.state = 'open' AND r.agent = $1 AND ($2 = '' OR r.connection = $2)`, agent, connection)
+		WHERE w.state = 'open' AND r.agent = ANY($1) AND ($2 = '' OR r.connection = $2)`, agents, connection)
 	if err != nil {
 		return 0, err
 	}
@@ -754,7 +771,7 @@ func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) 
 	}
 	n := 0
 	for _, id := range ids {
-		closed, err := e.cancelOne(ctx, id, by)
+		closed, err := e.cancelOne(ctx, id, by, why)
 		if err != nil {
 			return n, err
 		}
@@ -765,7 +782,7 @@ func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) 
 	return n, nil
 }
 
-func (e *Engine) cancelOne(ctx context.Context, waitID, by string) (bool, error) {
+func (e *Engine) cancelOne(ctx context.Context, waitID, by, why string) (bool, error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return false, err
@@ -779,7 +796,7 @@ func (e *Engine) cancelOne(ctx context.Context, waitID, by string) (bool, error)
 	if err != nil {
 		return false, err
 	}
-	if err := e.cancelWait(ctx, tx, waitID, runID, by, "agent switched off while waiting for approval"); err != nil {
+	if err := e.cancelWait(ctx, tx, waitID, runID, by, why); err != nil {
 		if errors.Is(err, errStale) {
 			return false, nil
 		}

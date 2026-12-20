@@ -18,7 +18,7 @@ func writeDenied(w http.ResponseWriter, err error) bool {
 	if !errors.As(err, &d) {
 		return false
 	}
-	body := map[string]any{"code": "entitlement_denied", "error": d.Error(), "entitlement": d.Entitlement,
+	body := map[string]any{"code": "entitlement_denied", "error": d.Error(), "entitlement": nilIfEmpty(d.Entitlement),
 		"reason": d.Reason, "source": d.Source}
 	if d.Reason == "limit" {
 		body["limit"], body["used"], body["period"], body["per"] = d.Limit, d.Used, nilIfEmpty(string(d.Period)), d.Per
@@ -109,15 +109,11 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, it)
 	}
-	org := map[string]any{"id": nil, "name": "", "state": entitlement.Active, "effective_state": entitlement.Active, "state_source": nil, "reason": nil}
-	if c.Org != uuid.Nil {
-		name, err := s.accounts().OrgName(r.Context(), c.Org)
-		if err != nil {
-			s.Log.Error("entitlements", "err", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
-		}
-		org["id"], org["name"] = c.Org, name
+	org, err := s.orgInfo(r.Context(), c.Org)
+	if err != nil {
+		s.Log.Error("entitlements", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"organization": org, "entitlements": items})
 }

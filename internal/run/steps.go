@@ -410,7 +410,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		}}, nil
 	case Modeling:
 		// a stopped agent does not ask the model again: what waits in the queue ends here with no call
-		if off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, true); err != nil {
+		if off, err := e.held(ctx, e.pool, r.Agent, r.Connection, true); err != nil {
 			return outcome{}, err
 		} else if off != "" {
 			return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off before the model: " + off}, nil
@@ -507,13 +507,18 @@ func switchedOff(ctx context.Context, q interface {
 // suspended ends a run of a paused or switched-off agent at the filter, and of a switched-off one when
 // the switch is checked again before the model and steps 7 and 8 (begun).
 func (e *Engine) suspended(ctx context.Context, r runRow, when string, begun bool) (outcome, bool, error) {
-	off, err := switchedOff(ctx, e.pool, r.Agent, r.Connection, begun)
+	off, err := e.held(ctx, e.pool, r.Agent, r.Connection, begun)
 	if err != nil {
 		return outcome{}, false, err
 	}
 	if off != "" {
 		what := "agent switched off"
-		if strings.HasPrefix(off, "paused_") {
+		switch {
+		case strings.HasPrefix(off, "paused_organization"):
+			what = "organization read only"
+		case strings.HasPrefix(off, "off_organization"):
+			what = "organization stopped"
+		case strings.HasPrefix(off, "paused_"):
 			what = "agent paused"
 		}
 		return outcome{next: Recording, status: StatusSuspended, errText: what + when + ": " + off}, true, nil

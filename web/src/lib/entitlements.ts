@@ -40,7 +40,18 @@ export async function deleteOverride(name: string): Promise<void> {
   await api("DELETE", `/entitlements/overrides/${encodeURIComponent(name)}`);
 }
 
+// The organization of the signed-in person and the state it acts in.
+export type Organization = {
+  id: string | null;
+  name: string;
+  state: "active" | "read_only" | "stopped";
+  effective_state: "active" | "read_only" | "stopped";
+  state_source: "admin" | "resolver" | null;
+  reason: string | null;
+};
+
 let byName = new Map<string, Entitlement>();
+let org: Organization | undefined;
 const listeners = new Set<() => void>();
 
 function emit() {
@@ -50,12 +61,14 @@ function emit() {
 // loadEntitlements reads them again; the store calls it with /me, so the first screen knows them.
 export async function loadEntitlements(): Promise<void> {
   try {
-    const { entitlements } = await api<{ entitlements: Entitlement[] }>("GET", "/entitlements");
+    const { entitlements, organization } = await api<{ entitlements: Entitlement[]; organization?: Organization }>("GET", "/entitlements");
     byName = new Map(entitlements.map((e) => [e.name, e]));
+    org = organization;
   } catch {
     // a core before entitlements, or a caller that reads none: everything stays allowed, the core
     // still refuses what it refuses
     byName = new Map();
+    org = undefined;
   }
   emit();
 }
@@ -77,4 +90,9 @@ export function useEntitlement(name: string) {
   const e = useSyncExternalStore(subscribe, () => byName.get(name));
   const limit = e?.limits.find((l) => l.used !== null) ?? null;
   return e ? { allowed: e.allowed, reason: e.reason, limit } : { allowed: true, reason: null as EntitlementReason | null, limit: null };
+}
+
+// useOrganization is the organization as the core said last; undefined before it said.
+export function useOrganization(): Organization | undefined {
+  return useSyncExternalStore(subscribe, () => org);
 }
