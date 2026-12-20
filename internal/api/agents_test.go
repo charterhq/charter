@@ -178,7 +178,7 @@ func TestAgentOwner(t *testing.T) {
 	}
 	var gen2, audits int
 	_ = e.pool.QueryRow(ctx, `SELECT generation FROM integrations_state`).Scan(&gen2)
-	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'agent.transfer' AND target = 'b-demo'`).Scan(&audits)
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'agent.transfer' AND target = 'b-demo'`).Scan(&audits)
 	if gen2 != gen+1 || audits != 1 {
 		t.Fatalf("generation %d → %d, audit rows %d", gen, gen2, audits)
 	}

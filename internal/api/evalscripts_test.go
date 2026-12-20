@@ -116,6 +116,11 @@ func TestEvalScripts(t *testing.T) {
 		}
 		_ = resp.Body.Close()
 	}
+	var owners int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'token.owner' AND actor_kind = 'operator' AND actor_token = 'ops'`).
+		Scan(&owners); err != nil || owners != 2 {
+		t.Fatalf("owners of tokens in the log: %d %v", owners, err)
+	}
 	dir := "../../examples/scripts-demo"
 	archive, err := pkg.Pack(dir)
 	if err != nil {
@@ -141,7 +146,7 @@ func TestEvalScripts(t *testing.T) {
 	}
 	var by string
 	var details map[string]any
-	if err := pool.QueryRow(ctx, `SELECT actor, details FROM audit WHERE action = 'scripts.eval' AND target = 'scripts-demo'`).
+	if err := pool.QueryRow(ctx, `SELECT actor_token, details FROM audit_log WHERE action = 'scripts.eval' AND target = 'scripts-demo'`).
 		Scan(&by, &details); err != nil || by != "jane-ci" || details["function"] != "wordcount" || details["package"] != digest ||
 		details["digest"] == "" || details["case"] != "short" {
 		t.Fatalf("audit of the script: %q %v %v", by, details, err)
@@ -183,7 +188,7 @@ func TestEvalScripts(t *testing.T) {
 		t.Fatalf("a new name of a pool: %d %v, calls %d", code, out, fake.count())
 	}
 	var audits int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'scripts.eval'`).Scan(&audits); err != nil || audits != 2 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'scripts.eval'`).Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("audit rows of scripts: %d %v", audits, err)
 	}
 }

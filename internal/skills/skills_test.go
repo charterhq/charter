@@ -186,7 +186,7 @@ func TestResolve(t *testing.T) {
 		t.Fatalf("forget: %v %v", ok, err)
 	}
 	var audit int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'skills.forget'`).Scan(&audit)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'skills.forget'`).Scan(&audit)
 	if audit != 1 {
 		t.Fatal("forget is not in the audit")
 	}

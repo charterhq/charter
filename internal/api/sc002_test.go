@@ -107,14 +107,22 @@ func TestFirstLoginToOwnAgent(t *testing.T) {
 		return owner == "carol"
 	})
 
-	// the audit names carol's account for what she changed and confirmed
+	// the audit names carol's account for what she changed and confirmed; what the builder did once
+	// she confirmed it is the agent's, on her behalf
 	for _, action := range []string{"object.create", "object.update", "object.transition", "object.stage", "package.publish"} {
 		var n int
-		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit a JOIN accounts o ON o.id = a.actor_account
+		_ = e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log a JOIN accounts o ON o.id = a.actor_account OR o.id = a.on_behalf_account
 			WHERE a.action = $1 AND o.username = 'carol'`, action).Scan(&n)
 		if n == 0 {
 			t.Errorf("%s: the audit has no account of carol", action)
 		}
+	}
+	var kind, agent string
+	var run *uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT a.actor_kind, a.agent, a.run_id FROM audit_log a JOIN accounts o ON o.id = a.on_behalf_account
+		WHERE a.action = 'package.publish' AND o.username = 'carol' AND a.actor_account IS NULL`).Scan(&kind, &agent, &run); err != nil ||
+		kind != "agent" || agent == "" || run == nil {
+		t.Errorf("the publication is not the agent's on behalf of carol: %s %s %v %v", kind, agent, run, err)
 	}
 
 	// everything carol reads: her agent is there, john's is not

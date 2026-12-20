@@ -272,8 +272,8 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	var from uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 FOR UPDATE`, agent).Scan(&from)
+	var from, org uuid.UUID
+	err = tx.QueryRow(ctx, `SELECT owner_id, org_id FROM agents WHERE name = $1 FOR UPDATE`, agent).Scan(&from, &org)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -309,7 +309,7 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`); err != nil {
 		return err
 	}
-	if err := audit.Write(ctx, tx, by, "agent.transfer", agent, map[string]any{"from": from, "to": to}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.AgentTransfer, agent, map[string]any{"from": from, "to": to, "org": org}).In(org)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -328,8 +328,8 @@ func (s *Store) Exists(ctx context.Context, name string) (bool, error) {
 }
 
 // Audit writes a row of the audit log about an agent.
-func (s *Store) Audit(ctx context.Context, by audit.Actor, action, agent string, details any) error {
-	return audit.Write(ctx, s.Pool, by, action, agent, details)
+func (s *Store) Audit(ctx context.Context, by audit.Actor, action audit.Action, agent string, details any) error {
+	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error { return audit.Write(ctx, tx, by.Entry(action, agent, details)) })
 }
 
 // LatestPackages are the packages of the latest versions of the agents named that the scope sees, by

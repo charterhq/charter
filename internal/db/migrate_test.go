@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -678,5 +679,62 @@ func TestMigrateOrganizations(t *testing.T) {
 	if err := pool.QueryRow(ctx, `SELECT to_regclass('organizations') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns
 		WHERE table_name = 'agents' AND column_name = 'org_id')`).Scan(&gone); err != nil || !gone {
 		t.Fatalf("down left organizations: %v %v", gone, err)
+	}
+}
+
+// 00055: the rows of audit move to audit_log – an action of the default organization, a login and an
+// account of the installation; a person keeps the account, not the name; a token keeps its name; the
+// details lose the keys of a person. Down brings audit back.
+func TestMigrateAuditLog(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	ctx := tenant.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 54); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
+	if _, err := pool.Exec(ctx, `INSERT INTO audit (actor, actor_account, action, target, details) VALUES
+		('alice', $1, 'agent.settings', 'a', '{"alias": "A", "email": "alice@example.com", "name": "Alice"}'),
+		('ops', NULL, 'account.platform', $1::text, '{"granted": true}'),
+		('alice', $1, 'auth.login', '', '{"username": "alice"}')`, alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	type row struct {
+		org             *string
+		kind, token     string
+		account         *string
+		details, action string
+	}
+	rows, err := pool.Query(tenant.System(ctx, tenant.Installation), `SELECT org_id::text, actor_kind, actor_token, actor_account::text, details::text, action
+		FROM audit_log ORDER BY id`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (row, error) {
+		var x row
+		return x, r.Scan(&x.org, &x.kind, &x.token, &x.account, &x.details, &x.action)
+	})
+	if err != nil || len(got) != 3 {
+		t.Fatalf("rows %v %v", got, err)
+	}
+	if g := got[0]; g.org == nil || *g.org != tenant.DefaultOrg.String() || g.kind != "person" || g.token != "" || g.account == nil ||
+		*g.account != alice.String() || g.details != `{"alias": "A"}` {
+		t.Fatalf("an action of a person: %+v", g)
+	}
+	if g := got[1]; g.org != nil || g.kind != "token" || g.token != "ops" || g.account != nil {
+		t.Fatalf("an account changed by a token: %+v", g)
+	}
+	if g := got[2]; g.org != nil || g.details != `{}` {
+		t.Fatalf("a login: %+v", g)
+	}
+	if _, err := p.DownTo(ctx, 54); err != nil {
+		t.Fatalf("down again: %v", err)
+	}
+	var n int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE actor_account = $1`, alice).Scan(&n); err != nil || n != 2 {
+		t.Fatalf("audit after down: %d %v", n, err)
 	}
 }

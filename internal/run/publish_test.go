@@ -192,7 +192,7 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("the result of the transition: %q", outcome)
 	}
 	var audits int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'package.publish' AND target = 'ticket-triage'`).Scan(&audits)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'package.publish' AND target = 'ticket-triage'`).Scan(&audits)
 	if audits != 1 {
 		t.Fatalf("audit rows %d", audits)
 	}

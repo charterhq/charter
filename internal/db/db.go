@@ -238,6 +238,15 @@ func Grant(ctx context.Context, pool *pgxpool.Pool, app string) error {
 		stmts = append(stmts, `GRANT MAINTAIN ON ALL TABLES IN SCHEMA public TO `+role,
 			`ALTER DEFAULT PRIVILEGES FOR ROLE `+own+` IN SCHEMA public GRANT MAINTAIN ON TABLES TO `+role)
 	}
+	// the audit log only grows: the role of the core is refused a change outright, not only by the
+	// trigger every role meets (spec 022)
+	var audit bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('audit_log') IS NOT NULL`).Scan(&audit); err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	if audit {
+		stmts = append(stmts, `REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM `+role)
+	}
 	for _, s := range stmts {
 		if _, err := pool.Exec(ctx, s); err != nil {
 			return fmt.Errorf("grant to %s: %w", app, err)

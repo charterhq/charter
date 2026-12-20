@@ -62,7 +62,7 @@ func TestJournalBody(t *testing.T) {
 		t.Fatalf("none %v", b)
 	}
 	var audits int
-	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'journal.body' AND actor = 'kestra' AND target = $1`,
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'journal.body' AND actor_token = 'kestra' AND target = $1`,
 		fmt.Sprintf("%s/%d", id, stored)).Scan(&audits); err != nil || audits != 2 {
 		t.Fatalf("audit of the reads %d %v", audits, err)
 	}

@@ -85,7 +85,8 @@ func TestPlatformRole(t *testing.T) {
 		t.Fatalf("the first role was granted by %s", grantedBy)
 	}
 	var audits int
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'account.platform' AND actor_account = $1`, ops).Scan(&audits)
+	// the platform role is of the installation: its rows are read over every organization
+	_ = pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT count(*) FROM audit_log WHERE action = 'account.platform' AND actor_account = $1 AND org_id IS NULL`, ops).Scan(&audits)
 	if audits != 1 {
 		t.Fatalf("audit rows of ops: %d", audits)
 	}

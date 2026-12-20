@@ -22,12 +22,15 @@ var allowed = map[string][]string{
 		"internal/testdb/testdb.go",
 		"internal/account/members.go",    // Login, Installation: an account added by its administrator, the organizations of the operator
 		"internal/account/tokens.go",     // Login: the organizations of a caller
+		"internal/account/account.go",    // Installation: the platform role and its row of the audit log
 		"internal/api/auth.go",           // Login: the caller of a request and a login, before an organization
 		"internal/entitlement/orgs.go",   // Startup: the limits of every organization
 		"internal/integration/live.go",   // Startup: the registry with the accesses of every organization
 		"internal/integration/status.go", // Work: the checks of the registry
 		"internal/secret/db.go",          // Installation: values of the installation and of the organization
 		"internal/api/api.go",            // Installation: the secrets and the accounts of the installation
+		"internal/api/denied.go",         // Installation: a refusal of a caller of no organization
+		"internal/api/audit.go",          // Installation: the audit log of the installation, for the operator
 		"internal/run/action_events.go",  // Work: the events of every organization to their subscribers
 		"internal/run/canary.go",         // Work: the canaries that are due
 		"internal/run/engine.go",         // Cleanup: the outbox and the cursors at start

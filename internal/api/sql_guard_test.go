@@ -47,6 +47,9 @@ var sqlExceptions = map[string]string{
 	"secrets.go:getSecret":               "secrets of the installation, for the platform only",
 	"secrets.go:listSecrets":             "secrets of the installation, for the platform only",
 	"secrets.go:rekeySecrets":            "secrets of the installation, for the platform only",
+	"denied.go:auditDenied":              "writes a refusal of rights to the audit log, reads nothing",
+	"audit.go:auditFeed":                 "the audit log: of the organization of the request to its administrators, of the installation to its operator",
+	"audit.go:auditExport":               "the audit log: of the organization of the request to its administrators, of the installation to its operator",
 }
 
 // TestSQLGuard: a handler of internal/api that queries the pool, hands it on or builds a store on it

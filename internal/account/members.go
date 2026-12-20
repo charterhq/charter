@@ -80,7 +80,7 @@ func (s *Store) AddMember(ctx context.Context, org uuid.UUID, p Person, role str
 		ON CONFLICT (org_id, account_id) DO UPDATE SET role = excluded.role`, org, id, role); err != nil {
 		return err
 	}
-	if err := audit.Write(ctx, tx, by, "organization.member", id.String(), map[string]any{"org": org, "role": role}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, id.String(), map[string]any{"org": org, "role": role}).In(org)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -111,7 +111,7 @@ func (s *Store) SetRole(ctx context.Context, org, account uuid.UUID, role string
 		}
 		_, err := tx.Exec(ctx, `UPDATE organization_members SET role = $3 WHERE org_id = $1 AND account_id = $2`, org, account, role)
 		if err == nil {
-			err = audit.Write(ctx, tx, by, "organization.member", account.String(), map[string]any{"org": org, "role": role})
+			err = audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, account.String(), map[string]any{"org": org, "role": role}).In(org))
 		}
 		return err
 	})
@@ -127,7 +127,7 @@ func (s *Store) RemoveMember(ctx context.Context, org, account uuid.UUID, by aud
 		}
 		_, err := tx.Exec(ctx, `DELETE FROM organization_members WHERE org_id = $1 AND account_id = $2`, org, account)
 		if err == nil {
-			err = audit.Write(ctx, tx, by, "organization.member", account.String(), map[string]any{"org": org, "removed": true})
+			err = audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, account.String(), map[string]any{"org": org, "removed": true}).In(org))
 		}
 		return err
 	})
@@ -221,7 +221,7 @@ func (s *Store) CreateOrganization(ctx context.Context, name, slug string, admin
 	if _, err := tx.Exec(ctx, `INSERT INTO organization_members (org_id, account_id, role) VALUES ($1, $2, 'admin')`, id, adminID); err != nil {
 		return uuid.Nil, err
 	}
-	if err := audit.Write(ctx, tx, by, "organization.create", id.String(), map[string]any{"slug": slug, "admin": adminID}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.OrganizationCreate, id.String(), map[string]any{"slug": slug, "admin": adminID}).In(id)); err != nil {
 		return uuid.Nil, err
 	}
 	return id, tx.Commit(ctx)

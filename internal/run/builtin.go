@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
 )
 
@@ -166,6 +167,9 @@ type Publication struct {
 	// By is who confirmed, for the version and the audit.
 	By        string
 	ByAccount uuid.UUID
+	// Run is the run of ObjectAgent that publishes for By, Source its channel (the audit).
+	Run    uuid.UUID
+	Source audit.Source
 }
 
 // Packages publishes packages made of an object's files. The implementation lives outside the engine
@@ -247,6 +251,7 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 	if err != nil {
 		return outcome{}, err
 	}
+	pub.Run, pub.Source = r.ID, runSource(r)
 	now, err := e.pkgs.Prepare(ctx, files, pub)
 	if out, refused := publishRefused(err); refused {
 		return out, nil
@@ -281,7 +286,7 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err := actionOutcome(ctx, tx, r); err != nil {
 			return err // the result the package names for the transition, as for any action
 		}
-		return finishTransition(ctx, tx, r, res, d.approver())
+		return finishTransition(ctx, tx, r, res, d.approver(r))
 	}}, nil
 }
 

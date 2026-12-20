@@ -405,8 +405,9 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
 		return nil, NameError(err)
 	}
-	if err := audit.Write(ctx, tx, audit.Actor{Name: by, Account: pub.ByAccount}, "package.publish", m.Name,
-		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform}); err != nil {
+	if err := audit.Write(ctx, tx, audit.Actor{Name: by, Kind: audit.KindAgent, Agent: pub.ObjectAgent, Run: pub.Run,
+		OnBehalf: pub.ByAccount, Source: pub.Source}.Entry(audit.PackagePublish, m.Name,
+		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform})); err != nil {
 		return nil, err
 	}
 	url := ""

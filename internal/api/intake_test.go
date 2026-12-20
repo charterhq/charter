@@ -86,7 +86,7 @@ func TestIntakeOfServiceTokens(t *testing.T) {
 		t.Fatalf("the agents of kestra: %d %v", code, out)
 	}
 	var audits int
-	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit WHERE action = 'token.agents' AND target = 'kestra'`).Scan(&audits)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit_log WHERE action = 'token.agents' AND target = 'kestra'`).Scan(&audits)
 	if audits != 1 {
 		t.Fatalf("audit rows: %d", audits)
 	}

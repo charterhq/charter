@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/entitlement"
 	"io"
 	"log/slog"
@@ -75,6 +76,9 @@ type Caller struct {
 	// role is the platform role of the person's account, given in the core; read with the session,
 	// so a role taken away holds from the next request
 	role bool
+	// source is the kind of channel of the request for the audit: the UI by a session, agentctl, or
+	// the API
+	source audit.Source
 }
 
 // Kinds of callers.
@@ -369,6 +373,11 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 		refresh, idToken, time.Now().Add(SessionTTL)); err != nil {
 		return uuid.Nil, err
 	}
+	// a login is of the installation: a session belongs to no organization
+	if err := audit.Write(ctx, tx, audit.Entry{Installation: true, ActorKind: audit.KindPerson, Account: a.ID,
+		Action: audit.AuthLogin, Source: audit.SourceUI}); err != nil {
+		return uuid.Nil, err
+	}
 	return a.ID, tx.Commit(ctx)
 }
 
@@ -387,8 +396,21 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 	_ = json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req)
 	var idToken, token string
 	if c, err := r.Cookie(sessionCookie); err == nil {
-		_ = s.Pool.QueryRow(r.Context(), `DELETE FROM sessions WHERE id = $1 RETURNING id_token, token_name`, sessionID(c.Value)).
-			Scan(&idToken, &token)
+		err := pgx.BeginFunc(r.Context(), s.Pool, func(tx pgx.Tx) error {
+			var acct uuid.UUID
+			if err := tx.QueryRow(r.Context(), `DELETE FROM sessions WHERE id = $1 RETURNING id_token, token_name, account_id`,
+				sessionID(c.Value)).Scan(&idToken, &token, &acct); err != nil {
+				return err
+			}
+			e := audit.Entry{Installation: true, ActorKind: audit.KindPerson, Account: acct, Action: audit.AuthLogout, Source: audit.SourceUI}
+			if token != "" {
+				e.ActorKind, e.Token = audit.KindToken, token
+			}
+			return audit.Write(r.Context(), tx, e)
+		})
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			s.Log.Error("logout", "err", err)
+		}
 	}
 	s.setCookie(w, "", -1)
 	out := map[string]any{}
@@ -582,9 +604,16 @@ func (s *Server) tokenLogin(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie := random()
 	// the session acts as the service account, like the token itself
-	if _, err := s.Pool.Exec(r.Context(), `INSERT INTO sessions (id, person, subject, account_id, token_name, expires_at)
-		SELECT $1, $2, '', id, $2, $3 FROM accounts WHERE issuer = $4 AND subject = $5`,
-		sessionID(cookie), name, time.Now().Add(SessionTTL), account.ServiceIssuer, account.ServiceSubject); err != nil {
+	if err := pgx.BeginFunc(r.Context(), s.Pool, func(tx pgx.Tx) error {
+		var acct uuid.UUID
+		if err := tx.QueryRow(r.Context(), `INSERT INTO sessions (id, person, subject, account_id, token_name, expires_at)
+			SELECT $1, $2, '', id, $2, $3 FROM accounts WHERE issuer = $4 AND subject = $5 RETURNING account_id`,
+			sessionID(cookie), name, time.Now().Add(SessionTTL), account.ServiceIssuer, account.ServiceSubject).Scan(&acct); err != nil {
+			return err
+		}
+		return audit.Write(r.Context(), tx, audit.Entry{Installation: true, ActorKind: audit.KindToken, Account: acct, Token: name,
+			Action: audit.AuthLogin, Source: audit.SourceUI})
+	}); err != nil {
 		s.Log.Error("token session", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return

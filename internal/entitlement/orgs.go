@@ -93,7 +93,8 @@ func (o *Orgs) Sync(ctx context.Context) error {
 	}
 	o.mu.Lock()
 	defer o.mu.Unlock()
-	rows, err := o.pool.Query(ctx, `SELECT id, generation FROM organizations`)
+	// every organization: unlabelled, a database of several would refuse it
+	rows, err := o.pool.Query(tenant.System(ctx, tenant.Startup), `SELECT id, generation FROM organizations`)
 	if err != nil {
 		return err
 	}
@@ -397,7 +398,7 @@ func (st *OverrideStore) Put(ctx context.Context, org uuid.UUID, by audit.Actor,
 		if ov, err = PutOverride(ctx, tx, org, ov); err != nil {
 			return err
 		}
-		return audit.Write(ctx, tx, by, "entitlement.override", ov.Name, ov)
+		return audit.Write(ctx, tx, by.Entry(audit.EntitlementOverride, ov.Name, ov).In(org))
 	})
 	return ov, err
 }
@@ -409,7 +410,7 @@ func (st *OverrideStore) Delete(ctx context.Context, org uuid.UUID, by audit.Act
 		if err != nil || !removed {
 			return err
 		}
-		return audit.Write(ctx, tx, by, "entitlement.override", name, map[string]any{"name": name, "removed": true})
+		return audit.Write(ctx, tx, by.Entry(audit.EntitlementOverride, name, map[string]any{"name": name, "removed": true}).In(org))
 	})
 }
 

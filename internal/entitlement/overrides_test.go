@@ -107,7 +107,7 @@ func TestOverridesStricterWins(t *testing.T) {
 		t.Fatalf("the override removed: %v", err)
 	}
 	var audited int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'entitlement.override'`).Scan(&audited); err != nil || audited != 4 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'entitlement.override'`).Scan(&audited); err != nil || audited != 4 {
 		t.Fatalf("audit rows: %d %v", audited, err)
 	}
 }

@@ -64,7 +64,22 @@ const usage = `usage:
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
 
-func main() { os.Exit(run(os.Args[1:])) }
+func main() {
+	// the core writes what agentctl changed as the CLI in its audit log
+	http.DefaultTransport = userAgent{http.DefaultTransport}
+	os.Exit(run(os.Args[1:]))
+}
+
+// userAgent names agentctl in every request it sends.
+type userAgent struct{ next http.RoundTripper }
+
+func (u userAgent) RoundTrip(r *http.Request) (*http.Response, error) {
+	if r.Header.Get("User-Agent") == "" {
+		r = r.Clone(r.Context())
+		r.Header.Set("User-Agent", "agentctl")
+	}
+	return u.next.RoundTrip(r)
+}
 
 func run(args []string) int {
 	if len(args) == 0 {

@@ -74,7 +74,7 @@ func TestCallContext(t *testing.T) {
 		t.Fatalf("the tool result is put in place of its reference: %s %v", *c.Calls[1].Input, err)
 	}
 	var audits int
-	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'journal.context' AND actor = 'ops' AND target = $1`,
+	if err := s.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'journal.context' AND actor_token = 'ops' AND target = $1`,
 		id+"/4").Scan(&audits); err != nil || audits != 1 {
 		t.Fatalf("audit %d %v", audits, err)
 	}

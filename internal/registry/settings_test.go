@@ -92,7 +92,7 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("someone else: %v", err)
 	}
 	var n int
-	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'agent.settings' AND target = $1`, winner).Scan(&n); err != nil || n != 3 {
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'agent.settings' AND target = $1`, winner).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("audit: %d %v", n, err)
 	}
 }

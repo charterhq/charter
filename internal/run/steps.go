@@ -932,7 +932,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 			return err
 		}
 		if r.Scn.Transition != nil {
-			return finishTransition(ctx, tx, r, res, d.approver())
+			return finishTransition(ctx, tx, r, res, d.approver(r))
 		}
 		_, err := tx.Exec(ctx, `
 			INSERT INTO artifacts (id, run_id, agent, object_key, system, ref) VALUES ($1, $2, $3, $4, $5, $6)

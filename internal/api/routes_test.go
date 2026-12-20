@@ -108,6 +108,8 @@ var routeTable = map[string]routeClass{
 	"PUT /v1/entitlements/overrides/{name}":    classAdmin,
 	"DELETE /v1/entitlements/overrides/{name}": classAdmin,
 	"PUT /v1/organization/state":               classAdmin,
+	"GET /v1/audit":                            classAdmin,
+	"GET /v1/audit/export":                     classAdmin,
 	"POST /v1/secrets/rekey":                   classOperator,
 
 	"GET /v1/operator/organizations":            classOperator,

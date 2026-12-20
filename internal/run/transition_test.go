@@ -285,7 +285,7 @@ func TestTransitionMove(t *testing.T) {
 	var stage string
 	var runs, audits int
 	if err := pool.QueryRow(ctx, `SELECT o.stage, (SELECT count(*) FROM runs WHERE object_id = o.id),
-		(SELECT count(*) FROM audit WHERE action = 'object.stage' AND target = o.id::text)
+		(SELECT count(*) FROM audit_log WHERE action = 'object.stage' AND target = o.id::text)
 		FROM objects o WHERE o.id = $1`, obj.ID).Scan(&stage, &runs, &audits); err != nil {
 		t.Fatal(err)
 	}

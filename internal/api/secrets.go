@@ -56,7 +56,7 @@ func (s *Server) getSecret(w http.ResponseWriter, r *http.Request) {
 }
 
 // changeValues runs a write of db values with its audit and tells the replicas: values_generation + 1.
-func (s *Server) changeValues(r *http.Request, action, name string, write func(tx pgx.Tx) error) error {
+func (s *Server) changeValues(r *http.Request, action audit.Action, name string, write func(tx pgx.Tx) error) error {
 	ctx := r.Context()
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
@@ -66,7 +66,7 @@ func (s *Server) changeValues(r *http.Request, action, name string, write func(t
 	if err := write(tx); err != nil {
 		return err
 	}
-	if err := audit.Write(ctx, tx, actor(ctx), action, "db:"+name, map[string]string{"name": name}); err != nil {
+	if err := audit.Write(ctx, tx, actor(ctx).Entry(action, "db:"+name, map[string]string{"name": name})); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET values_generation = values_generation + 1`); err != nil {
@@ -117,7 +117,7 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "too_short", "a value is at least 8 characters: a shorter one could not be masked")
 		return
 	}
-	if err := s.changeValues(r, "secret.set", name, func(tx pgx.Tx) error {
+	if err := s.changeValues(r, audit.SecretSet, name, func(tx pgx.Tx) error {
 		return s.Values.Set(r.Context(), tx, name, body.Value, caller(r.Context()))
 	}); err != nil {
 		s.Log.Error("secret value not stored", "name", name, "err", err)
@@ -137,7 +137,7 @@ func (s *Server) deleteSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	errNone := errors.New("no value")
-	err := s.changeValues(r, "secret.delete", name, func(tx pgx.Tx) error {
+	err := s.changeValues(r, audit.SecretDelete, name, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(r.Context(), `DELETE FROM secret_values WHERE name = $1`, name)
 		if err == nil && tag.RowsAffected() == 0 {
 			return errNone
@@ -173,7 +173,10 @@ func (s *Server) rekeySecrets(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if err := audit.Write(r.Context(), s.Pool, actor(r.Context()), "secret.rekey", "", map[string]int{"rekeyed": n, "remaining_old": left}); err != nil {
+	// the rekey commits by itself: its row follows in a transaction of its own
+	if err := pgx.BeginFunc(r.Context(), s.Pool, func(tx pgx.Tx) error {
+		return audit.Write(r.Context(), tx, actor(r.Context()).Entry(audit.SecretRekey, "", map[string]int{"rekeyed": n, "remaining_old": left}))
+	}); err != nil {
 		s.Log.Error("audit of a rekey", "err", err)
 	}
 	writeJSON(w, http.StatusOK, map[string]int{"rekeyed": n, "remaining_old": left})

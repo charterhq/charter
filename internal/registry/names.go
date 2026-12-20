@@ -104,8 +104,8 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 	if _, err := CheckName(ctx, tx, a.Name, a.OwnerID, scope.Admin(), nil); err != nil {
 		return "", err
 	}
-	if err := audit.Write(ctx, tx, by, "package.publish", a.Name,
-		map[string]any{"version": version, "git_sha": gitSHA, "owner": a.OwnerID, "new": !existed}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.PackagePublish, a.Name,
+		map[string]any{"version": version, "git_sha": gitSHA, "owner": a.OwnerID, "new": !existed})); err != nil {
 		return "", err
 	}
 	return id, tx.Commit(ctx)
@@ -168,7 +168,7 @@ func SetShared(ctx context.Context, pool *pgxpool.Pool, name string, shared bool
 		}
 		return err
 	}
-	if err := audit.Write(ctx, tx, by, "agent.visible_to", name, map[string]any{"visible_to": to}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.AgentVisibleTo, name, map[string]any{"visible_to": to})); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

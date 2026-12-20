@@ -117,7 +117,7 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 	if err != nil {
 		return CallContext{}, err
 	}
-	if err := j.audit(ctx, actor, "journal.context", id+"/"+strconv.FormatInt(seq, 10),
+	if err := j.audit(ctx, actor, audit.JournalContext, id+"/"+strconv.FormatInt(seq, 10),
 		map[string]any{"calls": len(c.Calls), "input": c.Input != nil}); err != nil {
 		return CallContext{}, err
 	}

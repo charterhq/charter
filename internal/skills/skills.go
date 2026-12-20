@@ -209,8 +209,8 @@ func Forget(ctx context.Context, pool *pgxpool.Pool, source, path, version strin
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
-	if err := audit.Write(ctx, tx, by, "skills.forget", source+"/"+path+"@"+version,
-		map[string]string{"source": source, "path": path, "version": version}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.SkillsForget, source+"/"+path+"@"+version,
+		map[string]string{"source": source, "path": path, "version": version})); err != nil {
 		return false, err
 	}
 	return true, tx.Commit(ctx)

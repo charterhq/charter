@@ -71,7 +71,7 @@ func TestOrgStateAPI(t *testing.T) {
 		t.Fatalf("a publication after the pause: %d %v", code, out)
 	}
 	var audited int
-	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit WHERE action = 'organization.state'`).Scan(&audited); err != nil || audited != 2 {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit_log WHERE action = 'organization.state'`).Scan(&audited); err != nil || audited != 2 {
 		t.Fatalf("audit of the state: %d %v", audited, err)
 	}
 }

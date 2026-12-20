@@ -175,6 +175,11 @@ func TestAccessOfDraft(t *testing.T) {
 	if c := consent("alice", obj, next); c != http.StatusNoContent {
 		t.Fatalf("consent: %d", c)
 	}
+	var consented int
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit_log WHERE action = 'access.consented'`).
+		Scan(&consented); err != nil || consented != 1 {
+		t.Fatalf("the consent in the log: %d %v", consented, err)
+	}
 	if code, pv := preview("alice", ""); code != http.StatusOK || pv["state"] != "ok" {
 		t.Fatalf("preview after the consent: %d %v", code, pv)
 	}

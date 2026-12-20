@@ -62,8 +62,8 @@ func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, versio
 		agent, connection, versionID, mode, redirect, surface, approver); err != nil {
 		return err
 	}
-	return audit.Write(ctx, tx, by, "connection.live", agent,
-		map[string]any{"connection": connection, "version_id": versionID, "mode": mode})
+	return audit.Write(ctx, tx, by.Entry(audit.ConnectionLive, agent,
+		map[string]any{"connection": connection, "version_id": versionID, "mode": mode}))
 }
 
 var (
@@ -143,7 +143,7 @@ func (e *Engine) RevokeConnection(ctx context.Context, agent, connection string,
 	if tag.RowsAffected() == 0 {
 		return 0, ErrNoGrant
 	}
-	if err := audit.Write(ctx, tx, by, "connection.revoke", agent, map[string]any{"connection": connection}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.ConnectionRevoke, agent, map[string]any{"connection": connection})); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

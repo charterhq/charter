@@ -51,6 +51,14 @@ func TestConnectionLive(t *testing.T) {
 	if code, out := call(t, e, "PUT", path, "cli-token", map[string]any{"version": "1.1.0"}); code != http.StatusOK || out["effective"] != "active" {
 		t.Fatalf("grant: %d %v", code, out)
 	}
+	// the grant and the revoke are in the log, and so is the refusal of a token that is no administrator
+	var granted, revoked, denied int
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FILTER (WHERE action = 'connection.live'),
+		count(*) FILTER (WHERE action = 'connection.revoke'), count(*) FILTER (WHERE action = 'request.denied' AND actor_token = 'kestra')
+		FROM audit_log`).Scan(&granted, &revoked, &denied)
+	if granted < 1 || revoked != 1 || denied != 1 {
+		t.Fatalf("the log: %d grants, %d revokes, %d refusals", granted, revoked, denied)
+	}
 	// reply_redirect is false: the place a launch names is not taken; with it, it is
 	reply := func() *string {
 		t.Helper()

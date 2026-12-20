@@ -89,7 +89,7 @@ func TestEvalPasses(t *testing.T) {
 	}
 	// a case spends the model: it goes to the audit with who ran it
 	var by, details string
-	if err := evalPools[srv].QueryRow(tenant.Background(), `SELECT actor, details::text FROM audit WHERE action = 'eval.run' AND target = 'ticket-triage'`).
+	if err := evalPools[srv].QueryRow(tenant.Background(), `SELECT actor_token, details::text FROM audit_log WHERE action = 'eval.run' AND target = 'ticket-triage'`).
 		Scan(&by, &details); err != nil || by != "gitlab-ci" || !strings.Contains(details, `"case": "refund"`) {
 		t.Fatalf("audit of the eval: %q %s %v", by, details, err)
 	}

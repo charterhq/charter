@@ -165,6 +165,11 @@ func TestSuspendViaAPI(t *testing.T) {
 	if code, out := call(t, e, "POST", "/v1/agents/alert-triage/stop", "cli-token", map[string]string{"reason": "noisy"}); code != http.StatusOK {
 		t.Fatalf("suspend: %d %v", code, out)
 	}
+	var switched int
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit_log WHERE action = 'switch' AND target = 'alert-triage'
+		AND details ->> 'reason' = 'noisy' AND source = 'api'`).Scan(&switched); err != nil || switched != 1 {
+		t.Fatalf("the switch in the log: %d %v", switched, err)
+	}
 	_, out := launch(t, e, "kestra-token")
 	id := out["runs"].([]any)[0].(map[string]any)["run_id"].(string)
 	if status := waitStatus(t, e, id); status != run.StatusSuspended {

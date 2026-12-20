@@ -57,4 +57,10 @@ func TestCancelRunAPI(t *testing.T) {
 	if status := waitStatus(t, e, id); status != "cancelled" {
 		t.Fatalf("status %q", status)
 	}
+	// one stop, one row: the repeat changed nothing
+	var n int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'run.cancel' AND target = $1 AND actor_token = 'lead'`, id).
+		Scan(&n); err != nil || n != 1 {
+		t.Fatalf("the stop in the log: %d %v", n, err)
+	}
 }

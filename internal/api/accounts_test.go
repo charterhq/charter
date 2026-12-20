@@ -75,7 +75,7 @@ func TestAccountsAtLogin(t *testing.T) {
 		t.Fatalf("jane grants carol: %d %v", code, out)
 	}
 	var actor string
-	_ = e.pool.QueryRow(ctx, `SELECT actor_account FROM audit WHERE action = 'account.platform' AND target = $1`, carolID).Scan(&actor)
+	_ = e.pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT actor_account FROM audit_log WHERE action = 'account.platform' AND target = $1`, carolID).Scan(&actor)
 	if actor != janeID {
 		t.Fatalf("the audit names %q as who gave carol the role", actor)
 	}

@@ -187,11 +187,28 @@ func (e *Engine) supersede(ctx context.Context, r runRow, mySeq int64) error {
 	return nil
 }
 
-// approver is who approved the draft, for the audit: the name and the account, if any.
-func (d draftRow) approver() audit.Actor {
-	a := audit.Actor{Name: d.By}
+// approver is who acts once the draft is approved: the agent of run r for the one who approved it
+// (the account, if any), by the channel of the run. Journals show the name of who approved.
+func (d draftRow) approver(r runRow) audit.Actor {
+	a := audit.Actor{Name: d.By, Kind: audit.KindAgent, Agent: r.Agent, Run: r.ID, Source: runSource(r)}
 	if d.ApprovedAccount != nil {
-		a.Account = *d.ApprovedAccount
+		a.OnBehalf = *d.ApprovedAccount
 	}
 	return a
+}
+
+// runSource is the kind of channel a run came by, for the audit.
+func runSource(r runRow) audit.Source {
+	switch r.Env.Trigger.Type {
+	case "schedule":
+		return audit.SourceSchedule
+	case TriggerObject:
+		return audit.SourceUI
+	case "message":
+		if r.Env.Trigger.Source == ReceiverWeb {
+			return audit.SourceUI
+		}
+		return audit.SourceChat
+	}
+	return audit.SourceAPI
 }

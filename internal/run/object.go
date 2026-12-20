@@ -397,7 +397,7 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 	if _, err := appendEvent(ctx, tx, id, "object", map[string]any{"title": title, "attrs": attrs, "created_by": by}); err != nil {
 		return ObjectView{}, err
 	}
-	if err := writeAudit(ctx, tx, who, "object.create", id.String(), map[string]any{"agent": agent, "connection": connection}); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.ObjectCreate, id.String(), map[string]any{"agent": agent, "connection": connection}); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -406,8 +406,8 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 	return e.GetObject(ctx, id.String())
 }
 
-func writeAudit(ctx context.Context, tx pgx.Tx, by audit.Actor, action, target string, details any) error {
-	return audit.Write(ctx, tx, by, action, target, details)
+func writeAudit(ctx context.Context, tx pgx.Tx, by audit.Actor, action audit.Action, target string, details any) error {
+	return audit.Write(ctx, tx, by.Entry(action, target, details))
 }
 
 // nullAccount is an account for a nullable column: NULL for uuid.Nil.
@@ -610,7 +610,7 @@ type ObjectUpdate struct {
 
 // UpdateObject renames, sets attributes or archives an object.
 func (e *Engine) UpdateObject(ctx context.Context, id string, u ObjectUpdate, by string) (ObjectView, error) {
-	return e.UpdateObjectAs(ctx, id, u, audit.Actor{Name: by})
+	return e.UpdateObjectAs(ctx, id, u, audit.System(by))
 }
 
 // UpdateObjectAs is UpdateObject with the account of who changes it, for the audit.
@@ -660,7 +660,7 @@ func (e *Engine) UpdateObjectAs(ctx context.Context, id string, u ObjectUpdate, 
 	if _, err := appendEvent(ctx, tx, o.ID, "object", data); err != nil {
 		return ObjectView{}, err
 	}
-	if err := writeAudit(ctx, tx, who, "object.update", o.ID.String(), data); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.ObjectUpdate, o.ID.String(), data); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -883,7 +883,7 @@ func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, wh
 	if _, err := appendEvent(ctx, tx, o.ID, "members", map[string]any{"members": members, "by": by}); err != nil {
 		return ObjectView{}, err
 	}
-	if err := writeAudit(ctx, tx, who, "object.members", o.ID.String(), members); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.ObjectMembers, o.ID.String(), members); err != nil {
 		return ObjectView{}, err
 	}
 	if err := tx.Commit(ctx); err != nil {

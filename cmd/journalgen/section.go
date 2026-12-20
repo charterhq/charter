@@ -99,7 +99,7 @@ func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 		if err := rows.Err(); err != nil {
 			return err
 		}
-		by := audit.Actor{Name: "journalgen"}
+		by := audit.System("journalgen")
 		surface, err := json.Marshal(run.SurfaceOf(p, conn))
 		if err != nil {
 			return err
@@ -160,7 +160,8 @@ func section(ctx context.Context, pool *pgxpool.Pool, dir string) error {
 			}
 		}
 		log.Printf("section: %d agents on %s (scenario %s, connection %s)", len(vs), l.Package.Agent.Metadata.Name, scenario, conn)
-		return audit.Write(ctx, tx, by, "journalgen.section", "", map[string]any{"agents": len(vs)})
+		// the section switches agents off and on: made up, and said so
+		return audit.Write(ctx, tx, by.Entry(audit.Switch, "", map[string]any{"agents": len(vs), "generated": true}))
 	})
 }
 

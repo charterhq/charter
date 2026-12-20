@@ -201,6 +201,19 @@ func TestAccesses(t *testing.T) {
 	if a := s.Live.Snapshot().IntegrationAccessOf(access.DefaultAgent("deals"), "crm"); a == nil {
 		t.Fatal("no access in the snapshot")
 	}
+	// the owner takes the access away and enters it again; each change and the check are in the log
+	if code, body := rawCall(t, e, "DELETE", "/v1/accesses/deals/crm", "alice", nil); code != http.StatusNoContent {
+		t.Fatalf("delete: %d %s", code, body)
+	}
+	if code, body := rawCall(t, e, "PUT", "/v1/accesses/deals/crm", "alice", good); code != 200 {
+		t.Fatalf("again: %d %s", code, body)
+	}
+	var set, checked, revoked int
+	_ = e.pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'access.set'), count(*) FILTER (WHERE action = 'access.checked'),
+		count(*) FILTER (WHERE action = 'access.revoked') FROM audit_log WHERE target = 'integration:deals/crm'`).Scan(&set, &checked, &revoked)
+	if set < 3 || checked < 1 || revoked != 1 {
+		t.Fatalf("the log of the access: set %d, checked %d, revoked %d", set, checked, revoked)
+	}
 	// a transfer takes the accesses away with their keys
 	var bob string
 	_ = e.pool.QueryRow(ctx, `SELECT id::text FROM accounts WHERE username = 'bob'`).Scan(&bob)

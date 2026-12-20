@@ -63,14 +63,14 @@ func (j *Reader) body(ctx context.Context, actor audit.Actor, id string, seq int
 	if err != nil {
 		return Body{}, err
 	}
-	if err := j.audit(ctx, actor, "journal.body", id+"/"+strconv.FormatInt(seq, 10), map[string]string{"state": b.State}); err != nil {
+	if err := j.audit(ctx, actor, audit.JournalBody, id+"/"+strconv.FormatInt(seq, 10), map[string]string{"state": b.State}); err != nil {
 		return Body{}, err
 	}
 	return b, nil
 }
 
 // audit records a read of the journal with the same columns the engine writes.
-func (j *Reader) audit(ctx context.Context, actor audit.Actor, action, target string, details any) error {
+func (j *Reader) audit(ctx context.Context, actor audit.Actor, action audit.Action, target string, details any) error {
 	actx, cancel := context.WithTimeout(ctx, j.opt.AcquireTimeout)
 	defer cancel()
 	conn, err := j.pool.Acquire(actx)
@@ -81,7 +81,7 @@ func (j *Reader) audit(ctx context.Context, actor audit.Actor, action, target st
 		return err
 	}
 	defer conn.Release()
-	if err := audit.Write(ctx, conn, actor, action, target, details); err != nil {
+	if err := pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return audit.Write(ctx, tx, actor.Entry(action, target, details)) }); err != nil {
 		return fmt.Errorf("audit of the read: %w", err)
 	}
 	return nil

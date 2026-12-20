@@ -129,7 +129,7 @@ func (s *Server) Handler() http.Handler {
 		}
 	}
 	r.Group(func(r chi.Router) {
-		r.Use(s.auth)
+		r.Use(s.auth, s.auditDenied)
 		// systems only: these trust what the caller says (the author of a message, the event) or
 		// run what a pipeline runs; a person in the UI has no business there
 		r.Group(func(r chi.Router) {
@@ -242,6 +242,9 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
 			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
 			r.Put("/v1/organization/state", s.putOrgState)
+			// the audit log of the organization; of the installation for its operator (?scope=installation)
+			r.Get("/v1/audit", s.auditFeed)
+			r.Get("/v1/audit/export", s.auditExport)
 		})
 
 		r.Get("/v1/me", s.me)
@@ -261,8 +264,18 @@ func caller(ctx context.Context) string { return who(ctx).Name }
 
 func actor(ctx context.Context) audit.Actor {
 	c := who(ctx)
-	return audit.Actor{Name: c.Name, Account: c.Account}
+	a := audit.Actor{Name: c.Name, Account: c.Account, Token: c.Token, Kind: audit.KindPerson, Source: c.source}
+	switch {
+	case ctx.Value(operatorKey{}) != nil:
+		a.Kind = audit.KindOperator
+	case c.Token != "":
+		a.Kind = audit.KindToken
+	}
+	return a
 }
+
+// operatorKey marks a request on a route of the installation: who acts there is its operator.
+type operatorKey struct{}
 
 // platform says whether the caller is the platform team: a platform token (bearer or the session it
 // opened), or a person with the platform role in the core or in PlatformGroup. A person's name in
@@ -322,7 +335,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			for t, name := range s.Tokens {
 				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
-					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name}
+					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name, source: audit.SourceAPI}
+					if strings.HasPrefix(r.UserAgent(), "agentctl") {
+						c.source = audit.SourceCLI
+					}
 					if s.Pool != nil {
 						if err := s.tokenCaller(r.Context(), &c, want); err != nil {
 							s.Log.Error("token caller", "token", name, "err", err)
@@ -358,6 +374,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			s.Log.Error("session", "err", err)
 			writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the session now")
 		default:
+			c.source = audit.SourceUI
 			with(c)
 		}
 	})
@@ -438,7 +455,7 @@ func (s *Server) platformOnly(next http.Handler) http.Handler {
 			writeErrCode(w, http.StatusForbidden, "forbidden", "for the platform team")
 			return
 		}
-		next.ServeHTTP(w, r)
+		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), operatorKey{}, true)))
 	})
 }
 

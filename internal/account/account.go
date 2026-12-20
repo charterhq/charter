@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The service account of the platform: no login; the agents nobody owns yet and the platform tokens
@@ -150,6 +151,7 @@ func (s *Store) List(ctx context.Context, group string) ([]Row, error) {
 // Grant gives the platform role to account. Nobody gives it to themselves: a member of the
 // platform group would keep the role after leaving the group.
 func (s *Store) Grant(ctx context.Context, account uuid.UUID, by audit.Actor) error {
+	ctx = tenant.System(ctx, tenant.Installation) // the role and its row of the log are of the installation
 	return s.change(ctx, account, func(tx pgx.Tx) (bool, error) {
 		if account == by.Account {
 			return false, ErrSelfGrant
@@ -159,13 +161,14 @@ func (s *Store) Grant(ctx context.Context, account uuid.UUID, by audit.Actor) er
 		if err != nil {
 			return false, err
 		}
-		return tag.RowsAffected() > 0, audit.Write(ctx, tx, by, "account.platform", account.String(), map[string]any{"granted": true})
+		return tag.RowsAffected() > 0, audit.Write(ctx, tx, by.Entry(audit.AccountPlatform, account.String(), map[string]any{"granted": true}).OfInstallation())
 	})
 }
 
 // Revoke takes the platform role given in the core from account. A role from the provider's group
 // is taken away in the provider: ErrGroupRole. Nobody takes the role from themselves.
 func (s *Store) Revoke(ctx context.Context, account uuid.UUID, by audit.Actor, group string) error {
+	ctx = tenant.System(ctx, tenant.Installation)
 	return s.change(ctx, account, func(tx pgx.Tx) (bool, error) {
 		if account == by.Account {
 			return false, ErrSelfRevoke
@@ -184,7 +187,7 @@ func (s *Store) Revoke(ctx context.Context, account uuid.UUID, by audit.Actor, g
 				return false, ErrGroupRole
 			}
 		}
-		return tag.RowsAffected() > 0, audit.Write(ctx, tx, by, "account.platform", account.String(), map[string]any{"granted": false})
+		return tag.RowsAffected() > 0, audit.Write(ctx, tx, by.Entry(audit.AccountPlatform, account.String(), map[string]any{"granted": false}).OfInstallation())
 	})
 }
 

@@ -317,8 +317,8 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 	if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1 AND NOT (name = ANY($2))`, "acc-"+id+"-%", keep); err != nil {
 		return Result{}, err
 	}
-	if err := audit.Write(ctx, tx, by, "access.set", "integration:"+t.Agent+"/"+t.Integration.Name,
-		map[string]any{"origin": origin, "state": state, "reason": check.Reason, "ops_digest": digest}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.AccessSet, "integration:"+t.Agent+"/"+t.Integration.Name,
+		map[string]any{"origin": origin, "state": state, "reason": check.Reason, "ops_digest": digest})); err != nil {
 		return Result{}, err
 	}
 	if err := bump(ctx, tx); err != nil {
@@ -425,7 +425,7 @@ func (s *Service) Recheck(ctx context.Context, by audit.Actor, t Target) (Result
 	if _, err := tx.Exec(ctx, `UPDATE integration_canaries SET next_at = now() WHERE agent = $1 AND integration = $2`, a.Agent, a.Integration); err != nil {
 		return Result{}, err
 	}
-	if err := audit.Write(ctx, tx, by, "access.checked", "integration:"+t.Agent+"/"+t.Integration.Name, map[string]any{"state": state, "reason": check.Reason}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.AccessChecked, "integration:"+t.Agent+"/"+t.Integration.Name, map[string]any{"state": state, "reason": check.Reason})); err != nil {
 		return Result{}, err
 	}
 	if err := bump(ctx, tx); err != nil {
@@ -445,7 +445,7 @@ func (s *Service) Consent(ctx context.Context, by audit.Actor, t Target, digest 
 	if want := pkg.OpsDigest(t.Integration); digest != want {
 		return refuse(http.StatusConflict, "stale", "the agent changed after the rights were shown: look at them again")
 	}
-	return s.write(ctx, by, "access.consented", t, map[string]any{"ops_digest": digest},
+	return s.write(ctx, by, audit.AccessConsented, t, map[string]any{"ops_digest": digest},
 		`UPDATE integration_accesses SET ops_digest = $3 WHERE agent = $1 AND integration = $2 AND owner_account = $4`,
 		t.Agent, t.Integration.Name, digest, t.Owner)
 }
@@ -453,12 +453,12 @@ func (s *Service) Consent(ctx context.Context, by audit.Actor, t Target, digest 
 // Delete takes an access and its secret values away.
 func (s *Service) Delete(ctx context.Context, by audit.Actor, agent, name string) error {
 	t := Target{Agent: agent, Integration: pkg.Integration{Name: name}}
-	return s.write(ctx, by, "access.revoked", t, nil, `
+	return s.write(ctx, by, audit.AccessRevoked, t, nil, `
 		WITH gone AS (DELETE FROM integration_accesses WHERE agent = $1 AND integration = $2 RETURNING id::text)
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'acc-' || id || '-%' FROM gone)`, agent, name)
 }
 
-func (s *Service) write(ctx context.Context, by audit.Actor, action string, t Target, details any, sql string, args ...any) error {
+func (s *Service) write(ctx context.Context, by audit.Actor, action audit.Action, t Target, details any, sql string, args ...any) error {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -468,10 +468,10 @@ func (s *Service) write(ctx context.Context, by audit.Actor, action string, t Ta
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 && action != "access.revoked" {
+	if tag.RowsAffected() == 0 && action != audit.AccessRevoked {
 		return refuse(http.StatusNotFound, "not_found", "nobody connected %s yet", t.Integration.Name)
 	}
-	if err := audit.Write(ctx, tx, by, action, "integration:"+t.Agent+"/"+t.Integration.Name, details); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(action, "integration:"+t.Agent+"/"+t.Integration.Name, details)); err != nil {
 		return err
 	}
 	if err := bump(ctx, tx); err != nil {

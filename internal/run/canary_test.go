@@ -239,7 +239,7 @@ func TestCanary(t *testing.T) {
 	var found []string
 	for _, f := range canaryForms() {
 		for _, table := range []string{"runs", "run_steps", "run_step_bodies", "run_instructions", "journal_events", "drafts", "objects",
-			"object_events", "artifacts", "audit", "journal_outbox", "integration_status", "conversation_messages"} {
+			"object_events", "artifacts", "audit_log", "journal_outbox", "integration_status", "conversation_messages"} {
 			var n int
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM `+table+` t WHERE strpos(t::text, $1) > 0`, f).Scan(&n); err != nil {
 				t.Fatal(err)

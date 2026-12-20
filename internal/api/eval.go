@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
@@ -108,7 +109,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	}
 	// a script of a case runs code on a runner: an evaluation has no journal, the audit tells who ran which
 	onScript := func(ctx context.Context, f driver.ScriptFunction) {
-		if err := s.agents().Audit(ctx, actor(r.Context()), "scripts.eval", agent,
+		if err := s.agents().Audit(ctx, actor(r.Context()), audit.ScriptsEval, agent,
 			map[string]any{"function": f.Name, "digest": f.Digest, "package": digest, "scenario": scenario, "case": caseID}); err != nil {
 			s.Log.Error("audit of a script in an eval", "agent", agent, "err", err)
 		}
@@ -158,7 +159,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	if out.JudgeUsage != nil {
 		cost += out.JudgeUsage.Cost
 	}
-	if err := s.agents().Audit(r.Context(), actor(r.Context()), "eval.run", agent,
+	if err := s.agents().Audit(r.Context(), actor(r.Context()), audit.EvalRun, agent,
 		map[string]any{"version": out.Version, "scenario": scenario, "case": caseID, "pass": out.Pass, "cost": cost,
 			"tokens_in": res.Usage.InputTokens, "tokens_out": res.Usage.OutputTokens}); err != nil {
 		s.Log.Error("audit of an eval", "agent", agent, "err", err)

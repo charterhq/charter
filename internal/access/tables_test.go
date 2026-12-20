@@ -11,7 +11,8 @@ import (
 )
 
 // tableKind says how a table belongs to an organization (spec 022, data-model.md): org – a row is of
-// one organization, read and written in it only; org-shared – as org, and the rows of the agents the
+// one organization, read and written in it only; append – as org-null, rows are only added (the
+// audit log); org-shared – as org, and the rows of the agents the
 // default organization shares with the installation are read everywhere; org-null – as org, a row
 // without an organization is of the installation; installation – shared by every organization, no
 // policy; accounts – its own policy (A51); none – the queue and the versions of the schema. A new
@@ -31,6 +32,8 @@ var tableKind = map[string]string{
 
 	"secret_values": "org-null",
 
+	"audit_log": "append",
+
 	"accounts": "accounts",
 
 	"mcp_servers": "installation", "integration_secrets": "installation", "secret_bindings": "installation",
@@ -38,8 +41,6 @@ var tableKind = map[string]string{
 	"http_endpoints": "installation", "script_runners": "installation", "integrations_state": "installation",
 	"integration_status": "installation", "sessions": "installation", "auth_logins": "installation",
 	"platform_roles": "installation", "api_token_owners": "installation", "action_subscribers": "installation",
-	// the audit of 021 until audit_log (S4)
-	"audit": "installation",
 
 	"goose_db_version": "none", "river_job": "none", "river_leader": "none", "river_migration": "none",
 	"river_notification": "none", "river_queue": "none",
@@ -103,7 +104,7 @@ func TestEveryTableHasAKind(t *testing.T) {
 			continue
 		}
 		switch kind {
-		case "org", "org-shared", "org-null", "accounts":
+		case "org", "org-shared", "org-null", "append", "accounts":
 			if !ti.rls || !ti.force || ti.policies == 0 {
 				t.Errorf("%s (%s): rls %v, force %v, %d policies", name, kind, ti.rls, ti.force, ti.policies)
 			}
@@ -116,7 +117,7 @@ func TestEveryTableHasAKind(t *testing.T) {
 		case name == "organizations" || kind == "accounts" || kind == "installation" || kind == "none":
 		case !ti.orgCol:
 			t.Errorf("%s (%s) has no org_id", name, kind)
-		case ti.orgNull != (kind == "org-null"):
+		case ti.orgNull != (kind == "org-null" || kind == "append"):
 			t.Errorf("%s (%s): org_id nullable %v", name, kind, ti.orgNull)
 		}
 	}

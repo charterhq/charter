@@ -18,7 +18,7 @@ import (
 const OrgStopInterval = 30 * time.Second
 
 // orgActor is who cuts the runs of a stopped organization: the core itself.
-var orgActor = audit.Actor{Name: "charter"}
+var orgActor = audit.System("charter")
 
 // held is switchedOff with the state of the organization of the agent over it: read_only holds a run
 // not begun like a pause, stopped holds every run like an off (spec 021). The open build

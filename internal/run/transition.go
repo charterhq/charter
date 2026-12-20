@@ -166,7 +166,7 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	if err := e.emitRunStart(ctx, tx, id, o.Agent, &oid); err != nil {
 		return "", err
 	}
-	if err := writeAudit(ctx, tx, who, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.ObjectTransition, o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}
 	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
@@ -183,7 +183,7 @@ func (e *Engine) moveObject(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, 
 	if _, err := appendEvent(ctx, tx, objectID, "stage", map[string]any{"from": tr.From, "to": tr.To, "by": who.Name}); err != nil {
 		return err
 	}
-	if err := writeAudit(ctx, tx, who, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To}); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.ObjectStage, objectID.String(), map[string]any{"from": tr.From, "to": tr.To}); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -343,7 +343,7 @@ func finishTransition(ctx context.Context, tx pgx.Tx, r runRow, result json.RawM
 	if _, err := appendEvent(ctx, tx, objectID, "stage", map[string]any{"from": tr.From, "to": tr.To, "by": by, "run_id": r.ID.String()}); err != nil {
 		return err
 	}
-	return writeAudit(ctx, tx, who, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
+	return writeAudit(ctx, tx, who, audit.ObjectStage, objectID.String(), map[string]any{"from": tr.From, "to": tr.To, "run_id": r.ID})
 }
 
 // resultArtifacts reads the array of artifacts at path (".artifacts", "." for the whole answer) in a

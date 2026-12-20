@@ -229,7 +229,7 @@ func TestApplyBindingsRevisions(t *testing.T) {
 	var gen int64
 	var audits int
 	_ = pool.QueryRow(ctx, `SELECT generation FROM integrations_state`).Scan(&gen)
-	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'integrations.apply'`).Scan(&audits)
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'integrations.apply'`).Scan(&audits)
 	if gen != 3 || audits != 3 {
 		t.Fatalf("generation %d, audits %d", gen, audits)
 	}

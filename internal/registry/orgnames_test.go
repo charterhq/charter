@@ -72,6 +72,13 @@ func TestNamesOfOrganizations(t *testing.T) {
 	if err := app.QueryRow(in(beta), `SELECT count(*) FROM agents WHERE name IN ('builder', 'support')`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("beta sees %d of builder and its support: %v", n, err)
 	}
+	// each apply is in the log of its organization; a refused share leaves none
+	var applied, shared int
+	if err := owner.QueryRow(tenant.Background(), `SELECT
+		count(*) FILTER (WHERE action = 'package.apply' AND target = 'support' AND org_id IN ($1, $2) AND actor_kind = 'system' AND source = 'cli'),
+		count(*) FILTER (WHERE action = 'agent.visible_to') FROM audit_log`, alpha, beta).Scan(&applied, &shared); err != nil || applied != 2 || shared != 1 {
+		t.Fatalf("the log: %d applies of support, %d shares: %v", applied, shared, err)
+	}
 }
 
 // The race of the two sides (EGM-2 N2): alpha creates race while the default organization shares

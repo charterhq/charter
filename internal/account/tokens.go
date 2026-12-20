@@ -120,7 +120,7 @@ func (s *Store) SetTokenOwner(ctx context.Context, name string, account uuid.UUI
 			return err
 		}
 	}
-	if err := audit.Write(ctx, tx, by, "token.owner", name, map[string]any{"account": account}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.TokenOwner, name, map[string]any{"account": account})); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

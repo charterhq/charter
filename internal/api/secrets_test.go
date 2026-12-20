@@ -125,8 +125,11 @@ func TestSecretValues(t *testing.T) {
 	if code, one := call(t, base, http.MethodGet, "/v1/secrets/jira-token", "platform-token", nil); code != http.StatusOK || one["ref"] != "db:jira-token" {
 		t.Fatalf("one %d %v", code, one)
 	}
+	// a secret of the installation is in the log of the installation, set by its operator
+	inst := tenant.System(ctx, tenant.Installation)
 	var audits int
-	_ = base.pool.QueryRow(ctx, `SELECT count(*) FROM audit WHERE action = 'secret.set' AND target = 'db:jira-token'`).Scan(&audits)
+	_ = base.pool.QueryRow(inst, `SELECT count(*) FROM audit_log WHERE action = 'secret.set' AND target = 'db:jira-token'
+		AND org_id IS NULL AND actor_kind = 'operator' AND actor_token = 'ops'`).Scan(&audits)
 	if audits != 1 {
 		t.Fatalf("audits %d", audits)
 	}
@@ -143,6 +146,12 @@ func TestSecretValues(t *testing.T) {
 	}
 	if code, _ := call(t, base, http.MethodDelete, "/v1/secrets/jira-token/value", "platform-token", nil); code != http.StatusNotFound {
 		t.Fatalf("delete again %d", code)
+	}
+	var deleted, rekeyed, carries int
+	_ = base.pool.QueryRow(inst, `SELECT count(*) FILTER (WHERE action = 'secret.delete'), count(*) FILTER (WHERE action = 'secret.rekey'),
+		count(*) FILTER (WHERE l::text LIKE '%' || $1 || '%') FROM audit_log l`, value).Scan(&deleted, &rekeyed, &carries)
+	if deleted != 1 || rekeyed != 1 || carries != 0 {
+		t.Fatalf("delete %d, rekey %d, rows with the value %d", deleted, rekeyed, carries)
 	}
 	if err := liveB.Sync(ctx); err != nil {
 		t.Fatal(err)

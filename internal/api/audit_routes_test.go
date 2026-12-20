@@ -1,0 +1,100 @@
+package api_test
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/charterhq/charter/internal/audit"
+)
+
+// routeAudit says, for every route that changes something, the action of the audit log it writes
+// (FR-030), or why it writes none. A new route that changes something fails TestRoutesOfTheAuditLog
+// until whoever adds it says which. A refusal (403) of any route is written by the middleware.
+var routeAudit = map[string]any{
+	"POST /v1/auth/token":  audit.AuthLogin,
+	"POST /v1/auth/logout": audit.AuthLogout,
+
+	"PUT /v1/accounts/{id}/platform":          audit.AccountPlatform,
+	"DELETE /v1/accounts/{id}/platform":       audit.AccountPlatform,
+	"PUT /v1/tokens/{name}/owner":             audit.TokenOwner,
+	"DELETE /v1/tokens/{name}/owner":          audit.TokenOwner,
+	"PUT /v1/tokens/{name}/agents/{agent}":    audit.TokenAgents,
+	"DELETE /v1/tokens/{name}/agents/{agent}": audit.TokenAgents,
+
+	"POST /v1/operator/organizations":           audit.OrganizationCreate,
+	"PUT /v1/operator/organizations/{id}/state": audit.OrganizationState,
+	"PUT /v1/organization/state":                audit.OrganizationState,
+	"POST /v1/organization/members":             audit.OrganizationMember,
+	"PUT /v1/organization/members/{account}":    audit.OrganizationMember,
+	"DELETE /v1/organization/members/{account}": audit.OrganizationMember,
+	"PUT /v1/entitlements/overrides/{name}":     audit.EntitlementOverride,
+	"DELETE /v1/entitlements/overrides/{name}":  audit.EntitlementOverride,
+
+	"PUT /v1/secrets/{name}/value":    audit.SecretSet,
+	"DELETE /v1/secrets/{name}/value": audit.SecretDelete,
+	"POST /v1/secrets/rekey":          audit.SecretRekey,
+
+	"PUT /v1/accesses/{name}/{integration}":          audit.AccessSet,
+	"DELETE /v1/accesses/{name}/{integration}":       audit.AccessRevoked,
+	"POST /v1/accesses/{name}/{integration}/check":   audit.AccessChecked,
+	"POST /v1/accesses/{name}/{integration}/consent": audit.AccessConsented,
+	"POST /v1/integrations/apply":                    audit.IntegrationsApply,
+
+	"POST /v1/packages":                             audit.PackagePublish,
+	"DELETE /v1/skills/snapshots":                   audit.SkillsForget,
+	"POST /v1/eval":                                 audit.EvalRun,
+	"PATCH /v1/agents/{name}":                       audit.AgentSettings,
+	"POST /v1/agents/{name}/transfer":               audit.AgentTransfer,
+	"POST /v1/agents/{name}/pause":                  audit.Switch,
+	"POST /v1/agents/{name}/stop":                   audit.Switch,
+	"POST /v1/agents/{name}/resume":                 audit.Switch,
+	"PUT /v1/agents/{name}/connections/{c}/live":    audit.ConnectionLive,
+	"DELETE /v1/agents/{name}/connections/{c}/live": audit.ConnectionRevoke,
+	"POST /v1/runs/{id}/cancel":                     audit.RunCancel,
+
+	"POST /v1/agents/{agent}/objects":   audit.ObjectCreate,
+	"PATCH /v1/objects/{id}":            audit.ObjectUpdate,
+	"DELETE /v1/objects/{id}":           audit.ObjectUpdate,
+	"PUT /v1/objects/{id}/members":      audit.ObjectMembers,
+	"POST /v1/objects/{id}/transitions": audit.ObjectTransition,
+	"POST /v1/objects/{id}/runs":        audit.ObjectRun,
+
+	"POST /v1/launches/{source}":                                     "work, not administration: the run and its journal tell of it",
+	"POST /v1/hooks/{agent}/{connection}/{source}":                   "work, not administration: the run and its journal tell of it",
+	"POST /v1/conversations/{agent}/{connection}/{source}":           "work, not administration: the run and its journal tell of it",
+	"POST /v1/agents/{name}/scenarios/{scenario}/call":               "work, not administration: the run and its journal tell of it",
+	"POST /v1/waits/{id}/resolve":                                    "the decision is in the journal of the run; what the agent does after it is written as the agent's on behalf of who decided",
+	"PATCH /v1/objects/{id}/state":                                   "work on an object: its stream of events keeps who changed what",
+	"POST /v1/objects/{id}/conversations":                            "work on an object: its stream of events keeps it",
+	"PATCH /v1/objects/{id}/conversations/{cid}":                     "work on an object: its stream of events keeps it",
+	"POST /v1/objects/{id}/conversations/{cid}/messages":             "work on an object: its stream of events keeps it",
+	"PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating": "work on an object: its stream of events keeps it",
+	"POST /v1/objects/{id}/conversations/{cid}/files":                "work on an object: its stream of events keeps it",
+	"DELETE /v1/objects/{id}/files/{fid}":                            "work on an object: its stream of events keeps it",
+}
+
+func TestRoutesOfTheAuditLog(t *testing.T) {
+	for route := range routeTable {
+		method, _, _ := strings.Cut(route, " ")
+		if method == "GET" || method == "*" || route == "GET /v1/auth/callback" {
+			continue
+		}
+		why, ok := routeAudit[route]
+		switch v := why.(type) {
+		case audit.Action:
+		case string:
+			if v == "" {
+				t.Errorf("%s writes no row and says not why", route)
+			}
+		default:
+			if !ok {
+				t.Errorf("%s changes something: name its action of the audit log in routeAudit, or why it has none", route)
+			}
+		}
+	}
+	for route := range routeAudit {
+		if _, ok := routeTable[route]; !ok {
+			t.Errorf("routeAudit names %s, which is no route", route)
+		}
+	}
+}

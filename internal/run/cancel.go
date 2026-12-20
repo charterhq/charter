@@ -55,7 +55,7 @@ var cancellable = map[State]bool{Accepted: true, Filtering: true, Preparing: tru
 // as cancelled with who stopped it and why, and its idempotency key is released so the same input can
 // run again. A second stop returns the first one with Already.
 func (e *Engine) Cancel(ctx context.Context, id uuid.UUID, by, reason string) (CancelResult, error) {
-	return e.CancelAs(ctx, id, audit.Actor{Name: by}, reason)
+	return e.CancelAs(ctx, id, audit.System(by), reason)
 }
 
 // CancelAs is Cancel with the account of who stops the run, for the audit.
@@ -166,7 +166,7 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, who audit.Actor, 
 		Data: cancelData{By: by, Reason: reason, State: string(state)}}); err != nil {
 		return res, err
 	}
-	if err := writeAudit(ctx, tx, who, "run.cancel", id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
+	if err := writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
 		return res, err
 	}
 	return res, tx.Commit(ctx)

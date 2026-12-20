@@ -51,7 +51,7 @@ func (s *Store) SetTokenAgent(ctx context.Context, token, agent string, on bool,
 	if tag.RowsAffected() == 0 {
 		return nil
 	}
-	if err := audit.Write(ctx, tx, by, "token.agents", token, map[string]any{"agent": agent, "on": on}); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.TokenAgents, token, map[string]any{"agent": agent, "on": on})); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)

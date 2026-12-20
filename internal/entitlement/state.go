@@ -162,7 +162,7 @@ func (st *OverrideStore) SetState(ctx context.Context, org uuid.UUID, by audit.A
 		if tag.RowsAffected() == 0 {
 			return ErrNoOrg
 		}
-		return audit.Write(ctx, tx, by, "organization.state", org.String(), map[string]any{"state": state, "reason": reason})
+		return audit.Write(ctx, tx, by.Entry(audit.OrganizationState, org.String(), map[string]any{"state": state, "reason": reason}).In(org))
 	})
 }
 

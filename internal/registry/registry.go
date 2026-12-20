@@ -59,6 +59,10 @@ func ApplySourceWith(ctx context.Context, pool *pgxpool.Pool, points *entitlemen
 	if err != nil {
 		return "", err
 	}
+	by := audit.Actor{Name: "agentd", Kind: audit.KindSystem, Source: audit.SourceCLI}
+	if err := audit.Write(ctx, tx, by.Entry(audit.PackageApply, a.Name, map[string]any{"version": version, "git_sha": gitSHA})); err != nil {
+		return "", err
+	}
 	return id, tx.Commit(ctx)
 }
 
@@ -275,7 +279,7 @@ func writeSwitch(ctx context.Context, tx pgx.Tx, agent, connection, state string
 		agent, connection, state, reason, by.Name); err != nil {
 		return err
 	}
-	return audit.Write(ctx, tx, by, "switch", agent, map[string]string{"state": state, "reason": reason, "connection": connection})
+	return audit.Write(ctx, tx, by.Entry(audit.Switch, agent, map[string]string{"state": state, "reason": reason, "connection": connection}))
 }
 
 // CheckApply says, without writing, whether ApplySourceTx would refuse the version: other source under

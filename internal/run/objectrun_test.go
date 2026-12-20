@@ -65,6 +65,11 @@ func TestObjectRun(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var members, runs int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE action = 'object.members'), count(*) FILTER (WHERE action = 'object.run')
+		FROM audit_log WHERE target = $1`, obj.ID).Scan(&members, &runs); err != nil || members != 1 || runs != 1 {
+		t.Fatalf("the log of the object: %d members, %d runs: %v", members, runs, err)
+	}
 	if status := waitDone(t, pool, runID); status != run.StatusOK {
 		t.Fatalf("status %s", status)
 	}

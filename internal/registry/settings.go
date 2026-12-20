@@ -87,7 +87,7 @@ func (s *Store) Settings(ctx context.Context, scope access.Scope, name string, a
 		}
 		return err
 	}
-	if err := audit.Write(ctx, tx, by, "agent.settings", name, change); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.AgentSettings, name, change)); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
