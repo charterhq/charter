@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/publish"
@@ -75,6 +76,18 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		return err
 	}
 	defer pool.Close()
+
+	// the resolver of entitlements: a name no package of this build provides stops the start
+	var resolver entitlement.Resolver
+	if args[0] == "serve" || args[0] == "apply" {
+		r, name, err := entitlement.Open(entitlement.Env{Getenv: config.Env, Log: log})
+		if err != nil {
+			return err
+		}
+		resolver = r
+		log.Info("entitlements", "resolver", name)
+	}
+	_ = resolver // the action points take it (spec 021, S2)
 
 	switch args[0] {
 	case "migrate":

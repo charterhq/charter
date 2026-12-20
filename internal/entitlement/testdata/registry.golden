@@ -1,0 +1,7 @@
+agents.create kind=gauge periods=[] pers=[org] failure=allow cut=false
+agents.publish kind=switch periods=[] pers=[] failure=allow cut=false
+members.add kind=gauge periods=[] pers=[org] failure=allow cut=false
+models.tokens kind=meter periods=[day month] pers=[org agent] failure=allow cut=false
+runs.start kind=meter periods=[day month] pers=[org agent] failure=allow cut=false
+tools.call kind=switch periods=[] pers=[] failure=allow cut=false
+waits.create kind=switch periods=[] pers=[] failure=allow cut=false
