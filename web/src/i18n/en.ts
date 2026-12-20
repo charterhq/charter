@@ -12,6 +12,7 @@ export const en = {
     search: "Search or do…",
     toggleTheme: "Toggle theme",
     modelOff: "The model is not configured: runs fail until the core gets",
+    poolUnsafe: "Several organizations share this installation, but the database role of the core is not held by row-level security: give the core a role of its own, as in the README (Roles of the database).",
   },
   placeholder: {
     agents: "The agent catalog appears once the core exposes its API",

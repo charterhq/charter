@@ -13,7 +13,7 @@ import { Activity, BarChart3, Boxes, Gauge, Languages, LogOut, Moon, Plus, Setti
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { openProfile } from "./lib/profile-dialog";
 import { openDraft } from "./lib/nav";
-import { ApiError, authConfig, login, logout, status, tokenLogin, type AuthConfig } from "./lib/api";
+import { ApiError, authConfig, login, logout, poolUnsafe, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, followAddress, newAgent, newAgentSaying, useDraft } from "./lib/store";
 import { useAgentDialog } from "./lib/agent-dialog";
 import { replaceParams, useSearch } from "./lib/url";
@@ -124,12 +124,17 @@ export default function App() {
   // nothing. It is asked at the start, beside the person, and the first screen of every section
   // waits for it (1.5 s at most), so the strip comes with the screen instead of pushing it down later.
   const [modelMissing, setModelMissing] = useState<string[]>();
+  const [unsafe, setUnsafe] = useState(false);
   const [modelKnown, setModelKnown] = useState(false);
   useEffect(() => {
     let live = true;
     const known = () => live && setModelKnown(true);
     status()
-      .then((s) => live && setModelMissing(s.drivers.model.configured ? undefined : s.drivers.model.missing))
+      .then((s) => {
+        if (!live) return;
+        setModelMissing(s.drivers.model.configured ? undefined : s.drivers.model.missing);
+        setUnsafe(poolUnsafe(s.tenancy));
+      })
       .catch(() => live && setModelMissing(undefined))
       .finally(known);
     const id = window.setTimeout(known, 1500);
@@ -280,6 +285,7 @@ export default function App() {
           reduceMotion={reduceMotion}
           onReduceMotion={setReduceMotion}
           modelMissing={d.status !== "login" ? modelMissing : undefined}
+          poolUnsafe={d.status !== "login" && unsafe}
           platform={d.platform}
         />
         {view === "builder" && d.status === "empty" ? (

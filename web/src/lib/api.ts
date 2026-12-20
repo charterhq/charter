@@ -36,7 +36,17 @@ export type Status = {
   version: string;
   drivers: { model: PortStatus; tools: PortStatus; channels: PortStatus; journal: { store: "postgres" | "postgres+clickhouse" } };
   retention_days: number;
+  // how organizations are kept apart in the database (spec 022): "bypassed" – the role of the core passes
+  // the policies by (one role, fine for one organization); reason "owner" – it owns the tables
+  tenancy?: Tenancy;
 };
+export type Tenancy = { rls: "on" | "bypassed"; reason: "" | "superuser" | "bypassrls" | "owner"; organizations: number };
+
+// poolUnsafe says organizations are not kept apart by the database: several of them, and a role of the
+// core that passes the policies by or could lift them.
+export function poolUnsafe(t?: Tenancy): boolean {
+  return !!t && t.organizations > 1 && (t.rls !== "on" || t.reason === "owner");
+}
 
 export async function status(): Promise<Status> {
   return api<Status>("GET", "/status");

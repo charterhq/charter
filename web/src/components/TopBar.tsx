@@ -35,6 +35,8 @@ export function TopBar(
     onPalette: () => void;
     // Settings the model driver needs, when the platform sees it is off.
     modelMissing?: string[];
+    // Organizations are not kept apart by the database (GET /v1/status, tenancy).
+    poolUnsafe?: boolean;
     // The accounts are for the platform team only.
     platform?: boolean;
   },
@@ -130,6 +132,12 @@ export function TopBar(
         </button>
       </header>
       {props.signedIn && <OrgBanner />}
+      {props.signedIn && props.poolUnsafe && (
+        <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-[13px] text-foreground sm:px-5">
+          <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+          <p className="min-w-0 [overflow-wrap:anywhere]">{t.nav.poolUnsafe}</p>
+        </div>
+      )}
       {props.signedIn && props.modelMissing && (
         <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-[13px] text-foreground sm:px-5">
           <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />

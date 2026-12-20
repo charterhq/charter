@@ -656,6 +656,10 @@ func TestStatus(t *testing.T) {
 	if j := drv["journal"].(map[string]any); j["store"] != "postgres" {
 		t.Fatalf("journal %v", j)
 	}
+	// spec 022: the role of the tests (testdb.AppRole) is held by the policies and owns nothing
+	if tn, _ := st["tenancy"].(map[string]any); tn["organizations"] != float64(1) || tn["rls"] != "on" || tn["reason"] != "" {
+		t.Fatalf("tenancy %v", st["tenancy"])
+	}
 	if code, _ := call(t, e, "GET", "/v1/status", "", nil); code != http.StatusUnauthorized {
 		t.Fatalf("without login: %d", code)
 	}
