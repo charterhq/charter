@@ -8,6 +8,10 @@
 //	journalgen -url postgres://... -measure
 //	journalgen -url postgres://... -measure -search   (spec 018: p95 of the search of the palette)
 //	journalgen -url postgres://... -measure -owners   (spec 016, SC-005: an owner of 1 and of 40 agents against the platform)
+//	journalgen -url postgres://... -runs 50000 -agents 100 -orgs 100   (spec 022: the agents and their runs spread over 100 organizations)
+//
+// The reads are measured as the platform of the default organization, in its context: under a role the
+// policies hold (charter_app) they read what the API of that organization reads.
 package main
 
 import (
@@ -27,6 +31,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // everything is the scope of the platform: the generator measures reads over every run.
@@ -47,8 +52,9 @@ func main() {
 	sectionDir := flag.String("section", "", "after filling: give the agents this package, waits, grants and switches (spec 012)")
 	errShare := flag.Float64("errors", 0.08, "the share of finished runs that failed with an error text (spec 018: 0.05 and 0.3)")
 	nObjects := flag.Int("objects", 0, "after filling: objects with titles, members and archived ones; runs get their keys (spec 018)")
+	orgs := flag.Int("orgs", 1, "organizations the agents spread over, the default one first (spec 022)")
 	flag.Parse()
-	ctx := context.Background()
+	ctx := tenant.With(context.Background(), everything.Org())
 	pool, err := db.Open(ctx, *dbURL, 8)
 	if err != nil {
 		log.Fatal(err)
@@ -76,6 +82,9 @@ func main() {
 		log.Fatal(err)
 	}
 	start := time.Now()
+	if err := organizations(ctx, pool, *orgs); err != nil {
+		log.Fatal(err)
+	}
 	if *runs > 0 {
 		if err := fill(ctx, pool, *runs, *days, *steps, *agents, *models, *errShare, *big); err != nil {
 			log.Fatal(err)
@@ -107,8 +116,14 @@ func fill(ctx context.Context, pool *pgxpool.Pool, runs, days, steps, agents, mo
 		log.Printf("%s: %v", what, time.Since(t).Round(time.Millisecond))
 		return nil
 	}
+	// agent i goes to organization i mod N, the default one first: an installation of one organization
+	// keeps every agent in it
 	if err := exec("agents", `
-		INSERT INTO agents (name, team, owner_id) SELECT 'agent-' || lpad(i::text, 2, '0'), 'team', (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform') FROM generate_series(1, $1) i
+		WITH o AS (SELECT id, row_number() OVER (ORDER BY id <> charter_default_org(), slug) - 1 AS k, count(*) OVER () AS n FROM organizations)
+		INSERT INTO agents (name, team, owner_id, org_id)
+		SELECT 'agent-' || lpad(i::text, 2, '0'), 'team', (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform'),
+		       (SELECT o.id FROM o WHERE o.k = (i - 1) % o.n)
+		FROM generate_series(1, $1) i
 		ON CONFLICT DO NOTHING`, agents); err != nil {
 		return err
 	}
@@ -122,16 +137,17 @@ func fill(ctx context.Context, pool *pgxpool.Pool, runs, days, steps, agents, mo
 	for from := 0; from < runs; from += batch {
 		n := min(batch, runs-from)
 		if err := exec(fmt.Sprintf("runs %d–%d", from, from+n), `
-			WITH v AS (SELECT id, agent, row_number() OVER (ORDER BY agent) - 1 AS k FROM agent_versions),
+			WITH v AS (SELECT v.id, v.agent, a.org_id, row_number() OVER (ORDER BY v.agent) - 1 AS k
+			           FROM agent_versions v JOIN agents a ON a.name = v.agent),
 			g AS (
 				SELECT i, random() AS p, md5(i::text || 'trace') AS trace,
 				       -- a daily wave: the hour of a run is pulled toward the afternoon
 				       now() - make_interval(secs => ($2::float8 * 86400 * (i::float8 / $3::float8)) ) AS at
 				FROM generate_series($1::int, $1::int + $4::int - 1) i)
-			INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, started_at, finished_at,
+			INSERT INTO runs (id, org_id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, started_at, finished_at,
 			                  trigger_type, shadow, steps, state_changed_at, updated_at, tokens_in, tokens_out, cost, cost_unknown,
 			                  model, provider, finish_reason, tool_calls, failed_steps, trace_id, error)
-			SELECT gen_random_uuid(), v.id, v.agent, 'scenario-' || (i % 3), 'conn-' || (i % 4),
+			SELECT gen_random_uuid(), v.org_id, v.id, v.agent, 'scenario-' || (i % 3), 'conn-' || (i % 4),
 			       jsonb_build_object('trigger', jsonb_build_object('type', 'event', 'source', 'gen'), 'delivery_id', 'dlv-' || i,
 			                          'trace', jsonb_build_object('trace_id', g.trace)),
 			       CASE WHEN i < 50 THEN 'model' ELSE 'done' END,
@@ -250,7 +266,7 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 // measureOpen opens 100 runs of the last 24 hours one by one, after 10 to warm up: the detail of a run
 // as the screen of a run reads it (spec 022: the cost of the organization of a row).
 func measureOpen(ctx context.Context, pool *pgxpool.Pool, j *journal.Reader) error {
-	rows, err := pool.Query(ctx, `SELECT id::text FROM runs ORDER BY received_at DESC LIMIT 110`)
+	rows, err := pool.Query(ctx, `SELECT id::text FROM runs WHERE org_id = $1 ORDER BY received_at DESC LIMIT 110`, everything.Org())
 	if err != nil {
 		return err
 	}
@@ -353,4 +369,14 @@ func measureOwners(ctx context.Context, pool *pgxpool.Pool) error {
 		}
 	}
 	return nil
+}
+
+// organizations makes the installation have n organizations: the default one and bench-002…; none
+// is removed.
+func organizations(ctx context.Context, pool *pgxpool.Pool, n int) error {
+	_, err := pool.Exec(ctx, `
+		INSERT INTO organizations (id, name, slug)
+		SELECT gen_random_uuid(), 'bench ' || i, 'bench-' || lpad(i::text, 3, '0') FROM generate_series(2, $1) i
+		ON CONFLICT (slug) DO NOTHING`, n)
+	return err
 }
