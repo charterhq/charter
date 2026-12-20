@@ -54,6 +54,8 @@ services:
     tmpfs:
       - /work:size=64m,mode=0700,uid=64198,gid=64198
       - /dev/shm:size=16m
+      # empty and read-only: gVisor (runtime: runsc) mounts a writable /tmp unless one is given
+      - /tmp:ro,size=4k
     pids_limit: 128
     mem_limit: 1280m
     cpus: 1.0

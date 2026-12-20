@@ -236,7 +236,7 @@ func startRunner(t *testing.T, image string, r replica) {
 	core = strings.Replace(core, "[::]", "host.docker.internal", 1)
 	args := []string{"run", "-d", "--rm", "--add-host=host.docker.internal:host-gateway",
 		"--user", "64198:64198", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-		"--tmpfs", "/work:size=64m,mode=0700,uid=64198,gid=64198", "--tmpfs", "/dev/shm:size=16m",
+		"--tmpfs", "/work:size=64m,mode=0700,uid=64198,gid=64198", "--tmpfs", "/dev/shm:size=16m", "--tmpfs", "/tmp:ro,size=4k",
 		"--pids-limit", "128", "--memory", "1280m", "--cpus", "1",
 		"-e", "CHARTER_RUNNER_URL=" + core, "-e", "CHARTER_RUNNER_INSECURE=1", "-e", "CHARTER_RUNNER_TOKEN=" + tokQA,
 		"-e", "CHARTER_RUNNER_EGRESS_PROBE="}
