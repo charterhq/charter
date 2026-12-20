@@ -25,12 +25,22 @@ import (
 const AppRole = "charter_test_app"
 
 // New is a migrated database of its own for the test, under AppRole; it skips the test without
-// CHARTER_TEST_DATABASE_URL.
+// CHARTER_TEST_DATABASE_URL. AsOwner makes it the pool of the owner instead.
 func New(t *testing.T) *pgxpool.Pool {
 	t.Helper()
-	pool, _ := NewOwned(t)
-	return pool
+	app, owner := NewOwned(t)
+	if os.Getenv(asOwner) == "1" {
+		return owner
+	}
+	return app
 }
+
+const asOwner = "CHARTER_TEST_AS_OWNER"
+
+// AsOwner makes New give the pool of the owner of the schema, which the policies do not hold (a
+// superuser): a test of isolation run so proves the conditions of the queries themselves, the first
+// line, where under AppRole the policies would hide a forgotten one (spec 022).
+func AsOwner(t *testing.T) { t.Setenv(asOwner, "1") }
 
 // NewOwned is New with the pool of the owner of the schema too: what migrations and the tests of
 // migrations do (a superuser, the admin of CHARTER_TEST_DATABASE_URL).

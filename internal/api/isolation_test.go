@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // isolationPending are the routes of the classes own, agent and object the matrix does not call, with
@@ -42,8 +43,17 @@ type isolationCase struct {
 
 // TestIsolationMatrix calls every route of the classes own and agent as the owner of the agent
 // (john), someone else (jane), the platform and a service token. Someone else gets the canonical 404
-// by id and an empty answer by filter; a service token gets 403.
-func TestIsolationMatrix(t *testing.T) {
+// by id and an empty answer by filter; a service token gets 403. It runs under the role of the core,
+// held by the policies, and under the owner of the schema, which they do not hold: there only the
+// conditions of the queries keep the organizations apart (spec 022).
+func TestIsolationMatrix(t *testing.T) { isolationMatrix(t) }
+
+func TestIsolationMatrixAsOwner(t *testing.T) {
+	testdb.AsOwner(t)
+	isolationMatrix(t)
+}
+
+func isolationMatrix(t *testing.T) {
 	p := newIDP(t)
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
