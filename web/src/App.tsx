@@ -45,6 +45,12 @@ type AccountsView = typeof import("./components/Accounts").default;
 let Accounts: AccountsView | undefined;
 let accountsCode: Promise<unknown> | undefined;
 const loadAccounts = () => (accountsCode ??= import("./components/Accounts").then((m) => (Accounts = m.default)));
+// The entitlements of the organization, in the settings, are the platform's too.
+type EntitlementsView = typeof import("./components/Entitlements").default;
+let EntitlementsScreen: EntitlementsView | undefined;
+let entitlementsCode: Promise<unknown> | undefined;
+const loadEntitlementsScreen = () =>
+  (entitlementsCode ??= import("./components/Entitlements").then((m) => (EntitlementsScreen = m.default)));
 // The section "Agents" is every account's (its own agents), loaded the same way.
 type AgentsView = typeof import("./components/agents/Agents").default;
 let Agents: AgentsView | undefined;
@@ -142,6 +148,7 @@ export default function App() {
   useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
   const [, accountsLoaded] = useState(!!Accounts);
+  const [, entitlementsLoaded] = useState(!!EntitlementsScreen);
   const [, agentsLoaded] = useState(!!Agents);
   // the journal is every account's: the runs of its agents; the accounts are the platform's
   useEffect(() => {
@@ -150,6 +157,7 @@ export default function App() {
   }, [d.me]);
   useEffect(() => {
     if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
+    if (d.platform) void loadEntitlementsScreen().then(() => entitlementsLoaded(true));
   }, [d.platform]);
   if (!settled && d.status !== "loading" && !waitModel && (d.status !== "ready" || ((room?.loaded || !d.rooms.length) && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
@@ -293,6 +301,8 @@ export default function App() {
           Journal ? <Journal /> : <Loading />
         ) : view === "accounts" && d.platform ? (
           Accounts ? <Accounts /> : <Loading />
+        ) : view === "settings" && d.platform ? (
+          EntitlementsScreen ? <EntitlementsScreen /> : <Loading />
         ) : view !== "accounts" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
             {t.placeholder[view]}

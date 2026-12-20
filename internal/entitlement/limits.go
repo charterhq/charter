@@ -9,28 +9,27 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Do checks the action of name in tx, the transaction of the action: the switch, then the limits.
+// Do checks the action of name in tx, the transaction of the action: the switches, then the limits.
 // A gauge is counted after the action wrote its row (a new agent, a new member) under a lock of the
 // name in the organization, so two actions at once see each other. A meter adds one to the day of
-// each limited window and sums the window. A refusal is *Denied and nothing of the check stays in
+// each limited scope and sums the windows. A refusal is *Denied and nothing of the check stays in
 // tx: the caller rolls the action back, or keeps it as refused (a run of a schedule).
 func (p *Points) Do(ctx context.Context, tx pgx.Tx, n Name, s Subject) error {
 	if p == nil || n.d == nil {
 		return nil
 	}
-	d := p.decide(ctx, n, s)
-	if !d.Allowed {
-		return &Denied{Entitlement: n.d.Name, Reason: "disabled", Source: "resolver"}
+	a := p.Answer(ctx, n, s)
+	if a.Denied != nil {
+		return a.Denied
 	}
-	limits := p.applicable(n, s, d.Limits)
-	if len(limits) == 0 {
+	if len(a.Bounds) == 0 {
 		return nil
 	}
 	switch n.d.Kind {
 	case Gauge:
-		return p.gauge(ctx, tx, n, s, limits)
+		return p.gauge(ctx, tx, n, s, a.Bounds)
 	case Meter:
-		return p.meter(ctx, tx, n, s, limits, 1)
+		return p.meter(ctx, tx, n, s, a.Bounds, 1)
 	}
 	return nil
 }
@@ -41,17 +40,17 @@ func (p *Points) Within(ctx context.Context, tx pgx.Tx, n Name, s Subject) error
 	if p == nil || n.d == nil {
 		return nil
 	}
-	d := p.decide(ctx, n, s)
-	if !d.Allowed {
-		return &Denied{Entitlement: n.d.Name, Reason: "disabled", Source: "resolver"}
+	a := p.Answer(ctx, n, s)
+	if a.Denied != nil {
+		return a.Denied
 	}
-	for _, l := range p.applicable(n, s, d.Limits) {
-		used, err := windowSum(ctx, tx, n, s, l)
+	for _, b := range a.Bounds {
+		used, err := windowSum(ctx, tx, n, s, b.Limit)
 		if err != nil {
 			return err
 		}
-		if l.N <= 0 || used >= l.N {
-			return &Denied{Entitlement: n.d.Name, Reason: "limit", Source: "resolver", Limit: l.N, Used: used, Period: l.Period, Per: l.Per}
+		if b.N <= 0 || used >= b.N {
+			return b.denied(n, used)
 		}
 	}
 	return nil
@@ -63,69 +62,84 @@ func (p *Points) Record(ctx context.Context, tx pgx.Tx, n Name, s Subject, amoun
 	if p == nil || n.d == nil || n.d.Kind != Meter || amount <= 0 {
 		return nil
 	}
-	limits := p.applicable(n, s, p.decide(ctx, n, s).Limits)
-	for _, l := range limits {
-		if err := addDay(ctx, tx, n, s, l.Per, amount); err != nil {
+	a := p.Answer(ctx, n, s)
+	for _, per := range pers(a.Bounds) {
+		if err := addDay(ctx, tx, n, s, per, amount); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// applicable are the limits that apply to s: of a period and a scope the name allows, with the key of
-// the scope known (a schedule has no account to count by).
-func (p *Points) applicable(n Name, s Subject, limits []Limit) []Limit {
-	var out []Limit
-	for _, l := range limits {
-		if !contains(n.d.Pers, l.Per) || n.d.Kind == Meter && !contains(n.d.Periods, l.Period) || perKey(s, l.Per) == "" {
-			p.log.Warn("entitlement limit does not apply", "entitlement", n.d.Name, "per", l.Per, "period", l.Period)
-			continue
+// pers are the scopes bounds count by, each once and in the order of bounds: a day and a month on one
+// scope count one row.
+func pers(bounds []Bound) []Per {
+	var out []Per
+	for _, b := range bounds {
+		if !contains(out, b.Per) {
+			out = append(out, b.Per)
 		}
-		out = append(out, l)
 	}
 	return out
 }
 
-func (p *Points) gauge(ctx context.Context, tx pgx.Tx, n Name, s Subject, limits []Limit) error {
+// applicable are the bounds that apply to s: of a period and a scope the name allows, with the key of
+// the scope known (a schedule has no account to count by).
+func (p *Points) applicable(n Name, s Subject, bounds []Bound) []Bound {
+	var out []Bound
+	for _, b := range bounds {
+		if !contains(n.d.Pers, b.Per) || n.d.Kind == Meter && !contains(n.d.Periods, b.Period) || perKey(s, b.Per) == "" {
+			p.log.Warn("entitlement limit does not apply", "entitlement", n.d.Name, "per", b.Per, "period", b.Period, "source", b.Source)
+			continue
+		}
+		out = append(out, b)
+	}
+	return out
+}
+
+func (p *Points) gauge(ctx context.Context, tx pgx.Tx, n Name, s Subject, bounds []Bound) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('entitlement:' || $1::text || ':' || $2, 0))`, s.Org, n.d.Name); err != nil {
 		return err
 	}
-	for _, l := range limits {
-		n2, err := n.d.Count(ctx, tx, s, l.Per)
-		if err != nil {
-			return err
+	counted := map[Per]int64{}
+	for _, b := range bounds {
+		n2, ok := counted[b.Per]
+		if !ok {
+			var err error
+			if n2, err = n.d.Count(ctx, tx, s, b.Per); err != nil {
+				return err
+			}
+			counted[b.Per] = n2
 		}
 		// the action is counted already: more than the limit means it is one too many
-		if n2 > l.N {
-			return &Denied{Entitlement: n.d.Name, Reason: "limit", Source: "resolver", Limit: l.N, Used: n2 - 1, Per: l.Per}
+		if n2 > b.N {
+			return b.denied(n, n2-1)
 		}
 	}
 	return nil
 }
 
-func (p *Points) meter(ctx context.Context, tx pgx.Tx, n Name, s Subject, limits []Limit, amount int64) error {
+func (p *Points) meter(ctx context.Context, tx pgx.Tx, n Name, s Subject, bounds []Bound, amount int64) error {
 	// a savepoint: a refusal takes the count back, even when the caller keeps the action as refused
 	sp, err := tx.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = sp.Rollback(ctx) }()
-	// rows in one order (org, then agent, then account): two actions never wait for each other crosswise
-	for _, per := range []Per{PerOrg, PerAgent, PerAccount} {
-		for _, l := range limits {
-			if l.Per != per {
-				continue
-			}
-			if err := addDay(ctx, sp, n, s, l.Per, amount); err != nil {
-				return err
-			}
-			used, err := windowSum(ctx, sp, n, s, l)
-			if err != nil {
-				return err
-			}
-			if used > l.N {
-				return &Denied{Entitlement: n.d.Name, Reason: "limit", Source: "resolver", Limit: l.N, Used: used - amount, Period: l.Period, Per: l.Per}
-			}
+	// rows in one order (org, then agent, then account): two actions never wait for each other
+	// crosswise; each scope is counted once, however many windows bound it
+	for _, per := range pers(bounds) {
+		if err := addDay(ctx, sp, n, s, per, amount); err != nil {
+			return err
+		}
+	}
+	for _, b := range bounds {
+		used, err := windowSum(ctx, sp, n, s, b.Limit)
+		if err != nil {
+			return err
+		}
+		if used > b.N {
+			return b.denied(n, used-amount)
 		}
 	}
 	return sp.Commit(ctx)

@@ -25,6 +25,7 @@ type Points struct {
 	resolver Resolver
 	log      *slog.Logger
 	subs     []Subscriber
+	orgs     *Orgs
 
 	mu    sync.Mutex
 	last  map[cacheKey]*list.Element
@@ -53,43 +54,105 @@ func NewPoints(r Resolver, log *slog.Logger) *Points {
 	return &Points{resolver: r, log: log, last: map[cacheKey]*list.Element{}, order: list.New()}
 }
 
+// WithOrgs gives the points the organizations of the installation: what their admins restrict joins
+// the answer of the resolver, the stricter wins.
+func (p *Points) WithOrgs(o *Orgs) *Points {
+	p.orgs = o
+	return p
+}
+
+// Orgs are the organizations the points know; nil without them.
+func (p *Points) Orgs() *Orgs {
+	if p == nil {
+		return nil
+	}
+	return p.orgs
+}
+
 // Checks says whether the points ask anything: false for no points and for the open resolver
-// without restrictions, so that the open build spends no query on a subject it would allow anyway.
+// without overrides, so that the open build spends no query on a subject it would allow anyway.
 func (p *Points) Checks() bool {
 	if p == nil {
 		return false
 	}
 	_, open := p.resolver.(OSS)
-	return !open
+	return !open || p.orgs.Overridden()
 }
 
-// Allowed says whether the action of name may happen for s: nil, or *Denied. It checks the switch of
-// the name; limits are checked by Do in the transaction of the action. The state of the organization
-// is not checked here: begun runs live on in a paused organization (spec 021, plan Р13).
+// Bound is a limit and who set it: "resolver" or "admin".
+type Bound struct {
+	Limit
+	Source string
+}
+
+// Answer is what may happen for a subject: refused, or allowed under the bounds that apply, in the
+// order they are checked (org, agent, account; the resolver before the admin).
+type Answer struct {
+	Denied *Denied
+	Bounds []Bound
+}
+
+// Allowed says whether the action of name may happen for s: nil, or *Denied. It checks the switches
+// of the resolver and of the admin; limits are checked by Do in the transaction of the action. The
+// state of the organization is not checked here: begun runs live on in a paused organization
+// (spec 021, plan Р13).
 func (p *Points) Allowed(ctx context.Context, n Name, s Subject) error {
-	if p == nil || n.d == nil {
-		return nil
-	}
-	d := p.decide(ctx, n, s)
-	if !d.Allowed {
-		return &Denied{Entitlement: n.d.Name, Reason: "disabled", Source: "resolver"}
-	}
-	if n.d.Kind == Meter {
-		for _, l := range d.Limits {
-			if l.N <= 0 { // a meter limited to nothing is a meter switched off
-				return &Denied{Entitlement: n.d.Name, Reason: "limit", Source: "resolver", Limit: l.N, Period: l.Period, Per: l.Per}
-			}
-		}
+	if d := p.Answer(ctx, n, s).Denied; d != nil {
+		return d
 	}
 	return nil
 }
 
-// Decide is the answer of the resolver for s, with the rules of failure applied.
-func (p *Points) Decide(ctx context.Context, n Name, s Subject) Decision {
+// Answer joins the answer of the resolver, with the rules of failure applied, and the override of the
+// admin of s.Org; the first refusal in the order of plan Р22 stands.
+func (p *Points) Answer(ctx context.Context, n Name, s Subject) Answer {
 	if p == nil || n.d == nil {
-		return Decision{Allowed: true}
+		return Answer{}
 	}
-	return p.decide(ctx, n, s)
+	d := p.decide(ctx, n, s)
+	if !d.Allowed {
+		return Answer{Denied: &Denied{Entitlement: n.d.Name, Reason: "disabled", Source: "resolver"}}
+	}
+	var ov *Override
+	if org := p.orgs.Get(s.Org); org != nil {
+		if o, ok := org.Overrides[n.d.Name]; ok {
+			ov = &o
+		}
+	}
+	if ov != nil && !ov.Enabled {
+		return Answer{Denied: &Denied{Entitlement: n.d.Name, Reason: "disabled", Source: "admin"}}
+	}
+	if ov != nil && ov.AdminOnly && !s.Admin {
+		return Answer{Denied: &Denied{Entitlement: n.d.Name, Reason: "admin_only", Source: "admin"}}
+	}
+	var bounds []Bound
+	for _, per := range []Per{PerOrg, PerAgent, PerAccount} {
+		for _, l := range d.Limits {
+			if l.Per == per {
+				bounds = append(bounds, Bound{l, "resolver"})
+			}
+		}
+		if ov != nil {
+			for _, l := range ov.Limits {
+				if l.Per == per {
+					bounds = append(bounds, Bound{l, "admin"})
+				}
+			}
+		}
+	}
+	if n.d.Kind == Meter {
+		for _, b := range bounds {
+			// a meter limited to nothing is a meter switched off, whatever it would be counted by
+			if b.N <= 0 && contains(n.d.Pers, b.Per) && contains(n.d.Periods, b.Period) {
+				return Answer{Denied: b.denied(n, 0)}
+			}
+		}
+	}
+	return Answer{Bounds: p.applicable(n, s, bounds)}
+}
+
+func (b Bound) denied(n Name, used int64) *Denied {
+	return &Denied{Entitlement: n.d.Name, Reason: "limit", Source: b.Source, Limit: b.N, Used: used, Period: b.Period, Per: b.Per}
 }
 
 // decide asks the resolver in its own goroutine, so that a resolver that does not listen to the

@@ -110,6 +110,9 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
+		if err := loadOrgs(ctx, pool, points, log); err != nil {
+			return err
+		}
 		fsys := os.DirFS(args[1])
 		store, _, err := secretStore(pool, masker, log)
 		if err != nil {
@@ -150,6 +153,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err := db.Migrate(ctx, pool); err != nil {
 			return err
 		}
+		if err := loadOrgs(ctx, pool, points, log); err != nil {
+			return err
+		}
+		go points.Orgs().Run(ctx)
 		drv, store, err := config.Drivers(log, masker.String)
 		if err != nil {
 			return err
@@ -442,4 +449,15 @@ func catalogBase(drv driver.Set) run.CatalogBase {
 	sort.Strings(b.Channels)
 	b.ModelClasses, b.AnyModel = config.ModelClasses()
 	return b
+}
+
+// loadOrgs reads the organizations, their states and overrides, into the points: an action learns
+// them from memory, and a replica rereads them within a second of a change.
+func loadOrgs(ctx context.Context, pool *pgxpool.Pool, points *entitlement.Points, log *slog.Logger) error {
+	orgs, err := entitlement.NewOrgs(ctx, pool, log)
+	if err != nil {
+		return fmt.Errorf("organizations: %w", err)
+	}
+	points.WithOrgs(orgs)
+	return nil
 }

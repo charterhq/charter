@@ -213,6 +213,9 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
 			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
 			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
+			r.Get("/v1/entitlements/overrides", s.listOverrides)
+			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
+			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
 		})
 
 		r.Get("/v1/me", s.me)

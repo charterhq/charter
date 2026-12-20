@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/entitlement"
@@ -50,6 +51,9 @@ type entitlementItem struct {
 	Reason  *string          `json:"reason"`
 	Source  *string          `json:"source"`
 	Limits  []entitlementLim `json:"limits"`
+	// what a limit of the name may be counted over and for: for the screen that sets overrides
+	Periods []string `json:"periods"`
+	Pers    []string `json:"pers"`
 }
 
 type entitlementLim struct {
@@ -57,6 +61,7 @@ type entitlementLim struct {
 	Used   *int64  `json:"used"`
 	Period *string `json:"period"`
 	Per    string  `json:"per"`
+	Source string  `json:"source"`
 }
 
 // entitlements: GET /v1/entitlements[?agent=] – what the caller may do now, by name, for the UI to
@@ -67,12 +72,22 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 	items := []entitlementItem{}
 	for _, n := range entitlement.Names() {
 		d := n.Def()
-		dec := s.Points.Decide(r.Context(), n, sub)
-		it := entitlementItem{Name: d.Name, Kind: d.Kind.String(), Title: d.Title, Allowed: dec.Allowed, Limits: []entitlementLim{}}
-		for _, l := range dec.Limits {
-			lim := entitlementLim{Limit: l.N, Per: string(l.Per)}
+		ans := s.Points.Answer(r.Context(), n, sub)
+		it := entitlementItem{Name: d.Name, Kind: d.Kind.String(), Title: d.Title, Allowed: ans.Denied == nil, Limits: []entitlementLim{},
+			Periods: []string{}, Pers: []string{}}
+		for _, p := range d.Periods {
+			it.Periods = append(it.Periods, string(p))
+		}
+		for _, p := range d.Pers {
+			it.Pers = append(it.Pers, string(p))
+		}
+		if ans.Denied != nil {
+			it.Reason, it.Source = &ans.Denied.Reason, &ans.Denied.Source
+		}
+		for _, b := range ans.Bounds {
+			lim := entitlementLim{Limit: b.N, Per: string(b.Per), Source: b.Source}
 			if c.Org != uuid.Nil {
-				used, err := s.usage().Used(r.Context(), n, sub, l)
+				used, err := s.usage().Used(r.Context(), n, sub, b.Limit)
 				if err != nil {
 					s.Log.Error("entitlements", "err", err)
 					writeErr(w, http.StatusInternalServerError, "internal error")
@@ -80,26 +95,15 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 				}
 				lim.Used = used
 			}
-			if l.Period != "" {
-				p := string(l.Period)
+			if b.Period != "" {
+				p := string(b.Period)
 				lim.Period = &p
 			}
-			if d.Kind == entitlement.Meter && l.N <= 0 {
-				it.Allowed = false
-			}
 			it.Limits = append(it.Limits, lim)
-		}
-		if !it.Allowed {
-			reason, source := "disabled", "resolver"
-			if len(dec.Limits) > 0 && dec.Allowed {
-				reason = "limit"
-			}
-			it.Reason, it.Source = &reason, &source
-		}
-		// a limit reached is not available either: the next action would be refused
-		for _, l := range it.Limits {
-			if it.Allowed && l.Used != nil && *l.Used >= l.Limit {
-				reason, source := "limit", "resolver"
+			// a limit reached is not available either: the next action would be refused; a meter
+			// limited to nothing is switched off
+			if it.Allowed && (d.Kind == entitlement.Meter && b.N <= 0 || lim.Used != nil && *lim.Used >= b.N) {
+				reason, source := "limit", b.Source
 				it.Allowed, it.Reason, it.Source = false, &reason, &source
 			}
 		}
@@ -116,4 +120,76 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 		org["id"], org["name"] = c.Org, name
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"organization": org, "entitlements": items})
+}
+
+// overrides builds the store of what admins restrict; it reads and writes the caller's organization
+// only.
+func (s *Server) overrides() *entitlement.OverrideStore {
+	return &entitlement.OverrideStore{Pool: s.Pool, Orgs: s.Points.Orgs()}
+}
+
+// listOverrides: GET /v1/entitlements/overrides – what the admin of the caller's organization set.
+func (s *Server) listOverrides(w http.ResponseWriter, r *http.Request) {
+	list, err := s.overrides().List(r.Context(), who(r.Context()).Org)
+	if err != nil {
+		s.Log.Error("overrides", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, list)
+}
+
+// putOverride: PUT /v1/entitlements/overrides/{name} {enabled, admin_only, limits} – the override of
+// a name replaced whole.
+func (s *Server) putOverride(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.overrideName(w, r)
+	if !ok {
+		return
+	}
+	var body entitlement.OverrideBody
+	if !readJSON(w, r, &body) {
+		return
+	}
+	ov := body.Override(n.String())
+	if err := n.Check(ov); err != nil {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_override", err.Error())
+		return
+	}
+	c := who(r.Context())
+	ov.SetBy = c.Account
+	ov, err := s.overrides().Put(r.Context(), c.Org, actor(r.Context()), ov)
+	if err != nil {
+		s.Log.Error("override", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, ov)
+}
+
+// deleteOverride: DELETE /v1/entitlements/overrides/{name} – the name as the resolver alone answers.
+func (s *Server) deleteOverride(w http.ResponseWriter, r *http.Request) {
+	n, ok := s.overrideName(w, r)
+	if !ok {
+		return
+	}
+	if err := s.overrides().Delete(r.Context(), who(r.Context()).Org, actor(r.Context()), n.String()); err != nil {
+		s.Log.Error("override", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// overrideName is the name of the path, of the registry, for a caller with an organization.
+func (s *Server) overrideName(w http.ResponseWriter, r *http.Request) (entitlement.Name, bool) {
+	if who(r.Context()).Org == uuid.Nil {
+		writeErrCode(w, http.StatusConflict, "no_organization", "the caller belongs to no organization")
+		return entitlement.Name{}, false
+	}
+	n, ok := entitlement.Lookup(chi.URLParam(r, "name"))
+	if !ok {
+		writeErrCode(w, http.StatusNotFound, "not_found", "no entitlement "+chi.URLParam(r, "name"))
+		return entitlement.Name{}, false
+	}
+	return n, true
 }

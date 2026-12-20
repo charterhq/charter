@@ -26,9 +26,10 @@ var sqlExceptions = map[string]string{
 	"api.go:serviceAccount": "the service account is read once, before there is a scope",
 	"api.go:Handler":        "the health check pings the database and reads nothing",
 	// building a store hands it the pool; the store takes the scope on every call
-	"accounts.go:accounts":  "builds the store of accounts",
-	"agents.go:agents":      "builds the store of agents",
-	"entitlements.go:usage": "builds the store of what limits use; it reads the caller's organization only",
+	"accounts.go:accounts":      "builds the store of accounts",
+	"agents.go:agents":          "builds the store of agents",
+	"entitlements.go:usage":     "builds the store of what limits use; it reads the caller's organization only",
+	"entitlements.go:overrides": "builds the store of overrides; it reads and writes the caller's organization only",
 	// the one check of objects and the streams that ask it again
 	"objects.go:objectVisible": "the one check of objects: access.ObjectVisible",
 	"events.go:hub":            "the event hub listens on its own connection and sends only to streams that passed the check",

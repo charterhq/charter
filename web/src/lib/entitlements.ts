@@ -3,7 +3,9 @@ import { api } from "./api";
 
 // Entitlements are what the installation lets the signed-in person do now (GET /v1/entitlements,
 // spec 021). The core decides; the UI only shows what is not available and why.
-export type EntitlementReason = "disabled" | "limit" | "org_state";
+export type EntitlementReason = "disabled" | "admin_only" | "limit" | "org_state";
+export type Period = "day" | "month";
+export type Limit = { limit: number; period: Period | null; per: string };
 export type Entitlement = {
   name: string;
   kind: "switch" | "gauge" | "meter";
@@ -11,8 +13,32 @@ export type Entitlement = {
   allowed: boolean;
   reason: EntitlementReason | null;
   source: "resolver" | "admin" | null;
-  limits: { limit: number; used: number | null; period: "day" | "month" | null; per: string }[];
+  limits: (Limit & { used: number | null; source: "resolver" | "admin" })[];
+  // what a limit of the name may be counted over and for
+  periods: Period[];
+  pers: string[];
 };
+
+// An override is what the admin of the organization set on a name: it only restricts.
+export type Override = { name: string; enabled: boolean; admin_only: boolean; limits: Limit[]; set_by: string | null; set_at: string };
+
+// entitlementsNow is the list as the core answers it now, for the screen of the platform.
+export async function entitlementsNow(): Promise<Entitlement[]> {
+  return (await api<{ entitlements: Entitlement[] }>("GET", "/entitlements")).entitlements;
+}
+
+export async function overrides(): Promise<Override[]> {
+  return api<Override[]>("GET", "/entitlements/overrides");
+}
+
+// putOverride replaces the override of name whole.
+export async function putOverride(name: string, o: Pick<Override, "enabled" | "admin_only" | "limits">): Promise<Override> {
+  return api<Override>("PUT", `/entitlements/overrides/${encodeURIComponent(name)}`, o);
+}
+
+export async function deleteOverride(name: string): Promise<void> {
+  await api("DELETE", `/entitlements/overrides/${encodeURIComponent(name)}`);
+}
 
 let byName = new Map<string, Entitlement>();
 const listeners = new Set<() => void>();
