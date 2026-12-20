@@ -1,8 +1,11 @@
-# Tools, secrets and scripts
+---
+title: Tools, secrets and scripts
+description: MCP servers, access rules, Vault and sandboxed scripts.
+---
 
 ## Tools and secrets
 
-Agents call MCP servers the installation lists in an integrations file ([`examples/integrations.yaml`](../examples/integrations.yaml)), kept in git of the installation. The core checks every call itself, in one place, for the model loop and for actions alike.
+Agents call MCP servers the installation lists in an integrations file ([`examples/integrations.yaml`](https://github.com/charterhq/charter/tree/main/examples/integrations.yaml)), kept in git of the installation. The core checks every call itself, in one place, for the model loop and for actions alike.
 
 - **Servers.** A server serves the refs it names (`refs: [jira]`) or every other ref (`refs: "*"`, a gateway; one per installation). `read` lists the functions to read by ref: an agent that declares the ref sees them. `agents` limits who uses the server at all (`"*"` by default, `[]` nobody).
 - **Access.** A function with side effects needs access: `{agent, server, ref, functions, via, approval}`. `via: loop` lets the model call it inside its step; `via: action` (default) lets the action of a scenario or a transition call it. `approval: required` (default) runs an action only from a draft a person approved, not a token of the core; `approval: any` runs it without one. An evaluation sees the functions to read only.
@@ -15,7 +18,7 @@ Agents call MCP servers the installation lists in an integrations file ([`exampl
 
 ## Package scripts
 
-A package may carry scripts the model calls as functions: code that counts, parses or reads a system where a model would guess. A script runs on a runner of the installation, in a sandbox, never in the core ([`examples/scripts-demo`](../examples/scripts-demo)).
+A package may carry scripts the model calls as functions: code that counts, parses or reads a system where a model would guess. A script runs on a runner of the installation, in a sandbox, never in the core ([`examples/scripts-demo`](https://github.com/charterhq/charter/tree/main/examples/scripts-demo)).
 
 - **Declaring.** `spec.functions` of the agent names each function: `name`, `description`, `input_schema` (JSON Schema of the arguments), `script: {path}` in the package or `script: {skill, path}` in a skill of a skill source, `runtime` (`python3` in the image of the runner), constant `argv` and `env` (no `CHARTER_*`), `endpoints` and `limits: {timeout, cpu, memory, output}`. A scenario lists `script.<name>` or `script.*` in its `tools`; a script reads only, so it is never the action of a scenario. The folder of the script file, with everything under it, is copied into the version with its digest: UTF-8 text files only, up to `CHARTER_SCRIPTS_MAX_FILES`.
 - **Runners.** `deploy/runner/Dockerfile` builds a runner: the runtime and `charter-runner`, which connects to the listener of the core (`CHARTER_RUNNER_LISTEN`) with the token of its pool and runs one call at a time. `scripts.pools` of the integrations file says whose calls a pool takes; an agent may be in several pools. The compose profile `scripts` runs a runner on an internal network where it reaches agentd and nothing else. Calls queue in Postgres, so any replica of the core may take a call another one queued; the agent served longest ago goes first.

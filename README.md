@@ -80,15 +80,17 @@ The core never names a specific tool. Packages name logical systems, and the ins
 
 ## Documentation
 
+The full guide is at [docs.charterhq.io](https://docs.charterhq.io).
+
 | | |
 |---|---|
-| [Architecture](docs/architecture.md) | the layout of the code and the drivers |
-| [Agent packages](docs/packages.md) | validation, parameters, knowledge, skills, tests, triggers, conversations |
-| [Objects](docs/objects.md) | long-lived work items with stages, approvals and publication |
-| [Journal](docs/journal.md) | runs, steps, results and ratings |
-| [Tools, secrets and scripts](docs/tools.md) | MCP servers, access rules, Vault, sandboxed scripts |
-| [People and rights](docs/access.md) | login, accounts, owners, tokens |
-| [Running Charter](docs/operations.md) | model provider, commands, agent console, settings |
+| [Architecture](https://docs.charterhq.io/architecture/) | the layout of the code and the drivers |
+| [Agent packages](https://docs.charterhq.io/packages/) | validation, parameters, knowledge, skills, tests, triggers, conversations |
+| [Objects](https://docs.charterhq.io/objects/) | long-lived work items with stages, approvals and publication |
+| [Journal](https://docs.charterhq.io/journal/) | runs, steps, results and ratings |
+| [Tools, secrets and scripts](https://docs.charterhq.io/tools/) | MCP servers, access rules, Vault, sandboxed scripts |
+| [People and rights](https://docs.charterhq.io/access/) | login, accounts, owners, tokens |
+| [Running Charter](https://docs.charterhq.io/operations/) | model provider, commands, agent console, settings |
 
 ## Contributing
 

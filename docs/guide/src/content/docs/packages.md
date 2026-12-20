@@ -1,4 +1,7 @@
-# Agent packages
+---
+title: Agent packages
+description: Validation, parameters, knowledge, skills, tests, triggers and conversations.
+---
 
 ## Validate a package
 

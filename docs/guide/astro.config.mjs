@@ -1,0 +1,24 @@
+// @ts-check
+import { defineConfig } from 'astro/config'
+import starlight from '@astrojs/starlight'
+
+export default defineConfig({
+  site: 'https://docs.charterhq.io',
+  integrations: [
+    starlight({
+      title: 'Charter',
+      description: 'Documentation for Charter, a self-hosted platform for AI agents you can trust with real work.',
+      social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/charterhq/charter' }],
+      editLink: { baseUrl: 'https://github.com/charterhq/charter/edit/main/docs/guide/' },
+      customCss: ['./src/styles/charter.css'],
+      components: {
+        PageTitle: './src/components/PageTitle.astro',
+      },
+      sidebar: [
+        { label: 'Get started', items: ['index'] },
+        { label: 'Agents', items: ['packages', 'objects', 'tools', 'journal'] },
+        { label: 'Self-hosting', items: ['operations', 'access', 'architecture'] },
+      ],
+    }),
+  ],
+})

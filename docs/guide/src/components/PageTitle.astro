@@ -1,0 +1,13 @@
+---
+import CopyPage from './CopyPage.astro'
+
+const { entry } = Astro.locals.starlightRoute
+// Every page has a Markdown twin at /<page>.md, for "Copy page" and for AI assistants.
+const markdown = entry.id === 'index' ? '/index.md' : `/${entry.id}.md`
+---
+
+<div class="charter-title-row">
+  <h1 id="_top">{entry.data.title}</h1>
+  <CopyPage {markdown} />
+</div>
+{entry.data.description && <p class="charter-lead">{entry.data.description}</p>}

@@ -41,3 +41,11 @@ bin/
 web/node_modules/
 internal/webui/dist/*
 !internal/webui/dist/.gitkeep
+
+# The guide and the landing page
+docs/guide/node_modules/
+docs/guide/dist/
+docs/guide/.astro/
+site/node_modules/
+site/dist/
+site/.astro/

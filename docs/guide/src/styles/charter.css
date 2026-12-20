@@ -1,0 +1,32 @@
+/* Charter's tokens over Starlight's. The brand is not settled yet: these are placeholders. */
+:root {
+  --charter-radius: 6px;
+  --charter-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+}
+:root[data-theme='light'] {
+  --charter-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+}
+
+.charter-title-row {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 1rem;
+}
+.charter-title-row h1 {
+  margin: 0;
+  font-size: var(--sl-text-h1);
+  line-height: var(--sl-line-height-headings);
+  font-weight: 600;
+  color: var(--sl-color-white);
+}
+.charter-lead {
+  margin-top: 0.5rem;
+  font-size: var(--sl-text-lg);
+  color: var(--sl-color-gray-2);
+}
+@media (max-width: 50rem) {
+  .charter-title-row {
+    flex-direction: column;
+  }
+}

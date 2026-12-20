@@ -1,4 +1,7 @@
-# Journal
+---
+title: Journal
+description: Runs, steps, results and ratings that every agent leaves behind.
+---
 
 Every run records its stages and the steps inside them: calls of the model and of tools, the action, the delivery of the answer. A step has its status, error, time and, for a model call, tokens and cost. Errors are masked: the keys, tokens and passwords of the settings never reach the journal.
 

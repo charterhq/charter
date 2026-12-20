@@ -1,4 +1,7 @@
-# Architecture
+---
+title: Architecture
+description: How the core, the drivers and the code are laid out.
+---
 
 Charter owns the contract and every run. Existing tools plug in as drivers behind Charter interfaces: an orchestrator for triggers, an LLM gateway for models, MCP servers for tools, Git as the source of truth, a chat for people, a store for the journal.
 

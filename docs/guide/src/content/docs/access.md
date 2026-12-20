@@ -1,4 +1,7 @@
-# People and rights
+---
+title: People and rights
+description: Log in, accounts, owners and API tokens.
+---
 
 Drivers, CI and `agentctl` call the API with bearer tokens from `CHARTER_API_TOKENS`. People log in through OpenID Connect (Keycloak or another provider): the code flow with PKCE, the core is a confidential client.
 

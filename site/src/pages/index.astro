@@ -1,0 +1,171 @@
+---
+import Base from '../layouts/Base.astro'
+
+const features = [
+  ['Agents as code', 'A package lives in git, has versions and goes through review like any other code.'],
+  ['One path for every run', 'Every run goes through the same ten steps: accept, filter duplicates, prepare, model, validate, check, approve, act, respond, record.'],
+  ['People decide', 'An approval is bound to the exact parameters of the action. If the draft changes, the old approval is void.'],
+  ['Limits that hold', 'Budgets of time, steps, tokens and runs per day stop a run. A kill switch stops an agent at once.'],
+  ['A journal of everything', 'Every model call, tool call, token and dollar, as a tree and a timeline.'],
+  ['Your stack', 'Any OpenAI-compatible model, tools over MCP, Postgres. ClickHouse, Mattermost, Vault and OpenID Connect when you need them.'],
+]
+const start = `git clone https://github.com/charterhq/charter && cd charter
+cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
+docker compose -f deploy/compose/quickstart.yml up -d`
+---
+
+<Base
+  title="Charter – run AI agents you can trust with real work"
+  description="Charter is a self-hosted, open-source platform for AI agents: packages in git, one path for every run, approvals by people, hard budgets and a journal of every step."
+>
+  <header class="wrap bar">
+    <strong>Charter</strong>
+    <nav>
+      <a href="https://docs.charterhq.io/">Docs</a>
+      <a href="https://github.com/charterhq/charter">GitHub</a>
+    </nav>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <h1>Run AI agents you can trust with real work</h1>
+      <p class="lead">
+        Charter is a self-hosted platform for AI agents. You describe an agent as a package: what it does, when it starts,
+        which tools it may use and what needs a person's approval. Charter runs it the same way every time and records every step.
+      </p>
+      <div class="actions">
+        <a class="button" href="https://docs.charterhq.io/">Read the docs</a>
+        <a class="button ghost" href="https://github.com/charterhq/charter">View on GitHub</a>
+      </div>
+    </section>
+
+    <section>
+      <h2>Why Charter</h2>
+      <ul class="grid">
+        {features.map(([title, text]) => <li><h3>{title}</h3><p>{text}</p></li>)}
+      </ul>
+    </section>
+
+    <section>
+      <h2>Start in three commands</h2>
+      <p>You need Docker and an OpenAI-compatible model provider. Fill in the provider, an API token and a Postgres password in <code>quickstart.env</code> before the last command.</p>
+      <pre><code>{start}</code></pre>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <span>Charter is open source under the GNU AGPL v3.</span>
+    <nav>
+      <a href="https://docs.charterhq.io/">Docs</a>
+      <a href="https://github.com/charterhq/charter">GitHub</a>
+      <a href="https://github.com/charterhq/charter/blob/main/LICENSE">License</a>
+    </nav>
+  </footer>
+</Base>
+
+<style>
+  .wrap {
+    max-width: 68rem;
+    margin: 0 auto;
+    padding: 0 1.5rem;
+  }
+  .bar,
+  footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding-block: 1.25rem;
+  }
+  nav {
+    display: flex;
+    gap: 1.25rem;
+  }
+  nav a {
+    color: var(--muted);
+    text-decoration: none;
+  }
+  nav a:hover {
+    color: var(--fg);
+  }
+  .hero {
+    padding-block: 5rem 3rem;
+  }
+  h1 {
+    max-width: 18ch;
+    margin: 0;
+    font-size: clamp(2.25rem, 6vw, 3.75rem);
+    line-height: 1.05;
+    letter-spacing: -0.02em;
+  }
+  .lead {
+    max-width: 60ch;
+    color: var(--muted);
+    font-size: 1.125rem;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.75rem;
+    margin-top: 2rem;
+  }
+  .button {
+    display: inline-flex;
+    align-items: center;
+    height: 2.75rem;
+    padding: 0 1.25rem;
+    border: 1px solid var(--fg);
+    border-radius: var(--radius);
+    background: var(--fg);
+    color: var(--bg);
+    font-weight: 500;
+    text-decoration: none;
+  }
+  .button.ghost {
+    border-color: var(--line);
+    background: none;
+    color: var(--fg);
+  }
+  section {
+    padding-block: 2rem;
+  }
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(18rem, 1fr));
+    gap: 1rem;
+    padding: 0;
+    list-style: none;
+  }
+  .grid li {
+    padding: 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  .grid h3 {
+    margin: 0 0 0.5rem;
+    font-size: 1rem;
+  }
+  .grid p {
+    margin: 0;
+    color: var(--muted);
+  }
+  pre {
+    overflow-x: auto;
+    padding: 1rem 1.25rem;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    background: var(--code);
+  }
+  footer {
+    margin-top: 3rem;
+    border-top: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.875rem;
+  }
+  @media (max-width: 40rem) {
+    footer {
+      flex-direction: column;
+      align-items: flex-start;
+    }
+  }
+</style>

@@ -1,4 +1,7 @@
-# Objects
+---
+title: Objects
+description: Long-lived work items with stages, approvals and publication.
+---
 
 An agent with `memory: object` works on business objects that the core keeps: a draft agent and its brief for an intake agent, say. `spec.object` in the card names the JSON Schema of the object state, a template of the first message of a conversation and the stages people see:
 

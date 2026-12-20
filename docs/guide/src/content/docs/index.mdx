@@ -1,0 +1,46 @@
+---
+title: Charter
+description: Run AI agents you can trust with real work.
+---
+
+import { LinkCard, CardGrid, Steps } from '@astrojs/starlight/components'
+
+Charter is a self-hosted platform for AI agents. You describe an agent as a package: what it does, when it starts, which tools it may use and what needs a person's approval. Charter runs it the same way every time and records every step.
+
+:::caution[Early stage]
+The API and the package format may still change before 1.0.
+:::
+
+## Quick start
+
+You need Docker and an OpenAI-compatible model provider.
+
+<Steps>
+
+1. Clone the repository and copy the settings:
+
+   ```sh
+   git clone https://github.com/charterhq/charter && cd charter
+   cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
+   ```
+
+2. Fill in `deploy/compose/quickstart.env`: the provider address, key and model, an API token and a Postgres password.
+
+3. Start Charter:
+
+   ```sh
+   docker compose -f deploy/compose/quickstart.yml up -d
+   ```
+
+4. Open http://127.0.0.1:8080/ui/, sign in with the API token, press **Create an agent** and describe the job.
+
+</Steps>
+
+## Read next
+
+<CardGrid>
+  <LinkCard title="Agent packages" href="/packages/" description="Validation, parameters, knowledge, skills, tests, triggers and conversations." />
+  <LinkCard title="Running Charter" href="/operations/" description="Model provider, commands, the agent console and settings." />
+  <LinkCard title="Tools, secrets and scripts" href="/tools/" description="MCP servers, access rules, Vault and sandboxed scripts." />
+  <LinkCard title="Architecture" href="/architecture/" description="How the core, the drivers and the code are laid out." />
+</CardGrid>
