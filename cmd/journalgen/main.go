@@ -53,6 +53,7 @@ func main() {
 	errShare := flag.Float64("errors", 0.08, "the share of finished runs that failed with an error text (spec 018: 0.05 and 0.3)")
 	nObjects := flag.Int("objects", 0, "after filling: objects with titles, members and archived ones; runs get their keys (spec 018)")
 	orgs := flag.Int("orgs", 1, "organizations the agents spread over, the default one first (spec 022)")
+	orgName := flag.String("org", "", "with -measure: the organization measured, by slug or id (the default one)")
 	flag.Parse()
 	ctx := tenant.With(context.Background(), everything.Org())
 	pool, err := db.Open(ctx, *dbURL, 8)
@@ -60,6 +61,15 @@ func main() {
 		log.Fatal(err)
 	}
 	defer pool.Close()
+	if *orgName != "" {
+		var id uuid.UUID
+		if err := pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT id FROM organizations WHERE slug = $1 OR id::text = $1`,
+			*orgName).Scan(&id); err != nil {
+			log.Fatalf("-org %s: %v", *orgName, err)
+		}
+		everything = everything.In(id)
+		ctx = tenant.With(context.Background(), id)
+	}
 	if *measure && *searchOnly {
 		if err := measureSearch(ctx, pool); err != nil {
 			log.Fatal(err)

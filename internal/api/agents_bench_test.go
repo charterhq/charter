@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // BenchmarkAgentsList measures GET /v1/agents (spec 012, T011) on a stand filled by journalgen:
@@ -45,7 +46,7 @@ func BenchmarkAgentsList(b *testing.B) {
 	owners := map[string]uuid.UUID{}
 	for _, name := range []string{"bench-one", "bench-many"} {
 		var id uuid.UUID
-		if err := pool.QueryRow(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', $1, $1)
+		if err := pool.QueryRow(tenant.System(ctx, tenant.Login), `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', $1, $1)
 			ON CONFLICT (issuer, subject) DO UPDATE SET username = excluded.username RETURNING id`, name).Scan(&id); err != nil {
 			b.Fatal(err)
 		}

@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/jackc/pgx/v5/pgxpool"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,6 +14,10 @@ import (
 	"syscall"
 	"time"
 	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/access"
@@ -33,6 +36,7 @@ import (
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 	"github.com/charterhq/charter/internal/trial"
 )
@@ -103,20 +107,26 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	case "migrate":
 		return migrate(ctx, pool, url)
 	case "apply":
-		if len(args) < 2 {
-			return errors.New("usage: agentd apply <package-dir> [git-sha]")
+		orgArg, rest := orgFlag(args[1:])
+		if len(rest) < 1 {
+			return errors.New("usage: agentd apply <package-dir> [git-sha] [--org <slug or id>]")
 		}
 		sha := "local"
-		if len(args) > 2 {
-			sha = args[2]
+		if len(rest) > 1 {
+			sha = rest[1]
 		}
 		if err := migrate(ctx, pool, url); err != nil {
 			return err
 		}
+		org, err := orgOf(ctx, pool, orgArg)
+		if err != nil {
+			return err
+		}
+		ctx := tenant.With(ctx, org) // the agent is of this organization
 		if err := loadOrgs(ctx, pool, points, log); err != nil {
 			return err
 		}
-		fsys := os.DirFS(args[1])
+		fsys := os.DirFS(rest[0])
 		store, _, err := secretStore(pool, masker, log)
 		if err != nil {
 			return err
@@ -520,4 +530,36 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
 			"set CHARTER_MIGRATE_DATABASE_URL to the owner of the schema (README, Roles of the database)")
 	}
 	return nil
+}
+
+// orgFlag takes --org <value> (or --org=<value>) out of args: the organization a command acts in.
+func orgFlag(args []string) (string, []string) {
+	var org string
+	var rest []string
+	for i := 0; i < len(args); i++ {
+		switch a := args[i]; {
+		case a == "--org" && i+1 < len(args):
+			org = args[i+1]
+			i++
+		case strings.HasPrefix(a, "--org="):
+			org = strings.TrimPrefix(a, "--org=")
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return org, rest
+}
+
+// orgOf is the organization named by its slug or id; empty – the default organization (spec 022).
+func orgOf(ctx context.Context, pool *pgxpool.Pool, name string) (uuid.UUID, error) {
+	if name == "" {
+		return tenant.DefaultOrg, nil
+	}
+	var id uuid.UUID
+	err := pool.QueryRow(tenant.System(ctx, tenant.Installation),
+		`SELECT id FROM organizations WHERE slug = $1 OR id::text = $1`, name).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("--org %s: no such organization", name)
+	}
+	return id, err
 }

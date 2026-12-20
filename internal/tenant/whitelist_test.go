@@ -36,7 +36,8 @@ var allowed = map[string][]string{
 		"internal/run/steps.go",          // Work: the outbox of the journal
 		"internal/scripts/listener.go",   // Work: a runner takes calls of every organization
 		"internal/scripts/service.go",    // Cleanup, Installation: old calls, the status of runners
-		"cmd/journalgen/main.go",         // Login: the accounts of the owners of the measures
+		"cmd/journalgen/main.go",         // Login, Installation: accounts of the measures, the organization of -org
+		"cmd/agentd/main.go",             // Installation: the organization of --org
 		"cmd/journalgen/objects.go",      // Login: the accounts of the measures of the search
 	},
 	"Keep": {},
@@ -57,7 +58,8 @@ var allowed = map[string][]string{
 		"internal/run/schedule.go",  // the schedules of each organization are launched in it
 		"internal/scripts/proxy.go", // the proxy of a call writes in the organization of the call
 		"internal/testdb/testdb.go",
-		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization
+		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization or of -org
+		"cmd/agentd/main.go",     // agentd apply works in the organization of --org
 	},
 }
 
