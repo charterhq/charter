@@ -7,7 +7,8 @@ import "./cube.css";
 // its sides shaded by a light, its outline rounded; the face lives on a side and follows the turns.
 // One shared animation loop drives every cube on screen; a cube off screen, on a hidden tab, under
 // reduced motion, in a still state (stopped, no data) or asked to stand still is drawn once and not
-// animated; the rest rest between their moves (see SETTLE below).
+// animated; the rest rest between their moves (see SETTLE below). The site draws the same cube with a copy
+// of this geometry (site/src/scripts/cube-geometry.ts): change them together.
 
 export type CubeState = "idle" | "working" | "waiting" | "broken" | "stopped" | "paused" | "unknown" | "done";
 
