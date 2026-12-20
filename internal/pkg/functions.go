@@ -232,6 +232,18 @@ func (p *Package) compileFunctions(tools []string) []driver.ScriptFunction {
 			Argv: f.Argv, Env: f.Env, Endpoints: f.Endpoints, Integration: f.Integration, Limits: lim, Skill: f.Script.Skill, Path: f.Script.Path,
 			Entry: path.Base(f.Script.Path), Files: files, Digest: ScriptDigest(files)}
 		sf.FromPackage = true
+		for _, in := range p.Agent.Spec.Integrations {
+			if in.Name == f.Integration {
+				auth, _ := json.Marshal(in.Auth)
+				si := &driver.ScriptIntegration{Name: in.Name, Auth: auth, OpsDigest: OpsDigest(in)}
+				for _, op := range in.Operations {
+					if op.Kind == "read" {
+						si.Prefixes = append(si.Prefixes, op.Prefix)
+					}
+				}
+				sf.Access = si
+			}
+		}
 		for _, sk := range p.SkillFiles {
 			if sk.Name == f.Script.Skill && sk.Source != "" {
 				sf.FromPackage, sf.Commit = false, sk.Commit

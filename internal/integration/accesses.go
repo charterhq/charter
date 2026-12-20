@@ -2,7 +2,11 @@ package integration
 
 import (
 	"context"
+	"encoding/base64"
 	"encoding/json"
+	"errors"
+	"net/url"
+	"regexp"
 	"strings"
 
 	"github.com/charterhq/charter/internal/secret"
@@ -106,3 +110,103 @@ func (s *Snapshot) accessRefs() []secret.Ref {
 	}
 	return out
 }
+
+// AccessAuth is the way in of an access: the auth of the integration when the access was entered.
+type AccessAuth struct {
+	Type     string `json:"type"`
+	Header   string `json:"header,omitempty"`
+	Scheme   string `json:"scheme,omitempty"`
+	Template string `json:"template,omitempty"`
+	Username string `json:"username,omitempty"`
+	Param    string `json:"param,omitempty"`
+	Base     string `json:"base,omitempty"`
+	Fields   []struct {
+		Name   string `json:"name"`
+		Secret *bool  `json:"secret,omitempty"`
+	} `json:"fields,omitempty"`
+}
+
+// Put is what the core puts into a request of an access: a header, a base of the path, a query
+// parameter. Its values hold secrets: never into a journal or a log.
+type Put struct {
+	Header, Value     string
+	Base              string
+	Param, ParamValue string
+}
+
+var fieldRef = regexp.MustCompile(`\{([a-z][a-z0-9_]{0,15})\}`)
+
+// ErrAuth is an access whose way in or values do not make a request.
+var ErrAuth = errors.New("integration: the access does not make a request")
+
+// Put builds what goes into a request from the values of the fields of the access: the secret ones the
+// caller read from the store, the plain ones of the access.
+func (a *IntegrationAccess) Put(secrets map[string]string) (Put, error) {
+	var auth AccessAuth
+	if err := json.Unmarshal(a.Auth, &auth); err != nil {
+		return Put{}, ErrAuth
+	}
+	values := map[string]string{}
+	for k, v := range a.Fields {
+		values[k] = v
+	}
+	for k, v := range secrets {
+		values[k] = v
+	}
+	bad := false
+	fill := func(s string, enc func(string) string) string {
+		return fieldRef.ReplaceAllStringFunc(s, func(m string) string {
+			v, ok := values[m[1:len(m)-1]]
+			if !ok || v == "" {
+				bad = true
+			}
+			return enc(v)
+		})
+	}
+	raw := func(s string) string { return s }
+	var p Put
+	switch auth.Type {
+	case "header":
+		p.Header = auth.Header
+		if auth.Template != "" {
+			p.Value = fill(auth.Template, raw)
+		} else {
+			p.Value = strings.TrimSpace(auth.Scheme + " " + values["key"])
+			bad = bad || values["key"] == ""
+		}
+	case "basic":
+		user := auth.Username
+		if user == "" {
+			user = values["username"]
+		}
+		bad = bad || user == "" || values["key"] == ""
+		p.Header, p.Value = "Authorization", "Basic "+base64.StdEncoding.EncodeToString([]byte(user+":"+values["key"]))
+	case "query":
+		p.Param, p.ParamValue = auth.Param, values["key"]
+		bad = bad || values["key"] == ""
+	case "path":
+		p.Base = fill(auth.Base, url.PathEscape)
+	default:
+		return Put{}, ErrAuth
+	}
+	if bad || strings.ContainsAny(p.Value, "\r\n\x00") {
+		return Put{}, ErrAuth
+	}
+	return p, nil
+}
+
+// SameAuth says whether two ways in are the same: an access counts only for the way it was entered with.
+func SameAuth(a, b json.RawMessage) bool {
+	canon := func(raw json.RawMessage) string {
+		var v any
+		if json.Unmarshal(raw, &v) != nil {
+			return "\x00"
+		}
+		out, _ := json.Marshal(v) // maps marshal with sorted keys
+		return string(out)
+	}
+	return canon(a) == canon(b)
+}
+
+// SecretFields are the secret fields of the way in of the access.
+func (a *IntegrationAccess) SecretFields() []string { return a.secretFields() }

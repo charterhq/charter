@@ -242,7 +242,7 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	}
 	cancelled, stop := s.subscribe(chanCancel, id)
 	defer stop()
-	net := s.newNet(rc, agent, b.Endpoints)
+	net := s.newNet(rc, agent, b.Endpoints, b.Integration)
 	defer net.stop()
 	deadline := time.NewTimer(time.Duration(limits.TimeoutMS)*time.Millisecond + 10*time.Second)
 	defer deadline.Stop()

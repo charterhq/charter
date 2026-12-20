@@ -54,6 +54,11 @@ type Service struct {
 
 	httpOnce   sync.Once
 	httpClient *http.Client
+	// AccessRate is CHARTER_ACCESS_RATE: requests an hour of one access of an integration (spec 019).
+	AccessRate int
+	guards     map[string]*http.Client // clients of integrations by the policy of the installation
+	budgetOnce sync.Once
+	budgets    *accessBudget
 
 	mu      sync.Mutex
 	waiters map[string][]chan struct{} // by call id: done or cancel
@@ -164,6 +169,18 @@ type bundle struct {
 	Limits    runnerproto.Limits  `json:"limits"`
 	Endpoints []string            `json:"endpoints,omitempty"`
 	Digest    string              `json:"digest"`
+	// Integration is the integration the script reads through and the access the caller checked: the
+	// proxy reads only with this access, within these prefixes.
+	Integration *bundleIntegration `json:"integration,omitempty"`
+}
+
+// bundleIntegration is an integration of a call: the version's way in and prefixes, the access checked.
+type bundleIntegration struct {
+	Name      string          `json:"name"`
+	AccessID  string          `json:"access_id"`
+	Auth      json.RawMessage `json:"auth"`
+	Prefixes  []string        `json:"prefixes"`
+	OpsDigest string          `json:"ops_digest"`
 }
 
 // limits are the limits of a call: the function's within the ceilings, the defaults where it names none.
@@ -194,10 +211,24 @@ func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.Scrip
 	for _, c := range clamped {
 		out.Events = append(out.Events, tools.ScriptEvent{Kind: "tool.script_limit_clamped", Data: map[string]any{"limit": c}})
 	}
+	bd := bundle{Entry: fn.Entry, Files: fn.Files, Argv: fn.Argv, Env: fn.Env, Limits: lim, Endpoints: fn.Endpoints, Digest: fn.Digest}
+	if fn.Integration != "" {
+		bi, why, err := s.integrationOf(ctx, sc.Agent, fn)
+		if err != nil {
+			return out, err
+		}
+		if bi == nil {
+			out.Failure, out.Text = "integration_unavailable", why
+			out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptDenied,
+				Data: map[string]any{"endpoint": fn.Integration, "reason": DenyAccess}})
+			return out, nil
+		}
+		bd.Integration, bd.Endpoints = bi, []string{fn.Integration}
+	}
 	if !s.runnerThere(ctx, pools, fn.Runtime) {
 		return s.missing(out, fn, pools), nil
 	}
-	b, err := json.Marshal(bundle{Entry: fn.Entry, Files: fn.Files, Argv: fn.Argv, Env: fn.Env, Limits: lim, Endpoints: fn.Endpoints, Digest: fn.Digest})
+	b, err := json.Marshal(bd)
 	if err != nil {
 		return out, err
 	}
@@ -457,3 +488,36 @@ func (s *Service) Status(ctx context.Context) (Status, error) {
 }
 
 var errNoCall = errors.New("no call")
+
+// integrationOf checks the access of an agent to the integration of a function: entered by the owner of
+// the agent, with the way in of the version, agreed to its operations, not refused. nil and why not – the
+// text the model gets.
+func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.ScriptFunction) (*bundleIntegration, string, error) {
+	spec := fn.Access
+	if spec == nil {
+		return nil, "the integration " + fn.Integration + " is not in this version", nil
+	}
+	a := s.live().IntegrationAccessOf(agent, fn.Integration)
+	switch {
+	case a == nil:
+		return nil, "nobody connected " + fn.Integration + " yet: the owner of the agent enters the access", nil
+	case !integration.SameAuth(a.Auth, spec.Auth):
+		return nil, "the access to " + fn.Integration + " was entered for another way in: the owner enters it again", nil
+	case a.OpsDigest != spec.OpsDigest:
+		return nil, "the owner of the agent has not agreed to what this version reads in " + fn.Integration, nil
+	case a.State != "ok":
+		return nil, fn.Integration + " refused the key: the owner of the agent enters it again", nil
+	}
+	var owner string
+	err := s.pool.QueryRow(ctx, `SELECT owner_id::text FROM agents WHERE name = $1`, agent).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, "the agent is not published: an access counts for an agent of its owner", nil
+	}
+	if err != nil {
+		return nil, "", err
+	}
+	if owner != a.Owner {
+		return nil, "the access to " + fn.Integration + " was entered by another owner: the owner of the agent enters it again", nil
+	}
+	return &bundleIntegration{Name: fn.Integration, AccessID: a.ID, Auth: spec.Auth, Prefixes: spec.Prefixes, OpsDigest: spec.OpsDigest}, "", nil
+}

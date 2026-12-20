@@ -343,8 +343,10 @@ type ScriptFunction struct {
 	Env         map[string]string `json:"env,omitempty"`
 	Endpoints   []string          `json:"endpoints,omitempty"`
 	// Integration is the integration of spec.integrations the script reads through; not with Endpoints.
-	Integration string       `json:"integration,omitempty"`
-	Limits      ScriptLimits `json:"limits"`
+	Integration string `json:"integration,omitempty"`
+	// Access is that integration as the version has it: what the core checks the access against.
+	Access *ScriptIntegration `json:"access,omitempty"`
+	Limits ScriptLimits       `json:"limits"`
 	// Skill and Path name the script: a skill of the agent and a path in its folder, or a path in the
 	// package; Commit is the commit of a skill of a skill source.
 	Skill  string `json:"skill,omitempty"`
@@ -359,6 +361,15 @@ type ScriptFunction struct {
 	FromPackage bool `json:"from_package,omitempty"`
 	// FromObject: the version was published from an object.
 	FromObject bool `json:"from_object,omitempty"`
+}
+
+// ScriptIntegration is an integration of the version a script reads through: the way the key goes in,
+// the prefixes of its operations and their digest. The address and the key are the owner's access.
+type ScriptIntegration struct {
+	Name      string          `json:"name"`
+	Auth      json.RawMessage `json:"auth"`
+	Prefixes  []string        `json:"prefixes"`
+	OpsDigest string          `json:"ops_digest"`
 }
 
 // ScriptFile is a text file of the folder of a script.

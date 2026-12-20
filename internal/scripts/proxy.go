@@ -30,6 +30,11 @@ const (
 	DenyTotal       = "limit:total"
 	DenyTimeout     = "timeout"
 	DenyUpstream    = "upstream"
+	// Reasons of a request through an integration (spec 019).
+	DenyOperation = "operation"
+	DenyAccess    = "access"
+	DenyPrivate   = "private_network"
+	DenyBudget    = "budget"
 )
 
 // Constants of the proxy: a request target and its query.
@@ -75,6 +80,7 @@ type netCall struct {
 	rc        *conn
 	agent     string
 	endpoints []string
+	integ     *bundleIntegration
 	ctx       context.Context
 	cancel    context.CancelFunc
 	wg        sync.WaitGroup
@@ -90,9 +96,9 @@ type netCall struct {
 	final    *NetReport
 }
 
-func (s *Service) newNet(rc *conn, agent string, endpoints []string) *netCall {
+func (s *Service) newNet(rc *conn, agent string, endpoints []string, integ *bundleIntegration) *netCall {
 	ctx, cancel := context.WithCancel(rc.ctx)
-	return &netCall{s: s, rc: rc, agent: agent, endpoints: endpoints, ctx: ctx, cancel: cancel, stats: map[string]*NetEndpoint{}}
+	return &netCall{s: s, rc: rc, agent: agent, endpoints: endpoints, integ: integ, ctx: ctx, cancel: cancel, stats: map[string]*NetEndpoint{}}
 }
 
 // take starts serving a request frame; an id that does not grow breaks the protocol.
@@ -172,6 +178,10 @@ func (n *netCall) serve(f runnerproto.Frame) {
 		n.deny(f, DenyEndpoint)
 		return
 	}
+	if n.integ != nil && f.Endpoint == n.integ.Name {
+		n.serveIntegration(f)
+		return
+	}
 	snap := n.s.live()
 	e := snap.Endpoints[f.Endpoint]
 	if e == nil || !e.Admits(n.agent) {
@@ -246,11 +256,18 @@ func (n *netCall) serve(f runnerproto.Frame) {
 		return
 	}
 	defer func() { _ = resp.Body.Close() }()
+	n.respond(f, resp, func(loc string) (string, bool) { return n.relocate(e, req.URL, loc) })
+}
+
+// respond passes an answer of a system on to the script: the headers it may see, a Location only as
+// reloc gives it, within the limits of a response and of the call.
+func (n *netCall) respond(f runnerproto.Frame, resp *http.Response, reloc func(string) (string, bool)) {
+	cfg := n.s.cfg
 	headers := [][2]string{}
 	for _, name := range responseHeaders {
 		for _, v := range resp.Header.Values(name) {
 			if name == "Location" {
-				loc, ok := n.relocate(e, req.URL, v)
+				loc, ok := reloc(v)
 				if !ok {
 					continue
 				}
