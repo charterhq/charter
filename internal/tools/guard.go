@@ -7,6 +7,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/google/uuid"
 	"log/slog"
 	"strings"
 	"sync"
@@ -25,6 +27,8 @@ const maxErrorText = 2000
 
 // Config of a Guard.
 type Config struct {
+	// Points are the action points of entitlements (spec 021): tools.call; nil allows everything.
+	Points *entitlement.Points
 	// Live is the registry of the replica; nil is an empty registry.
 	Live *integration.Live
 	// Store reads the keys of servers.
@@ -115,6 +119,27 @@ func declared(s driver.ToolScope, tool string) bool {
 	return false
 }
 
+// ReasonEntitlement is the reason of a refusal by the entitlement tools.call.
+const ReasonEntitlement = "entitlement"
+
+// entitled asks tools.call for a run: the first gate of a call, before functions, scripts and
+// integrations part. A scope without an organization (an evaluation, a check before a run) is not a
+// run and is not asked.
+func (g *Guard) entitled(ctx context.Context, s driver.ToolScope, tool string, events bool) error {
+	if !g.cfg.Points.Checks() || s.Org == uuid.Nil {
+		return nil
+	}
+	err := g.cfg.Points.Allowed(ctx, entitlement.ToolsCall, entitlement.Subject{Org: s.Org, Account: s.Owner, Admin: s.OwnerAdmin, Agent: s.Agent})
+	var d *entitlement.Denied
+	if errors.As(err, &d) {
+		if events {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": ReasonEntitlement})
+		}
+		return &DeniedError{Tool: tool, Reason: ReasonEntitlement}
+	}
+	return err
+}
+
 // decision is a checked call: where it goes and whether it has side effects.
 type decision struct {
 	srv      *integration.Server
@@ -180,6 +205,9 @@ func (e *KeyError) Error() string { return "no key for " + e.Server + ": " + e.R
 // Check decides whether the tool may be called in the scope, without calling the server: the policy
 // and the key. A key that cannot be read is not sent, not a refusal.
 func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) error {
+	if err := g.entitled(ctx, s, tool, true); err != nil {
+		return err
+	}
 	if isScript(tool) {
 		_, err := g.scriptOf(ctx, s, tool, false)
 		return err
@@ -200,6 +228,9 @@ func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) erro
 
 // Call checks and calls a tool. See contracts/tools-port.md for the order.
 func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	if err := g.entitled(ctx, s, tool, true); err != nil {
+		return nil, err
+	}
 	if isScript(tool) {
 		return g.callScript(ctx, s, tool, args)
 	}

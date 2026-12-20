@@ -26,6 +26,9 @@ import (
 
 // objectErr maps an object call error to a status and a code.
 func (s *Server) objectErr(w http.ResponseWriter, err error) {
+	if writeDenied(w, err) {
+		return
+	}
 	var conflict *run.FieldConflictError
 	var invalid *run.InvalidError
 	var incomplete *run.IncompleteError

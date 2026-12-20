@@ -24,7 +24,7 @@ import (
 )
 
 // agents is the store of agents.
-func (s *Server) agents() *registry.Store { return &registry.Store{Pool: s.Pool} }
+func (s *Server) agents() *registry.Store { return &registry.Store{Pool: s.Pool, Points: s.Points} }
 
 // agentDoc is an agent as the section "Agents" reads it (spec 012, contracts/api.md): who it is and how
 // its connections run (registry.Row), its state and mode, and what goes on in it. Without the journal

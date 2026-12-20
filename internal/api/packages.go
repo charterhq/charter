@@ -202,6 +202,9 @@ func (s *Server) packageOwner(w http.ResponseWriter, r *http.Request, sc access.
 // writeNameErr answers a refusal of registry.CheckName: someone else's name or a name the registry
 // of integrations gives access to.
 func writeNameErr(w http.ResponseWriter, err error) bool {
+	if writeDenied(w, err) {
+		return true
+	}
 	switch {
 	case errors.Is(err, registry.ErrNameTaken):
 		writeErrCode(w, http.StatusConflict, "name_taken", err.Error())

@@ -49,8 +49,11 @@ func (shipArgs) Kind() string { return "charter_journal_ship" }
 
 // runRow is a run with its scenario, as a step sees it.
 type runRow struct {
-	ID         uuid.UUID
-	Agent      string
+	ID    uuid.UUID
+	Agent string
+	// Org, Owner and OwnerAdmin are the subject the actions of the run act as (spec 021)
+	Org, Owner uuid.UUID
+	OwnerAdmin bool
 	Version    string
 	Scenario   string
 	Connection string
@@ -114,8 +117,9 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		                 SELECT u.data ->> 'function' AS f FROM journal_events u
 		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'
 		                 UNION -- a writing call still running when the stop came: its cut is not written yet
-		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), '')
-		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
+		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), ''),
+		       a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)
+		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id JOIN agents a ON a.name = r.agent
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j
@@ -125,7 +129,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
 		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid,
-		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls)
+		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
 		return r, err
 	}
@@ -535,6 +539,9 @@ func grantLost(ctx context.Context, q Querier, agent, connection string, shadow 
 }
 
 func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
+	if d := r.Env.Denied; d != nil {
+		return outcome{next: Recording, status: StatusSuspended, errText: "entitlement " + d.Entitlement + ": " + d.Reason}, nil
+	}
 	if out, off, err := e.suspended(ctx, r, "", false); err != nil || off {
 		return out, err
 	}
@@ -709,6 +716,12 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		// the access may have been taken back since the check: no draft people would approve in vain
 		if out, stop, err := e.checkAction(ctx, r); stop || err != nil {
 			return out, err
+		}
+		// waits.create: an installation that does not let agents ask people ends the run here
+		if d, err := e.waitAllowed(ctx, r.Agent); err != nil {
+			return outcome{}, err
+		} else if d != nil {
+			return outcome{next: Recording, status: StatusSuspended, errText: d.Error()}, nil
 		}
 		if r.Scn.Transition == nil {
 			// people answer in a chat: without one nobody could, so no draft and no wait
@@ -965,7 +978,7 @@ func (e *Engine) toolHistory(ctx context.Context, r runRow, req *driver.StepRequ
 func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 	s := driver.ToolScope{RunID: r.ID.String(), State: string(r.State), StageSeq: r.StageSeq, Entry: r.StageEntry,
 		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Initiator: r.Env.Initiator.ID,
-		Version: r.Version, Functions: r.Scn.Functions}
+		Version: r.Version, Functions: r.Scn.Functions, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
 	if via == driver.ViaAction {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
 	} else {

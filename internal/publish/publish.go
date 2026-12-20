@@ -7,6 +7,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/account"
+	"github.com/charterhq/charter/internal/entitlement"
 	"io/fs"
 	"path"
 	"sort"
@@ -161,6 +164,8 @@ func Files(files []run.PublishFile) (fs.FS, error) {
 // Publisher publishes packages made of an object's files (run.Packages).
 type Publisher struct {
 	Pool *pgxpool.Pool
+	// Points ask the entitlements of a publication (spec 021); nil allows everything.
+	Points *entitlement.Points
 	// Formats are the webhook formats of the installation besides raw.
 	Formats map[string]bool
 	// ToolKeys says whether the registry of integrations knows a name already (access, agents of a
@@ -242,6 +247,9 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	name, err := registry.CheckName(ctx, q, m.Name, pub.Owner, platform, p.ToolKeys)
 	if err != nil {
 		return run.PublishSummary{}, NameError(err)
+	}
+	if err := p.entitled(ctx, q, pub, m.Name, !name.Exists); err != nil {
+		return run.PublishSummary{}, err
 	}
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
@@ -360,7 +368,7 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	}
 	sha := fmt.Sprintf("object:%s@%d", objectID, rev)
 	id, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: m.Name, Team: m.Team, OwnerID: pub.Owner}, m.Version, sha, l.Source, l.Stored,
-		registry.Origin{Object: &objectID, PublishedBy: by, Files: l.Files})
+		registry.Origin{Object: &objectID, PublishedBy: by, Files: l.Files, Points: p.Points})
 	if err != nil {
 		return nil, registryErr(err)
 	}
@@ -399,4 +407,35 @@ func (p *Publisher) installation(ctx context.Context) Installation {
 		in.Runners = p.Runners(ctx)
 	}
 	return in
+}
+
+// entitled refuses early what the transaction of the publication would refuse (agents.create for a
+// new agent, agents.publish), so a draft says it before a person confirms it.
+func (p *Publisher) entitled(ctx context.Context, q pgx.Tx, pub run.Publication, name string, isNew bool) error {
+	if !p.Points.Checks() {
+		return nil
+	}
+	org := access.DefaultOrg
+	if pub.Owner != uuid.Nil {
+		o, err := account.OrgOf(ctx, q, pub.Owner)
+		if err != nil {
+			return err
+		}
+		org = o
+	}
+	s := entitlement.Subject{Org: org, Account: pub.Owner, Admin: pub.Platform, Agent: name}
+	names := []entitlement.Name{entitlement.AgentsPublish}
+	if isNew {
+		names = append(names, entitlement.AgentsCreate)
+	}
+	for _, n := range names {
+		if err := p.Points.Allowed(ctx, n, s); err != nil {
+			var d *entitlement.Denied
+			if errors.As(err, &d) {
+				return &run.PublishError{Code: "entitlement_denied", Msg: d.Error()}
+			}
+			return err
+		}
+	}
+	return nil
 }

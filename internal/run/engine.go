@@ -18,6 +18,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 )
@@ -27,6 +28,8 @@ import (
 // ScheduleLocation UTC, RetentionBudget 4m, the retry policy of River – except Masker: nil masks
 // nothing, which only tests do.
 type Config struct {
+	// Points are the action points of entitlements (spec 021); nil allows everything.
+	Points            *entitlement.Points
 	Workers           int
 	FetchPollInterval time.Duration
 	FetchCooldown     time.Duration
@@ -74,6 +77,7 @@ const DefaultWorkers = 20
 
 // Engine owns runs: it accepts launches, drives the state machine and resolves waits.
 type Engine struct {
+	points *entitlement.Points
 	pool   *pgxpool.Pool
 	drv    driver.Set
 	client *river.Client[pgx.Tx]
@@ -164,7 +168,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	if cfg.MaxRunBodies == 0 {
 		cfg.MaxRunBodies = 52428800
 	}
-	e := &Engine{pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
+	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
 		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
 		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes}
@@ -276,6 +280,16 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 	if err := applyConnection(cv, agent, scenario, &env); err != nil {
 		return "", false, err
+	}
+	// runs.start: a caller of the API gets the refusal; a launch without one (a schedule, a message)
+	// is kept and ends suspended, so the refusal is in the journal and a schedule does not retry it
+	if d, err := e.startAllowed(ctx, tx, agent); err != nil {
+		return "", false, err
+	} else if d != nil {
+		if env.Intake != nil {
+			return "", false, d
+		}
+		env.Denied = &Refusal{Entitlement: d.Entitlement, Reason: d.Reason}
 	}
 	envJSON, err := json.Marshal(env)
 	if err != nil {

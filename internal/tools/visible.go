@@ -3,6 +3,7 @@ package tools
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"sort"
@@ -23,6 +24,15 @@ const (
 // hides is left out silently; one the step cannot use for a failure is named with its reason.
 func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, error) {
 	var out driver.ToolList
+	// a run the installation does not let call tools sees none: the model is not offered what it
+	// would be refused
+	if err := g.entitled(ctx, s, "*", false); err != nil {
+		var de *DeniedError
+		if errors.As(err, &de) {
+			return out, nil
+		}
+		return out, err
+	}
 	var others []string
 	for _, decl := range s.Declared {
 		if isScript(decl) {

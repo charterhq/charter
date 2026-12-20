@@ -94,7 +94,7 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 		return "", err
 	}
 	// a publication of the platform grants the connections as they declare; of an owner, nothing
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: scope.Platform(), GrantBy: by, PublishedBy: by.Name, Files: files})
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: scope.Platform(), GrantBy: by, PublishedBy: by.Name, Files: files, Points: s.Points})
 	if err != nil {
 		return "", err
 	}

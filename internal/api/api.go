@@ -8,6 +8,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"github.com/charterhq/charter/internal/entitlement"
 	"io"
 	"log/slog"
 	"net/http"
@@ -38,6 +39,8 @@ import (
 
 // Server serves /v1.
 type Server struct {
+	// Points are the action points of entitlements (spec 021); nil allows everything.
+	Points *entitlement.Points
 	// Scripts is the status of package scripts; nil – no runner listener on this installation.
 	Scripts interface {
 		Status(ctx context.Context) (scripts.Status, error)
@@ -213,6 +216,7 @@ func (s *Server) Handler() http.Handler {
 		})
 
 		r.Get("/v1/me", s.me)
+		r.With(s.notService).Get("/v1/entitlements", s.entitlements)
 		r.Get("/v1/status", s.status)
 	})
 	return r
@@ -652,6 +656,9 @@ func writeNotFound(w http.ResponseWriter) {
 // writeAcceptErr answers an error of Accept or Route: what names a missing agent, connection,
 // scenario or source is the canonical 404.
 func writeAcceptErr(w http.ResponseWriter, err error) {
+	if writeDenied(w, err) {
+		return
+	}
 	if st := acceptStatus(err); st == http.StatusNotFound {
 		writeNotFound(w)
 	} else {

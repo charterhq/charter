@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/charterhq/charter/internal/entitlement"
 	"strings"
 	"time"
 
@@ -28,6 +29,8 @@ var (
 // Store reads and changes agents within a scope.
 type Store struct {
 	Pool *pgxpool.Pool
+	// Points ask the entitlements of what the store changes (spec 021); nil allows everything.
+	Points *entitlement.Points
 }
 
 // seen is the condition on agent a for a scope, as access.AgentSeen: $1 the organization, $2 the

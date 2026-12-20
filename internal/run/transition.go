@@ -138,6 +138,11 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		return "", err
 	}
 	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev})
+	if d, err := e.startAllowed(ctx, tx, o.Agent); err != nil {
+		return "", err
+	} else if d != nil {
+		return "", d
+	}
 	env := Envelope{Trigger: Trigger{Type: "transition", Source: o.Stage + "->" + to}, Connection: o.Connection,
 		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload,
 		Shadow: cv.Shadow()}

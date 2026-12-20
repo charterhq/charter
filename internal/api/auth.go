@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/entitlement"
 	"io"
 	"log/slog"
 	"net/http"
@@ -304,6 +305,13 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 	}
 	cookie := random()
 	acct, err := s.openSession(r.Context(), cookie, c, tok.RefreshToken, raw)
+	var denied *entitlement.Denied
+	if errors.As(err, &denied) {
+		// the organization takes no more members: the UI says so on its first screen
+		s.Log.Warn("login refused by an entitlement", "person", c.Username, "entitlement", denied.Entitlement, "reason", denied.Reason)
+		http.Redirect(w, r, s.OIDC.home()+"?login_error=entitlement_denied&entitlement="+url.QueryEscape(denied.Entitlement), http.StatusFound)
+		return
+	}
 	if err != nil {
 		s.Log.Error("oidc session", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
@@ -322,9 +330,20 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 		return uuid.Nil, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	a, _, err := account.Upsert(ctx, tx, s.OIDC.Issuer, c.Subject, c.Username, c.Name, c.Email)
+	a, created, err := account.Upsert(ctx, tx, s.OIDC.Issuer, c.Subject, c.Username, c.Name, c.Email)
 	if err != nil {
 		return uuid.Nil, err
+	}
+	// members.add: a new account joined its organization (a trigger) in this transaction; a refusal
+	// takes the whole login back (spec 021, plan Р35)
+	if created && s.Points.Checks() {
+		org, err := account.OrgOf(ctx, tx, a.ID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if err := s.Points.Allowed(ctx, entitlement.MembersAdd, entitlement.Subject{Org: org, Account: a.ID}); err != nil {
+			return uuid.Nil, err
+		}
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, person, subject, account_id, name, email, groups, refresh_token, id_token, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, sessionID(cookie), c.Username, c.Subject, a.ID, c.Name, c.Email, c.groups(),

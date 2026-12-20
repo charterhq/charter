@@ -1,0 +1,61 @@
+package run
+
+import (
+	"context"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/entitlement"
+)
+
+// agentSubject is the subject an action of agent acts as: the organization and the owner of the
+// agent, the platform role of the owner as the core gives it (groups of a provider are not seen here).
+func agentSubject(ctx context.Context, q Querier, agent string) (entitlement.Subject, error) {
+	s := entitlement.Subject{Agent: agent}
+	err := q.QueryRow(ctx, `SELECT a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)
+		FROM agents a WHERE a.name = $1`, agent).Scan(&s.Org, &s.Account, &s.Admin)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return s, ErrAgentNotFound
+	}
+	return s, err
+}
+
+// startAllowed asks runs.start and models.tokens for a new run of agent: nil when it may start. The
+// open build asks nothing.
+func (e *Engine) startAllowed(ctx context.Context, q Querier, agent string) (*entitlement.Denied, error) {
+	if !e.points.Checks() {
+		return nil, nil
+	}
+	s, err := agentSubject(ctx, q, agent)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range []entitlement.Name{entitlement.RunsStart, entitlement.ModelsTokens} {
+		var d *entitlement.Denied
+		if err := e.points.Allowed(ctx, n, s); errors.As(err, &d) {
+			return d, nil
+		} else if err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
+// waitAllowed asks waits.create for a wait of agent: nil when the run may ask people.
+func (e *Engine) waitAllowed(ctx context.Context, agent string) (*entitlement.Denied, error) {
+	if !e.points.Checks() {
+		return nil, nil
+	}
+	s, err := agentSubject(ctx, e.pool, agent)
+	if err != nil {
+		return nil, err
+	}
+	var d *entitlement.Denied
+	if err := e.points.Allowed(ctx, entitlement.WaitsCreate, s); errors.As(err, &d) {
+		return d, nil
+	} else if err != nil {
+		return nil, err
+	}
+	return nil, nil
+}

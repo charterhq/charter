@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/entitlement"
 	"io/fs"
 	"strings"
 
@@ -43,13 +44,18 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA str
 // under the same version is refused. A version stored before source digests existed accepts its
 // first digest once; from then on it is checked.
 func ApplySource(ctx context.Context, pool *pgxpool.Pool, a Agent, version, gitSHA, sourceDigest string, stored json.RawMessage, files ...pkg.SourceFile) (string, error) {
+	return ApplySourceWith(ctx, pool, nil, a, version, gitSHA, sourceDigest, stored, files...)
+}
+
+// ApplySourceWith is ApplySource asking points the entitlements of a publication.
+func ApplySourceWith(ctx context.Context, pool *pgxpool.Pool, points *entitlement.Points, a Agent, version, gitSHA, sourceDigest string, stored json.RawMessage, files ...pkg.SourceFile) (string, error) {
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	// the platform's own apply (agentd apply): its connections are granted as they declare
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: true, Files: files})
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: true, Files: files, Points: points})
 	if err != nil {
 		return "", err
 	}
@@ -69,6 +75,9 @@ type Origin struct {
 	// changed after (spec 012, FR-070). A version applied again keeps its files; one without files
 	// (from before them) takes them.
 	Files []pkg.SourceFile
+	// Points ask agents.create and agents.publish in the transaction of the publication (spec 021):
+	// every path that writes a version comes through here. nil allows everything.
+	Points *entitlement.Points
 }
 
 // serviceOwner is the service account in SQL: the owner of an agent nobody was named for.
@@ -98,8 +107,23 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		owner = &a.OwnerID
 	}
 	var created, service bool
-	if err := tx.QueryRow(ctx, upsert+` RETURNING xmax = 0, owner_id = `+serviceOwner, a.Name, a.Team, owner).Scan(&created, &service); err != nil {
+	var org, ownerID uuid.UUID
+	if err := tx.QueryRow(ctx, upsert+` RETURNING xmax = 0, owner_id = `+serviceOwner+`, org_id, owner_id`, a.Name, a.Team, owner).
+		Scan(&created, &service, &org, &ownerID); err != nil {
 		return "", err
+	}
+	if o.Points.Checks() {
+		// the subject is the owner of the agent in its organization; a publication of the platform
+		// (Grant) acts with the platform role
+		s := entitlement.Subject{Org: org, Account: ownerID, Admin: o.Grant, Agent: a.Name}
+		if created {
+			if err := o.Points.Allowed(ctx, entitlement.AgentsCreate, s); err != nil {
+				return "", err
+			}
+		}
+		if err := o.Points.Allowed(ctx, entitlement.AgentsPublish, s); err != nil {
+			return "", err
+		}
 	}
 	if created && service {
 		// "*" of the registry of integrations is the agents of the service account: every replica

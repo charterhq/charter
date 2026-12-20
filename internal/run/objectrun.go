@@ -122,6 +122,11 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	}
 	versionID := cv.VersionID
 	payload, _ := json.Marshal(objectRunInput{Rev: rev})
+	if d, err := e.startAllowed(ctx, tx, o.Agent); err != nil {
+		return "", err
+	} else if d != nil {
+		return "", d
+	}
 	env := Envelope{Trigger: Trigger{Type: TriggerObject, Source: scenario}, Connection: o.Connection,
 		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload,
 		Shadow: cv.Shadow()}

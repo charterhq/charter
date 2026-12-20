@@ -87,7 +87,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		resolver = r
 		log.Info("entitlements", "resolver", name)
 	}
-	_ = resolver // the action points take it (spec 021, S2)
+	points := entitlement.NewPoints(resolver, log)
 
 	switch args[0] {
 	case "migrate":
@@ -117,7 +117,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		p, stored, src := l.Package, l.Stored, l.Source
 		m := p.Agent.Metadata
-		id, err := registry.ApplySource(ctx, pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored, l.Files...)
+		id, err := registry.ApplySourceWith(ctx, pool, points, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored, l.Files...)
 		if err != nil {
 			return err
 		}
@@ -160,7 +160,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
-		guard := tools.New(tools.Config{Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log})
+		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log})
 		drv.Tools = guard
 		// package scripts: a queue of calls and the listener of runners, when the installation has one
 		scriptCfg, err := config.ScriptsSettings()
@@ -227,9 +227,9 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		scriptRules := &publish.ScriptRules{Listen: scriptCfg.Listen != "", QueueWait: scriptCfg.QueueWait, StepTimeout: step,
 			Max: driver.ScriptLimits{TimeoutMS: scriptCfg.Max.Timeout.Milliseconds(), CPUMS: scriptCfg.Max.CPU.Milliseconds(),
 				MemoryBytes: scriptCfg.Max.Memory, OutputBytes: scriptCfg.Max.Output}}
-		eng, err := run.New(pool, drv, run.Config{Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: publisher(pool, drv, live, vault, scriptRules, scriptSvc), Catalog: catalogBase(drv)})
+			Masker: masker, Packages: publisher(pool, points, drv, live, vault, scriptRules, scriptSvc), Catalog: catalogBase(drv)})
 		if err != nil {
 			return err
 		}
@@ -266,7 +266,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		defer journalPool.Close()
-		apiSrv := &api.Server{Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
+		apiSrv := &api.Server{Points: points, Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,
@@ -321,13 +321,13 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 // publisher publishes packages made of an object's files: the formats of the installation, the names a
 // new agent may not take (agents with access, names in agents of a server, an own key by template)
 // and the public address.
-func publisher(pool *pgxpool.Pool, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules,
+func publisher(pool *pgxpool.Pool, points *entitlement.Points, drv driver.Set, live *integration.Live, store *secret.Store, rules *publish.ScriptRules,
 	svc *scripts.Service) *publish.Publisher {
 	formats := map[string]bool{}
 	for name := range drv.Formats {
 		formats[name] = true
 	}
-	return &publish.Publisher{Pool: pool, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"), Scripts: rules,
+	return &publish.Publisher{Pool: pool, Points: points, Formats: formats, URL: config.Env("CHARTER_PUBLIC_URL"), Scripts: rules,
 		Skills:   &skills.Resolver{Pool: pool, Store: store, By: "@publish"},
 		ToolKeys: toolKeys(live, store),
 		Registry: live.Snapshot,

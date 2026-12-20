@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/google/uuid"
 	"net/http"
 	"strings"
 	"time"
@@ -324,6 +325,11 @@ type ToolScope struct {
 	Version string
 	// Functions are the package scripts the scenario declares (script.<name>).
 	Functions []ScriptFunction
+	// Org, Owner and OwnerAdmin are the organization and the owner of the agent and whether the owner
+	// has the platform role: the subject the entitlement tools.call is asked for (spec 021). Zero in
+	// an evaluation and a check before a run: those are not runs.
+	Org, Owner uuid.UUID
+	OwnerAdmin bool
 }
 
 // ScriptFunction is a package script the model calls as a function script.<Name>: what a runner needs

@@ -62,6 +62,15 @@ type Envelope struct {
 	Trace telemetry.Trace `json:"trace"`
 	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
 	Intake *Intake `json:"-"`
+	// Denied is the refusal of an entitlement of a launch without a caller to answer (a schedule, a
+	// message): the run is kept and ends suspended at the filter, so the refusal is in the journal.
+	Denied *Refusal `json:"denied,omitempty"`
+}
+
+// Refusal is what an entitlement said no to.
+type Refusal struct {
+	Entitlement string `json:"entitlement"`
+	Reason      string `json:"reason"`
 }
 
 type Trigger struct {

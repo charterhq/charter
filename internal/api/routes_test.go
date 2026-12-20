@@ -38,6 +38,7 @@ var routeTable = map[string]routeClass{
 	"POST /v1/auth/token":                     classPublic,
 	"POST /v1/auth/logout":                    classPublic,
 	"GET /v1/me":                              classOwn,
+	"GET /v1/entitlements":                    classOwn,
 	"GET /v1/status":                          classPlatform,
 	"GET /v1/accounts":                        classPlatform,
 	"PUT /v1/accounts/{id}/platform":          classPlatform,
