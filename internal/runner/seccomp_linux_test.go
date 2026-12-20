@@ -52,13 +52,35 @@ func TestFilter(t *testing.T) {
 	if got := run(data(uint32(native.ID), sock, unix.AF_INET)); got&0xffff0000 != seccomp.ActionErrno {
 		t.Fatalf("native inet socket: %#x", got)
 	}
-	// setpriority(PRIO_PROCESS, 1, 19) would slow the runner down: who is the second argument
-	for _, sc := range []string{"setpriority", "ioprio_set"} {
-		if got := run(data(uint32(native.ID), native.SyscallNames[sc], 0, 1, 19)); got&0xffff0000 != seccomp.ActionErrno {
-			t.Fatalf("%s of pid 1: %#x", sc, got)
-		}
-		if got := run(data(uint32(native.ID), native.SyscallNames[sc], 0, 0, 19)); got != seccomp.ActionAllow {
-			t.Fatalf("%s of itself: %#x", sc, got)
+	id := uint32(native.ID)
+	nr := func(name string) int { return native.SyscallNames[name] }
+	for _, c := range []struct {
+		name  string
+		call  []byte
+		allow bool
+	}{
+		// a script changes the priority of its own process only: not of pid 1, not of every process of the user
+		{"setpriority of itself", data(id, nr("setpriority"), unix.PRIO_PROCESS, 0, 19), true},
+		{"setpriority of pid 1", data(id, nr("setpriority"), unix.PRIO_PROCESS, 1, 19), false},
+		{"setpriority of the user", data(id, nr("setpriority"), unix.PRIO_USER, 0, 19), false},
+		{"ioprio_set of itself", data(id, nr("ioprio_set"), ioprioWhoProcess, 0, 7), true},
+		{"ioprio_set of the user", data(id, nr("ioprio_set"), 3, 0, 7), false},
+		// signals: pid 1 and -1 by the low 32 bits, as the kernel reads a pid_t
+		{"kill of a child", data(id, nr("kill"), 42, 15), true},
+		{"kill of a group of its own", data(id, nr("kill"), 0xFFFFFFFFFFFFFF9C, 15), true},
+		{"kill of pid 1", data(id, nr("kill"), 1, 15), false},
+		{"kill of pid 1 with high bits", data(id, nr("kill"), 0x100000001, 15), false},
+		{"kill of every process with high bits", data(id, nr("kill"), 0x1FFFFFFFF, 9), false},
+		{"tgkill of pid 1 with high bits", data(id, nr("tgkill"), 0x100000001, 1, 15), false},
+		// a signal the kernel sends on I/O to whoever the script names
+		{"fcntl F_SETOWN", data(id, nr("fcntl"), 3, unix.F_SETOWN, 1), false},
+		{"fcntl F_SETSIG", data(id, nr("fcntl"), 3, unix.F_SETSIG, 10), false},
+		{"fcntl F_GETFL", data(id, nr("fcntl"), 3, unix.F_GETFL), true},
+		{"ioctl FIOSETOWN", data(id, nr("ioctl"), 3, fioSetOwn, 0), false},
+		{"vmsplice", data(id, nr("vmsplice")), false},
+	} {
+		if got := run(c.call); (got == seccomp.ActionAllow) != c.allow {
+			t.Errorf("%s: %#x, allow %v", c.name, got, c.allow)
 		}
 	}
 	checked := 0

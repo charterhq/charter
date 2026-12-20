@@ -26,6 +26,10 @@ var denied = []string{
 	"mq_open", "mq_unlink", "mq_timedsend", "mq_timedreceive", "mq_notify", "mq_getsetattr",
 	"io_uring_setup", "io_uring_enter", "io_uring_register",
 	"bpf", "keyctl", "add_key", "request_key", "userfaultfd", "perf_event_open",
+	// surface of the kernel no script needs, where an architecture has the call
+	"modify_ldt", "vmsplice", "process_madvise", "process_mrelease", "memfd_secret", "open_by_handle_at", "name_to_handle_at",
+	"fsopen", "fsconfig", "fsmount", "fspick", "open_tree", "move_mount", "mount_setattr",
+	"landlock_create_ruleset", "landlock_add_rule", "landlock_restrict_self", "kexec_load", "kexec_file_load",
 }
 
 func when(name string, arg uint32, op seccomp.Operation, v uint64) seccomp.NameWithConditions {
@@ -51,9 +55,18 @@ func Policy() seccomp.Policy {
 	for _, sc := range []string{"prlimit64", "sched_setaffinity", "sched_setscheduler", "sched_setparam", "sched_setattr"} {
 		conds = append(conds, when(sc, 0, seccomp.NotEqual, 0))
 	}
-	// setpriority and ioprio_set take (which, who, …): a script sets only itself
-	for _, sc := range []string{"setpriority", "ioprio_set"} {
-		conds = append(conds, when(sc, 1, seccomp.NotEqual, 0))
+	// setpriority and ioprio_set take (which, who, …): a script sets only its own process – PRIO_USER
+	// with who 0 is every process of the user, the runner too
+	conds = append(conds,
+		when("setpriority", 0, seccomp.NotEqual, unix.PRIO_PROCESS), when("setpriority", 1, seccomp.NotEqual, 0),
+		when("ioprio_set", 0, seccomp.NotEqual, ioprioWhoProcess), when("ioprio_set", 1, seccomp.NotEqual, 0),
+	)
+	// a signal sent by the kernel on I/O of a file a script owns would reach whoever it names: the runner
+	for _, cmd := range []uint64{unix.F_SETOWN, unix.F_SETOWN_EX, unix.F_SETSIG} {
+		conds = append(conds, when("fcntl", 1, seccomp.Equal, cmd))
+	}
+	for _, cmd := range []uint64{fioSetOwn, unix.SIOCSPGRP} {
+		conds = append(conds, when("ioctl", 1, seccomp.Equal, cmd))
 	}
 	ns := uint64(unix.CLONE_NEWNS | unix.CLONE_NEWCGROUP | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC |
 		unix.CLONE_NEWUSER | unix.CLONE_NEWPID | unix.CLONE_NEWNET)
@@ -62,9 +75,50 @@ func Policy() seccomp.Policy {
 		DefaultAction: seccomp.ActionAllow,
 		Syscalls: []seccomp.SyscallGroup{
 			{Action: enosys, Names: []string{"clone3"}},
-			{Action: seccomp.ActionErrno, Names: denied},
+			{Action: seccomp.ActionErrno, Names: present(denied)},
 			{Action: seccomp.ActionErrno, NamesWithCondtions: conds},
 		},
+	}
+}
+
+// ioprioWhoProcess is IOPRIO_WHO_PROCESS of ioprio_set; fioSetOwn is FIOSETOWN of ioctl.
+const (
+	ioprioWhoProcess = 1
+	fioSetOwn        = 0x8901
+)
+
+// present are the calls of names the architecture has: the library refuses a name it does not know.
+func present(names []string) []string {
+	native, err := arch.GetInfo("")
+	if err != nil {
+		return names
+	}
+	var out []string
+	for _, n := range names {
+		if _, ok := native.SyscallNames[n]; ok {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// signalGuard refuses a signal to the runner (pid 1) or to every process (-1) by the low 32 bits of the
+// first argument, as the kernel reads a pid_t: the conditions of the library compare all 64 bits, so
+// 0x100000001 would pass them.
+func signalGuard(native *arch.Info) []bpf.Instruction {
+	nr := func(name string) uint32 { return uint32(native.SyscallNames[name]) }
+	return []bpf.Instruction{
+		bpf.LoadAbsolute{Off: 0, Size: 4}, // seccomp_data.nr
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: nr("kill"), SkipTrue: 4},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: nr("tgkill"), SkipTrue: 3},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: nr("rt_sigqueueinfo"), SkipTrue: 2},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: nr("rt_tgsigqueueinfo"), SkipTrue: 1},
+		bpf.Jump{Skip: 5},
+		bpf.LoadAbsolute{Off: 16, Size: 4}, // the low half of args[0] on a little-endian architecture
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 1, SkipTrue: 2},
+		bpf.JumpIf{Cond: bpf.JumpEqual, Val: 0xFFFFFFFF, SkipTrue: 1},
+		bpf.Jump{Skip: 1},
+		bpf.RetConstant{Val: uint32(seccomp.ActionErrno) | uint32(unix.EPERM)},
 	}
 }
 
@@ -86,6 +140,7 @@ func program() ([]bpf.Instruction, error) {
 		bpf.JumpIf{Cond: bpf.JumpEqual, Val: uint32(native.ID), SkipTrue: 1},
 		bpf.RetConstant{Val: uint32(seccomp.ActionKillProcess)},
 	}
+	guard = append(guard, signalGuard(native)...)
 	return append(guard, insts...), nil
 }
 
