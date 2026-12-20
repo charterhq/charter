@@ -35,6 +35,9 @@ type Relay struct {
 	mu    sync.Mutex
 	next  int64
 	waits map[int64]*inbox
+	// sending keeps the ids of requests growing on the wire: the core ends a call whose ids do not grow,
+	// and the threads of a script open requests at once
+	sending sync.Mutex
 }
 
 // inbox keeps the frames of one request until its reader takes them: nothing is dropped, the proxy of
@@ -164,9 +167,12 @@ func (r *Relay) handle(ctx context.Context, c net.Conn) {
 	if len(req.TransferEncoding) > 0 {
 		headers = append(headers, [2]string{"Transfer-Encoding", strings.Join(req.TransferEncoding, ", ")})
 	}
+	r.sending.Lock()
 	id, ch := r.open()
+	err = r.Send(runnerproto.Frame{T: runnerproto.THTTPReq, ID: id, Endpoint: endpoint, Method: req.Method, Target: target, Headers: headers})
+	r.sending.Unlock()
 	defer r.close(id)
-	if err := r.Send(runnerproto.Frame{T: runnerproto.THTTPReq, ID: id, Endpoint: endpoint, Method: req.Method, Target: target, Headers: headers}); err != nil {
+	if err != nil {
 		writeDenied(c, http.StatusBadGateway, "upstream")
 		return
 	}

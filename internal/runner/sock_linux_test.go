@@ -6,6 +6,8 @@ import (
 	"context"
 	_ "embed"
 	"encoding/json"
+	"io"
+	"net"
 	"os"
 	"strings"
 	"sync"
@@ -103,5 +105,44 @@ func TestSplitEndpoint(t *testing.T) {
 		if e, tg := splitEndpoint(uri); e != want[0] || tg != want[1] {
 			t.Errorf("%s: %s %s", uri, e, tg)
 		}
+	}
+}
+
+// Requests opened at once by the threads of a script reach the core with growing ids: the core ends a
+// call whose ids do not grow.
+func TestRelayIDsGrow(t *testing.T) {
+	var mu sync.Mutex
+	var ids []int64
+	var relay *Relay
+	relay = NewRelay(func(f runnerproto.Frame) error {
+		mu.Lock()
+		ids = append(ids, f.ID)
+		mu.Unlock()
+		go relay.Deliver(runnerproto.Frame{T: runnerproto.THTTPRes, ID: f.ID, Error: "prefix"})
+		return nil
+	})
+	var wg sync.WaitGroup
+	for range 200 {
+		script, relayEnd := net.Pipe()
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			defer func() { _ = relayEnd.Close() }()
+			relay.handle(context.Background(), relayEnd)
+		}()
+		go func() {
+			defer wg.Done()
+			_, _ = io.WriteString(script, "GET /sys/api HTTP/1.1\r\nHost: x\r\n\r\n")
+			_, _ = io.Copy(io.Discard, script)
+		}()
+	}
+	wg.Wait()
+	for i := 1; i < len(ids); i++ {
+		if ids[i] <= ids[i-1] {
+			t.Fatalf("id %d after %d", ids[i], ids[i-1])
+		}
+	}
+	if len(ids) != 200 {
+		t.Fatalf("%d requests", len(ids))
 	}
 }
