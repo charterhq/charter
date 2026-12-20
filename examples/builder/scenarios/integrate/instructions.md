@@ -68,6 +68,8 @@ Charter tries the read functions of the draft on the key the person entered: cal
 
 The trial beats the documentation: when they disagree, fix the function by the trial and write the difference into `unknowns.md`.
 
+For an agent already published the trial also tells `published`: how the canaries of the published version go on the person's key. `ok` – nothing to fix there. `failing` or `broken` – the system changed since the person confirmed it, and the agent may stop reading it (`failing`) or no longer reads it (`broken`), even when the draft's call answers `ok`. Read `problems`: `type` – a field at `path` changed its type, `missing` – it is gone, others – the outcome of the call. Compare `path` with the shape of the draft's call and fix the function so it gives the agent what `data` needs in the form it had: convert the type, read the field under its new name. Never widen an operation for it. Write into `unknowns.md` what changed in the system and how the function handles it.
+
 **Done when** every canary answers `ok` and the shape holds every field `data` needs, or `reply` says what keeps it from that.
 
 ## Files
@@ -119,4 +121,4 @@ if status != 200:
 
 ## reply
 
-To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read; what the person does next (get a key with the least rights, paste it with the address where they work in the system); what stays open. When the brief asks for more than you connected ("everything", "all of it"), one sentence is the question of step 3: which other data, besides what you connected, the agent needs. Never ask for the key in the conversation: it goes only into the access form.
+To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read; what the person does next (get a key with the least rights, paste it with the address where they work in the system); what stays open. When the brief asks for more than you connected ("everything", "all of it"), one sentence is the question of step 3: which other data, besides what you connected, the agent needs. Never ask for the key in the conversation: it goes only into the access form. When you fixed a `failing` or `broken` integration, say instead what changed in the system, that the agent is fixed for it, and that the person publishes a new version – "Publish" – and confirms what the agent will read; the key stays as it is.
