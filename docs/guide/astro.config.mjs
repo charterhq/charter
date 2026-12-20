@@ -12,7 +12,7 @@ export default defineConfig({
       description: 'Documentation for Charter, a self-hosted platform for AI agents you can trust with real work.',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/charterhq/charter' }],
       editLink: { baseUrl: 'https://github.com/charterhq/charter/edit/main/docs/guide/' },
-      customCss: ['./src/styles/charter.css'],
+      customCss: ['@fontsource-variable/geist', '@fontsource-variable/geist-mono', '../../brand/tokens.css', './src/styles/charter.css'],
       components: {
         PageTitle: './src/components/PageTitle.astro',
       },

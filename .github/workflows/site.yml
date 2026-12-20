@@ -5,12 +5,14 @@ on:
     branches: [main]
     paths:
       - "site/**"
+      - "brand/**"
       - "web/public/**"
       - "docs/guide/src/content/docs/**"
       - ".github/workflows/site.yml"
   pull_request:
     paths:
       - "site/**"
+      - "brand/**"
       - "web/public/**"
       - "docs/guide/src/content/docs/**"
       - ".github/workflows/site.yml"

@@ -1,0 +1,27 @@
+# Check the brand contract brand/DESIGN.md: its structure and the contrast of every text pair.
+name: brand
+on:
+  push:
+    branches: [main]
+    paths: ["brand/**", ".github/workflows/brand.yml"]
+  pull_request:
+    paths: ["brand/**", ".github/workflows/brand.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+          check-latest: true
+          cache: npm
+          cache-dependency-path: site/package-lock.json
+      # the design.md CLI is a dev dependency of the site
+      - run: npm ci
+        working-directory: site
+      - run: node brand/lint.mjs

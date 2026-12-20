@@ -1,10 +1,45 @@
-/* Charter's tokens over Starlight's. The brand is not settled yet: these are placeholders. */
+/* The guide in the brand of Charter: the colours and fonts of Starlight come from brand/DESIGN.md
+   through brand/tokens.css (--charter-*). Dark is the sea at night, like the site; light is for day. */
 :root {
-  --charter-radius: 6px;
-  --charter-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
+  --sl-font: var(--charter-font-sans);
+  --sl-font-mono: var(--charter-font-mono);
+  --sl-color-accent-low: #0f2740;
+  --sl-color-accent: var(--charter-color-sea-mid);
+  --sl-color-accent-high: var(--charter-color-sea-foam);
+  --sl-color-white: var(--charter-color-primary);
+  --sl-color-gray-1: #dbe4ee;
+  --sl-color-gray-2: #b3bfcc;
+  --sl-color-gray-3: var(--charter-color-muted);
+  --sl-color-gray-4: #5b6674;
+  --sl-color-gray-5: var(--charter-color-line);
+  --sl-color-gray-6: var(--charter-color-surface);
+  --sl-color-black: var(--charter-color-background);
+  --guide-radius: var(--charter-rounded-sm);
+  --guide-shadow: 0 8px 24px rgb(0 0 0 / 0.35);
 }
 :root[data-theme='light'] {
-  --charter-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+  --sl-color-accent-low: #dcebf8;
+  --sl-color-accent: var(--charter-color-sea-deep);
+  --sl-color-accent-high: #1d3d5e;
+  --sl-color-white: var(--charter-color-light-primary);
+  --sl-color-gray-1: #1f2d3b;
+  --sl-color-gray-2: #34485c;
+  --sl-color-gray-3: var(--charter-color-light-muted);
+  --sl-color-gray-4: #8a99a8;
+  --sl-color-gray-5: #c9d5e0;
+  --sl-color-gray-6: var(--charter-color-light-line);
+  --sl-color-gray-7: var(--charter-color-light-surface);
+  --sl-color-black: var(--charter-color-light-background);
+  --guide-shadow: 0 8px 24px rgb(0 0 0 / 0.1);
+}
+h1,
+h2,
+h3,
+h4,
+h5,
+h6 {
+  font-weight: 500;
+  letter-spacing: -0.02em;
 }
 
 .charter-title-row {
@@ -17,7 +52,8 @@
   margin: 0;
   font-size: var(--sl-text-h1);
   line-height: var(--sl-line-height-headings);
-  font-weight: 600;
+  font-weight: 500;
+  letter-spacing: -0.03em;
   color: var(--sl-color-white);
 }
 .charter-lead {
