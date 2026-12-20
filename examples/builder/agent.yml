@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.9.19
+  version: 0.9.20
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -47,6 +47,10 @@ spec:
         checks: object/publish-checks.tmpl
         label: Publish
         hint: The agent goes to this installation in shadow and becomes yours; you or the platform confirm it.
+      - from: published
+        to: request
+        label: Fix
+        hint: The published agent keeps working as it is; you change the package and publish a new version.
     views:
       - {id: design, title: Design, template: object/design.md.tmpl}
       - {id: readiness, title: Readiness, template: object/readiness.md.tmpl}
