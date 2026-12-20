@@ -61,7 +61,7 @@ func TestShipsFromOutbox(t *testing.T) {
 	if shipped == nil {
 		t.Fatal("the record of the run is not shipped")
 	}
-	q := url.Values{"query": {"SELECT status, JSONExtractString(record, 'gen_ai.agent.name') FROM charter_runs WHERE run_id = '" + id + "' FORMAT TSV"},
+	q := url.Values{"query": {"SELECT status, JSONExtractString(record, 'gen_ai.agent.name') FROM charter_runs_v2 WHERE run_id = '" + id + "' FORMAT TSV"},
 		"user": {"charter"}, "password": {"charter"}}
 	resp, err := http.Get(base + "/?" + q.Encode())
 	if err != nil {

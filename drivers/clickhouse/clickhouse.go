@@ -17,7 +17,10 @@ import (
 //go:embed schema.sql
 var Schema string
 
-// Config of the driver. Database holds the charter_runs table.
+// defaultOrg is the organization of a record that names none.
+const defaultOrg = "00000000-0000-0000-0000-000000000001"
+
+// Config of the driver. Database holds the charter_runs_v2 table.
 type Config struct {
 	URL      string
 	User     string
@@ -40,12 +43,33 @@ func New(cfg Config) *Journal {
 	return &Journal{cfg: cfg}
 }
 
-// EnsureSchema creates the table if it does not exist.
+// EnsureSchema creates the tables if they do not exist: one statement a request, as ClickHouse takes
+// them over HTTP (schema.sql has no ; but between statements).
 func (j *Journal) EnsureSchema(ctx context.Context) error {
-	return j.exec(ctx, Schema, nil)
+	for _, stmt := range strings.Split(Schema, ";") {
+		if strings.TrimSpace(stripComments(stmt)) == "" {
+			continue
+		}
+		if err := j.exec(ctx, stmt, nil); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// stripComments drops the lines of -- comments of a statement.
+func stripComments(stmt string) string {
+	var out []string
+	for _, l := range strings.Split(stmt, "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(l), "--") {
+			out = append(out, l)
+		}
+	}
+	return strings.Join(out, "\n")
 }
 
 type row struct {
+	OrgID        string  `json:"org_id"`
 	RunID        string  `json:"run_id"`
 	Agent        string  `json:"agent"`
 	Version      string  `json:"version"`
@@ -66,6 +90,7 @@ func (j *Journal) Write(ctx context.Context, records []json.RawMessage) error {
 	enc := json.NewEncoder(&buf)
 	for _, rec := range records {
 		var f struct {
+			OrgID        string    `json:"agentic.org.id"`
 			RunID        string    `json:"agentic.run.id"`
 			Agent        string    `json:"gen_ai.agent.name"`
 			Version      string    `json:"gen_ai.agent.version"`
@@ -81,16 +106,19 @@ func (j *Journal) Write(ctx context.Context, records []json.RawMessage) error {
 		if err := json.Unmarshal(rec, &f); err != nil {
 			return fmt.Errorf("clickhouse: decode record: %w", err)
 		}
+		if f.OrgID == "" {
+			f.OrgID = defaultOrg // a record from before organizations: the installation had one
+		}
 		const ts = "2006-01-02 15:04:05.000"
 		if err := enc.Encode(row{
-			RunID: f.RunID, Agent: f.Agent, Version: f.Version, Scenario: f.Scenario, Connection: f.Connection,
+			OrgID: f.OrgID, RunID: f.RunID, Agent: f.Agent, Version: f.Version, Scenario: f.Scenario, Connection: f.Connection,
 			Status: f.Status, ReceivedAt: f.ReceivedAt.UTC().Format(ts), FinishedAt: f.FinishedAt.UTC().Format(ts),
 			InputTokens: f.InputTokens, OutputTokens: f.OutputTokens, Cost: f.Cost, RecordText: string(rec),
 		}); err != nil {
 			return err
 		}
 	}
-	return j.exec(ctx, "INSERT INTO charter_runs FORMAT JSONEachRow", &buf)
+	return j.exec(ctx, "INSERT INTO charter_runs_v2 FORMAT JSONEachRow", &buf)
 }
 
 func (j *Journal) exec(ctx context.Context, query string, body io.Reader) error {

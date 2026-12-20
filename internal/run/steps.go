@@ -1098,6 +1098,7 @@ func Record(r runRow, status string, finished time.Time) map[string]any {
 	}
 	rec := map[string]any{
 		"agentic.run.id":                       r.ID.String(),
+		"agentic.org.id":                       r.Org.String(),
 		"gen_ai.agent.name":                    r.Agent,
 		"gen_ai.agent.version":                 r.Version,
 		"agentic.scenario":                     r.Scenario,

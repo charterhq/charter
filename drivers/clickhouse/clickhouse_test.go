@@ -35,7 +35,7 @@ func TestWrite(t *testing.T) {
 	if err := j.Write(ctx, []json.RawMessage{rec}); err != nil {
 		t.Fatal(err)
 	}
-	q := url.Values{"query": {"SELECT status, input_tokens, JSONExtractString(record, 'gen_ai.agent.name') FROM charter_runs WHERE run_id = '" + id + "' FORMAT TSV"},
+	q := url.Values{"query": {"SELECT status, input_tokens, JSONExtractString(record, 'gen_ai.agent.name'), org_id FROM charter_runs_v2 WHERE run_id = '" + id + "' FORMAT TSV"},
 		"user": {"charter"}, "password": {"charter"}}
 	resp, err := http.Get(base + "/?" + q.Encode())
 	if err != nil {
@@ -43,7 +43,7 @@ func TestWrite(t *testing.T) {
 	}
 	defer resp.Body.Close()
 	b, _ := io.ReadAll(resp.Body)
-	if strings.TrimSpace(string(b)) != "ok\t100\talert-triage" {
+	if strings.TrimSpace(string(b)) != "ok\t100\talert-triage\t00000000-0000-0000-0000-000000000001" { // a record without an organization is of the default one
 		t.Fatalf("row: %q", b)
 	}
 	// a run with a call nobody priced has a null cost: ClickHouse keeps 0, the record keeps null
