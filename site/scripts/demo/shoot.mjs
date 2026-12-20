@@ -22,6 +22,7 @@ const screen = async (page, name) => {
   const png = join(tmp, `${name}.png`)
   await page.screenshot({ path: png })
   await sharp(png).resize(2000).webp({ quality: 78 }).toFile(join(shots, `${name}.webp`))
+  await sharp(png).resize(1400).webp({ quality: 78 }).toFile(join(shots, `${name}-1400.webp`))
   await sharp(png).resize(1000).webp({ quality: 76 }).toFile(join(shots, `${name}-1000.webp`))
   console.log(`screen ${name}`)
 }

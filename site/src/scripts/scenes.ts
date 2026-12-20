@@ -48,8 +48,16 @@ export function dock(auto: boolean) {
   if (!data || !caption) return
   const screens = JSON.parse(data.textContent!) as { key: string; title: string; text: string }[]
   let i = 0
+  // a screen gets its image only when it is about to be shown
+  const load = (k: number) => {
+    const img = $$('[data-screen]').find((x) => x.dataset.screen === screens[k].key)
+    if (img?.dataset.srcset && !img.srcset) img.srcset = img.dataset.srcset
+  }
+  load(1)
   const show = (k: number) => {
     i = k
+    load(k)
+    load((k + 1) % screens.length)
     const s = screens[k]
     $$('[data-screen]').forEach((img) => img.classList.toggle('on', img.dataset.screen === s.key))
     $$('[data-tab]').forEach((b) => {
