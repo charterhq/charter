@@ -1,0 +1,61 @@
+---
+import { features as f } from '../content/copy'
+---
+
+<section class="features" id="features">
+  <h2 data-reveal>{f.title}</h2>
+  <p class="sub" data-reveal>{f.lead}</p>
+  <div class="bento">
+    <article class="card glow-amber" data-reveal data-spot>
+      <div class="shot">
+        <img src="/shots/c-waits.webp" alt={f.approve.alt} width="660" height="136" loading="lazy" decoding="async" style="width: 560px" />
+        <span class="tap" aria-hidden="true"><b>{f.approve.button}</b><b class="ok">{f.approve.done}</b></span>
+      </div>
+      <h3>{f.approve.title}</h3>
+      <p>{f.approve.text}</p>
+    </article>
+
+    <article class="card glow-coral" data-reveal data-spot>
+      <div class="shot">
+        <img src="/shots/c-paused.webp" alt={f.limits.alt} width="680" height="128" loading="lazy" decoding="async" style="width: 560px; top: 28px" />
+        <span class="meter" aria-hidden="true"><i></i><em>{f.limits.meter}</em></span>
+      </div>
+      <h3>{f.limits.title}</h3>
+      <p>{f.limits.text}</p>
+    </article>
+
+    <article class="card glow-green" data-reveal data-spot>
+      <div class="shot">
+        <img src="/shots/c-run.webp" alt={f.journal.alt} width="560" height="520" loading="lazy" decoding="async" style="width: 520px; top: -70px" />
+      </div>
+      <h3>{f.journal.title}</h3>
+      <p>{f.journal.text}</p>
+    </article>
+
+    <article class="card wide glow-sky" data-reveal data-spot>
+      <div class="shot code">
+        <pre><code><span class="k">apiVersion</span>: charter.dev/v1
+<span class="k">kind</span>: Agent
+<span class="k">metadata</span>:
+  <span class="k">name</span>: ticket-triage
+  <span class="k">version</span>: <span class="del">1.1.0</span><span class="add">1.2.0</span>
+<span class="k">spec</span>:
+  <span class="k">not_duties</span>: [does not answer the customer]
+  <span class="k">budgets</span>: {'{'} timeout: 60s, runs: <span class="del">500</span><span class="add">2000</span> {'}'}</code></pre>
+      </div>
+      <div class="text">
+        <h3>{f.code.title}</h3>
+        <p>{f.code.text}</p>
+      </div>
+    </article>
+
+    <article class="card glow-violet" data-reveal data-spot>
+      <div class="shot marquee" aria-hidden="true">
+        <div class="track">{[...f.stack.items, ...f.stack.items].map((s) => <span>{s}</span>)}</div>
+        <div class="track rev">{[...f.stack.items, ...f.stack.items].reverse().map((s) => <span>{s}</span>)}</div>
+      </div>
+      <h3>{f.stack.title}</h3>
+      <p>{f.stack.text}</p>
+    </article>
+  </div>
+</section>

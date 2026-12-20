@@ -1,0 +1,17 @@
+---
+import { cells } from '../content/boat'
+import { nav } from '../content/copy'
+---
+
+<header class="nav">
+  <a class="brand" href="/">
+    <svg viewBox="0 0 12 10" width="24" height="20" aria-hidden="true">
+      {cells.map(({ c, x, y }) => <rect class={`b-${c}`} x={x} y={y} width="1" height="1" rx="0.2" />)}
+    </svg>
+    {nav.brand}
+  </a>
+  <nav aria-label="Main">
+    {nav.links.map((l) => <a href={l.href}>{l.label}</a>)}
+  </nav>
+  <a class="btn light" href={nav.cta.href}>{nav.cta.label}</a>
+</header>

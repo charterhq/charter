@@ -1,0 +1,40 @@
+---
+import { BOAT } from '../content/boat'
+import { cta } from '../content/copy'
+
+// The boat in characters, written at build time so it is there without JavaScript: every pixel is
+// a 3×2 block of characters in its colour, two rows of waves under the hull; ascii.ts only shimmers.
+const color: Record<string, string> = { f: 'f', r: 'r', k: 'k', d: 'd', s: 's', w: 'w' }
+const glyphs: Record<string, string> = { f: '@%#&', r: '#%*+', k: '||!:', d: '#%@&', s: '=+*~', w: '@@' }
+let n = 7
+const pick = (set: string) => set[((n = (n * 1103515245 + 12345) & 0x7fffffff) >>> 16) % set.length]
+type Run = { c: string; text: string }
+const rows: Run[][] = []
+for (const row of BOAT)
+  for (let h = 0; h < 2; h++) {
+    const runs: Run[] = []
+    for (const c of row) {
+      const text = c === '.' ? '   ' : pick(glyphs[c]) + pick(glyphs[c]) + pick(glyphs[c])
+      const last = runs[runs.length - 1]
+      if (last && last.c === c) last.text += text
+      else runs.push({ c, text })
+    }
+    rows.push(runs)
+  }
+const width = BOAT[0].length * 3
+const wave = (r: number) =>
+  Array.from({ length: width }, (_, x) => {
+    const v = Math.sin(x * 0.45 + r)
+    return v > 0.55 ? '~' : v > -0.2 ? '-' : r ? '_' : ' '
+  }).join('')
+---
+
+<section class="cta">
+  <pre class="ascii" data-ascii aria-hidden="true">{rows.map((runs) => (<>{runs.map((r) => (r.c === '.' ? r.text : <span class={`a-${color[r.c]}`} data-set={glyphs[r.c]}>{r.text}</span>))}{'\n'}</>))}<span class="a-s" data-wave="0">{wave(0)}</span>{'\n'}<span class="a-d" data-wave="1">{wave(1)}</span></pre>
+  <h2>{cta.title}</h2>
+  <p>{cta.lead}</p>
+  <div class="actions">
+    <a class="btn light big" href={cta.primary.href}>{cta.primary.label}</a>
+    <a class="btn ghost big" href={cta.secondary.href}>{cta.secondary.label}</a>
+  </div>
+</section>

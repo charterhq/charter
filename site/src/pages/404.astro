@@ -1,0 +1,19 @@
+---
+import Base from '../layouts/Base.astro'
+import Nav from '../components/Nav.astro'
+import Cube from '../components/Cube.astro'
+import { notFound, DOCS } from '../content/copy'
+---
+
+<Base title={`${notFound.title} – Charter`} description={notFound.lead} noindex>
+  <Nav />
+  <main class="lost">
+    <Cube color="sky" size="xl" />
+    <h1>{notFound.title}</h1>
+    <p>{notFound.lead}</p>
+    <div class="actions">
+      <a class="btn light big" href="/">{notFound.home}</a>
+      <a class="btn ghost big" href={DOCS}>{notFound.docs}</a>
+    </div>
+  </main>
+</Base>

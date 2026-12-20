@@ -1,0 +1,9 @@
+---
+import { facts } from '../content/copy'
+---
+
+<section class="open">
+  <dl class="grid4">
+    {facts.map((x) => <div><dt>{x.label}</dt><dd>{x.value}</dd></div>)}
+  </dl>
+</section>

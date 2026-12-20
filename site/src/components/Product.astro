@@ -1,0 +1,45 @@
+---
+import Cube from './Cube.astro'
+import { product } from '../content/copy'
+
+const first = product.screens[0]
+---
+
+<section class="product" id="product">
+  <div class="horizon" aria-hidden="true"></div>
+  <p class="kicker"><strong>{product.kicker}</strong><span>{product.kickerDim}</span></p>
+  <div class="frame-wrap" data-frame-wrap>
+    <div class="frame" data-frame>
+      <div class="screen">
+        {
+          product.screens.map((s, i) => (
+            <img
+              src={`/shots/${s.key}-1000.webp`}
+              srcset={`/shots/${s.key}-1000.webp 1000w, /shots/${s.key}.webp 2000w`}
+              sizes="(max-width: 1240px) 100vw, 1200px"
+              alt={s.alt}
+              width="2000"
+              height="1250"
+              data-screen={s.key}
+              class={i === 0 ? 'on' : ''}
+              loading="lazy"
+              decoding="async"
+            />
+          ))
+        }
+      </div>
+      <div class="dock" role="tablist" aria-label={product.dockLabel}>
+        {
+          product.screens.map((s, i) => (
+            <button type="button" role="tab" data-tab={s.key} class={i === 0 ? 'on' : ''} aria-selected={i === 0 ? 'true' : 'false'} aria-label={s.title}>
+              <Cube color={s.color} size="sm" />
+              <span class="tip">{s.title.replace('.', '')}</span>
+            </button>
+          ))
+        }
+      </div>
+    </div>
+  </div>
+  <p class="caption" data-caption aria-live="polite"><strong>{first.title}</strong> <span>{first.text}</span></p>
+  <script type="application/json" data-screens set:html={JSON.stringify(product.screens)} />
+</section>

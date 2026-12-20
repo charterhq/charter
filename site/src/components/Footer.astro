@@ -1,0 +1,11 @@
+---
+import { footer } from '../content/copy'
+---
+
+<footer class="foot">
+  <div class="wordmark" data-wordmark aria-hidden="true">{[...footer.wordmark].map((c, i) => <span style={`--i: ${i}`}>{c}</span>)}</div>
+  <div class="foot-row">
+    <span>{footer.note}</span>
+    <nav aria-label="Footer">{footer.links.map((l) => <a href={l.href}>{l.label}</a>)}</nav>
+  </div>
+</footer>

@@ -1,0 +1,41 @@
+---
+import Cube from './Cube.astro'
+import { hero } from '../content/copy'
+
+// the bands of light: position, width, opacity; beams.ts draws them once into a canvas
+const beams = [
+  { x: 8, w: 9, o: 0.55 },
+  { x: 22, w: 13, o: 0.9 },
+  { x: 38, w: 7, o: 0.7 },
+  { x: 50, w: 3, o: 0.8, coral: true },
+  { x: 58, w: 12, o: 0.95 },
+  { x: 76, w: 8, o: 0.6 },
+  { x: 90, w: 5, o: 0.4 },
+]
+---
+
+<section class="hero">
+  <div class="beams" data-beams aria-hidden="true">
+    <div class="beams-in">
+      {beams.map((b) => <i class:list={{ coral: b.coral }} style={`--x: ${b.x}%; --w: ${b.w}vw; --o: ${b.o}`} />)}
+    </div>
+  </div>
+  <div class="floaters" aria-hidden="true">
+    <Cube color="teal" size="xl" sway={14} data-float="-60" style="left: 9%; top: 58%" />
+    <Cube color="violet" size="lg" sway={14} data-float="-110" style="right: 11%; top: 22%" />
+    <Cube color="amber" size="md" sway={14} data-float="-160" style="right: 17%; top: 70%" />
+    <Cube color="rose" size="sm" sway={14} data-float="-200" style="left: 18%; top: 18%" />
+  </div>
+  <div class="hero-copy">
+    <h1 data-rise>{hero.title}<br /><span class="dim">{hero.titleDim}</span></h1>
+    <p data-rise>{hero.lead}</p>
+    <div class="actions" data-rise>
+      <a class="btn light big" href={hero.cta.href}>{hero.cta.label}</a>
+      <button class="cmd" type="button" data-copy={hero.command.copy} data-copied={hero.command.copied} aria-label={hero.command.copyLabel}>{hero.command.label}</button>
+    </div>
+    <a class="pill" href={hero.pill.href} data-rise>
+      <Cube color="sky" size="xs" />
+      <span><strong>{hero.pill.title}</strong><em>{hero.pill.text}</em></span>
+    </a>
+  </div>
+</section>

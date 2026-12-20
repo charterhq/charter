@@ -1,0 +1,34 @@
+---
+// An agent cube drawn at build time in its first pose, so it is there without JavaScript;
+// src/scripts/cube.ts makes it breathe. color is a cube slug of the brand (brand/DESIGN.md colors.cube).
+import { shape } from '../scripts/cube-geometry'
+
+interface Props {
+  color: string
+  size?: 'xs' | 'sm' | 'md' | 'lg' | 'xl'
+  sway?: number
+  class?: string
+  [attr: string]: unknown
+}
+
+const { color, size = 'sm', sway = 0, class: extra = '', ...rest } = Astro.props
+// a stable seed per cube, so a rebuild draws the same first frame
+let hash = 0
+for (const ch of `${color}${size}${sway}${JSON.stringify(rest)}`) hash = (hash * 31 + ch.charCodeAt(0)) >>> 0
+const seed = (hash % 1000) / 100
+const s = shape(0, seed, sway)
+const id = `cube-${hash.toString(36)}`
+---
+
+<span class:list={['cube', size, extra]} data-cube={color} data-seed={seed} data-sway={sway} aria-hidden="true" {...rest}>
+  <svg class="cube-svg" viewBox="0 0 100 100" style={`--cube-body: var(--charter-color-cube-${color})`}>
+    <defs><clipPath id={id}><path d={s.outline} /></clipPath></defs>
+    <g clip-path={`url(#${id})`}>
+      <path class="cube-under" d={s.outline} />
+      {s.sides.map((side) => (side ? <path class="cube-side" d={side.d} style={`fill: ${side.fill}`} /> : <path class="cube-side" display="none" />))}
+      <g class="cube-face" transform={s.face}>
+        {s.eyes.map((e) => <rect class="cube-eye" {...e} />)}
+      </g>
+    </g>
+  </svg>
+</span>
