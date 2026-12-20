@@ -39,6 +39,12 @@ func Compile(p *Package) (json.RawMessage, error) {
 			st.Object.Stages = append(st.Object.Stages, rs)
 		}
 		for _, tr := range o.Transitions {
+			if tr.Action == "" {
+				// a move people make: no scenario, nothing to confirm
+				st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
+					Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
+				continue
+			}
 			approvers := tr.Approvers
 			if len(approvers) == 0 {
 				approvers = []string{"owner"}

@@ -256,3 +256,45 @@ func TestSupersedeSkipsWaitBeingAnswered(t *testing.T) {
 		t.Fatalf("stages of the run %d, were %d", n, before)
 	}
 }
+
+// A transition without an action is a move people make: the object moves at once, without a run, a
+// wait or artifacts, and the stream and the audit say who moved it.
+func TestTransitionMove(t *testing.T) {
+	pool := newDB(t)
+	p := transitionPackage()
+	p.Object.Transitions = append(p.Object.Transitions, run.TransitionView{From: "review", To: "request"})
+	applyPackage(t, pool, "1.0.0", p)
+	eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
+	tools.Results = map[string]string{"platform.open_request": `{}`}
+	ctx := context.Background()
+	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE objects SET stage = 'review' WHERE id = $1`, obj.ID); err != nil {
+		t.Fatal(err)
+	}
+	v, err := eng.GetObject(ctx, obj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID, err := eng.StartTransition(ctx, obj.ID, "request", v.Rev, as("alice"))
+	if err != nil || runID != "" {
+		t.Fatalf("move: %q %v", runID, err)
+	}
+	var stage string
+	var runs, audits int
+	if err := pool.QueryRow(ctx, `SELECT o.stage, (SELECT count(*) FROM runs WHERE object_id = o.id),
+		(SELECT count(*) FROM audit WHERE action = 'object.stage' AND target = o.id::text)
+		FROM objects o WHERE o.id = $1`, obj.ID).Scan(&stage, &runs, &audits); err != nil {
+		t.Fatal(err)
+	}
+	if stage != "request" || runs != 0 || audits != 1 {
+		t.Fatalf("stage %s, runs %d, audit %d", stage, runs, audits)
+	}
+	e := waitEvent(t, eng, obj.ID, "stage")
+	var moved map[string]string
+	if json.Unmarshal(e.Data, &moved) != nil || moved["by"] != "alice" || moved["from"] != "review" || moved["to"] != "request" {
+		t.Fatalf("stage event %s", e.Data)
+	}
+}

@@ -200,8 +200,10 @@ func TestBuilderExampleIsValid(t *testing.T) {
 			t.Fatalf("no scenario %s", s)
 		}
 	}
-	// a draft of the reference builder ends published in this installation, by the built-in action
-	if st.Object == nil || len(st.Object.Stages) != 2 || len(st.Object.Transitions) != 1 || st.Object.Transitions[0].Action != run.ActionPublish {
+	// a draft of the reference builder ends published in this installation, by the built-in action; people
+	// move a published one back to fix it
+	if st.Object == nil || len(st.Object.Stages) != 2 || len(st.Object.Transitions) != 2 || st.Object.Transitions[0].Action != run.ActionPublish ||
+		st.Object.Transitions[1].From != "published" || st.Object.Transitions[1].Action != "" {
 		t.Fatalf("object stages %+v transitions %+v", st.Object.Stages, st.Object.Transitions)
 	}
 }

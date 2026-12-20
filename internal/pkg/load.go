@@ -445,31 +445,14 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 				ps.add("agent.yml", "%s: timeout %q is not a duration", at, tr.Timeout)
 			}
 		}
-		ref, fn, _ := strings.Cut(tr.Action, ".")
-		if tr.Action == run.ActionPublish {
-			// a built-in action of the core: it publishes the files of the object, no tool calls it
-		} else if fns, ok := agentTools[ref]; tr.Action == "" || !ok {
-			ps.add("agent.yml", "%s: action %q is not a tool declared in spec.tools", at, tr.Action)
-		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
-			ps.add("agent.yml", "%s: function %q of tool %q is not allowed in spec.tools", at, fn, ref)
-		}
-		if tr.Params == "" {
-			ps.add("agent.yml", "%s: params needs the template of the action's parameters", at)
+		if tr.Action == "" {
+			// a move people make: nothing to prepare, confirm or keep
+			if tr.Params != "" || tr.ResultArtifacts != "" || len(tr.Approvers) > 0 || tr.Timeout != "" || tr.Outcome != "" {
+				ps.add("agent.yml", "%s: a transition without an action is a move people make: params, result_artifacts, approvers, timeout and outcome go with an action", at)
+			}
+		} else if !transitionAction(fsys, p, tr, at, agentTools, ps) {
 			continue
 		}
-		b, err := fs.ReadFile(fsys, tr.Params)
-		if err != nil {
-			ps.add(tr.Params, "transition params template is missing")
-			continue
-		}
-		if _, err := object.ParseParams(tr.Params, string(b)); err != nil {
-			ps.add(tr.Params, "transition params template does not parse: %v", err)
-			continue
-		}
-		if p.TransitionParams == nil {
-			p.TransitionParams = map[string]string{}
-		}
-		p.TransitionParams[tr.To] = string(b)
 		if tr.Checks == "" {
 			continue
 		}
@@ -487,6 +470,37 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 		}
 		p.TransitionChecks[tr.To] = string(cb)
 	}
+}
+
+// transitionAction checks the action of a transition and reads its parameters; false – a problem that
+// keeps its checks from being read.
+func transitionAction(fsys fs.FS, p *Package, tr Transition, at string, agentTools map[string][]string, ps *Problems) bool {
+	ref, fn, _ := strings.Cut(tr.Action, ".")
+	if tr.Action == run.ActionPublish {
+		// a built-in action of the core: it publishes the files of the object, no tool calls it
+	} else if fns, ok := agentTools[ref]; !ok {
+		ps.add("agent.yml", "%s: action %q is not a tool declared in spec.tools", at, tr.Action)
+	} else if len(fns) > 0 && !slices.Contains(fns, fn) {
+		ps.add("agent.yml", "%s: function %q of tool %q is not allowed in spec.tools", at, fn, ref)
+	}
+	if tr.Params == "" {
+		ps.add("agent.yml", "%s: params needs the template of the action's parameters", at)
+		return false
+	}
+	b, err := fs.ReadFile(fsys, tr.Params)
+	if err != nil {
+		ps.add(tr.Params, "transition params template is missing")
+		return false
+	}
+	if _, err := object.ParseParams(tr.Params, string(b)); err != nil {
+		ps.add(tr.Params, "transition params template does not parse: %v", err)
+		return false
+	}
+	if p.TransitionParams == nil {
+		p.TransitionParams = map[string]string{}
+	}
+	p.TransitionParams[tr.To] = string(b)
+	return true
 }
 
 // checkConnectionTriggers: every trigger of a connection binds a source of a scenario the connection

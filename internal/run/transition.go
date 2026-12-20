@@ -79,7 +79,8 @@ func (e *Engine) checkTransitionAction(ctx context.Context, tx pgx.Tx, versionID
 }
 
 // StartTransition takes a person's command to move the object to stage to, on revision rev. The run
-// prepares the parameters and opens the wait; people see it as a wait.opened event.
+// prepares the parameters and opens the wait; people see it as a wait.opened event. A transition
+// without an action moves the object at once and returns no run.
 func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev int64, who audit.Actor) (string, error) {
 	by := who.Name
 	tx, err := e.pool.Begin(ctx)
@@ -129,6 +130,10 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	if busy {
 		return "", ErrTransitionBusy
 	}
+	if tr.Action == "" {
+		// a move people make: nothing to prepare or confirm, the stage moves now
+		return "", e.moveObject(ctx, tx, o.ID, tr, who)
+	}
 	cv, err := ConnectionVersion(ctx, tx, o.Agent, o.Connection)
 	if err != nil {
 		return "", err
@@ -167,6 +172,20 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		return "", err
 	}
 	return id.String(), tx.Commit(ctx)
+}
+
+// moveObject moves the object along a transition without an action and commits tx.
+func (e *Engine) moveObject(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, tr TransitionView, who audit.Actor) error {
+	if _, err := tx.Exec(ctx, `UPDATE objects SET stage = $2 WHERE id = $1`, objectID, tr.To); err != nil {
+		return err
+	}
+	if _, err := appendEvent(ctx, tx, objectID, "stage", map[string]any{"from": tr.From, "to": tr.To, "by": who.Name}); err != nil {
+		return err
+	}
+	if err := writeAudit(ctx, tx, who, "object.stage", objectID.String(), map[string]any{"from": tr.From, "to": tr.To}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }
 
 // prepareTransition renders the action's parameters from the object on the revision of the command;

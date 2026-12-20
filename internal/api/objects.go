@@ -357,6 +357,11 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 		s.objectErr(w, err)
 		return
 	}
+	if runID == "" {
+		// a transition without an action: the object moved already
+		writeJSON(w, http.StatusOK, map[string]string{"stage": req.To})
+		return
+	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"run_id": runID})
 }
 

@@ -144,6 +144,31 @@ func TestTransitionPackage(t *testing.T) {
 	}
 }
 
+// A transition without an action is a move people make: no scenario of its own, nobody confirms it.
+func TestTransitionMovePackage(t *testing.T) {
+	m := example(t)
+	withTransition(m)
+	replace(m, "agent.yml", "result_artifacts: .artifacts}\n", "result_artifacts: .artifacts}\n      - {from: review, to: request, label: Fix}\n")
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := st.Scenarios["@transition/request"]; ok {
+		t.Fatal("a move has no scenario")
+	}
+	if tv := st.Object.Transitions; len(tv) != 2 || tv[1].Action != "" || tv[1].Label != "Fix" || len(tv[1].Approvers) != 0 {
+		t.Fatalf("object transitions: %+v", tv)
+	}
+}
+
 func TestTransitionProblems(t *testing.T) {
 	cases := []struct {
 		name string
@@ -169,6 +194,10 @@ func TestTransitionProblems(t *testing.T) {
 		}, `approver "boss" is not a role`},
 		{"bad timeout", func(m fstest.MapFS) { withTransition(m); replace(m, "agent.yml", "timeout: 168h", "timeout: a week") }, "is not a duration"},
 		{"missing params", func(m fstest.MapFS) { withTransition(m); delete(m, "object/open_request.json.tmpl") }, "transition params template is missing"},
+		{"move with params", func(m fstest.MapFS) {
+			withTransition(m)
+			replace(m, "agent.yml", "result_artifacts: .artifacts}\n", "result_artifacts: .artifacts}\n      - {from: review, to: request, approvers: [owner]}\n")
+		}, "a transition without an action is a move people make"},
 		{"broken params", func(m fstest.MapFS) {
 			withTransition(m)
 			m["object/open_request.json.tmpl"] = &fstest.MapFile{Data: []byte("{{json .id")}
