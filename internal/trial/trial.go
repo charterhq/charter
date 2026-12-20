@@ -100,6 +100,20 @@ type Integration struct {
 	Skipped int `json:"skipped,omitempty"`
 	// Cached: the same files and access were tried a moment ago; the system was not called again.
 	Cached bool `json:"cached,omitempty"`
+	// Published is how the canaries of the published version of the agent go: a builder that fixes an
+	// integration learns what changed in the system. Nil before the first publication with samples.
+	Published *Published `json:"published,omitempty"`
+}
+
+// Published is the last run of the canaries of the published version, without values.
+type Published struct {
+	Version string `json:"version"`
+	// State: ok, failing (fails in a row under the limit), broken (the agent does not read the system),
+	// unchecked (no run yet).
+	State     string    `json:"state"`
+	Fails     int       `json:"fails"`
+	Problems  []Problem `json:"problems"`
+	CheckedAt string    `json:"checked_at,omitempty"`
 }
 
 // Call is one call of a canary: the function, the outcome, the statuses of the system, the shape.
@@ -155,6 +169,9 @@ func (r *Runner) Trial(ctx context.Context, objectID string, args json.RawMessag
 		}
 		known = true
 		it := r.integration(ctx, d.Creator, agent, in, fns, &left)
+		if it.Published, err = r.published(ctx, agent, in.Name); err != nil {
+			return nil, err
+		}
 		res.Integrations = append(res.Integrations, it)
 	}
 	if a.Integration != "" && !known {

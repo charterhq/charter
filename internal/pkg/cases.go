@@ -38,11 +38,14 @@ type Case struct {
 	Input     json.RawMessage `json:"input,omitempty"`
 	InputFile string          `json:"input_file,omitempty"`
 	// CatalogFile is a text next to cases/ that stands in for the catalog of the installation.
-	CatalogFile string         `json:"catalog_file,omitempty"`
-	Catalog     string         `json:"-"`
-	Params      map[string]any `json:"params,omitempty"`
-	Expected    map[string]any `json:"expected,omitempty"`
-	Checks      []Check        `json:"checks,omitempty"`
+	CatalogFile string `json:"catalog_file,omitempty"`
+	Catalog     string `json:"-"`
+	// Trial is what the built-in @trial answers in the case (internal/trial.Result): an evaluation has no
+	// object and calls no system.
+	Trial    json.RawMessage `json:"trial,omitempty"`
+	Params   map[string]any  `json:"params,omitempty"`
+	Expected map[string]any  `json:"expected,omitempty"`
+	Checks   []Check         `json:"checks,omitempty"`
 
 	File string `json:"-"` // path in the package
 }
@@ -187,6 +190,9 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 			c.Input = json.RawMessage(b)
 		case len(c.Input) == 0:
 			ps.add(file, "case has no input")
+		}
+		if len(c.Trial) > 0 && (!json.Valid(c.Trial) || c.Trial[0] != '{') {
+			ps.add(file, "trial is the answer of @trial: an object")
 		}
 		if c.CatalogFile != "" {
 			b, err := fs.ReadFile(fsys, path.Join(evalDir, c.CatalogFile))

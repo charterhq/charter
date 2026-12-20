@@ -191,3 +191,24 @@ func TestCanaryInconclusive(t *testing.T) {
 		}
 	}
 }
+
+// A builder that tries a draft of a published agent learns how the canaries of the published version go.
+func TestTrialPublished(t *testing.T) {
+	pool, _ := canaryDB(t)
+	r := runner(t, setup{}, nil, nil)
+	if res := result(t, r, `{}`); res.Integrations[0].Published != nil {
+		t.Fatalf("without a database: %+v", res.Integrations[0].Published)
+	}
+	r.Pool = pool
+	if p := result(t, r, `{}`).Integrations[0].Published; p == nil || p.State != "unchecked" || p.Version != "1.0.0" {
+		t.Fatalf("before a run: %+v", p)
+	}
+	if _, err := pool.Exec(context.Background(), `UPDATE integration_canaries SET ok = false, fails = 3, broken = true,
+		problems = '[{"canary":"list_deals","reason":"missing","path":"/items/[]/amount"}]', checked_at = now()`); err != nil {
+		t.Fatal(err)
+	}
+	p := result(t, r, `{}`).Integrations[0].Published
+	if p == nil || p.State != "broken" || p.Fails != 3 || len(p.Problems) != 1 || p.Problems[0].Path != "/items/[]/amount" || p.CheckedAt == "" {
+		t.Fatalf("broken: %+v", p)
+	}
+}

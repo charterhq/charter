@@ -58,3 +58,30 @@ func TestEvaluateOutcome(t *testing.T) {
 		t.Fatal("the model was not asked for the result")
 	}
 }
+
+// A case stands in for the trial: the model of a scenario with @trial gets charter.trial and its answer is
+// the one of the case; without one the trial is not offered.
+func TestEvaluateTrial(t *testing.T) {
+	answer := `{"agent":"crm-digest","integrations":[{"name":"crm","state":"ok","calls":[],"published":{"version":"1.0.0","state":"broken","fails":3,"problems":[{"canary":"list_deals","reason":"missing","path":"/items/[]/amount"}]}}]}`
+	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`, `{"reply":"ok"}`},
+		ToolCalls: [][]stub.ToolCall{{{Tool: run.TrialTool, Args: `{}`}}, nil}}
+	drv, _, _, _ := stub.Set(model)
+	eng, err := run.New(newDB(t), drv, run.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scn := run.Scenario{Name: "integrate", Level: 2, ModelClass: "c", Autonomy: "advise", Tools: []string{run.BuiltinTrial},
+		OutputSchema: json.RawMessage(`{"type": "object"}`)}
+	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{Trial: json.RawMessage(answer)}); err != nil {
+		t.Fatal(err)
+	}
+	if len(model.Defs) != 1 || !slices.Contains(model.Defs[0], run.TrialTool) || len(model.ToolResults) == 0 || model.ToolResults[0][0] != answer {
+		t.Fatalf("defs %v results %v", model.Defs, model.ToolResults)
+	}
+	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if len(model.Defs) != 1 {
+		t.Fatalf("the trial without a case answer: %v", model.Defs)
+	}
+}

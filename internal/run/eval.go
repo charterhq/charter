@@ -28,6 +28,9 @@ type EvalOptions struct {
 	// OnScript hears every call of a package script the model makes: an evaluation has no journal, the
 	// caller keeps the trace (the audit).
 	OnScript func(ctx context.Context, f driver.ScriptFunction)
+	// Trial is what the built-in @trial answers in the case; without it a scenario with @trial is evaluated
+	// without the trial.
+	Trial json.RawMessage
 }
 
 // EvalResult is what one evaluation case produced.
@@ -80,6 +83,13 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}
+	}
+	if len(opts.Trial) > 0 && slices.Contains(scn.Tools, BuiltinTrial) && e.drv.Tools != nil {
+		if req.ToolPort == nil {
+			req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Via: driver.ViaEval, Version: "eval"})
+		}
+		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial)}
+		req.Tools = append(slices.Clone(req.Tools), BuiltinTrial) // the driver offers the port when the step has tools
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}

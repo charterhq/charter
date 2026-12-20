@@ -49,8 +49,9 @@ var trialDef = driver.ToolDef{Name: TrialTool, ReadOnlyHint: true,
 	Description: "Try the read functions of the integrations of the draft package of this object on the access its owner " +
 		"entered: each canary of an integration is called once. The answer says for each call an outcome (ok, exit_code, " +
 		"timeout, limit, denied_<reason>, http_4xx, http_5xx, invalid_json, ...), the HTTP statuses the system answered and " +
-		"the shape of the answer as a JSON Schema without values; never the data. Save the draft first: the trial reads the " +
-		"saved files. The same files and access give the same answer without calling the system again.",
+		"the shape of the answer as a JSON Schema without values; never the data. For an agent already published it says too how " +
+		"the canaries of the published version go (published: ok, failing, broken, with the fields that changed). Save the draft " +
+		"first: the trial reads the saved files. The same files and access give the same answer without calling the system again.",
 	InputSchema: json.RawMessage(`{"type":"object","properties":{"integration":{"type":"string","description":"only this integration; all by default"}},"additionalProperties":false}`)}
 
 func (p trialPort) List(ctx context.Context) (driver.ToolList, error) {
@@ -68,6 +69,20 @@ func (p trialPort) Call(ctx context.Context, tool string, args json.RawMessage) 
 	}
 	return p.trials.Trial(ctx, p.object, args)
 }
+
+// fixedTrial answers the trial of a case of an evaluation with the answer the case gives: an evaluation
+// has no object and calls no system.
+type fixedTrial json.RawMessage
+
+func (f fixedTrial) Trial(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+	return json.RawMessage(f), nil
+}
+
+func (fixedTrial) Samples(context.Context, []PublishFile, uuid.UUID) ([]PublishIntegration, error) {
+	return nil, nil
+}
+
+func (fixedTrial) Canary(context.Context, string, string) error { return nil }
 
 // declaredTools are the tools of a scenario the guard decides on: built-in functions are the engine's.
 func declaredTools(tools []string) []string {

@@ -199,6 +199,39 @@ func (r *Runner) record(ctx context.Context, agent, name string, problems []Prob
 	return nil
 }
 
+// published is the last run of the canaries of the published version of agent for an integration.
+func (r *Runner) published(ctx context.Context, agent, name string) (*Published, error) {
+	if r.Pool == nil {
+		return nil, nil
+	}
+	p := &Published{Problems: []Problem{}}
+	var ok *bool
+	var broken bool
+	var checked *time.Time
+	err := r.Pool.QueryRow(ctx, `SELECT version, ok, fails, broken, problems, checked_at FROM integration_canaries
+		WHERE agent = $1 AND integration = $2`, agent, name).Scan(&p.Version, &ok, &p.Fails, &broken, &p.Problems, &checked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case broken:
+		p.State = "broken"
+	case ok == nil:
+		p.State = "unchecked"
+	case !*ok:
+		p.State = "failing"
+	default:
+		p.State = "ok"
+	}
+	if checked != nil {
+		p.CheckedAt = checked.UTC().Format(time.RFC3339)
+	}
+	return p, nil
+}
+
 // CompareShape says where an answer left the shape of the baseline: a key gone, a type changed. New keys,
 // null on either side, a key that was null left out and an integer where a number was are no change.
 func CompareShape(base, now json.RawMessage) []Problem {
