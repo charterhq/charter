@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"sort"
 	"time"
@@ -54,6 +55,18 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	}
 	if s.Endpoints, err = loadEndpoints(ctx, q, service); err != nil {
 		return nil, err
+	}
+	if s.IntegrationAccesses, err = loadIntegrationAccesses(ctx, q); err != nil {
+		return nil, err
+	}
+	var owners []byte
+	if err := q.QueryRow(ctx, `SELECT owners FROM integrations_state`).Scan(&owners); err != nil {
+		return nil, err
+	}
+	if owners != nil {
+		if err := json.Unmarshal(owners, &s.Owners); err != nil {
+			return nil, fmt.Errorf("integrations_state.owners: %w", err)
+		}
 	}
 	secrets, err := loadSecrets(ctx, q)
 	if err != nil {

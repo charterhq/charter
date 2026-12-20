@@ -56,6 +56,8 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.functions.script", Executed, "the folder of the script is copied into the version when the package is published"},
 	{"Agent", "spec.functions.limits", Executed, "time, CPU, memory and output of a call, within the ceilings of the installation"},
 	{"Agent", "spec.functions.endpoints", Executed, "HTTP endpoints of the installation the script reads through the core"},
+	{"Agent", "spec.functions.integration", Unenforced, "checked against spec.integrations; the core does not read through an integration yet"},
+	{"Agent", "spec.integrations", Unenforced, "systems read with an access the owner enters: checked when the package loads; no access and no reading through the core yet"},
 	{"Agent", "spec.knowledge.builtin=catalog", Executed, "the core writes what the installation can run when the model step starts"},
 	{"Agent", "spec.knowledge.path", Executed, "files under knowledge/ go into the model context, 256 KiB per agent"},
 	{"Agent", "spec.budgets.timeout", Unenforced, "a step is limited by the core step timeout, not by the run budget"},

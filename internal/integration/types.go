@@ -183,6 +183,10 @@ type Snapshot struct {
 	Pools map[string]*Pool
 	// Endpoints are the HTTP endpoints scripts read through the core.
 	Endpoints map[string]*Endpoint
+	// Owners is what owners of agents may do with integrations; Enabled false without the section.
+	Owners Owners
+	// IntegrationAccesses are the accesses owners of agents entered, by agent and integration.
+	IntegrationAccesses map[string]*IntegrationAccess
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string
@@ -271,4 +275,37 @@ func NewSnapshot(s Snapshot) *Snapshot {
 		s.Endpoints = map[string]*Endpoint{}
 	}
 	return s.index()
+}
+
+// Owners lets owners of agents enter accesses to integrations of their packages (spec 019): which
+// hosts, which private networks and ports, and the pool of runners for code a model wrote.
+type Owners struct {
+	Enabled         bool     `json:"enabled"`
+	HostsAllow      []string `json:"hosts_allow,omitempty"`
+	HostsDeny       []string `json:"hosts_deny,omitempty"`
+	PrivateNetworks []string `json:"private_networks,omitempty"`
+	Ports           []int    `json:"ports,omitempty"`
+	AllowHTTP       bool     `json:"allow_http,omitempty"`
+	GeneratedPool   string   `json:"generated_pool,omitempty"`
+}
+
+// HostAllowed says whether owners may enter an access to the host: deny wins over allow, an empty
+// allow lets every host. A rule is a domain suffix: example.com names example.com and its subdomains.
+func (o Owners) HostAllowed(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	under := func(rule string) bool { return host == rule || strings.HasSuffix(host, "."+rule) }
+	for _, r := range o.HostsDeny {
+		if under(r) {
+			return false
+		}
+	}
+	if len(o.HostsAllow) == 0 {
+		return true
+	}
+	for _, r := range o.HostsAllow {
+		if under(r) {
+			return true
+		}
+	}
+	return false
 }

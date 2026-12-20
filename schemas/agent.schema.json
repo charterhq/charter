@@ -100,6 +100,7 @@
               "argv": {"type": "array", "items": {"type": "string"}, "description": "Constant arguments of the command line."},
               "env": {"type": "object", "additionalProperties": {"type": "string"}, "description": "Environment of the script; names CHARTER_* belong to the core."},
               "endpoints": {"type": "array", "items": {"type": "string", "minLength": 1}, "description": "HTTP endpoints of the installation the script reads through the core."},
+              "integration": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$", "description": "An integration of spec.integrations the script reads through the core; not with endpoints."},
               "limits": {
                 "type": "object",
                 "additionalProperties": false,
@@ -108,6 +109,78 @@
                   "cpu": {"$ref": "#/$defs/duration"},
                   "memory": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"},
                   "output": {"type": "string", "pattern": "^[0-9]+(Ki|Mi|Gi)?$"}
+                }
+              }
+            }
+          }
+        },
+        "integrations": {
+          "type": "array",
+          "description": "Systems the agent reads through the core with an access its owner enters: the way in, the operations, the checks.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["name", "title", "auth", "check", "operations"],
+            "properties": {
+              "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+              "title": {"type": "string", "minLength": 1},
+              "host": {"type": "string", "description": "The address of the system as its documentation names it: a hint for the access form, not the truth."},
+              "auth": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["type"],
+                "properties": {
+                  "type": {"enum": ["header", "basic", "query", "path"]},
+                  "header": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,64}$"},
+                  "scheme": {"type": "string", "pattern": "^[A-Za-z0-9-]{1,32}$"},
+                  "template": {"type": "string", "minLength": 1, "maxLength": 512},
+                  "username": {"type": "string", "minLength": 1},
+                  "param": {"type": "string", "pattern": "^[A-Za-z0-9_.-]{1,64}$"},
+                  "base": {"type": "string", "pattern": "^/"},
+                  "fields": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["name"],
+                      "properties": {
+                        "name": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,15}$"},
+                        "label": {"type": "string"},
+                        "secret": {"type": "boolean"}
+                      }
+                    }
+                  }
+                }
+              },
+              "check": {"type": "string", "pattern": "^/", "description": "A GET that proves the key works, under the prefix of an operation."},
+              "hint": {"type": "string", "description": "How the person gets a key with the least rights; links are added by the core."},
+              "operations": {
+                "type": "array",
+                "minItems": 1,
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["id", "kind", "prefix"],
+                  "properties": {
+                    "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+                    "kind": {"enum": ["read"]},
+                    "prefix": {"type": "string", "pattern": "^/"},
+                    "label": {"type": "string"}
+                  }
+                }
+              },
+              "canaries": {
+                "type": "array",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": ["function"],
+                  "properties": {
+                    "function": {"type": "string"},
+                    "args": {"type": "object"},
+                    "sample": {"type": "boolean"},
+                    "expect": {"type": "string", "description": "A JSON Schema file of the package the answer must match."}
+                  }
                 }
               }
             }

@@ -2,6 +2,7 @@ package integration
 
 import (
 	"fmt"
+	"net"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -22,6 +23,8 @@ type Desired struct {
 	SkillSources []*SkillSource
 	Pools        []*Pool
 	Endpoints    []*Endpoint
+	// Owners is the section owners; nil without it.
+	Owners *Owners
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -412,6 +415,7 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 		d.Pools = append(d.Pools, pool)
 	}
 	validateEndpoints(f, d, secrets, add)
+	validateOwners(f, d, add)
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)
 	}
@@ -504,4 +508,52 @@ func overlap(tpl, other secret.Ref) bool {
 		return tpl.Pattern().MatchString(other.Canonical())
 	}
 	return tpl.Pattern().MatchString(other.Expand("x").Canonical()) || other.Pattern().MatchString(tpl.Expand("x").Canonical())
+}
+
+var domainRe = regexp.MustCompile(`^([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$`)
+
+// validateOwners checks the section owners: domain suffixes, networks, ports and the pool of code a
+// model wrote, which has to be a pool of the file.
+func validateOwners(f *File, d *Desired, add func(path, format string, args ...any)) {
+	fo := f.Owners
+	if fo == nil {
+		return
+	}
+	o := &Owners{Enabled: fo.Enabled, AllowHTTP: fo.AllowHTTP, GeneratedPool: fo.GeneratedPool}
+	for name, list := range map[string][]string{"allow": fo.Hosts.Allow, "deny": fo.Hosts.Deny} {
+		for i, h := range list {
+			h = strings.ToLower(strings.TrimPrefix(h, "*."))
+			if !domainRe.MatchString(h) || !strings.Contains(h, ".") && h != "localhost" {
+				add(fmt.Sprintf("owners.hosts.%s[%d]", name, i), "a domain like example.com: it names the domain and its subdomains")
+				continue
+			}
+			if name == "allow" {
+				o.HostsAllow = append(o.HostsAllow, h)
+			} else {
+				o.HostsDeny = append(o.HostsDeny, h)
+			}
+		}
+	}
+	for i, c := range fo.PrivateNetworks {
+		if _, n, err := net.ParseCIDR(c); err != nil {
+			add(fmt.Sprintf("owners.private_networks[%d]", i), "a network like 10.20.0.0/16")
+		} else {
+			o.PrivateNetworks = append(o.PrivateNetworks, n.String())
+		}
+	}
+	for i, p := range fo.Ports {
+		if p < 1 || p > 65535 {
+			add(fmt.Sprintf("owners.ports[%d]", i), "a port 1..65535")
+		} else if p != 443 && !slices.Contains(o.Ports, p) {
+			o.Ports = append(o.Ports, p)
+		}
+	}
+	if o.GeneratedPool != "" && !slices.ContainsFunc(d.Pools, func(p *Pool) bool { return p.Name == o.GeneratedPool }) {
+		add("owners.generated_pool", "no pool %s in scripts.pools", o.GeneratedPool)
+	}
+	sort.Strings(o.HostsAllow)
+	sort.Strings(o.HostsDeny)
+	sort.Strings(o.PrivateNetworks)
+	sort.Ints(o.Ports)
+	d.Owners = o
 }

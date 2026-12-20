@@ -181,7 +181,7 @@ func TestBuilderExampleIsValid(t *testing.T) {
 	if problems != nil {
 		t.Fatalf("builder example has problems:\n%v", problems)
 	}
-	if p.Agent.Metadata.Name != "builder" || len(p.Connections) != 1 || len(p.Scenarios) != 5 {
+	if p.Agent.Metadata.Name != "builder" || len(p.Connections) != 1 || len(p.Scenarios) != 6 {
 		t.Fatalf("unexpected package: %+v, %d connections, %d scenarios", p.Agent.Metadata, len(p.Connections), len(p.Scenarios))
 	}
 	raw, err := pkg.Compile(p)

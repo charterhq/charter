@@ -342,7 +342,9 @@ type ScriptFunction struct {
 	Argv        []string          `json:"argv,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Endpoints   []string          `json:"endpoints,omitempty"`
-	Limits      ScriptLimits      `json:"limits"`
+	// Integration is the integration of spec.integrations the script reads through; not with Endpoints.
+	Integration string       `json:"integration,omitempty"`
+	Limits      ScriptLimits `json:"limits"`
 	// Skill and Path name the script: a skill of the agent and a path in its folder, or a path in the
 	// package; Commit is the commit of a skill of a skill source.
 	Skill  string `json:"skill,omitempty"`

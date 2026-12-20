@@ -83,6 +83,7 @@ type AgentSpec struct {
 	Tools           []Tool         `json:"tools,omitempty"`
 	Skills          []Skill        `json:"skills,omitempty"`
 	Functions       []Function     `json:"functions,omitempty"`
+	Integrations    []Integration  `json:"integrations,omitempty"`
 	Knowledge       []Knowledge    `json:"knowledge,omitempty"`
 	Budgets         Budgets        `json:"budgets"`
 	Memory          string         `json:"memory"`

@@ -36,6 +36,7 @@ type Function struct {
 	Argv        []string          `json:"argv,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Endpoints   []string          `json:"endpoints,omitempty"`
+	Integration string            `json:"integration,omitempty"`
 	Limits      *FunctionLimits   `json:"limits,omitempty"`
 }
 
@@ -228,7 +229,7 @@ func (p *Package) compileFunctions(tools []string) []driver.ScriptFunction {
 		}
 		lim, _ := f.limits()
 		sf := driver.ScriptFunction{Name: f.Name, Description: f.Description, InputSchema: f.InputSchema, Runtime: f.Runtime,
-			Argv: f.Argv, Env: f.Env, Endpoints: f.Endpoints, Limits: lim, Skill: f.Script.Skill, Path: f.Script.Path,
+			Argv: f.Argv, Env: f.Env, Endpoints: f.Endpoints, Integration: f.Integration, Limits: lim, Skill: f.Script.Skill, Path: f.Script.Path,
 			Entry: path.Base(f.Script.Path), Files: files, Digest: ScriptDigest(files)}
 		sf.FromPackage = true
 		for _, sk := range p.SkillFiles {

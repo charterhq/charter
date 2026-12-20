@@ -61,6 +61,21 @@ type File struct {
 	Scripts FileScripts `yaml:"scripts"`
 	// Endpoints are HTTP systems package scripts read through the core.
 	Endpoints []FileEndpoint `yaml:"http_endpoints"`
+	// Owners is what owners of agents may do with integrations of their packages (spec 019).
+	Owners *FileOwners `yaml:"owners"`
+}
+
+// FileOwners lets owners of agents enter accesses to integrations of their packages and bounds them.
+type FileOwners struct {
+	Enabled bool `yaml:"enabled"`
+	Hosts   struct {
+		Allow []string `yaml:"allow"`
+		Deny  []string `yaml:"deny"`
+	} `yaml:"hosts"`
+	PrivateNetworks []string `yaml:"private_networks"`
+	Ports           []int    `yaml:"ports"`
+	AllowHTTP       bool     `yaml:"allow_http"`
+	GeneratedPool   string   `yaml:"generated_pool"`
 }
 
 // FileSkillSource is a skill source of the file: a git repository read over HTTP(S).
@@ -172,7 +187,7 @@ func (a *Agents) UnmarshalYAML(n *yaml.Node) error {
 var futureKeys = []string{"model_providers", "model_classes", "channels"}
 
 // knownKeys are the top-level keys of this version.
-var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access", "skill_sources", "scripts", "http_endpoints"}
+var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access", "skill_sources", "scripts", "http_endpoints", "owners"}
 
 // ParseFile reads an integrations file strictly: a key of a later spec is "unsupported", an unknown key
 // or a value of a wrong type is "invalid".

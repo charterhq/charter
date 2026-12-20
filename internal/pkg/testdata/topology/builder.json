@@ -1,6 +1,6 @@
 {
   "agent": "builder",
-  "version": "0.9.6",
+  "version": "0.9.11",
   "digest": "test-digest",
   "description": "designs an agent together with the person who needs it – a brief and a design of how it works",
   "fallback": "the person writes the brief and the design by hand in the object fields",
@@ -223,6 +223,54 @@
               "id": "stalled",
               "label": "Cannot go on without the person's facts",
               "polarity": "negative"
+            }
+          ]
+        },
+        {
+          "step": "responding",
+          "by": "core",
+          "reply": true
+        }
+      ]
+    },
+    {
+      "name": "integrate",
+      "description": "connects a system the agent needs and Charter has no tool for: operations to read, functions, evidence",
+      "kind": "object_action",
+      "label": "Connect a system",
+      "triggers": [
+        {
+          "type": "object",
+          "source": "review"
+        }
+      ],
+      "rail": [
+        {
+          "step": "preparing",
+          "by": "core",
+          "fields": []
+        },
+        {
+          "step": "model",
+          "by": "model",
+          "class": "reasoning-light",
+          "autonomy": "advise",
+          "max_steps": 2,
+          "tools": []
+        },
+        {
+          "step": "validating",
+          "by": "core",
+          "fields": [
+            {
+              "name": "reply",
+              "type": "string",
+              "required": true
+            },
+            {
+              "name": "state_ops",
+              "type": "array",
+              "required": true
             }
           ]
         },

@@ -56,6 +56,7 @@ func loadKnowledge(fsys fs.FS, p *Package, ps *Problems) {
 	}
 	loadSkills(fsys, p, ps)
 	checkFunctions(fsys, p, ps)
+	checkIntegrations(fsys, p, ps)
 	checkKnowledgeLimit(p, ps)
 	if entries, err := fs.ReadDir(fsys, "knowledge"); err == nil {
 		for _, e := range entries {
