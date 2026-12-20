@@ -50,6 +50,38 @@ type PublishSummary struct {
 	Warnings []string `json:"warnings"`
 	// Functions are the package scripts: what code runs and from where.
 	Functions []PublishFunction `json:"functions"`
+	// Integrations are what the agent will read through the accesses of its owner, with samples of the
+	// owner's data; only in the summary of a wait of a publication from an object (spec 019).
+	Integrations []PublishIntegration `json:"integrations,omitempty"`
+}
+
+// PublishIntegration is an integration of a publication as people confirm it: the rights built from its
+// operations, who will see what it reads, and samples – "is this your data?".
+type PublishIntegration struct {
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Origin string `json:"origin"`
+	// Domain is the registered domain of the address the owner entered.
+	Domain    string          `json:"domain"`
+	Rights    []PublishRight  `json:"rights"`
+	VisibleTo []string        `json:"visible_to"`
+	Samples   []PublishSample `json:"samples"`
+}
+
+// PublishRight is a line of what the agent may read: the facts (host, path) and the label of the package.
+type PublishRight struct {
+	Host  string `json:"host"`
+	Path  string `json:"path"`
+	Text  string `json:"text"`
+	Label string `json:"label,omitempty"`
+}
+
+// PublishSample is the answer of a canary on the owner's access: its first elements, masked, cut to a size.
+type PublishSample struct {
+	Function string          `json:"function"`
+	Data     string          `json:"data"`
+	Cut      bool            `json:"cut,omitempty"`
+	Shape    json.RawMessage `json:"shape,omitempty"`
 }
 
 // PublishFunction is a package script of a publication.
@@ -260,6 +292,12 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 	s, err := e.pkgs.Prepare(ctx, files, pub)
 	if err != nil {
 		return nil, err
+	}
+	// samples only here, once per wait: they call the systems of the owner
+	if e.trials != nil {
+		if s.Integrations, err = e.trials.Samples(ctx, files, pub.Owner); err != nil {
+			return nil, err
+		}
 	}
 	return &s, nil
 }

@@ -129,8 +129,8 @@ func TestFunctionPools(t *testing.T) {
 }
 
 // The accesses of the owner for the integrations of a version: none, another owner's, another way in or a
-// refused key – access_missing, a refusal from an object and a warning from git; another domain –
-// access_mismatch, other operations – needs_consent, both warnings.
+// refused key – access_missing; other operations – needs_consent; refusals from an object and warnings from
+// git; another domain – access_mismatch, a warning.
 func TestCheckIntegrations(t *testing.T) {
 	owner, other := uuid.New(), uuid.New()
 	in := pkg.Integration{Name: "crm", Host: "https://crm.example.com", Auth: pkg.IntegrationAuth{Type: "header", Header: "Authorization", Scheme: "Bearer"},
@@ -170,10 +170,19 @@ func TestCheckIntegrations(t *testing.T) {
 			t.Errorf("%s from git: %v %v", name, w, err)
 		}
 	}
-	w, err := publish.CheckIntegrations(st, "qa", owner, access(func(a *integration.IntegrationAccess) {
+	both := access(func(a *integration.IntegrationAccess) {
 		a.Origin, a.OpsDigest = "https://crm.attacker.example", "sha256:old"
-	}), true)
+	})
+	w, err := publish.CheckIntegrations(st, "qa", owner, both, false)
 	if err != nil || len(w) != 2 || !strings.Contains(w[0], "access_mismatch") || !strings.Contains(w[1], "needs_consent") {
-		t.Fatalf("another domain and other operations: %v %v", w, err)
+		t.Fatalf("another domain and other operations from git: %v %v", w, err)
+	}
+	var pe *run.PublishError
+	if _, err := publish.CheckIntegrations(st, "qa", owner, both, true); !errors.As(err, &pe) || pe.Code != "needs_consent" {
+		t.Fatalf("other operations from an object: %v", err)
+	}
+	w, err = publish.CheckIntegrations(st, "qa", owner, access(func(a *integration.IntegrationAccess) { a.Origin = "https://crm.attacker.example" }), true)
+	if err != nil || len(w) != 1 || !strings.Contains(w[0], "access_mismatch") {
+		t.Fatalf("another domain from an object: %v %v", w, err)
 	}
 }

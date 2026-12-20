@@ -193,16 +193,17 @@ func FunctionWarnings(stored []byte, agent string, in Installation) []string {
 }
 
 // CheckIntegrations says how the accesses of the owner stand for the integrations of a version. No access
-// that works for it (none, another owner's, another way in, the key refused) – access_missing: a version
-// published from an object is refused, since its samples cannot be shown; from git it is a warning. An
-// address on another domain than the package names – access_mismatch, operations other than the access
-// agreed to – needs_consent: warnings.
+// that works for it (none, another owner's, another way in, the key refused) – access_missing; operations
+// other than the access agreed to – needs_consent. A version published from an object is refused for
+// either, since its samples cannot be shown (the owner agrees in the form of the access, without the key);
+// from git they are warnings. An address on another domain than the package names – access_mismatch, a
+// warning.
 func CheckIntegrations(stored []byte, agent string, owner uuid.UUID, snap *integration.Snapshot, fromObject bool) ([]string, error) {
 	var st pkg.Stored
 	if json.Unmarshal(stored, &st) != nil {
 		return nil, nil
 	}
-	var warnings, missing []string
+	var warnings, missing, consent []string
 	for _, in := range st.Agent.Spec.Integrations {
 		a := snap.IntegrationAccessOf(agent, in.Name)
 		auth, _ := json.Marshal(in.Auth)
@@ -222,13 +223,16 @@ func CheckIntegrations(stored []byte, agent string, owner uuid.UUID, snap *integ
 				in.Name, accesses.Domain(hostOf(a.Origin)), accesses.Domain(host)))
 		}
 		if a.OpsDigest != pkg.OpsDigest(in) {
-			warnings = append(warnings, fmt.Sprintf("%s: the version reads other paths than the owner agreed to (needs_consent)", in.Name))
+			consent = append(consent, fmt.Sprintf("%s: the version reads other paths than the owner agreed to (needs_consent)", in.Name))
 		}
 	}
-	if fromObject && len(missing) > 0 {
+	switch {
+	case fromObject && len(missing) > 0:
 		return nil, &run.PublishError{Code: "access_missing", Msg: "no samples of the integrations can be shown: the owner enters the accesses first", Problems: missing}
+	case fromObject && len(consent) > 0:
+		return nil, &run.PublishError{Code: "needs_consent", Msg: "the owner agrees to what the version reads first, in the form of the access", Problems: consent}
 	}
-	return append(missing, warnings...), nil
+	return slices.Concat(missing, warnings, consent), nil
 }
 
 // hostOf is the host of an address; "" – none.

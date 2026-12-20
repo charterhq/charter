@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/driver"
 )
 
@@ -24,6 +26,9 @@ var Builtins = []string{BuiltinTrial}
 // model may learn of the calls – outcomes, statuses, the shape of the answers without values.
 type Trials interface {
 	Trial(ctx context.Context, objectID string, args json.RawMessage) (json.RawMessage, error)
+	// Samples calls the canaries with samples of the integrations of the files on the access of owner for
+	// the summary of a publication; a failed one refuses it (trial_failed).
+	Samples(ctx context.Context, files []PublishFile, owner uuid.UUID) ([]PublishIntegration, error)
 }
 
 // SetTrials gives the engine the trials of drafts; nil leaves @trial off.

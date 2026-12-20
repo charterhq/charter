@@ -59,6 +59,8 @@ type Runner struct {
 	// Calls bounds the calls of one trial; Timeout bounds the trial whole.
 	Calls   int
 	Timeout time.Duration
+	// Mask hides the secrets of the installation in samples; nil – none known.
+	Mask func(string) string
 
 	mu    sync.Mutex
 	cache map[string]cached
@@ -117,16 +119,9 @@ func (r *Runner) Trial(ctx context.Context, objectID string, args json.RawMessag
 	if err != nil {
 		return nil, err
 	}
-	fsys, err := publish.Files(d.Files)
+	l, err := r.load(ctx, d.Files)
 	if err != nil {
-		return nil, &driver.ToolError{Text: "the draft: " + err.Error()}
-	}
-	l, problems, err := publish.FromFS(ctx, fsys, r.Formats, nil, publish.FetchNone)
-	if problems != nil {
-		return nil, &driver.ToolError{Text: "the draft does not load as a package: " + problems.Error()}
-	}
-	if err != nil {
-		return nil, &driver.ToolError{Text: "the draft does not load as a package: " + err.Error()}
+		return nil, &driver.ToolError{Text: err.Error()}
 	}
 	agent := l.Package.Agent.Metadata.Name
 	fns := publish.Functions(l.Stored)
@@ -154,6 +149,22 @@ func (r *Runner) Trial(ctx context.Context, objectID string, args json.RawMessag
 		return nil, &driver.ToolError{Text: "the draft has no integration " + a.Integration}
 	}
 	return json.Marshal(res)
+}
+
+// load reads files as a package, as a publication does, without the skills of skill sources.
+func (r *Runner) load(ctx context.Context, files []run.PublishFile) (publish.Loaded, error) {
+	fsys, err := publish.Files(files)
+	if err != nil {
+		return publish.Loaded{}, fmt.Errorf("the draft: %w", err)
+	}
+	l, problems, err := publish.FromFS(ctx, fsys, r.Formats, nil, publish.FetchNone)
+	if problems != nil {
+		return publish.Loaded{}, fmt.Errorf("the draft does not load as a package: %s", problems.Error())
+	}
+	if err != nil {
+		return publish.Loaded{}, fmt.Errorf("the draft does not load as a package: %w", err)
+	}
+	return l, nil
 }
 
 // integration tries one integration within the calls left.

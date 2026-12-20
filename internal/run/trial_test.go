@@ -6,6 +6,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/driver"
 )
 
@@ -21,6 +23,10 @@ func (f *fakeTools) Call(_ context.Context, tool string, _ json.RawMessage) (jso
 }
 
 type fakeTrials struct{ object string }
+
+func (f *fakeTrials) Samples(context.Context, []PublishFile, uuid.UUID) ([]PublishIntegration, error) {
+	return nil, nil
+}
 
 func (f *fakeTrials) Trial(_ context.Context, objectID string, _ json.RawMessage) (json.RawMessage, error) {
 	f.object = objectID

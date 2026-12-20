@@ -251,3 +251,55 @@ func TestShapeHasNoValues(t *testing.T) {
 		}
 	}
 }
+
+// The card of a publication: rights built from the operations at the address the owner entered, who will see
+// it, the first elements of the owner's data, masked and cut; a sample that does not come refuses it.
+func TestSamples(t *testing.T) {
+	owner := uuid.New()
+	s := setup{creator: owner, generated: true, access: okAccess(owner, digest(t))}
+	items := `[{"id":1,"title":"Deal one","token":"tok-SECRET-1"},{"id":2},{"id":3},{"id":4,"title":"Deal four"}]`
+	sc := &scripts{next: func(driver.ScriptFunction) tools.ScriptOutcome {
+		return tools.ScriptOutcome{Output: json.RawMessage(`{"items":` + items + `,"total":4}`)}
+	}}
+	r := runner(t, s, sc, nil)
+	r.Mask = func(s string) string { return strings.ReplaceAll(s, "tok-SECRET-1", "***") }
+	files := r.Drafts.(drafts).d.Files
+	got, err := r.Samples(context.Background(), files, owner)
+	if err != nil || len(got) != 1 {
+		t.Fatalf("samples: %+v %v", got, err)
+	}
+	in := got[0]
+	if in.Domain != "example.com" || in.Origin != "https://crm.example.com" || len(in.Rights) != 2 ||
+		in.Rights[0].Text != "read crm.example.com/api/v2/deals and everything under it" || strings.Join(in.VisibleTo, ",") != "sales" {
+		t.Fatalf("integration: %+v", in)
+	}
+	if len(in.Samples) != 1 || in.Samples[0].Function != "list_deals" || in.Samples[0].Cut ||
+		!strings.Contains(in.Samples[0].Data, "Deal one") || strings.Contains(in.Samples[0].Data, "Deal four") ||
+		strings.Contains(in.Samples[0].Data, "SECRET") || len(in.Samples[0].Shape) == 0 {
+		t.Fatalf("sample: %+v", in.Samples)
+	}
+	// a long answer is cut
+	sc.next = func(driver.ScriptFunction) tools.ScriptOutcome {
+		return tools.ScriptOutcome{Output: json.RawMessage(`[{"text":"` + strings.Repeat("я", 3000) + `"}]`)}
+	}
+	if got, err := r.Samples(context.Background(), files, owner); err != nil || !got[0].Samples[0].Cut || len(got[0].Samples[0].Data) > 2048 {
+		t.Fatalf("cut: %v", err)
+	}
+	// a sample that does not come
+	sc.next = func(driver.ScriptFunction) tools.ScriptOutcome {
+		return tools.ScriptOutcome{Failure: "exit", Events: []tools.ScriptEvent{{Kind: tools.EventScriptNet, Data: map[string]any{"endpoint": "crm", "statuses": []int{503}}}}}
+	}
+	var pe *run.PublishError
+	if _, err := r.Samples(context.Background(), files, owner); !errors.As(err, &pe) || pe.Code != "trial_failed" || !strings.Contains(strings.Join(pe.Problems, ";"), "http_5xx") {
+		t.Fatalf("failed sample: %v", err)
+	}
+	for code, s := range map[string]setup{
+		"access_missing": {creator: owner, generated: true},
+		"needs_consent":  {creator: owner, generated: true, access: okAccess(owner, "sha256:old")},
+		"trial_failed":   {creator: owner, access: okAccess(owner, digest(t))},
+	} {
+		if _, err := runner(t, s, sc, nil).Samples(context.Background(), files, owner); !errors.As(err, &pe) || pe.Code != code {
+			t.Errorf("%s: %v", code, err)
+		}
+	}
+}
