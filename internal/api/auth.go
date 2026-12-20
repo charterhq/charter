@@ -345,6 +345,16 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 			return uuid.Nil, err
 		}
 	}
+	if created && s.Points.Subscribed() {
+		org, err := account.OrgOf(ctx, tx, a.ID)
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if err := s.Points.Emit(ctx, tx, entitlement.Event{Key: "member:" + a.ID.String() + ":add", Org: org,
+			Action: entitlement.EventMembersAdd, Account: a.ID, Quantities: map[string]float64{"n": 1}}); err != nil {
+			return uuid.Nil, err
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, person, subject, account_id, name, email, groups, refresh_token, id_token, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, sessionID(cookie), c.Username, c.Subject, a.ID, c.Name, c.Email, c.groups(),
 		refresh, idToken, time.Now().Add(SessionTTL)); err != nil {

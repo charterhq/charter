@@ -157,6 +157,9 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
+	if err := e.emitRunStart(ctx, tx, id, o.Agent, &oid); err != nil {
+		return "", err
+	}
 	if err := writeAudit(ctx, tx, who, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}

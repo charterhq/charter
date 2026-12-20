@@ -31,5 +31,14 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			s.Log.Warn("status of scripts", "err", err)
 		}
 	}
+	// the subscribers of action events and how far behind they are (spec 021): the platform's only
+	if s.platform(r.Context()) && s.Engine != nil && s.Points.Subscribed() {
+		lags, err := s.Engine.SubscriberLags(r.Context())
+		if err != nil {
+			s.Log.Warn("lags of subscribers", "err", err)
+		} else {
+			out["subscribers"] = lags
+		}
+	}
 	writeJSON(w, http.StatusOK, out)
 }

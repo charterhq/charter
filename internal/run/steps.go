@@ -774,6 +774,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			VALUES ($1, $2, 'approval', $3, $4, $5, 'open')`, waitID, r.ID, draftID, deadline, onTimeout); err != nil {
 			return outcome{}, err
 		}
+		if err := e.emitWait(ctx, tx, r, waitID); err != nil {
+			return outcome{}, err
+		}
 		if _, err := e.client.InsertTx(ctx, tx, deadlineArgs{WaitID: waitID.String()},
 			&river.InsertOpts{ScheduledAt: deadline}); err != nil {
 			return outcome{}, err

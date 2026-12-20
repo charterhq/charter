@@ -193,6 +193,13 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 			func() (river.JobArgs, *river.InsertOpts) { return shipArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
+	// the events of actions go to subscribers only when there are some (spec 021)
+	if cfg.Points.Subscribed() {
+		river.AddWorker(workers, &dispatchWorker{e: e})
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(DispatchInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return dispatchArgs{}, nil },
+			&river.PeriodicJobOpts{RunOnStart: true}))
+	}
 	// retention runs at start too: a core that restarts more often than every 6 hours still cleans
 	if cfg.RetentionDays > 0 || cfg.BodyRetentionDays > 0 {
 		river.AddWorker(workers, &retentionWorker{e: e})
@@ -229,6 +236,10 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 // Start starts the workers. Without a journal store besides Postgres the outbox of an earlier
 // configuration is dropped: nothing ships it, and a store connected later gets no history.
 func (e *Engine) Start(ctx context.Context) error {
+	// cursors of subscribers no longer configured hold nothing back; without any the outbox goes
+	if err := entitlement.Prune(ctx, e.pool, e.points.Subscribers()); err != nil {
+		return err
+	}
 	if e.drv.Journal == nil {
 		tag, err := e.pool.Exec(ctx, `DELETE FROM journal_outbox`)
 		if err != nil {
@@ -300,6 +311,11 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
 		EnvJSON: envJSON, IdemKey: idempotencyKey(agent, scenario, env), ObjectID: objectID(env)}); err != nil {
 		return "", false, err
+	}
+	if env.Denied == nil {
+		if err := e.emitRunStart(ctx, tx, id, agent, objectID(env)); err != nil {
+			return "", false, err
+		}
 	}
 	if env.DeliveryID != "" {
 		tag, err := tx.Exec(ctx, `
@@ -837,7 +853,7 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 		return err
 	}
 	if to == Done {
-		return nil
+		return e.emitRunDone(ctx, tx, runID)
 	}
 	_, err = e.client.InsertTx(ctx, tx, stepArgs{RunID: runID.String()}, nil)
 	return err

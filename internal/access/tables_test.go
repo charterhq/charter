@@ -16,6 +16,7 @@ import (
 // fails: whoever adds it says whose it is.
 var tableClass = map[string]string{
 	"organizations": "direct", "organization_members": "direct", "agents": "direct", "entitlement_usage": "direct",
+	"action_events": "direct", "action_subscribers": "installation",
 
 	"agent_versions": "agent", "agent_version_files": "agent", "api_token_agents": "agent", "artifacts": "agent",
 	"connection_live": "agent", "conversations": "agent", "conversation_files": "agent", "conversation_messages": "agent",

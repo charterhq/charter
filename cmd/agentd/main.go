@@ -88,6 +88,13 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		log.Info("entitlements", "resolver", name)
 	}
 	points := entitlement.NewPoints(resolver, log)
+	if args[0] == "serve" {
+		subs, err := entitlement.OpenSubscribers(entitlement.Env{Getenv: config.Env, Log: log})
+		if err != nil {
+			return err
+		}
+		points.WithSubscribers(subs)
+	}
 
 	switch args[0] {
 	case "migrate":

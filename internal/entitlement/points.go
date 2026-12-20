@@ -24,6 +24,7 @@ const cacheSize = 4096
 type Points struct {
 	resolver Resolver
 	log      *slog.Logger
+	subs     []Subscriber
 
 	mu    sync.Mutex
 	last  map[cacheKey]*list.Element

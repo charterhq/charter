@@ -141,6 +141,9 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
 		return "", err
 	}
+	if err := e.emitRunStart(ctx, tx, id, o.Agent, &oid); err != nil {
+		return "", err
+	}
 	if err := writeAudit(ctx, tx, who, "object.run", o.ID.String(), map[string]any{"scenario": scenario, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}

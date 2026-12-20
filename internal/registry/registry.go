@@ -126,6 +126,18 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 			return "", err
 		}
 	}
+	if o.Points.Subscribed() {
+		if created {
+			if err := o.Points.Emit(ctx, tx, entitlement.Event{Key: "agent:" + a.Name + ":create", Org: org, Action: entitlement.EventAgentsCreate,
+				Account: ownerID, Agent: a.Name, Quantities: map[string]float64{"n": 1}}); err != nil {
+				return "", err
+			}
+		}
+		if err := o.Points.Emit(ctx, tx, entitlement.Event{Key: "agent:" + a.Name + ":publish:" + version, Org: org, Action: entitlement.EventAgentsPublish,
+			Account: ownerID, Agent: a.Name, Quantities: map[string]float64{"n": 1}, Attrs: map[string]any{"version": version}}); err != nil {
+			return "", err
+		}
+	}
 	if created && service {
 		// "*" of the registry of integrations is the agents of the service account: every replica
 		// reads its snapshot again

@@ -167,6 +167,9 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 		}
 	}
 	if d != (usageDiff{}) {
+		if err := e.emitReconciled(ctx, tx, r, stage, d); err != nil {
+			return err
+		}
 		return e.writeEvent(ctx, tx, journalEvent{Kind: eventUsageReconciled, RunID: &r.ID, StepSeq: &stage,
 			Agent: r.Agent, Scenario: r.Scenario, Data: d})
 	}

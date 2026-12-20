@@ -8,4 +8,5 @@ package ee
 
 import (
 	_ "github.com/charterhq/charter/ee/testresolver"
+	_ "github.com/charterhq/charter/ee/testsubscriber"
 )

@@ -9,3 +9,4 @@ a resolver of entitlements (`entitlement.Provide`) and, later, subscribers of ac
 file here starts with `//go:build ee`.
 
 - `testresolver` – a resolver for tests of the build, chosen by `CHARTER_ENTITLEMENTS=test`.
+- `testsubscriber` – a subscriber of action events for tests of the build, chosen by `CHARTER_ACTION_SUBSCRIBERS=test`.
