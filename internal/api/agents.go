@@ -505,6 +505,34 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	name := chi.URLParam(r, "name")
+	// visible_to: the platform shares an agent of the default organization with every organization of
+	// the installation, or takes it back (spec 022)
+	if raw, ok := body["visible_to"]; ok {
+		var to string
+		if json.Unmarshal(raw, &to) != nil || to != "org" && to != "installation" {
+			writeErrCode(w, http.StatusUnprocessableEntity, "invalid_visible_to", `visible_to is "org" or "installation"`)
+			return
+		}
+		if !s.platform(r.Context()) {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "for the platform team")
+			return
+		}
+		switch err := s.agents().SetShared(r.Context(), name, to == "installation", actor(r.Context())); {
+		case errors.Is(err, registry.ErrNotFound):
+			writeNotFound(w)
+			return
+		case errors.Is(err, registry.ErrNameTaken):
+			writeErrCode(w, http.StatusConflict, "name_taken", "an agent of another organization has the name")
+			return
+		case errors.Is(err, registry.ErrShareDefault):
+			writeErrCode(w, http.StatusConflict, "share_default", err.Error())
+			return
+		case err != nil:
+			s.Log.Error("agent visibility", "agent", name, "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
 	err := s.agents().Settings(r.Context(), s.scope(r.Context()), name, alias, color, actor(r.Context()))
 	switch {
 	case errors.Is(err, registry.ErrNotFound):

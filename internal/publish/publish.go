@@ -174,7 +174,7 @@ type Publisher struct {
 	ToolKeys registry.ToolKeys
 	// Warnings are what the installation says of the tools of a package (refs without a server,
 	// functions without access); nil says nothing.
-	Warnings func(agent string, stored []byte) []string
+	Warnings func(agent access.AgentKey, stored []byte) []string
 	// Registry is the registry of integrations: the pools and the endpoints of package scripts; nil knows none.
 	Registry func() *integration.Snapshot
 	// Runners are the runtimes of connected runners by pool; nil – not known.
@@ -280,19 +280,19 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err := CheckFunctions(l.Stored, p.Scripts, true, inst.Registry.GeneratedPool() != nil); err != nil {
 		return run.PublishSummary{}, err
 	}
-	integrationWarnings, err := CheckIntegrations(l.Stored, m.Name, pub.Owner, inst.Registry, true)
+	integrationWarnings, err := CheckIntegrations(l.Stored, access.AgentOf(ctx, m.Name), pub.Owner, inst.Registry, true)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
-		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, inst)}
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, access.AgentOf(ctx, m.Name), inst)}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
-		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
+		s.Warnings = append(s.Warnings, p.Warnings(access.AgentOf(ctx, m.Name), l.Stored)...)
 	}
-	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, inst)...)
+	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, access.AgentOf(ctx, m.Name), inst)...)
 	s.Warnings = append(s.Warnings, integrationWarnings...)
 	// a publication from an object grants nothing: each connection runs as its grant says, or in
 	// shadow on the journal only until the platform grants it

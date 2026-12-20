@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/testdb"
@@ -78,7 +79,7 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 			}
 			return name == "keyed-agent", nil
 		},
-		Warnings: func(agent string, _ []byte) []string {
+		Warnings: func(agent access.AgentKey, _ []byte) []string {
 			return []string{"ref jira: no server of this installation serves it"}
 		}}
 	eng, err := run.New(pool, drv, cfg)

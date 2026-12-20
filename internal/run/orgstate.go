@@ -11,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // OrgStopInterval is how often the leader cuts what still runs in a stopped organization.
@@ -58,6 +59,7 @@ func agentOrg(ctx context.Context, q Querier, agent string) (uuid.UUID, error) {
 // StopOrg cuts the runs of the agents of org that ask the model now and closes their open waits, with
 // the reason in the journal. It returns how many runs and waits it ended.
 func (e *Engine) StopOrg(ctx context.Context, org uuid.UUID, reason string) (int, error) {
+	ctx = tenant.With(ctx, org)
 	rows, err := e.pool.Query(ctx, `SELECT name FROM agents WHERE org_id = $1`, org)
 	if err != nil {
 		return 0, err
@@ -90,7 +92,7 @@ func (w *orgStopWorker) Work(ctx context.Context, _ *river.Job[orgStopArgs]) err
 	if !w.e.points.Holds() {
 		return nil
 	}
-	rows, err := w.e.pool.Query(ctx, `SELECT id FROM organizations`)
+	rows, err := w.e.pool.Query(tenant.System(ctx, tenant.Work), `SELECT id FROM organizations`)
 	if err != nil {
 		return err
 	}

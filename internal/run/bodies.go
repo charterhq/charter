@@ -24,7 +24,7 @@ func (e *Engine) keepsBodies(r runRow) bool { return !e.bodiesOff && !r.Scn.NoJo
 
 // clip masks text and clips it to MaxBody on a rune boundary.
 func (w *stepWriter) clip(text string) body {
-	text = w.e.mask.String(text)
+	text = w.e.mask.For(w.org).String(text)
 	b := body{text: text, bytes: len(text)}
 	if len(text) > w.e.maxBody {
 		cut := w.e.maxBody
@@ -98,7 +98,7 @@ func (w *stepWriter) instructions(text string) {
 	if w == nil || text == "" {
 		return
 	}
-	text = w.e.mask.String(text)
+	text = w.e.mask.For(w.org).String(text)
 	sum := sha256.Sum256([]byte(text))
 	hash := hex.EncodeToString(sum[:])
 	w.mu.Lock()
@@ -109,7 +109,7 @@ func (w *stepWriter) instructions(text string) {
 	// used instructions get younger at most once a day: retention deletes by age alone
 	w.queue = append(w.queue, queued{sql: `
 		INSERT INTO run_instructions (hash, text) VALUES ($1, $2)
-		ON CONFLICT (hash) DO UPDATE SET created_at = now()
+		ON CONFLICT (hash, org_id) DO UPDATE SET created_at = now()
 		WHERE run_instructions.created_at < now() - interval '1 day'`, args: []any{hash, text}},
 		queued{sql: `UPDATE runs SET instructions_hash = $2 WHERE id = $1 AND instructions_hash IS DISTINCT FROM $2`,
 			args: []any{w.runID, hash}})

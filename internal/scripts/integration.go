@@ -62,7 +62,7 @@ func (n *netCall) serveIntegration(f runnerproto.Frame) {
 		reason = DenyOperation
 	}
 	if reason == "" && n.s.Masker != nil {
-		if q, _ := url.QueryUnescape(rawQuery); n.s.Masker.String(f.Target) != f.Target || n.s.Masker.String(path) != path || n.s.Masker.String(q) != q {
+		if q, _ := url.QueryUnescape(rawQuery); n.s.Masker.In(n.ctx).String(f.Target) != f.Target || n.s.Masker.In(n.ctx).String(path) != path || n.s.Masker.In(n.ctx).String(q) != q {
 			reason = DenySecretInURL
 		}
 	}

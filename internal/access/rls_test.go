@@ -42,10 +42,17 @@ func TestRunsPolicy(t *testing.T) {
 	if n != 2 || foreign != 0 {
 		t.Fatalf("alpha reads %d runs, %d of another organization", n, foreign)
 	}
-	// a run of beta's agent written in alpha lands in alpha, and one that names beta is refused
+	// the versions of beta are not seen in alpha; a run that names beta is refused there
+	var betaVersion uuid.UUID
+	if err := owner.QueryRow(context.Background(), `SELECT id FROM agent_versions WHERE agent = 'agent-beta'`).Scan(&betaVersion); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.QueryRow(testdb.Ctx(t, alpha), `SELECT count(*) FROM agent_versions WHERE id = $1`, betaVersion).Scan(&n); err != nil || n != 0 {
+		t.Fatalf("alpha sees %d versions of beta: %v", n, err)
+	}
 	if _, err := app.Exec(testdb.Ctx(t, alpha), `
 		INSERT INTO runs (id, org_id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
-		SELECT gen_random_uuid(), $1, v.id, v.agent, 's', 'c', '{}', 'done', now() FROM agent_versions v WHERE v.agent = 'agent-beta'`, beta); err == nil ||
+		VALUES (gen_random_uuid(), $1, $2, 'agent-beta', 's', 'c', '{}', 'done', now())`, beta, betaVersion); err == nil ||
 		!strings.Contains(err.Error(), "row-level security") {
 		t.Fatalf("a run of beta written in alpha: %v", err)
 	}
@@ -170,8 +177,8 @@ func agent(t *testing.T, owner *pgxpool.Pool, org uuid.UUID, name string) {
 		name, org, testdb.Service(t, owner)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := owner.Exec(ctx, `INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
-		VALUES (gen_random_uuid(), $1, '1.0.0', 's', 'd', '{}', now())`, name); err != nil {
+	if _, err := owner.Exec(ctx, `INSERT INTO agent_versions (id, org_id, agent, version, git_sha, digest, package, applied_at)
+		VALUES (gen_random_uuid(), $2, $1, '1.0.0', 's', 'd', '{}', now())`, name, org); err != nil {
 		t.Fatal(err)
 	}
 }

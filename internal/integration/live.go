@@ -10,6 +10,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Freshness of the snapshot a replica may call functions with side effects on.
@@ -65,6 +66,7 @@ func NewLive(ctx context.Context, pool *pgxpool.Pool, store *secret.Store, log *
 
 // read reads the registry and loads its secrets, before anybody sees it.
 func (l *Live) read(ctx context.Context) (*Snapshot, error) {
+	ctx = tenant.System(ctx, tenant.Startup) // the accesses and keys of every organization
 	snap, err := LoadSnapshot(ctx, l.pool)
 	if err != nil {
 		return nil, err

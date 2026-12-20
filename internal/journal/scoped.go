@@ -20,6 +20,19 @@ type Scoped struct {
 	scope access.Scope
 }
 
+type customPlans struct{}
+
+// plan is ctx of a read of the scope. The reads of an owner plan for their values: a plan made once for
+// any value of the organization and the owners (the generic plan of a prepared statement) reads the
+// whole window of the organization through its index instead of the few agents of the owner (spec 022,
+// bench.md). The platform reads its organization whole, its generic plans hold.
+func (s *Scoped) plan(ctx context.Context) context.Context {
+	if s.scope.Platform() {
+		return ctx
+	}
+	return context.WithValue(ctx, customPlans{}, true)
+}
+
 // For is the journal as scope sees it.
 func (j *Reader) For(scope access.Scope) *Scoped { return &Scoped{j: j, scope: scope} }
 
@@ -57,7 +70,7 @@ func (s *Scoped) Feed(ctx context.Context, req FeedRequest) (Feed, error) {
 		return Feed{}, err
 	}
 	req.Filter = f
-	return s.j.feed(ctx, req)
+	return s.j.feed(s.plan(ctx), req)
 }
 
 // Facets are the values of the fields with their counts; the owner field only for the platform.
@@ -75,7 +88,7 @@ func (s *Scoped) Facets(ctx context.Context, req FacetsRequest) (Facets, error) 
 			req.Fields = slices.DeleteFunc(slices.Clone(FacetFields), func(n string) bool { return n == "owner" })
 		}
 	}
-	return s.j.facets(ctx, req)
+	return s.j.facets(s.plan(ctx), req)
 }
 
 // Stats are the numbers of the window.
@@ -84,7 +97,7 @@ func (s *Scoped) Stats(ctx context.Context, f Filter) (Stats, error) {
 	if err != nil {
 		return Stats{}, err
 	}
-	return s.j.stats(ctx, f)
+	return s.j.stats(s.plan(ctx), f)
 }
 
 // Histogram counts the runs of the window by column and group.
@@ -94,7 +107,7 @@ func (s *Scoped) Histogram(ctx context.Context, req HistogramRequest) (Histogram
 		return Histogram{}, err
 	}
 	req.Filter = f
-	return s.j.histogram(ctx, req)
+	return s.j.histogram(s.plan(ctx), req)
 }
 
 // Detail reads a run the scope sees.

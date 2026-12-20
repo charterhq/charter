@@ -36,7 +36,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 	var others []string
 	for _, decl := range s.Declared {
 		if isScript(decl) {
-			out.Defs = append(out.Defs, g.scriptDefs(s, decl)...)
+			out.Defs = append(out.Defs, g.scriptDefs(ctx, s, decl)...)
 			continue
 		}
 		others = append(others, decl)
@@ -77,7 +77,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 			g.event(ctx, s, EventNotConnected, map[string]any{"function": decl, "ref": ref})
 			return driver.ToolList{}, fmt.Errorf("%w: %s", driver.ErrNotConnected, decl)
 		}
-		if !srv.Admits(s.Agent) {
+		if !srv.Admits(keyOf(ctx, s)) {
 			continue // the server does not let the agent in: nothing to say to the model
 		}
 		l := byServer[srv.Name]
@@ -86,7 +86,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 			if err := g.key(ctx, snap, s, srv); err != nil {
 				l.err, l.key = err, true
 			} else if l.defs, l.err = g.list(ctx, srv, s.Agent); l.err != nil {
-				g.event(ctx, s, EventServerUnavailable, map[string]any{"server": srv.Name, "reason": g.mask(l.err.Error())})
+				g.event(ctx, s, EventServerUnavailable, map[string]any{"server": srv.Name, "reason": g.mask(ctx, l.err.Error())})
 			}
 			byServer[srv.Name] = l
 		}
@@ -100,15 +100,15 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 				if !ok || r != ref {
 					continue
 				}
-				if v := snap.Visible(s.Agent, ref, f, path(s.Via)); v.Reason == "" {
-					add(g.def(ref+"."+f, d))
+				if v := snap.Visible(keyOf(ctx, s), ref, f, path(s.Via)); v.Reason == "" {
+					add(g.def(ctx, ref+"."+f, d))
 				} else if v.Reason == integration.ReasonAccessInvalid {
 					g.event(ctx, s, EventAccessInvalid, map[string]any{"function": ref + "." + f, "granted_server": v.GrantedServer, "server": srv.Name})
 				}
 			}
 			continue
 		}
-		v := snap.Visible(s.Agent, ref, fn, path(s.Via))
+		v := snap.Visible(keyOf(ctx, s), ref, fn, path(s.Via))
 		if v.Reason != "" {
 			if v.Reason == integration.ReasonAccessInvalid {
 				g.event(ctx, s, EventAccessInvalid, map[string]any{"function": decl, "granted_server": v.GrantedServer, "server": srv.Name})
@@ -126,7 +126,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 			note(decl, NoteFunctionGone)
 			continue
 		}
-		add(g.def(decl, l.defs[i]))
+		add(g.def(ctx, decl, l.defs[i]))
 	}
 	// two tools the model would call by one name: neither is offered
 	count := map[string]int{}
@@ -160,10 +160,10 @@ func failure(key bool) string {
 }
 
 // def is what the model gets of a function: its package name, the masked description and its schema.
-func (g *Guard) def(tool string, d driver.ToolDef) driver.ToolDef {
+func (g *Guard) def(ctx context.Context, tool string, d driver.ToolDef) driver.ToolDef {
 	schema := d.InputSchema
 	if len(schema) == 0 {
 		schema = json.RawMessage(`{"type":"object"}`)
 	}
-	return driver.ToolDef{Name: tool, Description: g.mask(d.Description), InputSchema: g.cfg.Masker.JSON(schema), ReadOnlyHint: d.ReadOnlyHint}
+	return driver.ToolDef{Name: tool, Description: g.mask(ctx, d.Description), InputSchema: g.cfg.Masker.In(ctx).JSON(schema), ReadOnlyHint: d.ReadOnlyHint}
 }

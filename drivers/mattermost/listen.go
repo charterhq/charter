@@ -260,7 +260,7 @@ func (b *bot) handle(ctx context.Context, data []byte) {
 		conv, thread = p.ID, p.ID
 	}
 	_, dup, err := b.inbox.Converse(ctx, driver.Incoming{
-		Agent: l.Agent, Connection: l.Connection, Source: l.Source,
+		Agent: l.Agent, Connection: l.Connection, Source: l.Source, Org: l.Org,
 		Conversation: conv, MessageID: p.ID, Author: author.Username, Text: text,
 		Reply: driver.Target{System: b.c.cfg.System, Channel: p.ChannelID, Thread: thread},
 	})

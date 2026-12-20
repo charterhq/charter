@@ -18,6 +18,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/secret"
@@ -246,7 +247,7 @@ func (d *Desired) snapshot(bindings map[string]Binding, agents []PublishedAgent)
 func agentsOf(snap *Snapshot, srv *Server, agents []PublishedAgent) []string {
 	var out []string
 	for _, a := range agents {
-		if !srv.Admits(a.Name) {
+		if !srv.Admits(access.DefaultAgent(a.Name)) {
 			continue
 		}
 		for _, ref := range a.Refs() {
@@ -434,7 +435,7 @@ func breakdown(snap *Snapshot, agents []PublishedAgent, res *Result) {
 			if fn == "*" {
 				continue
 			}
-			loop, act := snap.Visible(a.Name, ref, fn, PathLoop), snap.Visible(a.Name, ref, fn, PathAction)
+			loop, act := snap.Visible(access.DefaultAgent(a.Name), ref, fn, PathLoop), snap.Visible(access.DefaultAgent(a.Name), ref, fn, PathAction)
 			if loop.Reason == "" {
 				rep.Visible[PathLoop] = append(rep.Visible[PathLoop], t)
 			}
@@ -453,7 +454,7 @@ func breakdown(snap *Snapshot, agents []PublishedAgent, res *Result) {
 				continue
 			}
 			ref, fn := SplitTool(s.Action)
-			g, ok := snap.Grant(a.Name, ref, fn)
+			g, ok := snap.Grant(access.DefaultAgent(a.Name), ref, fn)
 			rep.ActsWithoutApproval = append(rep.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: s.Action,
 				DeniedByApprovalRequired: ok && g.Approval == ApprovalRequired})
 		}
@@ -917,7 +918,7 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 	for _, a := range d.Access {
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO tool_access (agent, server, ref, function, via, approval, owner, granted_by) VALUES ($1, $2, $3, $4, $5, $6, 'file', $7)
-			ON CONFLICT (agent, server, ref, function) DO UPDATE SET via = $5, approval = $6, owner = 'file',
+			ON CONFLICT (agent, server, ref, function, org_id) DO UPDATE SET via = $5, approval = $6, owner = 'file',
 			    granted_by = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 THEN tool_access.granted_by ELSE $7 END,
 			    granted_at = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 THEN tool_access.granted_at ELSE now() END`,
 			a.Agent, a.Server, a.Ref, a.Function, a.Via, a.Approval, who.Name); err != nil {

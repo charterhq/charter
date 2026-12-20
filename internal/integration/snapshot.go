@@ -170,6 +170,7 @@ func loadSecrets(ctx context.Context, q querier) ([]*Secret, error) {
 func loadAccess(ctx context.Context, q querier) ([]Access, error) {
 	rows, err := q.Query(ctx, `
 		SELECT agent, server, ref, function, via, approval, owner, granted_by, granted_at FROM tool_access
+		WHERE org_id = charter_default_org() -- the file gives accesses to agents of the default organization
 		ORDER BY agent, server, ref, function`)
 	if err != nil {
 		return nil, err
@@ -207,7 +208,7 @@ func loadBindings(ctx context.Context, q querier) ([]Binding, error) {
 // A transfer and a new agent of the service account raise the generation, so a snapshot sees them.
 func serviceAgents(ctx context.Context, q querier) (map[string]bool, error) {
 	rows, err := q.Query(ctx, `SELECT a.name FROM agents a JOIN accounts o ON o.id = a.owner_id
-		WHERE o.issuer = 'charter' AND o.subject = 'platform'`)
+		WHERE o.issuer = 'charter' AND o.subject = 'platform' AND a.org_id = charter_default_org()`)
 	if err != nil {
 		return nil, err
 	}

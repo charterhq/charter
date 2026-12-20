@@ -24,9 +24,22 @@ const (
 	// IntakeLookup finds the organization of an agent a message or an event is for, before anything
 	// of the agent is read in it.
 	IntakeLookup Reason = "intake_lookup"
-	// Installation reads what belongs to the installation as a whole: the number of organizations in
-	// the status.
+	// Installation reads or writes what belongs to the installation as a whole: the number of
+	// organizations in the status, the secrets and the accounts of the installation, the registry of
+	// integrations.
 	Installation Reason = "installation"
+	// Login finds the caller of a request and writes the account of a person who logs in: the
+	// organization of the request is what it finds.
+	Login Reason = "login"
+	// Startup loads what the core keeps in memory for every organization: limits, accesses,
+	// values of secrets.
+	Startup Reason = "startup"
+	// Work finds work over every organization (schedules, deadlines, canaries, shipping, events,
+	// retention, stopped organizations, calls of scripts); each piece is then done in its organization.
+	Work Reason = "work"
+	// Cleanup deletes what has outlived its time over every organization: the rows to delete are of
+	// whatever organization they are.
+	Cleanup Reason = "cleanup"
 )
 
 // Label is what the pool sets on a connection for a context.

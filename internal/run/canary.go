@@ -75,6 +75,7 @@ func (e *Engine) CanaryTick(ctx context.Context) (int, error) {
 	if e.trials == nil {
 		return 0, nil
 	}
+	ctx = tenant.System(ctx, tenant.Work) // canaries of every organization; each job runs in its own
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -141,7 +142,7 @@ func keepCanaries(ctx context.Context, tx pgx.Tx, agent, version string, ins []P
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO integration_canaries (agent, integration, version, baseline, next_at)
 			SELECT $1, $2, $3, $4, now() FROM integration_accesses WHERE agent = $1 AND integration = $2
-			ON CONFLICT (agent, integration) DO UPDATE SET version = $3, baseline = $4, fails = 0, broken = false, ok = NULL,
+			ON CONFLICT (agent, integration, org_id) DO UPDATE SET version = $3, baseline = $4, fails = 0, broken = false, ok = NULL,
 				problems = '[]', checked_at = NULL, next_at = now()`, agent, pi.Name, version, b); err != nil {
 			return err
 		}

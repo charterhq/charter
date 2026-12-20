@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/google/uuid"
 	"log/slog"
@@ -70,9 +71,9 @@ func New(cfg Config) *Guard {
 		seen: seen{runs: map[string]*attemptKeys{}}}
 }
 
-func (g *Guard) now() time.Time                  { return g.cfg.Now() }
-func (g *Guard) snapshot() *integration.Snapshot { return g.cfg.Live.Snapshot() }
-func (g *Guard) mask(s string) string            { return g.cfg.Masker.String(s) }
+func (g *Guard) now() time.Time                            { return g.cfg.Now() }
+func (g *Guard) snapshot() *integration.Snapshot           { return g.cfg.Live.Snapshot() }
+func (g *Guard) mask(ctx context.Context, s string) string { return g.cfg.Masker.In(ctx).String(s) }
 
 // NotConfigured says the port is off: the registry has no server.
 func (g *Guard) NotConfigured() *driver.ErrNotConfigured {
@@ -148,6 +149,15 @@ type decision struct {
 	grant    *integration.Access
 }
 
+// keyOf is the agent of a scope in its organization: of the run, else of the work of ctx (an
+// evaluation, a check before a run).
+func keyOf(ctx context.Context, s driver.ToolScope) access.AgentKey {
+	if s.Org != uuid.Nil {
+		return access.AgentKey{Org: s.Org, Name: s.Agent}
+	}
+	return access.AgentOf(ctx, s.Agent)
+}
+
 // decide applies the policy to a call of a tool in a scope; it writes the event of a refusal.
 func (g *Guard) decide(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, tool string, calling bool) (decision, error) {
 	ref, fn := integration.SplitTool(tool)
@@ -155,7 +165,7 @@ func (g *Guard) decide(ctx context.Context, snap *integration.Snapshot, s driver
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": integration.ReasonNotDeclared})
 		return decision{}, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
 	}
-	v := snap.Visible(s.Agent, ref, fn, path(s.Via))
+	v := snap.Visible(keyOf(ctx, s), ref, fn, path(s.Via))
 	switch v.Reason {
 	case "":
 	case integration.ReasonNotConnected:
@@ -188,7 +198,7 @@ func (g *Guard) key(ctx context.Context, snap *integration.Snapshot, s driver.To
 	}
 	reason := "no key"
 	if !errors.Is(err, secret.ErrNoValue) {
-		reason = g.mask(err.Error())
+		reason = g.mask(ctx, err.Error())
 	}
 	if errors.Is(err, integration.ErrBoundElsewhere) {
 		reason = "bound elsewhere"
@@ -261,14 +271,14 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	}
 	b, err := g.backend(d.srv)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(err.Error()))
+		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
 	serverName := d.srv.ServerName(d.ref, d.fn)
 	var started int64
 	guarded := d.mutating && s.Via == driver.ViaLoop && s.RunID != "" && g.cfg.Started != nil
 	if guarded {
 		c := StartedCall{RunID: s.RunID, State: s.State, Entry: s.Entry, Attempt: s.Attempt, Server: d.srv.Name, ServerFunction: serverName,
-			Function: tool, ArgsFP: argsFP(args), Args: clip(g.mask(string(args)), maxErrorText)}
+			Function: tool, ArgsFP: argsFP(args), Args: clip(g.mask(ctx, string(args)), maxErrorText)}
 		done, err := g.cfg.Started.Earlier(ctx, c)
 		if err != nil {
 			g.cfg.Log.Warn("started calls not read", "run_id", s.RunID, "err", err)
@@ -302,25 +312,25 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	var te *driver.ToolError
 	switch {
 	case err == nil:
-		out := g.result(res, d.srv.MaxResultBytes)
+		out := g.result(ctx, res, d.srv.MaxResultBytes)
 		finish(OutcomeDone, string(out))
 		return out, nil
 	case errors.As(err, &te):
-		text := clip(g.mask(te.Text), maxErrorText)
+		text := clip(g.mask(ctx, te.Text), maxErrorText)
 		finish(OutcomeToolError, text)
 		return nil, &driver.ToolError{Text: text}
 	case errors.Is(err, driver.ErrNotSent):
 		finish(OutcomeNotSent, "")
-		g.event(ctx, s, EventServerUnavailable, map[string]any{"server": d.srv.Name, "reason": g.mask(err.Error())})
+		g.event(ctx, s, EventServerUnavailable, map[string]any{"server": d.srv.Name, "reason": g.mask(ctx, err.Error())})
 		var u driver.Unauthorized
 		if errors.As(err, &u) && u.Unauthorized() {
 			// the key may have been rotated in its backend: read it again, the next call carries the new one
 			g.cfg.Store.Reread(ctx, snap.KeyRefs(d.srv, s.Agent)...)
 			return nil, fmt.Errorf("%w: %w", driver.ErrNotSent, driver.ErrKeyRefused)
 		}
-		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(err.Error()))
+		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
-	msg := g.mask(err.Error())
+	msg := g.mask(ctx, err.Error())
 	if timedOut {
 		g.event(ctx, s, EventTimeout, map[string]any{"function": tool, "server": d.srv.Name, "timeout_ms": d.srv.CallTimeout.Milliseconds()})
 		msg = fmt.Sprintf("no answer within %s", d.srv.CallTimeout)
@@ -340,8 +350,8 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 }
 
 // result masks the answer, then clips it: a secret on the edge is masked whole before the cut.
-func (g *Guard) result(res json.RawMessage, limit int) json.RawMessage {
-	masked := g.cfg.Masker.JSON(res)
+func (g *Guard) result(ctx context.Context, res json.RawMessage, limit int) json.RawMessage {
+	masked := g.cfg.Masker.In(ctx).JSON(res)
 	if len(masked) <= limit {
 		return masked
 	}

@@ -14,6 +14,10 @@ import (
 // core outside this package that names owner_id = ANY(...) – the shape of a visibility condition –
 // names org_id too. A query that forgot the organization would show the platform or an owner the
 // agents of another one.
+// manualOwners are the files that write a condition by owner of their own (spec 022, T030a): the
+// stores of agents, whose queries number the scope as constants. Anything else takes access.
+var manualOwners = map[string]bool{"internal/registry/store.go": true, "internal/run/catalog.go": true}
+
 func TestOwnerVisibilityIsBoundedByOrganization(t *testing.T) {
 	root, err := filepath.Abs(filepath.Join("..", ".."))
 	if err != nil {
@@ -47,6 +51,9 @@ func TestOwnerVisibilityIsBoundedByOrganization(t *testing.T) {
 			found++
 			if !strings.Contains(lit.Value, "org_id") {
 				t.Errorf("%s: a condition by owner without the organization: %s", rel, lit.Value)
+			}
+			if !manualOwners[rel] {
+				t.Errorf("%s: a condition by owner of its own: take access.RowSeen, AgentSeen or ObjectSeen", rel)
 			}
 			return true
 		})

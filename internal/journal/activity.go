@@ -81,7 +81,7 @@ func (s *Scoped) Activity(ctx context.Context, agents []string) (map[string]*Age
 		}
 		return act.Scenarios[name]
 	}
-	err := s.j.read(ctx, func(tx pgx.Tx) error {
+	err := s.j.read(s.plan(ctx), func(tx pgx.Tx) error {
 		stuck, err := s.j.stuck(ctx, tx)
 		if err != nil {
 			return err

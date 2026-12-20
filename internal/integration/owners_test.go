@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/testdb"
 )
@@ -99,10 +100,7 @@ func TestHostAllowed(t *testing.T) {
 func TestIntegrationAccessInSnapshot(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := context.Background()
-	var owner string
-	if err := pool.QueryRow(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('https://id.example', 'u1', 'alice') RETURNING id::text`).Scan(&owner); err != nil {
-		t.Fatal(err)
-	}
+	owner := testdb.Account(t, pool, "https://id.example", "u1", "alice").String()
 	var id string
 	if err := pool.QueryRow(ctx, `
 		INSERT INTO integration_accesses (agent, integration, owner_account, origin, auth, fields, check_path, ops_digest, state, set_by)
@@ -115,11 +113,11 @@ func TestIntegrationAccessInSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := snap.IntegrationAccessOf("deals", "crm")
+	a := snap.IntegrationAccessOf(access.DefaultAgent("deals"), "crm")
 	if a == nil || a.Owner != owner || a.Fields["user"] != "1" || a.OpsDigest != "sha256:x" || a.State != "ok" {
 		t.Fatalf("access: %+v", a)
 	}
-	if snap.IntegrationAccessOf("deals", "erp") != nil || snap.IntegrationAccessOf("other", "crm") != nil {
+	if snap.IntegrationAccessOf(access.DefaultAgent("deals"), "erp") != nil || snap.IntegrationAccessOf(access.DefaultAgent("other"), "crm") != nil {
 		t.Fatal("an access of another agent or integration")
 	}
 	var refs []string

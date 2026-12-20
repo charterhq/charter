@@ -33,6 +33,7 @@ const maxSteps = 10000
 type stepWriter struct {
 	e      *Engine
 	runID  uuid.UUID
+	org    uuid.UUID // the organization of the run: its masker
 	parent int64
 	agent  string
 	scn    string
@@ -75,7 +76,7 @@ func (e *Engine) newStepWriter(r runRow) *stepWriter {
 	if r.StageSeq == 0 {
 		return nil
 	}
-	return &stepWriter{e: e, runID: r.ID, parent: r.StageSeq, agent: r.Agent, scn: r.Scenario, steps: r.SubSteps,
+	return &stepWriter{e: e, runID: r.ID, org: r.Org, parent: r.StageSeq, agent: r.Agent, scn: r.Scenario, steps: r.SubSteps,
 		seqs: map[string]int64{}, over: map[string]bool{},
 		bodies: e.keepsBodies(r), bodyBytes: r.BodyBytes, overBudget: r.BodiesFull || r.BodyBytes >= e.maxRunBodies}
 }
@@ -296,7 +297,7 @@ func (w *stepWriter) end(ctx context.Context, kind, id, name, status, errText st
 	if w == nil {
 		return
 	}
-	errText = w.e.mask.String(errText)
+	errText = w.e.mask.In(ctx).String(errText)
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if seq, ok := w.seqs[id]; ok && id != "" {
@@ -327,7 +328,7 @@ func (w *stepWriter) endCall(ctx context.Context, id, errText string, u driver.U
 	if w == nil {
 		return
 	}
-	errText = w.e.mask.String(errText)
+	errText = w.e.mask.In(ctx).String(errText)
 	status := stepOK
 	if errText != "" {
 		status = stepFailed

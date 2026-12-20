@@ -19,10 +19,27 @@ var allowed = map[string][]string{
 	"System": {
 		"internal/run/intake.go", // IntakeLookup: the organization of the agent a message or a button is for
 		"internal/api/status.go", // Installation: the number of organizations in the status
+		"internal/testdb/testdb.go",
+		"internal/api/auth.go",           // Login: the caller of a request and a login, before an organization
+		"internal/entitlement/orgs.go",   // Startup: the limits of every organization
+		"internal/integration/live.go",   // Startup: the registry with the accesses of every organization
+		"internal/integration/status.go", // Work: the checks of the registry
+		"internal/secret/db.go",          // Installation: values of the installation and of the organization
+		"internal/api/api.go",            // Installation: the secrets and the accounts of the installation
+		"internal/run/action_events.go",  // Work: the events of every organization to their subscribers
+		"internal/run/canary.go",         // Work: the canaries that are due
+		"internal/run/engine.go",         // Cleanup: the outbox and the cursors at start
+		"internal/run/object.go",         // Cleanup: old events, idle objects, sessions
+		"internal/run/orgstate.go",       // Work: the organizations that are stopped
+		"internal/run/retention.go",      // Cleanup: old runs and bodies
+		"internal/run/schedule.go",       // Work: the agents of each organization
+		"internal/run/steps.go",          // Work: the outbox of the journal
+		"internal/scripts/listener.go",   // Work: a runner takes calls of every organization
+		"internal/scripts/service.go",    // Cleanup, Installation: old calls, the status of runners
+		"cmd/journalgen/main.go",         // Login: the accounts of the owners of the measures
+		"cmd/journalgen/objects.go",      // Login: the accounts of the measures of the search
 	},
-	"Keep": {
-		"internal/api/auth.go", // the caller of a request is found before its organization
-	},
+	"Keep": {},
 	"Infra": {
 		"internal/db/db.go",           // Ping at open, the checks and grants of migrations
 		"internal/api/api.go",         // /healthz pings the pool
@@ -30,10 +47,15 @@ var allowed = map[string][]string{
 		"internal/scripts/service.go", // LISTEN of the calls of scripts
 	},
 	"With": {
-		"internal/api/api.go",    // a request works in the organization of its caller
-		"internal/run/intake.go", // a message works in the organization of its agent
-		"internal/run/steps.go",  // a job of a step or a wait works in the organization of its run
-		"internal/run/canary.go", // a job of canaries works in the organization of the agent
+		"internal/api/api.go",       // a request works in the organization of its caller
+		"internal/run/intake.go",    // a message works in the organization of its agent
+		"internal/run/steps.go",     // a job of a step or a wait works in the organization of its run
+		"internal/run/canary.go",    // a job of canaries works in the organization of the agent
+		"internal/run/engine.go",    // a message of a listener works in the organization it names
+		"internal/run/object.go",    // an idle object is archived in its organization
+		"internal/run/orgstate.go",  // a stopped organization is cut in its own context
+		"internal/run/schedule.go",  // the schedules of each organization are launched in it
+		"internal/scripts/proxy.go", // the proxy of a call writes in the organization of the call
 		"internal/testdb/testdb.go",
 		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization
 	},
@@ -88,8 +110,8 @@ func TestWhitelist(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for name := range allowed {
-		if found[name] == 0 {
+	for name, files := range allowed {
+		if found[name] == 0 && len(files) > 0 {
 			t.Errorf("no tenant.%s found: the guard reads nothing", name)
 		}
 	}

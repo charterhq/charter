@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
@@ -200,7 +201,7 @@ func (r *Runner) load(ctx context.Context, files []run.PublishFile) (publish.Loa
 func (r *Runner) integration(ctx context.Context, owner uuid.UUID, agent string, in pkg.Integration, fns []driver.ScriptFunction, left *int) Integration {
 	it := Integration{Name: in.Name, Calls: []Call{}}
 	snap := r.Live()
-	acc := snap.IntegrationAccessOf(agent, in.Name)
+	acc := snap.IntegrationAccessOf(access.AgentOf(ctx, agent), in.Name)
 	auth, _ := json.Marshal(in.Auth)
 	switch {
 	case r.Scripts == nil:

@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Config tunes the engine. Zero values mean production defaults – Workers DefaultWorkers, StepTimeout
@@ -265,11 +266,12 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 // configuration is dropped: nothing ships it, and a store connected later gets no history.
 func (e *Engine) Start(ctx context.Context) error {
 	// cursors of subscribers no longer configured hold nothing back; without any the outbox goes
-	if err := entitlement.Prune(ctx, e.pool, e.points.Subscribers()); err != nil {
+	sys := tenant.System(ctx, tenant.Cleanup) // of every organization
+	if err := entitlement.Prune(sys, e.pool, e.points.Subscribers()); err != nil {
 		return err
 	}
 	if e.drv.Journal == nil {
-		tag, err := e.pool.Exec(ctx, `DELETE FROM journal_outbox`)
+		tag, err := e.pool.Exec(sys, `DELETE FROM journal_outbox`)
 		if err != nil {
 			return err
 		}
@@ -301,7 +303,7 @@ func (e *Engine) StopAndCancel(ctx context.Context) error {
 // Accept creates a run for a launch. A repeated delivery returns the existing run, to a caller that
 // sees it. A launch through the API (env.Intake) is checked before anything of the agent is read.
 func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelope) (runID string, duplicate bool, err error) {
-	env = e.maskEnvelope(env)
+	env = e.maskEnvelope(ctx, env)
 	if env.ReceivedAt.IsZero() {
 		env.ReceivedAt = e.now()
 	}
@@ -466,33 +468,45 @@ func (e *Engine) Route(ctx context.Context, agent, connection, triggerType, sour
 // Listeners lists who hears messages: for every agent identity, the connections that bind a message
 // source of an enabled scenario. Channel drivers listen as these accounts.
 func (e *Engine) Listeners(ctx context.Context) ([]driver.Listener, error) {
-	conns, err := connectionVersions(ctx, e.pool, e.log.Warn)
-	if err != nil {
-		return nil, err
-	}
 	var out []driver.Listener
-	for _, cc := range conns {
-		// a connection without a grant listens to no chat: only its owner talks to it, in the UI
-		if cc.cv.Mode == EffPaused || cc.cv.Mode == EffUngranted {
-			continue
+	err := e.eachOrg(ctx, func(ctx context.Context, agents []string) error {
+		conns, err := connectionVersionsOf(ctx, e.pool, agents, e.log.Warn)
+		if err != nil {
+			return err
 		}
-		a := struct {
-			agent string
-			pkg   Package
-		}{cc.agent, cc.only()}
-		for cname, c := range a.pkg.Connections {
-			for src, ct := range c.Triggers {
-				if !hasTrigger(a.pkg, c, "message", src) || ct.Receiver == ReceiverWeb {
-					continue // the core API receives web sources, channel drivers do not listen for them
-				}
-				for _, id := range a.pkg.Agent.Spec.Identities {
-					out = append(out, driver.Listener{System: id.System, Account: id.Account,
-						Agent: a.agent, Connection: cname, Source: src, Places: ct.Channels})
-				}
+		for _, agent := range sortedNames(conns) {
+			for _, c := range conns[agent] {
+				out = append(out, listenersOf(c.connVersion, tenant.Org(ctx))...)
+			}
+		}
+		return nil
+	})
+	return out, err
+}
+
+// listenersOf are the listeners of a connection of an agent of org.
+func listenersOf(cc connVersion, org uuid.UUID) []driver.Listener {
+	var out []driver.Listener
+	// a connection without a grant listens to no chat: only its owner talks to it, in the UI
+	if cc.cv.Mode == EffPaused || cc.cv.Mode == EffUngranted {
+		return nil
+	}
+	a := struct {
+		agent string
+		pkg   Package
+	}{cc.agent, cc.only()}
+	for cname, c := range a.pkg.Connections {
+		for src, ct := range c.Triggers {
+			if !hasTrigger(a.pkg, c, "message", src) || ct.Receiver == ReceiverWeb {
+				continue // the core API receives web sources, channel drivers do not listen for them
+			}
+			for _, id := range a.pkg.Agent.Spec.Identities {
+				out = append(out, driver.Listener{System: id.System, Account: id.Account,
+					Agent: a.agent, Connection: cname, Source: src, Places: ct.Channels, Org: org.String()})
 			}
 		}
 	}
-	return out, nil
+	return out
 }
 
 func hasTrigger(p Package, c Connection, typ, source string) bool {
@@ -509,6 +523,9 @@ func hasTrigger(p Package, c Connection, typ, source string) bool {
 // Converse takes a message for an agent: the connection must bind the source, the author must be
 // allowed, the source must start exactly one scenario.
 func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool, error) {
+	if org, err := uuid.Parse(m.Org); err == nil {
+		ctx = tenant.With(ctx, org) // the listener said whose agent it is
+	}
 	ctx, err := e.inAgentOrg(ctx, m.Agent)
 	if err != nil {
 		return "", false, err
@@ -853,7 +870,7 @@ func (e *Engine) cancelOne(ctx context.Context, waitID, by, why string) (bool, e
 // transition moves a run from one state to the next in tx and enqueues the next step.
 func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, from, to State,
 	status, errText string, started time.Time, attempt int) error {
-	errText = e.mask.String(errText)
+	errText = e.mask.In(ctx).String(errText)
 	stage := stageStatus(from, to, status, errText)
 	stageErr := ""
 	if stage != stepOK {

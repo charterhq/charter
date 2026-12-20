@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/net/publicsuffix"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/netguard"
@@ -294,7 +295,7 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 	err = tx.QueryRow(ctx, `
 		INSERT INTO integration_accesses (agent, integration, owner_account, origin, auth, fields, check_path, ops_digest, state, check_reason, checked_at, set_by)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, now(), $11)
-		ON CONFLICT (agent, integration) DO UPDATE SET owner_account = $3, origin = $4, auth = $5, fields = $6, check_path = $7,
+		ON CONFLICT (agent, integration, org_id) DO UPDATE SET owner_account = $3, origin = $4, auth = $5, fields = $6, check_path = $7,
 		    ops_digest = $8, state = $9, check_reason = $10, checked_at = now(), set_by = $11, set_at = now()
 		RETURNING id::text`,
 		t.Agent, t.Integration.Name, t.Owner, origin, auth, fieldsJSON, t.Integration.Check, digest, state, check.Reason, byAccount).Scan(&id)
@@ -380,7 +381,7 @@ func (s *Service) Preview(ctx context.Context, t Target, rawURL string) (Item, e
 
 // Recheck checks the key of an access again and keeps the answer.
 func (s *Service) Recheck(ctx context.Context, by audit.Actor, t Target) (Result, error) {
-	a := s.Live().IntegrationAccessOf(t.Agent, t.Integration.Name)
+	a := s.Live().IntegrationAccessOf(access.AgentOf(ctx, t.Agent), t.Integration.Name)
 	if a == nil {
 		return Result{}, refuse(http.StatusNotFound, "not_found", "nobody connected %s yet", t.Integration.Name)
 	}
@@ -546,7 +547,7 @@ func (s *Service) List(ctx context.Context, agent string, owner uuid.UUID, ins [
 		if u, err := url.Parse(in.Host); err == nil && u.Hostname() != "" {
 			it.HostDomain = Domain(u.Hostname())
 		}
-		a := snap.IntegrationAccessOf(agent, in.Name)
+		a := snap.IntegrationAccessOf(access.AgentOf(ctx, agent), in.Name)
 		auth, _ := json.Marshal(in.Auth)
 		switch {
 		case a == nil || a.Owner != owner.String() || !integration.SameAuth(a.Auth, auth):

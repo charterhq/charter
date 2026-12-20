@@ -8,6 +8,8 @@ import (
 	"os"
 	"sync"
 	"time"
+
+	"github.com/google/uuid"
 )
 
 // ErrNoValue is the backend saying there is no value (no variable, no file, no record, 404): a
@@ -201,8 +203,15 @@ func (s *Store) read(ctx context.Context, r Ref) *entry {
 	if err == nil && !ok {
 		err = fmt.Errorf("backend %s is off", r.Backend)
 	}
+	var org uuid.UUID // the organization of the value; uuid.Nil – of the installation
 	if err == nil {
-		v, err = b.Read(ctx, r)
+		if or, ok := b.(interface {
+			ReadOrg(context.Context, Ref) (string, uuid.UUID, error)
+		}); ok {
+			v, org, err = or.ReadOrg(ctx, r)
+		} else {
+			v, err = b.Read(ctx, r)
+		}
 	}
 	key := r.Canonical()
 	s.mu.Lock()
@@ -214,7 +223,7 @@ func (s *Store) read(ctx context.Context, r Ref) *entry {
 		e.status, e.reason, e.short = StatusError, fmt.Sprintf("the value of %s is shorter than %d characters, not used", key, MinValueLen), true
 	case err == nil:
 		e.status, e.value = StatusOK, v
-		s.mask.Put(key, v) // masked before it leaves in a request
+		s.mask.PutIn(org, key, v) // masked before it leaves in a request
 	case errors.Is(err, ErrNoValue):
 		e.status, e.reason = StatusMissing, key+": no value"
 		s.mask.Put(key)

@@ -7,6 +7,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const (
@@ -65,6 +67,7 @@ type retainStep struct {
 // checked after each, and what is left waits for the next job (done is false). Runs being worked on
 // are skipped, not waited for.
 func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err error) {
+	ctx = tenant.System(ctx, tenant.Cleanup) // old records of every organization
 	stop := time.Now().Add(e.retainBudget)
 	for _, s := range []retainStep{
 		{days: e.bodyRetentionDays, batch: e.retainBodies},

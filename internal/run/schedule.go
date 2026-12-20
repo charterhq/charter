@@ -6,8 +6,12 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/robfig/cron/v3"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 var cronParser = cron.NewParser(cron.Minute | cron.Hour | cron.Dom | cron.Month | cron.Dow | cron.Descriptor)
@@ -56,41 +60,76 @@ func (e *Engine) Tick(ctx context.Context) ([]Due, error) { return e.TickAt(ctx,
 
 // TickAt is Tick at a given time.
 func (e *Engine) TickAt(ctx context.Context, now time.Time) ([]Due, error) {
-	conns, err := connectionVersions(ctx, e.pool, e.log.Warn)
-	if err != nil {
-		return nil, err
-	}
-
 	var out []Due
-	for _, a := range conns {
-		// each connection by the version it runs on: a version waiting for a grant adds no schedule
-		for _, d := range dueOccurrences(a.agent, a.only(), now.Add(-e.lookback), now, e.loc, e.log.Warn) {
-			ct := a.cv.Package.Connections[d.Connection].Triggers[d.Source]
-			payload := json.RawMessage(`{}`)
-			if len(ct.Input) > 0 {
-				payload = ct.Input
+	err := e.eachOrg(ctx, func(ctx context.Context, agents []string) error {
+		conns, err := connectionVersionsOf(ctx, e.pool, agents, e.log.Warn)
+		if err != nil {
+			return err
+		}
+		for _, agent := range sortedNames(conns) {
+			for _, c := range conns[agent] {
+				out = append(out, e.tickConn(ctx, c.connVersion, now)...)
 			}
-			env := Envelope{
-				DeliveryID: fmt.Sprintf("%s/%s/%s/%s@%s", d.Agent, d.Connection, d.Scenario, d.Source, d.At.UTC().Format(time.RFC3339)),
-				Trigger:    Trigger{Type: "schedule", Source: d.Source},
-				Connection: d.Connection,
-				Initiator:  Initiator{Kind: "system", ID: "scheduler"},
-				Payload:    payload,
-			}
-			id, dup, err := e.Accept(ctx, d.Agent, d.Scenario, env)
-			if err != nil {
-				e.log.Warn("schedule: launch failed", "agent", d.Agent, "connection", d.Connection, "scenario", d.Scenario, "err", err)
-				continue
-			}
-			d.RunID, d.Duplicate = id, dup
-			if !dup {
-				e.log.Info("schedule: launched", "agent", d.Agent, "connection", d.Connection, "scenario", d.Scenario,
-					"source", d.Source, "at", d.At, "run_id", id)
-			}
-			out = append(out, d)
+		}
+		return nil
+	})
+	return out, err
+}
+
+// eachOrg calls f in the context of each organization with the agents of its own (not the shared
+// ones of the default organization: their work is of the default organization): work found over every
+// organization is done in the organization it is of.
+func (e *Engine) eachOrg(ctx context.Context, f func(ctx context.Context, agents []string) error) error {
+	rows, err := e.pool.Query(tenant.System(ctx, tenant.Work), `SELECT org_id, array_agg(name ORDER BY name) FROM agents GROUP BY org_id ORDER BY org_id`)
+	if err != nil {
+		return err
+	}
+	type orgAgents struct {
+		Org    uuid.UUID
+		Agents []string
+	}
+	all, err := pgx.CollectRows(rows, pgx.RowToStructByPos[orgAgents])
+	if err != nil {
+		return err
+	}
+	for _, o := range all {
+		if err := f(tenant.With(ctx, o.Org), o.Agents); err != nil {
+			return err
 		}
 	}
-	return out, nil
+	return nil
+}
+
+// tickConn launches the schedule triggers of one connection due in the window.
+func (e *Engine) tickConn(ctx context.Context, a connVersion, now time.Time) []Due {
+	var out []Due
+	// each connection by the version it runs on: a version waiting for a grant adds no schedule
+	for _, d := range dueOccurrences(a.agent, a.only(), now.Add(-e.lookback), now, e.loc, e.log.Warn) {
+		ct := a.cv.Package.Connections[d.Connection].Triggers[d.Source]
+		payload := json.RawMessage(`{}`)
+		if len(ct.Input) > 0 {
+			payload = ct.Input
+		}
+		env := Envelope{
+			DeliveryID: fmt.Sprintf("%s/%s/%s/%s@%s", d.Agent, d.Connection, d.Scenario, d.Source, d.At.UTC().Format(time.RFC3339)),
+			Trigger:    Trigger{Type: "schedule", Source: d.Source},
+			Connection: d.Connection,
+			Initiator:  Initiator{Kind: "system", ID: "scheduler"},
+			Payload:    payload,
+		}
+		id, dup, err := e.Accept(ctx, d.Agent, d.Scenario, env)
+		if err != nil {
+			e.log.Warn("schedule: launch failed", "agent", d.Agent, "connection", d.Connection, "scenario", d.Scenario, "err", err)
+			continue
+		}
+		d.RunID, d.Duplicate = id, dup
+		if !dup {
+			e.log.Info("schedule: launched", "agent", d.Agent, "connection", d.Connection, "scenario", d.Scenario,
+				"source", d.Source, "at", d.At, "run_id", id)
+		}
+		out = append(out, d)
+	}
+	return out
 }
 
 // dueOccurrences lists schedule occurrences in (from, to] for the connections of a package.

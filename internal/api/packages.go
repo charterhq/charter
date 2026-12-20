@@ -103,7 +103,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// from git people wrote the scripts: an access not entered yet is a warning, not a refusal
-	accessWarnings, _ := publish.CheckIntegrations(stored, m.Name, owner, s.installation(ctx).Registry, false)
+	accessWarnings, _ := publish.CheckIntegrations(stored, access.AgentOf(ctx, m.Name), owner, s.installation(ctx).Registry, false)
 	if dry {
 		conns, err := s.agents().PublishedStates(ctx, m.Name, stored)
 		if err != nil {
@@ -112,8 +112,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
-			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.installation(ctx)),
-			"warnings": append([]string{}, slices.Concat(l.Warnings, problemTexts(p.Warnings), publish.FunctionWarnings(stored, m.Name, s.installation(ctx)), accessWarnings)...)}
+			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, access.AgentOf(ctx, m.Name), s.installation(ctx)),
+			"warnings": append([]string{}, slices.Concat(l.Warnings, problemTexts(p.Warnings), publish.FunctionWarnings(stored, access.AgentOf(ctx, m.Name), s.installation(ctx)), accessWarnings)...)}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -148,7 +148,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	}
 	// a publication of the platform granted the connections as they declare; of an owner, nothing
 	out := map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "owner": owner, "new": !name.Exists,
-		"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.installation(ctx))}
+		"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, access.AgentOf(ctx, m.Name), s.installation(ctx))}
 	warnings := append(pkg.Problems{}, p.Warnings...)
 	for _, msg := range l.Warnings {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
@@ -156,12 +156,12 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Live != nil {
 		// what the installation says of the tools of the package: it never stops a publication
 		if a, err := integration.DecodeAgent(m.Name, m.Version, stored); err == nil {
-			for _, msg := range s.Live.Snapshot().PackageWarnings(m.Name, a.Scenarios) {
+			for _, msg := range s.Live.Snapshot().PackageWarnings(access.AgentOf(ctx, m.Name), a.Scenarios) {
 				warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 			}
 		}
 	}
-	for _, msg := range append(publish.FunctionWarnings(stored, m.Name, s.installation(ctx)), accessWarnings...) {
+	for _, msg := range append(publish.FunctionWarnings(stored, access.AgentOf(ctx, m.Name), s.installation(ctx)), accessWarnings...) {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 	}
 	if len(warnings) > 0 {

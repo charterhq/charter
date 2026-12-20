@@ -57,7 +57,7 @@ func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, versio
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO connection_live (agent, connection, version_id, mode, reply_redirect, surface, approved_by, approved_at)
 		VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, `+serviceAccount+`), now())
-		ON CONFLICT (agent, connection) DO UPDATE SET version_id = excluded.version_id, mode = excluded.mode,
+		ON CONFLICT (agent, connection, org_id) DO UPDATE SET version_id = excluded.version_id, mode = excluded.mode,
 			reply_redirect = `+keep+`, surface = excluded.surface, approved_by = excluded.approved_by, approved_at = now()`,
 		agent, connection, versionID, mode, redirect, surface, approver); err != nil {
 		return err

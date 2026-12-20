@@ -13,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // objects gives the agents n objects for measuring the search (spec 018, US6): titles in both
@@ -53,7 +54,7 @@ func objects(ctx context.Context, pool *pgxpool.Pool, n int) error {
 		       now() - make_interval(hours => g.i % 2000), now() - make_interval(mins => g.i % 50000),
 		       CASE WHEN g.i % 20 = 7 THEN now() - interval '1 day' END
 		FROM g JOIN a ON a.k = g.i % a.total JOIN v ON v.agent = a.name
-		ON CONFLICT (agent, key) DO NOTHING`, n); err != nil {
+		ON CONFLICT (agent, key, org_id) DO NOTHING`, n); err != nil {
 		return err
 	}
 	if err := exec("object members", `
@@ -82,7 +83,8 @@ func objects(ctx context.Context, pool *pgxpool.Pool, n int) error {
 // It hands agent-01 to an account of its own, as -measure -owners does.
 func measureSearch(ctx context.Context, pool *pgxpool.Pool) error {
 	var owner, member uuid.UUID
-	if err := pool.QueryRow(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', 'search-owner', 'search-owner')
+	// an account is made over every organization, as a login makes it
+	if err := pool.QueryRow(tenant.System(ctx, tenant.Login), `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', 'search-owner', 'search-owner')
 		ON CONFLICT (issuer, subject) DO UPDATE SET username = excluded.username RETURNING id`).Scan(&owner); err != nil {
 		return err
 	}
@@ -105,7 +107,7 @@ func measureSearch(ctx context.Context, pool *pgxpool.Pool) error {
 	scopes := []struct {
 		name  string
 		scope access.Scope
-	}{{"platform", everything}, {"owner", access.ForAccount(owner).Sole(true)}, {"member", access.ForAccount(member).Sole(true)}}
+	}{{"platform", everything}, {"owner", access.ForAccount(owner)}, {"member", access.ForAccount(member)}}
 	for _, q := range []string{"от", "Отчет", "report", "ежик", "INC-17", "zz-nothing", someID} {
 		for _, sc := range scopes {
 			do := func() error {

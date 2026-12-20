@@ -10,6 +10,7 @@ import (
 	"github.com/riverqueue/river"
 
 	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // emitRunStart writes the event of a run that starts, in its transaction.
@@ -52,7 +53,7 @@ func (e *Engine) emitRunDone(ctx context.Context, tx pgx.Tx, id uuid.UUID) error
 		       jsonb_build_object('tokens_in', r.tokens_in, 'tokens_out', r.tokens_out, 'cost', r.cost, 'n', 1),
 		       jsonb_build_object('status', r.status)
 		FROM r
-		ON CONFLICT (key) DO NOTHING`, id)
+		ON CONFLICT (key, org_id) DO NOTHING`, id)
 	return err
 }
 
@@ -90,7 +91,7 @@ type dispatchWorker struct {
 }
 
 func (w *dispatchWorker) Work(ctx context.Context, _ *river.Job[dispatchArgs]) error {
-	if err := entitlement.Dispatch(ctx, w.e.pool, w.e.points.Subscribers()); err != nil {
+	if err := entitlement.Dispatch(tenant.System(ctx, tenant.Work), w.e.pool, w.e.points.Subscribers()); err != nil {
 		// a failing subscriber keeps its cursor and is tried on the next tick; the job does not retry
 		w.e.log.Warn("action events not delivered", "err", err)
 	}
@@ -99,7 +100,7 @@ func (w *dispatchWorker) Work(ctx context.Context, _ *river.Job[dispatchArgs]) e
 
 // DispatchNow gives the waiting events to the subscribers now (tests, a replica that stops).
 func (e *Engine) DispatchNow(ctx context.Context) error {
-	return entitlement.Dispatch(ctx, e.pool, e.points.Subscribers())
+	return entitlement.Dispatch(tenant.System(ctx, tenant.Work), e.pool, e.points.Subscribers())
 }
 
 // SubscriberLags are how far behind the subscribers of action events are.

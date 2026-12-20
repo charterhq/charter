@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/testdb"
@@ -51,10 +52,10 @@ func TestEndpoints(t *testing.T) {
 	}
 	w := snap.Endpoints["wiki"]
 	if w == nil || w.Origin != "https://wiki.example.com:443" || !slices.Equal(w.Prefixes, []string{"/rest/api/content/", "/download/attachments/"}) ||
-		!w.Admits("req-review") || w.Admits("someone-else") {
+		!w.Admits(access.DefaultAgent("req-review")) || w.Admits(access.DefaultAgent("someone-else")) {
 		t.Fatalf("endpoint wiki: %+v", w)
 	}
-	if got := snap.EndpointsOf("req-review"); !slices.Equal(got, []string{"wiki"}) {
+	if got := snap.EndpointsOf(access.DefaultAgent("req-review")); !slices.Equal(got, []string{"wiki"}) {
 		t.Fatalf("endpoints of req-review: %v", got)
 	}
 	if has, err := snap.HasKeys(ctx, nil, "req-review"); err != nil || !has {

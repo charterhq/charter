@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/secret"
 )
 
@@ -65,7 +66,8 @@ func (s *Snapshot) HasKeys(ctx context.Context, store *secret.Store, name string
 // PackageWarnings are what publishing a package should know about this installation: refs no server
 // serves, refs the agent sees nothing of, functions with side effects without access, actions without
 // an approval the access needs, refs a server cannot tell apart. They never stop a publication.
-func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) []string {
+func (s *Snapshot) PackageWarnings(key access.AgentKey, scenarios []PublishedScenario) []string {
+	agent := key.Name
 	var out []string
 	add := func(format string, args ...any) {
 		w := fmt.Sprintf(format, args...)
@@ -83,7 +85,7 @@ func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) 
 			add("ref %s: no server of this installation serves it", ref)
 			continue
 		}
-		if !srv.Admits(agent) {
+		if !srv.Admits(key) {
 			add("ref %s: server %s does not let %s in (agents)", ref, srv.Name, agent)
 		}
 		for _, other := range append(slices.Clone(s.Refs), a.Refs()...) {
@@ -98,16 +100,16 @@ func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) 
 		for _, t := range sc.Tools {
 			ref, fn := SplitTool(t)
 			srv, ok := s.Resolve(ref)
-			if !ok || !srv.Admits(agent) {
+			if !ok || !srv.Admits(key) {
 				continue
 			}
 			if fn == "*" {
-				if len(srv.Read[ref]) == 0 && !slices.ContainsFunc(s.Access, func(x Access) bool { return x.Agent == agent && x.Ref == ref }) {
+				if len(srv.Read[ref]) == 0 && !slices.ContainsFunc(s.Access, func(x Access) bool { return key.Default() && x.Agent == agent && x.Ref == ref }) {
 					add("ref %s: %s sees no function of it: read lists none and no access is given; functions with side effects need access", ref, agent)
 				}
 				continue
 			}
-			if v := s.Visible(agent, ref, fn, PathLoop); v.Reason == ReasonNoAccess || v.Reason == ReasonAccessInvalid {
+			if v := s.Visible(key, ref, fn, PathLoop); v.Reason == ReasonNoAccess || v.Reason == ReasonAccessInvalid {
 				add("%s: a function with side effects without access for the model loop of %s", t, agent)
 			}
 		}
@@ -116,10 +118,10 @@ func (s *Snapshot) PackageWarnings(agent string, scenarios []PublishedScenario) 
 		}
 		ref, fn := SplitTool(sc.Action)
 		srv, ok := s.Resolve(ref)
-		if !ok || !srv.Admits(agent) {
+		if !ok || !srv.Admits(key) {
 			continue
 		}
-		v := s.Visible(agent, ref, fn, PathAction)
+		v := s.Visible(key, ref, fn, PathAction)
 		switch {
 		case v.Reason == ReasonNoAccess || v.Reason == ReasonAccessInvalid:
 			add("%s: the action %s has no access for %s", sc.Name, sc.Action, agent)

@@ -38,7 +38,7 @@ func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (ma
 	// $1 the agent, then the scope as a condition on runs r
 	args := access.Args{agent}
 	seen := access.RowSeen("r", args.Arg, s.scope)
-	err := s.j.read(ctx, func(tx pgx.Tx) error {
+	err := s.j.read(s.plan(ctx), func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT DISTINCT ON (r.scenario) r.scenario, r.id::text, r.state,
 			       extract(epoch FROM now() - coalesce(r.started_at, r.received_at))::int, r.cost, r.cost_unknown,

@@ -68,8 +68,6 @@ type Caller struct {
 	// role is the platform role of the person's account, given in the core; read with the session,
 	// so a role taken away holds from the next request
 	role bool
-	// soleOrg says Org is the only organization of the installation, read with the caller
-	soleOrg bool
 }
 
 // Kinds of callers.
@@ -228,6 +226,7 @@ func safeReturn(p, home string) string {
 
 // login: GET /v1/auth/login?return_to=/path – sends the browser to the provider.
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(callerCtx(r.Context()))
 	o := s.OIDC
 	if err := o.init(); err != nil {
 		s.Log.Error("oidc", "err", err)
@@ -249,6 +248,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 
 // callback: GET /v1/auth/callback?code=&state= – the provider sends the browser back.
 func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(callerCtx(r.Context()))
 	o, q := s.OIDC, r.URL.Query()
 	if err := o.init(); err != nil {
 		s.Log.Error("oidc", "err", err)
@@ -326,6 +326,7 @@ func (s *Server) callback(w http.ResponseWriter, r *http.Request) {
 // openSession makes or renews the account of a login (issuer and sub) and opens its session, in one
 // transaction: a session is always of an account.
 func (s *Server) openSession(ctx context.Context, cookie string, c claims, refresh, idToken string) (uuid.UUID, error) {
+	ctx = callerCtx(ctx)
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return uuid.Nil, err
@@ -368,6 +369,7 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 // ends it at the provider too and comes back to return_to, the UI goes there. It works without a
 // live session as well: a session that ended here may still have one at the provider.
 func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(callerCtx(r.Context()))
 	if !s.OIDC.sameSite(r) {
 		writeErrCode(w, http.StatusForbidden, "cross_site", "a logout must come from the UI")
 		return
@@ -399,9 +401,10 @@ func (s *Server) setCookie(w http.ResponseWriter, value string, ttl time.Duratio
 		HttpOnly: true, Secure: s.OIDC.secure(), SameSite: http.SameSiteLaxMode})
 }
 
-// callerCtx is the context a request is in while its caller is found: the connection keeps its
-// label, since the organization of the request is what the lookup finds (spec 022).
-func callerCtx(ctx context.Context) context.Context { return tenant.Keep(ctx) }
+// callerCtx is the context a request is in while its caller is found: over every organization, since
+// the organization of the request is what the lookup finds (spec 022). A login works in it too: the
+// account of a person comes before any organization.
+func callerCtx(ctx context.Context) context.Context { return tenant.System(ctx, tenant.Login) }
 
 // errNoSession means the cookie names no live session.
 var errNoSession = errors.New("no session")
@@ -422,10 +425,9 @@ func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.L
 	var refreshedAt, seenAt time.Time
 	err := pool.QueryRow(ctx, `SELECT s.person, s.subject, s.name, s.email, s.groups, s.refresh_token, s.refreshed_at, s.last_seen_at,
 			s.account_id, s.token_name, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = s.account_id),
-			(SELECT m.org_id FROM organization_members m WHERE m.account_id = s.account_id ORDER BY m.joined_at, m.org_id LIMIT 1),
-			(SELECT count(*) = 1 FROM organizations)
+			(SELECT m.org_id FROM organization_members m WHERE m.account_id = s.account_id ORDER BY m.joined_at, m.org_id LIMIT 1)
 		FROM sessions s WHERE s.id = $1 AND s.expires_at > now()`, id).
-		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role, &org, &c.soleOrg)
+		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role, &org)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, errNoSession
 	}
@@ -542,6 +544,7 @@ func (s *Server) authConfig(w http.ResponseWriter, r *http.Request) {
 // by the token. It lets the platform into the UI before the provider client exists; the token stays
 // out of the page's storage, the session is the same HttpOnly cookie as after an OIDC login.
 func (s *Server) tokenLogin(w http.ResponseWriter, r *http.Request) {
+	r = r.WithContext(callerCtx(r.Context()))
 	if !s.OIDC.sameSite(r) {
 		writeErrCode(w, http.StatusForbidden, "cross_site", "a login must come from the UI")
 		return

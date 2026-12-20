@@ -12,9 +12,12 @@ import (
 	"time"
 
 	"github.com/coder/websocket"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Handler is the listener of runners: GET /runner/v1/connect, a WebSocket with the token of a pool.
@@ -67,7 +70,8 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request) {
 	}
 	defer func() { _ = c.CloseNow() }()
 	c.SetReadLimit(runnerproto.MaxRunnerFrame)
-	if err := s.serve(r.Context(), c, pool); err != nil && !errors.Is(err, context.Canceled) {
+	// a runner serves the calls of every organization: each call carries its own
+	if err := s.serve(tenant.System(r.Context(), tenant.Work), c, pool); err != nil && !errors.Is(err, context.Canceled) {
 		s.log.Info("scripts: runner connection ended", "pool", pool, "err", err)
 	}
 }
@@ -175,15 +179,16 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id, agent string
+	var org uuid.UUID
 	var timeoutMS int64
 	var integ, generated bool
 	err = tx.QueryRow(ctx, `
-		SELECT c.id, c.agent, (c.bundle->'limits'->>'timeout_ms')::bigint, c.bundle ? 'integration', coalesce((c.bundle->>'generated')::boolean, false) FROM script_calls c
-		LEFT JOIN script_fair f ON f.agent = c.agent
+		SELECT c.id, c.agent, c.org_id, (c.bundle->'limits'->>'timeout_ms')::bigint, c.bundle ? 'integration', coalesce((c.bundle->>'generated')::boolean, false) FROM script_calls c
+		LEFT JOIN script_fair f ON f.agent = c.agent AND f.org_id = c.org_id
 		WHERE c.state = 'queued' AND c.runtime = ANY($1) AND $2 = ANY(c.pools) AND c.queued_until > now()
-		  AND (SELECT count(*) FROM script_calls r WHERE r.agent = c.agent AND r.state = 'running') < $3
+		  AND (SELECT count(*) FROM script_calls r WHERE r.agent = c.agent AND r.org_id = c.org_id AND r.state = 'running') < $3
 		ORDER BY f.served_at NULLS FIRST, c.created_at
-		LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, hello.Runtimes, pool, s.cfg.AgentCalls).Scan(&id, &agent, &timeoutMS, &integ, &generated)
+		LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, hello.Runtimes, pool, s.cfg.AgentCalls).Scan(&id, &agent, &org, &timeoutMS, &integ, &generated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errNoCall
 	}
@@ -192,7 +197,7 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 	}
 	// the pool may have dropped the agent since the call was queued: the replica checks its own registry;
 	// the pool of generated code takes only functions of integrations, and those go nowhere else
-	if !slices.Contains(s.live().PoolsOfFunction(agent, integ, generated), pool) {
+	if !slices.Contains(s.live().PoolsOfFunction(access.AgentKey{Org: org, Name: agent}, integ, generated), pool) {
 		if _, err := tx.Exec(ctx, `UPDATE script_calls SET state = 'failed', error = 'no_pool' WHERE id = $1`, id); err != nil {
 			return "", err
 		}
@@ -206,8 +211,8 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 		deadline = now() + ($5 + 10000) * interval '1 millisecond' WHERE id = $1`, id, pool, hello.Instance, s.Core, timeoutMS); err != nil {
 		return "", err
 	}
-	if _, err := tx.Exec(ctx, `INSERT INTO script_fair (agent, served_at) VALUES ($1, now())
-		ON CONFLICT (agent) DO UPDATE SET served_at = now()`, agent); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO script_fair (agent, org_id, served_at) VALUES ($1, $2, now())
+		ON CONFLICT (agent, org_id) DO UPDATE SET served_at = now()`, agent, org); err != nil {
 		return "", err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE script_runners SET state = 'busy' WHERE instance = $1`, hello.Instance); err != nil {
@@ -222,7 +227,8 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	var b bundle
 	var raw, args []byte
 	var runtime, agent string
-	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime, agent FROM script_calls WHERE id = $1`, id).Scan(&raw, &args, &runtime, &agent); err != nil {
+	var org uuid.UUID
+	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime, agent, org_id FROM script_calls WHERE id = $1`, id).Scan(&raw, &args, &runtime, &agent, &org); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(raw, &b); err != nil {
@@ -245,7 +251,7 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	}
 	cancelled, stop := s.subscribe(chanCancel, id)
 	defer stop()
-	net := s.newNet(rc, agent, b.Endpoints, b.Integration)
+	net := s.newNet(rc, access.AgentKey{Org: org, Name: agent}, b.Endpoints, b.Integration)
 	defer net.stop()
 	deadline := time.NewTimer(time.Duration(limits.TimeoutMS)*time.Millisecond + 10*time.Second)
 	defer deadline.Stop()

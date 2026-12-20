@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // OrgPollPeriod is how often a replica compares the generations of the organizations with its own.
@@ -156,6 +157,7 @@ func (o *Orgs) Run(ctx context.Context) {
 }
 
 func (o *Orgs) read(ctx context.Context) (*orgsSnap, error) {
+	ctx = tenant.System(ctx, tenant.Startup) // the limits of every organization
 	tx, err := o.pool.BeginTx(ctx, pgx.TxOptions{AccessMode: pgx.ReadOnly, IsoLevel: pgx.RepeatableRead})
 	if err != nil {
 		return nil, err

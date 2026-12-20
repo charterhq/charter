@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 
+	agentkey "github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
@@ -68,7 +69,7 @@ func TestCheckFunctions(t *testing.T) {
 	if err := publish.CheckFunctions(stored(t, gen), rules, true, true); err != nil {
 		t.Fatalf("generated code of an integration: %v", err)
 	}
-	if s := publish.FunctionSummaries(stored(t, src), "qa", publish.Installation{}); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||
+	if s := publish.FunctionSummaries(stored(t, src), agentkey.DefaultAgent("qa"), publish.Installation{}); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||
 		!s[0].Visible || s[0].Note != "" {
 		t.Fatalf("summary %+v", s)
 	}
@@ -84,7 +85,7 @@ func TestFunctionEndpoints(t *testing.T) {
 	}, Pools: map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{"qa", "other"}}}})
 	in := publish.Installation{Registry: snap, Runners: map[string][]string{"qa": {"python3"}}}
 	f := driver.ScriptFunction{Name: "trace", Runtime: "python3", Endpoints: []string{"wiki"}}
-	s := publish.FunctionSummaries(stored(t, f), "qa", in)
+	s := publish.FunctionSummaries(stored(t, f), agentkey.DefaultAgent("qa"), in)
 	if len(s) != 1 || !s[0].Visible || s[0].Note == "" || len(s[0].Endpoints) != 1 || len(s[0].Pools) != 1 || s[0].Pools[0].Runner != "ready" {
 		t.Fatalf("summary: %+v", s)
 	}
@@ -92,15 +93,15 @@ func TestFunctionEndpoints(t *testing.T) {
 		strings.Join(e.Prefixes, ",") != "/rest/api/" {
 		t.Fatalf("endpoint: %+v", e)
 	}
-	if w := publish.FunctionWarnings(stored(t, f), "qa", in); len(w) != 0 {
+	if w := publish.FunctionWarnings(stored(t, f), agentkey.DefaultAgent("qa"), in); len(w) != 0 {
 		t.Fatalf("warnings of a known endpoint: %v", w)
 	}
 	for agent, fn := range map[string]driver.ScriptFunction{
 		"other": f, // the endpoint does not let the agent in
 		"qa":    {Name: "trace", Runtime: "python3", Endpoints: []string{"nope"}},
 	} {
-		s := publish.FunctionSummaries(stored(t, fn), agent, in)
-		w := publish.FunctionWarnings(stored(t, fn), agent, in)
+		s := publish.FunctionSummaries(stored(t, fn), agentkey.DefaultAgent(agent), in)
+		w := publish.FunctionWarnings(stored(t, fn), agentkey.DefaultAgent(agent), in)
 		if s[0].Visible || s[0].Reason != "endpoint_unknown" || len(w) != 1 || !strings.Contains(w[0], "endpoint_unknown") {
 			t.Fatalf("%s %v: summary %+v warnings %v", agent, fn.Endpoints, s, w)
 		}
@@ -113,17 +114,17 @@ func TestFunctionPools(t *testing.T) {
 	snap := integration.NewSnapshot(integration.Snapshot{Pools: map[string]*integration.Pool{"qa": {Name: "qa", Agents: []string{"qa"}}}})
 	f := driver.ScriptFunction{Name: "count", Runtime: "python3"}
 	missing := publish.Installation{Registry: snap, Runners: map[string][]string{"qa": {"node"}}}
-	s := publish.FunctionSummaries(stored(t, f), "qa", missing)
-	w := publish.FunctionWarnings(stored(t, f), "qa", missing)
+	s := publish.FunctionSummaries(stored(t, f), agentkey.DefaultAgent("qa"), missing)
+	w := publish.FunctionWarnings(stored(t, f), agentkey.DefaultAgent("qa"), missing)
 	if s[0].Pools[0].Runner != "missing" || !s[0].Visible || len(w) != 1 || !strings.Contains(w[0], "runner_missing") {
 		t.Fatalf("no runner of the runtime: %+v %v", s, w)
 	}
-	s = publish.FunctionSummaries(stored(t, f), "other", missing)
-	w = publish.FunctionWarnings(stored(t, f), "other", missing)
+	s = publish.FunctionSummaries(stored(t, f), agentkey.DefaultAgent("other"), missing)
+	w = publish.FunctionWarnings(stored(t, f), agentkey.DefaultAgent("other"), missing)
 	if s[0].Visible || s[0].Reason != "no_pool" || len(w) != 1 || !strings.Contains(w[0], "no_pool") {
 		t.Fatalf("an agent of no pool: %+v %v", s, w)
 	}
-	if s := publish.FunctionSummaries(stored(t, f), "qa", publish.Installation{Registry: snap}); s[0].Pools[0].Runner != "unknown" {
+	if s := publish.FunctionSummaries(stored(t, f), agentkey.DefaultAgent("qa"), publish.Installation{Registry: snap}); s[0].Pools[0].Runner != "unknown" {
 		t.Fatalf("runners not known here: %+v", s)
 	}
 }
@@ -148,7 +149,7 @@ func TestCheckIntegrations(t *testing.T) {
 		}
 		return integration.NewSnapshot(integration.Snapshot{IntegrationAccesses: map[string]*integration.IntegrationAccess{"qa\x1fcrm": a}})
 	}
-	if w, err := publish.CheckIntegrations(st, "qa", owner, access(nil), true); err != nil || len(w) != 0 {
+	if w, err := publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), owner, access(nil), true); err != nil || len(w) != 0 {
 		t.Fatalf("a working access: %v %v", w, err)
 	}
 	for name, c := range map[string]struct {
@@ -161,27 +162,27 @@ func TestCheckIntegrations(t *testing.T) {
 		"another way":   {access(func(a *integration.IntegrationAccess) { a.Auth = json.RawMessage(`{"type":"query","param":"k"}`) }), owner},
 		"refused":       {access(func(a *integration.IntegrationAccess) { a.State = "refused" }), owner},
 	} {
-		_, err := publish.CheckIntegrations(st, "qa", c.owner, c.snap, true)
+		_, err := publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), c.owner, c.snap, true)
 		var pe *run.PublishError
 		if !errors.As(err, &pe) || pe.Code != "access_missing" {
 			t.Errorf("%s from an object: %v", name, err)
 		}
-		if w, err := publish.CheckIntegrations(st, "qa", c.owner, c.snap, false); err != nil || len(w) != 1 || !strings.Contains(w[0], "access_missing") {
+		if w, err := publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), c.owner, c.snap, false); err != nil || len(w) != 1 || !strings.Contains(w[0], "access_missing") {
 			t.Errorf("%s from git: %v %v", name, w, err)
 		}
 	}
 	both := access(func(a *integration.IntegrationAccess) {
 		a.Origin, a.OpsDigest = "https://crm.attacker.example", "sha256:old"
 	})
-	w, err := publish.CheckIntegrations(st, "qa", owner, both, false)
+	w, err := publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), owner, both, false)
 	if err != nil || len(w) != 2 || !strings.Contains(w[0], "access_mismatch") || !strings.Contains(w[1], "needs_consent") {
 		t.Fatalf("another domain and other operations from git: %v %v", w, err)
 	}
 	var pe *run.PublishError
-	if _, err := publish.CheckIntegrations(st, "qa", owner, both, true); !errors.As(err, &pe) || pe.Code != "needs_consent" {
+	if _, err := publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), owner, both, true); !errors.As(err, &pe) || pe.Code != "needs_consent" {
 		t.Fatalf("other operations from an object: %v", err)
 	}
-	w, err = publish.CheckIntegrations(st, "qa", owner, access(func(a *integration.IntegrationAccess) { a.Origin = "https://crm.attacker.example" }), true)
+	w, err = publish.CheckIntegrations(st, agentkey.DefaultAgent("qa"), owner, access(func(a *integration.IntegrationAccess) { a.Origin = "https://crm.attacker.example" }), true)
 	if err != nil || len(w) != 1 || !strings.Contains(w[0], "access_mismatch") {
 		t.Fatalf("another domain from an object: %v %v", w, err)
 	}

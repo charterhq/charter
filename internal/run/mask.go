@@ -1,6 +1,7 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 )
 
@@ -10,7 +11,7 @@ import (
 // runs, drafts, artifacts and the outbox mask again: a value read later is masked from then on.
 
 // maskEnvelope returns the envelope with the secrets masked in every field.
-func (e *Engine) maskEnvelope(env Envelope) Envelope {
+func (e *Engine) maskEnvelope(ctx context.Context, env Envelope) Envelope {
 	if e.mask == nil {
 		return env
 	}
@@ -19,7 +20,7 @@ func (e *Engine) maskEnvelope(env Envelope) Envelope {
 		return env
 	}
 	var out Envelope
-	if err := json.Unmarshal(e.mask.JSON(b), &out); err != nil {
+	if err := json.Unmarshal(e.mask.In(ctx).JSON(b), &out); err != nil {
 		return env
 	}
 	// Intake is not in JSON: who hands the run in is not text to mask, and a round trip would lose it.
@@ -28,7 +29,7 @@ func (e *Engine) maskEnvelope(env Envelope) Envelope {
 }
 
 // maskMap returns m with the secrets masked in its keys and values.
-func (e *Engine) maskMap(m map[string]any) map[string]any {
+func (e *Engine) maskMap(ctx context.Context, m map[string]any) map[string]any {
 	if e.mask == nil || m == nil {
 		return m
 	}
@@ -37,7 +38,7 @@ func (e *Engine) maskMap(m map[string]any) map[string]any {
 		return m
 	}
 	var out map[string]any
-	if err := json.Unmarshal(e.mask.JSON(b), &out); err != nil {
+	if err := json.Unmarshal(e.mask.In(ctx).JSON(b), &out); err != nil {
 		return m
 	}
 	return out

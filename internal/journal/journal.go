@@ -96,8 +96,12 @@ func (j *Reader) readWithin(ctx context.Context, acquire, query time.Duration, f
 	}
 	defer conn.Release()
 	err = pgx.BeginTxFunc(ctx, conn, pgx.TxOptions{AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true)`,
-			fmt.Sprintf("%dms", query.Milliseconds())); err != nil {
+		plans := "auto"
+		if custom, _ := ctx.Value(customPlans{}).(bool); custom {
+			plans = "force_custom_plan"
+		}
+		if _, err := tx.Exec(ctx, `SELECT set_config('statement_timeout', $1, true), set_config('plan_cache_mode', $2, true)`,
+			fmt.Sprintf("%dms", query.Milliseconds()), plans); err != nil {
 			return err
 		}
 		return f(tx)
@@ -109,10 +113,10 @@ func (j *Reader) readWithin(ctx context.Context, acquire, query time.Duration, f
 	return err
 }
 
-// mask hides the secrets of the installation in text.
-func (j *Reader) mask(text string) string {
+// mask hides the secrets of the installation and of the organization of the reader in text.
+func (j *Reader) mask(ctx context.Context, text string) string {
 	if j.opt.Masker == nil {
 		return text
 	}
-	return j.opt.Masker.String(text)
+	return j.opt.Masker.In(ctx).String(text)
 }

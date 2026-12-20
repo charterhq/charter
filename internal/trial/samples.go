@@ -12,6 +12,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -62,7 +63,7 @@ func (r *Runner) Samples(ctx context.Context, files []run.PublishFile, owner uui
 	var failed []string
 	for _, in := range ins {
 		snap := r.Live()
-		acc := snap.IntegrationAccessOf(agent, in.Name)
+		acc := snap.IntegrationAccessOf(access.AgentOf(ctx, agent), in.Name)
 		auth, _ := json.Marshal(in.Auth)
 		switch {
 		case r.Scripts == nil || snap.GeneratedPool() == nil:

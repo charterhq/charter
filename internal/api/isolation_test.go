@@ -266,8 +266,10 @@ func TestIsolationMatrix(t *testing.T) {
 	sys := tenant.System(ctx, tenant.Installation)
 	for _, q := range []string{
 		`INSERT INTO organizations (id, name, slug) VALUES ($1, 'other', 'other')`,
-		`UPDATE agents SET org_id = $1 WHERE name IN ('b-demo', 'b-obj')`,
+		`UPDATE agents SET org_id = $1 WHERE name IN ('b-demo', 'b-obj')`,   // versions, switches and grants follow
+		`UPDATE objects SET org_id = $1 WHERE agent IN ('b-demo', 'b-obj')`, // their conversations and runs follow
 		`UPDATE runs SET org_id = $1 WHERE agent IN ('b-demo', 'b-obj')`,
+		`UPDATE deliveries SET org_id = $1 WHERE agent IN ('b-demo', 'b-obj')`,
 		`UPDATE organization_members SET org_id = $1 WHERE account_id IN (SELECT id FROM accounts WHERE username IN ('john.roe', 'carol'))`,
 	} {
 		if _, err := e.pool.Exec(sys, q, other); err != nil {

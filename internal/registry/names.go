@@ -8,6 +8,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
@@ -44,11 +46,12 @@ func CheckName(ctx context.Context, q interface {
 }, name string, owner uuid.UUID, platform bool, keys ToolKeys) (Name, error) {
 	var n Name
 	var ours bool
-	// names are one per installation; an agent of another organization than the one of owner is taken,
-	// whoever asks (without an account – the default organization, the one the platform tokens act in)
-	err := q.QueryRow(ctx, `SELECT a.owner_id, CASE WHEN $2::uuid IS NULL THEN a.org_id = $3::uuid
-			ELSE EXISTS (SELECT 1 FROM organization_members m WHERE m.account_id = $2 AND m.org_id = a.org_id) END
-		FROM agents a WHERE a.name = $1`, name, nullUUID(owner), access.DefaultOrg).Scan(&n.Owner, &ours)
+	// a name is one per organization of the work, and the names of the agents the default organization
+	// shares with the installation are taken in every organization (spec 022): a shared agent of
+	// another organization is seen, and is not ours
+	err := q.QueryRow(ctx, `SELECT a.owner_id, a.org_id = charter_org() FROM agents a
+		WHERE a.name = $1 AND (a.org_id = charter_org() OR a.visible_to = 'installation')
+		ORDER BY a.org_id = charter_org() DESC LIMIT 1`, name).Scan(&n.Owner, &ours)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
@@ -113,4 +116,65 @@ func nullUUID(id uuid.UUID) *uuid.UUID {
 		return nil
 	}
 	return &id
+}
+
+// nameFree holds the name of an agent for the transaction and says whether it may be an agent of the
+// organization of the work (shared false) or an agent the default organization shares (shared true):
+// the names of shared agents are taken in every organization, so neither side takes the name while
+// the other holds it (EGM-2 N2). ErrNameTaken otherwise.
+func nameFree(ctx context.Context, tx pgx.Tx, name string, shared bool) error {
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('charter-agent-name:' || $1))`, name); err != nil {
+		return err
+	}
+	var free bool
+	if err := tx.QueryRow(ctx, `SELECT charter_agent_name_free($1, $2)
+		OR EXISTS (SELECT 1 FROM agents WHERE name = $1 AND org_id = charter_org() AND visible_to = 'installation')`, name, shared).Scan(&free); err != nil {
+		return err
+	}
+	if !free {
+		return ErrNameTaken
+	}
+	return nil
+}
+
+// ErrShareDefault means only an agent of the default organization is shared with the installation.
+var ErrShareDefault = errors.New("only an agent of the default organization is shared with the installation")
+
+// SetShared shares agent name of the organization of the work with every organization of the
+// installation, or takes it back (visible_to): its versions are read everywhere, its runs are of the
+// organization that runs it. Shared only from the default organization and under a name no other
+// organization has.
+func SetShared(ctx context.Context, pool *pgxpool.Pool, name string, shared bool, by audit.Actor) error {
+	tx, err := pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if shared {
+		if err := nameFree(ctx, tx, name, true); err != nil {
+			return err
+		}
+	}
+	to := map[bool]string{true: "installation", false: "org"}[shared]
+	var org uuid.UUID
+	err = tx.QueryRow(ctx, `UPDATE agents SET visible_to = $2 WHERE name = $1 AND org_id = charter_org() RETURNING org_id`, name, to).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ErrNotFound
+	}
+	if err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.ConstraintName == "agents_visible_to_check" {
+			return ErrShareDefault
+		}
+		return err
+	}
+	if err := audit.Write(ctx, tx, by, "agent.visible_to", name, map[string]any{"visible_to": to}); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+// SetShared is SetShared over the pool of the store; the platform asks it (the API checks the role).
+func (s *Store) SetShared(ctx context.Context, name string, shared bool, by audit.Actor) error {
+	return SetShared(ctx, s.Pool, name, shared, by)
 }

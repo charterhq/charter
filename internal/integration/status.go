@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // CheckPeriod is how often a replica checks the servers and secrets of the registry.
@@ -74,6 +75,7 @@ func (c *Checks) Run(ctx context.Context) {
 
 // Once checks every server and secret of the current snapshot and writes the statuses.
 func (c *Checks) Once(ctx context.Context) error {
+	ctx = tenant.System(ctx, tenant.Work) // the statuses of the installation, the keys of every organization
 	if c.Mask == nil {
 		c.Mask = func(s string) string { return s }
 	}

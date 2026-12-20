@@ -90,7 +90,7 @@ func (p *Points) Emit(ctx context.Context, tx pgx.Tx, ev Event) error {
 		return err
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO action_events (key, org_id, action, actor_account, actor_token, agent, object_id, run_id, quantities, attrs)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (key) DO NOTHING`,
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10) ON CONFLICT (key, org_id) DO NOTHING`,
 		ev.Key, ev.Org, ev.Action, nilUUID(ev.Account), ev.Token, ev.Agent, nilUUID(ev.Object), nilUUID(ev.Run), q, a)
 	return err
 }

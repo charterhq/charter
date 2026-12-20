@@ -36,7 +36,7 @@ func (e *Engine) writeEvent(ctx context.Context, tx pgx.Tx, ev journalEvent) err
 		if err != nil {
 			return err
 		}
-		data = e.mask.JSON(b)
+		data = e.mask.In(ctx).JSON(b)
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO journal_events (kind, run_id, step_seq, agent, scenario, data) VALUES ($1, $2, $3, $4, $5, $6)`,

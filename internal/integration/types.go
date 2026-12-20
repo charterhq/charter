@@ -7,6 +7,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // Owners of registry objects: the integrations file now, the UI later.
@@ -117,12 +119,15 @@ type Server struct {
 }
 
 // Admits says whether the agent may use the server at all: by its name, or by "*" an agent of the
-// service account.
-func (s *Server) Admits(agent string) bool {
-	if slices.Contains(s.Agents, agent) {
+// service account; the names of the file are of the default organization (spec 022).
+func (s *Server) Admits(k access.AgentKey) bool {
+	if !k.Default() {
+		return false
+	}
+	if slices.Contains(s.Agents, k.Name) {
 		return true
 	}
-	return s.AnyAgent && (s.service == nil || s.service[agent])
+	return s.AnyAgent && (s.service == nil || s.service[k.Name])
 }
 
 // Prefixed says whether functions of the server are named "<ref><separator><function>": a gateway and a
@@ -233,12 +238,13 @@ func (s *Snapshot) Resolve(ref string) (*Server, bool) {
 	return nil, false
 }
 
-// Grant returns the access of an agent to a function of a ref, if any.
-func (s *Snapshot) Grant(agent, ref, function string) (Access, bool) {
-	if s == nil {
+// Grant returns the access of an agent to a function of a ref, if any: the file gives accesses to
+// agents of the default organization.
+func (s *Snapshot) Grant(k access.AgentKey, ref, function string) (Access, bool) {
+	if s == nil || !k.Default() {
 		return Access{}, false
 	}
-	a, ok := s.access[accessKey{agent, ref, function}]
+	a, ok := s.access[accessKey{k.Name, ref, function}]
 	return a, ok
 }
 

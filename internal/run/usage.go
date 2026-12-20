@@ -128,7 +128,7 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 	if !w.hadCalls() && (callErr == nil || consumed) {
 		status, errText := stepOK, ""
 		if callErr != nil {
-			status, errText = stepFailed, e.mask.String(callErr.Error())
+			status, errText = stepFailed, e.mask.In(ctx).String(callErr.Error())
 		}
 		call := total
 		call.ToolCalls, call.ToolErrors = 0, 0

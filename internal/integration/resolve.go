@@ -4,6 +4,8 @@ import (
 	"slices"
 	"sort"
 	"strings"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // Paths of a call, as the core names them (driver.CallPath).
@@ -42,7 +44,7 @@ type Visibility struct {
 // Visible decides whether an agent sees a function of a ref on a path. The function is declared:
 // declaring is the scope's business. On the action path an access with approval: required is visible
 // here; whether the draft is approved is decided at the call.
-func (s *Snapshot) Visible(agent, ref, function, path string) Visibility {
+func (s *Snapshot) Visible(agent access.AgentKey, ref, function, path string) Visibility {
 	srv, ok := s.Resolve(ref)
 	if !ok {
 		return Visibility{Reason: ReasonNotConnected}
@@ -60,7 +62,7 @@ func (s *Snapshot) Visible(agent, ref, function, path string) Visibility {
 	if !ok {
 		// an access given through another server for the same ref is no access here
 		for _, a := range s.Access {
-			if a.Agent == agent && a.Ref == ref && a.Function == function {
+			if agent.Default() && a.Agent == agent.Name && a.Ref == ref && a.Function == function {
 				v.Reason, v.GrantedServer = ReasonAccessInvalid, a.Server
 				return v
 			}

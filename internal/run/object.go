@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Errors of object calls; the API maps them to codes.
@@ -354,7 +355,7 @@ func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, 
 // by account; the account is who started the object (the owner of an agent published from it).
 func (e *Engine) CreateObject(ctx context.Context, agent, connection, title string, attrs map[string]any, who audit.Actor) (ObjectView, error) {
 	by := who.Name
-	title, attrs = e.mask.String(title), e.maskMap(attrs)
+	title, attrs = e.mask.In(ctx).String(title), e.maskMap(ctx, attrs)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ObjectView{}, err
@@ -680,7 +681,7 @@ func (e *Engine) EditState(ctx context.Context, id string, edits map[string]Fiel
 	if e.mask != nil {
 		masked := make(map[string]FieldEdit, len(edits))
 		for k, ed := range edits {
-			ed.Value = e.mask.JSON(ed.Value)
+			ed.Value = e.mask.In(ctx).JSON(ed.Value)
 			masked[k] = ed
 		}
 		edits = masked
@@ -927,7 +928,7 @@ func nameMember(ctx context.Context, tx pgx.Tx, m *Member) error {
 // OpenConversation starts a conversation about an object. Its first message is the opener template
 // of the package, rendered without a model from what the state lacks.
 func (e *Engine) OpenConversation(ctx context.Context, objectID, title, by string) (ConversationView, MessageView, error) {
-	title = e.mask.String(title)
+	title = e.mask.In(ctx).String(title)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return ConversationView{}, MessageView{}, err
@@ -1241,6 +1242,8 @@ type Cleanup struct {
 
 // CleanupObjects applies the retention of objects and drops expired login sessions.
 func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
+	work := ctx
+	ctx = tenant.System(ctx, tenant.Cleanup) // objects and sessions of every organization
 	var c Cleanup
 	now := e.now()
 	tag, err := e.pool.Exec(ctx, `DELETE FROM object_events WHERE at < $1`, now.Add(-EventRetention))
@@ -1248,17 +1251,22 @@ func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
 		return c, err
 	}
 	c.Events = tag.RowsAffected()
-	rows, err := e.pool.Query(ctx, `SELECT id::text FROM objects WHERE archived_at IS NULL AND updated_at < $1`, now.Add(-IdleArchive))
+	rows, err := e.pool.Query(ctx, `SELECT id::text, org_id FROM objects WHERE archived_at IS NULL AND updated_at < $1`, now.Add(-IdleArchive))
 	if err != nil {
 		return c, err
 	}
-	idle, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	type idleObject struct {
+		ID  string
+		Org uuid.UUID
+	}
+	idle, err := pgx.CollectRows(rows, pgx.RowToStructByPos[idleObject])
 	if err != nil {
 		return c, err
 	}
 	archived := true
-	for _, id := range idle {
-		if _, err := e.UpdateObject(ctx, id, ObjectUpdate{Archived: &archived}, "charter"); err != nil {
+	for _, o := range idle {
+		// archived in its organization: the event of the archive is of the object
+		if _, err := e.UpdateObject(tenant.With(work, o.Org), o.ID, ObjectUpdate{Archived: &archived}, "charter"); err != nil {
 			return c, err
 		}
 		c.Archived++

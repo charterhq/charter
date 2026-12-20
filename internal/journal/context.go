@@ -97,7 +97,7 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 			return err
 		}
 		if firstStored && input != nil {
-			text, cut := clipTail(j.mask(*input), j.opt.MaxBody)
+			text, cut := clipTail(j.mask(ctx, *input), j.opt.MaxBody)
 			c.Input, c.InputTruncated = &text, cut
 		}
 

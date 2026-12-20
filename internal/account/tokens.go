@@ -30,13 +30,6 @@ func OrgOf(ctx context.Context, q Querier, account uuid.UUID) (uuid.UUID, error)
 	return org, err
 }
 
-// SoleOrg says the installation has one organization.
-func (s *Store) SoleOrg(ctx context.Context) (bool, error) {
-	var one bool
-	err := s.Pool.QueryRow(ctx, `SELECT count(*) = 1 FROM organizations`).Scan(&one)
-	return one, err
-}
-
 // OrgName is the name of organization id; "" when there is none.
 func (s *Store) OrgName(ctx context.Context, id uuid.UUID) (string, error) {
 	var name string

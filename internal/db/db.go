@@ -228,6 +228,16 @@ func Grant(ctx context.Context, pool *pgxpool.Pool, app string) error {
 	if len(funcs) > 0 {
 		stmts = append(stmts, `GRANT EXECUTE ON FUNCTION `+strings.Join(funcs, ", ")+` TO `+role)
 	}
+	// ANALYZE after a bulk write (a test, a generator of a stand) is the owner's before PostgreSQL 17;
+	// from 17 MAINTAIN lets the role of the core do it, and nothing past the policies
+	var version int
+	if err := pool.QueryRow(ctx, `SELECT current_setting('server_version_num')::int`).Scan(&version); err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	if version >= 170000 {
+		stmts = append(stmts, `GRANT MAINTAIN ON ALL TABLES IN SCHEMA public TO `+role,
+			`ALTER DEFAULT PRIVILEGES FOR ROLE `+own+` IN SCHEMA public GRANT MAINTAIN ON TABLES TO `+role)
+	}
 	for _, s := range stmts {
 		if _, err := pool.Exec(ctx, s); err != nil {
 			return fmt.Errorf("grant to %s: %w", app, err)

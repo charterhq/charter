@@ -13,6 +13,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/audit"
@@ -197,7 +198,7 @@ func TestAccesses(t *testing.T) {
 		t.Fatalf("platform: %d %s", code, body)
 	}
 	sync()
-	if a := s.Live.Snapshot().IntegrationAccessOf("deals", "crm"); a == nil {
+	if a := s.Live.Snapshot().IntegrationAccessOf(access.DefaultAgent("deals"), "crm"); a == nil {
 		t.Fatal("no access in the snapshot")
 	}
 	// a transfer takes the accesses away with their keys

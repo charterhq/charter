@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
 
 	"github.com/charterhq/charter/drivers/mcp"
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/config"
@@ -375,8 +376,8 @@ func publisher(pool *pgxpool.Pool, points *entitlement.Points, drv driver.Set, l
 			}
 			return st.RuntimesByPool()
 		},
-		Warnings: func(agent string, stored []byte) []string {
-			a, err := integration.DecodeAgent(agent, "", stored)
+		Warnings: func(agent access.AgentKey, stored []byte) []string {
+			a, err := integration.DecodeAgent(agent.Name, "", stored)
 			if err != nil {
 				return nil
 			}

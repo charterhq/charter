@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/secret"
 )
 
@@ -45,11 +46,14 @@ type EndpointReport struct {
 
 // Admits says whether scripts of the agent may read the endpoint: by its name, or by "*" an agent of the
 // service account (rule of 016).
-func (e *Endpoint) Admits(agent string) bool {
-	if slices.Contains(e.Agents, agent) {
+func (e *Endpoint) Admits(k access.AgentKey) bool {
+	if !k.Default() {
+		return false
+	}
+	if slices.Contains(e.Agents, k.Name) {
 		return true
 	}
-	return e.AnyAgent && (e.service == nil || e.service[agent])
+	return e.AnyAgent && (e.service == nil || e.service[k.Name])
 }
 
 // server is the endpoint as a server with a header key: the keys are read the way they are for servers.
@@ -139,7 +143,7 @@ func endpointWarnings(d *Desired) []string {
 }
 
 // EndpointsOf are the endpoints scripts of the agent may read, by name.
-func (s *Snapshot) EndpointsOf(agent string) []string {
+func (s *Snapshot) EndpointsOf(agent access.AgentKey) []string {
 	if s == nil {
 		return nil
 	}

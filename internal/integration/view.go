@@ -14,6 +14,7 @@ import (
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/secret"
 )
 
@@ -289,10 +290,10 @@ func AgentAccess(ctx context.Context, q querier, agent string, now time.Time) (*
 	out := &AccessView{Agent: agent, Version: version, Scenarios: []ScenarioAccess{}, Grants: []GrantView{},
 		FallbackKey: []FallbackKeyView{}, Denials7d: []DenialView{}}
 	for _, s := range a.Scenarios {
-		out.Scenarios = append(out.Scenarios, scenarioAccess(snap, agent, s))
+		out.Scenarios = append(out.Scenarios, scenarioAccess(snap, access.AgentOf(ctx, agent), s))
 	}
 	for _, g := range snap.Access {
-		if g.Agent != agent {
+		if g.Agent != agent || !access.AgentOf(ctx, agent).Default() {
 			continue
 		}
 		srv, ok := snap.Resolve(g.Ref)
@@ -302,7 +303,7 @@ func AgentAccess(ctx context.Context, q querier, agent string, now time.Time) (*
 		x, y := out.Grants[i], out.Grants[j]
 		return x.Server+"/"+x.Ref+"/"+x.Function < y.Server+"/"+y.Ref+"/"+y.Function
 	})
-	if out.FallbackKey, err = fallbackKey(ctx, q, snap, agent, now); err != nil {
+	if out.FallbackKey, err = fallbackKey(ctx, q, snap, access.AgentOf(ctx, agent), now); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `
@@ -324,7 +325,8 @@ func AgentAccess(ctx context.Context, q querier, agent string, now time.Time) (*
 }
 
 // scenarioAccess is the breakdown of a scenario: its tools and, for the action path, its action.
-func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioAccess {
+func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) ScenarioAccess {
+	agent := key.Name
 	sa := ScenarioAccess{Scenario: s.Name, Declared: []string{}, Visible: map[string][]string{PathLoop: {}, PathAction: {}},
 		Read: []string{}, Missing: []MissingAccess{}, ActsWithoutApproval: []ActWithout{}}
 	for _, t := range s.Tools {
@@ -345,7 +347,7 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 		if ref == "script" {
 			// a package script runs on a runner of a pool of the agent, no server serves it; what it reads
 			// through an integration is the access of the owner (spec 019), shown with the integration
-			if len(snap.PoolsOfFunction(agent, slices.Contains(s.Integrated, fn), false)) > 0 {
+			if len(snap.PoolsOfFunction(key, slices.Contains(s.Integrated, fn), false)) > 0 {
 				sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
 				sa.Read = append(sa.Read, t)
 			} else {
@@ -355,7 +357,7 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 			continue
 		}
 		inTools := slices.Contains(s.Tools, t)
-		loop, act := snap.Visible(agent, ref, fn, PathLoop), snap.Visible(agent, ref, fn, PathAction)
+		loop, act := snap.Visible(key, ref, fn, PathLoop), snap.Visible(key, ref, fn, PathAction)
 		if inTools && loop.Reason == "" {
 			sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
 		}
@@ -385,7 +387,7 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 	}
 	if acts && !s.Approval {
 		ref, fn := SplitTool(s.Action)
-		g, ok := snap.Grant(agent, ref, fn)
+		g, ok := snap.Grant(key, ref, fn)
 		sa.ActsWithoutApproval = append(sa.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: s.Action,
 			DeniedByApprovalRequired: ok && g.Approval == ApprovalRequired})
 	}
@@ -410,7 +412,8 @@ func hint(agent, ref, fn, server string, v Visibility, action bool) string {
 }
 
 // fallbackKey are the servers whose key of the agent is the fallback one, by replica.
-func fallbackKey(ctx context.Context, q querier, snap *Snapshot, agent string, now time.Time) ([]FallbackKeyView, error) {
+func fallbackKey(ctx context.Context, q querier, snap *Snapshot, key access.AgentKey, now time.Time) ([]FallbackKeyView, error) {
+	agent := key.Name
 	rows, err := q.Query(ctx, `
 		SELECT name, array_agg(replica ORDER BY replica) FROM integration_status
 		WHERE kind = 'secret' AND $1 = ANY(fallback_agents) AND checked_at > $2 GROUP BY name`, agent, now.Add(-FreshStatus))
@@ -432,7 +435,7 @@ func fallbackKey(ctx context.Context, q querier, snap *Snapshot, agent string, n
 	}
 	out := []FallbackKeyView{}
 	for _, srv := range snap.Servers {
-		if r, ok := bySecret[srv.Auth.Secret]; ok && srv.Admits(agent) {
+		if r, ok := bySecret[srv.Auth.Secret]; ok && srv.Admits(key) {
 			out = append(out, FallbackKeyView{Server: srv.Name, Replicas: r})
 		}
 	}

@@ -11,8 +11,11 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // MaxValueBytes is the largest value of a db secret.
@@ -100,16 +103,35 @@ func (v *Values) open(name, keyID string, nonce, ct []byte) (string, error) {
 
 // Read reads db:NAME; no row is no value.
 func (v *Values) Read(ctx context.Context, r Ref) (string, error) {
+	val, _, err := v.ReadOrg(ctx, r)
+	return val, err
+}
+
+// ReadOrg is Read with the organization of the value: uuid.Nil for a value of the installation.
+func (v *Values) ReadOrg(ctx context.Context, r Ref) (string, uuid.UUID, error) {
 	var keyID string
 	var nonce, ct []byte
-	err := v.pool.QueryRow(ctx, `SELECT key_id, nonce, ciphertext FROM secret_values WHERE name = $1`, r.Path).Scan(&keyID, &nonce, &ct)
+	// a value of the installation or of the organization of the work (any of them over every
+	// organization): the values are read over every organization, the condition keeps the line
+	var org *uuid.UUID
+	if o := tenant.Org(ctx); o != uuid.Nil {
+		org = &o
+	}
+	var of *uuid.UUID
+	err := v.pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT key_id, nonce, ciphertext, org_id FROM secret_values
+		WHERE name = $1 AND ($2::uuid IS NULL OR org_id IS NULL OR org_id = $2)
+		ORDER BY org_id NULLS LAST LIMIT 1`, r.Path, org).Scan(&keyID, &nonce, &ct, &of)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", ErrNoValue
+		return "", uuid.Nil, ErrNoValue
 	}
 	if err != nil {
-		return "", errors.New("db: the database cannot be read")
+		return "", uuid.Nil, errors.New("db: the database cannot be read")
 	}
-	return v.open(r.Path, keyID, nonce, ct)
+	val, err := v.open(r.Path, keyID, nonce, ct)
+	if of == nil {
+		return val, uuid.Nil, err
+	}
+	return val, *of, err
 }
 
 // Set writes a value in the transaction: the caller writes the audit and bumps values_generation.
@@ -123,7 +145,7 @@ func (v *Values) Set(ctx context.Context, tx pgx.Tx, name, value, by string) err
 	}
 	_, err = tx.Exec(ctx, `
 		INSERT INTO secret_values (name, key_id, nonce, ciphertext, set_by, set_at) VALUES ($1, $2, $3, $4, $5, now())
-		ON CONFLICT (name) DO UPDATE SET key_id = $2, nonce = $3, ciphertext = $4, set_by = $5, set_at = now()`,
+		ON CONFLICT (name, org_id) DO UPDATE SET key_id = $2, nonce = $3, ciphertext = $4, set_by = $5, set_at = now()`,
 		name, v.keyID, nonce, ct, by)
 	return err
 }
@@ -134,6 +156,7 @@ func (v *Values) Rekey(ctx context.Context) (rekeyed, remaining int, err error) 
 	if v == nil {
 		return 0, 0, ErrBackendOff
 	}
+	ctx = tenant.System(ctx, tenant.Installation) // the values of every organization
 	var stale int
 	if err := v.pool.QueryRow(ctx, `SELECT count(*) FROM secret_values WHERE key_id <> $1`, v.keyID).Scan(&stale); err != nil {
 		return 0, 0, err

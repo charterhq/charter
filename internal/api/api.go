@@ -208,17 +208,18 @@ func (s *Server) Handler() http.Handler {
 			r.Use(s.platformOnly)
 			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/events", s.integrationEvents)
-			r.Get("/v1/secrets", s.listSecrets)
-			r.Get("/v1/secrets/{name}", s.getSecret)
-			r.Put("/v1/secrets/{name}/value", s.putSecretValue)
-			r.Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
-			r.Post("/v1/secrets/rekey", s.rekeySecrets)
-			r.Get("/v1/accounts", s.listAccounts)
+			// the secrets and the accounts of the installation: over every organization
+			r.With(installation).Get("/v1/secrets", s.listSecrets)
+			r.With(installation).Get("/v1/secrets/{name}", s.getSecret)
+			r.With(installation).Put("/v1/secrets/{name}/value", s.putSecretValue)
+			r.With(installation).Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
+			r.With(installation).Post("/v1/secrets/rekey", s.rekeySecrets)
+			r.With(installation).Get("/v1/accounts", s.listAccounts)
 			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
 			r.With(s.orgActive).Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
 			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
-			r.Put("/v1/accounts/{id}/platform", s.platformRole(true))
-			r.Delete("/v1/accounts/{id}/platform", s.platformRole(false))
+			r.With(installation).Put("/v1/accounts/{id}/platform", s.platformRole(true))
+			r.With(installation).Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
 			r.Put("/v1/tokens/{name}/owner", s.tokenOwner(true))
 			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
@@ -302,11 +303,6 @@ func (s *Server) auth(next http.Handler) http.Handler {
 							return
 						}
 						c.Org = org
-						if c.soleOrg, err = s.accounts().SoleOrg(r.Context()); err != nil {
-							s.Log.Error("organizations", "err", err)
-							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
-							return
-						}
 						if s.Platform[name] {
 							// a platform token acts as the service account
 							c.Account = id
@@ -375,6 +371,14 @@ func (s *Server) platformOnly(next http.Handler) http.Handler {
 	})
 }
 
+// installation makes a route of the platform work over every organization: the secrets and the
+// accounts of the installation belong to none (spec 022).
+func installation(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(tenant.System(r.Context(), tenant.Installation)))
+	})
+}
+
 // systemOnly lets in bearer callers only.
 func systemOnly(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -392,11 +396,11 @@ func (s *Server) scope(ctx context.Context) access.Scope {
 	c := who(ctx)
 	switch {
 	case s.platform(ctx):
-		return access.ForPlatform(c.Account).In(c.Org).Sole(c.soleOrg)
+		return access.ForPlatform(c.Account).In(c.Org)
 	case c.Account != uuid.Nil:
-		return access.ForAccount(c.Account).In(c.Org).Sole(c.soleOrg)
+		return access.ForAccount(c.Account).In(c.Org)
 	}
-	return access.ForService(c.Token).In(c.Org).Sole(c.soleOrg)
+	return access.ForService(c.Token).In(c.Org)
 }
 
 // intake is who hands runs in: the scope of the caller and its bearer token.

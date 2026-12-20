@@ -36,7 +36,7 @@ import (
 
 // everything is the scope of the platform: the generator measures reads over every run.
 // the platform of an installation with one organization, as the API builds it (spec 021)
-var everything = access.ForPlatform(uuid.Nil).Sole(true)
+var everything = access.ForPlatform(uuid.Nil)
 
 func main() {
 	dbURL := flag.String("url", os.Getenv("CHARTER_DATABASE_URL"), "database")
@@ -301,7 +301,8 @@ func measureOwners(ctx context.Context, pool *pgxpool.Pool) error {
 		name string
 		id   *uuid.UUID
 	}{{"bench-one", &one}, {"bench-many", &many}} {
-		if err := pool.QueryRow(ctx, `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', $1, $1)
+		// an account is made over every organization, as a login makes it
+		if err := pool.QueryRow(tenant.System(ctx, tenant.Login), `INSERT INTO accounts (issuer, subject, username) VALUES ('bench', $1, $1)
 			ON CONFLICT (issuer, subject) DO UPDATE SET username = excluded.username RETURNING id`, a.name).Scan(a.id); err != nil {
 			return err
 		}
@@ -332,7 +333,7 @@ func measureOwners(ctx context.Context, pool *pgxpool.Pool) error {
 	scopes := []struct {
 		name  string
 		scope access.Scope
-	}{{"platform", everything}, {"owner-1", access.ForAccount(one).Sole(true)}, {"owner-40", access.ForAccount(many).Sole(true)}}
+	}{{"platform", everything}, {"owner-1", access.ForAccount(one)}, {"owner-40", access.ForAccount(many)}}
 	for _, period := range []string{"24h", "30d"} {
 		d := map[string]time.Duration{"24h": 24 * time.Hour, "30d": 30 * 24 * time.Hour}[period]
 		f, err := journal.ParseFilter(url.Values{"from": {end.Add(-d).Format(time.RFC3339)}, "to": {end.Format(time.RFC3339)}}, time.Now())

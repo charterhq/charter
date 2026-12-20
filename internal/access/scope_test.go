@@ -71,11 +71,11 @@ func TestAgentSeen(t *testing.T) {
 func TestRowSeen(t *testing.T) {
 	alice := uuid.New()
 	var a Args
-	if got := RowSeen("r", a.Arg, ForPlatform(alice).Sole(true)); got != "(r.org_id = $1::uuid)" || a[0] != DefaultOrg {
+	if got := RowSeen("r", a.Arg, ForPlatform(alice)); got != "(r.org_id = $1::uuid)" || a[0] != DefaultOrg {
 		t.Fatalf("platform: %s %v", got, a)
 	}
 	a = nil
-	want := "(r.agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = $1::uuid AND sa.owner_id = ANY($2::uuid[])))"
+	want := "(r.org_id = $1::uuid AND r.agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = $1::uuid AND sa.owner_id = ANY($2::uuid[])))"
 	if got := RowSeen("r", a.Arg, ForAccount(alice)); got != want || len(a) != 2 {
 		t.Fatalf("account: %s %v", got, a)
 	}

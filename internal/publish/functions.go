@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -128,13 +129,13 @@ func (in Installation) runner(pool, runtime string) string {
 
 // FunctionSummaries are the package scripts of a publication as people confirm them: what code runs, on
 // which pools and what it reads through the core with the keys of the installation.
-func FunctionSummaries(stored []byte, agent string, in Installation) []run.PublishFunction {
+func FunctionSummaries(stored []byte, key access.AgentKey, in Installation) []run.PublishFunction {
 	snap := in.Registry
 	out := []run.PublishFunction{}
 	for _, f := range Functions(stored) {
 		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
 			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
-		for _, pool := range snap.PoolsOfFunction(agent, f.Integration != "", f.Generated()) {
+		for _, pool := range snap.PoolsOfFunction(key, f.Integration != "", f.Generated()) {
 			s.Pools = append(s.Pools, run.PublishPool{Name: pool, Runner: in.runner(pool, f.Runtime)})
 		}
 		if snap != nil && len(s.Pools) == 0 {
@@ -149,7 +150,7 @@ func FunctionSummaries(stored []byte, agent string, in Installation) []run.Publi
 			if e != nil {
 				pe.Origin, pe.Prefixes, pe.Methods, pe.Secret = e.Origin, append(pe.Prefixes, e.Prefixes...), []string{"GET", "HEAD"}, e.Auth.Secret
 			}
-			if (e == nil || !e.Admits(agent)) && s.Visible {
+			if (e == nil || !e.Admits(key)) && s.Visible {
 				s.Visible, s.Reason = false, "endpoint_unknown"
 			}
 			s.Endpoints = append(s.Endpoints, pe)
@@ -165,9 +166,10 @@ func FunctionSummaries(stored []byte, agent string, in Installation) []run.Publi
 // FunctionWarnings are what a publication should know of its scripts in this installation: no pool runs
 // them or no runner of their runtime is connected, an endpoint is unknown or does not let the agent in.
 // None stops a publication.
-func FunctionWarnings(stored []byte, agent string, in Installation) []string {
+func FunctionWarnings(stored []byte, key access.AgentKey, in Installation) []string {
+	agent := key.Name
 	var out []string
-	for _, f := range FunctionSummaries(stored, agent, in) {
+	for _, f := range FunctionSummaries(stored, key, in) {
 		if f.Reason == "no_pool" {
 			out = append(out, fmt.Sprintf("%s: no pool of runners (scripts.pools) takes calls of %s (no_pool): the model is not offered the function", f.Name, agent))
 		}
@@ -184,7 +186,7 @@ func FunctionWarnings(stored []byte, agent string, in Installation) []string {
 		for _, e := range f.Endpoints {
 			if e.Origin == "" {
 				out = append(out, fmt.Sprintf("%s: endpoint %s is not in http_endpoints (endpoint_unknown): the model is not offered the function", f.Name, e.Name))
-			} else if in.Registry != nil && !in.Registry.Endpoints[e.Name].Admits(agent) {
+			} else if in.Registry != nil && !in.Registry.Endpoints[e.Name].Admits(key) {
 				out = append(out, fmt.Sprintf("%s: endpoint %s does not let %s in (endpoint_unknown): the model is not offered the function", f.Name, e.Name, agent))
 			}
 		}
@@ -198,14 +200,14 @@ func FunctionWarnings(stored []byte, agent string, in Installation) []string {
 // either, since its samples cannot be shown (the owner agrees in the form of the access, without the key);
 // from git they are warnings. An address on another domain than the package names – access_mismatch, a
 // warning.
-func CheckIntegrations(stored []byte, agent string, owner uuid.UUID, snap *integration.Snapshot, fromObject bool) ([]string, error) {
+func CheckIntegrations(stored []byte, key access.AgentKey, owner uuid.UUID, snap *integration.Snapshot, fromObject bool) ([]string, error) {
 	var st pkg.Stored
 	if json.Unmarshal(stored, &st) != nil {
 		return nil, nil
 	}
 	var warnings, missing, consent []string
 	for _, in := range st.Agent.Spec.Integrations {
-		a := snap.IntegrationAccessOf(agent, in.Name)
+		a := snap.IntegrationAccessOf(key, in.Name)
 		auth, _ := json.Marshal(in.Auth)
 		switch {
 		case a == nil || owner == uuid.Nil || a.Owner != owner.String():

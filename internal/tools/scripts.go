@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/schema"
@@ -86,11 +87,11 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 			return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: why}
 		}
 	}
-	if i < 0 || g.cfg.Scripts == nil || !g.pooled(s.Agent, s.Functions[i]) || s.Via == driver.ViaAction {
+	if i < 0 || g.cfg.Scripts == nil || !g.pooled(keyOf(ctx, s), s.Functions[i]) || s.Via == driver.ViaAction {
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonNoPool}
 	}
 	f := s.Functions[i]
-	if !g.endpointsOpen(s.Agent, f) {
+	if !g.endpointsOpen(keyOf(ctx, s), f) {
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonEndpointUnknown}
 	}
 	return f, nil
@@ -113,13 +114,13 @@ func (g *Guard) generatedRefused(f driver.ScriptFunction) string {
 
 // pooled says whether a pool takes calls of the function of the agent: a function of an integration goes
 // only to the pool of generated code, an ordinary one to the pools of the agent.
-func (g *Guard) pooled(agent string, f driver.ScriptFunction) bool {
+func (g *Guard) pooled(agent access.AgentKey, f driver.ScriptFunction) bool {
 	return len(g.snapshot().PoolsOfFunction(agent, f.Integration != "", f.Generated())) > 0
 }
 
 // endpointsOpen says whether every endpoint the function reads is in the registry and lets the agent in:
 // a function that would be refused on its first request is not offered at all.
-func (g *Guard) endpointsOpen(agent string, f driver.ScriptFunction) bool {
+func (g *Guard) endpointsOpen(agent access.AgentKey, f driver.ScriptFunction) bool {
 	snap := g.snapshot()
 	for _, name := range f.Endpoints {
 		e := snap.Endpoints[name]
@@ -131,17 +132,17 @@ func (g *Guard) endpointsOpen(agent string, f driver.ScriptFunction) bool {
 }
 
 // scriptDefs are the functions script.* or script.<name> of the scope offers the model.
-func (g *Guard) scriptDefs(s driver.ToolScope, decl string) []driver.ToolDef {
+func (g *Guard) scriptDefs(ctx context.Context, s driver.ToolScope, decl string) []driver.ToolDef {
 	if g.cfg.Scripts == nil || s.Via == driver.ViaAction {
 		return nil
 	}
 	_, name := integration.SplitTool(decl)
 	var out []driver.ToolDef
 	for _, f := range s.Functions {
-		if (name != "*" && f.Name != name) || g.generatedRefused(f) != "" || !g.pooled(s.Agent, f) || !g.endpointsOpen(s.Agent, f) {
+		if (name != "*" && f.Name != name) || g.generatedRefused(f) != "" || !g.pooled(keyOf(ctx, s), f) || !g.endpointsOpen(keyOf(ctx, s), f) {
 			continue
 		}
-		out = append(out, g.def(integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,
+		out = append(out, g.def(ctx, integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,
 			InputSchema: f.InputSchema, ReadOnlyHint: true}))
 	}
 	return out
@@ -166,14 +167,14 @@ func (g *Guard) callScript(ctx context.Context, s driver.ToolScope, tool string,
 	}
 	out, err := g.cfg.Scripts.Call(ctx, s, f, args)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(err.Error()))
+		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
 	for _, ev := range out.Events {
 		ev.Data["function"] = tool
 		g.event(ctx, s, ev.Kind, ev.Data)
 	}
 	if out.Failure != "" {
-		return nil, &driver.ToolError{Text: clip(g.mask(out.Text), maxErrorText)}
+		return nil, &driver.ToolError{Text: clip(g.mask(ctx, out.Text), maxErrorText)}
 	}
-	return g.cfg.Masker.JSON(out.Output), nil
+	return g.cfg.Masker.In(ctx).JSON(out.Output), nil
 }

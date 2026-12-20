@@ -12,8 +12,10 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -96,7 +98,7 @@ type NetDenial struct {
 type netCall struct {
 	s         *Service
 	rc        *conn
-	agent     string
+	agent     access.AgentKey
 	endpoints []string
 	integ     *bundleIntegration
 	ctx       context.Context
@@ -117,8 +119,9 @@ type netCall struct {
 	final    *NetReport
 }
 
-func (s *Service) newNet(rc *conn, agent string, endpoints []string, integ *bundleIntegration) *netCall {
-	ctx, cancel := context.WithCancel(rc.ctx)
+func (s *Service) newNet(rc *conn, agent access.AgentKey, endpoints []string, integ *bundleIntegration) *netCall {
+	// what the proxy writes of the call (the requests of an access) is of the organization of the call
+	ctx, cancel := context.WithCancel(tenant.With(rc.ctx, agent.Org))
 	return &netCall{s: s, rc: rc, agent: agent, endpoints: endpoints, integ: integ, ctx: ctx, cancel: cancel, stats: map[string]*NetEndpoint{},
 		inFlight: make(chan struct{}, maxInFlight)}
 }
@@ -261,7 +264,7 @@ func (n *netCall) serve(f runnerproto.Frame) {
 		reason = DenyPrefix
 	}
 	if reason == "" && n.s.Masker != nil {
-		if q, _ := url.QueryUnescape(rawQuery); n.s.Masker.String(f.Target) != f.Target || n.s.Masker.String(path) != path || n.s.Masker.String(q) != q {
+		if q, _ := url.QueryUnescape(rawQuery); n.s.Masker.In(n.ctx).String(f.Target) != f.Target || n.s.Masker.In(n.ctx).String(path) != path || n.s.Masker.In(n.ctx).String(q) != q {
 			reason = DenySecretInURL
 		}
 	}

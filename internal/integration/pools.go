@@ -3,6 +3,8 @@ package integration
 import (
 	"context"
 	"slices"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // ScriptRef is the ref of package scripts: a function script.<name> is run by a runner, never by an MCP
@@ -40,14 +42,14 @@ type Pool struct {
 
 // Admits says whether the pool takes calls of ordinary functions of the agent: by its name, or by "*" an
 // agent of the service account. The pool of generated code takes none.
-func (p *Pool) Admits(agent string) bool {
-	if p.Generated {
+func (p *Pool) Admits(k access.AgentKey) bool {
+	if p.Generated || !k.Default() {
 		return false
 	}
-	if slices.Contains(p.Agents, agent) {
+	if slices.Contains(p.Agents, k.Name) {
 		return true
 	}
-	return p.AnyAgent && (p.service == nil || p.service[agent])
+	return p.AnyAgent && (p.service == nil || p.service[k.Name])
 }
 
 // PoolsOfFunction are the names of the pools that take a call of a function of the agent. A function of
@@ -55,7 +57,7 @@ func (p *Pool) Admits(agent string) bool {
 // function people wrote goes to the pools of the agent. Code a model wrote (generated) runs only in the
 // pool of generated code and only as a function of an integration. An ordinary function never goes to
 // the pool of generated code.
-func (s *Snapshot) PoolsOfFunction(agent string, integration, generated bool) []string {
+func (s *Snapshot) PoolsOfFunction(agent access.AgentKey, integration, generated bool) []string {
 	if s == nil {
 		return nil
 	}
@@ -82,7 +84,7 @@ func (s *Snapshot) GeneratedPool() *Pool {
 }
 
 // PoolsOf are the names of the pools that take calls of ordinary functions of the agent.
-func (s *Snapshot) PoolsOf(agent string) []string {
+func (s *Snapshot) PoolsOf(agent access.AgentKey) []string {
 	if s == nil {
 		return nil
 	}

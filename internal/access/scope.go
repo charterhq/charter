@@ -7,6 +7,8 @@ import (
 	"strconv"
 
 	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Scope is what a caller sees. The zero value sees nothing: a store that got no scope returns
@@ -16,9 +18,6 @@ type Scope struct {
 	// org is the organization the scope lives in: nothing of another organization is seen, the
 	// platform included
 	org uuid.UUID
-	// sole says org is the only organization of the installation now: the platform then sees every
-	// agent without a condition on the organization, which keeps the plans of the journal as they were
-	sole bool
 	// owners are the accounts whose agents the caller sees as their own; a list, so that an
 	// account and its teams fit the same SQL (owner_id = ANY(owners)) later
 	owners  []uuid.UUID
@@ -44,7 +43,7 @@ func ForService(token string) Scope {
 
 // DefaultOrg is the organization every installation has: the one its data lived in before
 // organizations existed (spec 021).
-var DefaultOrg = uuid.MustParse("00000000-0000-0000-0000-000000000001")
+var DefaultOrg = tenant.DefaultOrg
 
 // In is the scope in organization org; a scope is in the default organization until told otherwise.
 func (s Scope) In(org uuid.UUID) Scope {
@@ -54,18 +53,6 @@ func (s Scope) In(org uuid.UUID) Scope {
 
 // Org is the organization of the scope.
 func (s Scope) Org() uuid.UUID { return s.org }
-
-// Sole is the scope knowing whether its organization is the only one of the installation; the API
-// reads it with the caller, on every request.
-func (s Scope) Sole(only bool) Scope {
-	s.sole = only
-	return s
-}
-
-// Everything says the scope sees every agent of the installation: the platform of its only
-// organization. A query of runs may then leave the condition out; with a second organization it
-// must not.
-func (s Scope) Everything() bool { return s.platform && s.sole && s.org != uuid.Nil }
 
 // Platform says whether the scope sees everything of its organization.
 func (s Scope) Platform() bool { return s.platform }
@@ -92,7 +79,7 @@ func (s Scope) SeesAgent(org, owner uuid.UUID) bool {
 // AgentSeen is the SQL condition over the agents aliased a that the scope sees: the platform the
 // agents of its organization, an account the agents it owns there, a service token none. arg takes a
 // value and returns its placeholder, so the condition fits the numbering of the caller. Every query
-// that decides what a caller sees takes this condition or AgentNameSeen; no other SQL in the core
+// that decides what a caller sees takes this condition or RowSeen; no other SQL in the core
 // names owner_id for visibility (a test reads the sources).
 func AgentSeen(a string, arg func(any) string, s Scope) string {
 	if s.org == uuid.Nil || !s.platform && len(s.owners) == 0 {
@@ -105,25 +92,11 @@ func AgentSeen(a string, arg func(any) string, s Scope) string {
 	return "(" + cond + ")"
 }
 
-// AgentNameSeen is the SQL condition that col, the name of an agent, is of an agent the scope sees.
-// The platform of the only organization sees every name: no condition.
-func AgentNameSeen(col string, arg func(any) string, s Scope) string {
-	if s.Everything() {
-		return "true"
-	}
-	return col + " IN (SELECT sa.name FROM agents sa WHERE " + AgentSeen("sa", arg, s) + ")"
-}
-
 // RowSeen is the SQL condition over the rows aliased a of a table of an organization (org_id and
-// agent columns: runs) that the scope sees: the platform the rows of its organization, by the
-// organization of the row itself, so the index with org_id first serves it (spec 022); an account the
-// rows of the agents it owns in its organization; a service token none. The policy of the table holds
-// the same line behind it.
-//
-// The rows of an owner go by the agents alone: with org_id = $org beside them the planner takes the
-// index of the organization for the whole window instead of the few agents (10 times slower, bench.md
-// of 022). While a name of an agent is unique in the installation the agents are of the organization
-// already; when it is unique in an organization only (S2), the key of the agent carries org_id.
+// agent columns: runs, objects) that the scope sees: the platform the rows of its organization, an
+// account the rows of the agents it owns there, a service token none. The organization of the row
+// comes first: the indexes of these tables start with it or end with it after the agent (spec 022);
+// the policy of the table holds the same line behind it.
 func RowSeen(a string, arg func(any) string, s Scope) string {
 	if s.org == uuid.Nil || !s.platform && len(s.owners) == 0 {
 		return "false"
@@ -132,8 +105,14 @@ func RowSeen(a string, arg func(any) string, s Scope) string {
 	if s.platform {
 		return "(" + a + ".org_id = " + org + "::uuid)"
 	}
-	return "(" + a + ".agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = " + org +
-		"::uuid AND sa.owner_id = ANY(" + arg(slices.Clone(s.owners)) + "::uuid[])))"
+	return "(" + a + ".org_id = " + org + "::uuid AND " + ownedBy(a, org, arg, s) + ")"
+}
+
+// ownedBy is the condition that the agent of a row aliased a is owned by the scope in organization org
+// (a placeholder already given).
+func ownedBy(a, org string, arg func(any) string, s Scope) string {
+	return a + ".agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = " + org +
+		"::uuid AND sa.owner_id = ANY(" + arg(slices.Clone(s.owners)) + "::uuid[]))"
 }
 
 // Args numbers the values of a query: arg appends a value and returns its placeholder.

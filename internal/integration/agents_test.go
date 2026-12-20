@@ -8,6 +8,7 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/testdb"
@@ -136,7 +137,7 @@ access:
 	if err != nil {
 		t.Fatal(err)
 	}
-	if ws := strings.Join(snap.PackageWarnings("ghost", []integration.PublishedScenario{{Name: "triage", Tools: []string{"jira.get_issue"}}}), "\n"); !strings.Contains(ws, "server gateway does not let ghost in") {
+	if ws := strings.Join(snap.PackageWarnings(access.DefaultAgent("ghost"), []integration.PublishedScenario{{Name: "triage", Tools: []string{"jira.get_issue"}}}), "\n"); !strings.Contains(ws, "server gateway does not let ghost in") {
 		t.Fatalf("a name the registry does not know as the platform's gets nothing of \"*\": %s", ws)
 	}
 	// an agent of an owner gets nothing of "*": it is named or it is not let in
@@ -144,7 +145,7 @@ access:
 		INSERT INTO agents (name, team, owner_id) SELECT 'owned', 't', id FROM accounts WHERE subject = 'alice'`); err != nil {
 		t.Fatal(err)
 	}
-	if snap, err := integration.LoadSnapshot(ctx, pool); err != nil || snap.Servers["gateway"].Admits("owned") || !snap.Servers["gateway"].Admits("fresh") {
+	if snap, err := integration.LoadSnapshot(ctx, pool); err != nil || snap.Servers["gateway"].Admits(access.DefaultAgent("owned")) || !snap.Servers["gateway"].Admits(access.DefaultAgent("fresh")) {
 		t.Fatalf("\"*\" for an agent of an owner: %v", err)
 	}
 	for name, want := range map[string]bool{"granted": true, "listed": true, "keyed": true, "fresh": false} {
@@ -152,7 +153,7 @@ access:
 			t.Errorf("%s: %v %v", name, got, err)
 		}
 	}
-	ws := snap.PackageWarnings("fresh", []integration.PublishedScenario{
+	ws := snap.PackageWarnings(access.DefaultAgent("fresh"), []integration.PublishedScenario{
 		{Name: "triage", Tools: []string{"jira.create_issue", "nope.x", "grafana.search"}},
 		{Name: "act", Action: "jira.create_issue", Autonomy: "act"},
 	})
@@ -164,7 +165,7 @@ access:
 			t.Fatalf("warnings lack %q:\n%s", want, all)
 		}
 	}
-	ws = snap.PackageWarnings("granted", []integration.PublishedScenario{{Name: "act", Action: "jira.create_issue", Autonomy: "act"}})
+	ws = snap.PackageWarnings(access.DefaultAgent("granted"), []integration.PublishedScenario{{Name: "act", Action: "jira.create_issue", Autonomy: "act"}})
 	if len(ws) != 1 || !strings.Contains(ws[0], "without an approval") {
 		t.Fatalf("approval warning %v", ws)
 	}

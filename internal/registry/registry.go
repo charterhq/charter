@@ -97,14 +97,17 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 	sum := sha256.Sum256(b)
 	// the owner is written once, with the agent; the row stays locked to the end of the transaction
 	upsert := `INSERT INTO agents (name, team, owner_id) VALUES ($1, $2, coalesce($3, ` + serviceOwner + `))
-		ON CONFLICT (name) DO UPDATE SET team = excluded.team`
+		ON CONFLICT (name, org_id) DO UPDATE SET team = excluded.team`
 	if o.Object != nil {
 		upsert = `INSERT INTO agents (name, team, owner_id) VALUES ($1, $2, coalesce($3, ` + serviceOwner + `))
-		ON CONFLICT (name) DO UPDATE SET team = agents.team`
+		ON CONFLICT (name, org_id) DO UPDATE SET team = agents.team`
 	}
 	var owner *uuid.UUID
 	if a.OwnerID != uuid.Nil {
 		owner = &a.OwnerID
+	}
+	if err := nameFree(ctx, tx, a.Name, false); err != nil {
+		return "", err
 	}
 	var created, service bool
 	var org, ownerID uuid.UUID
@@ -164,7 +167,7 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		args = append(args, o.Object, o.PublishedBy)
 	}
 	if err := tx.QueryRow(ctx, insert+`
-		ON CONFLICT (agent, version) DO UPDATE
+		ON CONFLICT (agent, version, org_id) DO UPDATE
 		SET applied_at = now(), package = excluded.package, digest = excluded.digest,
 		    source_digest = CASE WHEN excluded.source_digest <> '' THEN excluded.source_digest ELSE agent_versions.source_digest END
 		WHERE CASE
@@ -267,7 +270,7 @@ func setSwitch(ctx context.Context, pool *pgxpool.Pool, agent, connection, state
 func writeSwitch(ctx context.Context, tx pgx.Tx, agent, connection, state string, by audit.Actor, reason string) error {
 	if _, err := tx.Exec(ctx, `
 		INSERT INTO switches (agent, connection, state, reason, changed_by) VALUES ($1, $2, $3, $4, $5)
-		ON CONFLICT (agent, connection) DO UPDATE
+		ON CONFLICT (agent, connection, org_id) DO UPDATE
 		SET state = excluded.state, reason = excluded.reason, changed_by = excluded.changed_by, changed_at = now()`,
 		agent, connection, state, reason, by.Name); err != nil {
 		return err

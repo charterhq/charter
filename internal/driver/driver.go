@@ -485,9 +485,11 @@ type Channel interface {
 // Incoming is a message a channel driver received for an agent.
 type Incoming struct {
 	Agent, Connection, Source string
-	Conversation              string
-	MessageID                 string
-	Author                    string
+	// Org is Listener.Org of the listener that took the message; empty – the core finds it by the agent
+	Org          string `json:"-"`
+	Conversation string
+	MessageID    string
+	Author       string
 	// Groups are the author's OIDC groups when the core knows them (people of the UI).
 	Groups []string `json:"-"`
 	Text   string
@@ -503,6 +505,8 @@ type Incoming struct {
 type Listener struct {
 	System, Account           string
 	Agent, Connection, Source string
+	// Org is the organization of the agent, as the core names it: a driver hands it back in Incoming
+	Org string
 	// Places limits the listener to channels of the driver; empty means every place the account is in.
 	Places []string
 }

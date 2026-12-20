@@ -115,7 +115,8 @@ func Ctx(t *testing.T, org uuid.UUID) context.Context {
 // Account makes the account of a person who logged in with issuer and subject.
 func Account(t *testing.T, pool *pgxpool.Pool, issuer, subject, username string) uuid.UUID {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.System(context.Background(), tenant.Login) // as a login does
+
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -164,7 +165,7 @@ func Agent(t *testing.T, pool *pgxpool.Pool, name string, owner uuid.UUID) {
 	}
 	if _, err := pool.Exec(context.Background(), `INSERT INTO agents (name, team, owner_id)
 		VALUES ($1, 't', coalesce($2, (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')))
-		ON CONFLICT (name) DO NOTHING`, name, o); err != nil {
+		ON CONFLICT DO NOTHING`, name, o); err != nil {
 		t.Fatal(err)
 	}
 }

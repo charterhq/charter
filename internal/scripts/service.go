@@ -20,6 +20,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -243,7 +244,11 @@ type how struct {
 // call queues a call and waits for its end.
 func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, h how) (tools.ScriptOutcome, error) {
 	var out tools.ScriptOutcome
-	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "", fn.Generated())
+	key := access.AgentOf(ctx, sc.Agent)
+	if sc.Org != uuid.Nil {
+		key = access.AgentKey{Org: sc.Org, Name: sc.Agent}
+	}
+	pools := s.live().PoolsOfFunction(key, fn.Integration != "", fn.Generated())
 	lim, clamped := s.limits(fn.Limits)
 	for _, c := range clamped {
 		out.Events = append(out.Events, tools.ScriptEvent{Kind: "tool.script_limit_clamped", Data: map[string]any{"limit": c}})
@@ -451,6 +456,7 @@ func (s *Service) cleanLoop(ctx context.Context) {
 
 // Clean is one pass of cleaning; every replica runs it, every statement is safe to repeat.
 func (s *Service) Clean(ctx context.Context) error {
+	ctx = tenant.System(ctx, tenant.Cleanup) // the calls of every organization
 	rows, err := s.pool.Query(ctx, `UPDATE script_calls SET state = 'failed', error = 'aborted' WHERE state = 'running' AND deadline < now() RETURNING id`)
 	if err != nil {
 		return err
@@ -499,6 +505,7 @@ func (st Status) RuntimesByPool() map[string][]string {
 
 // Status reads the runners and the queue.
 func (s *Service) Status(ctx context.Context) (Status, error) {
+	ctx = tenant.System(ctx, tenant.Installation) // the runners and the queue of the installation
 	st := Status{Listen: s.cfg.Listen != "", Runners: []Runner{}, Queued: map[string]int{}}
 	rows, err := s.pool.Query(ctx, `SELECT pool, instance, runtimes, state, egress, version, seen_at FROM script_runners ORDER BY pool, instance`)
 	if err != nil {
@@ -542,7 +549,7 @@ func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.Scr
 	if spec == nil {
 		return nil, "the integration " + fn.Integration + " is not in this version", nil
 	}
-	a := s.live().IntegrationAccessOf(agent, fn.Integration)
+	a := s.live().IntegrationAccessOf(access.AgentOf(ctx, agent), fn.Integration)
 	switch {
 	case a == nil:
 		return nil, "nobody connected " + fn.Integration + " yet: the owner of the agent enters the access", nil

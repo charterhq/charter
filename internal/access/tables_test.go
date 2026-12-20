@@ -2,59 +2,168 @@ package access_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
-// tableClass says how a table belongs to an organization (spec 021, FR-005): directly (it has the
-// organization or is its membership), through an agent (a row is of an agent, a run, an object or a
-// version, so the scope of the agent cuts it), or to the installation (shared by every organization:
-// accounts, settings of the core, the registry of integrations, the queue). A new table without a class
-// fails: whoever adds it says whose it is.
-var tableClass = map[string]string{
-	"organizations": "direct", "organization_members": "direct", "agents": "direct", "entitlement_usage": "direct",
-	"action_events": "direct", "action_subscribers": "installation", "entitlement_overrides": "direct",
+// tableKind says how a table belongs to an organization (spec 022, data-model.md): org – a row is of
+// one organization, read and written in it only; org-shared – as org, and the rows of the agents the
+// default organization shares with the installation are read everywhere; org-null – as org, a row
+// without an organization is of the installation; installation – shared by every organization, no
+// policy; accounts – its own policy (A51); none – the queue and the versions of the schema. A new
+// table without a kind fails: whoever adds it says whose it is.
+var tableKind = map[string]string{
+	"organizations": "org", "organization_members": "org", "entitlement_usage": "org", "entitlement_overrides": "org",
+	"action_events": "org", "runs": "org", "run_steps": "org", "run_step_bodies": "org", "run_messages": "org",
+	"run_outcomes": "org", "run_ratings": "org", "run_sources": "org", "run_instructions": "org", "objects": "org",
+	"object_events": "org", "object_fields": "org", "object_members": "org", "conversations": "org",
+	"conversation_files": "org", "conversation_messages": "org", "deliveries": "org", "idempotency": "org", "drafts": "org",
+	"waits": "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
+	"script_calls": "org", "script_fair": "org", "tool_access": "org", "api_token_agents": "org",
+	"integration_accesses": "org", "integration_access_requests": "org", "integration_canaries": "org",
 
-	"agent_versions": "agent", "agent_version_files": "agent", "api_token_agents": "agent", "artifacts": "agent",
-	"connection_live": "agent", "conversations": "agent", "conversation_files": "agent", "conversation_messages": "agent",
-	"deliveries": "agent", "drafts": "agent", "idempotency": "agent", "journal_events": "agent", "journal_outbox": "agent",
-	"object_events": "agent", "object_fields": "agent", "object_members": "agent", "objects": "agent",
-	"run_instructions": "agent", "run_messages": "agent", "run_outcomes": "agent", "run_ratings": "agent",
-	"run_sources": "agent", "run_step_bodies": "agent", "run_steps": "agent", "runs": "agent", "script_calls": "agent",
-	"script_fair": "agent", "switches": "agent", "tool_access": "agent", "tool_calls_started": "agent", "waits": "agent",
+	"agents": "org-shared", "agent_versions": "org-shared", "agent_version_files": "org-shared", "switches": "org-shared",
+	"connection_live": "org-shared",
 
-	"accounts": "installation", "platform_roles": "installation", "sessions": "installation", "auth_logins": "installation",
-	"api_token_owners": "installation", "audit": "installation", "goose_db_version": "installation",
-	"http_endpoints": "installation", "integration_secrets": "installation", "integration_status": "installation",
-	"integrations_state": "installation", "mcp_servers": "installation", "secret_bindings": "installation",
-	"secret_values": "installation", "script_pools": "installation", "script_runners": "installation",
-	"skill_snapshots": "installation", "skill_sources": "installation",
-	"river_job": "installation", "river_leader": "installation", "river_migration": "installation",
-	"river_notification": "installation", "river_queue": "installation",
-	// spec 019: accesses of integrations are an owner's, by owner_account
-	"integration_accesses": "direct", "integration_access_requests": "direct", "integration_canaries": "direct",
+	"secret_values": "org-null",
+
+	"accounts": "accounts",
+
+	"mcp_servers": "installation", "integration_secrets": "installation", "secret_bindings": "installation",
+	"skill_sources": "installation", "skill_snapshots": "installation", "script_pools": "installation",
+	"http_endpoints": "installation", "script_runners": "installation", "integrations_state": "installation",
+	"integration_status": "installation", "sessions": "installation", "auth_logins": "installation",
+	"platform_roles": "installation", "api_token_owners": "installation", "action_subscribers": "installation",
+	// the audit of 021 until audit_log (S4)
+	"audit": "installation",
+
+	"goose_db_version": "none", "river_job": "none", "river_leader": "none", "river_migration": "none",
+	"river_notification": "none", "river_queue": "none",
 }
 
-func TestEveryTableHasAClass(t *testing.T) {
+// sharedColumn is the column of a table of kind org-shared that names the agent of a row.
+var sharedColumn = map[string]string{
+	"agents": "name", "agent_versions": "agent", "switches": "agent", "connection_live": "agent", "agent_version_files": "version_id",
+}
+
+// keyExceptions are unique indexes of tables of an organization without org_id that start with no
+// uuid or identity: each says why it cannot hold rows of two organizations apart wrongly.
+var keyExceptions = map[string]string{
+	"run_sources_pkey":       "seq of a sequence: unique in the installation",
+	"action_events_pkey":     "seq of a sequence: unique in the installation",
+	"organizations_slug_key": "the address of an organization in the UI: unique in the installation",
+}
+
+type tableInfo struct {
+	name            string
+	rls, force      bool
+	policies        int
+	orgCol, orgNull bool
+}
+
+func tables(t *testing.T) map[string]tableInfo {
+	t.Helper()
 	pool := testdb.New(t)
-	rows, err := pool.Query(context.Background(), `SELECT table_name FROM information_schema.tables
-		WHERE table_schema = current_schema() AND table_type = 'BASE TABLE'`)
+	ctx := tenant.Infra(context.Background())
+	rows, err := pool.Query(ctx, `
+		SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
+		       (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid),
+		       EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attisdropped),
+		       EXISTS (SELECT 1 FROM pg_attribute a WHERE a.attrelid = c.oid AND a.attname = 'org_id' AND NOT a.attnotnull AND NOT a.attisdropped)
+		FROM pg_class c WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind = 'r'`)
 	if err != nil {
 		t.Fatal(err)
 	}
-	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
+	out := map[string]tableInfo{}
+	for rows.Next() {
+		var ti tableInfo
+		if err := rows.Scan(&ti.name, &ti.rls, &ti.force, &ti.policies, &ti.orgCol, &ti.orgNull); err != nil {
+			t.Fatal(err)
+		}
+		out[ti.name] = ti
+	}
+	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
-	if len(names) == 0 {
+	if len(out) == 0 {
 		t.Fatal("no tables")
 	}
-	for _, n := range names {
-		if _, ok := tableClass[n]; !ok {
-			t.Errorf("table %s has no class: say whether it belongs to an organization directly, through an agent or to the installation", n)
+	return out
+}
+
+func TestEveryTableHasAKind(t *testing.T) {
+	for name, ti := range tables(t) {
+		kind, ok := tableKind[name]
+		if !ok {
+			t.Errorf("table %s has no kind: say in tableKind whether it is of an organization, shared or of the installation", name)
+			continue
+		}
+		switch kind {
+		case "org", "org-shared", "org-null", "accounts":
+			if !ti.rls || !ti.force || ti.policies == 0 {
+				t.Errorf("%s (%s): rls %v, force %v, %d policies", name, kind, ti.rls, ti.force, ti.policies)
+			}
+		default:
+			if ti.rls || ti.policies > 0 {
+				t.Errorf("%s (%s) has policies", name, kind)
+			}
+		}
+		switch {
+		case name == "organizations" || kind == "accounts" || kind == "installation" || kind == "none":
+		case !ti.orgCol:
+			t.Errorf("%s (%s) has no org_id", name, kind)
+		case ti.orgNull != (kind == "org-null"):
+			t.Errorf("%s (%s): org_id nullable %v", name, kind, ti.orgNull)
+		}
+	}
+	for name := range sharedColumn {
+		if tableKind[name] != "org-shared" {
+			t.Errorf("%s names its agent but is not org-shared", name)
+		}
+	}
+	for name, kind := range tableKind {
+		if kind == "org-shared" && sharedColumn[name] == "" {
+			t.Errorf("%s is org-shared without the column of its agent", name)
+		}
+	}
+}
+
+// Every unique index of a table of an organization holds rows of two organizations apart (EGM-2 N1):
+// it has org_id, or starts with a uuid or an identity, which no two rows of the installation share.
+func TestKeysOfOrganizations(t *testing.T) {
+	pool := testdb.New(t)
+	rows, err := pool.Query(tenant.Infra(context.Background()), `
+		SELECT c.relname, i.relname,
+		       EXISTS (SELECT 1 FROM unnest(x.indkey) k JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k WHERE a.attname = 'org_id'),
+		       coalesce((SELECT a.atttypid = 'uuid'::regtype OR a.attidentity <> '' FROM pg_attribute a
+		                 WHERE a.attrelid = c.oid AND a.attnum = x.indkey[0]), false)
+		FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class c ON c.oid = x.indrelid
+		WHERE x.indisunique AND c.relnamespace = current_schema()::regnamespace`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	type idx struct {
+		table, name   string
+		org, uuidHead bool
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (idx, error) {
+		var x idx
+		return x, r.Scan(&x.table, &x.name, &x.org, &x.uuidHead)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, x := range all {
+		if !strings.HasPrefix(tableKind[x.table], "org") || x.org || x.uuidHead {
+			continue
+		}
+		if keyExceptions[x.name] == "" {
+			t.Errorf("unique index %s of %s has no org_id and starts with no uuid: two organizations collide on it", x.name, x.table)
 		}
 	}
 }

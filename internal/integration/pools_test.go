@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
@@ -37,11 +38,11 @@ func TestPools(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := snap.PoolsOf("case-tracer"); !slices.Equal(got, []string{"qa"}) {
+	if got := snap.PoolsOf(access.DefaultAgent("case-tracer")); !slices.Equal(got, []string{"qa"}) {
 		t.Fatalf("pools of case-tracer: %v", got)
 	}
 	// "*" lets in only the agents of the service account; nobody is published here
-	if got := snap.PoolsOf("someone-else"); len(got) != 0 {
+	if got := snap.PoolsOf(access.DefaultAgent("someone-else")); len(got) != 0 {
 		t.Fatalf("pools of an agent of no account: %v", got)
 	}
 	if snap.Empty() {

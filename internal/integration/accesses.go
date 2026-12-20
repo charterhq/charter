@@ -9,15 +9,19 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/google/uuid"
 )
 
 // IntegrationAccess is an access an owner of an agent entered for an integration of its package
 // (spec 019): the address the owner works at, the plain fields and the references of the secret ones.
 // The values of secret fields live in secret_values; the snapshot never holds them.
 type IntegrationAccess struct {
-	ID          string
-	Agent       string
+	ID    string
+	Agent string
+	// Org is the organization of the agent and of the access
+	Org         uuid.UUID
 	Integration string
 	// Owner is the account that entered the access; the access counts only while it owns the agent.
 	Owner     string
@@ -66,23 +70,32 @@ func (a *IntegrationAccess) secretFields() []string {
 	return out
 }
 
-func accessKeyOf(agent, integration string) string { return agent + "\x1f" + integration }
+// accessKeyOf is the key of an access in IntegrationAccesses: agent and integration, and the
+// organization of the agent when it is not the default one.
+func accessKeyOf(agent access.AgentKey, integration string) string {
+	k := agent.Name + "\x1f" + integration
+	if agent.Default() {
+		return k
+	}
+	return agent.Org.String() + "\x1f" + k
+}
 
-// IntegrationAccessOf is the access of an agent to an integration, or nil.
-func (s *Snapshot) IntegrationAccessOf(agent, integration string) *IntegrationAccess {
+// IntegrationAccessOf is the access of an agent to an integration, or nil: an access is of the agent of
+// its organization.
+func (s *Snapshot) IntegrationAccessOf(agent access.AgentKey, integration string) *IntegrationAccess {
 	if s == nil {
 		return nil
 	}
-	return s.IntegrationAccesses[accessKeyOf(agent, integration)]
+	return s.IntegrationAccesses[accessKeyOf(agent.Norm(), integration)]
 }
 
 // loadIntegrationAccesses reads the accesses owners of agents entered.
 func loadIntegrationAccesses(ctx context.Context, q querier) (map[string]*IntegrationAccess, error) {
 	rows, err := q.Query(ctx, `
-		SELECT a.id::text, a.agent, a.integration, a.owner_account::text, a.origin, a.auth, a.fields, a.check_path,
+		SELECT a.id::text, a.agent, a.org_id, a.integration, a.owner_account::text, a.origin, a.auth, a.fields, a.check_path,
 		       coalesce(a.ops_digest, ''), a.state, coalesce(c.broken, false)
 		FROM integration_accesses a
-		LEFT JOIN integration_canaries c ON c.agent = a.agent AND c.integration = a.integration`)
+		LEFT JOIN integration_canaries c ON c.agent = a.agent AND c.integration = a.integration AND c.org_id = a.org_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -91,13 +104,13 @@ func loadIntegrationAccesses(ctx context.Context, q querier) (map[string]*Integr
 	for rows.Next() {
 		a := &IntegrationAccess{}
 		var fields []byte
-		if err := rows.Scan(&a.ID, &a.Agent, &a.Integration, &a.Owner, &a.Origin, &a.Auth, &fields, &a.CheckPath, &a.OpsDigest, &a.State, &a.Broken); err != nil {
+		if err := rows.Scan(&a.ID, &a.Agent, &a.Org, &a.Integration, &a.Owner, &a.Origin, &a.Auth, &fields, &a.CheckPath, &a.OpsDigest, &a.State, &a.Broken); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(fields, &a.Fields); err != nil {
 			return nil, err
 		}
-		out[accessKeyOf(a.Agent, a.Integration)] = a
+		out[accessKeyOf(access.AgentKey{Org: a.Org, Name: a.Agent}, a.Integration)] = a
 	}
 	return out, rows.Err()
 }

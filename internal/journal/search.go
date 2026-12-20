@@ -92,7 +92,7 @@ func (s *Scoped) Search(ctx context.Context, q string, kinds []string) (Search, 
 		want[k] = true
 	}
 	var out Search
-	err := s.j.readWithin(ctx, s.j.opt.SearchAcquireTimeout, s.j.opt.SearchQueryTimeout, func(tx pgx.Tx) error {
+	err := s.j.readWithin(s.plan(ctx), s.j.opt.SearchAcquireTimeout, s.j.opt.SearchQueryTimeout, func(tx pgx.Tx) error {
 		if want["objects"] {
 			objs, err := s.searchObjects(ctx, tx, q)
 			if err != nil {
