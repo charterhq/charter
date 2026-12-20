@@ -28,6 +28,8 @@ func (f *fakeTrials) Samples(context.Context, []PublishFile, uuid.UUID) ([]Publi
 	return nil, nil
 }
 
+func (f *fakeTrials) Canary(context.Context, string, string) error { return nil }
+
 func (f *fakeTrials) Trial(_ context.Context, objectID string, _ json.RawMessage) (json.RawMessage, error) {
 	f.object = objectID
 	return json.RawMessage(`{"agent":"x"}`), nil

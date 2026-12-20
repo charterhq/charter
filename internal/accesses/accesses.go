@@ -127,6 +127,20 @@ type Item struct {
 	Reason     string  `json:"check_reason,omitempty"`
 	// DomainMismatch: the address the person is entering is not on the domain the package names.
 	DomainMismatch bool `json:"domain_mismatch,omitempty"`
+	// Canary is the last run of the canaries of the published version; nil before the first publication
+	// with samples.
+	Canary *Canary `json:"canary,omitempty"`
+}
+
+// Canary is how the canaries of an integration went: ok of the last run, fails in a row, what they found
+// without values.
+type Canary struct {
+	OK        *bool           `json:"ok"`
+	Fails     int             `json:"fails"`
+	Broken    bool            `json:"broken"`
+	Problems  json.RawMessage `json:"problems"`
+	CheckedAt *string         `json:"checked_at,omitempty"`
+	Version   string          `json:"version"`
 }
 
 // Field is a field the owner enters; a secret one is never shown back.
@@ -285,6 +299,10 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 		RETURNING id::text`,
 		t.Agent, t.Integration.Name, t.Owner, origin, auth, fieldsJSON, t.Integration.Check, digest, state, check.Reason, byAccount).Scan(&id)
 	if err != nil {
+		return Result{}, err
+	}
+	// a new key or address: the canaries look at once
+	if _, err := tx.Exec(ctx, `UPDATE integration_canaries SET next_at = now() WHERE agent = $1 AND integration = $2`, t.Agent, t.Integration.Name); err != nil {
 		return Result{}, err
 	}
 	keep := []string{}
@@ -548,13 +566,39 @@ func (s *Service) List(ctx context.Context, agent string, owner uuid.UUID, ins [
 				it.Rights = Compare(it.Rights, agreed(ctx, s.Pool, agent, in.Name, a.Origin))
 			case a.State != "ok":
 				it.State = "refused"
+			case a.Broken:
+				it.State = "broken"
 			default:
 				it.State = "ok"
 			}
+			c, err := canaryOf(ctx, s.Pool, agent, in.Name)
+			if err != nil {
+				return nil, err
+			}
+			it.Canary = c
 		}
 		out = append(out, it)
 	}
 	return out, nil
+}
+
+// canaryOf is the last run of the canaries of an integration, nil before any.
+func canaryOf(ctx context.Context, pool *pgxpool.Pool, agent, name string) (*Canary, error) {
+	c := &Canary{}
+	var checked *time.Time
+	err := pool.QueryRow(ctx, `SELECT ok, fails, broken, problems, checked_at, version FROM integration_canaries
+		WHERE agent = $1 AND integration = $2`, agent, name).Scan(&c.OK, &c.Fails, &c.Broken, &c.Problems, &checked, &c.Version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if checked != nil {
+		at := checked.UTC().Format(time.RFC3339)
+		c.CheckedAt = &at
+	}
+	return c, nil
 }
 
 // agreed are the rights an access agreed to, as far as the core can tell: the operations of the latest

@@ -66,6 +66,9 @@ type PublishIntegration struct {
 	Rights    []PublishRight  `json:"rights"`
 	VisibleTo []string        `json:"visible_to"`
 	Samples   []PublishSample `json:"samples"`
+	// Expect are the schemas the package expects of the answers of its canaries, by function: with the
+	// shapes of the samples they are what the canaries of the published version compare with.
+	Expect map[string]json.RawMessage `json:"expect,omitempty"`
 }
 
 // PublishRight is a line of what the agent may read: the facts (host, path) and the label of the package.
@@ -268,6 +271,12 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		}
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(e.mask.JSON(res))); err != nil {
 			return err
+		}
+		if seen != nil && len(seen.Integrations) > 0 {
+			// the shapes people confirmed are what the canaries of the version compare with
+			if err := keepCanaries(ctx, tx, now.Agent, now.Version, seen.Integrations); err != nil {
+				return err
+			}
 		}
 		if err := actionOutcome(ctx, tx, r); err != nil {
 			return err // the result the package names for the transition, as for any action

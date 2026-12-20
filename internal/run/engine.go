@@ -182,10 +182,15 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	river.AddWorker(workers, &deadlineWorker{e: e})
 	river.AddWorker(workers, &scheduleWorker{e: e})
 	river.AddWorker(workers, &objectCleanupWorker{e: e})
+	river.AddWorker(workers, &canaryTickWorker{e: e})
+	river.AddWorker(workers, &canaryWorker{e: e})
 
 	periodic := []*river.PeriodicJob{
 		river.NewPeriodicJob(river.PeriodicInterval(6*time.Hour),
 			func() (river.JobArgs, *river.InsertOpts) { return objectCleanupArgs{}, nil }, nil),
+		// canaries of integrations: the tick does nothing until SetTrials
+		river.NewPeriodicJob(river.PeriodicInterval(canaryInterval),
+			func() (river.JobArgs, *river.InsertOpts) { return canaryTickArgs{}, nil }, nil),
 	}
 	// run records go to a journal store besides Postgres only when there is one
 	if drv.Journal != nil {

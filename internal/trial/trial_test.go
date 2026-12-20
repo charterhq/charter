@@ -41,6 +41,13 @@ func (s *scripts) Trial(_ context.Context, owner uuid.UUID, agent string, fn dri
 	return s.next(fn), nil
 }
 
+func (s *scripts) Canary(_ context.Context, agent, version string, fn driver.ScriptFunction, _ json.RawMessage) (tools.ScriptOutcome, error) {
+	s.mu.Lock()
+	s.calls = append(s.calls, agent+"/"+fn.Name+"/canary@"+version)
+	s.mu.Unlock()
+	return s.next(fn), nil
+}
+
 func files(t *testing.T, fix func(path, content string) string) []run.PublishFile {
 	t.Helper()
 	var out []run.PublishFile

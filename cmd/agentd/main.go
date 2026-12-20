@@ -256,7 +256,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		// @trial: an agent that writes packages tries the read functions of its draft on the owner's access
-		trials := &trial.Runner{Drafts: eng, Live: live.Snapshot, Formats: pub.Formats, Calls: trialCalls, Timeout: trialTimeout, Mask: masker.String}
+		canaryFails, canaryEvery, canaryTimeout, err := canarySettings(step)
+		if err != nil {
+			return err
+		}
+		trials := &trial.Runner{Drafts: eng, Live: live.Snapshot, Formats: pub.Formats, Calls: trialCalls, Timeout: trialTimeout, Mask: masker.String,
+			Pool: pool, CanaryFails: canaryFails, CanaryEvery: canaryEvery, CanaryTimeout: canaryTimeout, Log: log}
 		if scriptSvc != nil {
 			trials.Scripts = scriptSvc
 		}

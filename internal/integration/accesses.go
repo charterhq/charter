@@ -28,6 +28,9 @@ type IntegrationAccess struct {
 	// OpsDigest is the digest of the operations the owner agreed to; "" before an agreement.
 	OpsDigest string
 	State     string
+	// Broken: the canaries failed past CHARTER_CANARY_FAILS in a row; the functions of the integration
+	// answer that it is broken, only canaries call it.
+	Broken bool
 }
 
 // AccessSecretName is the name of the value of a secret field of an access in secret_values:
@@ -76,8 +79,10 @@ func (s *Snapshot) IntegrationAccessOf(agent, integration string) *IntegrationAc
 // loadIntegrationAccesses reads the accesses owners of agents entered.
 func loadIntegrationAccesses(ctx context.Context, q querier) (map[string]*IntegrationAccess, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id::text, agent, integration, owner_account::text, origin, auth, fields, check_path, coalesce(ops_digest, ''), state
-		FROM integration_accesses`)
+		SELECT a.id::text, a.agent, a.integration, a.owner_account::text, a.origin, a.auth, a.fields, a.check_path,
+		       coalesce(a.ops_digest, ''), a.state, coalesce(c.broken, false)
+		FROM integration_accesses a
+		LEFT JOIN integration_canaries c ON c.agent = a.agent AND c.integration = a.integration`)
 	if err != nil {
 		return nil, err
 	}
@@ -86,7 +91,7 @@ func loadIntegrationAccesses(ctx context.Context, q querier) (map[string]*Integr
 	for rows.Next() {
 		a := &IntegrationAccess{}
 		var fields []byte
-		if err := rows.Scan(&a.ID, &a.Agent, &a.Integration, &a.Owner, &a.Origin, &a.Auth, &fields, &a.CheckPath, &a.OpsDigest, &a.State); err != nil {
+		if err := rows.Scan(&a.ID, &a.Agent, &a.Integration, &a.Owner, &a.Origin, &a.Auth, &fields, &a.CheckPath, &a.OpsDigest, &a.State, &a.Broken); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(fields, &a.Fields); err != nil {

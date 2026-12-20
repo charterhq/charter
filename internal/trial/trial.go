@@ -11,12 +11,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -43,9 +45,11 @@ type Drafts interface {
 	DraftPackage(ctx context.Context, id string) (run.Draft, error)
 }
 
-// Scripts calls a function of a draft on the access of the creator of its object (scripts.Service).
+// Scripts calls a function of a draft on the access of the creator of its object, and a canary of a
+// published version on the access of the owner of the agent (scripts.Service).
 type Scripts interface {
 	Trial(ctx context.Context, owner uuid.UUID, agent string, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error)
+	Canary(ctx context.Context, agent, version string, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error)
 }
 
 // Runner tries drafts.
@@ -61,6 +65,14 @@ type Runner struct {
 	Timeout time.Duration
 	// Mask hides the secrets of the installation in samples; nil – none known.
 	Mask func(string) string
+	// Pool is the database of the canaries; CanaryFails and CanaryEvery tune them (DefaultCanaryFails,
+	// DefaultCanaryEvery).
+	Pool        *pgxpool.Pool
+	CanaryFails int
+	CanaryEvery time.Duration
+	// CanaryTimeout bounds a run of the canaries of an integration whole; 0 – DefaultTimeout.
+	CanaryTimeout time.Duration
+	Log           *slog.Logger
 
 	mu    sync.Mutex
 	cache map[string]cached

@@ -79,6 +79,14 @@ func (r *Runner) Samples(ctx context.Context, files []run.PublishFile, owner uui
 			pi.Rights = append(pi.Rights, run.PublishRight{Host: rt.Host, Path: rt.Path, Text: rt.Text, Label: rt.Label})
 		}
 		for _, c := range in.Canaries {
+			if c.Expect != "" {
+				if b := fileOf(l.Files, c.Expect); json.Valid(b) {
+					if pi.Expect == nil {
+						pi.Expect = map[string]json.RawMessage{}
+					}
+					pi.Expect[c.Function] = b
+				}
+			}
 			if !c.Sample {
 				continue
 			}
@@ -151,6 +159,16 @@ func first(v any) any {
 		return out
 	}
 	return v
+}
+
+// fileOf is the content of a file of the package, nil when it has none.
+func fileOf(files []pkg.SourceFile, path string) []byte {
+	for _, f := range files {
+		if f.Path == path {
+			return f.Content
+		}
+	}
+	return nil
 }
 
 // hostOf is the host of an address.

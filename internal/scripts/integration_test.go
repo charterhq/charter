@@ -64,6 +64,8 @@ type accSetup struct {
 	public   bool // the listener of runners on all interfaces: a runner in a container reaches it
 	// generated: pool other is owners.generated_pool
 	generated bool
+	// broken: the canaries of the integration failed past the limit
+	broken bool
 }
 
 // accReplica is a replica whose registry has an access of agentA to integration crm at the system.
@@ -127,7 +129,7 @@ func accReplica(t *testing.T, u *upstream, s accSetup) (replica, driver.ScriptFu
 	accesses := map[string]*integration.IntegrationAccess{}
 	if !s.noAccess {
 		a := &integration.IntegrationAccess{ID: id, Agent: agentA, Integration: "crm", Owner: accOwner, Origin: u.srv.URL,
-			Auth: json.RawMessage(s.auth), Fields: s.fields, OpsDigest: s.digest, State: s.state}
+			Auth: json.RawMessage(s.auth), Fields: s.fields, OpsDigest: s.digest, State: s.state, Broken: s.broken}
 		accesses[agentA+"\x1f"+"crm"] = a
 	}
 	snap := integration.NewSnapshot(integration.Snapshot{
@@ -248,6 +250,22 @@ func TestServiceTrial(t *testing.T) {
 	}
 }
 
+// A canary calls a broken integration: a passing one is how it stops being broken. The functions of the
+// agent are refused meanwhile.
+func TestServiceCanary(t *testing.T) {
+	r, f := accReplica(t, crmSystem(t), accSetup{broken: true})
+	runNetAs(t, r.url, tokQA, []runnerproto.Frame{{ID: 1, Endpoint: "crm", Target: "/api/deals"}})
+	waitRunner(t, r.svc, 1)
+	out, err := r.svc.Call(context.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	if err != nil || out.Failure != "integration_unavailable" || !strings.Contains(out.Text, "broken") {
+		t.Fatalf("a function of a broken integration: %+v %v", out, err)
+	}
+	out, err = r.svc.Canary(context.Background(), agentA, "1.0.0", f, json.RawMessage(`{}`))
+	if err != nil || out.Failure != "" {
+		t.Fatalf("canary: %+v %v", out, err)
+	}
+}
+
 func TestIntegrationProxy(t *testing.T) {
 	u := crmSystem(t)
 	r, f := accReplica(t, u, accSetup{})
@@ -334,6 +352,7 @@ func TestIntegrationAccessRefused(t *testing.T) {
 		{"not agreed", accSetup{digest: "sha256:other"}},
 		{"another way in", accSetup{auth: `{"type":"query","param":"key"}`}},
 		{"another owner", accSetup{owner: uuid.NewString()}},
+		{"broken", accSetup{broken: true}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			u := crmSystem(t)

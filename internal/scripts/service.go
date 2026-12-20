@@ -208,7 +208,7 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 
 // Call queues a call and waits for its end (tools.Scripts).
 func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
-	return s.call(ctx, sc, fn, args, "")
+	return s.call(ctx, sc, fn, args, how{})
 }
 
 // Trial calls a function of an integration of a draft a model wrote (spec 019, П6): the agent may not be
@@ -219,12 +219,28 @@ func (s *Service) Trial(ctx context.Context, owner uuid.UUID, agent string, fn d
 		return tools.ScriptOutcome{Failure: "integration_unavailable", Text: "a trial runs a function of an integration of a draft with a creator"}, nil
 	}
 	fn.FromPackage, fn.FromObject = true, true
-	return s.call(ctx, driver.ToolScope{Agent: agent, Scenario: "@trial", Version: "draft", Via: driver.ViaEval}, fn, args, owner.String())
+	return s.call(ctx, driver.ToolScope{Agent: agent, Scenario: "@trial", Version: "draft", Via: driver.ViaEval}, fn, args, how{trialOwner: owner.String()})
 }
 
-// call queues a call and waits for its end; trialOwner is the owner of the access of a trial, "" – the
-// owner of the published agent.
-func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, trialOwner string) (tools.ScriptOutcome, error) {
+// Canary calls a canary of an integration of a published version (spec 019, S3): on the access of the
+// owner of the agent, in the pool its code runs in, past the broken state – a passing canary is how an
+// integration stops being broken.
+func (s *Service) Canary(ctx context.Context, agent, version string, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
+	if fn.Integration == "" {
+		return tools.ScriptOutcome{Failure: "integration_unavailable", Text: "a canary calls a function of an integration"}, nil
+	}
+	return s.call(ctx, driver.ToolScope{Agent: agent, Scenario: "@canary", Version: version, Via: driver.ViaEval}, fn, args, how{canary: true})
+}
+
+// how is who a call is for: trialOwner is the owner of the access of a trial, "" – the owner of the
+// published agent; a canary calls a broken integration.
+type how struct {
+	trialOwner string
+	canary     bool
+}
+
+// call queues a call and waits for its end.
+func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, h how) (tools.ScriptOutcome, error) {
 	var out tools.ScriptOutcome
 	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "", fn.Generated())
 	lim, clamped := s.limits(fn.Limits)
@@ -241,7 +257,7 @@ func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.Scrip
 		return out, nil
 	}
 	if fn.Integration != "" {
-		bi, why, err := s.integrationOf(ctx, sc.Agent, fn, trialOwner)
+		bi, why, err := s.integrationOf(ctx, sc.Agent, fn, h)
 		if err != nil {
 			return out, err
 		}
@@ -520,7 +536,7 @@ var errNoCall = errors.New("no call")
 // integrationOf checks the access of an agent to the integration of a function: entered by the owner of
 // the agent, with the way in of the version, agreed to its operations, not refused. nil and why not – the
 // text the model gets.
-func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.ScriptFunction, trialOwner string) (*bundleIntegration, string, error) {
+func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.ScriptFunction, h how) (*bundleIntegration, string, error) {
 	spec := fn.Access
 	if spec == nil {
 		return nil, "the integration " + fn.Integration + " is not in this version", nil
@@ -535,8 +551,10 @@ func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.Scr
 		return nil, "the owner of the agent has not agreed to what this version reads in " + fn.Integration, nil
 	case a.State != "ok":
 		return nil, fn.Integration + " refused the key: the owner of the agent enters it again", nil
+	case a.Broken && !h.canary:
+		return nil, "the integration " + fn.Integration + " is broken: its answers no longer match what was published; the owner of the agent fixes it", nil
 	}
-	owner := trialOwner
+	owner := h.trialOwner
 	if owner == "" {
 		err := s.pool.QueryRow(ctx, `SELECT owner_id::text FROM agents WHERE name = $1`, agent).Scan(&owner)
 		if errors.Is(err, pgx.ErrNoRows) {

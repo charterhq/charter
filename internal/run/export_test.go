@@ -40,3 +40,6 @@ func SetOutcomeForTest(ctx context.Context, pool *pgxpool.Pool, id string, o Out
 
 // PoolForTest is the pool of the engine.
 func PoolForTest(e *Engine) *pgxpool.Pool { return e.pool }
+
+// KeepCanaries writes the baselines of a confirmed publication.
+var KeepCanaries = keepCanaries

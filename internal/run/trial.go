@@ -29,6 +29,9 @@ type Trials interface {
 	// Samples calls the canaries with samples of the integrations of the files on the access of owner for
 	// the summary of a publication; a failed one refuses it (trial_failed).
 	Samples(ctx context.Context, files []PublishFile, owner uuid.UUID) ([]PublishIntegration, error)
+	// Canary runs the canaries of an integration of the published version of an agent and writes the
+	// result (integration_canaries); the canary tick queues it.
+	Canary(ctx context.Context, agent, integration string) error
 }
 
 // SetTrials gives the engine the trials of drafts; nil leaves @trial off.
