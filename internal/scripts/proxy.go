@@ -57,6 +57,8 @@ var (
 type NetReport struct {
 	Endpoints []NetEndpoint `json:"endpoints,omitempty"`
 	Denied    []NetDenial   `json:"denied,omitempty"`
+	// DeniedMore are the refusals past the first maxDenials: counted, not kept.
+	DeniedMore int `json:"denied_more,omitempty"`
 	// Limits are the limits of the proxy the call hit: limit:requests, limit:response, limit:total.
 	Limits []string `json:"limits,omitempty"`
 }
@@ -71,8 +73,18 @@ type NetEndpoint struct {
 	Statuses []int `json:"statuses,omitempty"`
 }
 
-// maxStatuses bounds the statuses a report keeps of an endpoint.
-const maxStatuses = 32
+// Bounds of what a call costs the core however a script asks: the statuses and the refusals a report
+// keeps, the requests served at once.
+const (
+	maxStatuses = 32
+	maxDenials  = 32
+	maxInFlight = 8
+	// maxQueued bounds the requests waiting for their turn; past it a request is refused at once
+	maxQueued = 256
+	// unknownEndpoint stands for a name the function did not declare: a script chooses it, so it goes
+	// neither into the report nor into the journal.
+	unknownEndpoint = "?"
+)
 
 // NetDenial is one refused request.
 type NetDenial struct {
@@ -97,6 +109,9 @@ type netCall struct {
 	total    int64
 	report   NetReport
 	stats    map[string]*NetEndpoint
+	// inFlight bounds the requests served at once: each may hold an answer of a system in memory
+	inFlight chan struct{}
+	queued   int
 
 	stopOnce sync.Once
 	final    *NetReport
@@ -104,7 +119,8 @@ type netCall struct {
 
 func (s *Service) newNet(rc *conn, agent string, endpoints []string, integ *bundleIntegration) *netCall {
 	ctx, cancel := context.WithCancel(rc.ctx)
-	return &netCall{s: s, rc: rc, agent: agent, endpoints: endpoints, integ: integ, ctx: ctx, cancel: cancel, stats: map[string]*NetEndpoint{}}
+	return &netCall{s: s, rc: rc, agent: agent, endpoints: endpoints, integ: integ, ctx: ctx, cancel: cancel, stats: map[string]*NetEndpoint{},
+		inFlight: make(chan struct{}, maxInFlight)}
 }
 
 // take starts serving a request frame; an id that does not grow breaks the protocol.
@@ -115,10 +131,29 @@ func (n *netCall) take(f runnerproto.Frame) bool {
 		return false
 	}
 	n.lastID = f.ID
+	full := n.queued >= maxQueued
+	if !full {
+		n.queued++
+	}
 	n.mu.Unlock()
+	if full {
+		n.deny(f, DenyRequests)
+		return true
+	}
 	n.wg.Add(1)
 	go func() {
 		defer n.wg.Done()
+		defer func() {
+			n.mu.Lock()
+			n.queued--
+			n.mu.Unlock()
+		}()
+		select {
+		case n.inFlight <- struct{}{}:
+		case <-n.ctx.Done():
+			return
+		}
+		defer func() { <-n.inFlight }()
 		n.serve(f)
 	}()
 	return true
@@ -143,7 +178,7 @@ func (n *netCall) finish() *NetReport {
 	for _, name := range names {
 		n.report.Endpoints = append(n.report.Endpoints, *n.stats[name])
 	}
-	if len(n.report.Endpoints) == 0 && len(n.report.Denied) == 0 && len(n.report.Limits) == 0 {
+	if len(n.report.Endpoints) == 0 && len(n.report.Denied) == 0 && len(n.report.Limits) == 0 && n.report.DeniedMore == 0 {
 		return nil
 	}
 	r := n.report
@@ -160,9 +195,17 @@ func (n *netCall) stat(endpoint string) *NetEndpoint {
 }
 
 func (n *netCall) deny(f runnerproto.Frame, reason string) {
+	name := f.Endpoint
+	if !slices.Contains(n.endpoints, name) {
+		name = unknownEndpoint
+	}
 	n.mu.Lock()
-	n.stat(f.Endpoint).Denied++
-	n.report.Denied = append(n.report.Denied, NetDenial{Endpoint: f.Endpoint, Reason: reason})
+	n.stat(name).Denied++
+	if len(n.report.Denied) < maxDenials {
+		n.report.Denied = append(n.report.Denied, NetDenial{Endpoint: name, Reason: reason})
+	} else {
+		n.report.DeniedMore++
+	}
 	if strings.HasPrefix(reason, "limit:") {
 		n.limit(reason)
 	}
@@ -485,6 +528,9 @@ func netEvents(r *NetReport) []tools.ScriptEvent {
 	var out []tools.ScriptEvent
 	for _, d := range r.Denied {
 		out = append(out, tools.ScriptEvent{Kind: tools.EventScriptDenied, Data: map[string]any{"endpoint": d.Endpoint, "reason": d.Reason}})
+	}
+	if r.DeniedMore > 0 {
+		out = append(out, tools.ScriptEvent{Kind: tools.EventScriptDenied, Data: map[string]any{"reason": "more", "count": r.DeniedMore}})
 	}
 	for _, l := range r.Limits {
 		out = append(out, tools.ScriptEvent{Kind: tools.EventScriptLimit, Data: map[string]any{"limit": l}})

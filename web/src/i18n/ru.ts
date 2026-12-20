@@ -308,6 +308,7 @@ export const ru: Messages = {
         scriptRunnerMissing: (fn: string, runtime: string) => `${fn}: нет подключенного раннера со средой ${runtime}`,
         scriptAborted: (fn: string, reason: string) => `${fn}: раннер прервал вызов (${reason})`,
         scriptDenied: (fn: string, endpoint: string, reason: string) => `${fn}: запрос к ${endpoint} отклонен: ${reason}`,
+        scriptDeniedMore: (fn: string, n: number) => `${fn}: отклонено еще ${n} запросов`,
         scriptNet: (fn: string, endpoint: string, n: number, denied: number, statuses: string) =>
           `${fn} читал ${endpoint}: ${n} запросов${denied ? `, отклонено ${denied}` : ""}${statuses ? `, система ответила ${statuses}` : ""}`,
         scriptClamped: (fn: string, limit: string) => `${fn}: лимит ${limit} выше потолка установки, действует потолок`,

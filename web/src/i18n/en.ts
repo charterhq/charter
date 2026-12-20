@@ -301,6 +301,7 @@ export const en = {
         scriptRunnerMissing: (fn: string, runtime: string) => `${fn}: no runner with ${runtime} is connected`,
         scriptAborted: (fn: string, reason: string) => `${fn}: the runner stopped the call (${reason})`,
         scriptDenied: (fn: string, endpoint: string, reason: string) => `${fn}: a request to ${endpoint} was refused: ${reason}`,
+        scriptDeniedMore: (fn: string, n: number) => `${fn}: ${n} more requests were refused`,
         scriptNet: (fn: string, endpoint: string, n: number, denied: number, statuses: string) =>
           `${fn} read ${endpoint}: ${n} requests${denied ? `, ${denied} refused` : ""}${statuses ? `, the system answered ${statuses}` : ""}`,
         scriptClamped: (fn: string, limit: string) => `${fn}: its ${limit} limit is above the ceiling of the installation, the ceiling applies`,

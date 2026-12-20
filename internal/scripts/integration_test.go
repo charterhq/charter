@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -40,6 +41,8 @@ func crmSystem(t *testing.T) *upstream {
 			http.Redirect(w, r, "/api/deals?page=2", http.StatusFound)
 		case r.URL.Path == "/rest/7/"+accKey+"/api/deals/next":
 			http.Redirect(w, r, "/rest/7/"+accKey+"/api/deals?page=2", http.StatusFound)
+		case r.URL.Path == "/api/deals/leak":
+			http.Redirect(w, r, "/api/deals?token="+accKey, http.StatusFound)
 		case r.URL.Path == "/api/busy":
 			w.Header().Set("Retry-After", "0")
 			w.WriteHeader(http.StatusTooManyRequests)
@@ -297,6 +300,55 @@ func TestIntegrationProxy(t *testing.T) {
 		if req.Header.Get("Authorization") != "Bearer "+accKey || req.URL.Query().Get("k") != "" {
 			t.Fatalf("request at the system: %v %v", req.URL, req.Header)
 		}
+	}
+}
+
+// What a script asks costs the core a bounded amount: refusals past the first ones are counted, names
+// the function did not declare go nowhere, a Range never reaches the system, a redirect that carries the
+// key under another name stays with the system.
+func TestIntegrationBounds(t *testing.T) {
+	u := crmSystem(t)
+	r, f := accReplica(t, u, accSetup{})
+	reqs := []runnerproto.Frame{
+		{ID: 1, Endpoint: "crm", Target: "/api/deals", Headers: [][2]string{{"Range", "bytes=0-3"}}},
+		{ID: 2, Endpoint: "crm", Target: "/api/deals/leak"},
+	}
+	for i := 0; i < 300; i++ {
+		reqs = append(reqs, runnerproto.Frame{ID: int64(10 + i), Endpoint: strings.Repeat("x", 500) + strconv.Itoa(i), Target: "/x"})
+	}
+	runNet(t, r.url, reqs)
+	waitRunner(t, r.svc, 1)
+	out, err := r.svc.Call(context.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	if err != nil || out.Failure != "" {
+		t.Fatalf("call: %+v %v", out, err)
+	}
+	var got map[int64]answer
+	_ = json.Unmarshal(out.Output, &got)
+	for _, req := range u.seen() {
+		if req.Header.Get("Range") != "" {
+			t.Fatalf("Range reached the system: %v", req.Header)
+		}
+	}
+	denied, more := 0, 0
+	for _, e := range out.Events {
+		if e.Kind != tools.EventScriptDenied {
+			continue
+		}
+		if e.Data["reason"] == "more" {
+			more, _ = e.Data["count"].(int)
+			continue
+		}
+		denied++
+		if ep, _ := e.Data["endpoint"].(string); ep != "?" && ep != "crm" {
+			t.Fatalf("a name the script chose went to the journal: %q", ep)
+		}
+	}
+	// 300 names nobody declared and the redirect with the key
+	if denied != 32 || denied+more != 301 || got[2].Error != scripts.DenyRedirect {
+		t.Fatalf("refusals: %d kept, %d more", denied, more)
+	}
+	if b, _ := json.Marshal(out.Events); len(b) > 16<<10 {
+		t.Fatalf("events of the call: %d bytes", len(b))
 	}
 }
 

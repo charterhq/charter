@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"html"
 	"io"
 	"net/http"
 	"net/url"
@@ -105,6 +106,10 @@ func (n *netCall) serveIntegration(f runnerproto.Frame) {
 			return
 		}
 		for _, h := range f.Headers {
+			// no Range: a cut through a key the system echoes would leave no whole key to hide
+			if strings.EqualFold(h[0], "Range") {
+				continue
+			}
 			if slices.ContainsFunc(requestHeaders, func(x string) bool { return strings.EqualFold(x, h[0]) }) && !hasControl(h[1]) {
 				req.Header.Add(h[0], h[1])
 			}
@@ -138,12 +143,26 @@ func (n *netCall) serveIntegration(f runnerproto.Frame) {
 		}
 	}
 	defer func() { _ = resp.Body.Close() }()
-	if !hideKeys(resp, secrets, cfg.ProxyResponse) {
+	// what the core put into the request, whole: a header of basic is base64 of the user and the key
+	if put.Value != "" {
+		secrets = append(secrets, put.Value)
+		if _, cred, ok := strings.Cut(put.Value, " "); ok {
+			secrets = append(secrets, cred)
+		}
+	}
+	forms := keyForms(secrets)
+	if !hideKeys(resp, forms, cfg.ProxyResponse) {
 		n.deny(f, DenyResponse)
 		return
 	}
 	base := resp.Request.URL
-	n.respond(f, resp, func(loc string) (string, bool) { return n.relocateIntegration(a, put.Base, base, loc) })
+	n.respond(f, resp, func(loc string) (string, bool) {
+		target, ok := n.relocateIntegration(a, put.Base, base, loc)
+		if ok && slices.ContainsFunc(forms, func(k string) bool { return strings.Contains(target, k) }) {
+			return "", false // a key under another name or in the path stays with the system
+		}
+		return target, ok
+	})
 }
 
 // putOf reads the secret fields of an access and builds what goes into a request; the values come back
@@ -171,7 +190,7 @@ func (n *netCall) putOf(a *integration.IntegrationAccess) (integration.Put, []st
 // the keys out of it, as written and URL-encoded: a system echoes the address of a request back in a
 // redirect page, a "next" link or an error, and with a key in the path or the query the address holds
 // the key. false – the answer is over the limit.
-func hideKeys(resp *http.Response, secrets []string, limit int64) bool {
+func hideKeys(resp *http.Response, forms []string, limit int64) bool {
 	if limit <= 0 {
 		limit = 32 << 20
 	}
@@ -179,13 +198,8 @@ func hideKeys(resp *http.Response, secrets []string, limit int64) bool {
 	if err != nil || int64(len(body)) > limit {
 		return err != nil // a broken body goes on as it is: the stream ends with the error
 	}
-	for _, v := range secrets {
-		if len(v) < 4 {
-			continue
-		}
-		for _, form := range []string{v, url.PathEscape(v), url.QueryEscape(v)} {
-			body = bytes.ReplaceAll(body, []byte(form), []byte("[hidden]"))
-		}
+	for _, form := range forms {
+		body = bytes.ReplaceAll(body, []byte(form), []byte("[hidden]"))
 	}
 	_ = resp.Body.Close()
 	resp.Body = io.NopCloser(bytes.NewReader(body))
@@ -194,6 +208,27 @@ func hideKeys(resp *http.Response, secrets []string, limit int64) bool {
 		resp.Header.Set("Content-Length", strconv.Itoa(len(body)))
 	}
 	return true
+}
+
+// keyForms are the ways a system may write a key back: as it is, URL-encoded, in a JSON string (with
+// and without an escaped slash), in HTML. Short values are left: they would cut ordinary text.
+func keyForms(secrets []string) []string {
+	var out []string
+	for _, v := range secrets {
+		if len(v) < 4 {
+			continue
+		}
+		j, _ := json.Marshal(v)
+		js := strings.Trim(string(j), `"`)
+		for _, form := range []string{v, url.PathEscape(v), url.QueryEscape(v), js, strings.ReplaceAll(js, "/", `\/`), html.EscapeString(v)} {
+			if !slices.Contains(out, form) {
+				out = append(out, form)
+			}
+		}
+	}
+	// the longest first: a form inside another is cut after it
+	slices.SortFunc(out, func(a, b string) int { return len(b) - len(a) })
+	return out
 }
 
 // relocateIntegration turns a Location of a system into the address a script reads it at: the same

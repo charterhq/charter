@@ -60,6 +60,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
     case "tool.script_aborted":
       return tl.scriptAborted(d("function"), d("reason"));
     case "tool.script_denied":
+      if (d("reason") === "more") return tl.scriptDeniedMore(d("function"), Number(e.data.count ?? 0));
       return tl.scriptDenied(d("function"), d("endpoint"), tl.reason[d("reason")] ?? d("reason"));
     case "tool.script_net":
       return tl.scriptNet(d("function"), d("endpoint"), Number(e.data.requests ?? 0), Number(e.data.denied ?? 0), statusList(e.data.statuses));
