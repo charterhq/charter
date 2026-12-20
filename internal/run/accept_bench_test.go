@@ -28,8 +28,9 @@ func (c *queryCounter) TraceQueryStart(ctx context.Context, _ *pgx.Conn, _ pgx.T
 func (c *queryCounter) TraceQueryEnd(context.Context, *pgx.Conn, pgx.TraceQueryEndData) {}
 
 // acceptCost measures Accept alone: the engine is not started, so no worker competes with the calls.
-// It returns the p50 and p95 of one call and the queries one call sends.
-func acceptCost(t *testing.T, calls int, points *entitlement.Points) (p50, p95 time.Duration, queries float64) {
+// It returns the p50 and p95 of one call, the queries one call sends on average and the median of the
+// queries of one call: the average takes in the noise of the pool (a new connection), the median not.
+func acceptCost(t *testing.T, calls int, points *entitlement.Points) (p50, p95 time.Duration, queries float64, median int64) {
 	t.Helper()
 	base := newDB(t)
 	applyAgent(t, base, advise)
@@ -56,16 +57,20 @@ func acceptCost(t *testing.T, calls int, points *entitlement.Points) (p50, p95 t
 	}
 	counter.n.Store(0)
 	took := make([]time.Duration, calls)
+	each := make([]int64, calls)
 	for i := range calls {
+		before := counter.n.Load()
 		start := time.Now()
 		if _, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope(fmt.Sprintf("b-%d", i), fmt.Sprintf("o%d", i))); err != nil {
 			t.Fatal(err)
 		}
 		took[i] = time.Since(start)
+		each[i] = counter.n.Load() - before
 	}
 	queries = float64(counter.n.Load()) / float64(calls)
 	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
-	return took[calls/2], took[calls*95/100], queries
+	sort.Slice(each, func(i, j int) bool { return each[i] < each[j] })
+	return took[calls/2], took[calls*95/100], queries, each[calls/2]
 }
 
 // The cost of Accept for 021 (SC-005): action points without subscribers and limits add no query and
@@ -82,17 +87,18 @@ func TestAcceptBench(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	p50, p95, queries := acceptCost(t, calls, nil)
-	t.Logf("accept: calls=%d p50=%s p95=%s queries/call=%.2f", calls, p50, p95, queries)
+	p50, p95, queries, median := acceptCost(t, calls, nil)
+	t.Logf("accept: calls=%d p50=%s p95=%s queries/call=%.2f median=%d", calls, p50, p95, queries, median)
 }
 
 // SC-005 of spec 021: the action points of the open build without subscribers add no query to Accept.
 func TestAcceptOverheadOfOpenPoints(t *testing.T) {
-	_, p95a, before := acceptCost(t, 300, nil)
-	_, p95b, after := acceptCost(t, 300, entitlement.NewPoints(entitlement.OSS{}, nil))
-	t.Logf("p95 without points %s, with the open points %s", p95a, p95b)
-	// a hundredth of a query is the background of the pool (the leader of River), not the points
-	if after-before > 0.05 {
-		t.Fatalf("queries per Accept: %.2f without points, %.2f with the open points", before, after)
+	_, p95a, avgA, before := acceptCost(t, 300, nil)
+	_, p95b, avgB, after := acceptCost(t, 300, entitlement.NewPoints(entitlement.OSS{}, nil))
+	t.Logf("p95 without points %s, with the open points %s; queries on average %.2f and %.2f", p95a, p95b, avgA, avgB)
+	// the median of one call: the average moves with the pool (a new connection sends its own queries,
+	// a loaded runner of CI opens more of them), the median of a call only with what Accept sends
+	if after != before {
+		t.Fatalf("queries of one Accept: %d without points, %d with the open points", before, after)
 	}
 }
