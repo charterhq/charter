@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
@@ -84,6 +85,8 @@ type Server struct {
 	ToolKeys registry.ToolKeys
 	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
 	Values *secret.Values
+	// Accesses keeps the accesses owners enter for integrations (spec 019); nil answers 501.
+	Accesses *accesses.Service
 	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
 	// object; zero – 15s.
 	Heartbeat time.Duration
@@ -168,6 +171,12 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/facets", s.journalFacets)
 			r.Get("/v1/search", s.search)
 			r.Get("/v1/integrations/access", s.integrationAccess)
+			// accesses of owners to integrations of their agents (spec 019)
+			r.Get("/v1/agents/{name}/integrations", s.listIntegrations)
+			r.Put("/v1/accesses/{name}/{integration}", s.putAccess)
+			r.Delete("/v1/accesses/{name}/{integration}", s.deleteAccess)
+			r.Post("/v1/accesses/{name}/{integration}/check", s.checkAccess)
+			r.Post("/v1/accesses/{name}/{integration}/consent", s.consentAccess)
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
 			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)

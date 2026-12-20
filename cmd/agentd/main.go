@@ -17,6 +17,7 @@ import (
 	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
 
 	"github.com/charterhq/charter/drivers/mcp"
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/db"
@@ -186,6 +187,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			scriptSvc = scripts.New(pool, scriptCfg, live.Snapshot, log)
 			// the proxy of endpoints puts their keys and refuses a URL that carries a secret
 			scriptSvc.Keys, scriptSvc.Masker = vault, masker
+			scriptSvc.AccessRate = accessRate()
 			guard.SetScripts(scriptSvc)
 			scriptSvc.Start(ctx)
 			runners := scriptSvc.Server()
@@ -287,6 +289,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			Appliers: appliers, ToolKeys: toolKeys(live, vault), Integrations: integrationEnv(vault, masker, log, step), Live: live,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
+		apiSrv.Accesses = &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, CheckTimeout: accessCheckTimeout()}
 		apiSrv.ScriptRules = scriptRules
 		if scriptSvc != nil {
 			apiSrv.Scripts = scriptSvc

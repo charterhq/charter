@@ -87,10 +87,16 @@ var routeTable = map[string]routeClass{
 	"GET /v1/journal/histogram":                     classOwn,
 	"GET /v1/journal/facets":                        classOwn,
 
-	"GET /v1/integrations/access":  classAgent,
-	"GET /v1/integrations/servers": classPlatform,
-	"GET /v1/integrations/events":  classPlatform,
-	"POST /v1/integrations/apply":  classApplier,
+	"GET /v1/integrations/access": classAgent,
+
+	"GET /v1/agents/{name}/integrations":             classAgent,
+	"PUT /v1/accesses/{name}/{integration}":          classAgent,
+	"DELETE /v1/accesses/{name}/{integration}":       classAgent,
+	"POST /v1/accesses/{name}/{integration}/check":   classAgent,
+	"POST /v1/accesses/{name}/{integration}/consent": classAgent,
+	"GET /v1/integrations/servers":                   classPlatform,
+	"GET /v1/integrations/events":                    classPlatform,
+	"POST /v1/integrations/apply":                    classApplier,
 
 	"GET /v1/secrets":                          classPlatform,
 	"GET /v1/secrets/{name}":                   classPlatform,

@@ -300,7 +300,13 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		AND object_id IN (SELECT id FROM objects WHERE agent = $2)`, from, agent); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`); err != nil {
+	// accesses to integrations were entered by the former owner with their keys: the new one enters theirs
+	if _, err := tx.Exec(ctx, `
+		WITH gone AS (DELETE FROM integration_accesses WHERE agent = $1 RETURNING id::text)
+		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'acc-' || id || '-%' FROM gone)`, agent); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`); err != nil {
 		return err
 	}
 	if err := audit.Write(ctx, tx, by, "agent.transfer", agent, map[string]any{"from": from, "to": to}); err != nil {

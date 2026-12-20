@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -84,6 +85,10 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "a db secret name is [a-z0-9][a-z0-9-]*")
 		return
 	}
+	if strings.HasPrefix(name, "acc-") {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names acc-* are the keys of accesses of owners: they change through /v1/accesses")
+		return
+	}
 	if s.Values == nil {
 		writeErrCode(w, http.StatusConflict, "backend_disabled", secret.ErrBackendOff.Error())
 		return
@@ -127,6 +132,10 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 //	DELETE /v1/secrets/{name}/value
 func (s *Server) deleteSecretValue(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
+	if strings.HasPrefix(name, "acc-") {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names acc-* are the keys of accesses of owners: they change through /v1/accesses")
+		return
+	}
 	errNone := errors.New("no value")
 	err := s.changeValues(r, "secret.delete", name, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(r.Context(), `DELETE FROM secret_values WHERE name = $1`, name)
