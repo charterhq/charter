@@ -11,6 +11,7 @@ import { StateView } from "./StateView";
 import { formatDateTime, useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import type { PublishSummary, Stage, Wait } from "@/lib/api";
+import { PublishIntegrations } from "./PublishIntegrations";
 import { answerWait, archiveDraft, counted, label, newAgent, newFromThis, openDraft, refreshDrafts, rename, startAction, startTransition, useDraft, type Draft } from "@/lib/store";
 
 // The canvas shows one artifact of a stage at a time: the first one is the state, drawn as the agent it
@@ -344,6 +345,7 @@ function Confirm({ d }: { d: Draft }) {
               </div>
             ))}
           </dl>
+          {w.summary?.integrations && <PublishIntegrations items={w.summary.integrations} />}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {mine ? (
               <>

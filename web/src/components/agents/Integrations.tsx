@@ -110,7 +110,7 @@ export function Integrations({ items, actions }: { items: IntegrationItem[]; act
 }
 
 // Rights are the lines of what the agent may read: the facts large, the words of the package small.
-function Rights({ rights }: { rights: IntegrationRight[] }) {
+export function Rights({ rights }: { rights: IntegrationRight[] }) {
   const u = useT().integrations;
   return (
     <ul className="space-y-1">

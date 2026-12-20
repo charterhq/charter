@@ -16,6 +16,8 @@ import { ToastStack, ToastStackProvider, useToastStack } from "./arc/toast-stack
 import { ToggleGroup, ToggleGroupItem } from "./arc/toggle-group/toggle-group";
 import { Tooltip } from "./arc/tooltip/tooltip";
 import { KitBlocks } from "./KitBlocks";
+import { PublishIntegrations } from "./PublishIntegrations";
+import type { PublishIntegration } from "@/lib/api";
 
 // A development page with every base component in our theme: open the UI with ?kit.
 // It is loaded lazily and only in development, so it never reaches the build.
@@ -23,7 +25,43 @@ import { KitBlocks } from "./KitBlocks";
 const JournalProto = lazy(() => import("./journal/JournalProto"));
 const AgentsProto = lazy(() => import("./agents/AgentsProto"));
 
+// made-up systems of a publication (spec 019): the card of a confirmation with rights and samples
+const publishSystems: PublishIntegration[] = [
+  {
+    name: "crm",
+    title: "Fake CRM",
+    origin: "https://eu.crm.example.com",
+    domain: "example.com",
+    rights: [
+      { host: "eu.crm.example.com", path: "/api/v2/deals", text: "", label: "read deals" },
+      { host: "eu.crm.example.com", path: "/api/v2/me", text: "", label: "who the key is" },
+    ],
+    visible_to: ["sales"],
+    samples: [
+      {
+        function: "list_deals",
+        data: JSON.stringify(
+          { items: [{ id: 1042, title: "Northwind renewal", stage: "proposal", amount: 12500 }, { id: 1043, title: "Contoso pilot", stage: "won", amount: 4800 }, { id: 1047, title: "Fabrikam upgrade", stage: "lead", amount: 9100 }], total: 214 },
+          null,
+          2,
+        ),
+        cut: true,
+      },
+    ],
+  },
+];
+
 export default function Kit() {
+  // ?kit=publish: the systems in the confirmation of a publication on made-up data
+  if (new URLSearchParams(location.search).get("kit") === "publish")
+    return (
+      <main className="mx-auto max-w-2xl p-4 sm:p-8">
+        <div className="rounded-xl border bg-popover px-4 py-4 shadow-floating">
+          <h3 className="text-[15px] font-semibold">Move to "Published"</h3>
+          <PublishIntegrations items={publishSystems} />
+        </div>
+      </main>
+    );
   // ?kit=agents: the mockup of the section Agents (spec 012) on made-up data
   if (new URLSearchParams(location.search).get("kit") === "agents")
     return (

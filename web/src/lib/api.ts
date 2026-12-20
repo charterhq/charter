@@ -208,6 +208,18 @@ export type PublishSummary = {
     visible: boolean;
     reason: string;
   }[];
+  // Systems the agent will read with the owner's access (019): rights from the operations, who sees it,
+  // samples of the owner's own data.
+  integrations?: PublishIntegration[];
+};
+export type PublishIntegration = {
+  name: string;
+  title: string;
+  origin: string;
+  domain: string;
+  rights: IntegrationRight[];
+  visible_to: string[];
+  samples: { function: string; data: string; cut?: boolean }[];
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 
