@@ -112,16 +112,18 @@ export default function Organizations() {
                     </span>
                   </div>
                   <div className="mt-2 flex items-center gap-3 text-[12px] text-faint">
-                    <span className="tabular-nums">
-                      {o.members}: {r.members}
-                    </span>
-                    <span className="tabular-nums">
-                      {o.agents}: {r.agents}
-                    </span>
-                    <span className="tabular-nums">
-                      {o.runs}: {r.runs_30d}
-                    </span>
-                    <Button className="ml-auto" variant="secondary" size="sm" onClick={() => setStating(r)}>
+                    <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
+                      <span className="whitespace-nowrap tabular-nums">
+                        {o.members}: {r.members}
+                      </span>
+                      <span className="whitespace-nowrap tabular-nums">
+                        {o.agents}: {r.agents}
+                      </span>
+                      <span className="whitespace-nowrap tabular-nums">
+                        {o.runs}: {r.runs_30d}
+                      </span>
+                    </div>
+                    <Button className="ml-auto shrink-0" variant="secondary" size="sm" onClick={() => setStating(r)}>
                       {o.changeState}
                     </Button>
                   </div>
