@@ -88,6 +88,8 @@ integration:
   title: <system name>
   host: <the address of the documentation's servers, a hint only>
   auth: {type: header, header: Authorization, scheme: Bearer}   # or basic, query, path – see step 1
+  # with {name} in a template or base, the fields go inside auth:
+  # auth: {type: path, base: "/rest/{user}/{key}", fields: [{name: user, label: "<label>", secret: false}, {name: key, label: "<label>"}]}
   check: <path>
   hint: |
     <how to get a key with the least rights>
@@ -117,4 +119,4 @@ if status != 200:
 
 ## reply
 
-To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read; what the person does next (get a key with the least rights, paste it with the address where they work in the system); what stays open. Never ask for the key in the conversation: it goes only into the access form.
+To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read; what the person does next (get a key with the least rights, paste it with the address where they work in the system); what stays open. When the brief asks for more than you connected ("everything", "all of it"), one sentence is the question of step 3: which other data, besides what you connected, the agent needs. Never ask for the key in the conversation: it goes only into the access form.
