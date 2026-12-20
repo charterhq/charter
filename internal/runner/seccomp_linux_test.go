@@ -25,9 +25,10 @@ func data(auditArch uint32, nr int, args ...uint64) []byte {
 	return b
 }
 
-// A call of another architecture (i386 on amd64, aarch32 on arm64) kills the script before any rule:
-// the library would send it to the default action, which allows.
-func TestFilterForeignArch(t *testing.T) {
+// A script changes the priority of itself only; a call of another architecture (i386 on amd64,
+// aarch32 on arm64) kills it before any rule: the library would send it to the default action, which
+// allows.
+func TestFilter(t *testing.T) {
 	insts, err := program()
 	if err != nil {
 		t.Fatal(err)
@@ -50,6 +51,15 @@ func TestFilterForeignArch(t *testing.T) {
 	}
 	if got := run(data(uint32(native.ID), sock, unix.AF_INET)); got&0xffff0000 != seccomp.ActionErrno {
 		t.Fatalf("native inet socket: %#x", got)
+	}
+	// setpriority(PRIO_PROCESS, 1, 19) would slow the runner down: who is the second argument
+	for _, sc := range []string{"setpriority", "ioprio_set"} {
+		if got := run(data(uint32(native.ID), native.SyscallNames[sc], 0, 1, 19)); got&0xffff0000 != seccomp.ActionErrno {
+			t.Fatalf("%s of pid 1: %#x", sc, got)
+		}
+		if got := run(data(uint32(native.ID), native.SyscallNames[sc], 0, 0, 19)); got != seccomp.ActionAllow {
+			t.Fatalf("%s of itself: %#x", sc, got)
+		}
 	}
 	checked := 0
 	for _, foreign := range []string{"386", "arm"} {

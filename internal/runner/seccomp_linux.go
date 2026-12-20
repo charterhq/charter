@@ -48,8 +48,12 @@ func Policy() seccomp.Policy {
 			when(sc, 0, seccomp.Equal, 0xFFFFFFFFFFFFFFFF),
 		)
 	}
-	for _, sc := range []string{"prlimit64", "setpriority", "sched_setaffinity", "sched_setscheduler", "sched_setparam", "sched_setattr"} {
+	for _, sc := range []string{"prlimit64", "sched_setaffinity", "sched_setscheduler", "sched_setparam", "sched_setattr"} {
 		conds = append(conds, when(sc, 0, seccomp.NotEqual, 0))
+	}
+	// setpriority and ioprio_set take (which, who, …): a script sets only itself
+	for _, sc := range []string{"setpriority", "ioprio_set"} {
+		conds = append(conds, when(sc, 1, seccomp.NotEqual, 0))
 	}
 	ns := uint64(unix.CLONE_NEWNS | unix.CLONE_NEWCGROUP | unix.CLONE_NEWUTS | unix.CLONE_NEWIPC |
 		unix.CLONE_NEWUSER | unix.CLONE_NEWPID | unix.CLONE_NEWNET)
