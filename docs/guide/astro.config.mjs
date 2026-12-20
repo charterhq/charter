@@ -18,7 +18,7 @@ export default defineConfig({
       },
       sidebar: [
         { label: 'Get started', items: ['index'] },
-        { label: 'Agents', items: ['packages', 'objects', 'tools', 'journal'] },
+        { label: 'Agents', items: ['packages', 'objects', 'tools', 'integrations', 'journal'] },
         { label: 'Self-hosting', items: ['operations', 'access', 'architecture'] },
       ],
     }),
