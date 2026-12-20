@@ -34,7 +34,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   const tl = t.journal.event.tool;
   switch (e.kind) {
     case "tool.denied":
-      return tl.denied(d("function"), d("reason"));
+      return tl.denied(d("function"), tl.reason[d("reason")] ?? d("reason"));
     case "tool.server_unavailable":
       return tl.serverUnavailable(d("server"), d("reason"));
     case "tool.function_gone":
@@ -60,13 +60,18 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
     case "tool.script_aborted":
       return tl.scriptAborted(d("function"), d("reason"));
     case "tool.script_denied":
-      return tl.scriptDenied(d("function"), d("endpoint"), d("reason"));
+      return tl.scriptDenied(d("function"), d("endpoint"), tl.reason[d("reason")] ?? d("reason"));
     case "tool.script_net":
-      return tl.scriptNet(d("function"), d("endpoint"), Number(e.data.requests ?? 0), Number(e.data.denied ?? 0));
+      return tl.scriptNet(d("function"), d("endpoint"), Number(e.data.requests ?? 0), Number(e.data.denied ?? 0), statusList(e.data.statuses));
     case "tool.script_limit_clamped":
       return tl.scriptClamped(d("function"), d("limit"));
   }
   return e.kind;
+}
+
+// statusList is the HTTP statuses a system answered a call, each once: "200, 404".
+function statusList(v: unknown): string {
+  return Array.isArray(v) ? [...new Set(v.map(String))].join(", ") : "";
 }
 
 // checksText says what a check of the result found: problems or none, warnings and what it counted.
