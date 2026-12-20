@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.9.6
+  version: 0.9.11
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -58,5 +58,6 @@ spec:
     - name: critique
     - name: describe
     - name: conform
+    - name: integrate
   fallback: the person writes the brief and the design by hand in the object fields
   review_every_days: 90

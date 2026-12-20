@@ -603,6 +603,75 @@
           }
         }
       }
+    },
+    "systems": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Systems",
+      "title": "Systems to connect",
+      "description": "Systems the agent needs that Charter has no tool for: the name, where the person works in it, and the documentation the person gave (a link, a pasted text or a file).",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string",
+            "title": "System"
+          },
+          "url": {
+            "type": "string",
+            "title": "Where the person works in it"
+          },
+          "docs": {
+            "type": "string",
+            "title": "Documentation"
+          },
+          "official": {
+            "type": "string",
+            "title": "Official access of the vendor"
+          },
+          "allowed": {
+            "type": "string",
+            "title": "Allowed to connect"
+          }
+        }
+      }
+    },
+    "integration": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-clone": "skip",
+      "x-charter-short": "Integration",
+      "title": "Integration",
+      "description": "The files of the integration the builder wrote for a system: its operations and functions, the evidence for each operation, open questions and the personal data it touches.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string",
+            "title": "Path"
+          },
+          "content": {
+            "type": "string",
+            "title": "Content"
+          }
+        }
+      }
     }
   }
 }

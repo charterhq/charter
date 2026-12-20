@@ -1,0 +1,95 @@
+openapi: 3.0.3
+info:
+  title: Fake CRM
+  version: "2.0"
+  description: |
+    A made-up CRM for tests of Charter integrations. Every request needs the header
+    `Authorization: Bearer <API key>`; a key is created in Settings → API keys.
+servers:
+  - url: https://crm.example.com
+security:
+  - bearer: []
+paths:
+  /api/v2/me:
+    get:
+      summary: The user the key belongs to
+      responses:
+        "200": {description: The user, content: {application/json: {schema: {$ref: "#/components/schemas/Me"}}}}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v2/deals:
+    get:
+      summary: Deals, newest first, in pages
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 50, default: 20}}
+        - {name: cursor, in: query, description: next_cursor of the previous page, schema: {type: string}}
+        - {name: stage, in: query, schema: {$ref: "#/components/schemas/Stage"}}
+      responses:
+        "200":
+          description: A page of deals
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next_cursor]
+                properties:
+                  items: {type: array, items: {$ref: "#/components/schemas/Deal"}}
+                  next_cursor: {type: string, description: empty on the last page}
+        "400": {description: A bad limit or cursor}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v2/deals/{id}:
+    get:
+      summary: One deal
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200": {description: The deal, content: {application/json: {schema: {$ref: "#/components/schemas/Deal"}}}}
+        "404": {description: No such deal}
+        "401": {$ref: "#/components/responses/Unauthorized"}
+  /api/v2/deals/{id}/notes:
+    get:
+      summary: Notes of a deal
+      parameters: [{name: id, in: path, required: true, schema: {type: string}}]
+      responses:
+        "200":
+          description: The notes
+          content:
+            application/json:
+              schema: {type: object, properties: {items: {type: array, items: {$ref: "#/components/schemas/Note"}}}}
+        "404": {description: No such deal}
+    post:
+      summary: Add a note to a deal
+      parameters:
+        - {name: id, in: path, required: true, schema: {type: string}}
+        - {name: Idempotency-Key, in: header, description: a repeat with the same key returns the same note, schema: {type: string}}
+      requestBody:
+        required: true
+        content: {application/json: {schema: {type: object, required: [text], properties: {text: {type: string}}}}}
+      responses:
+        "201": {description: Created, content: {application/json: {schema: {$ref: "#/components/schemas/Note"}}}}
+        "200": {description: The note created earlier with the same Idempotency-Key}
+        "422": {description: No text}
+components:
+  securitySchemes:
+    bearer: {type: http, scheme: bearer}
+  responses:
+    Unauthorized: {description: The key is missing, wrong or revoked}
+  schemas:
+    Me:
+      type: object
+      properties: {id: {type: string}, name: {type: string}, workspace: {type: string}}
+    Stage:
+      type: string
+      enum: [qualification, proposal, negotiation, won, lost]
+    Deal:
+      type: object
+      required: [id, title, company, stage, amount, currency, updated_at]
+      properties:
+        id: {type: string}
+        title: {type: string}
+        company: {type: string}
+        stage: {$ref: "#/components/schemas/Stage"}
+        amount: {type: integer, description: in whole units of the currency}
+        currency: {type: string}
+        updated_at: {type: string, format: date-time}
+    Note:
+      type: object
+      properties: {id: {type: string}, deal_id: {type: string}, text: {type: string}, created_at: {type: string, format: date-time}}

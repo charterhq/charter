@@ -1,0 +1,19 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: integrate
+  description: "connects a system the agent needs and Charter has no tool for: operations to read, functions, evidence"
+spec:
+  triggers:
+    - {type: object, source: review}
+  object: {label: Connect a system, checks: checks.tmpl, reads: [work, data, result, limits, cases, tools, actions, gaps, systems, data_class, integration], writes: [integration]}
+  level: 1
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  outcomes: []
+  response: {template: response.md.tmpl}
+  idempotency: {key: [object, scenario, input.hash], on_repeat: update}
+  on_failure: requester
+  eval: eval/

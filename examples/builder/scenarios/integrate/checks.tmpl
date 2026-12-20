@@ -1,0 +1,10 @@
+{{- $s := .state -}}
+{{- if not $s.systems}}
+name the system to connect and give its documentation: a link, a pasted text or a file
+{{- end}}
+{{- range $s.systems}}{{if not .docs}}
+system {{.name}} has no documentation yet
+{{- end}}{{end}}
+{{- if not $s.data}}
+the brief section data is empty: say what the agent reads
+{{- end}}

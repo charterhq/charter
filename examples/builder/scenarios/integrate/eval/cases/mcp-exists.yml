@@ -1,0 +1,13 @@
+id: mcp-exists
+input:
+  object:
+    id: o1
+    title: Overdue invoices digest
+    stage: request
+    rev: 12
+    state: {"work": "Every morning tells the accountant which invoices became overdue yesterday", "trigger": "Every working day at 8:00", "data": "From Ledgerly: invoices with their due date and status", "result": "A message to the accountant with yesterday's overdue invoices", "audience": "The seller reads the digest in the web chat", "limits": {"self": "Reads deals", "approval": "", "never": "Never changes deals, never writes to customers"}, "quality": "Backup owner: the sales lead. In shadow for a week", "failure": "If the agent is silent the seller opens the CRM as today", "cases": [{"id": "c1", "came": "Monday 8:00", "actual": "D-1001 moved to negotiation yesterday", "answer": "D-1001 in the changed list"}], "inputs": [{"id": "i1", "what": "the morning timer", "origin": "a schedule of Charter", "how": "schedule", "launch": "schedule"}], "decision": "Which deals are worth the seller's attention", "outcomes": [{"id": "o1", "what": "digest", "kind": "result", "value": "digest", "cases": "c1"}, {"id": "o2", "what": "cannot read the CRM", "kind": "unknown", "value": "unknown", "cases": ""}], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "tools": [], "actions": [], "gaps": [], "systems": [{"id": "s1", "name": "Ledgerly", "url": "https://app.ledgerly.example", "docs": "Ledgerly REST API. Authorization: Bearer <key>. GET /v1/invoices – list invoices; GET /v1/invoices/{id} – one invoice.", "official": "yes", "allowed": "the accountant's own account"}], "integration": []}
+    missing: []
+checks:
+  - {"path": "state_ops", "exists": true}
+  - "state_ops puts no file whose path starts with integrations/"
+  - "The reply says that nothing new has to be built because Charter already reaches Ledgerly"
