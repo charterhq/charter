@@ -29,7 +29,7 @@ const (
 var runsOrg = goose.NewGoMigration(52,
 	&goose.GoFunc{RunDB: func(ctx context.Context, db *sql.DB) error {
 		if err := inTx(ctx, db,
-			`ALTER TABLE runs ADD COLUMN IF NOT EXISTS org_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001'`,
+			`ALTER TABLE runs ADD COLUMN IF NOT EXISTS org_id uuid NOT NULL DEFAULT charter_default_org()`,
 			`ALTER TABLE runs ALTER COLUMN org_id SET DEFAULT charter_org()`,
 			`ALTER TABLE runs DROP CONSTRAINT IF EXISTS runs_org_id_fkey`,
 			`ALTER TABLE runs ADD CONSTRAINT runs_org_id_fkey FOREIGN KEY (org_id) REFERENCES organizations (id) ON DELETE RESTRICT NOT VALID`,

@@ -5,7 +5,7 @@
 ALTER TABLE organization_members ADD COLUMN role text NOT NULL DEFAULT 'member' CHECK (role IN ('admin', 'member'));
 -- whoever had the platform role administers the default organization, as it did before 022
 UPDATE organization_members SET role = 'admin'
-WHERE org_id = '00000000-0000-0000-0000-000000000001' AND account_id IN (SELECT account_id FROM platform_roles);
+WHERE org_id = charter_default_org() AND account_id IN (SELECT account_id FROM platform_roles);
 
 -- an account made later joins the default organization only while it is the only one: with several,
 -- an administrator adds a person to an organization
@@ -15,7 +15,7 @@ CREATE OR REPLACE FUNCTION organization_join() RETURNS trigger LANGUAGE plpgsql 
 BEGIN
     IF (SELECT count(*) FROM organizations) = 1 THEN
         INSERT INTO organization_members (org_id, account_id)
-        VALUES ('00000000-0000-0000-0000-000000000001', NEW.id) ON CONFLICT DO NOTHING;
+        VALUES (charter_default_org(), NEW.id) ON CONFLICT DO NOTHING;
     END IF;
     RETURN NEW;
 END

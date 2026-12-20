@@ -11,7 +11,7 @@ import (
 	"github.com/charterhq/charter/internal/testdb"
 )
 
-// orphans are the links between rows of organizations that no foreign key holds (spec 022, A55): a row
+// orphans are the links between rows of organizations that no foreign key holds (spec 022): a row
 // names an agent or a run by its name or id alone. Each query counts the rows whose organization is not
 // the one of what they name; an agent of the default organization shared with the installation is
 // named from every one.
@@ -70,4 +70,33 @@ func TestIntegrityWithoutForeignKeys(t *testing.T) {
 	if bad := countOrphans(t, owner); bad["runs → agents"] != 1 || bad["runs → agent_versions"] != 1 {
 		t.Fatalf("a run across organizations not found: %v", bad)
 	}
+}
+
+// The object a version was published from is of the version's organization: the key refuses one of
+// another organization even to the owner of the schema, and removing the object keeps the version.
+func TestSourceObjectOfAVersion(t *testing.T) {
+	_, owner := testdb.NewOwned(t)
+	alpha, beta := orgs(t, owner)
+	sys := tenant.System(context.Background(), tenant.Installation)
+	obj := uuid.New()
+	if _, err := owner.Exec(sys, `INSERT INTO objects (id, org_id, agent, agent_version_id, connection, key, title, created_by)
+		SELECT $1, $2, 'agent-beta', v.id, 'c', 'k', 't', 'ops' FROM agent_versions v WHERE v.agent = 'agent-beta'`, obj, beta); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(sys, `UPDATE agent_versions SET source_object = $1 WHERE agent = 'agent-alpha'`, obj); err == nil {
+		t.Fatal("a version of alpha took an object of beta")
+	}
+	if _, err := owner.Exec(sys, `UPDATE agent_versions SET source_object = $1 WHERE agent = 'agent-beta'`, obj); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := owner.Exec(sys, `DELETE FROM objects WHERE id = $1`, obj); err != nil {
+		t.Fatal(err)
+	}
+	var org uuid.UUID
+	var src *uuid.UUID
+	if err := owner.QueryRow(sys, `SELECT org_id, source_object FROM agent_versions WHERE agent = 'agent-beta'`).Scan(&org, &src); err != nil ||
+		org != beta || src != nil {
+		t.Fatalf("the version after its object went: %s %v %v", org, src, err)
+	}
+	_ = alpha
 }

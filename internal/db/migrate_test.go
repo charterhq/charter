@@ -694,7 +694,8 @@ func TestMigrateAuditLog(t *testing.T) {
 	}
 	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
 	if _, err := pool.Exec(ctx, `INSERT INTO audit (actor, actor_account, action, target, details) VALUES
-		('alice', $1, 'agent.settings', 'a', '{"alias": "A", "email": "alice@example.com", "name": "Alice"}'),
+		('alice', $1, 'agent.settings', 'a', '{"alias": "A", "email": "alice@example.com", "name": "Alice",
+		  "admin": {"username": "alice", "id": 1}, "members": [{"display_name": "Alice", "role": "owner"}]}'),
 		('ops', NULL, 'account.platform', $1::text, '{"granted": true}'),
 		('alice', $1, 'auth.login', '', '{"username": "alice"}')`, alice); err != nil {
 		t.Fatal(err)
@@ -721,7 +722,7 @@ func TestMigrateAuditLog(t *testing.T) {
 		t.Fatalf("rows %v %v", got, err)
 	}
 	if g := got[0]; g.org == nil || *g.org != tenant.DefaultOrg.String() || g.kind != "person" || g.token != "" || g.account == nil ||
-		*g.account != alice.String() || g.details != `{"alias": "A"}` {
+		*g.account != alice.String() || g.details != `{"admin": {"id": 1}, "alias": "A", "members": [{"role": "owner"}]}` {
 		t.Fatalf("an action of a person: %+v", g)
 	}
 	if g := got[1]; g.org != nil || g.kind != "token" || g.token != "ops" || g.account != nil {

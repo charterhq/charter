@@ -27,6 +27,23 @@ CREATE INDEX audit_log_org_at_idx ON audit_log (org_id, at DESC, id DESC);
 CREATE INDEX audit_log_org_xid_idx ON audit_log (org_id, xid, id);
 CREATE INDEX audit_log_installation_idx ON audit_log (xid, id) WHERE org_id IS NULL OR actor_kind = 'operator';
 
+-- the keys of a person leave the details at any depth
+-- +goose StatementBegin
+CREATE FUNCTION audit_strip(v jsonb) RETURNS jsonb LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+    CASE jsonb_typeof(v)
+    WHEN 'object' THEN
+        RETURN coalesce((SELECT jsonb_object_agg(k, audit_strip(x)) FROM jsonb_each(v) AS e(k, x)
+                         WHERE k NOT IN ('email', 'username', 'name', 'display_name')), '{}'::jsonb);
+    WHEN 'array' THEN
+        RETURN coalesce((SELECT jsonb_agg(audit_strip(x) ORDER BY i) FROM jsonb_array_elements(v) WITH ORDINALITY AS e(x, i)), '[]'::jsonb);
+    ELSE
+        RETURN v;
+    END CASE;
+END
+$$;
+-- +goose StatementEnd
+
 -- the rows of audit move over: an action of the default organization, a login and an account of the
 -- installation; the name of a person is not kept, a token keeps its name
 INSERT INTO audit_log (org_id, at, actor_kind, actor_account, actor_token, action, target, source, details)
@@ -36,11 +53,13 @@ SELECT CASE WHEN action LIKE 'auth.%' OR action LIKE 'account.%' THEN NULL ELSE 
        actor_account,
        CASE WHEN actor_account IS NULL THEN actor ELSE '' END,
        action, target, 'api',
-       CASE WHEN jsonb_typeof(details) = 'object' THEN details - 'email' - 'username' - 'name' - 'display_name' ELSE details END
+       audit_strip(details)
 FROM audit ORDER BY id;
 DROP TABLE audit;
+DROP FUNCTION audit_strip(jsonb);
 
--- append only: no role changes or removes a row, the owner neither
+-- append only: no role changes or removes a row, the owner of the schema included; only a change of the
+-- schema, which the owner may make, takes the trigger away
 -- +goose StatementBegin
 CREATE FUNCTION audit_log_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

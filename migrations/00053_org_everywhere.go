@@ -73,7 +73,7 @@ var orgTables = []orgTable{
 	{"run_outcomes", KindOrg, fromRun, false},
 	{"run_ratings", KindOrg, fromRun, false},
 	{"run_sources", KindOrg, fromRun, false},
-	{"run_instructions", KindOrg, `'00000000-0000-0000-0000-000000000001'::uuid`, false},
+	{"run_instructions", KindOrg, `charter_default_org()`, false},
 	{"tool_calls_started", KindOrg, fromRun, false},
 	{"script_calls", KindOrg, fromAgent, false},
 	{"script_fair", KindOrg, fromAgent, false},
@@ -125,7 +125,7 @@ func (k orgKey) create() string {
 	return `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS ` + k.newIndex() + ` ON ` + k.table + ` (` + k.cols + `, org_id)` + nulls + where
 }
 
-// parents are the tables whose id the children name together with the organization (A55).
+// parents are the tables whose id the children name together with the organization.
 var parents = []string{"runs", "objects", "conversations"}
 
 // orgFK is a foreign key that gets the organization: (org_id, cols) to (org_id, refCols) of ref, or
@@ -213,7 +213,7 @@ CREATE OR REPLACE FUNCTION organization_join() RETURNS trigger LANGUAGE plpgsql 
     SET search_path = pg_catalog, public SET charter.mode = 'system' AS $$
 BEGIN
     INSERT INTO organization_members (org_id, account_id)
-    VALUES ('00000000-0000-0000-0000-000000000001', NEW.id) ON CONFLICT DO NOTHING;
+    VALUES (charter_default_org(), NEW.id) ON CONFLICT DO NOTHING;
     RETURN NEW;
 END
 $$`
@@ -232,7 +232,7 @@ func orgEverywhereUp(ctx context.Context, db *sql.DB) error {
 		`ALTER TABLE agents ADD COLUMN IF NOT EXISTS visible_to text NOT NULL DEFAULT 'org'`,
 		`ALTER TABLE agents DROP CONSTRAINT IF EXISTS agents_visible_to_check`,
 		`ALTER TABLE agents ADD CONSTRAINT agents_visible_to_check CHECK (visible_to IN ('org', 'installation')
-			AND (visible_to = 'org' OR org_id = '00000000-0000-0000-0000-000000000001'))`,
+			AND (visible_to = 'org' OR org_id = charter_default_org()))`,
 	}
 	for _, t := range orgTables {
 		if t.name == "organizations" {
@@ -241,7 +241,7 @@ func orgEverywhereUp(ctx context.Context, db *sql.DB) error {
 		if t.nullable {
 			stmts = append(stmts, `ALTER TABLE `+t.name+` ADD COLUMN IF NOT EXISTS org_id uuid`)
 		} else {
-			stmts = append(stmts, `ALTER TABLE `+t.name+` ADD COLUMN IF NOT EXISTS org_id uuid NOT NULL DEFAULT '00000000-0000-0000-0000-000000000001'`)
+			stmts = append(stmts, `ALTER TABLE `+t.name+` ADD COLUMN IF NOT EXISTS org_id uuid NOT NULL DEFAULT charter_default_org()`)
 		}
 		switch {
 		case t.nullable:
@@ -351,7 +351,7 @@ func (k orgKey) swapOut() []string {
 }
 
 // accountsPolicy: an account is seen and changed by the organizations it is a member of; the service
-// account, which owns the agents of the platform, by everyone (A51). Any work may add an account: it
+// account, which owns the agents of the platform, by everyone. Any work may add an account: it
 // joins an organization after its row exists (the trigger of 00040, the members of S3), and adding
 // reads nothing.
 func accountsPolicy(ctx context.Context, tx *sql.Tx) error {
