@@ -8,6 +8,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // TokenOwner is the account a bearer token acts as; uuid.Nil when it has none (a service token).
@@ -20,14 +21,54 @@ func (s *Store) TokenOwner(ctx context.Context, name string) (uuid.UUID, error) 
 	return id, err
 }
 
-// OrgOf is the organization of account: the one it joined first; uuid.Nil without one.
-func OrgOf(ctx context.Context, q Querier, account uuid.UUID) (uuid.UUID, error) {
-	var org uuid.UUID
-	err := q.QueryRow(ctx, `SELECT org_id FROM organization_members WHERE account_id = $1 ORDER BY joined_at, org_id LIMIT 1`, account).Scan(&org)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return uuid.Nil, nil
+// TokenOrgs are the organizations of the agents a service token is listed for (api_token_agents),
+// over every organization: where a request of the token works.
+func (s *Store) TokenOrgs(ctx context.Context, name string) ([]uuid.UUID, error) {
+	rows, err := s.Pool.Query(tenant.System(ctx, tenant.Login), `SELECT DISTINCT org_id FROM api_token_agents WHERE token = $1 ORDER BY 1`, name)
+	if err != nil {
+		return nil, err
 	}
-	return org, err
+	return pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+}
+
+// Membership is the organization a caller works in and its role there; Orgs is how many the account is
+// a member of. A zero Org: not a member of the one asked for, or of none.
+type Membership struct {
+	Org   uuid.UUID
+	Role  string
+	Orgs  int
+	Found bool
+}
+
+// CallerOf is the membership of account the request works in (charter_caller, spec 022): want, if the
+// account is its member, else the organization it joined first.
+func CallerOf(ctx context.Context, q Querier, account uuid.UUID, want *uuid.UUID) (Membership, error) {
+	var m Membership
+	err := q.QueryRow(ctx, `SELECT org, role, orgs FROM charter_caller($1, $2)`, account, want).Scan(&m.Org, &m.Role, &m.Orgs)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Membership{}, nil
+	}
+	m.Found = err == nil
+	return m, err
+}
+
+// Org is an organization a person is a member of, with the role there.
+type Org struct {
+	ID   uuid.UUID `json:"id"`
+	Name string    `json:"name"`
+	Slug string    `json:"slug"`
+	Role string    `json:"role"`
+}
+
+// Orgs are the organizations account is a member of, the first joined first: over every
+// organization, for /v1/me (a member sees no organization but its own otherwise).
+func (s *Store) Orgs(ctx context.Context, account uuid.UUID) ([]Org, error) {
+	rows, err := s.Pool.Query(tenant.System(ctx, tenant.Login), `SELECT o.id, o.name, o.slug, m.role FROM organization_members m
+		JOIN organizations o ON o.id = m.org_id WHERE m.account_id = $1 ORDER BY m.joined_at, m.org_id`, account)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[Org])
 }
 
 // OrgName is the name of organization id; "" when there is none.

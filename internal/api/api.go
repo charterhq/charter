@@ -204,8 +204,12 @@ func (s *Server) Handler() http.Handler {
 			})
 		})
 		r.With(s.appliers).Post("/v1/integrations/apply", s.applyIntegrations)
+		// the routes of the installation: the operator (platform tokens, CHARTER_PLATFORM, platform_roles)
 		r.Group(func(r chi.Router) {
 			r.Use(s.platformOnly)
+			r.With(installation).Get("/v1/operator/organizations", s.listOrganizations)
+			r.With(installation).Post("/v1/operator/organizations", s.createOrganization)
+			r.With(installation).Put("/v1/operator/organizations/{id}/state", s.putOrganizationState)
 			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/events", s.integrationEvents)
 			// the secrets and the accounts of the installation: over every organization
@@ -215,9 +219,8 @@ func (s *Server) Handler() http.Handler {
 			r.With(installation).Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.With(installation).Post("/v1/secrets/rekey", s.rekeySecrets)
 			r.With(installation).Get("/v1/accounts", s.listAccounts)
+			// handing an agent to another account is the operator's (Р4 of spec 022)
 			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
-			r.With(s.orgActive).Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
-			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
 			r.With(installation).Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.With(installation).Delete("/v1/accounts/{id}/platform", s.platformRole(false))
 			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
@@ -225,6 +228,16 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
 			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
 			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
+		})
+		// the routes of an organization: its administrators
+		r.Group(func(r chi.Router) {
+			r.Use(s.adminOnly)
+			r.With(s.orgActive).Put("/v1/agents/{name}/connections/{c}/live", s.setLive(true))
+			r.Delete("/v1/agents/{name}/connections/{c}/live", s.setLive(false))
+			r.Get("/v1/organization/members", s.listMembers)
+			r.Post("/v1/organization/members", s.addMember)
+			r.Put("/v1/organization/members/{account}", s.setMemberRole)
+			r.Delete("/v1/organization/members/{account}", s.removeMember)
 			r.Get("/v1/entitlements/overrides", s.listOverrides)
 			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
 			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
@@ -273,10 +286,11 @@ func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, uuid.UUID, erro
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
-	org, err := account.OrgOf(ctx, s.Pool, id)
+	m, err := account.CallerOf(ctx, s.Pool, id, nil)
 	if err != nil {
 		return uuid.Nil, uuid.Nil, err
 	}
+	org := m.Org
 	s.service, s.serviceOrg = id, org
 	return id, org, nil
 }
@@ -287,7 +301,22 @@ func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, uuid.UUID, erro
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(callerCtx(r.Context()))
+		want, err := orgWanted(r)
+		if err != nil {
+			writeErrCode(w, http.StatusBadRequest, "org_mismatch", err.Error())
+			return
+		}
 		with := func(c Caller) {
+			// a request that names an organization of which the caller is no member finds nothing
+			// there; one that changes something names its organization when the caller has several
+			switch {
+			case c.notMember:
+				writeNotFound(w)
+				return
+			case want == nil && (c.forceOrg || c.Orgs > 1 && unsafeMethod(r.Method)):
+				writeErrCode(w, http.StatusBadRequest, "org_required", "the caller is a member of several organizations: name one in X-Charter-Org")
+				return
+			}
 			next.ServeHTTP(w, r.WithContext(tenant.With(context.WithValue(r.Context(), ctxKey{}, c), c.Org)))
 		}
 		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
@@ -295,35 +324,10 @@ func (s *Server) auth(next http.Handler) http.Handler {
 				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
 					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name}
 					if s.Pool != nil {
-						// a service token acts in the organization of the service account
-						id, org, err := s.serviceAccount(r.Context())
-						if err != nil {
-							s.Log.Error("service account", "err", err)
+						if err := s.tokenCaller(r.Context(), &c, want); err != nil {
+							s.Log.Error("token caller", "token", name, "err", err)
 							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
 							return
-						}
-						c.Org = org
-						if s.Platform[name] {
-							// a platform token acts as the service account
-							c.Account = id
-						}
-					}
-					if !s.Platform[name] && s.Pool != nil {
-						// a token with an owner acts as the account of its owner, read on every request:
-						// a binding taken away holds from the next one
-						id, err := s.accounts().TokenOwner(r.Context(), name)
-						if err != nil {
-							s.Log.Error("token owner", "err", err)
-							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
-							return
-						}
-						c.Account = id
-						if id != uuid.Nil {
-							if c.Org, err = account.OrgOf(r.Context(), s.Pool, id); err != nil {
-								s.Log.Error("token owner", "err", err)
-								writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
-								return
-							}
 						}
 					}
 					with(c)
@@ -359,6 +363,73 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	})
 }
 
+// orgWanted is the organization a request names (spec 022): X-Charter-Org, or ?org= – for a read,
+// which a link of a file in the UI makes without headers. Both and different is an error; a value that
+// is no id names no organization of the caller, and finds nothing.
+func orgWanted(r *http.Request) (*uuid.UUID, error) {
+	h, q := r.Header.Get("X-Charter-Org"), ""
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		q = r.URL.Query().Get("org")
+	}
+	if h != "" && q != "" && h != q {
+		return nil, errors.New("X-Charter-Org and ?org= name different organizations")
+	}
+	v := h
+	if v == "" {
+		v = q
+	}
+	if v == "" {
+		return nil, nil
+	}
+	id, err := uuid.Parse(v)
+	if err != nil {
+		id = uuid.UUID{0xff} // no organization has it: not a member
+	}
+	return &id, nil
+}
+
+// tokenCaller is who a bearer token is and where the request works. A platform token is the service
+// account; a token with an owner is the account of its owner, read on every request (a binding taken
+// away holds from the next one); either works in a membership of its account (charter_caller). A
+// service token works in the organization of the agents it is listed for (the one named, when they are
+// of several), else in the one of the service account.
+func (s *Server) tokenCaller(ctx context.Context, c *Caller, want *uuid.UUID) error {
+	service, serviceOrg, err := s.serviceAccount(ctx)
+	if err != nil {
+		return err
+	}
+	if s.Platform[c.Token] {
+		c.Account = service
+	} else if c.Account, err = s.accounts().TokenOwner(ctx, c.Token); err != nil {
+		return err
+	}
+	if c.Account != uuid.Nil {
+		m, err := account.CallerOf(ctx, s.Pool, c.Account, want)
+		if err != nil {
+			return err
+		}
+		c.Org, c.OrgRole, c.Orgs, c.notMember = m.Org, m.Role, m.Orgs, want != nil && !m.Found
+		return nil
+	}
+	orgs, err := s.accounts().TokenOrgs(ctx, c.Token)
+	if err != nil {
+		return err
+	}
+	switch {
+	case want != nil:
+		c.Org, c.notMember = *want, !slices.Contains(orgs, *want) && !(len(orgs) == 0 && *want == serviceOrg)
+	case len(orgs) == 1:
+		c.Org = orgs[0]
+	case len(orgs) > 1:
+		c.Orgs = len(orgs) // every request names its organization
+		c.forceOrg = true
+	default:
+		c.Org = serviceOrg
+	}
+	c.Orgs = max(c.Orgs, len(orgs))
+	return nil
+}
+
 // platformOnly lets in the platform team only: its tokens, sessions and group. A system token
 // outside CHARTER_PLATFORM is turned away too.
 func (s *Server) platformOnly(next http.Handler) http.Handler {
@@ -390,17 +461,46 @@ func systemOnly(next http.Handler) http.Handler {
 	})
 }
 
-// scope is what the caller sees: the platform everything, a person or a token with an owner the
-// agents of the account, a service token nothing.
+// scope is what the caller sees in the organization of the request: an administrator everything, a
+// person or a token with an owner the agents of the account, a service token nothing. The operator of
+// the installation administers the default organization, its own; elsewhere it is what its
+// membership says (spec 022, A52).
 func (s *Server) scope(ctx context.Context) access.Scope {
 	c := who(ctx)
+	var sc access.Scope
 	switch {
-	case s.platform(ctx):
-		return access.ForPlatform(c.Account).In(c.Org)
+	case s.admin(ctx):
+		sc = access.ForAdmin(c.Account)
 	case c.Account != uuid.Nil:
-		return access.ForAccount(c.Account).In(c.Org)
+		sc = access.ForAccount(c.Account)
+	default:
+		sc = access.ForService(c.Token)
 	}
-	return access.ForService(c.Token).In(c.Org)
+	if s.platform(ctx) {
+		sc = sc.AsOperator()
+	}
+	return sc.In(c.Org)
+}
+
+// admin says whether the caller administers the organization of the request: its role there, or the
+// operator in the default organization.
+func (s *Server) admin(ctx context.Context) bool {
+	c := who(ctx)
+	if c.Org == uuid.Nil {
+		return false
+	}
+	return c.OrgRole == "admin" || s.platform(ctx) && c.Org == access.DefaultOrg
+}
+
+// adminOnly lets in the administrators of the organization of the request.
+func (s *Server) adminOnly(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !s.admin(r.Context()) {
+			writeErrCode(w, http.StatusForbidden, "forbidden", "for the administrators of the organization")
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // intake is who hands runs in: the scope of the caller and its bearer token.
@@ -411,7 +511,7 @@ func (s *Server) intake(ctx context.Context) *run.Intake {
 // notService turns a service token away: it owns no agents and reads nothing.
 func (s *Server) notService(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sc := s.scope(r.Context()); !sc.Platform() && sc.Account() == uuid.Nil {
+		if sc := s.scope(r.Context()); !sc.Admin() && sc.Account() == uuid.Nil {
 			writeErrCode(w, http.StatusForbidden, "forbidden", "a service token hands runs in and reads nothing")
 			return
 		}
@@ -581,11 +681,11 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// a token of the core answers as a system: an access with approval: required waits for a person
 	by := caller(r.Context())
-	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Platform()}
+	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Admin()}
 	if req.Decision == "approve" {
 		// a publication of a package: the creator of the object or the platform confirms it, over an
 		// existing agent only its owner or the platform
-		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Platform(), who(r.Context()).Kind == KindPerson); err != nil {
+		if err := s.Engine.CheckPublish(r.Context(), waitID, sc.Account(), sc.Admin(), who(r.Context()).Kind == KindPerson); err != nil {
 			var pe *run.PublishError
 			if errors.As(err, &pe) {
 				writeErrCode(w, http.StatusForbidden, pe.Code, pe.Error())
@@ -639,19 +739,41 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	default:
 		acct = map[string]any{"id": c.Account, "username": c.Name, "name": c.FullName, "email": c.Email}
 	}
-	// the organization the caller acts in (spec 021); none for a caller outside any
+	// the organizations of the account and the one the request works in (spec 022): none for a caller
+	// that is no member of any (the UI says to ask for an invitation)
+	orgs := []account.Org{}
+	if c.Account != uuid.Nil {
+		var err error
+		if orgs, err = s.accounts().Orgs(r.Context(), c.Account); err != nil {
+			s.Log.Error("me", "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+	}
 	var org any
-	if c.Org != uuid.Nil {
+	role := ""
+	if s.admin(r.Context()) {
+		role = account.RoleAdmin
+	} else if c.Org != uuid.Nil {
+		role = account.RoleMember
+	}
+	for _, o := range orgs {
+		if o.ID == c.Org {
+			org = map[string]any{"id": o.ID, "name": o.Name, "slug": o.Slug, "role": role}
+		}
+	}
+	if org == nil && c.Org != uuid.Nil && c.Account == uuid.Nil { // a service token: the organization of its agents
 		name, err := s.accounts().OrgName(r.Context(), c.Org)
 		if err != nil {
 			s.Log.Error("me", "err", err)
 			writeErr(w, http.StatusInternalServerError, "internal error")
 			return
 		}
-		org = map[string]any{"id": c.Org, "name": name}
+		org = map[string]any{"id": c.Org, "name": name, "role": role}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
-		"platform": s.platform(r.Context()), "organization": org})
+		"platform": s.platform(r.Context()), "operator": s.platform(r.Context()), "organizations": orgs,
+		"organization": org, "role": nilIfEmpty(role)})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

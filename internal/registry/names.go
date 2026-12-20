@@ -80,7 +80,7 @@ func CheckName(ctx context.Context, q interface {
 // CheckName is CheckName for a caller: the platform publishes over any agent, an account its own.
 // owner is the account a new agent would go to.
 func (s *Store) CheckName(ctx context.Context, scope access.Scope, name string, owner uuid.UUID, keys ToolKeys) (Name, error) {
-	return CheckName(ctx, s.Pool, name, owner, scope.Platform(), keys)
+	return CheckName(ctx, s.Pool, name, owner, scope.Admin(), keys)
 }
 
 // Publish stores a version published through the API and checks, in the same transaction, that the
@@ -97,11 +97,11 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 		return "", err
 	}
 	// a publication of the platform grants the connections as they declare; of an owner, nothing
-	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: scope.Platform(), GrantBy: by, PublishedBy: by.Name, Files: files, Points: s.Points})
+	id, err := ApplySourceTx(ctx, tx, a, version, gitSHA, sourceDigest, stored, Origin{Grant: scope.Admin(), GrantBy: by, PublishedBy: by.Name, Files: files, Points: s.Points})
 	if err != nil {
 		return "", err
 	}
-	if _, err := CheckName(ctx, tx, a.Name, a.OwnerID, scope.Platform(), nil); err != nil {
+	if _, err := CheckName(ctx, tx, a.Name, a.OwnerID, scope.Admin(), nil); err != nil {
 		return "", err
 	}
 	if err := audit.Write(ctx, tx, by, "package.publish", a.Name,

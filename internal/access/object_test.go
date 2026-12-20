@@ -48,7 +48,7 @@ func TestObjectSeenIsObjectVisible(t *testing.T) {
 		scope access.Scope
 		want  []string
 	}{
-		{"platform", access.ForPlatform(uuid.Nil), []string{"member", "none", "own", "person-only"}},
+		{"platform", access.ForAdmin(uuid.Nil), []string{"member", "none", "own", "person-only"}},
 		{"alice", access.ForAccount(alice), []string{"own"}},
 		{"bob", access.ForAccount(bob), []string{"member", "none", "person-only"}},
 		{"carol", access.ForAccount(carol), []string{"member"}},
@@ -92,7 +92,7 @@ func TestObjectSeenIsObjectVisible(t *testing.T) {
 			t.Errorf("%s: ObjectVisible %v, ObjectSeen %v, want %v", sc.name, visible, listed, sc.want)
 		}
 	}
-	if err := access.ObjectVisible(ctx, pool, access.ForPlatform(uuid.Nil), "not-a-uuid"); !errors.Is(err, access.ErrNotFound) {
+	if err := access.ObjectVisible(ctx, pool, access.ForAdmin(uuid.Nil), "not-a-uuid"); !errors.Is(err, access.ErrNotFound) {
 		t.Errorf("not a uuid: %v", err)
 	}
 }

@@ -8,7 +8,6 @@ import (
 	"errors"
 	"fmt"
 	"github.com/charterhq/charter/internal/access"
-	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/entitlement"
 	"io/fs"
 	"path"
@@ -26,6 +25,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/skills"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Limits of a package published from an object: it is written by a model and kept in the object's
@@ -443,13 +443,10 @@ func (p *Publisher) entitled(ctx context.Context, q pgx.Tx, pub run.Publication,
 	if !p.Points.Checks() {
 		return nil
 	}
-	org := access.DefaultOrg
-	if pub.Owner != uuid.Nil {
-		o, err := account.OrgOf(ctx, q, pub.Owner)
-		if err != nil {
-			return err
-		}
-		org = o
+	// the agent goes to the organization of the work (spec 022): the run of the builder or the request
+	org := tenant.Org(ctx)
+	if org == uuid.Nil {
+		org = access.DefaultOrg
 	}
 	s := entitlement.Subject{Org: org, Account: pub.Owner, Admin: pub.Platform, Agent: name}
 	names := []entitlement.Name{entitlement.AgentsPublish}

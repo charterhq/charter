@@ -102,7 +102,7 @@ func TestLimitsUnderRace(t *testing.T) {
 		}
 		engines[i] = e
 	}
-	platform := &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	platform := &run.Intake{Scope: access.ForAdmin(people["alice"])}
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": advise}})
 	var mu sync.Mutex
 	passed := map[string]int{}
@@ -155,7 +155,7 @@ func TestTokensLimit(t *testing.T) {
 	res := entitlementtest.NewResolver()
 	res.Limit("models.tokens", limitOf(100, entitlement.PerOrg, entitlement.Day))
 	eng, pool, _ := startEntitled(t, []string{`{"summary":"s"}`}, res)
-	platform := &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	platform := &run.Intake{Scope: access.ForAdmin(people["alice"])}
 	env := envelope("t1", "o1")
 	env.Intake = platform
 	if _, _, err := eng.Accept(ctx, "alert-triage", "triage", env); err != nil {

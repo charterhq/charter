@@ -104,4 +104,4 @@ func ids(f journal.Feed) []string {
 }
 
 // everything is the scope of the platform: the tests of the journal read every run.
-var everything = access.ForPlatform(uuid.Nil)
+var everything = access.ForAdmin(uuid.Nil)

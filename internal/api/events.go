@@ -227,7 +227,8 @@ func (s *Server) stillVisible(r *http.Request, id string) bool {
 		if err != nil {
 			return false
 		}
-		if c, err = sessionLookup(ctx, s.Pool, s.OIDC, s.Log, ck.Value, func(time.Duration) {}); err != nil {
+		org := c.Org // the stream stays in its organization: a person no more its member sees nothing
+		if c, err = sessionLookup(ctx, s.Pool, s.OIDC, s.Log, ck.Value, &org, func(time.Duration) {}); err != nil || c.notMember {
 			return false
 		}
 		ctx = context.WithValue(ctx, ctxKey{}, c)

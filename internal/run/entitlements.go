@@ -10,11 +10,12 @@ import (
 )
 
 // agentSubject is the subject an action of agent acts as: the organization and the owner of the
-// agent, the platform role of the owner as the core gives it (groups of a provider are not seen here).
+// agent, whether the owner administers the organization (spec 022: the role of a member).
 func agentSubject(ctx context.Context, q Querier, agent string) (entitlement.Subject, error) {
 	s := entitlement.Subject{Agent: agent}
-	err := q.QueryRow(ctx, `SELECT a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)
-		FROM agents a WHERE a.name = $1`, agent).Scan(&s.Org, &s.Account, &s.Admin)
+	err := q.QueryRow(ctx, `SELECT a.org_id, a.owner_id,
+		       EXISTS (SELECT 1 FROM organization_members m WHERE m.account_id = a.owner_id AND m.org_id = a.org_id AND m.role = 'admin')
+		FROM agents a WHERE a.name = $1 AND a.org_id = charter_org()`, agent).Scan(&s.Org, &s.Account, &s.Admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrAgentNotFound
 	}

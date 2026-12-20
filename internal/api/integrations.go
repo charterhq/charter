@@ -116,7 +116,7 @@ func (s *Server) integrationAccess(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	if !sc.Platform() {
+	if !sc.Admin() {
 		v = v.ForOwner()
 	}
 	writeJSON(w, http.StatusOK, v)

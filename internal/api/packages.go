@@ -28,7 +28,7 @@ import (
 func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	who, sc := caller(ctx), s.scope(ctx)
-	if !sc.Platform() && sc.Account() == uuid.Nil {
+	if !sc.Admin() && sc.Account() == uuid.Nil {
 		writeErrCode(w, http.StatusForbidden, "forbidden", "a service token does not publish packages")
 		return
 	}
@@ -174,7 +174,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 // platform the account it names in ?owner= (uuid.Nil when it names none). Only the platform names one.
 func (s *Server) packageOwner(w http.ResponseWriter, r *http.Request, sc access.Scope) (uuid.UUID, bool) {
 	ref := r.URL.Query().Get("owner")
-	if !sc.Platform() {
+	if !sc.Admin() {
 		if ref != "" && ref != sc.Account().String() {
 			writeErrCode(w, http.StatusForbidden, "forbidden", "only the platform names the owner of a new agent")
 			return uuid.Nil, false

@@ -14,7 +14,12 @@ import (
 // Scope is what a caller sees. The zero value sees nothing: a store that got no scope returns
 // nothing rather than everything. Only internal/api builds a scope (a test reads the sources).
 type Scope struct {
+	// platform: an administrator of the organization, who sees and changes everything in it (spec 022:
+	// a role of a member; a platform token and the operator in the default organization too)
 	platform bool
+	// operator: the operator of the installation – its routes (integrations, secrets, accounts,
+	// tokens), not more of an organization
+	operator bool
 	// org is the organization the scope lives in: nothing of another organization is seen, the
 	// platform included
 	org uuid.UUID
@@ -25,9 +30,9 @@ type Scope struct {
 	token   string
 }
 
-// ForPlatform is the platform: it sees and changes everything. account is who acts (the service
-// account for a platform token).
-func ForPlatform(account uuid.UUID) Scope {
+// ForAdmin is an administrator of the organization: it sees and changes everything there. account is
+// who acts (the service account for a platform token).
+func ForAdmin(account uuid.UUID) Scope {
 	return Scope{platform: true, account: account, org: DefaultOrg}
 }
 
@@ -54,8 +59,18 @@ func (s Scope) In(org uuid.UUID) Scope {
 // Org is the organization of the scope.
 func (s Scope) Org() uuid.UUID { return s.org }
 
-// Platform says whether the scope sees everything of its organization.
-func (s Scope) Platform() bool { return s.platform }
+// Admin says whether the scope sees everything of its organization: an administrator of it.
+func (s Scope) Admin() bool { return s.platform }
+
+// AsOperator is the scope of the operator of the installation as well.
+func (s Scope) AsOperator() Scope {
+	s.operator = true
+	return s
+}
+
+// Operator says whether the scope is of the operator of the installation: its routes, not more of an
+// organization than Admin.
+func (s Scope) Operator() bool { return s.operator }
 
 // Owners are the accounts whose agents the scope sees; empty for the platform (it sees all) and for
 // a service token (it sees none).

@@ -26,7 +26,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	who, sc := caller(r.Context()), s.scope(r.Context())
 	// a case spends the model of the installation: a platform token or a token with an owner, never a
 	// service token
-	if !sc.Platform() && sc.Account() == uuid.Nil {
+	if !sc.Admin() && sc.Account() == uuid.Nil {
 		writeErr(w, http.StatusForbidden, "a service token does not evaluate packages")
 		return
 	}

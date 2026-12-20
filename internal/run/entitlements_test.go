@@ -51,7 +51,7 @@ func isDenied(err error, name string) bool {
 // action it guards is refused; names outside this package are covered where their action lives.
 func TestEveryEntitlementCanBeTurnedOff(t *testing.T) {
 	ctx := tenant.Background()
-	platform := &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	platform := &run.Intake{Scope: access.ForAdmin(people["alice"])}
 	rows := map[string]func(t *testing.T, res *entitlementtest.Resolver){
 		"runs.start": func(t *testing.T, res *entitlementtest.Resolver) {
 			eng, pool, _ := startEntitled(t, []string{`{"summary":"s"}`}, res)
@@ -147,7 +147,7 @@ func TestStartSwitchBeforeTokenLimit(t *testing.T) {
 	res.Disable("runs.start")
 	res.Limit("models.tokens", entitlement.Limit{N: 0, Period: entitlement.Day, Per: entitlement.PerOrg})
 	env := envelope("o1", "o1")
-	env.Intake = &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	env.Intake = &run.Intake{Scope: access.ForAdmin(people["alice"])}
 	_, _, err := eng.Accept(ctx, "alert-triage", "triage", env)
 	var d *entitlement.Denied
 	if !errors.As(err, &d) || d.Entitlement != "runs.start" || d.Reason != "disabled" {

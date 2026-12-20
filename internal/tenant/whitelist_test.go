@@ -20,6 +20,8 @@ var allowed = map[string][]string{
 		"internal/run/intake.go", // IntakeLookup: the organization of the agent a message or a button is for
 		"internal/api/status.go", // Installation: the number of organizations in the status
 		"internal/testdb/testdb.go",
+		"internal/account/members.go",    // Login, Installation: an account added by its administrator, the organizations of the operator
+		"internal/account/tokens.go",     // Login: the organizations of a caller
 		"internal/api/auth.go",           // Login: the caller of a request and a login, before an organization
 		"internal/entitlement/orgs.go",   // Startup: the limits of every organization
 		"internal/integration/live.go",   // Startup: the registry with the accesses of every organization
@@ -46,9 +48,11 @@ var allowed = map[string][]string{
 		"internal/api/api.go",         // /healthz pings the pool
 		"internal/api/events.go",      // LISTEN of the events of objects
 		"internal/scripts/service.go", // LISTEN of the calls of scripts
+		"internal/account/members.go", // the role of the core in the database, for not_pool_ready
 	},
 	"With": {
 		"internal/api/api.go",       // a request works in the organization of its caller
+		"internal/api/operator.go",  // the operator sets the state of an organization it is no member of
 		"internal/run/intake.go",    // a message works in the organization of its agent
 		"internal/run/steps.go",     // a job of a step or a wait works in the organization of its run
 		"internal/run/canary.go",    // a job of canaries works in the organization of the agent

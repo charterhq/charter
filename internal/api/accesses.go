@@ -79,7 +79,7 @@ func (s *Server) draftOf(w http.ResponseWriter, r *http.Request, objectID string
 		return accesses.Target{}, false
 	}
 	ctx := r.Context()
-	platform := s.scope(ctx).Platform()
+	platform := s.scope(ctx).Admin()
 	d, err := s.Engine.DraftPackage(ctx, objectID)
 	var pe *run.PublishError
 	switch {

@@ -21,7 +21,8 @@ const (
 	classAgent    routeClass = "agent"    // the owner of the agent or the platform
 	classObject   routeClass = "object"   // the owner of the agent, a member of the object or the platform
 	classApplier  routeClass = "applier"  // the platform or CHARTER_REGISTRY_APPLIERS
-	classPlatform routeClass = "platform" // the platform only
+	classOperator routeClass = "operator" // the operator of the installation only (spec 022)
+	classAdmin    routeClass = "admin"    // the administrators of the organization of the request
 )
 
 // routeTable is every route of the API with its class. A route the router serves and the table does
@@ -40,15 +41,15 @@ var routeTable = map[string]routeClass{
 	"GET /v1/me":                              classOwn,
 	"GET /v1/entitlements":                    classOwn,
 	"GET /v1/organization":                    classOwn,
-	"GET /v1/status":                          classPlatform,
-	"GET /v1/accounts":                        classPlatform,
-	"PUT /v1/accounts/{id}/platform":          classPlatform,
-	"DELETE /v1/accounts/{id}/platform":       classPlatform,
-	"PUT /v1/tokens/{name}/owner":             classPlatform,
-	"DELETE /v1/tokens/{name}/owner":          classPlatform,
-	"GET /v1/tokens/{name}/agents":            classPlatform,
-	"PUT /v1/tokens/{name}/agents/{agent}":    classPlatform,
-	"DELETE /v1/tokens/{name}/agents/{agent}": classPlatform,
+	"GET /v1/status":                          classOperator,
+	"GET /v1/accounts":                        classOperator,
+	"PUT /v1/accounts/{id}/platform":          classOperator,
+	"DELETE /v1/accounts/{id}/platform":       classOperator,
+	"PUT /v1/tokens/{name}/owner":             classOperator,
+	"DELETE /v1/tokens/{name}/owner":          classOperator,
+	"GET /v1/tokens/{name}/agents":            classOperator,
+	"PUT /v1/tokens/{name}/agents/{agent}":    classOperator,
+	"DELETE /v1/tokens/{name}/agents/{agent}": classOperator,
 
 	"POST /v1/launches/{source}":                           classAccept,
 	"POST /v1/hooks/{agent}/{connection}/{source}":         classAccept,
@@ -63,9 +64,9 @@ var routeTable = map[string]routeClass{
 	"GET /v1/agents/{name}/flow":                     classOwn,
 	"GET /v1/agents/{name}/versions":                 classOwn,
 	"GET /v1/agents/{name}/versions/{version}/files": classOwn,
-	"POST /v1/agents/{name}/transfer":                classPlatform,
-	"PUT /v1/agents/{name}/connections/{c}/live":     classPlatform,
-	"DELETE /v1/agents/{name}/connections/{c}/live":  classPlatform,
+	"POST /v1/agents/{name}/transfer":                classOperator,
+	"PUT /v1/agents/{name}/connections/{c}/live":     classAdmin,
+	"DELETE /v1/agents/{name}/connections/{c}/live":  classAdmin,
 	"POST /v1/agents/{name}/pause":                   classAgent,
 	"POST /v1/agents/{name}/stop":                    classAgent,
 	"PATCH /v1/agents/{name}":                        classAgent,
@@ -74,7 +75,7 @@ var routeTable = map[string]routeClass{
 	"GET /v1/runs/{id}":                              classOwn,
 	"POST /v1/runs/{id}/cancel":                      classAgent,
 	"POST /v1/packages":                              classOwn,
-	"DELETE /v1/skills/snapshots":                    classPlatform,
+	"DELETE /v1/skills/snapshots":                    classOperator,
 	"POST /v1/eval":                                  classOwn,
 	"POST /v1/waits/{id}/resolve":                    classObject,
 
@@ -95,19 +96,27 @@ var routeTable = map[string]routeClass{
 	"POST /v1/accesses/{name}/{integration}/check":   classAgent,
 	"POST /v1/accesses/{name}/{integration}/consent": classAgent,
 	"GET /v1/accesses/{name}/{integration}/preview":  classAgent,
-	"GET /v1/integrations/servers":                   classPlatform,
-	"GET /v1/integrations/events":                    classPlatform,
+	"GET /v1/integrations/servers":                   classOperator,
+	"GET /v1/integrations/events":                    classOperator,
 	"POST /v1/integrations/apply":                    classApplier,
 
-	"GET /v1/secrets":                          classPlatform,
-	"GET /v1/secrets/{name}":                   classPlatform,
-	"PUT /v1/secrets/{name}/value":             classPlatform,
-	"DELETE /v1/secrets/{name}/value":          classPlatform,
-	"GET /v1/entitlements/overrides":           classPlatform,
-	"PUT /v1/entitlements/overrides/{name}":    classPlatform,
-	"DELETE /v1/entitlements/overrides/{name}": classPlatform,
-	"PUT /v1/organization/state":               classPlatform,
-	"POST /v1/secrets/rekey":                   classPlatform,
+	"GET /v1/secrets":                          classOperator,
+	"GET /v1/secrets/{name}":                   classOperator,
+	"PUT /v1/secrets/{name}/value":             classOperator,
+	"DELETE /v1/secrets/{name}/value":          classOperator,
+	"GET /v1/entitlements/overrides":           classAdmin,
+	"PUT /v1/entitlements/overrides/{name}":    classAdmin,
+	"DELETE /v1/entitlements/overrides/{name}": classAdmin,
+	"PUT /v1/organization/state":               classAdmin,
+	"POST /v1/secrets/rekey":                   classOperator,
+
+	"GET /v1/operator/organizations":            classOperator,
+	"POST /v1/operator/organizations":           classOperator,
+	"PUT /v1/operator/organizations/{id}/state": classOperator,
+	"GET /v1/organization/members":              classAdmin,
+	"POST /v1/organization/members":             classAdmin,
+	"PUT /v1/organization/members/{account}":    classAdmin,
+	"DELETE /v1/organization/members/{account}": classAdmin,
 
 	"POST /v1/agents/{agent}/objects":                                classOwn,
 	"GET /v1/agents/{agent}/objects":                                 classOwn,

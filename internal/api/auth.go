@@ -62,9 +62,16 @@ type Caller struct {
 	// Token is the name of the token: of a bearer caller, or of the platform token a session was
 	// opened with; empty for a person.
 	Token string `json:"-"`
-	// Org is the organization the caller acts in: of its account, of the service account for a
-	// service token; uuid.Nil sees nothing.
-	Org uuid.UUID `json:"-"`
+	// Org is the organization the request works in (spec 022): the one X-Charter-Org names if the
+	// caller is its member, else the one its account joined first; uuid.Nil sees nothing. OrgRole is
+	// the role there (admin, member), Orgs how many organizations the account is a member of.
+	Org     uuid.UUID `json:"-"`
+	OrgRole string    `json:"-"`
+	Orgs    int       `json:"-"`
+	// notMember: the request named an organization of which the caller is no member
+	notMember bool
+	// forceOrg: a service token of agents of several organizations names one on every request
+	forceOrg bool
 	// role is the platform role of the person's account, given in the core; read with the session,
 	// so a role taken away holds from the next request
 	role bool
@@ -336,22 +343,22 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 	if err != nil {
 		return uuid.Nil, err
 	}
-	// members.add: a new account joined its organization (a trigger) in this transaction; a refusal
-	// takes the whole login back, so a refused person leaves no account behind (spec 021)
-	if created && s.Points.Checks() {
-		org, err := account.OrgOf(ctx, tx, a.ID)
-		if err != nil {
-			return uuid.Nil, err
-		}
-		if err := s.Points.Do(ctx, tx, entitlement.MembersAdd, entitlement.Subject{Org: org, Account: a.ID}); err != nil {
+	// members.add: a new account joined its organization (a trigger, while the installation has one)
+	// in this transaction; a refusal takes the whole login back, so a refused person leaves no account
+	// behind (spec 021)
+	var joined account.Membership
+	if created && (s.Points.Checks() || s.Points.Subscribed()) {
+		if joined, err = account.CallerOf(ctx, tx, a.ID, nil); err != nil {
 			return uuid.Nil, err
 		}
 	}
-	if created && s.Points.Subscribed() {
-		org, err := account.OrgOf(ctx, tx, a.ID)
-		if err != nil {
+	if created && joined.Found && s.Points.Checks() {
+		if err := s.Points.Do(ctx, tx, entitlement.MembersAdd, entitlement.Subject{Org: joined.Org, Account: a.ID}); err != nil {
 			return uuid.Nil, err
 		}
+	}
+	if created && joined.Found && s.Points.Subscribed() {
+		org := joined.Org
 		if err := s.Points.Emit(ctx, tx, entitlement.Event{Key: "member:" + a.ID.String() + ":add", Org: org,
 			Action: entitlement.EventMembersAdd, Account: a.ID, Quantities: map[string]float64{"n": 1}}); err != nil {
 			return uuid.Nil, err
@@ -414,20 +421,26 @@ var errNoSession = errors.New("no session")
 // logged out at the provider) or a token for someone else ends the session; a provider that is down
 // or answers with an error leaves the session on its last groups and is asked again next time.
 func (s *Server) session(w http.ResponseWriter, r *http.Request, cookie string) (Caller, error) {
-	return sessionLookup(r.Context(), s.Pool, s.OIDC, s.Log, cookie, func(ttl time.Duration) { s.setCookie(w, cookie, ttl) })
+	want, _ := orgWanted(r)
+	return sessionLookup(r.Context(), s.Pool, s.OIDC, s.Log, cookie, want, func(ttl time.Duration) { s.setCookie(w, cookie, ttl) })
 }
 
-func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.Logger, cookie string, touched func(time.Duration)) (Caller, error) {
+// sessionLookup finds the person of a session and, in the same query, the organization the request
+// works in (charter_caller): want if the person is its member.
+func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.Logger, cookie string, want *uuid.UUID, touched func(time.Duration)) (Caller, error) {
 	id := sessionID(cookie)
 	c := Caller{Kind: KindPerson}
 	var org *uuid.UUID
+	var role *string
+	var orgs *int
 	var subject, refresh string
 	var refreshedAt, seenAt time.Time
 	err := pool.QueryRow(ctx, `SELECT s.person, s.subject, s.name, s.email, s.groups, s.refresh_token, s.refreshed_at, s.last_seen_at,
 			s.account_id, s.token_name, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = s.account_id),
-			(SELECT m.org_id FROM organization_members m WHERE m.account_id = s.account_id ORDER BY m.joined_at, m.org_id LIMIT 1)
-		FROM sessions s WHERE s.id = $1 AND s.expires_at > now()`, id).
-		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role, &org)
+			cc.org, cc.role, cc.orgs
+		FROM sessions s LEFT JOIN LATERAL charter_caller(s.account_id, $2) cc ON true
+		WHERE s.id = $1 AND s.expires_at > now()`, id, want).
+		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role, &org, &role, &orgs)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, errNoSession
 	}
@@ -435,7 +448,9 @@ func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.L
 		return Caller{}, err
 	}
 	if org != nil {
-		c.Org = *org
+		c.Org, c.OrgRole, c.Orgs = *org, *role, *orgs
+	} else if want != nil {
+		c.notMember = true
 	}
 	now := time.Now()
 	// a session of a platform token has no refresh token and no groups to take again

@@ -49,7 +49,7 @@ func ObjectSeen(o string, arg func(any) string, scope Scope) string {
 	if scope.org == uuid.Nil {
 		return "false"
 	}
-	if scope.Platform() {
+	if scope.Admin() {
 		return RowSeen(o, arg, scope)
 	}
 	if len(scope.owners) == 0 && scope.Account() == uuid.Nil {

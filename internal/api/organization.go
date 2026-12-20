@@ -2,12 +2,15 @@ package api
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"strings"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/entitlement"
 )
 
@@ -57,31 +60,37 @@ func (s *Server) organization(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
-// putOrgState: PUT /v1/organization/state {state, reason} – the platform pauses (read_only), stops or
-// brings back its organization. A stop cuts what asks the model now and closes the open waits.
+// putOrgState: PUT /v1/organization/state {state, reason} – an administrator pauses (read_only), stops
+// or brings back its organization. A stop cuts what asks the model now and closes the open waits.
 func (s *Server) putOrgState(w http.ResponseWriter, r *http.Request) {
+	if org, ok := s.setOrgState(w, r, orgOf(r.Context())); ok {
+		s.writeOrganization(w, r, org)
+	}
+}
+
+// setOrgState reads {state, reason} and sets it on org; false after an answer of a refusal.
+func (s *Server) setOrgState(w http.ResponseWriter, r *http.Request, org uuid.UUID) (uuid.UUID, bool) {
 	var req struct {
 		State  entitlement.State `json:"state"`
 		Reason string            `json:"reason"`
 	}
 	if !readJSON(w, r, &req) {
-		return
+		return org, false
 	}
 	req.Reason = strings.TrimSpace(req.Reason)
 	switch {
 	case !req.State.Valid():
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_state", "state is active, read_only or stopped")
-		return
+		return org, false
 	case req.State != entitlement.Active && req.Reason == "":
 		writeErrCode(w, http.StatusUnprocessableEntity, "reason_required", "a state other than active needs a reason")
-		return
+		return org, false
 	}
 	ctx := r.Context()
-	org := orgOf(ctx)
 	if err := s.overrides().SetState(ctx, org, actor(ctx), req.State, req.Reason); err != nil {
 		s.Log.Error("organization state", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
+		return org, false
 	}
 	if req.State == entitlement.Stopped && s.Engine != nil {
 		if _, err := s.Engine.StopOrg(ctx, org, req.Reason); err != nil {
@@ -89,7 +98,18 @@ func (s *Server) putOrgState(w http.ResponseWriter, r *http.Request) {
 			s.Log.Warn("organization stopped, runs not cut yet", "err", err)
 		}
 	}
-	s.organization(w, r)
+	return org, true
+}
+
+// writeOrganization answers with organization org as GET /v1/organization shows it.
+func (s *Server) writeOrganization(w http.ResponseWriter, r *http.Request, org uuid.UUID) {
+	out, err := s.orgInfo(r.Context(), org)
+	if err != nil {
+		s.Log.Error("organization", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // orgActive refuses an action that manages agents in an organization that is read only or stopped:
@@ -102,4 +122,84 @@ func (s *Server) orgActive(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// listMembers: GET /v1/organization/members – the members of the organization of the request with
+// their roles; its administrators.
+func (s *Server) listMembers(w http.ResponseWriter, r *http.Request) {
+	ms, err := s.accounts().Members(r.Context(), orgOf(r.Context()))
+	if err != nil {
+		s.Log.Error("members", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"members": ms})
+}
+
+// addMember: POST /v1/organization/members {issuer, subject, username, role} – a person becomes a
+// member, or a member gets the role. 204 whether the account existed or not: the answer tells nothing
+// of the accounts of the installation.
+func (s *Server) addMember(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		account.Person
+		Role string `json:"role"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Role == "" {
+		req.Role = account.RoleMember
+	}
+	req.Person = s.person(req.Person)
+	switch err := s.accounts().AddMember(r.Context(), orgOf(r.Context()), req.Person, req.Role, actor(r.Context())); {
+	case errors.Is(err, account.ErrBadRole), errors.Is(err, account.ErrNoPerson):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_member", err.Error())
+	case err != nil:
+		s.Log.Error("add member", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// setMemberRole: PUT /v1/organization/members/{account} {role}.
+func (s *Server) setMemberRole(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Role string `json:"role"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	id, err := uuid.Parse(chi.URLParam(r, "account"))
+	if err != nil {
+		writeNotFound(w)
+		return
+	}
+	s.memberChanged(w, r, s.accounts().SetRole(r.Context(), orgOf(r.Context()), id, req.Role, actor(r.Context())))
+}
+
+// removeMember: DELETE /v1/organization/members/{account}.
+func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
+	id, err := uuid.Parse(chi.URLParam(r, "account"))
+	if err != nil {
+		writeNotFound(w)
+		return
+	}
+	s.memberChanged(w, r, s.accounts().RemoveMember(r.Context(), orgOf(r.Context()), id, actor(r.Context())))
+}
+
+func (s *Server) memberChanged(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case errors.Is(err, account.ErrNotMember):
+		writeNotFound(w)
+	case errors.Is(err, account.ErrLastAdmin):
+		writeErrCode(w, http.StatusConflict, "last_admin", err.Error())
+	case errors.Is(err, account.ErrBadRole):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_member", err.Error())
+	case err != nil:
+		s.Log.Error("member", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+	default:
+		w.WriteHeader(http.StatusNoContent)
+	}
 }

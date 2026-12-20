@@ -27,7 +27,7 @@ type customPlans struct{}
 // whole window of the organization through its index instead of the few agents of the owner (spec 022,
 // bench.md). The platform reads its organization whole, its generic plans hold.
 func (s *Scoped) plan(ctx context.Context) context.Context {
-	if s.scope.Platform() {
+	if s.scope.Admin() {
 		return ctx
 	}
 	return context.WithValue(ctx, customPlans{}, true)
@@ -38,7 +38,7 @@ func (j *Reader) For(scope access.Scope) *Scoped { return &Scoped{j: j, scope: s
 
 // filter cuts f to the scope; the owner field is the platform's.
 func (s *Scoped) filter(f Filter) (Filter, error) {
-	if !s.scope.Platform() && (len(f.In["owner"]) > 0 || len(f.Out["owner"]) > 0) {
+	if !s.scope.Admin() && (len(f.In["owner"]) > 0 || len(f.Out["owner"]) > 0) {
 		return f, bad("bad_filter", "unknown filter %q", "owner")
 	}
 	sc := s.scope
@@ -80,7 +80,7 @@ func (s *Scoped) Facets(ctx context.Context, req FacetsRequest) (Facets, error) 
 		return Facets{}, err
 	}
 	req.Filter = f
-	if !s.scope.Platform() {
+	if !s.scope.Admin() {
 		if slices.Contains(req.Fields, "owner") {
 			return Facets{}, bad("bad_filter", "unknown field %q", "owner")
 		}

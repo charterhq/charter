@@ -29,7 +29,7 @@ func TestCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := eng.Catalog(tenant.Background(), access.ForPlatform(uuid.Nil))
+	c, err := eng.Catalog(tenant.Background(), access.ForAdmin(uuid.Nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -60,7 +60,7 @@ func TestCatalog(t *testing.T) {
 		"platform": {"a-demo", "alert-triage", "b-demo"},
 		"service":  {"alert-triage"},
 	} {
-		sc := map[string]access.Scope{"bob": access.ForAccount(bob), "platform": access.ForPlatform(uuid.Nil), "service": access.ForService("hook")}[scope]
+		sc := map[string]access.Scope{"bob": access.ForAccount(bob), "platform": access.ForAdmin(uuid.Nil), "service": access.ForService("hook")}[scope]
 		c, err := eng.Catalog(ctx, sc)
 		if err != nil {
 			t.Fatal(err)

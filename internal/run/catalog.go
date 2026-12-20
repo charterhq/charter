@@ -138,7 +138,7 @@ var dataClasses = []string{"public", "internal", "confidential", "personal"}
 // Catalog reads what the installation can run now, with the agents scope sees and the agents of the
 // service account.
 func (e *Engine) Catalog(ctx context.Context, scope access.Scope) (Catalog, error) {
-	return e.listCatalog(ctx, catalogArea{org: scope.Org(), all: scope.Platform(), owners: scope.Owners()})
+	return e.listCatalog(ctx, catalogArea{org: scope.Org(), all: scope.Admin(), owners: scope.Owners()})
 }
 
 func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, error) {

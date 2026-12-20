@@ -36,7 +36,7 @@ import (
 
 // everything is the scope of the platform: the generator measures reads over every run.
 // the platform of an installation with one organization, as the API builds it (spec 021)
-var everything = access.ForPlatform(uuid.Nil)
+var everything = access.ForAdmin(uuid.Nil)
 
 func main() {
 	dbURL := flag.String("url", os.Getenv("CHARTER_DATABASE_URL"), "database")

@@ -170,7 +170,7 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	// agents are not read and thrown away
 	capN := qy.arg(searchErrors)
 	var failed string
-	if s.scope.Platform() {
+	if s.scope.Admin() {
 		failed = `SELECT r.id, r.received_at, r.error FROM runs r WHERE r.error <> '' AND r.received_at > ` + since + `
 		AND ` + access.RowSeen("r", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
 	} else {

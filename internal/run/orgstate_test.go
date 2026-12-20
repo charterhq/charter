@@ -86,7 +86,7 @@ func TestOrgReadOnly(t *testing.T) {
 
 	set(entitlement.ReadOnly, "audit week")
 	env := envelope("d2", "o2")
-	env.Intake = &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	env.Intake = &run.Intake{Scope: access.ForAdmin(people["alice"])}
 	if _, _, err := eng.Accept(ctx, "alert-triage", "triage", env); !orgDenied(err) {
 		t.Fatalf("a new run by the API: %v", err)
 	}

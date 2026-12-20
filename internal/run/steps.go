@@ -106,8 +106,9 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	// build without subscribers spends no join on a step
 	subject, subjectJoin := `r.org_id, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
 	if e.points.Checks() || e.points.Subscribed() {
-		subject = `r.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)`
-		subjectJoin = `JOIN agents a ON a.name = r.agent`
+		subject = `r.org_id, a.owner_id, EXISTS (SELECT 1 FROM organization_members m
+			WHERE m.account_id = a.owner_id AND m.org_id = r.org_id AND m.role = 'admin')`
+		subjectJoin = `JOIN agents a ON a.name = r.agent AND (a.org_id = r.org_id OR a.visible_to = 'installation')`
 	}
 	err := e.pool.QueryRow(ctx, `
 		SELECT r.id, r.agent, v.version, r.scenario, r.connection, r.state, r.status, r.envelope,

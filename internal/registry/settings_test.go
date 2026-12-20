@@ -19,7 +19,7 @@ func TestSettings(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := tenant.Background()
 	s := &registry.Store{Pool: pool}
-	platform := access.ForPlatform(testdb.Service(t, pool))
+	platform := access.ForAdmin(testdb.Service(t, pool))
 	for _, name := range []string{"a-demo", "b-demo"} {
 		if _, err := registry.Apply(ctx, pool, registry.Agent{Name: name, Team: "t"}, "1.0.0", "sha", []byte(`{}`)); err != nil {
 			t.Fatal(err)

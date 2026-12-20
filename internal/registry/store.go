@@ -100,7 +100,7 @@ func (r Row) ConnectionNames() []string {
 }
 
 func scopeArgs(scope access.Scope) (uuid.UUID, any) {
-	if scope.Platform() {
+	if scope.Admin() {
 		return scope.Org(), nil
 	}
 	owners := scope.Owners()
@@ -246,14 +246,14 @@ func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connectio
 	}
 	// the owner changes nothing the platform holds: an owner's stop over the platform's would turn it
 	// into off_owner, which the owner then starts
-	if !scope.Platform() && strings.HasSuffix(cur, "_platform") {
+	if !scope.Admin() && strings.HasSuffix(cur, "_platform") {
 		return ErrOffPlatform
 	}
 	if hold == HoldPaused && HoldOf(cur) == HoldOff {
 		return ErrStopped
 	}
 	who := "_owner"
-	if scope.Platform() {
+	if scope.Admin() {
 		who = "_platform"
 	}
 	state := map[Hold]string{HoldOn: "on", HoldPaused: "paused" + who, HoldOff: "off" + who}[hold]

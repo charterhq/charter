@@ -14,7 +14,7 @@ import (
 
 func TestZeroScopeSeesNothing(t *testing.T) {
 	var s Scope
-	if s.Platform() || len(s.Owners()) != 0 || s.Account() != uuid.Nil || s.Token() != "" || s.Org() != uuid.Nil {
+	if s.Admin() || len(s.Owners()) != 0 || s.Account() != uuid.Nil || s.Token() != "" || s.Org() != uuid.Nil {
 		t.Fatalf("zero scope: %+v", s)
 	}
 	if s.SeesAgent(uuid.Nil, uuid.New()) || s.SeesAgent(DefaultOrg, uuid.Nil) {
@@ -29,7 +29,7 @@ func TestZeroScopeSeesNothing(t *testing.T) {
 func TestScopes(t *testing.T) {
 	alice, bob, other := uuid.New(), uuid.New(), uuid.New()
 	a := ForAccount(alice)
-	if a.Platform() || a.Account() != alice || a.Org() != DefaultOrg || !a.SeesAgent(DefaultOrg, alice) ||
+	if a.Admin() || a.Account() != alice || a.Org() != DefaultOrg || !a.SeesAgent(DefaultOrg, alice) ||
 		a.SeesAgent(DefaultOrg, bob) || a.SeesAgent(DefaultOrg, uuid.Nil) || a.SeesAgent(other, alice) {
 		t.Fatalf("account scope: %+v", a)
 	}
@@ -37,15 +37,15 @@ func TestScopes(t *testing.T) {
 	if a.SeesAgent(DefaultOrg, bob) {
 		t.Fatal("Owners gave away the inner slice")
 	}
-	p := ForPlatform(alice)
-	if !p.Platform() || p.Account() != alice || !p.SeesAgent(DefaultOrg, bob) || len(p.Owners()) != 0 {
+	p := ForAdmin(alice)
+	if !p.Admin() || p.Account() != alice || !p.SeesAgent(DefaultOrg, bob) || len(p.Owners()) != 0 {
 		t.Fatalf("platform scope: %+v", p)
 	}
 	if p.SeesAgent(other, bob) || !p.In(other).SeesAgent(other, bob) || p.In(other).SeesAgent(DefaultOrg, bob) {
 		t.Fatal("the platform sees past its organization")
 	}
 	s := ForService("hook")
-	if s.Platform() || s.Token() != "hook" || s.Account() != uuid.Nil || s.SeesAgent(DefaultOrg, alice) {
+	if s.Admin() || s.Token() != "hook" || s.Account() != uuid.Nil || s.SeesAgent(DefaultOrg, alice) {
 		t.Fatalf("service scope: %+v", s)
 	}
 }
@@ -53,7 +53,7 @@ func TestScopes(t *testing.T) {
 func TestAgentSeen(t *testing.T) {
 	alice := uuid.New()
 	var a Args
-	if got := AgentSeen("x", a.Arg, ForPlatform(alice)); got != "(x.org_id = $1::uuid)" || a[0] != DefaultOrg {
+	if got := AgentSeen("x", a.Arg, ForAdmin(alice)); got != "(x.org_id = $1::uuid)" || a[0] != DefaultOrg {
 		t.Fatalf("platform: %s %v", got, a)
 	}
 	a = nil
@@ -71,7 +71,7 @@ func TestAgentSeen(t *testing.T) {
 func TestRowSeen(t *testing.T) {
 	alice := uuid.New()
 	var a Args
-	if got := RowSeen("r", a.Arg, ForPlatform(alice)); got != "(r.org_id = $1::uuid)" || a[0] != DefaultOrg {
+	if got := RowSeen("r", a.Arg, ForAdmin(alice)); got != "(r.org_id = $1::uuid)" || a[0] != DefaultOrg {
 		t.Fatalf("platform: %s %v", got, a)
 	}
 	a = nil
@@ -92,7 +92,7 @@ func TestOnlyTheAPIBuildsScopes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctors := map[string]bool{"ForPlatform": true, "ForAccount": true, "ForService": true}
+	ctors := map[string]bool{"ForAdmin": true, "ForAccount": true, "ForService": true}
 	err = filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err

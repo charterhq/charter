@@ -36,7 +36,7 @@ func TestVersionsAndFiles(t *testing.T) {
 	}
 	long := "x" + strings.Repeat("ж", FileTextLimitRunes()+10) // past 256 KiB, a two-byte character cut by the limit
 	store := &registry.Store{Pool: e.pool}
-	platform := access.ForPlatform(testdb.Service(t, e.pool))
+	platform := access.ForAdmin(testdb.Service(t, e.pool))
 	pub := func(version string, files ...pkg.SourceFile) {
 		t.Helper()
 		if _, err := store.Publish(ctx, platform, registry.Agent{Name: "v-demo", Team: "t"}, version, "api", "src-"+version, stored, files,
