@@ -322,6 +322,10 @@ func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.Scrip
 		err := s.pool.QueryRow(ctx, `SELECT state, result, error, claimed_at, pool, instance FROM script_calls WHERE id = $1`, id).
 			Scan(&state, &result, &failure, &claimed, &pool, &instance)
 		if err != nil {
+			if ctx.Err() != nil {
+				s.cancel(id) // the caller left while the state was read: the call ends as if it left between reads
+				return out, ctx.Err()
+			}
 			return out, err
 		}
 		switch state {
