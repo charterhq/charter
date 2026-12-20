@@ -43,3 +43,8 @@ func PoolForTest(e *Engine) *pgxpool.Pool { return e.pool }
 
 // KeepCanaries writes the baselines of a confirmed publication.
 var KeepCanaries = keepCanaries
+
+// InAgentOrg is the organization a message without a caller works in.
+func InAgentOrg(pool *pgxpool.Pool, ctx context.Context, agent, connection string) (context.Context, error) {
+	return (&Engine{pool: pool}).inAgentOrg(ctx, agent, connection)
+}

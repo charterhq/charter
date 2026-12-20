@@ -533,7 +533,7 @@ func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool,
 	if org, err := uuid.Parse(m.Org); err == nil {
 		ctx = tenant.With(ctx, org) // the listener said whose agent it is
 	}
-	ctx, err := e.inAgentOrg(ctx, m.Agent)
+	ctx, err := e.inAgentOrg(ctx, m.Agent, m.Connection)
 	if err != nil {
 		return "", false, err
 	}

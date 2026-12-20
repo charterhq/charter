@@ -30,21 +30,47 @@ var (
 
 // inAgentOrg is ctx in the organization of agent: a message from a channel comes without a caller, so
 // it works in the organization of the agent it is for, found over every organization by the row of the
-// agent. A context that has its organization (a request of the API) keeps it; an agent that is not
-// there leaves ctx as it is, and the work finds nothing.
-func (e *Engine) inAgentOrg(ctx context.Context, agent string) (context.Context, error) {
+// agent. Agents of one name in several organizations are told apart by the connection the message came
+// by, granted in one of them; if it tells none or several apart, the message is refused rather than
+// handed to any of them. A context that has its organization (a request of the API) keeps it; an agent
+// that is not there leaves ctx as it is, and the work finds nothing.
+func (e *Engine) inAgentOrg(ctx context.Context, agent, connection string) (context.Context, error) {
 	if _, ok := tenant.From(ctx); ok {
 		return ctx, nil
 	}
-	var org uuid.UUID
-	err := e.pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT org_id FROM agents WHERE name = $1`, agent).Scan(&org)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ctx, nil
-	}
+	rows, err := e.pool.Query(tenant.System(ctx, tenant.IntakeLookup), `
+		SELECT a.org_id, EXISTS (SELECT 1 FROM connection_live c WHERE c.agent = a.name AND c.org_id = a.org_id AND c.connection = $2)
+		FROM agents a WHERE a.name = $1`, agent, connection)
 	if err != nil {
 		return ctx, err
 	}
-	return tenant.With(ctx, org), nil
+	type found struct {
+		org     uuid.UUID
+		granted bool
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (found, error) {
+		var f found
+		return f, r.Scan(&f.org, &f.granted)
+	})
+	if err != nil {
+		return ctx, err
+	}
+	switch len(all) {
+	case 0:
+		return ctx, nil
+	case 1:
+		return tenant.With(ctx, all[0].org), nil
+	}
+	var orgs []uuid.UUID
+	for _, f := range all {
+		if f.granted {
+			orgs = append(orgs, f.org)
+		}
+	}
+	if len(orgs) != 1 {
+		return ctx, ErrAgentNotFound
+	}
+	return tenant.With(ctx, orgs[0]), nil
 }
 
 // inWaitOrg is ctx in the organization of the run of wait id: a press of a button in a chat comes
