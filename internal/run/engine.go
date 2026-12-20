@@ -310,6 +310,13 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		}
 		env.Denied = &Refusal{Entitlement: d.Entitlement, Reason: d.Reason}
 	}
+	if env.Conversation != nil && takesKeys(cv.Package) {
+		// a key pasted into a conversation with an agent that writes integrations: neither the model nor
+		// the history of the conversation keeps it (spec 019)
+		c := *env.Conversation
+		c.Text, _ = hideKeys(c.Text)
+		env.Conversation = &c
+	}
 	envJSON, err := json.Marshal(env)
 	if err != nil {
 		return "", false, err

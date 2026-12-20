@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -198,5 +199,41 @@ func TestConversationDraftApproval(t *testing.T) {
 	}
 	if p, _ := ch.LastPost(); p.Text != "Создана SRE-1" {
 		t.Fatalf("outcome: %q", p.Text)
+	}
+}
+
+// A key pasted into a conversation with an agent that writes integrations (a scenario declares @trial)
+// reaches neither the model nor the history of the conversation.
+func TestConversationHidesKeys(t *testing.T) {
+	pool := newDB(t)
+	scn := talk
+	scn.Tools = []string{run.BuiltinTrial}
+	applyPackage(t, pool, "1.0.0", run.Package{
+		Scenarios:   map[string]run.Scenario{"talk": scn},
+		Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"talk"}, Status: run.ConnActive}},
+	})
+	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	const key = "sk-" + "proj-4fJk29dLqP0xVbN7wQe" // made up, in parts for secret scanners
+	id, _, err := eng.Accept(context.Background(), "alert-triage", "talk", message("t", "m1", "alice", "here is the key "+key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	var in run.MessageInput
+	_ = json.Unmarshal(model.InputAt(0), &in)
+	if strings.Contains(string(model.InputAt(0)), key) || !strings.Contains(in.Message.Text, run.HiddenKey) {
+		t.Fatalf("the model got %s", model.InputAt(0))
+	}
+	var stored string
+	if err := pool.QueryRow(context.Background(), `SELECT text FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id).Scan(&stored); err != nil {
+		t.Fatal(err)
+	}
+	var env string
+	if err := pool.QueryRow(context.Background(), `SELECT envelope::text FROM runs WHERE id = $1`, id).Scan(&env); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(stored, key) || strings.Contains(env, key) {
+		t.Fatalf("kept: %q %q", stored, env)
 	}
 }
