@@ -85,6 +85,8 @@ The trigger type follows `inputs[].launch` and `trigger`: an event a system send
 
 Actions: only one action per scenario can be performed by Charter. The function of `spec.action` (`tool.function`) must also be listed in `functions` of that tool in `agent.yml` – otherwise the package does not load. Take the action from `actions` that changes a system; if it waits for a person (`approval: "approval"`), give the scenario `approval`. An action with `approval: "never"` is not in the package at all – write it into `not_duties`. Several actions – keep the main one and say in `reply` what you left out.
 
+Systems connected by an integration: `integration` holds the files the integration step wrote (`integrations/<name>/integration.yml` and `scripts/<function>.py`); Charter publishes them with the package and adds their functions to it. Do not copy or rewrite them, do not list them in `agent.yml`, and write no file with their paths. Give a scenario that reads the system its functions in `tools` as `script.<function>` (the names under `functions:` of `integration.yml`), and say in `instructions.md` when to call each. A scenario with them is level 2 or 3.
+
 ## The schemas
 
 - `input.schema.json` – what comes in, from `inputs` and `collects`: the fields the trigger delivers (an id, a text, a link), `"required"` for the ones that are always there.

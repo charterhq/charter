@@ -1,1 +1,1 @@
-{"files": [{{range $i, $f := .state.package}}{{if $i}}, {{end}}{"path": {{json $f.path}}, "content": {{json $f.content}}}{{end}}]}
+{"files": [{{$n := 0}}{{range .state.package}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}{{range .state.integration}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}]}

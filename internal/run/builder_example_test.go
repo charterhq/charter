@@ -120,4 +120,22 @@ func TestBuilderExample(t *testing.T) {
 			}
 		}
 	}
+	// the draft a publication takes: the package and the integration the integration step wrote, together
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{
+		"package":     {Value: json.RawMessage(`[{"id":"f1","path":"agent.yml","content":"a"}]`), Rev: got.Rev},
+		"integration": {Value: json.RawMessage(`[{"id":"i1","path":"integrations/crm/integration.yml","content":"b"},{"id":"i2","path":"scripts/list_deals.py","content":"c"}]`), Rev: got.Rev},
+	}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := eng.DraftPackage(ctx, obj.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var paths []string
+	for _, f := range d.Files {
+		paths = append(paths, f.Path)
+	}
+	if strings.Join(paths, ",") != "agent.yml,integrations/crm/integration.yml,scripts/list_deals.py" {
+		t.Fatalf("the draft: %v", paths)
+	}
 }
