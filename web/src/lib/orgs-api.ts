@@ -1,4 +1,4 @@
-import { api } from "./api";
+import { api, auditExportUrl } from "./api";
 
 // The members of an organization (its administrators) and the organizations of the installation (its
 // operator), spec 022.
@@ -27,3 +27,38 @@ export const createOrganization = (name: string, slug: string, admin: Person) =>
 
 export const setOrgState = (id: string, state: OrgState, reason: string) =>
   api<unknown>("PUT", `/operator/organizations/${id}/state`, { state, reason });
+
+// A row of the audit log (spec 022): who did what; names are read from the accounts of now.
+export type AuditRow = {
+  id: number;
+  at: string;
+  actor_kind: "person" | "agent" | "token" | "operator" | "system";
+  actor_account: string | null;
+  actor_name: string;
+  actor_token: string;
+  on_behalf_account: string | null;
+  on_behalf_name: string;
+  agent: string;
+  run_id: string | null;
+  action: string;
+  target: string;
+  outcome: "ok" | "denied";
+  source: "ui" | "api" | "cli" | "chat" | "schedule" | "system";
+  details: Record<string, unknown>;
+};
+export type AuditFilter = { from?: string; action?: string; outcome?: string };
+
+const auditQuery = (f: AuditFilter) => {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v) q.set(k, v);
+  return q;
+};
+
+export async function auditLog(f: AuditFilter, cursor?: string): Promise<{ items: AuditRow[]; next: string | null }> {
+  const q = auditQuery(f);
+  q.set("limit", "50");
+  if (cursor) q.set("cursor", cursor);
+  return api<{ items: AuditRow[]; next: string | null }>("GET", `/audit?${q}`);
+}
+
+export const auditExport = (f: AuditFilter) => auditExportUrl(auditQuery(f));

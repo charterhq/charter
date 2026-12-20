@@ -317,6 +317,13 @@ export function uploadFile(objectId: string, roomId: string, file: File, onProgr
   });
 }
 
+// the export of the audit log is a download, which sends no headers: the organization rides in ?org=
+export const auditExportUrl = (q: URLSearchParams) => {
+  const org = orgId();
+  if (org) q.set("org", org);
+  return `${BASE}/audit/export?${q}`;
+};
+
 // a file goes into <img> and <a download>, which send no headers: the organization rides in ?org=
 export const fileUrl = (objectId: string, fileId: string) => {
   const org = orgId();
