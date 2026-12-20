@@ -11,6 +11,8 @@ import { Crew, type Live } from "./Crew";
 import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
+import { Integrations, type IntegrationActions } from "./Integrations";
+import type { IntegrationItem } from "@/lib/api";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -30,6 +32,8 @@ export function AgentPage({
   topo,
   nodes,
   access,
+  integrations,
+  integrationActions,
   connections = [],
   objects,
   accounts = [],
@@ -82,6 +86,9 @@ export function AgentPage({
   topo?: Topo;
   nodes?: Nodes;
   access?: ScenarioAccess[];
+  // the systems the package reads with the access of the owner (019); none – no section
+  integrations?: IntegrationItem[];
+  integrationActions?: IntegrationActions;
   connections?: Connection[];
   objects?: ObjectRow[];
   accounts?: { id: string; username: string; name: string }[];
@@ -298,6 +305,11 @@ export function AgentPage({
             <div className="mt-8">
               {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
             </div>
+            {access && integrations && integrations.length > 0 && (
+              <div className="mt-8">
+                <Integrations items={integrations} actions={integrationActions} />
+              </div>
+            )}
           </TabsContent>
         </Tabs>
       </div>

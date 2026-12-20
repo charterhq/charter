@@ -289,7 +289,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			Appliers: appliers, ToolKeys: toolKeys(live, vault), Integrations: integrationEnv(vault, masker, log, step), Live: live,
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
-		apiSrv.Accesses = &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, CheckTimeout: accessCheckTimeout()}
+		apiSrv.Accesses = &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, Sync: live.Sync, CheckTimeout: accessCheckTimeout()}
 		apiSrv.ScriptRules = scriptRules
 		if scriptSvc != nil {
 			apiSrv.Scripts = scriptSvc

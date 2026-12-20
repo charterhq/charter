@@ -342,6 +342,18 @@ func scenarioAccess(snap *Snapshot, agent string, s PublishedScenario) ScenarioA
 		if fn == "*" {
 			continue // a pattern names what a server lists: the screen of the server shows them
 		}
+		if ref == "script" {
+			// a package script runs on a runner of a pool of the agent, no server serves it; what it reads
+			// through an integration is the access of the owner (spec 019), shown with the integration
+			if len(snap.PoolsOf(agent)) > 0 {
+				sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
+				sa.Read = append(sa.Read, t)
+			} else {
+				sa.Missing = append(sa.Missing, MissingAccess{Function: t, Reason: ReasonNoPool,
+					Hint: fmt.Sprintf("add %s to the agents of a pool in scripts.pools", agent)})
+			}
+			continue
+		}
 		inTools := slices.Contains(s.Tools, t)
 		loop, act := snap.Visible(agent, ref, fn, PathLoop), snap.Visible(agent, ref, fn, PathAction)
 		if inTools && loop.Reason == "" {

@@ -485,3 +485,30 @@ export const search = <K extends keyof Found>(kind: K, q: string, signal?: Abort
 
 // objectView reads one object (its snapshot) – for a look at it, not to open it.
 export const objectView = (id: string, signal?: AbortSignal) => api<ObjectView>("GET", `/objects/${encodeURIComponent(id)}`, undefined, { signal });
+
+// Integrations of an agent (019): the systems its package reads, with the access the owner entered.
+export type IntegrationRight = { host: string; path: string; text: string; label?: string; change?: "added" | "removed" };
+export type IntegrationItem = {
+  name: string;
+  title: string;
+  state: "no_access" | "needs_consent" | "refused" | "broken" | "ok";
+  origin?: string;
+  domain?: string;
+  rights: IntegrationRight[];
+  visible_to: string[];
+  hint: string;
+  host_domain?: string;
+  fields: { name: string; label?: string; secret: boolean }[];
+  ops_digest: string;
+  checked_at?: string;
+  check_reason?: string;
+};
+export type AccessResult = { state: "ok" | "refused"; origin: string; domain: string; check: { ok: boolean; status: number; reason: string } };
+const accessPath = (agent: string, integration: string) => `/accesses/${encodeURIComponent(agent)}/${encodeURIComponent(integration)}`;
+export const agentIntegrations = (name: string) => api<IntegrationItem[]>("GET", `/agents/${encodeURIComponent(name)}/integrations`);
+export const putAccess = (agent: string, integration: string, body: { url: string; fields: Record<string, string>; ops_digest: string }) =>
+  api<AccessResult>("PUT", accessPath(agent, integration), body);
+export const deleteAccess = (agent: string, integration: string) => api<void>("DELETE", accessPath(agent, integration));
+export const checkAccess = (agent: string, integration: string) => api<AccessResult>("POST", `${accessPath(agent, integration)}/check`);
+export const consentAccess = (agent: string, integration: string, ops_digest: string) =>
+  api<void>("POST", `${accessPath(agent, integration)}/consent`, { ops_digest });

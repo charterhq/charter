@@ -8,7 +8,24 @@ import type { Live } from "./Crew";
 import { usePoll } from "./poll";
 import type { Connection, FlowPeriod, FlowStats, ObjectRow, PackageFile, ScenarioAccess, Topology, VersionRow } from "./topo-data";
 import type { AgentRow, WaitRow } from "./types";
-import { agentAccess, agentFlow, agentObjects, agentPage, agentVersions, topology, versionFile, versionFiles, waits as listWaits } from "@/lib/api";
+import {
+  agentAccess,
+  agentFlow,
+  agentIntegrations,
+  agentObjects,
+  agentPage,
+  agentVersions,
+  checkAccess,
+  consentAccess,
+  deleteAccess,
+  putAccess,
+  topology,
+  versionFile,
+  versionFiles,
+  waits as listWaits,
+  type IntegrationItem,
+} from "@/lib/api";
+import type { IntegrationActions } from "./Integrations";
 import { cancelRun } from "@/lib/journal";
 import { openJournal, openObject } from "@/lib/nav";
 import { remember } from "@/lib/palette/recent";
@@ -30,6 +47,7 @@ type Snap = {
   waits?: WaitRow[];
   topo?: { digest: string; doc: Topology };
   access?: { digest: string; list: ScenarioAccess[] };
+  integrations?: IntegrationItem[];
   flow?: { digest: string; stats: FlowStats };
   objects: Record<string, ObjectRow[]>;
   versions?: VersionRow[];
@@ -129,6 +147,30 @@ export function AgentScreen({
   }, [name, digest, retry]);
   const topo = topoAt?.doc;
   const access = accessAt?.list;
+
+  // the systems of the version with the accesses of the owner: asked with the access, and again after the
+  // owner connects, agrees or disconnects (the state changes without a new version)
+  const [integrations, setIntegrations] = useState<IntegrationItem[] | undefined>(snap.integrations);
+  const [integrationsAt, setIntegrationsAt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void agentIntegrations(name).then(
+      (list) => live && setIntegrations((snap.integrations = list)),
+      () => live && setIntegrations((snap.integrations = [])), // an older core or accesses off: no section
+    );
+    return () => {
+      live = false;
+    };
+  }, [name, digest, retry, integrationsAt]);
+  const integrationActions: IntegrationActions = useMemo(() => {
+    const again = <T,>(p: Promise<T>) => p.finally(() => setIntegrationsAt((n) => n + 1));
+    return {
+      connect: (i, url, fields, d) => again(putAccess(name, i, { url, fields, ops_digest: d })),
+      agree: (i, d) => again(consentAccess(name, i, d)),
+      disconnect: (i) => again(deleteAccess(name, i)),
+      recheck: (i) => again(checkAccess(name, i)),
+    };
+  }, [name]);
 
   // the life of the object, asked when the tab of objects is pointed at or opened (wanted), once per
   // version: the week first, another period when the funnel asks it; the list of objects asked again
@@ -256,6 +298,8 @@ export function AgentScreen({
       // the counters fail on their own: the tree is not held back by a page that does not answer
       nodesSettled={!!nodes || !!page.error}
       access={access}
+      integrations={integrations}
+      integrationActions={integrationActions}
       live={live}
       waits={waitRows ?? []}
       platform={platform}

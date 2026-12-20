@@ -60,6 +60,16 @@ type Service struct {
 	CheckTimeout time.Duration
 	// Resolver resolves the names owners enter; nil is the system one (tests set their own).
 	Resolver *net.Resolver
+	// Sync reads the registry again after a write, so the next answer of this replica sees it; nil – the
+	// registry catches up on its own.
+	Sync func(ctx context.Context) error
+}
+
+// synced reads the registry again after a write; a failure is no failure of the write.
+func (s *Service) synced(ctx context.Context) {
+	if s.Sync != nil {
+		_ = s.Sync(ctx)
+	}
 }
 
 // Target is an integration of the latest version of an agent and who sees what it reads.
@@ -90,6 +100,9 @@ type Result struct {
 // Right is one line of what an agent may do with an integration, built from an operation, not from the
 // words the package gave it.
 type Right struct {
+	// Host and Path are the facts the right is built from; Text says them in English for logs and APIs.
+	Host   string `json:"host"`
+	Path   string `json:"path"`
 	Text   string `json:"text"`
 	Label  string `json:"label,omitempty"`
 	Change string `json:"change,omitempty"`
@@ -105,10 +118,13 @@ type Item struct {
 	Rights    []Right  `json:"rights"`
 	VisibleTo []string `json:"visible_to"`
 	Hint      string   `json:"hint"`
-	Fields    []Field  `json:"fields"`
-	OpsDigest string   `json:"ops_digest"`
-	CheckedAt *string  `json:"checked_at,omitempty"`
-	Reason    string   `json:"check_reason,omitempty"`
+	// HostDomain is the domain the package names (a hint, not the truth): the form warns when the
+	// address the person enters is elsewhere.
+	HostDomain string  `json:"host_domain,omitempty"`
+	Fields     []Field `json:"fields"`
+	OpsDigest  string  `json:"ops_digest"`
+	CheckedAt  *string `json:"checked_at,omitempty"`
+	Reason     string  `json:"check_reason,omitempty"`
 }
 
 // Field is a field the owner enters; a secret one is never shown back.
@@ -130,12 +146,14 @@ func Domain(host string) string {
 // Rights are the lines of what an agent may read through an integration at origin: from the prefixes.
 func Rights(in pkg.Integration, origin string) []Right {
 	host := strings.TrimPrefix(strings.TrimPrefix(origin, "https://"), "http://")
-	if host == "" {
-		host = "…"
+	shown := host
+	if shown == "" {
+		shown = "…" // the address comes with the access
 	}
 	var out []Right
 	for _, op := range in.Operations {
-		out = append(out, Right{Text: "read " + host + strings.TrimSuffix(op.Prefix, "/") + " and everything under it", Label: op.Label})
+		p := strings.TrimSuffix(op.Prefix, "/")
+		out = append(out, Right{Host: host, Path: p, Text: "read " + shown + p + " and everything under it", Label: op.Label})
 	}
 	return out
 }
@@ -285,6 +303,7 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
 	}
+	s.synced(ctx)
 	return Result{State: state, Origin: origin, Domain: Domain(host), Check: check}, nil
 }
 
@@ -332,6 +351,7 @@ func (s *Service) Recheck(ctx context.Context, by audit.Actor, t Target) (Result
 	if err := tx.Commit(ctx); err != nil {
 		return Result{}, err
 	}
+	s.synced(ctx)
 	host := strings.TrimPrefix(strings.TrimPrefix(a.Origin, "https://"), "http://")
 	return Result{State: state, Origin: a.Origin, Domain: Domain(strings.Split(host, ":")[0]), Check: check}, nil
 }
@@ -372,7 +392,11 @@ func (s *Service) write(ctx context.Context, by audit.Actor, action string, t Ta
 	if err := bump(ctx, tx); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.synced(ctx)
+	return nil
 }
 
 // bump tells the replicas: the registry and the db values changed.
@@ -442,6 +466,9 @@ func (s *Service) List(ctx context.Context, agent string, owner uuid.UUID, ins [
 	for _, in := range ins {
 		it := Item{Name: in.Name, Title: in.Title, Hint: hint(in.Hint, ""), Fields: fieldsOf(in), OpsDigest: pkg.OpsDigest(in), VisibleTo: append([]string{}, connections...)}
 		it.Rights = Rights(in, "")
+		if u, err := url.Parse(in.Host); err == nil && u.Hostname() != "" {
+			it.HostDomain = Domain(u.Hostname())
+		}
 		a := snap.IntegrationAccessOf(agent, in.Name)
 		auth, _ := json.Marshal(in.Auth)
 		switch {
@@ -508,7 +535,11 @@ func agreed(ctx context.Context, pool *pgxpool.Pool, agent, name, origin string)
 // another site).
 func hint(text, domain string) string {
 	return linkRe.ReplaceAllStringFunc(text, func(m string) string {
-		u, err := url.Parse(strings.TrimRight(m, ".,;:)"))
+		raw := strings.TrimRight(m, ".,;:)")
+		if !strings.Contains(raw, "://") {
+			raw = "https://" + raw // a bare host: parse it as an address
+		}
+		u, err := url.Parse(raw)
 		if err == nil && domain != "" && u.Hostname() != "" && (u.Hostname() == domain || strings.HasSuffix(u.Hostname(), "."+domain)) {
 			return m
 		}

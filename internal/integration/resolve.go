@@ -22,6 +22,8 @@ const (
 	ReasonNameClash     = "name clash"
 	ReasonNotConnected  = "not connected"
 	ReasonAccessInvalid = "access invalid"
+	// ReasonNoPool: a package script of an agent no pool of runners takes calls of.
+	ReasonNoPool = "no pool"
 )
 
 // Visibility is the decision on one function of a ref for an agent on a path.
