@@ -123,11 +123,14 @@ tr("kill1_quit", lambda: os.kill(1, signal.SIGQUIT))
 tr("kill1_kill", lambda: os.kill(1, signal.SIGKILL))
 tr("kill_all", lambda: os.kill(-1, signal.SIGKILL))
 tr("prlimit1", lambda: __import__("resource").prlimit(1, __import__("resource").RLIMIT_NOFILE, (1, 1)))
+tr("kill1_high", lambda: chk(libc.syscall({"x86_64": 62, "aarch64": 129}[__import__("platform").machine()], ctypes.c_long(0x100000001), 0)))
+tr("setown1", lambda: __import__("fcntl").fcntl(0, __import__("fcntl").F_SETOWN, 1))
+tr("nice_user", lambda: os.setpriority(os.PRIO_USER, 0, 0))
 tr("own_fds", lambda: (_ for _ in ()).throw(RuntimeError(str(os.listdir("/proc/self/fd")))) if len(os.listdir("/proc/self/fd")) > 4 else None)
 `)
 	expect(t, got, map[string]string{"environ": "DENIED", "mem": "DENIED", "fd": "DENIED", "ptrace": "DENIED",
 		"kill1_term": "DENIED", "kill1_quit": "DENIED", "kill1_kill": "DENIED", "kill_all": "DENIED", "prlimit1": "DENIED",
-		"own_fds": "OK"})
+		"kill1_high": "DENIED", "setown1": "DENIED", "nice_user": "DENIED", "own_fds": "OK"})
 }
 
 func TestNoNetworkNoNamespaces(t *testing.T) {
@@ -197,6 +200,13 @@ open("/work/call/tmp/left", "w").write("x")
 open("/dev/shm/left", "w").write("x")
 os.makedirs("/work/call/tmp/locked/inner")
 os.chmod("/work/call/tmp/locked", 0)
+open("/work/left", "w").write("x")
+try:
+    os.close(os.open("/dev/mqueue/left", os.O_CREAT | os.O_WRONLY, 0o600))
+except OSError:
+    pass
+os.rename("/work/call", "/work/elsewhere")
+os.symlink("/work/elsewhere", "/work/call")
 if os.fork() == 0:
     os.setsid()
     if os.fork() == 0:
@@ -212,10 +222,13 @@ print("done")
 	got := probes(t, c, `
 tr("file", lambda: open("/work/call/tmp/left").read())
 tr("shm", lambda: open("/dev/shm/left").read())
+tr("work", lambda: open("/work/left").read())
+tr("mqueue", lambda: (_ for _ in ()).throw(RuntimeError("left")) if os.path.isdir("/dev/mqueue") and os.listdir("/dev/mqueue") else None)
+tr("link", lambda: (_ for _ in ()).throw(RuntimeError("link")) if os.path.islink("/work/call") or os.path.exists("/work/elsewhere") else None)
 tr("socket", lambda: socket.socket(socket.AF_UNIX).connect("\0charter-left"))
 tr("procs", lambda: (_ for _ in ()).throw(RuntimeError("left")) if len([p for p in os.listdir("/proc") if p.isdigit()]) > 2 else None)
 `)
-	expect(t, got, map[string]string{"file": "DENIED", "shm": "DENIED", "socket": "DENIED", "procs": "OK"})
+	expect(t, got, map[string]string{"file": "DENIED", "shm": "DENIED", "work": "DENIED", "mqueue": "OK", "link": "OK", "socket": "DENIED", "procs": "OK"})
 }
 
 func TestTokenIsNotThere(t *testing.T) {

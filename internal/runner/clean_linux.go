@@ -24,8 +24,9 @@ import (
 // it again.
 var ErrDirty = errors.New("the call left processes or files")
 
-// Clean kills what a call left, reaps it and empties the folder of the call and /dev/shm. It fails
-// with ErrDirty when something stays.
+// Clean kills what a call left, reaps it and empties the work folder whole, /dev/shm and /dev/mqueue: a
+// file beside the folder of the call would pass to the next call, a filled tmpfs would stop them all. It
+// fails with ErrDirty when something stays.
 func (c *Config) Clean() error {
 	c.defaults()
 	if os.Getpid() == 1 {
@@ -33,7 +34,7 @@ func (c *Config) Clean() error {
 	}
 	reap(5 * time.Second)
 	var errs []error
-	for _, dir := range []string{c.callDir(), c.Shm} {
+	for _, dir := range []string{c.Work, c.Shm, c.Mqueue} {
 		if err := empty(dir); err != nil {
 			errs = append(errs, err)
 		}

@@ -26,8 +26,9 @@ const StderrTail = 4 << 10
 type Config struct {
 	// Runtimes map a runtime name to the path of its interpreter.
 	Runtimes map[string]string
-	// Work holds the folder of a call (Work/call); Shm is /dev/shm. Both are tmpfs and are emptied after a call.
-	Work, Shm string
+	// Work holds the folder of a call (Work/call); Shm is /dev/shm, Mqueue /dev/mqueue. All are emptied
+	// after a call, Work whole: a script owns it and may write beside its folder.
+	Work, Shm, Mqueue string
 	// WorkBytes is the size of the tmpfs of Work: the largest file a script may write.
 	WorkBytes int64
 	// Self is the runner binary, started again for the launch stage.
@@ -42,6 +43,9 @@ func (c *Config) defaults() {
 	}
 	if c.Shm == "" {
 		c.Shm = "/dev/shm"
+	}
+	if c.Mqueue == "" {
+		c.Mqueue = "/dev/mqueue"
 	}
 	if c.WorkBytes == 0 {
 		c.WorkBytes = 64 << 20
@@ -80,6 +84,10 @@ func (c *Config) RunWith(ctx context.Context, st runnerproto.Frame, relay *Relay
 	}
 	lim := *st.Limits
 	scripts, tmp := filepath.Join(c.callDir(), "scripts"), filepath.Join(c.callDir(), "tmp")
+	if fi, err := os.Lstat(c.callDir()); err == nil && !fi.IsDir() {
+		// a link a script left in place of the folder would lay the next calls out elsewhere
+		return fail("the folder of the call is not a folder")
+	}
 	if err := layOut(scripts, tmp, st.Files, st.Entry); err != nil {
 		return fail(err.Error())
 	}
