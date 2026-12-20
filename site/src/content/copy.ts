@@ -29,7 +29,7 @@ export const hero = {
   titleDim: 'with real work.',
   lead: 'Describe the job. Charter ships an agent that runs the same way every time, asks a person before it acts and records every step. Open source, on your servers.',
   cta: { label: 'Get started', href: QUICKSTART },
-  command: { label: 'docker compose up', copy: RUN, copied: 'Copied', copyLabel: 'Copy the command to start Charter' },
+  command: { label: 'docker compose up', copy: RUN, copied: 'Copied', copyLabel: 'docker compose up – copy the command that starts Charter' },
   pill: { title: 'The builder is here', text: 'Describe a job, get a tested agent →', href: `${DOCS}/packages/` },
 }
 
