@@ -514,6 +514,16 @@ export type IntegrationItem = {
   ops_digest: string;
   checked_at?: string;
   check_reason?: string;
+  canary?: IntegrationCanary;
+};
+// The last run of the canaries of the published version: ok, fails in a row, what they found without values.
+export type IntegrationCanary = {
+  ok: boolean | null;
+  fails: number;
+  broken: boolean;
+  problems: { canary: string; reason: string; path?: string }[];
+  checked_at?: string;
+  version: string;
 };
 export type AccessResult = { state: "ok" | "refused"; origin: string; domain: string; check: { ok: boolean; status: number; reason: string } };
 const accessPath = (agent: string, integration: string) => `/accesses/${encodeURIComponent(agent)}/${encodeURIComponent(integration)}`;

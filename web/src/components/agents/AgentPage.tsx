@@ -98,6 +98,7 @@ export function AgentPage({
 }) {
   const t = useT();
   const v = t.agentPage;
+  const troubled = (integrations ?? []).filter((i) => i.state === "broken" || i.state === "refused").map((i) => i.title);
   const av = t.agentsView;
   const [selected, setSelected] = useState<string | undefined>(initial?.node);
   const [ownTab, setOwnTab] = useState<Tab>(initial?.tab ?? "overview");
@@ -202,7 +203,18 @@ export function AgentPage({
             <TabsTrigger value="objects" onPointerEnter={onObjectsWanted} onFocus={onObjectsWanted}>
               {v.tabs.objects}
             </TabsTrigger>
-            <TabsTrigger value="access">{v.tabs.access}</TabsTrigger>
+            <TabsTrigger value="access" className="relative">
+              {v.tabs.access}
+              {/* a system the agent cannot read: the owner learns it here, without moving anything */}
+              {troubled.length > 0 && (
+                <span
+                  role="status"
+                  aria-label={t.integrations.banner(troubled.join(", "))}
+                  title={t.integrations.banner(troubled.join(", "))}
+                  className="absolute -top-0.5 right-0.5 size-2 rounded-full bg-destructive"
+                />
+              )}
+            </TabsTrigger>
             <TabsTrigger value="package">{v.tabs.package}</TabsTrigger>
             <TabsTrigger value="versions">{v.tabs.versions}</TabsTrigger>
           </TabsList>

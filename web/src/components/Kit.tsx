@@ -17,7 +17,8 @@ import { ToggleGroup, ToggleGroupItem } from "./arc/toggle-group/toggle-group";
 import { Tooltip } from "./arc/tooltip/tooltip";
 import { KitBlocks } from "./KitBlocks";
 import { PublishIntegrations } from "./PublishIntegrations";
-import type { PublishIntegration } from "@/lib/api";
+import { Integrations } from "./agents/Integrations";
+import type { IntegrationItem, PublishIntegration } from "@/lib/api";
 
 // A development page with every base component in our theme: open the UI with ?kit.
 // It is loaded lazily and only in development, so it never reaches the build.
@@ -51,6 +52,42 @@ const publishSystems: PublishIntegration[] = [
   },
 ];
 
+// the systems of an agent with the canaries of its version: passing, failing once, broken
+const systemOf = (name: string, title: string, canary: IntegrationItem["canary"], state: IntegrationItem["state"]): IntegrationItem => ({
+  name,
+  title,
+  state,
+  origin: `https://${name}.example.com`,
+  domain: "example.com",
+  rights: [{ host: `${name}.example.com`, path: "/api/v2/deals", text: "", label: "read deals" }],
+  visible_to: ["sales"],
+  hint: "",
+  fields: [{ name: "key", secret: true }],
+  ops_digest: "sha256:x",
+  checked_at: "2026-12-20T09:15:00Z",
+  canary,
+});
+const kitSystems: IntegrationItem[] = [
+  systemOf("crm", "Fake CRM", { ok: true, fails: 0, broken: false, problems: [], checked_at: "2026-12-20T09:15:00Z", version: "1.0.3" }, "ok"),
+  systemOf("desk", "Help desk", { ok: false, fails: 1, broken: false, problems: [{ canary: "list_tickets", reason: "http_5xx" }], version: "1.0.3" }, "ok"),
+  systemOf(
+    "billing",
+    "Billing",
+    {
+      ok: false,
+      fails: 3,
+      broken: true,
+      problems: [
+        { canary: "list_invoices", reason: "type", path: "/items/[]/amount" },
+        { canary: "list_invoices", reason: "missing", path: "/items/[]/due_date" },
+      ],
+      version: "1.0.3",
+    },
+    "broken",
+  ),
+];
+const noop = async () => ({}) as never;
+
 export default function Kit() {
   // ?kit=publish: the systems in the confirmation of a publication on made-up data
   if (new URLSearchParams(location.search).get("kit") === "publish")
@@ -60,6 +97,13 @@ export default function Kit() {
           <h3 className="text-[15px] font-semibold">Move to "Published"</h3>
           <PublishIntegrations items={publishSystems} />
         </div>
+      </main>
+    );
+  // ?kit=systems: the systems of an agent with their canaries on made-up data
+  if (new URLSearchParams(location.search).get("kit") === "systems")
+    return (
+      <main className="mx-auto max-w-3xl p-4 sm:p-8">
+        <Integrations items={kitSystems} actions={{ connect: noop, agree: noop, disconnect: noop, recheck: noop }} />
       </main>
     );
   // ?kit=agents: the mockup of the section Agents (spec 012) on made-up data

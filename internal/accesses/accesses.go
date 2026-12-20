@@ -413,6 +413,10 @@ func (s *Service) Recheck(ctx context.Context, by audit.Actor, t Target) (Result
 	if _, err := tx.Exec(ctx, `UPDATE integration_accesses SET state = $2, check_reason = $3, checked_at = now() WHERE id = $1`, a.ID, state, check.Reason); err != nil {
 		return Result{}, err
 	}
+	// the owner asks: the canaries look at once too
+	if _, err := tx.Exec(ctx, `UPDATE integration_canaries SET next_at = now() WHERE agent = $1 AND integration = $2`, a.Agent, a.Integration); err != nil {
+		return Result{}, err
+	}
 	if err := audit.Write(ctx, tx, by, "access.checked", "integration:"+t.Agent+"/"+t.Integration.Name, map[string]any{"state": state, "reason": check.Reason}); err != nil {
 		return Result{}, err
 	}

@@ -67,6 +67,7 @@ export function Integrations({ items, actions }: { items: IntegrationItem[]; act
               {it.visible_to.length ? u.visibleTo(it.visible_to.join(", ")) : u.visibleNobody}
               {it.checked_at && it.state !== "no_access" && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
             </p>
+            {it.canary && it.state !== "no_access" && <CanaryLine canary={it.canary} />}
             {(note[it.name] || (it.state === "refused" && it.check_reason)) && (
               <p className={cn("text-[12px]", note[it.name] === u.works ? "text-success" : "text-destructive")}>
                 {note[it.name] || u.reason[it.check_reason!] || u.reason.connect}
@@ -84,7 +85,7 @@ export function Integrations({ items, actions }: { items: IntegrationItem[]; act
                     {u.agree}
                   </Button>
                 )}
-                {(it.state === "refused" || it.state === "broken") && (
+                {it.state === "refused" && (
                   <Button size="sm" onClick={() => setOpen(it)}>
                     <KeyRound size={14} /> {u.reconnect}
                   </Button>
@@ -230,5 +231,37 @@ function ConnectDialog({ item, onClose, connect }: { item: IntegrationItem | nul
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// CanaryLine says how the canaries of the published version went: passed, failing, or broken with what changed.
+function CanaryLine({ canary }: { canary: NonNullable<IntegrationItem["canary"]> }) {
+  const u = useT().integrations;
+  if (canary.ok === null) return null;
+  if (canary.ok) {
+    return (
+      <p className="flex items-center gap-1.5 text-[12px] text-muted-foreground">
+        <CircleCheck size={13} className="shrink-0 text-success" />
+        {u.canaryPassed(canary.checked_at ? formatDateTime(canary.checked_at) : "")}
+      </p>
+    );
+  }
+  return (
+    <div className={cn("space-y-1 text-[12px]", canary.broken ? "text-destructive" : "text-warning")}>
+      <p className="flex items-start gap-1.5">
+        <CircleAlert size={13} className="mt-0.5 shrink-0" />
+        <span>{canary.broken ? u.canaryBroken : u.canaryFailing(canary.fails)}</span>
+      </p>
+      {canary.problems.length > 0 && (
+        <ul className="space-y-0.5 pl-5 text-muted-foreground">
+          {canary.problems.slice(0, 5).map((p, i) => (
+            <li key={i} className="break-words">
+              <span className="font-mono">{p.canary}</span> · {u.problem[p.reason] ?? u.problem.other}
+              {p.path && <span className="font-mono"> {p.path}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
   );
 }
