@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 type runUsage struct {
@@ -27,7 +28,7 @@ type runUsage struct {
 func usageOf(t *testing.T, pool *pgxpool.Pool, id string) runUsage {
 	t.Helper()
 	var u runUsage
-	if err := pool.QueryRow(context.Background(), `
+	if err := pool.QueryRow(tenant.Background(), `
 		SELECT tokens_in, tokens_out, tool_calls, cost, cost_unknown, model, provider, finish_reason FROM runs WHERE id = $1`, id).
 		Scan(&u.In, &u.Out, &u.ToolCalls, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FR); err != nil {
 		t.Fatal(err)
@@ -37,7 +38,7 @@ func usageOf(t *testing.T, pool *pgxpool.Pool, id string) runUsage {
 
 func eventsOf(t *testing.T, pool *pgxpool.Pool, id, kind string) []json.RawMessage {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = $2 ORDER BY id`, id, kind)
+	rows, err := pool.Query(tenant.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = $2 ORDER BY id`, id, kind)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,15 +68,15 @@ func usageRun(t *testing.T, model *stub.Model, hook func(pool *pgxpool.Pool)) (*
 	if hook != nil {
 		run.SetBeforeCallClose(eng, func() { hook(pool) })
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	return pool, id, j
 }
@@ -89,7 +90,7 @@ func TestUsageGrowsPerCall(t *testing.T) {
 		Steps: [][]driver.StepEvent{cat(call("1", first, ""), call("2", driver.Usage{}, "gateway down"))}},
 		func(pool *pgxpool.Pool) {
 			var in int64
-			_ = pool.QueryRow(context.Background(), `SELECT tokens_in FROM runs`).Scan(&in)
+			_ = pool.QueryRow(tenant.Background(), `SELECT tokens_in FROM runs`).Scan(&in)
 			before = append(before, in)
 		})
 	if fmt.Sprint(before) != "[0 10]" {
@@ -118,18 +119,18 @@ func TestClosedCallCountsOnce(t *testing.T) {
 		t.Fatalf("reconciled %s", evs)
 	}
 	var parent, callSeq int64
-	if err := pool.QueryRow(context.Background(), `
+	if err := pool.QueryRow(tenant.Background(), `
 		SELECT parent_seq, seq FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, id).Scan(&parent, &callSeq); err != nil {
 		t.Fatal(err)
 	}
-	if err := run.LateWrites(context.Background(), pool, uuid.MustParse(id), parent, callSeq, u); err != nil {
+	if err := run.LateWrites(tenant.Background(), pool, uuid.MustParse(id), parent, callSeq, u); err != nil {
 		t.Fatal(err)
 	}
 	if after := usageOf(t, pool, id); after != got {
 		t.Fatalf("a late write changed the usage: %+v, was %+v", after, got)
 	}
 	var steps int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'`, id).Scan(&steps)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'`, id).Scan(&steps)
 	if steps != 3 { // the call, the delivery and its message
 		t.Fatalf("%d steps after late writes", steps)
 	}
@@ -166,7 +167,7 @@ func TestCostUnknown(t *testing.T) {
 		t.Fatalf("usage %+v", got)
 	}
 	var cost *float64
-	_ = pool.QueryRow(context.Background(), `SELECT cost FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, id).Scan(&cost)
+	_ = pool.QueryRow(tenant.Background(), `SELECT cost FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, id).Scan(&cost)
 	if cost != nil {
 		t.Fatalf("cost of a call without a price %v", *cost)
 	}
@@ -183,7 +184,7 @@ func TestFallbackCall(t *testing.T) {
 	pool, id, _ := usageRun(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}, nil)
 	var n int
 	var in int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*), coalesce(sum(tokens_in), 0) FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, id).Scan(&n, &in)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*), coalesce(sum(tokens_in), 0) FROM run_steps WHERE run_id = $1 AND kind = 'model_call'`, id).Scan(&n, &in)
 	if n != 1 || in != 100 {
 		t.Fatalf("fallback calls %d, tokens %d", n, in)
 	}
@@ -204,7 +205,7 @@ func TestUsageOfFailedAttempts(t *testing.T) {
 			t.Fatalf("usage %+v", got)
 		}
 		var status string
-		_ = pool.QueryRow(context.Background(), `SELECT status FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = 'model'`, id).Scan(&status)
+		_ = pool.QueryRow(tenant.Background(), `SELECT status FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = 'model'`, id).Scan(&status)
 		if status != "failed" {
 			t.Fatalf("model stage %q", status)
 		}
@@ -220,7 +221,7 @@ func TestUsageOfFailedAttempts(t *testing.T) {
 			t.Fatalf("usage of five attempts %+v", got)
 		}
 		var calls int
-		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'model_call' AND status = 'failed'`, id).Scan(&calls)
+		_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'model_call' AND status = 'failed'`, id).Scan(&calls)
 		if calls != 5 {
 			t.Fatalf("failed calls %d", calls)
 		}
@@ -229,7 +230,7 @@ func TestUsageOfFailedAttempts(t *testing.T) {
 		pool, id, _ := usageRun(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Usage: &driver.Usage{},
 			Errors: []error{errors.New("down")}}, nil)
 		var calls int
-		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'model_call' AND status = 'failed'`, id).Scan(&calls)
+		_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'model_call' AND status = 'failed'`, id).Scan(&calls)
 		if calls != 0 {
 			t.Fatalf("failed calls %d", calls)
 		}
@@ -243,10 +244,10 @@ func TestUsageNotConfigured(t *testing.T) {
 	drv, _, _, _ := stub.Set(nil)
 	drv.Model = driver.NotConfiguredModel{Missing: []string{"CHARTER_MODEL_URL"}}
 	eng := startWith(t, pool, drv, nil)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	var n int
-	_ = pool.QueryRow(context.Background(), `
+	_ = pool.QueryRow(tenant.Background(), `
 		SELECT (SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'model_call') +
 		       (SELECT count(*) FROM journal_events WHERE run_id = $1)`, id).Scan(&n)
 	if n != 0 {

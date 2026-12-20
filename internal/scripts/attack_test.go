@@ -1,7 +1,6 @@
 package scripts_test
 
 import (
-	"context"
 	_ "embed"
 	"encoding/json"
 	"io"
@@ -17,6 +16,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 //go:embed testdata/attack.py
@@ -118,7 +118,7 @@ func attackCall(t *testing.T, r replica, f driver.ScriptFunction, args string) m
 	t.Helper()
 	f.Files = []driver.ScriptFile{{Path: "main.py", Text: attackScript}}
 	f.Limits = driver.ScriptLimits{TimeoutMS: 55_000, CPUMS: 30_000, MemoryBytes: 256 << 20, OutputBytes: 1 << 20}
-	out, err := r.svc.Call(context.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(args))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(args))
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}
@@ -257,7 +257,7 @@ func startRunner(t *testing.T, image string, r replica) {
 	})
 	end := time.Now().Add(30 * time.Second)
 	for time.Now().Before(end) {
-		if st, err := r.svc.Status(context.Background()); err == nil && len(st.Runners) > 0 {
+		if st, err := r.svc.Status(tenant.Background()); err == nil && len(st.Runners) > 0 {
 			return
 		}
 		time.Sleep(100 * time.Millisecond)

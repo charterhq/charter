@@ -1,7 +1,6 @@
 package secret
 
 import (
-	"context"
 	"testing"
 
 	"github.com/google/uuid"
@@ -25,7 +24,7 @@ func TestMaskerOfOrganization(t *testing.T) {
 		alpha, beta bool
 	}{
 		{"core", s.Core(), true, true},
-		{"alpha", s.In(tenant.With(context.Background(), alpha)), true, false},
+		{"alpha", s.In(tenant.With(tenant.Background(), alpha)), true, false},
 		{"beta", s.For(beta), false, true},
 	} {
 		if !masked(c.m, "installation-setting-0123") || !masked(c.m, "installation-secret-0123") {

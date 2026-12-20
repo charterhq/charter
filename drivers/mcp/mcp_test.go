@@ -10,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -38,7 +39,7 @@ func TestListAndCall(t *testing.T) {
 	gw := testmcp.Start(t, testmcp.Config{Name: "gw", Read: []string{"search", "get_issue"}, Gateway: true, Refs: []string{"jira"},
 		Keys: map[string]string{"triage": "k-triage", "default": "k-default"}, Errors: map[string]string{"get_issue": "issue not found"}})
 	b := backend(t, gw.URL, keys(gw.URL, map[string]string{"triage": "k-triage", "*": "k-default"}))
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	defs, err := b.List(ctx, "triage")
 	if err != nil {
@@ -83,12 +84,12 @@ func TestLive(t *testing.T) {
 		t.Skip("live server is not configured")
 	}
 	b := backend(t, url, keys(url, map[string]string{"*": key}))
-	defs, err := b.List(context.Background(), "live")
+	defs, err := b.List(tenant.Background(), "live")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Logf("%d functions", len(defs))
-	out, err := b.Call(context.Background(), "live", tool, json.RawMessage(`{}`))
+	out, err := b.Call(tenant.Background(), "live", tool, json.RawMessage(`{}`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,7 +98,7 @@ func TestLive(t *testing.T) {
 
 func TestAtMostOnceNotSent(t *testing.T) {
 	b := backend(t, "http://127.0.0.1:1/mcp", keys("http://127.0.0.1:1", map[string]string{"*": "k-0123456789"}))
-	_, err := b.Call(driver.AtMostOnce(context.Background()), "a", "jira-create", json.RawMessage(`{}`))
+	_, err := b.Call(driver.AtMostOnce(tenant.Background()), "a", "jira-create", json.RawMessage(`{}`))
 	if !errors.Is(err, driver.ErrNotSent) {
 		t.Fatalf("unreachable server is not reported as not sent: %v", err)
 	}
@@ -108,7 +109,7 @@ func TestAtMostOnceNotSent(t *testing.T) {
 func TestAtMostOnceLostAnswer(t *testing.T) {
 	gw := testmcp.Start(t, testmcp.Config{Mutating: []string{"create"}, Gateway: true, Refs: []string{"jira"}, Mode: "drop-after-call"})
 	b := backend(t, gw.URL, keys(gw.URL, map[string]string{"*": "k-0123456789"}))
-	_, err := b.Call(driver.AtMostOnce(context.Background()), "a", "jira-create", json.RawMessage(`{}`))
+	_, err := b.Call(driver.AtMostOnce(tenant.Background()), "a", "jira-create", json.RawMessage(`{}`))
 	var te *mcp.ToolError
 	if err == nil || errors.Is(err, driver.ErrNotSent) || errors.As(err, &te) {
 		t.Fatalf("lost answer must be an unknown outcome: %v", err)

@@ -12,6 +12,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // startHooked starts an engine whose writes of steps go through the hook.
@@ -25,11 +26,11 @@ func startHooked(t *testing.T, pool *pgxpool.Pool, model *stub.Model, log *warni
 		t.Fatal(err)
 	}
 	run.SetStepWriteHook(eng, hook)
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -38,7 +39,7 @@ func startHooked(t *testing.T, pool *pgxpool.Pool, model *stub.Model, log *warni
 
 func dropped(t *testing.T, pool *pgxpool.Pool, id string) (events, count int) {
 	t.Helper()
-	if err := pool.QueryRow(context.Background(), `
+	if err := pool.QueryRow(tenant.Background(), `
 		SELECT count(*), coalesce(sum((data->>'count')::int), 0) FROM journal_events WHERE run_id = $1 AND kind = 'step.dropped'`,
 		id).Scan(&events, &count); err != nil {
 		t.Fatal(err)
@@ -72,7 +73,7 @@ func TestStepWriteFails(t *testing.T) {
 				return nil
 			})
 			start := time.Now()
-			id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+			id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 			if status := waitDone(t, pool, id); status != run.StatusOK {
 				t.Fatalf("status %q", status)
 			}
@@ -81,7 +82,7 @@ func TestStepWriteFails(t *testing.T) {
 			}
 			// the model stage writes nothing after the failure; the delivery is a new attempt of its own stage
 			var modelSteps int
-			_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind IN ('model_call', 'tool_call')`, id).Scan(&modelSteps)
+			_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind IN ('model_call', 'tool_call')`, id).Scan(&modelSteps)
 			if modelSteps != int(c.written) {
 				t.Fatalf("%d steps of the model written, want %d", modelSteps, c.written)
 			}
@@ -104,7 +105,7 @@ func TestStepsLimit(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, _, _ := idle.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
 	exec(t, pool, `INSERT INTO run_steps (run_id, state, attempt, kind, parent_seq, status, started_at, finished_at)
 		SELECT run_id, state, 1, 'tool_call', seq, 'ok', now(), now() FROM run_steps, generate_series(1, 9999) WHERE run_id = $1`, id)

@@ -1,7 +1,6 @@
 package netguard_test
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +10,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/netguard"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestAllowed(t *testing.T) {
@@ -108,7 +108,7 @@ func TestClient(t *testing.T) {
 
 func TestResolve(t *testing.T) {
 	var p netguard.Policy
-	if err := p.Resolve(context.Background(), nil, "localhost"); !errors.Is(err, netguard.ErrPrivate) {
+	if err := p.Resolve(tenant.Background(), nil, "localhost"); !errors.Is(err, netguard.ErrPrivate) {
 		t.Fatalf("localhost: %v", err)
 	}
 }

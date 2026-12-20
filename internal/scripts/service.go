@@ -380,7 +380,8 @@ func (s *Service) runnerThere(ctx context.Context, pools []string, runtime strin
 
 // cancel ends a call the caller no longer waits for.
 func (s *Service) cancel(id string) {
-	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	// past the context of the caller, which is gone: the call is found by its id
+	ctx, done := context.WithTimeout(tenant.System(context.Background(), tenant.Cleanup), 5*time.Second)
 	defer done()
 	_, _ = s.pool.Exec(ctx, `UPDATE script_calls SET state = 'failed', error = 'cancelled' WHERE id = $1 AND state IN ('queued', 'running')`, id)
 	_, _ = s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, chanCancel, id)
@@ -389,7 +390,7 @@ func (s *Service) cancel(id string) {
 
 // forget deletes a call whose end the caller read.
 func (s *Service) forget(id string) {
-	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, done := context.WithTimeout(tenant.System(context.Background(), tenant.Cleanup), 5*time.Second)
 	defer done()
 	_, _ = s.pool.Exec(ctx, `DELETE FROM script_calls WHERE id = $1 AND state IN ('done', 'failed', 'expired')`, id)
 }

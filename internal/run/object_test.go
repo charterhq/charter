@@ -10,6 +10,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const intakeSchema = `{"type":"object","additionalProperties":false,"required":["work","trigger"],"properties":{
@@ -37,7 +38,7 @@ func builderPackage() run.Package {
 
 func events(t *testing.T, eng *run.Engine, id string) []run.Event {
 	t.Helper()
-	evs, _, err := eng.Events(context.Background(), id, 0, 0)
+	evs, _, err := eng.Events(tenant.Background(), id, 0, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -69,7 +70,7 @@ func TestObjectConversation(t *testing.T) {
 		{"op":"set","field":"work","value":"triage alerts"},
 		{"op":"put","field":"cases","id":"c1","value":{"came":"disk full"}}]}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, as("alice"))
 	if err != nil {
@@ -164,7 +165,7 @@ func TestObjectStateOpsInvalid(t *testing.T) {
 		`{"reply":"ok","state_ops":[{"op":"set","field":"trigger","value":"alert"}]}`,
 	}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
@@ -206,11 +207,11 @@ func TestObjectPeopleWin(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	objID = obj.ID
@@ -241,7 +242,7 @@ func TestObjectEditConflict(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", builderPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 
 	v, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"work": {Value: json.RawMessage(`"one"`)}}, "alice")
@@ -275,7 +276,7 @@ func TestObjectMembersAndList(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", builderPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	if _, err := eng.CreateObject(ctx, "alert-triage", "platform", "b", nil, as("bob")); err != nil {
 		t.Fatal(err)
@@ -331,7 +332,7 @@ func TestObjectWithoutWebSource(t *testing.T) {
 	p.Connections["platform"] = c
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	if _, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{}); !errors.Is(err, run.ErrNoWebSource) {
@@ -346,7 +347,7 @@ func TestWebSourceHasNoListener(t *testing.T) {
 	p.Agent.Spec.Identities = []run.Identity{{System: "chat", Account: "builder-bot"}}
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ls, err := eng.Listeners(context.Background())
+	ls, err := eng.Listeners(tenant.Background())
 	if err != nil || len(ls) != 0 {
 		t.Fatalf("listeners %+v %v", ls, err)
 	}

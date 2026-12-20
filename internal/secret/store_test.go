@@ -1,7 +1,6 @@
 package secret_test
 
 import (
-	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestParseRef(t *testing.T) {
@@ -93,7 +93,7 @@ func TestStoreEnvFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if v, err := s.Value(ctx, ref(t, "file:jira")); err != nil || v != "jira-token-0123456789" {
 		t.Fatalf("file through ..data: %q %v", v, err)
 	}
@@ -177,7 +177,7 @@ func TestStoreFileOff(t *testing.T) {
 	if s.On(secret.BackendFile) || !s.On(secret.BackendEnv) {
 		t.Fatal("backends on")
 	}
-	if _, err := s.Value(context.Background(), ref(t, "file:jira")); err == nil || !strings.Contains(err.Error(), "backend file is off") {
+	if _, err := s.Value(tenant.Background(), ref(t, "file:jira")); err == nil || !strings.Contains(err.Error(), "backend file is off") {
 		t.Fatalf("file without a directory: %v", err)
 	}
 }
@@ -187,7 +187,7 @@ func TestStoreFileOff(t *testing.T) {
 func TestAgentKey(t *testing.T) {
 	s, _ := secret.NewStore(secret.StoreConfig{})
 	own, fb := ref(t, "env:CHARTER_SECRET_MCP_AGENT_{agent}"), ref(t, "env:CHARTER_SECRET_MCP__FALLBACK")
-	ctx := context.Background()
+	ctx := tenant.Background()
 	t.Setenv("CHARTER_SECRET_MCP_AGENT_ALERT_TRIAGE", "own-key-0123456789")
 	t.Setenv("CHARTER_SECRET_MCP__FALLBACK", "fallback-key-01234")
 	if v, via, err := s.AgentKey(ctx, own, &fb, "alert-triage"); err != nil || via || v != "own-key-0123456789" {

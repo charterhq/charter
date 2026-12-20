@@ -1,7 +1,6 @@
 package journal_test
 
 import (
-	"context"
 	"errors"
 	"net/url"
 	"slices"
@@ -9,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestParseFilterErrors(t *testing.T) {
@@ -47,12 +47,12 @@ func TestFilters(t *testing.T) {
 	c := s.add(run{Agent: "gamma", FailedSteps: 2})
 	d := s.add(run{Agent: "beta", Model: "m2"})
 	old := s.add(run{Ago: 48 * time.Hour})
-	if _, err := s.pool.Exec(context.Background(), `UPDATE runs SET trigger_type = '', model = '' WHERE id = $1`, d); err != nil {
+	if _, err := s.pool.Exec(tenant.Background(), `UPDATE runs SET trigger_type = '', model = '' WHERE id = $1`, d); err != nil {
 		t.Fatal(err)
 	}
 	feed := func(q string) []string {
 		t.Helper()
-		f, err := s.j.For(everything).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, q), Limit: 50})
+		f, err := s.j.For(everything).Feed(tenant.Background(), journal.FeedRequest{Filter: filter(t, q), Limit: 50})
 		if err != nil {
 			t.Fatal(err)
 		}

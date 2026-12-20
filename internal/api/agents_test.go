@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // An agent belongs to its owner: the owner sees it and its runs and switches it; someone else gets
@@ -18,7 +18,7 @@ func TestAgentOwner(t *testing.T) {
 	p := newIDP(t)
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jane, john := login(t, e, p, "jane.doe", "/"), login(t, e, p, "john.roe", "/")
 	accountOf := func(user string) uuid.UUID {
 		var id uuid.UUID

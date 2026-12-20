@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -11,6 +10,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // packageSchema is the intake schema with a field that holds a package: x-charter-check: package.
@@ -52,7 +52,7 @@ func TestPackageField(t *testing.T) {
 		`{"reply":"fixed","state_ops":[{"op":"set","field":"work","value":"sort tickets"}]}`,
 	}}
 	eng := startPublisherWith(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as("alice"))
 	if err != nil {
 		t.Fatal(err)
@@ -122,12 +122,12 @@ func TestPackageField(t *testing.T) {
 func TestPackageFieldNameTaken(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", packageFieldPackage())
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "ticket-triage", Team: "t", OwnerID: people["alice"]},
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: "ticket-triage", Team: "t", OwnerID: people["alice"]},
 		"1.0.0", "x", json.RawMessage(`{"scenarios":{}}`)); err != nil {
 		t.Fatal(err)
 	}
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	taken, _ := json.Marshal(packageItems(exampleFiles(t, "ticket-triage", nil)))
 	for who, want := range map[string]string{"bob": "name_taken", "alice": ""} {
 		obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as(who))

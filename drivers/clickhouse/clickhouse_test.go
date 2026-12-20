@@ -1,7 +1,6 @@
 package clickhouse_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -12,6 +11,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/drivers/clickhouse"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Needs a ClickHouse at CHARTER_TEST_CLICKHOUSE_URL (see deploy/compose/dev.yml).
@@ -21,7 +21,7 @@ func TestWrite(t *testing.T) {
 		t.Skip("CHARTER_TEST_CLICKHOUSE_URL is not set")
 	}
 	j := clickhouse.New(clickhouse.Config{URL: base, User: "charter", Password: "charter", Database: "default"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if err := j.EnsureSchema(ctx); err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // fakeMM serves users, posts, reactions and a websocket that sends what the test pushes.
@@ -152,7 +153,7 @@ func TestReceive(t *testing.T) {
 	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"},
 		Refusal: "не могу", PingInterval: 200 * time.Millisecond, RefreshInterval: time.Hour})
 	inbox := &fakeInbox{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	defer cancel()
 	go func() { _ = c.Receive(ctx, inbox) }()
 
@@ -221,7 +222,7 @@ func TestPostAsAgentBot(t *testing.T) {
 	}))
 	defer srv.Close()
 	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	target := driver.Target{Channel: "c1"}
 	_, _ = c.Post(ctx, driver.Message{Agent: "sre-manager", Target: target, Text: "a", Identities: map[string]string{DefaultSystem: "sre-manager"}})
 	_, _ = c.Post(ctx, driver.Message{Agent: "alert-triage", Target: target, Text: "b"})
@@ -257,7 +258,7 @@ func TestHalfOpenSocketReconnects(t *testing.T) {
 	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"},
 		PingInterval: 100 * time.Millisecond, RefreshInterval: time.Hour})
 	inbox := &fakeInbox{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	defer cancel()
 	go func() { _ = c.Receive(ctx, inbox) }()
 	waitUntil(t, "second dial", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.dials >= 2 })
@@ -272,7 +273,7 @@ func TestTypingUntilAnswer(t *testing.T) {
 	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"},
 		RefreshInterval: time.Hour, TypingInterval: 30 * time.Millisecond})
 	inbox := &fakeInbox{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	defer cancel()
 	go func() { _ = c.Receive(ctx, inbox) }()
 	f.events <- posted("O", wsPost{ID: "p1", UserID: "u-alice", ChannelID: "c1", Message: "@sre-manager думай"})

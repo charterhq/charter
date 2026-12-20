@@ -1,17 +1,17 @@
 package journal_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func categories(t *testing.T, s *stand, opt journal.Options) map[string]string {
 	t.Helper()
 	// a fresh reader: the list of stuck runs is cached for 2s
-	f, err := journal.New(s.pool, opt).For(everything).Feed(context.Background(), journal.FeedRequest{Filter: filter(t, "period=7d"), Limit: 200})
+	f, err := journal.New(s.pool, opt).For(everything).Feed(tenant.Background(), journal.FeedRequest{Filter: filter(t, "period=7d"), Limit: 200})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -24,7 +24,7 @@ func categories(t *testing.T, s *stand, opt journal.Options) map[string]string {
 
 func TestCategories(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	opt := journal.Options{RescueAfter: 10 * time.Minute}
 	ok := s.add(run{})
 	failed := s.add(run{Status: "invalid"})

@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // threaded answers with a main message and a part for each item.
@@ -41,11 +42,11 @@ func startThreaded(t *testing.T, pool *pgxpool.Pool, outputs ...string) (*run.En
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5e9)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5e9)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -63,7 +64,7 @@ func postTexts(ch *stub.Channel) []string {
 func remembered(t *testing.T, pool *pgxpool.Pool, id string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM run_messages WHERE run_id = $1`, id).Scan(&n); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_messages WHERE run_id = $1`, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -77,7 +78,7 @@ func TestThreadOrderAndRoot(t *testing.T) {
 	eng, ch := startThreaded(t, pool, items(2))
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -101,7 +102,7 @@ func TestThreadOfTheLaunch(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, threaded())
 	eng, ch := startThreaded(t, pool, items(2))
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, id)
 	if got := strings.Join(postTexts(ch), " "); got != "t1|Verdict: noise t1|item 1 t1|item 2" {
 		t.Fatalf("posts %q", got)
@@ -120,7 +121,7 @@ func TestThreadInShadow(t *testing.T) {
 	eng, ch := startThreaded(t, pool, items(1))
 	env := envelope("d1", "")
 	env.Reply = &driver.Target{Channel: "alert-chan", Thread: "root"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	waitDone(t, pool, id)
 	if len(ch.Posts) != 2 || ch.Posts[0].Target.Channel != "chan-shadow" || ch.Posts[0].Target.Thread != "" ||
 		ch.Posts[1].Target.Channel != "chan-shadow" || ch.Posts[1].Target.Thread != "post-1" {
@@ -137,7 +138,7 @@ func TestThreadRepeatPostsOnlyTheRest(t *testing.T) {
 	ch.FailAt, ch.FailErr = 3, errors.New("chat is down for a moment")
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -160,7 +161,7 @@ func TestThreadRefusedIsNotRepeated(t *testing.T) {
 	ch.FailAt, ch.FailErr = 2, fmt.Errorf("HTTP 400: message too long: %w", driver.ErrRejected)
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -184,7 +185,7 @@ func TestThreadCutAtFifty(t *testing.T) {
 	eng, ch := startThreaded(t, pool, items(60))
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	waitDone(t, pool, id)
 	if n := ch.PostCount(); n != 50 {
 		t.Fatalf("%d posts", n)
@@ -196,7 +197,7 @@ func TestThreadCutAtFifty(t *testing.T) {
 		t.Fatalf("steps %s", got[max(0, len(got)-120):])
 	}
 	var parts int
-	if err := pool.QueryRow(context.Background(), `
+	if err := pool.QueryRow(tenant.Background(), `
 		SELECT (data->>'parts')::int FROM journal_events WHERE run_id = $1 AND kind = 'run.warning' AND data->>'reason' = 'thread_truncated'`,
 		id).Scan(&parts); err != nil || parts != 60 {
 		t.Fatalf("warning: parts %d, %v", parts, err)
@@ -210,7 +211,7 @@ func TestNoThreadIsOneMessage(t *testing.T) {
 	scn.Template = `Verdict: {{ .output.verdict }}`
 	applyAgent(t, pool, scn)
 	eng, ch := startThreaded(t, pool, items(2))
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, id)
 	if got := strings.Join(postTexts(ch), " "); got != "t1|Verdict: noise" {
 		t.Fatalf("posts %q", got)
@@ -237,17 +238,17 @@ func TestThreadSurvivesABrokenJournal(t *testing.T) {
 		}
 		return nil
 	})
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5e9)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5e9)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -271,7 +272,7 @@ func TestThreadIsOneMessageOfTheConversation(t *testing.T) {
 	})
 	model := &stub.Model{Outputs: []string{`{"reply":"first answer"}`, `{"reply":"second answer"}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for i, text := range []string{"hello", "and then?"} {
 		id, _, err := eng.Accept(ctx, "alert-triage", "talk", message("thread-1", fmt.Sprintf("m%d", i), "alice", text))
 		if err != nil {
@@ -300,7 +301,7 @@ func TestDeliveryTimeoutIsNoModelTimeout(t *testing.T) {
 	ch.PostErr = fmt.Errorf("post: %w", driver.ErrTimeout)
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}

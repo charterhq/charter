@@ -2,7 +2,6 @@
 package e2e
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -16,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -32,7 +32,7 @@ func TestLivePackage(t *testing.T) {
 			t.Skip(k + " is not set")
 		}
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool := testdb.New(t)
 
 	p, problems := pkg.Load(os.DirFS(os.Getenv("CHARTER_LIVE_PACKAGE")))
@@ -74,7 +74,7 @@ func TestLivePackage(t *testing.T) {
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	defer func() { _ = eng.Stop(context.Background()) }()
+	defer func() { _ = eng.Stop(tenant.Background()) }()
 
 	input, err := os.ReadFile(os.Getenv("CHARTER_LIVE_INPUT"))
 	if err != nil {

@@ -1,7 +1,6 @@
 package db_test
 
 import (
-	"context"
 	"database/sql"
 	"fmt"
 	"io/fs"
@@ -16,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/migrations"
 )
@@ -34,7 +34,7 @@ func provider(t *testing.T, pool *pgxpool.Pool) *goose.Provider {
 // The retention indexes build on a database with data and roll back.
 func TestRetentionMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	index := func() int {
 		var n int
@@ -70,7 +70,7 @@ func TestRetentionMigration(t *testing.T) {
 // Cores that start together migrate one after another: none fails, every index is valid.
 func TestConcurrentMigrate(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 10); err != nil { // the retention and journal indexes are built again, by three cores at once
 		t.Fatal(err)
@@ -95,7 +95,7 @@ func TestConcurrentMigrate(t *testing.T) {
 // killed build left invalid is built again.
 func TestJournalMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 11); err != nil {
 		t.Fatal(err)
@@ -234,7 +234,7 @@ func TestJournalMigration(t *testing.T) {
 // The bodies tables come and go with their migration; a body goes with its step.
 func TestBodiesMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	tables := func() int {
 		var n int
@@ -285,7 +285,7 @@ func TestBodiesMigration(t *testing.T) {
 // with the columns of results; Down brings the old index back.
 func TestOutcomesMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	count := func(sql string) int {
 		t.Helper()
@@ -339,7 +339,7 @@ func TestOutcomesMigration(t *testing.T) {
 // What the model said the result was: a column of runs, gone after Down.
 func TestOutcomeSaidMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	col := func() int {
 		t.Helper()
@@ -364,7 +364,7 @@ func TestOutcomeSaidMigration(t *testing.T) {
 // Ratings of answers: their table, gone after Down.
 func TestRatingsMigration(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	table := func() int {
 		t.Helper()
@@ -389,7 +389,7 @@ func TestRatingsMigration(t *testing.T) {
 // versions above its own alone. The migration of 005 also rolls back and forward.
 func TestIntegrationsMigrationRollback(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	old := fstest.MapFS{}
 	entries, err := fs.ReadDir(migrations.FS, ".")
 	if err != nil {
@@ -427,7 +427,7 @@ func TestIntegrationsMigrationRollback(t *testing.T) {
 // registry.Apply speaks the current schema only.
 func oldAgent(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), `
+	if _, err := pool.Exec(tenant.Background(), `
 		INSERT INTO agents (name, team, owner) VALUES ('a', 't', 'o');
 		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
 		VALUES (gen_random_uuid(), 'a', '1.0.0', 's', 'd', '{}', now())`); err != nil {
@@ -438,7 +438,7 @@ func oldAgent(t *testing.T, pool *pgxpool.Pool) {
 // 00029 gives the agents before it to the service account and keys a delivery by its agent.
 func TestMigrateAgentOwner(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 28); err != nil {
 		t.Fatal(err)
@@ -476,7 +476,7 @@ func TestMigrateAgentOwner(t *testing.T) {
 // version with reply_redirect; the builder of the example is granted and is within its grant.
 func TestMigrateConnectionLive(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 31); err != nil {
 		t.Fatal(err)
@@ -527,7 +527,7 @@ func TestMigrateConnectionLive(t *testing.T) {
 // 00035 gives agents an alias and a colour, unique aliases in any case, and goes down and up again.
 func TestMigrateAgentSettings(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	testdb.Agent(t, pool, "a", testdb.Service(t, pool))
 	testdb.Agent(t, pool, "b", testdb.Service(t, pool))
 	if _, err := pool.Exec(ctx, `UPDATE agents SET alias = 'Reviewer', color = 'violet' WHERE name = 'a'`); err != nil {
@@ -555,7 +555,7 @@ func TestMigrateAgentSettings(t *testing.T) {
 // 00036 keeps the files of a version, gone with the version, and goes down and up again.
 func TestMigrateVersionFiles(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
@@ -580,7 +580,7 @@ func TestMigrateVersionFiles(t *testing.T) {
 // versions from before it, and goes down and up again.
 func TestMigrateVersionChanges(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 36); err != nil {
 		t.Fatalf("down: %v", err)
@@ -636,7 +636,7 @@ func TestMigrateVersionChanges(t *testing.T) {
 // in it; down drops it all.
 func TestMigrateOrganizations(t *testing.T) {
 	_, pool := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 39); err != nil {
 		t.Fatalf("down: %v", err)

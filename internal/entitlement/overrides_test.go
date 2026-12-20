@@ -1,7 +1,6 @@
 package entitlement_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -10,6 +9,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -18,7 +18,7 @@ import (
 func withOverrides(t *testing.T, res entitlement.Resolver) (*entitlement.Points, *entitlement.OverrideStore, *pgxpool.Pool) {
 	t.Helper()
 	pool := testdb.New(t)
-	orgs, err := entitlement.NewOrgs(context.Background(), pool, nil)
+	orgs, err := entitlement.NewOrgs(tenant.Background(), pool, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -31,7 +31,7 @@ func put(t *testing.T, st *entitlement.OverrideStore, ov entitlement.Override) {
 	if err := n.Check(ov); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.Put(context.Background(), access.DefaultOrg, audit.Actor{Name: "test"}, ov); err != nil {
+	if _, err := st.Put(tenant.Background(), access.DefaultOrg, audit.Actor{Name: "test"}, ov); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -39,7 +39,7 @@ func put(t *testing.T, st *entitlement.OverrideStore, ov entitlement.Override) {
 // T068 of spec 021: an override and the resolver at once – the stricter wins; limits join and all of
 // them hold; the reason is the first that refuses, switches before limits.
 func TestOverridesStricterWins(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	res := entitlementtest.NewResolver()
 	p, st, pool := withOverrides(t, res)
 	member := entitlement.Subject{Org: access.DefaultOrg, Agent: "a"}
@@ -114,7 +114,7 @@ func TestOverridesStricterWins(t *testing.T) {
 
 // The open build with an override asks: Checks turns on with the first override and off with the last.
 func TestOpenPointsCheckWithOverrides(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool := testdb.New(t)
 	orgs, err := entitlement.NewOrgs(ctx, pool, nil)
 	if err != nil {

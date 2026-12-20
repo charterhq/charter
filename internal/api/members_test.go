@@ -1,10 +1,11 @@
 package api_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
 	"time"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Roles on objects are on accounts: a person named before accounts sees the object after the first
@@ -15,7 +16,7 @@ func TestObjectStreamEnds(t *testing.T) {
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
 	e.s.Heartbeat = 100 * time.Millisecond
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jane := login(t, e, p, "jane.doe", "/")
 	var janeID, svc string
 	_ = e.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE username = 'jane.doe'`).Scan(&janeID)

@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"context"
 	_ "embed"
 	"encoding/json"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 //go:embed testdata/http_probe.py
@@ -58,7 +58,7 @@ func TestCallSocket(t *testing.T) {
 	})
 	files := []runnerproto.File{{Path: "main.py", Data: httpProbe}, {Path: "charter_http.py", Data: string(module)}}
 	lim := testLimits
-	ex := c.RunWith(context.Background(), runnerproto.Frame{T: runnerproto.TStart, Runtime: "python3", Entry: "main.py",
+	ex := c.RunWith(tenant.Background(), runnerproto.Frame{T: runnerproto.TStart, Runtime: "python3", Entry: "main.py",
 		Files: files, Limits: &lim, Endpoints: []string{"sys"}}, relay)
 	if err := c.Clean(); err != nil {
 		t.Fatalf("not clean after the call: %v", err)
@@ -128,7 +128,7 @@ func TestRelayIDsGrow(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			defer func() { _ = relayEnd.Close() }()
-			relay.handle(context.Background(), relayEnd)
+			relay.handle(tenant.Background(), relayEnd)
 		}()
 		go func() {
 			defer wg.Done()

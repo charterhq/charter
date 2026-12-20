@@ -18,6 +18,7 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -33,7 +34,7 @@ func guardOver(t *testing.T, pool *pgxpool.Pool, file string) *tools.Guard {
 // guardWith is guardOver with the masker of the installation.
 func guardWith(t *testing.T, pool *pgxpool.Pool, file string, mask *secret.Set) *tools.Guard {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
 	if err != nil {
 		t.Fatal(err)
@@ -88,17 +89,17 @@ func engineWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model, g *tools.Gu
 		t.Fatal(err)
 	}
 	g.SetEvents(eng)
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	return eng, ch
 }
 
 func toolEvents(t *testing.T, pool *pgxpool.Pool, kind string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM journal_events WHERE kind = $1`, kind).Scan(&n); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM journal_events WHERE kind = $1`, kind).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -118,7 +119,7 @@ func TestRepeatAfterModelFailure(t *testing.T) {
 		ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue", Args: `{"s":"Disk full"}`}}, {{Tool: "jira.create_issue", Args: `{"s":"Disk full"}`}}},
 		Errors:    []error{errors.New("bifrost: HTTP 502: bad gateway")}}
 	eng, _ := engineWith(t, pool, model, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q, error %q", status, runError(t, pool, id))
 	}
@@ -147,7 +148,7 @@ func TestOutcomeUnknownFailsRun(t *testing.T) {
 	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: loop}\n"))
 	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue"}}, {{Tool: "jira.create_issue"}}}}
 	eng, _ := engineWith(t, pool, model, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -168,7 +169,7 @@ func TestApprovalKind(t *testing.T) {
 	applyAgent(t, pool, act)
 	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: action}\n"))
 	eng, ch := engineWith(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, g)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for i, who := range []string{"token", "person"} {
 		id, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d"+who, "fp"+who))
 		waitFor(t, "approval", func() bool { r, ok := ch.LastApproval(); return ok && r.RunID == id })
@@ -203,7 +204,7 @@ func TestCheckingRefuses(t *testing.T) {
 	applyAgent(t, pool, actNow())
 	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: action}\n"))
 	eng, _ := engineWith(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed || !strings.Contains(runError(t, pool, id), "human approval") {
 		t.Fatalf("status %s %q", status, runError(t, pool, id))
 	}
@@ -225,7 +226,7 @@ func TestEvalReadsOnly(t *testing.T) {
 	eng, _ := engineWith(t, pool, model, g)
 	scn := advise
 	scn.Tools = []string{"jira.*"}
-	if _, err := eng.Evaluate(context.Background(), "alert-triage", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
+	if _, err := eng.Evaluate(tenant.Background(), "alert-triage", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Join(model.Defs[0], ",") != "jira.get_issue,jira.search" || jira.Count("create_issue") != 0 {
@@ -266,7 +267,7 @@ func TestTransitionActionAccess(t *testing.T) {
 			applyPackage(t, pool, "1.0.0", p)
 			g := guardOver(t, pool, jiraRegistry(jira.URL, c.access))
 			eng, _ := engineWith(t, pool, &stub.Model{}, g)
-			ctx := context.Background()
+			ctx := tenant.Background()
 			obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 			if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 				t.Fatal(err)
@@ -303,7 +304,7 @@ func TestCancelCutsAWritingToolCall(t *testing.T) {
 	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: loop}\n"))
 	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue", Args: `{"s":"Disk full"}`}}}}
 	eng, ch := engineWith(t, pool, model, g)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("w1", "fp-w1"))
 	waitFor(t, "the writing call", func() bool {
 		return count(t, pool, `SELECT count(*) FROM tool_calls_started WHERE run_id = $1`, id) == 1

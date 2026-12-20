@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -21,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -37,7 +37,7 @@ var crmIntegration = pkg.Integration{Name: "crm", Title: "Fake CRM", Host: "http
 func accessEnv(t *testing.T, ownersEnabled bool) (env, *api.Server, string) {
 	t.Helper()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
 	bob := testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
 	stored := map[string]any{"agent": pkg.Agent{Spec: pkg.AgentSpec{Integrations: []pkg.Integration{crmIntegration}}},
@@ -106,7 +106,7 @@ func rawCall(t *testing.T, e env, method, path, token string, body any) (int, st
 
 func TestAccesses(t *testing.T) {
 	e, s, system := accessEnv(t, true)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	digest := pkg.OpsDigest(crmIntegration)
 	sync := func() {
 		if err := s.Live.Sync(ctx); err != nil {

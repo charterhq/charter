@@ -11,6 +11,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -21,7 +22,7 @@ func TestReplicas(t *testing.T) {
 	t.Setenv("CHARTER_SECRET_JIRA", jiraKey)
 	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"create_issue"}, Keys: map[string]string{"s": jiraKey}})
 	w := setup(t, repeatRegistry(jira.URL), nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	defer cancel()
 	store, _ := secret.NewStore(secret.StoreConfig{})
 	live2, err := integration.NewLive(ctx, w.pool, store, nil)

@@ -1,7 +1,6 @@
 package journal_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -18,7 +18,7 @@ import (
 // words of other agents into the answer of an owner.
 func TestJournalScope(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, s.pool, "https://idp.example", "sub-alice", "alice")
 	bob := testdb.Account(t, s.pool, "https://idp.example", "sub-bob", "bob")
 	// alpha is alice's, beta bob's, gamma stays with the service account; both name the result "done"

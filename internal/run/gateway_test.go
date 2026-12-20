@@ -1,12 +1,12 @@
 package run_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -52,7 +52,7 @@ func TestGatewayAsServer(t *testing.T) {
 	g := guardOver(t, pool, gatewayFile(gw.URL, ""))
 	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue", Args: `{"s":"x"}`}}}}
 	eng, _ := engineWith(t, pool, model, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %s %q", status, runError(t, pool, id))
 	}
@@ -75,7 +75,7 @@ func TestGatewayActionApprovalAny(t *testing.T) {
 	applyAgent(t, pool, scn)
 	g := guardOver(t, pool, gatewayFile(gw.URL, ""))
 	eng, _ := engineWith(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK || gw.Count("jira-add_comment") != 1 {
 		t.Fatalf("status %s %q, calls %v", status, runError(t, pool, id), gw.Calls())
 	}
@@ -93,7 +93,7 @@ func TestDirectServerTakesRef(t *testing.T) {
 	g := guardOver(t, pool, gatewayFile(gw.URL, direct.URL))
 	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{{{Tool: "jira.get_issue"}, {Tool: "jira.create_issue"}}}}
 	eng, _ := engineWith(t, pool, model, g)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %s %q", status, runError(t, pool, id))
 	}

@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // startEntitled starts an engine whose action points ask res.
@@ -30,11 +31,11 @@ func startEntitled(t *testing.T, outputs []string, res *entitlementtest.Resolver
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -49,7 +50,7 @@ func isDenied(err error, name string) bool {
 // SC-001 of spec 021: every name of the registry can be turned off by the resolver alone, and the
 // action it guards is refused; names outside this package are covered where their action lives.
 func TestEveryEntitlementCanBeTurnedOff(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	platform := &run.Intake{Scope: access.ForPlatform(people["alice"])}
 	rows := map[string]func(t *testing.T, res *entitlementtest.Resolver){
 		"runs.start": func(t *testing.T, res *entitlementtest.Resolver) {
@@ -140,7 +141,7 @@ func TestEveryEntitlementCanBeTurnedOff(t *testing.T) {
 // Plan order of reasons: a switch comes before a limit, so runs.start turned off is the reason even
 // when the window of tokens is spent too.
 func TestStartSwitchBeforeTokenLimit(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	res := entitlementtest.NewResolver()
 	eng, _, _ := startEntitled(t, nil, res)
 	res.Disable("runs.start")

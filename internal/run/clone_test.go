@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // A new object made from another one takes its state by the marks of the schema: a skipped field
@@ -23,7 +23,7 @@ func TestCloneObject(t *testing.T) {
 		`"trigger":{"type":"string","title":"Trigger","description":"What starts it?","x-charter-clone":{"set":"to be confirmed"}},`, 1)
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	src, _ := eng.CreateObject(ctx, "alert-triage", "platform", "first", map[string]any{"team": "sre"}, as("alice"))
 	if _, err := eng.EditState(ctx, src.ID, map[string]run.FieldEdit{
 		"work":    {Value: json.RawMessage(`"triage alerts"`), Rev: 0},

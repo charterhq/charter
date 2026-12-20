@@ -1,7 +1,6 @@
 package clickhouse_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -27,7 +27,7 @@ func TestShipsFromOutbox(t *testing.T) {
 		t.Skip("CHARTER_TEST_CLICKHOUSE_URL is not set")
 	}
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	scn := run.Scenario{Name: "triage", Level: 1, ModelClass: "c", Autonomy: "advise", OutputSchema: json.RawMessage(`{"type":"object"}`)}
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": scn}})
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
@@ -47,7 +47,7 @@ func TestShipsFromOutbox(t *testing.T) {
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", run.Envelope{DeliveryID: "ship-" + time.Now().Format("150405.000"),
 		Trigger: run.Trigger{Type: "event", Source: "alerts"}, Connection: "sre", Initiator: run.Initiator{Kind: "system", ID: "test"},
 		Payload: json.RawMessage(`{"alertname":"DiskFull"}`)})

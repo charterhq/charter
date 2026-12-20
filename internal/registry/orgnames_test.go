@@ -20,7 +20,7 @@ func twoOrgs(t *testing.T, owner *pgxpool.Pool) (alpha, beta uuid.UUID) {
 	t.Helper()
 	alpha, beta = uuid.New(), uuid.New()
 	for id, slug := range map[uuid.UUID]string{alpha: "alpha", beta: "beta"} {
-		if _, err := owner.Exec(context.Background(), `INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $2)`, id, slug); err != nil {
+		if _, err := owner.Exec(tenant.Background(), `INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $2)`, id, slug); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -33,7 +33,7 @@ func TestNamesOfOrganizations(t *testing.T) {
 	app, owner := testdb.NewOwned(t)
 	testdb.Service(t, owner)
 	alpha, beta := twoOrgs(t, owner)
-	in := func(org uuid.UUID) context.Context { return tenant.With(context.Background(), org) }
+	in := func(org uuid.UUID) context.Context { return tenant.With(tenant.Background(), org) }
 	apply := func(org uuid.UUID, name string) error {
 		_, err := registry.Apply(in(org), app, registry.Agent{Name: name, Team: "t"}, "1.0.0", "s", []byte(`{}`))
 		return err
@@ -44,7 +44,7 @@ func TestNamesOfOrganizations(t *testing.T) {
 		}
 	}
 	var n int
-	if err := owner.QueryRow(context.Background(), `SELECT count(*) FROM agents WHERE name = 'support'`).Scan(&n); err != nil || n != 2 {
+	if err := owner.QueryRow(tenant.Background(), `SELECT count(*) FROM agents WHERE name = 'support'`).Scan(&n); err != nil || n != 2 {
 		t.Fatalf("%d agents support: %v", n, err)
 	}
 	// the default organization shares builder: beta may not take the name, nor share it back
@@ -80,11 +80,11 @@ func TestSharedNameRace(t *testing.T) {
 	app, owner := testdb.NewOwned(t)
 	testdb.Service(t, owner)
 	alpha, _ := twoOrgs(t, owner)
-	def := tenant.With(context.Background(), tenant.DefaultOrg)
+	def := tenant.With(tenant.Background(), tenant.DefaultOrg)
 	if _, err := registry.Apply(def, app, registry.Agent{Name: "race", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	ctx := tenant.With(context.Background(), alpha)
+	ctx := tenant.With(tenant.Background(), alpha)
 	tx, err := app.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)

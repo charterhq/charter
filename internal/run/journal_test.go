@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,6 +12,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // subStep is a row under a stage, with the stage it belongs to.
@@ -32,7 +32,7 @@ func (s subStep) String() string {
 
 func subSteps(t *testing.T, pool *pgxpool.Pool, id string) []subStep {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.Query(tenant.Background(), `
 		SELECT s.kind, s.status, s.name, s.error, s.state, p.seq, p.entry, p.attempt, p.status
 		FROM run_steps s JOIN run_steps p ON p.run_id = s.run_id AND p.seq = s.parent_seq
 		WHERE s.run_id = $1 AND s.kind <> 'stage' ORDER BY s.seq`, id)
@@ -92,7 +92,7 @@ func TestStepsOfRepeatedAttempt(t *testing.T) {
 	cfg := testConfig()
 	cfg.RetryPolicy = nowRetry{}
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -121,7 +121,7 @@ func TestStepsOfRepeatedAttempt(t *testing.T) {
 	}
 	var cost float64
 	var in int64
-	if err := pool.QueryRow(context.Background(), `SELECT cost, tokens_in FROM runs WHERE id = $1`, id).Scan(&cost, &in); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT cost, tokens_in FROM runs WHERE id = $1`, id).Scan(&cost, &in); err != nil {
 		t.Fatal(err)
 	}
 	// the cost is the three calls; the tokens are what the stub reports for each attempt (100), beyond
@@ -144,14 +144,14 @@ func TestUnpairedEvents(t *testing.T) {
 		{Kind: driver.ToolAnswered, ID: "late", Tool: "logs.search"},
 	}}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	steps := subSteps(t, pool, id)
 	if got := kinds(steps); got != "model_call:ok tool_call:interrupted:metrics.query tool_call:ok:logs.search delivery:ok:chat message:ok:main" {
 		t.Fatalf("steps %s", got)
 	}
 	var cost float64
-	_ = pool.QueryRow(context.Background(), `SELECT cost FROM runs WHERE id = $1`, id).Scan(&cost)
+	_ = pool.QueryRow(tenant.Background(), `SELECT cost FROM runs WHERE id = $1`, id).Scan(&cost)
 	if cost != 0.25 {
 		t.Fatalf("cost of the run %v", cost)
 	}
@@ -163,14 +163,14 @@ func TestActionAndDeliverySteps(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, actNow())
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ok, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	ok, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, ok)
 	if got := kinds(subSteps(t, pool, ok)); got != "model_call:ok action:ok:jira.create_issue delivery:ok:chat message:ok:main" {
 		t.Fatalf("steps %s", got)
 	}
 
 	tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: "project does not exist"}}}
-	failed, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d2", "fp2"))
+	failed, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d2", "fp2"))
 	if status := waitDone(t, pool, failed); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -188,7 +188,7 @@ func TestApprovalRequestIsNoStep(t *testing.T) {
 	applyAgent(t, pool, act)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	id, wait, fp := waitApproval(t, eng, ch)
-	if err := eng.Resolve(context.Background(), wait, "lead", fp, false); err != nil {
+	if err := eng.Resolve(tenant.Background(), wait, "lead", fp, false); err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, pool, id)
@@ -208,7 +208,7 @@ func TestDeliveryNotConfigured(t *testing.T) {
 	eng := startWith(t, pool, drv, nil)
 	env := envelope("d1", "fp1")
 	env.Reply = &driver.Target{System: "chat", Channel: "ops"}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	waitDone(t, pool, id)
 	steps := subSteps(t, pool, id)
 	if got := kinds(steps); got != "model_call:ok delivery:failed:chat" || !strings.Contains(steps[1].Error, "not configured") {
@@ -226,11 +226,11 @@ func TestEvaluateWritesNoSteps(t *testing.T) {
 		t.Fatal(err)
 	}
 	scn := run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise", OutputSchema: json.RawMessage(`{"type":"object"}`)}
-	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
+	if _, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	var n int
-	_ = pool.QueryRow(context.Background(), `SELECT (SELECT count(*) FROM run_steps) + (SELECT count(*) FROM journal_events)`).Scan(&n)
+	_ = pool.QueryRow(tenant.Background(), `SELECT (SELECT count(*) FROM run_steps) + (SELECT count(*) FROM journal_events)`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("eval wrote %d rows", n)
 	}

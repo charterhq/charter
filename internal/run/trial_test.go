@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 type fakeTools struct{ called []string }
@@ -40,14 +41,14 @@ func (f *fakeTrials) Trial(_ context.Context, objectID string, _ json.RawMessage
 func TestTrialPort(t *testing.T) {
 	inner, trials := &fakeTools{}, &fakeTrials{}
 	p := trialPort{ScopedTools: inner, trials: trials, object: "obj-1"}
-	l, err := p.List(context.Background())
+	l, err := p.List(tenant.Background())
 	if err != nil || len(l.Defs) != 2 || l.Defs[1].Name != TrialTool || !l.Defs[1].ReadOnlyHint {
 		t.Fatalf("list %+v %v", l, err)
 	}
-	if out, err := p.Call(context.Background(), TrialTool, nil); err != nil || string(out) != `{"agent":"x"}` || trials.object != "obj-1" {
+	if out, err := p.Call(tenant.Background(), TrialTool, nil); err != nil || string(out) != `{"agent":"x"}` || trials.object != "obj-1" {
 		t.Fatalf("trial %s %v %q", out, err, trials.object)
 	}
-	if _, _ = p.Call(context.Background(), "script.list_deals", nil); !slices.Equal(inner.called, []string{"script.list_deals"}) {
+	if _, _ = p.Call(tenant.Background(), "script.list_deals", nil); !slices.Equal(inner.called, []string{"script.list_deals"}) {
 		t.Fatalf("passed on: %v", inner.called)
 	}
 	if got := declaredTools([]string{"script.list_deals", BuiltinTrial, "jira.get_issue"}); !slices.Equal(got, []string{"script.list_deals", "jira.get_issue"}) {

@@ -1,11 +1,11 @@
 package journal_test
 
 import (
-	"context"
 	"fmt"
 	"testing"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func counts(f journal.Facet) map[string]int64 {
@@ -20,7 +20,7 @@ func counts(f journal.Facet) map[string]int64 {
 // always come; q searches the values; fields asks for some.
 func TestFacets(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for i := range 3 {
 		s.add(run{Agent: "alpha", Scenario: fmt.Sprintf("s%d", i)})
 	}

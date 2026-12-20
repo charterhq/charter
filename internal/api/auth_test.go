@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -25,6 +24,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -225,7 +225,7 @@ func TestOIDCLogin(t *testing.T) {
 		t.Fatalf("me: %d %v", code, me)
 	}
 	var stored string
-	_ = e.pool.QueryRow(context.Background(), `SELECT id FROM sessions WHERE person = 'jane.doe'`).Scan(&stored)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT id FROM sessions WHERE person = 'jane.doe'`).Scan(&stored)
 	for _, c := range jane.c.Jar.Cookies(mustURL(e.srv.URL)) {
 		if c.Value == stored {
 			t.Fatal("the database keeps the cookie value itself")
@@ -356,7 +356,7 @@ func TestOIDCGroupsRefresh(t *testing.T) {
 		t.Fatalf("before: %v", me)
 	}
 	stale := func() {
-		if _, err := e.pool.Exec(context.Background(), `UPDATE sessions SET refreshed_at = now() - interval '1 hour'`); err != nil {
+		if _, err := e.pool.Exec(tenant.Background(), `UPDATE sessions SET refreshed_at = now() - interval '1 hour'`); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -380,7 +380,7 @@ func TestOIDCGroupsRefresh(t *testing.T) {
 		t.Fatalf("refused refresh: %d", code)
 	}
 	var n int
-	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM sessions WHERE person = 'jane.doe'`).Scan(&n)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM sessions WHERE person = 'jane.doe'`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("%d sessions left", n)
 	}
@@ -468,7 +468,7 @@ func TestResolveAsPerson(t *testing.T) {
 		t.Fatalf("no object: %d %v", code, out)
 	}
 	// the run is about an object jane owns: jane answers, john does not
-	ctx := context.Background()
+	ctx := tenant.Background()
 	oid := uuid.New()
 	if _, err := e.pool.Exec(ctx, `INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
 		SELECT $1, agent, connection, 'k', agent_version_id, 'jane.doe' FROM runs WHERE id = $2`, oid, runID); err != nil {
@@ -587,7 +587,7 @@ func TestTokenLogin(t *testing.T) {
 	if code := tokenLogin("platform-token", true); code != http.StatusOK {
 		t.Fatalf("platform token: %d", code)
 	}
-	if _, err := e.pool.Exec(context.Background(), `UPDATE sessions SET refreshed_at = now() - interval '1 hour'`); err != nil {
+	if _, err := e.pool.Exec(tenant.Background(), `UPDATE sessions SET refreshed_at = now() - interval '1 hour'`); err != nil {
 		t.Fatal(err)
 	}
 	code, me := b.do(t, "GET", "/v1/me", nil, false)
@@ -597,7 +597,7 @@ func TestTokenLogin(t *testing.T) {
 	}
 	// the session acts as the service account, as the token does
 	var svc, tokenName string
-	_ = e.pool.QueryRow(context.Background(), `SELECT s.token_name, a.username FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_name <> ''`).
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT s.token_name, a.username FROM sessions s JOIN accounts a ON a.id = s.account_id WHERE s.token_name <> ''`).
 		Scan(&tokenName, &svc)
 	if svc != "platform" || tokenName != "ops" {
 		t.Fatalf("token session: account %q, token %q", svc, tokenName)

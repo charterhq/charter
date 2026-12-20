@@ -1,12 +1,12 @@
 package scripts
 
 import (
-	"context"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/config"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -14,7 +14,7 @@ import (
 // once they synced through the base; a replica does not count its own rows twice.
 func TestBudgetAcrossReplicas(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a, b := New(pool, config.Scripts{}, nil, nil), New(pool, config.Scripts{}, nil, nil)
 	a.AccessRate, b.AccessRate = 3, 3
 	id, other := uuid.NewString(), uuid.NewString()

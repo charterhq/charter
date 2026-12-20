@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // fakeCore accepts one runner, gives it one call and returns the hello and the exit it got.
@@ -58,7 +59,7 @@ func TestClientServesACall(t *testing.T) {
 		Files: []runnerproto.File{{Path: "main.py", Data: "import sys\nprint(sys.stdin.read())\n"}},
 		Stdin: []byte(`{"ok":true}`), Limits: &testLimits}
 	url, got := fakeCore(t, "pool-token-0123456789", start)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	cl := &Client{URL: url, Token: "pool-token-0123456789", Insecure: true, Version: "test", Egress: runnerproto.EgressClosed, Config: *c}
 	served := make(chan struct{})
 	go func() { _ = cl.Serve(ctx); close(served) }()
@@ -80,7 +81,7 @@ func TestClientServesACall(t *testing.T) {
 
 func TestClientRefusesPlainWS(t *testing.T) {
 	cl := &Client{URL: "ws://core:8090" + runnerproto.Path, Token: "x"}
-	if err := cl.Serve(context.Background()); err == nil || !strings.Contains(err.Error(), "wss") {
+	if err := cl.Serve(tenant.Background()); err == nil || !strings.Contains(err.Error(), "wss") {
 		t.Fatalf("ws:// without INSECURE: %v", err)
 	}
 }

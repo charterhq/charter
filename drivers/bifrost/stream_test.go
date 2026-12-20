@@ -12,6 +12,7 @@ import (
 	"github.com/charterhq/charter/drivers/bifrost"
 	"github.com/charterhq/charter/drivers/bifrost/bifrosttest"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const usage = `{"prompt_tokens":10,"completion_tokens":5,"prompt_tokens_details":{"cached_tokens":2},"completion_tokens_details":{"reasoning_tokens":3},"cost":{"total_cost":0.25}}`
@@ -29,7 +30,7 @@ func step() driver.StepRequest {
 func TestStreamLongerThanIdle(t *testing.T) {
 	g := bifrosttest.New(bifrosttest.Reply{Parts: bifrosttest.Text(`{"verdict":"noise"}`, 30, usage), Every: 100 * time.Millisecond})
 	defer g.Close()
-	res, err := streamModel(g, time.Second).Run(context.Background(), step())
+	res, err := streamModel(g, time.Second).Run(tenant.Background(), step())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +57,7 @@ func TestStreamIdle(t *testing.T) {
 			g := bifrosttest.New(rep)
 			defer g.Close()
 			start := time.Now()
-			_, err := streamModel(g, 500*time.Millisecond).Run(context.Background(), step())
+			_, err := streamModel(g, 500*time.Millisecond).Run(tenant.Background(), step())
 			if !errors.Is(err, driver.ErrTimeout) || time.Since(start) > 1500*time.Millisecond {
 				t.Fatalf("%v after %s", err, time.Since(start))
 			}
@@ -88,7 +89,7 @@ func TestStreamToolCalls(t *testing.T) {
 			reasoning += ev.Text
 		}
 	}
-	res, err := streamModel(g, time.Second).Run(context.Background(), req)
+	res, err := streamModel(g, time.Second).Run(tenant.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -115,7 +116,7 @@ func TestStreamToolCalls(t *testing.T) {
 func TestStreamCostUnknown(t *testing.T) {
 	g := bifrosttest.New(bifrosttest.Reply{Parts: bifrosttest.Text(`{}`, 2, "")})
 	defer g.Close()
-	res, err := streamModel(g, time.Second).Run(context.Background(), step())
+	res, err := streamModel(g, time.Second).Run(tenant.Background(), step())
 	if err != nil || !res.Usage.CostUnknown {
 		t.Fatalf("no usage: %v %+v", err, res.Usage)
 	}
@@ -129,7 +130,7 @@ func TestStreamCostUnknown(t *testing.T) {
 			ended = ev.Call
 		}
 	}
-	res, err = streamModel(b, time.Second).Run(context.Background(), req)
+	res, err = streamModel(b, time.Second).Run(tenant.Background(), req)
 	if !errors.Is(err, driver.ErrTimeout) {
 		t.Fatalf("broken stream: %v", err)
 	}
@@ -143,7 +144,7 @@ func TestWholeAnswerToStream(t *testing.T) {
 	g := bifrosttest.New(bifrosttest.Reply{Whole: true, Delay: 1500 * time.Millisecond,
 		Body: `{"model":"m","choices":[{"message":{"content":"{\"a\":1}"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1,"completion_tokens":1}}`})
 	defer g.Close()
-	res, err := streamModel(g, 500*time.Millisecond).Run(context.Background(), step())
+	res, err := streamModel(g, 500*time.Millisecond).Run(tenant.Background(), step())
 	if err != nil || string(res.Output) != `{"a":1}` {
 		t.Fatalf("%v %s", err, res.Output)
 	}
@@ -162,7 +163,7 @@ func TestStreamStatusErrors(t *testing.T) {
 		{503, "unavailable", false, false},
 	} {
 		g := bifrosttest.New(bifrosttest.Reply{Status: c.status, Body: c.body})
-		_, err := streamModel(g, time.Second).Run(context.Background(), step())
+		_, err := streamModel(g, time.Second).Run(tenant.Background(), step())
 		g.Close()
 		if err == nil || errors.Is(err, driver.ErrTimeout) != c.timeout || errors.Is(err, driver.ErrRejected) != c.refd {
 			t.Fatalf("%d: %v", c.status, err)
@@ -177,7 +178,7 @@ func TestStreamStatusErrors(t *testing.T) {
 func TestStreamParentCanceled(t *testing.T) {
 	g := bifrosttest.New(bifrosttest.Reply{Silence: 5 * time.Second, Parts: bifrosttest.Text("{}", 1, "")})
 	defer g.Close()
-	ctx, cancel := context.WithTimeout(context.Background(), 300*time.Millisecond)
+	ctx, cancel := context.WithTimeout(tenant.Background(), 300*time.Millisecond)
 	defer cancel()
 	_, err := streamModel(g, 10*time.Second).Run(ctx, step())
 	if err == nil || errors.Is(err, driver.ErrTimeout) || !errors.Is(err, context.DeadlineExceeded) {
@@ -200,7 +201,7 @@ func TestStreamMasks(t *testing.T) {
 		Mask: func(s string) string { return strings.ReplaceAll(s, "s3cret", "[masked]") }})
 	req := step()
 	req.Input = json.RawMessage(`{"token":"s3cret"}`)
-	if _, err := m.Run(context.Background(), req); err != nil {
+	if _, err := m.Run(tenant.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	b, _ := json.Marshal(g.Bodies[0])

@@ -3,8 +3,9 @@
 build:
 	go build -o bin/ ./cmd/...
 
+# CHARTER_TENANT_STRICT=1: a query of the core without the organization of its work fails (spec 022)
 test:
-	go test -race -count=1 ./...
+	CHARTER_TENANT_STRICT=1 go test -race -count=1 ./...
 
 # Sandbox of the script runner: the test binary runs as pid 1 in a container with the flags of the
 # compose profile (contracts of spec 014). RUNNER_ARCH defaults to the arch of the host docker.

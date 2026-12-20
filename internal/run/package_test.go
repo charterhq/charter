@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"os"
 	"testing"
 
@@ -9,6 +8,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // A v1 package goes from a directory through the registry into a run.
@@ -23,7 +23,7 @@ func TestPackageToRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
 		m.Version, "deadbeef", stored); err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +36,7 @@ func TestPackageToRun(t *testing.T) {
 	env.Trigger.Source = "tickets"
 	env.Connection = "support"
 	env.Payload = []byte(`{"ticket":{"id":"T-1","subject":"Refund","body":"charged twice"}}`)
-	id, _, err := eng.Accept(context.Background(), "ticket-triage", "classify", env)
+	id, _, err := eng.Accept(tenant.Background(), "ticket-triage", "classify", env)
 	if err != nil {
 		t.Fatal(err)
 	}

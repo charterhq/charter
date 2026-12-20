@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/runnerproto"
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -47,7 +48,7 @@ func (j *journal) kinds() []string {
 // function is not there; a script of the package's own files does not run in a version a model wrote.
 func TestGuardRunsScripts(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	testdb.Agent(t, pool, agentA, uuid.Nil)
 	mask := secret.NewSet(nil)
 	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
@@ -147,7 +148,7 @@ func TestGuardRunsScripts(t *testing.T) {
 func guardOf(t *testing.T, file string) *tools.Guard {
 	t.Helper()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	testdb.Agent(t, pool, agentA, uuid.Nil)
 	mask := secret.NewSet(nil)
 	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
@@ -168,7 +169,7 @@ func guardOf(t *testing.T, file string) *tools.Guard {
 // Code a model wrote runs only as a function of an integration and only where the installation names a
 // pool of generated code: without it – generated_off; an ordinary function of its own files – source_object.
 func TestGuardGeneratedCode(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	head := "apiVersion: charter.dev/v1\nkind: Integrations\nmetadata: {id: test}\nscripts:\n  pools:\n    - {name: qa, agents: [" + agentA + "]}\n"
 	integ := fn("deals", "python3")
 	integ.FromPackage, integ.FromObject, integ.Integration = true, true, "crm"

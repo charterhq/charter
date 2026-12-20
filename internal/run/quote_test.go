@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // quoteScenario reads an issue and pages and checks that each finding quotes the issue or a page of
@@ -55,7 +55,7 @@ type quotesEvent struct {
 
 func quoteEvents(t *testing.T, pool *pgxpool.Pool, id string) []quotesEvent {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = 'run.checks' ORDER BY id`, id)
+	rows, err := pool.Query(tenant.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = 'run.checks' ORDER BY id`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestQuotesWarn(t *testing.T) {
 	model := &stub.Model{Outputs: []string{quoted}, ToolCalls: [][]stub.ToolCall{reads}}
 	eng, tools, _, _ := startEngine(t, pool, model)
 	quoteTools(tools)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("q1", "fp-q1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("q1", "fp-q1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q: %s", status, runError(t, pool, id))
 	}
@@ -94,7 +94,7 @@ func TestQuotesWarn(t *testing.T) {
 		t.Fatalf("quotes %+v", evs[0])
 	}
 	var left int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_sources WHERE run_id = $1`, id).Scan(&left)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_sources WHERE run_id = $1`, id).Scan(&left)
 	if left != 0 {
 		t.Fatalf("%d sources left after the run", left)
 	}
@@ -109,7 +109,7 @@ func TestQuotesRetryKnowsWhatWasRead(t *testing.T) {
 	model := &stub.Model{Outputs: []string{quoted, fixed}, ToolCalls: [][]stub.ToolCall{reads}}
 	eng, tools, _, _ := startEngine(t, pool, model)
 	quoteTools(tools)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("q2", "fp-q2"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("q2", "fp-q2"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q: %s", status, runError(t, pool, id))
 	}
@@ -134,7 +134,7 @@ func TestEvaluateQuotes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	res, err := eng.Evaluate(context.Background(), "a", quoteScenario(""), nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
+	res, err := eng.Evaluate(tenant.Background(), "a", quoteScenario(""), nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}

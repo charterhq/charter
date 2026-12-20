@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
@@ -9,6 +8,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -27,7 +27,7 @@ http_endpoints:
 // they let in are taken; the key is read as for a server; a bad endpoint is refused with its path.
 func TestEndpoints(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	t.Setenv("CHARTER_SECRET_WIKI", "wiki-key-0123456789")
 	good := `  - name: wiki
     url: https://WIKI.example.com/

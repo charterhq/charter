@@ -1,7 +1,6 @@
 package entitlement_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -9,12 +8,13 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // T077 and T078 of spec 021: the effective state is the stricter of the admin's and the resolver's,
 // the admin's on a tie; a failing resolver gives its last state, or active – a failure never stops.
 func TestOrgStateStricterAndFailure(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	res := entitlementtest.NewResolver()
 	p, st, _ := withOverrides(t, res)
 	org := access.DefaultOrg
@@ -66,7 +66,7 @@ func TestOrgStateStricterAndFailure(t *testing.T) {
 
 // The open build with every organization active holds nothing and asks nothing.
 func TestOpenBuildHoldsNothing(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p, st, _ := withOverrides(t, entitlement.OSS{})
 	if p.Holds() {
 		t.Fatal("the open build holds")

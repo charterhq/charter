@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"fmt"
 	"os"
 	"sort"
@@ -11,6 +10,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // SC-004: how much writing the steps of a run costs. 200 runs one after another, three series; a run
@@ -41,7 +41,7 @@ func TestSC004Bench(t *testing.T) {
 		drv, _, _, _ := stub.Set(model)
 		drv.Journal = nil
 		eng := startWith(t, pool, drv, nil)
-		ctx := context.Background()
+		ctx := tenant.Background()
 		for i := range runs {
 			id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope(fmt.Sprintf("s%d-%d", series, i), fmt.Sprintf("o%d", i)))
 			if err != nil {

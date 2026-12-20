@@ -1,7 +1,6 @@
 package registry_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -10,6 +9,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -17,7 +17,7 @@ import (
 // keep them; a field not given stays, an empty one clears; the change is in the audit.
 func TestSettings(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	s := &registry.Store{Pool: pool}
 	platform := access.ForPlatform(testdb.Service(t, pool))
 	for _, name := range []string{"a-demo", "b-demo"} {

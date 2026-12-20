@@ -1,7 +1,6 @@
 package journal_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const canary = "sk-canary-4f1d0b7e9a"
@@ -17,7 +17,7 @@ const canary = "sk-canary-4f1d0b7e9a"
 // row writes one step under run id; body nil – no body, body with nil sides – a body gone by age.
 func (s *stand) row(id string, seq int64, parent *int64, kind string, in, out *string, body bool) {
 	s.t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := s.pool.Exec(ctx, `
 		INSERT INTO run_steps (run_id, seq, state, attempt, outcome, started_at, finished_at, kind, parent_seq, status, has_body)
 		OVERRIDING SYSTEM VALUE
@@ -37,7 +37,7 @@ func p[T any](v T) *T { return &v }
 
 func TestCallContext(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	j := journal.New(s.pool, journal.Options{Masker: secret.NewSet([]string{canary}), MaxBody: 1024})
 
 	id := s.add(run{})
@@ -117,7 +117,7 @@ func TestCallContext(t *testing.T) {
 // Over 2 MB the oldest calls go; the chosen call stays, its beginning cut when it alone is over.
 func TestCallContextLimit(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id := s.add(run{})
 	mb := func(n float64) *string { return p(strings.Repeat("x", int(n*(1<<20)))) }
 	s.row(id, 1, nil, "stage", nil, nil, false)

@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Package) {
@@ -21,7 +21,7 @@ func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Packag
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Apply(context.Background(), pool,
+	if _, err := registry.Apply(tenant.Background(), pool,
 		registry.Agent{Name: "alert-triage", Team: "sre"}, version, "abc123", b); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +56,7 @@ func TestScheduleTick(t *testing.T) {
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
 	at := time.Date(2026, 11, 26, 10, 34, 0, 0, time.UTC)
 
-	due, err := eng.TickAt(context.Background(), at)
+	due, err := eng.TickAt(tenant.Background(), at)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -68,7 +68,7 @@ func TestScheduleTick(t *testing.T) {
 	}
 	var env run.Envelope
 	var envJSON []byte
-	if err := pool.QueryRow(context.Background(), `SELECT envelope FROM runs WHERE id = $1`, due[0].RunID).Scan(&envJSON); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT envelope FROM runs WHERE id = $1`, due[0].RunID).Scan(&envJSON); err != nil {
 		t.Fatal(err)
 	}
 	_ = json.Unmarshal(envJSON, &env)
@@ -82,7 +82,7 @@ func TestScheduleTick(t *testing.T) {
 	}
 
 	// a second core or a repeated tick launches nothing new
-	again, err := eng.TickAt(context.Background(), at.Add(time.Minute))
+	again, err := eng.TickAt(tenant.Background(), at.Add(time.Minute))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,7 +90,7 @@ func TestScheduleTick(t *testing.T) {
 		t.Fatalf("repeated tick: %+v", again)
 	}
 	// outside the lookback window the occurrence is gone
-	if late, _ := eng.TickAt(context.Background(), at.Add(time.Hour)); len(late) != 0 {
+	if late, _ := eng.TickAt(tenant.Background(), at.Add(time.Hour)); len(late) != 0 {
 		t.Fatalf("late tick: %+v", late)
 	}
 }
@@ -107,7 +107,7 @@ func TestScheduleOverrideAndZone(t *testing.T) {
 	})
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
 	// 09:00 Moscow = 06:00 UTC; the package cron 10:30 UTC is overridden
-	due, err := eng.TickAt(context.Background(), time.Date(2026, 11, 26, 6, 1, 0, 0, time.UTC))
+	due, err := eng.TickAt(tenant.Background(), time.Date(2026, 11, 26, 6, 1, 0, 0, time.UTC))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,7 +132,7 @@ func TestAcceptChecksConnection(t *testing.T) {
 		},
 	})
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for _, tc := range []struct {
 		conn, scenario string
 		want           error
@@ -164,7 +164,7 @@ func TestShadowNeverActs(t *testing.T) {
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"x"}`}})
 	env := envelope("d-1", "")
 	env.Reply = &driver.Target{Channel: "alert-chan", Thread: "root"}
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "fix", env)
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "fix", env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -186,10 +186,10 @@ func TestLegacyPackageTakesAnyConnection(t *testing.T) {
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
 	env := envelope("d-1", "")
 	env.Connection = "whatever"
-	if _, _, err := eng.Accept(context.Background(), "alert-triage", "triage", env); err != nil {
+	if _, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", env); err != nil {
 		t.Fatal(err)
 	}
-	if due, err := eng.Tick(context.Background()); err != nil || len(due) != 0 {
+	if due, err := eng.Tick(tenant.Background()); err != nil || len(due) != 0 {
 		t.Fatalf("legacy package must not be scheduled: %v %v", due, err)
 	}
 }

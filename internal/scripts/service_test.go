@@ -20,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
 	"github.com/charterhq/charter/internal/scripts"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -55,7 +56,7 @@ type replica struct {
 func newReplica(t *testing.T, pool *pgxpool.Pool) replica {
 	t.Helper()
 	svc := scripts.New(pool, settings(), snapshot, nil)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	t.Cleanup(cancel)
 	svc.Start(ctx)
 	srv := httptest.NewServer(svc.Handler())
@@ -72,7 +73,7 @@ type fakeRunner struct {
 func runFake(t *testing.T, url, token string, runtimes []string, do func(runnerproto.Frame) runnerproto.Frame) *fakeRunner {
 	t.Helper()
 	fr := &fakeRunner{}
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	done := make(chan struct{})
 	t.Cleanup(func() { cancel(); <-done })
 	instance := uuid.NewString()
@@ -124,7 +125,7 @@ func waitRunner(t *testing.T, svc *scripts.Service, n int) {
 	t.Helper()
 	end := time.Now().Add(5 * time.Second)
 	for time.Now().Before(end) {
-		st, err := svc.Status(context.Background())
+		st, err := svc.Status(tenant.Background())
 		if err == nil && len(st.Runners) >= n {
 			return
 		}
@@ -138,7 +139,7 @@ func TestCallAcrossReplicas(t *testing.T) {
 	a, b := newReplica(t, pool), newReplica(t, pool)
 	runFake(t, b.url, tokQA, []string{"python3"}, echo)
 	waitRunner(t, a.svc, 1)
-	out, err := a.svc.Call(context.Background(), scope(agentA), fn("wordcount", "python3"), json.RawMessage(`{"text":"a b"}`))
+	out, err := a.svc.Call(tenant.Background(), scope(agentA), fn("wordcount", "python3"), json.RawMessage(`{"text":"a b"}`))
 	var got map[string]string
 	if err != nil || out.Failure != "" || json.Unmarshal(out.Output, &got) != nil || got["text"] != "a b" {
 		t.Fatalf("call: %+v %v", out, err)
@@ -147,7 +148,7 @@ func TestCallAcrossReplicas(t *testing.T) {
 		t.Fatalf("events: %+v", out.Events)
 	}
 	var left int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM script_calls`).Scan(&left)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM script_calls`).Scan(&left)
 	if left != 0 {
 		t.Fatalf("%d calls left in the table", left)
 	}
@@ -173,7 +174,7 @@ func TestOutcomes(t *testing.T) {
 		{`"limit"`, "limit", "limit exceeded: memory"},
 		{`"text"`, "", `"plain words\n"`},
 	} {
-		out, err := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(tc.args))
+		out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(tc.args))
 		if err != nil || out.Failure != tc.failure || (tc.failure != "" && !strings.Contains(out.Text, tc.want)) || (tc.failure == "" && string(out.Output) != tc.want) {
 			t.Fatalf("%s: %+v %v", tc.args, out, err)
 		}
@@ -183,14 +184,14 @@ func TestOutcomes(t *testing.T) {
 func TestRunnerMissingAndBusy(t *testing.T) {
 	pool := testdb.New(t)
 	r := newReplica(t, pool)
-	out, err := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
 	if err != nil || out.Failure != "runner_missing" || out.Events[0].Kind != tools.EventScriptRunnerMissing {
 		t.Fatalf("no runner: %+v %v", out, err)
 	}
 	// a runner of another runtime is no runner for this one
 	runFake(t, r.url, tokQA, []string{"node"}, echo)
 	waitRunner(t, r.svc, 1)
-	if out, _ := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
+	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
 		t.Fatalf("runtime: %+v", out)
 	}
 	// a busy runner: the second call waits out the queue
@@ -198,11 +199,11 @@ func TestRunnerMissingAndBusy(t *testing.T) {
 	runFake(t, r.url, tokQA, []string{"python3"}, func(st runnerproto.Frame) runnerproto.Frame { <-release; return echo(st) })
 	waitRunner(t, r.svc, 2)
 	go func() {
-		_, _ = r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+		_, _ = r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
 	}()
 	time.Sleep(300 * time.Millisecond)
 	start := time.Now()
-	out, err = r.svc.Call(context.Background(), scope(agentB), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err = r.svc.Call(tenant.Background(), scope(agentB), fn("f", "python3"), json.RawMessage(`{}`))
 	close(release)
 	if err != nil || out.Failure != "busy" || time.Since(start) < 2*time.Second {
 		t.Fatalf("busy: %+v %v after %s", out, err, time.Since(start))
@@ -215,7 +216,7 @@ func TestPoolsDecide(t *testing.T) {
 	other := runFake(t, r.url, tokOther, []string{"python3"}, echo)
 	waitRunner(t, r.svc, 1)
 	// the only runner is of a pool without the agent: none for it
-	if out, _ := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
+	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
 		t.Fatalf("other pool: %+v", out)
 	}
 	other.mu.Lock()
@@ -243,7 +244,7 @@ func TestFairOrder(t *testing.T) {
 	var wg sync.WaitGroup
 	call := func(agent, arg string) {
 		defer wg.Done()
-		_, _ = r.svc.Call(context.Background(), scope(agent), fn("f", "python3"), json.RawMessage(arg))
+		_, _ = r.svc.Call(tenant.Background(), scope(agent), fn("f", "python3"), json.RawMessage(arg))
 	}
 	wg.Add(1)
 	go call(agentA, `"a0"`) // taken first: the runner holds it at the gate
@@ -273,13 +274,13 @@ func TestCancelAndDeadline(t *testing.T) {
 	runFake(t, r.url, tokQA, []string{"python3"}, func(st runnerproto.Frame) runnerproto.Frame { <-hold; return echo(st) })
 	t.Cleanup(func() { close(hold) }) // before the runner stops: it waits here
 	waitRunner(t, r.svc, 1)
-	ctx, cancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(tenant.Background(), 500*time.Millisecond)
 	defer cancel()
 	if _, err := r.svc.Call(ctx, scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); err == nil {
 		t.Fatal("a cancelled call returned no error")
 	}
 	var states []string
-	rows, _ := pool.Query(context.Background(), `SELECT state || ':' || COALESCE(error, '') FROM script_calls`)
+	rows, _ := pool.Query(tenant.Background(), `SELECT state || ':' || COALESCE(error, '') FROM script_calls`)
 	for rows.Next() {
 		var s string
 		_ = rows.Scan(&s)
@@ -297,7 +298,7 @@ func TestStatus(t *testing.T) {
 	r := newReplica(t, pool)
 	runFake(t, r.url, tokQA, []string{"python3"}, echo)
 	waitRunner(t, r.svc, 1)
-	st, err := r.svc.Status(context.Background())
+	st, err := r.svc.Status(tenant.Background())
 	if err != nil || !st.Listen || len(st.Runners) != 1 || st.Runners[0].Pool != "qa" || st.Runners[0].Egress != "closed" {
 		t.Fatalf("status %+v %v", st, err)
 	}
@@ -310,7 +311,7 @@ func TestListenerRefuses(t *testing.T) {
 		token string
 		code  int
 	}{{"", 401}, {"wrong-token-0000000001", 401}} {
-		_, resp, err := websocket.Dial(context.Background(), r.url, &websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer " + tc.token}}})
+		_, resp, err := websocket.Dial(tenant.Background(), r.url, &websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer " + tc.token}}})
 		if err == nil || resp == nil || resp.StatusCode != tc.code {
 			t.Fatalf("token %q: %v %v", tc.token, resp, err)
 		}
@@ -319,7 +320,7 @@ func TestListenerRefuses(t *testing.T) {
 	svc := scripts.New(pool, settings(), func() *integration.Snapshot { return integration.NewSnapshot(integration.Snapshot{}) }, nil)
 	srv := httptest.NewServer(svc.Handler())
 	defer srv.Close()
-	_, resp, err := websocket.Dial(context.Background(), "ws"+strings.TrimPrefix(srv.URL, "http")+runnerproto.Path,
+	_, resp, err := websocket.Dial(tenant.Background(), "ws"+strings.TrimPrefix(srv.URL, "http")+runnerproto.Path,
 		&websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer " + tokQA}}})
 	if err == nil || resp == nil || resp.StatusCode != 403 {
 		t.Fatalf("unknown pool: %v %v", resp, err)
@@ -334,7 +335,7 @@ func TestOverhead(t *testing.T) {
 	var took []time.Duration
 	for i := 0; i < 20; i++ {
 		start := time.Now()
-		if out, err := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); err != nil || out.Failure != "" {
+		if out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); err != nil || out.Failure != "" {
 			t.Fatalf("call %d: %+v %v", i, out, err)
 		}
 		took = append(took, time.Since(start))

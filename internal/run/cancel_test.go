@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // laterRetry parks a failed step for an hour: the run waits between attempts.
@@ -31,11 +32,11 @@ func cancelEngine(t *testing.T, pool *pgxpool.Pool, model *stub.Model, cfg run.C
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -60,7 +61,7 @@ func TestCancelModelStep(t *testing.T) {
 	applyAgent(t, pool, advise)
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Block: true}
 	eng, _, ch := cancelEngine(t, pool, model, testConfig())
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("c1", "fp-c1"))
 	waitFor(t, "model call", func() bool { return model.CallCount() == 1 })
@@ -118,7 +119,7 @@ func TestCancelApproval(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch := cancelEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, testConfig())
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("a1", "fp-a1"))
 	var wait, fp string
@@ -162,7 +163,7 @@ func TestCancelBetweenAttempts(t *testing.T) {
 	cfg := testConfig()
 	cfg.RetryPolicy = laterRetry{}
 	eng, _, _ := cancelEngine(t, pool, model, cfg)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("r1", "fp-r1"))
 	waitFor(t, "retryable job", func() bool {
@@ -188,7 +189,7 @@ func TestCancelRefused(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, advise)
 	eng, _, _ := cancelEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}, testConfig())
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("f1", "fp-f1"))
 	waitDone(t, pool, id)
@@ -213,7 +214,7 @@ func TestCancelRacesApproval(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch := cancelEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, testConfig())
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	const n = 20
 	ids := make([]string, n)
@@ -275,7 +276,7 @@ func TestStopCutsRunning(t *testing.T) {
 	cfg := testConfig()
 	cfg.Workers = 1
 	eng, _, _ := cancelEngine(t, pool, model, cfg)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("s1", "fp-s1"))
 	waitFor(t, "model call", func() bool { return model.CallCount() == 1 })

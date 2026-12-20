@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"reflect"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -16,7 +16,7 @@ import (
 // surface of its grant, without a version – and its queries do not grow with the number of agents.
 func TestConnectionStatesFor(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	apply := func(name, version string, p run.Package, grant bool) {
 		t.Helper()
 		b, _ := json.Marshal(p)
@@ -87,6 +87,9 @@ func TestConnectionStatesFor(t *testing.T) {
 		return names
 	}
 	one, many := fresh("one", 1), fresh("many", 50)
+	if _, err := counted.Exec(ctx, `SELECT 1`); err != nil { // the label of the connection goes first
+		t.Fatal(err)
+	}
 	mark := c.N()
 	if _, err := run.ConnectionStatesFor(ctx, counted, one); err != nil {
 		t.Fatal(err)

@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 	"github.com/charterhq/charter/internal/tools"
@@ -75,7 +76,7 @@ func checker(ctx context.Context, srv *integration.Server, h integration.HeaderF
 func setup(t *testing.T, file string, started tools.StartedStore) *world {
 	t.Helper()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	// the agents of these tests are the platform's: "*" of a server is the agents of the service account
 	for _, a := range []string{"a", "ticket-triage", "eval-bot", "outsider"} {
 		testdb.Agent(t, pool, a, uuid.Nil)
@@ -110,7 +111,7 @@ const jiraKey = "jira-token-0123456789"
 // fakeRun inserts a run the started calls can point at.
 func fakeRun(t *testing.T, pool *pgxpool.Pool, id, agent string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT $1, 't', id FROM accounts WHERE subject = 'platform' ON CONFLICT DO NOTHING`, agent); err != nil {
 		t.Fatal(err)
 	}
@@ -162,7 +163,7 @@ func TestVisibility(t *testing.T) {
 		Mutating: []string{"create_issue", "delete_issue", "transition_issue", "add_comment"}, Keys: map[string]string{"shared": jiraKey}})
 	grafana := testmcp.Start(t, testmcp.Config{Name: "grafana", Read: []string{"search"}})
 	w := setup(t, registry(jira.URL, grafana.URL), nil)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	fakeRun(t, w.pool, "00000000-0000-0000-0000-000000000001", "ticket-triage")
 	loop := driver.ToolScope{RunID: "00000000-0000-0000-0000-000000000001", State: "model", Entry: 1, Attempt: 1, StageSeq: 1, Agent: "ticket-triage", Scenario: "triage",
 		Via: driver.ViaLoop, Declared: []string{"jira.*", "grafana.search", "jira.get_old"}}
@@ -274,7 +275,7 @@ func TestGuardMasks(t *testing.T) {
 		Mode: "echo-key", Errors: map[string]string{"search": "failed"}})
 	grafana := testmcp.Start(t, testmcp.Config{Read: []string{"search"}})
 	w := setup(t, registry(jira.URL, grafana.URL), nil)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	s := driver.ToolScope{Agent: "ticket-triage", Via: driver.ViaLoop, Declared: []string{"jira.get_issue", "jira.search"}}
 	l, err := w.guard.List(ctx, s)
 	if err != nil {
@@ -313,7 +314,7 @@ access:
   - {agent: a, server: gw, ref: jira-cloud, functions: [create_issue], via: loop}
 `
 	w := setup(t, file, nil)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	s := driver.ToolScope{RunID: "00000000-0000-0000-0000-000000000003", State: "model", Entry: 1, Attempt: 1, Agent: "a", Via: driver.ViaLoop,
 		Declared: []string{"jira.*", "jira-cloud.*", "confluence.get_page"}}
 	l, err := w.guard.List(ctx, s)

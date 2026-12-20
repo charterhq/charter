@@ -1,13 +1,13 @@
 package api_test
 
 import (
-	"context"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // SC-001 of spec 021, members.add: an organization that takes no more members refuses the first login
@@ -30,7 +30,7 @@ func TestMembersAddRefusesLogin(t *testing.T) {
 		t.Fatalf("the refusal did not reach the UI: %v", b.hop)
 	}
 	var n int
-	if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM accounts WHERE username = 'new.person'`).Scan(&n); err != nil || n != 0 {
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM accounts WHERE username = 'new.person'`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("the refused login left an account: %d %v", n, err)
 	}
 	if code, _ := b.do(t, "GET", "/v1/me", nil, false); code != http.StatusUnauthorized {

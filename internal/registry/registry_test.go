@@ -1,18 +1,18 @@
 package registry_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"testing"
 
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
 func TestVersionIsImmutable(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a := registry.Agent{Name: "a", Team: "t"}
 	if _, err := registry.Apply(ctx, pool, a, "1.0.0", "sha", []byte(`{"scenarios":{}}`)); err != nil {
 		t.Fatal(err)
@@ -31,7 +31,7 @@ func TestVersionIsImmutable(t *testing.T) {
 // first digest once.
 func TestVersionIsImmutableBySource(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a := registry.Agent{Name: "a", Team: "t"}
 	if _, err := registry.Apply(ctx, pool, a, "1.0.0", "sha", []byte(`{"scenarios":{}}`)); err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestVersionIsImmutableBySource(t *testing.T) {
 // Objects live across versions: a new version may add state fields, not remove or retype them.
 func TestObjectSchemaOnlyGrows(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a := registry.Agent{Name: "builder", Team: "t"}
 	pkg := func(schema string) []byte {
 		b, _ := json.Marshal(map[string]any{"scenarios": map[string]any{}, "object": map[string]any{"schema": schema}})

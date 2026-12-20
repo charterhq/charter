@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // actNow acts without approval: the action runs right after the output is checked.
@@ -33,7 +33,7 @@ func replied(delivery, object string) run.Envelope {
 func runError(t *testing.T, pool *pgxpool.Pool, id string) string {
 	t.Helper()
 	var e string
-	_ = pool.QueryRow(context.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&e)
+	_ = pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&e)
 	return e
 }
 
@@ -43,7 +43,7 @@ func TestActionLostAnswerIsNotRepeated(t *testing.T) {
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	tools.Failures = map[string][]error{"jira.create_issue": {errors.New("connection reset after the request was sent")}}
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -64,7 +64,7 @@ func TestActionNotSentIsRepeated(t *testing.T) {
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	tools.Failures = map[string][]error{"jira.create_issue": {fmt.Errorf("%w: gateway down", driver.ErrNotSent)}}
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -72,7 +72,7 @@ func TestActionNotSentIsRepeated(t *testing.T) {
 		t.Fatalf("tool calls %d, want the unsent one and the real one", tools.CallCount())
 	}
 	var artifacts int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM artifacts WHERE run_id = $1`, id).Scan(&artifacts)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM artifacts WHERE run_id = $1`, id).Scan(&artifacts)
 	if artifacts != 1 {
 		t.Fatalf("artifacts %d", artifacts)
 	}
@@ -84,7 +84,7 @@ func TestActionToolRefusalIsNotRepeated(t *testing.T) {
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: "project does not exist"}}}
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -99,7 +99,7 @@ func TestActionToolRefusalIsNotRepeated(t *testing.T) {
 // waitApproval runs an act scenario up to its approval request.
 func waitApproval(t *testing.T, eng *run.Engine, ch *stub.Channel) (id, wait, fp string) {
 	t.Helper()
-	id, _, _ = eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ = eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitFor(t, "approval request", func() bool {
 		r, ok := ch.LastApproval()
 		wait, fp = r.WaitID, r.Fingerprint
@@ -113,7 +113,7 @@ func TestActionInterruptedAttemptIsNotRepeated(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
 	if _, err := pool.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE run_id = $1`, id); err != nil {
@@ -137,7 +137,7 @@ func TestApprovalAfterSuspendDoesNothing(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
 	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
@@ -161,7 +161,7 @@ func TestSuspendCancelsOpenWaits(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
 	if err := registry.Suspend(ctx, pool, "alert-triage", "sre", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
@@ -188,7 +188,7 @@ func TestPauseLetsBegunFinish(t *testing.T) {
 	applyAgent(t, pool, act)
 	model := &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}
 	eng, tools, ch, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
 	if err := registry.Pause(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "calm down", false); err != nil {
@@ -220,7 +220,7 @@ func TestStopUnderPause(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 
 	if err := registry.Pause(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "calm down", false); err != nil {

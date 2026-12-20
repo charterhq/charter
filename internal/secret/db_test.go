@@ -2,7 +2,6 @@ package secret_test
 
 import (
 	"bytes"
-	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -33,7 +33,7 @@ func values(t *testing.T, pool *pgxpool.Pool, key, old []byte) (*secret.Values, 
 
 func set(t *testing.T, pool *pgxpool.Pool, v *secret.Values, name, value string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -52,7 +52,7 @@ func set(t *testing.T, pool *pgxpool.Pool, v *secret.Values, name, value string)
 // goes on; a ciphertext moved to another name does not decrypt.
 func TestDBValues(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	ref := func(n string) secret.Ref { r, _ := secret.ParseRef("db:" + n); return r }
 
 	a, storeA := values(t, pool, keyA, nil)

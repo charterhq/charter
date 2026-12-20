@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // adviseSaying answers without an action; its output allows no field beyond summary, so the field of
@@ -24,7 +24,7 @@ func adviseSaying() run.Scenario {
 
 func outcomeWarnings(t *testing.T, pool *pgxpool.Pool, id string) []string {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.Query(tenant.Background(), `
 		SELECT (data ->> 'reason') || '/' || (data ->> 'outcome') FROM journal_events
 		WHERE run_id = $1 AND kind = 'run.warning' AND data ->> 'reason' LIKE 'outcome%' AND step_seq IS NOT NULL ORDER BY id`, id)
 	if err != nil {
@@ -62,7 +62,7 @@ func TestAgentOutcome(t *testing.T) {
 			applyAgent(t, pool, adviseSaying())
 			model := &stub.Model{Outputs: c.outputs}
 			eng, _, _, _ := startEngine(t, pool, model)
-			id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+			id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 			if status := waitDone(t, pool, id); status != c.status {
 				t.Fatalf("status %s", status)
 			}
@@ -78,7 +78,7 @@ func TestAgentOutcome(t *testing.T) {
 				t.Fatalf("warnings %q", w)
 			}
 			var output string
-			_ = pool.QueryRow(context.Background(), `SELECT coalesce(output::text, '') FROM runs WHERE id = $1`, id).Scan(&output)
+			_ = pool.QueryRow(tenant.Background(), `SELECT coalesce(output::text, '') FROM runs WHERE id = $1`, id).Scan(&output)
 			if strings.Contains(output, run.OutcomeField) {
 				t.Fatalf("the field stayed in the output: %s", output)
 			}
@@ -98,7 +98,7 @@ func TestAgentOutcomeLosesToAction(t *testing.T) {
 	scn.Outcomes, scn.ActionOutcome = triageOutcomes, "ticket_created"
 	applyAgent(t, pool, scn)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full","_charter_outcome":"refused"}`}})
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %s", status)
 	}

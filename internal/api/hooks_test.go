@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
@@ -10,13 +9,14 @@ import (
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // republish applies a second version with connections over the one setup applied.
 func republish(t *testing.T, e env, p run.Package) {
 	t.Helper()
 	b, _ := json.Marshal(p)
-	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.1.0", "sha2", b); err != nil {
+	if _, err := registry.Apply(tenant.Background(), e.pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.1.0", "sha2", b); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -48,7 +48,7 @@ func TestHookByConnection(t *testing.T) {
 		t.Fatalf("answer target: %+v", p.Target)
 	}
 	var trig, conn string
-	_ = e.pool.QueryRow(context.Background(), `SELECT envelope -> 'trigger' ->> 'source', connection FROM runs WHERE id = $1`, id).Scan(&trig, &conn)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT envelope -> 'trigger' ->> 'source', connection FROM runs WHERE id = $1`, id).Scan(&trig, &conn)
 	if trig != "alerts" || conn != "sre" {
 		t.Fatalf("envelope source %q, connection %q", trig, conn)
 	}
@@ -163,7 +163,7 @@ func TestHookPressID(t *testing.T) {
 		waitFor := time.Now().Add(20 * time.Second)
 		for time.Now().Before(waitFor) {
 			var open int
-			_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FILTER (WHERE state <> 'done'),
+			_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FILTER (WHERE state <> 'done'),
 				count(*) FILTER (WHERE status <> 'skipped') FROM runs WHERE object_key = 'DOC-1'`).Scan(&open, &n)
 			if open == 0 {
 				return n

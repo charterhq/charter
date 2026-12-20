@@ -15,6 +15,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/bifrost"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestTokens(t *testing.T) {
@@ -141,7 +142,7 @@ func TestDefaultModel(t *testing.T) {
 			t.Fatal(err)
 		}
 		for class, want := range c.want {
-			if _, err := set.Model.Run(context.Background(), driver.StepRequest{ModelClass: class, Input: json.RawMessage(`{}`)}); err != nil {
+			if _, err := set.Model.Run(tenant.Background(), driver.StepRequest{ModelClass: class, Input: json.RawMessage(`{}`)}); err != nil {
 				t.Fatal(err)
 			}
 			if got != want {

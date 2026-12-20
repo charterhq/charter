@@ -1,19 +1,19 @@
 package journal_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"testing"
 	"time"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Pages by the cursor neither repeat nor miss a run, also when new runs arrive between pages.
 func TestFeedCursor(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var all []string
 	for i := range 25 {
 		all = append(all, s.add(run{Ago: time.Duration(i+1) * time.Minute}))
@@ -58,7 +58,7 @@ func TestFeedCursor(t *testing.T) {
 // since: what changed after since − 15s, plus the runs stuck now; live updates watch up to 24 hours.
 func TestFeedSince(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	opt := journal.Options{RescueAfter: 10 * time.Minute}
 	quiet := s.add(run{Ago: time.Hour})
 	stuck := s.add(run{Ago: time.Hour, State: "model", StateChangedAgo: time.Hour})

@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // startOrgs starts an engine of the open build with the organizations in memory and a store that sets
@@ -24,7 +25,7 @@ func startOrgs(t *testing.T, outputs []string) (*run.Engine, *pgxpool.Pool, *stu
 	t.Helper()
 	pool := newDB(t)
 	applyAgent(t, pool, act)
-	orgs, err := entitlement.NewOrgs(context.Background(), pool, nil)
+	orgs, err := entitlement.NewOrgs(tenant.Background(), pool, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,17 +38,17 @@ func startOrgs(t *testing.T, outputs []string) (*run.Engine, *pgxpool.Pool, *stu
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
 	set := func(s entitlement.State, reason string) {
 		t.Helper()
-		if err := st.SetState(context.Background(), access.DefaultOrg, audit.Actor{Name: "test"}, s, reason); err != nil {
+		if err := st.SetState(tenant.Background(), access.DefaultOrg, audit.Actor{Name: "test"}, s, reason); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -75,7 +76,7 @@ func approvalOf(t *testing.T, ch *stub.Channel) (string, string) {
 // launch without a caller ends suspended, a publication is refused; a begun run lives on and its wait
 // is decided.
 func TestOrgReadOnly(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, ch, _, set := startOrgs(t, []string{`{"summary":"Disk full"}`, `{"summary":"again"}`})
 	begun, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "o1"))
 	if err != nil {
@@ -112,7 +113,7 @@ func TestOrgReadOnly(t *testing.T) {
 
 // A publication through the points of a read only organization is refused with org_state.
 func TestOrgReadOnlyPublication(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	_, pool, _, pts, set := startOrgs(t, nil)
 	set(entitlement.ReadOnly, "audit week")
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": act}})
@@ -128,7 +129,7 @@ func TestOrgReadOnlyPublication(t *testing.T) {
 // T076 of spec 021: stopped holds like an off – the open wait is closed with the reason in the
 // journal; back to active, a new run goes through.
 func TestOrgStopped(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, ch, _, set := startOrgs(t, []string{`{"summary":"Disk full"}`, `{"summary":"again"}`})
 	begun, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "o1"))
 	if err != nil {

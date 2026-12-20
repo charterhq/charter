@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"sync"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 var triageOutcomes = []run.Outcome{
@@ -26,7 +26,7 @@ type runResult struct {
 
 func result(t *testing.T, pool *pgxpool.Pool, id string) runResult {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var r runResult
 	if err := pool.QueryRow(ctx, `SELECT outcomes_declared, outcome_id, outcome_polarity, outcome_source, eff_polarity FROM runs WHERE id = $1`, id).
 		Scan(&r.declared, &r.id, &r.polarity, &r.source, &r.eff); err != nil {
@@ -62,11 +62,11 @@ func TestActionOutcome(t *testing.T) {
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	ch.PostErr = errors.New("chat is down")
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	// the answer keeps failing and is retried: the run waits in responding, its result stands
 	waitFor(t, "the answer retried", func() bool {
 		var state string
-		_ = pool.QueryRow(context.Background(), `SELECT state FROM runs WHERE id = $1`, id).Scan(&state)
+		_ = pool.QueryRow(tenant.Background(), `SELECT state FROM runs WHERE id = $1`, id).Scan(&state)
 		return state == string(run.Responding) && ch.PostCount() == 0
 	})
 	r := result(t, pool, id)
@@ -81,7 +81,7 @@ func TestNoOutcomesDeclared(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, actNow())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %s", status)
 	}
@@ -105,7 +105,7 @@ func TestTransitionOutcome(t *testing.T) {
 		applyPackage(t, pool, "1.0.0", p)
 		eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
 		tools.Results = map[string]string{"platform.open_request": `{"artifacts":[]}`}
-		ctx := context.Background()
+		ctx := tenant.Background()
 		obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 		if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 			t.Fatal(err)
@@ -144,7 +144,7 @@ func TestOutcomeOrder(t *testing.T) {
 	scn.Outcomes = triageOutcomes
 	applyAgent(t, pool, scn)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, id)
 

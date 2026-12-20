@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 	"github.com/charterhq/charter/internal/trial"
 )
@@ -108,7 +109,7 @@ func runner(t *testing.T, s setup, sc *scripts, fix func(path, content string) s
 
 func result(t *testing.T, r *trial.Runner, args string) trial.Result {
 	t.Helper()
-	b, err := r.Trial(context.Background(), uuid.NewString(), json.RawMessage(args))
+	b, err := r.Trial(tenant.Background(), uuid.NewString(), json.RawMessage(args))
 	if err != nil {
 		t.Fatalf("trial: %v", err)
 	}
@@ -153,7 +154,7 @@ func TestTrialConditions(t *testing.T) {
 		t.Errorf("no runners: %+v", got)
 	}
 	var te *driver.ToolError
-	if _, err := runner(t, setup{}, never, nil).Trial(context.Background(), "x", json.RawMessage(`{"integration":"nope"}`)); !errors.As(err, &te) {
+	if _, err := runner(t, setup{}, never, nil).Trial(tenant.Background(), "x", json.RawMessage(`{"integration":"nope"}`)); !errors.As(err, &te) {
 		t.Errorf("an unknown integration: %v", err)
 	}
 }
@@ -179,7 +180,7 @@ func TestTrialOutcomes(t *testing.T) {
 		{tools.ScriptOutcome{Failure: "runner_missing"}, "no_runner"},
 	} {
 		sc := &scripts{next: func(driver.ScriptFunction) tools.ScriptOutcome { return c.out }}
-		b, err := runner(t, s, sc, nil).Trial(context.Background(), "x", nil)
+		b, err := runner(t, s, sc, nil).Trial(tenant.Background(), "x", nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -271,7 +272,7 @@ func TestSamples(t *testing.T) {
 	r := runner(t, s, sc, nil)
 	r.Mask = func(s string) string { return strings.ReplaceAll(s, "tok-SECRET-1", "***") }
 	files := r.Drafts.(drafts).d.Files
-	got, err := r.Samples(context.Background(), files, owner)
+	got, err := r.Samples(tenant.Background(), files, owner)
 	if err != nil || len(got) != 1 {
 		t.Fatalf("samples: %+v %v", got, err)
 	}
@@ -289,7 +290,7 @@ func TestSamples(t *testing.T) {
 	sc.next = func(driver.ScriptFunction) tools.ScriptOutcome {
 		return tools.ScriptOutcome{Output: json.RawMessage(`[{"text":"` + strings.Repeat("я", 3000) + `"}]`)}
 	}
-	if got, err := r.Samples(context.Background(), files, owner); err != nil || !got[0].Samples[0].Cut || len(got[0].Samples[0].Data) > 2048 {
+	if got, err := r.Samples(tenant.Background(), files, owner); err != nil || !got[0].Samples[0].Cut || len(got[0].Samples[0].Data) > 2048 {
 		t.Fatalf("cut: %v", err)
 	}
 	// a sample that does not come
@@ -297,7 +298,7 @@ func TestSamples(t *testing.T) {
 		return tools.ScriptOutcome{Failure: "exit", Events: []tools.ScriptEvent{{Kind: tools.EventScriptNet, Data: map[string]any{"endpoint": "crm", "statuses": []int{503}}}}}
 	}
 	var pe *run.PublishError
-	if _, err := r.Samples(context.Background(), files, owner); !errors.As(err, &pe) || pe.Code != "trial_failed" || !strings.Contains(strings.Join(pe.Problems, ";"), "http_5xx") {
+	if _, err := r.Samples(tenant.Background(), files, owner); !errors.As(err, &pe) || pe.Code != "trial_failed" || !strings.Contains(strings.Join(pe.Problems, ";"), "http_5xx") {
 		t.Fatalf("failed sample: %v", err)
 	}
 	for code, s := range map[string]setup{
@@ -305,7 +306,7 @@ func TestSamples(t *testing.T) {
 		"needs_consent":  {creator: owner, generated: true, access: okAccess(owner, "sha256:old")},
 		"trial_failed":   {creator: owner, access: okAccess(owner, digest(t))},
 	} {
-		if _, err := runner(t, s, sc, nil).Samples(context.Background(), files, owner); !errors.As(err, &pe) || pe.Code != code {
+		if _, err := runner(t, s, sc, nil).Samples(tenant.Background(), files, owner); !errors.As(err, &pe) || pe.Code != code {
 			t.Errorf("%s: %v", code, err)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -23,7 +24,7 @@ type sender func(token, method, path string, body []byte) (int, map[string]any)
 // replica holds them; its organizations sync once a second until the test ends.
 func overrideServer(t *testing.T, s *api.Server) sender {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	t.Cleanup(cancel)
 	orgs, err := entitlement.NewOrgs(ctx, s.Pool, nil)
 	if err != nil {

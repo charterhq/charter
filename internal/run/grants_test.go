@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // sre is a package with one connection sre that launches scn from the event source alerts.
@@ -32,7 +32,7 @@ func sre(scn run.Scenario, status string, change func(*run.Package)) run.Package
 func publishAs(t *testing.T, pool *pgxpool.Pool, version string, p run.Package) uuid.UUID {
 	t.Helper()
 	b, _ := json.Marshal(p)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +139,7 @@ func TestSurface(t *testing.T) {
 // grant closes the open waits of the connection and a live run does not act after it.
 func TestConnectionVersion(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	b, _ := json.Marshal(sre(act, run.ConnActive, nil))
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
@@ -226,7 +226,7 @@ func TestTransitionInShadow(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := pool.Exec(ctx, `DELETE FROM connection_live WHERE agent = 'alert-triage'`); err != nil {
 		t.Fatal(err)
 	}
@@ -248,7 +248,7 @@ func TestTransitionInShadow(t *testing.T) {
 // (the API lets the owner of the agent past it); with a grant both work as the package says.
 func TestUngrantedTalk(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p := sre(advise, run.ConnActive, func(p *run.Package) {
 		s := p.Scenarios["triage"]
 		s.Triggers = []run.Trigger{{Type: "message", Source: "chat"}, {Type: "message", Source: "web"}}

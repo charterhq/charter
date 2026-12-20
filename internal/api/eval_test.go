@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -89,7 +89,7 @@ func TestEvalPasses(t *testing.T) {
 	}
 	// a case spends the model: it goes to the audit with who ran it
 	var by, details string
-	if err := evalPools[srv].QueryRow(context.Background(), `SELECT actor, details::text FROM audit WHERE action = 'eval.run' AND target = 'ticket-triage'`).
+	if err := evalPools[srv].QueryRow(tenant.Background(), `SELECT actor, details::text FROM audit WHERE action = 'eval.run' AND target = 'ticket-triage'`).
 		Scan(&by, &details); err != nil || by != "gitlab-ci" || !strings.Contains(details, `"case": "refund"`) {
 		t.Fatalf("audit of the eval: %q %s %v", by, details, err)
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -86,11 +87,11 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -99,7 +100,7 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 
 func draftWith(t *testing.T, eng *run.Engine, owner string, files []run.PublishFile) run.ObjectView {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	b, _ := json.Marshal(files)
 	var attrs map[string]any
 	_ = json.Unmarshal([]byte(`{"files":`+string(b)+`}`), &attrs)
@@ -128,7 +129,7 @@ func TestPublish(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	files := exampleFiles(t, "ticket-triage", nil)
 	obj := draftWith(t, eng, "alice", files)
 
@@ -230,7 +231,7 @@ func TestPublishRefusals(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	try := func(files []run.PublishFile) string {
 		obj := draftWith(t, eng, "alice", files)
 		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))
@@ -281,7 +282,7 @@ func TestPublishLateRefusals(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	files := exampleFiles(t, "ticket-triage", nil)
 
 	obj := draftWith(t, eng, "alice", files)

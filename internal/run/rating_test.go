@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"errors"
 	"strings"
 	"sync"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // answered opens a conversation about an object, says one message and waits for the answer; the
@@ -22,7 +22,7 @@ func answered(t *testing.T) (*run.Engine, string, string, int64, string) {
 	p.Scenarios["intake"] = scn
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"reply":"Done","_charter_outcome":"ticket_created"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "New agent", map[string]any{"team": "sre"}, as("alice"))
 	if err != nil {
 		t.Fatal(err)
@@ -60,7 +60,7 @@ func answered(t *testing.T) (*run.Engine, string, string, int64, string) {
 // own rating on the answer.
 func TestRatings(t *testing.T) {
 	eng, obj, conv, seq, _ := answered(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	rate := func(person, value, want string) {
 		t.Helper()
 		got, pol, err := eng.RateMessage(ctx, obj, conv, seq, person, value)
@@ -93,7 +93,7 @@ func TestRatings(t *testing.T) {
 // Two people rate at once: the run is locked, the polarity follows the last row written.
 func TestRatingsAtOnce(t *testing.T) {
 	eng, obj, conv, seq, runID := answered(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var wg sync.WaitGroup
 	for i, v := range []string{run.RatingUp, run.RatingDown, run.RatingUp, run.RatingDown} {
 		wg.Add(1)
@@ -120,7 +120,7 @@ func TestRatingsAtOnce(t *testing.T) {
 // Only an agent's answer with its run is rated; a message that is not there is not found.
 func TestRatingRefused(t *testing.T) {
 	eng, obj, conv, seq, _ := answered(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, _, err := eng.RateMessage(ctx, obj, conv, seq-1, "alice", run.RatingUp); !errors.Is(err, run.ErrNotRated) {
 		t.Fatalf("a person's message: %v", err)
 	}

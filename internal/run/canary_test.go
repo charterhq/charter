@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -128,19 +129,19 @@ func TestCanary(t *testing.T) {
 			t.Fatal(err)
 		}
 		g.SetEvents(eng)
-		if err := eng.Start(context.Background()); err != nil {
+		if err := eng.Start(tenant.Background()); err != nil {
 			t.Fatal(err)
 		}
 		models, shipped = append(models, model), append(shipped, j)
 		return eng, ch
 	}
 	stop := func(eng *run.Engine) {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	}
 
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for i := range 50 {
 		leak := "leak " + leaks()[i%len(leaks())] + " end"
 		env := replied(fmt.Sprintf("d%d", i), fmt.Sprintf("fp%d", i))

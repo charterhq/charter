@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"strings"
@@ -13,6 +12,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // applyChecksAgent publishes the test package with the checks of the result.
@@ -27,7 +27,7 @@ func applyChecksAgent(t *testing.T, pool *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
 		m.Version, "deadbeef", stored); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func reviewRun(t *testing.T, eng *run.Engine, delivery string) string {
 	env.Trigger.Source = "docs"
 	env.Connection = "docs"
 	env.Payload = []byte(`{"doc":{"id":"DOC-1","text":"The service answers within two seconds."}}`)
-	id, _, err := eng.Accept(context.Background(), "doc-review", "review", env)
+	id, _, err := eng.Accept(tenant.Background(), "doc-review", "review", env)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -55,7 +55,7 @@ type checksEvent struct {
 
 func checksEvents(t *testing.T, pool *pgxpool.Pool, id string) []checksEvent {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = 'run.checks' ORDER BY id`, id)
+	rows, err := pool.Query(tenant.Background(), `SELECT data FROM journal_events WHERE run_id = $1 AND kind = 'run.checks' ORDER BY id`, id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -139,7 +139,7 @@ func TestChecksTemplateFails(t *testing.T) {
 	applyAgent(t, pool, scn)
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("c4", "fp-c4"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("c4", "fp-c4"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func TestChecksTemplateFails(t *testing.T) {
 		t.Fatalf("status %q, calls %d", status, model.CallCount())
 	}
 	var msg string
-	_ = pool.QueryRow(context.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&msg)
+	_ = pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&msg)
 	if !strings.HasPrefix(msg, "checks of the result:") {
 		t.Fatalf("error %q", msg)
 	}
@@ -172,7 +172,7 @@ func TestActionRender(t *testing.T) {
 	applyAgent(t, pool, scn)
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{
 		`{"summary":"Disk full","items":[1,2],"draft":{"project":"OPS","description":"model text"}}`}})
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("ar1", "fp-ar1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("ar1", "fp-ar1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q: %s", status, runError(t, pool, id))
 	}
@@ -192,7 +192,7 @@ func TestEvaluateChecks(t *testing.T) {
 	}
 	scn := run.Scenario{Name: "review", Level: 1, ModelClass: "c", OutputSchema: json.RawMessage(`{"type":"object"}`),
 		Checks: &run.Checks{Template: `{{ if ne .output.verdict "blockers" }}verdict must be blockers{{ end }}`}}
-	res, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
+	res, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -207,7 +207,7 @@ func TestEvaluateChecks(t *testing.T) {
 	}
 	scn = run.Scenario{Name: "review", Level: 1, ModelClass: "c", Autonomy: "act", Action: "tracker.add_comment", ActionInput: "draft",
 		ActionRender: map[string]string{"body": `verdict {{ .output.verdict }}, max {{ .params.max }}`}, OutputSchema: json.RawMessage(`{"type":"object"}`)}
-	res, err = eng.Evaluate(context.Background(), "a", scn, nil, map[string]any{"max": 3}, json.RawMessage(`{}`), run.EvalOptions{})
+	res, err = eng.Evaluate(tenant.Background(), "a", scn, nil, map[string]any{"max": 3}, json.RawMessage(`{}`), run.EvalOptions{})
 	if err != nil || !res.Action || !sameJSON(res.ActionArgs, `{"body":"verdict ok, max 3"}`) {
 		t.Fatalf("eval %+v %v", res, err)
 	}

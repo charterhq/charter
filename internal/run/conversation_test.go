@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 var talk = run.Scenario{Name: "talk", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "thread",
@@ -34,7 +34,7 @@ func TestConversationHistoryInOrder(t *testing.T) {
 	})
 	model := &stub.Model{Outputs: []string{`{"reply":"first answer"}`, `{"reply":"second answer"}`, `{"reply":"other"}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	var ids []string
 	for i, text := range []string{"hello", "and then?"} {
@@ -87,7 +87,7 @@ func TestConversationWithoutMemory(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	for i := 0; i < 2; i++ {
-		id, _, err := eng.Accept(context.Background(), "alert-triage", "talk", message("t", fmt.Sprintf("m%d", i), "alice", "x"))
+		id, _, err := eng.Accept(tenant.Background(), "alert-triage", "talk", message("t", fmt.Sprintf("m%d", i), "alice", "x"))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -114,7 +114,7 @@ func TestListeners(t *testing.T) {
 	p.Agent.Spec.Identities = []run.Identity{{System: "mattermost", Account: "sre-manager"}}
 	applyPackage(t, pool, "1.0.0", p)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ls, err := eng.Listeners(context.Background())
+	ls, err := eng.Listeners(tenant.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +145,7 @@ func TestConversationDraftApproval(t *testing.T) {
 	}}
 	eng, tools, ch, _ := startEngine(t, pool, model)
 	tools.Results = map[string]string{"jira.create_issue": `{"key":"SRE-1","ref":"SRE-1"}`}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	say := func(id, text string) string {
 		rid, _, err := eng.Accept(ctx, "alert-triage", "intake", message("th", id, "alice", text))
 		if err != nil {
@@ -215,7 +215,7 @@ func TestConversationHidesKeys(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	const key = "sk-" + "proj-4fJk29dLqP0xVbN7wQe" // made up, in parts for secret scanners
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "talk", message("t", "m1", "alice", "here is the key "+key))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "talk", message("t", "m1", "alice", "here is the key "+key))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -226,11 +226,11 @@ func TestConversationHidesKeys(t *testing.T) {
 		t.Fatalf("the model got %s", model.InputAt(0))
 	}
 	var stored string
-	if err := pool.QueryRow(context.Background(), `SELECT text FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id).Scan(&stored); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT text FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id).Scan(&stored); err != nil {
 		t.Fatal(err)
 	}
 	var env string
-	if err := pool.QueryRow(context.Background(), `SELECT envelope::text FROM runs WHERE id = $1`, id).Scan(&env); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT envelope::text FROM runs WHERE id = $1`, id).Scan(&env); err != nil {
 		t.Fatal(err)
 	}
 	if strings.Contains(stored, key) || strings.Contains(env, key) {

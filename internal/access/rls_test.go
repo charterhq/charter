@@ -44,7 +44,7 @@ func TestRunsPolicy(t *testing.T) {
 	}
 	// the versions of beta are not seen in alpha; a run that names beta is refused there
 	var betaVersion uuid.UUID
-	if err := owner.QueryRow(context.Background(), `SELECT id FROM agent_versions WHERE agent = 'agent-beta'`).Scan(&betaVersion); err != nil {
+	if err := owner.QueryRow(tenant.Background(), `SELECT id FROM agent_versions WHERE agent = 'agent-beta'`).Scan(&betaVersion); err != nil {
 		t.Fatal(err)
 	}
 	if err := app.QueryRow(testdb.Ctx(t, alpha), `SELECT count(*) FROM agent_versions WHERE id = $1`, betaVersion).Scan(&n); err != nil || n != 0 {
@@ -67,11 +67,11 @@ func TestRunsPolicy(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "charter: no organization in context") {
 		t.Fatalf("runs without a label with three organizations: %d, %v", n, err)
 	}
-	if err := app.QueryRow(tenant.System(context.Background(), tenant.Installation), `SELECT count(*) FROM runs`).Scan(&n); err != nil || n != 3 {
+	if err := app.QueryRow(tenant.System(tenant.Background(), tenant.Installation), `SELECT count(*) FROM runs`).Scan(&n); err != nil || n != 3 {
 		t.Fatalf("over every organization: %d runs, %v", n, err)
 	}
 	// in system a run without its organization is refused rather than put somewhere
-	if _, err := app.Exec(tenant.System(context.Background(), tenant.Installation), `
+	if _, err := app.Exec(tenant.System(tenant.Background(), tenant.Installation), `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
 		SELECT gen_random_uuid(), v.id, v.agent, 's', 'c', '{}', 'done', now() FROM agent_versions v WHERE v.agent = 'agent-alpha'`); err == nil {
 		t.Fatal("a run without an organization written over every organization")
@@ -83,6 +83,13 @@ func TestRunsPolicyOneOrganization(t *testing.T) {
 	app, owner := testdb.NewOwned(t)
 	bypassed(t, app)
 	agent(t, owner, tenant.DefaultOrg, "agent-default")
+	// a pool outside the strict mode of the tests, as the core runs
+	t.Setenv("CHARTER_TENANT_STRICT", "")
+	app, err := db.Open(context.Background(), app.Config().ConnString(), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(app.Close)
 	if _, err := app.Exec(context.Background(), `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
 		SELECT gen_random_uuid(), v.id, v.agent, 's', 'c', '{}', 'done', now() FROM agent_versions v`); err != nil {
@@ -102,7 +109,7 @@ func TestLabelOfConnection(t *testing.T) {
 	var c testdb.Counter
 	cfg := app.Config().Copy()
 	cfg.MaxConns, cfg.ConnConfig.Tracer = 1, &c
-	one, err := pgxpool.NewWithConfig(context.Background(), cfg)
+	one, err := pgxpool.NewWithConfig(tenant.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -118,13 +125,13 @@ func TestLabelOfConnection(t *testing.T) {
 	q(testdb.Ctx(t, alpha))
 	q(testdb.Ctx(t, alpha))
 	q(testdb.Ctx(t, beta))
-	q(tenant.Keep(context.Background()))
+	q(tenant.Keep(tenant.Background()))
 	if n := c.Since(mark); n != 6 {
 		t.Fatalf("%d queries for 4 and 2 changes of the label: %v", n, c.SQL(mark))
 	}
 
 	t.Setenv("CHARTER_TENANT_STRICT", "1")
-	strict, err := db.Open(context.Background(), app.Config().ConnString(), 0)
+	strict, err := db.Open(tenant.Background(), app.Config().ConnString(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,7 +149,7 @@ func TestLabelOfConnection(t *testing.T) {
 func bypassed(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	var by bool
-	if err := pool.QueryRow(tenant.Infra(context.Background()), `SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&by); err != nil {
+	if err := pool.QueryRow(tenant.Infra(tenant.Background()), `SELECT rolsuper OR rolbypassrls FROM pg_roles WHERE rolname = current_user`).Scan(&by); err != nil {
 		t.Fatal(err)
 	}
 	if !by {
@@ -162,7 +169,7 @@ func orgs(t *testing.T, owner *pgxpool.Pool) (alpha, beta uuid.UUID) {
 		id   uuid.UUID
 		slug string
 	}{{alpha, "alpha"}, {beta, "beta"}} {
-		if _, err := owner.Exec(context.Background(), `INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $2)`, o.id, o.slug); err != nil {
+		if _, err := owner.Exec(tenant.Background(), `INSERT INTO organizations (id, name, slug) VALUES ($1, $2, $2)`, o.id, o.slug); err != nil {
 			t.Fatal(err)
 		}
 		agent(t, owner, o.id, "agent-"+o.slug)
@@ -172,7 +179,7 @@ func orgs(t *testing.T, owner *pgxpool.Pool) (alpha, beta uuid.UUID) {
 
 func agent(t *testing.T, owner *pgxpool.Pool, org uuid.UUID, name string) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := owner.Exec(ctx, `INSERT INTO agents (name, team, org_id, owner_id) VALUES ($1, 't', $2, $3)`,
 		name, org, testdb.Service(t, owner)); err != nil {
 		t.Fatal(err)

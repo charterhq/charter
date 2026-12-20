@@ -1,7 +1,6 @@
 package trial_test
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 	"time"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/publish"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 	"github.com/charterhq/charter/internal/trial"
@@ -56,7 +56,7 @@ func shapeOf(t *testing.T, answer string) json.RawMessage {
 func canaryDB(t *testing.T) (*pgxpool.Pool, string) {
 	t.Helper()
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	owner := testdb.Account(t, pool, "https://id.example", uuid.NewString(), "owner")
 	testdb.Agent(t, pool, "deal-digest", owner)
 	fsys, err := publish.Files(files(t, nil))
@@ -105,7 +105,7 @@ type canaryRow struct {
 func canaryState(t *testing.T, pool *pgxpool.Pool) canaryRow {
 	t.Helper()
 	var c canaryRow
-	if err := pool.QueryRow(context.Background(), `
+	if err := pool.QueryRow(tenant.Background(), `
 		SELECT c.ok, c.fails, c.broken, c.problems::text, c.next_at, s.generation, a.state, a.check_reason
 		FROM integration_canaries c, integrations_state s, integration_accesses a
 		WHERE c.agent = 'deal-digest' AND a.agent = c.agent AND a.integration = c.integration`).
@@ -121,7 +121,7 @@ func TestCanaryBroken(t *testing.T) {
 	pool, _ := canaryDB(t)
 	sc := &scripts{next: answer(`{"items":[{"id":1,"amount":"2.5"}]}`, 200)}
 	r := &trial.Runner{Pool: pool, Scripts: sc}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	start := canaryState(t, pool).generation
 	for i := 1; i <= 3; i++ {
 		if err := r.Canary(ctx, "deal-digest", "crm"); err != nil {
@@ -164,7 +164,7 @@ func TestCanaryRefused(t *testing.T) {
 	pool, _ := canaryDB(t)
 	r := &trial.Runner{Pool: pool, Scripts: &scripts{next: answer(`{"error":"unauthorized"}`, 401)}}
 	start := canaryState(t, pool).generation
-	if err := r.Canary(context.Background(), "deal-digest", "crm"); err != nil {
+	if err := r.Canary(tenant.Background(), "deal-digest", "crm"); err != nil {
 		t.Fatal(err)
 	}
 	c := canaryState(t, pool)
@@ -183,7 +183,7 @@ func TestCanaryInconclusive(t *testing.T) {
 			return tools.ScriptOutcome{Failure: "runner_missing"}
 		}}},
 	} {
-		if err := r.Canary(context.Background(), "deal-digest", "crm"); err != nil {
+		if err := r.Canary(tenant.Background(), "deal-digest", "crm"); err != nil {
 			t.Fatal(err)
 		}
 		if c := canaryState(t, pool); c.ok != nil || c.fails != 0 || time.Until(c.next) < 14*time.Minute {
@@ -203,7 +203,7 @@ func TestTrialPublished(t *testing.T) {
 	if p := result(t, r, `{}`).Integrations[0].Published; p == nil || p.State != "unchecked" || p.Version != "1.0.0" {
 		t.Fatalf("before a run: %+v", p)
 	}
-	if _, err := pool.Exec(context.Background(), `UPDATE integration_canaries SET ok = false, fails = 3, broken = true,
+	if _, err := pool.Exec(tenant.Background(), `UPDATE integration_canaries SET ok = false, fails = 3, broken = true,
 		problems = '[{"canary":"list_deals","reason":"missing","path":"/items/[]/amount"}]', checked_at = now()`); err != nil {
 		t.Fatal(err)
 	}

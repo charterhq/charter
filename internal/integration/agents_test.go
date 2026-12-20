@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"strings"
 	"testing"
@@ -11,6 +10,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 )
@@ -18,7 +18,7 @@ import (
 // publish stores a version of an agent with scenarios, as a published package.
 func publish(t *testing.T, pool *pgxpool.Pool, agent string, scenarios map[string]any) {
 	t.Helper()
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pkg, _ := json.Marshal(map[string]any{"scenarios": scenarios})
 	if _, err := pool.Exec(ctx, `INSERT INTO agents (name, team, owner_id) SELECT $1, 't', id FROM accounts WHERE subject = 'platform' ON CONFLICT DO NOTHING`, agent); err != nil {
 		t.Fatal(err)
@@ -33,7 +33,7 @@ func publish(t *testing.T, pool *pgxpool.Pool, agent string, scenarios map[strin
 // the access will refuse, accesses a change of refs makes invalid and descriptions of read that changed.
 func TestBreakdown(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	t.Setenv("CHARTER_SECRET_JIRA", "jira-token-0123456789")
 	jira := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue", "search"}, Mutating: []string{"create_issue", "delete_issue"},
 		Keys: map[string]string{"s": "jira-token-0123456789"}})
@@ -110,7 +110,7 @@ access:
 // R19, R20: a name the registry knows is not for a new agent; publishing warns of what will not work.
 func TestPackageChecks(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	t.Setenv("CHARTER_SECRET_MCP__FALLBACK", "fallback-key-0123456789")
 	t.Setenv("CHARTER_SECRET_MCP_AGENT_KEYED", "own-key-0123456789")
 	file := `apiVersion: charter.dev/v1
@@ -174,7 +174,7 @@ access:
 // The status of a server that puts its key in the answer, the description and errors is masked.
 func TestChecksMask(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	const key = "jira-token-0123456789"
 	t.Setenv("CHARTER_SECRET_JIRA", key)
 	jira := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue"}, Keys: map[string]string{"s": key}, Mode: "echo-key"})

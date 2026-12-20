@@ -1,9 +1,10 @@
 package api_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // A person gets one account at the first login, keyed by the issuer and sub of the provider; the
@@ -13,7 +14,7 @@ func TestAccountsAtLogin(t *testing.T) {
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
 	e.s.Platform = map[string]bool{"ops": true, "carol": true} // ops is the platform token, carol a person
-	ctx := context.Background()
+	ctx := tenant.Background()
 	accountOf := func(sub string) (id, username string) {
 		t.Helper()
 		if err := e.pool.QueryRow(ctx, `SELECT id, username FROM accounts WHERE issuer = $1 AND subject = $2`, p.srv.URL, sub).

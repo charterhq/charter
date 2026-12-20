@@ -2,7 +2,6 @@ package skills_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -23,6 +22,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -113,7 +113,7 @@ secrets:
 skill_sources:
   - {name: team, url: "` + r.url() + `", auth: {type: basic, username: reader, secret: skills-read}, agents: [doc-review]}
 `
-	if _, err := integration.Apply(context.Background(), pool, []byte(file), integration.Caller{Name: "pat", Platform: true},
+	if _, err := integration.Apply(tenant.Background(), pool, []byte(file), integration.Caller{Name: "pat", Platform: true},
 		integration.Options{}, integration.Env{Store: st}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestResolve(t *testing.T) {
 	r := newRepo(t)
 	r.push(t)
 	pool, res := setup(t, r)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	// a dry run fetches and keeps nothing
 	got, _, err := res.Resolve(ctx, "doc-review", []pkg.SkillRef{ref}, true)
@@ -280,7 +280,7 @@ spec:
 		t.Fatalf("dry run: %d %v", code, out)
 	}
 	var versions int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_versions`).Scan(&versions)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM agent_versions`).Scan(&versions)
 	if versions != 0 {
 		t.Fatal("a dry run stored a version")
 	}
@@ -289,7 +289,7 @@ spec:
 		t.Fatalf("publish: %d %v", code, out)
 	}
 	var instructions string
-	_ = pool.QueryRow(context.Background(), `SELECT package -> 'scenarios' -> 'review' ->> 'instructions' FROM agent_versions`).Scan(&instructions)
+	_ = pool.QueryRow(tenant.Background(), `SELECT package -> 'scenarios' -> 'review' ->> 'instructions' FROM agent_versions`).Scan(&instructions)
 	if !strings.Contains(instructions, "## Skills") || !strings.Contains(instructions, "Review requirements by six dimensions.") {
 		t.Fatalf("instructions:\n%s", instructions)
 	}
@@ -322,7 +322,7 @@ func TestResolveOwnerVersion(t *testing.T) {
 	git(t, r.work, "tag", "v3")
 	r.push(t)
 	_, res := setup(t, r)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	v2, v3 := ref, ref
 	v2.Version, v3.Version = "v2", "v3"

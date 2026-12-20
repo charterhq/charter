@@ -11,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // finishedRuns makes n finished event runs with an action (a draft, an artifact), a delivery, an
@@ -23,12 +24,12 @@ func finishedRuns(t *testing.T, pool *pgxpool.Pool, n int) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	ids := make([]string, n)
 	for i := range ids {
-		if ids[i], _, err = eng.Accept(context.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("d%d", i), fmt.Sprintf("fp%d", i))); err != nil {
+		if ids[i], _, err = eng.Accept(tenant.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("d%d", i), fmt.Sprintf("fp%d", i))); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -37,7 +38,7 @@ func finishedRuns(t *testing.T, pool *pgxpool.Pool, n int) []string {
 			t.Fatalf("status %q", status)
 		}
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 	defer cancel()
 	if err := eng.Stop(ctx); err != nil {
 		t.Fatal(err)
@@ -76,7 +77,7 @@ func bodyRetainer(t *testing.T, pool *pgxpool.Pool, days, bodyDays int) *run.Eng
 
 func exec(t *testing.T, pool *pgxpool.Pool, sql string, args ...any) {
 	t.Helper()
-	if _, err := pool.Exec(context.Background(), sql, args...); err != nil {
+	if _, err := pool.Exec(tenant.Background(), sql, args...); err != nil {
 		t.Fatalf("%s: %v", sql, err)
 	}
 }
@@ -125,7 +126,7 @@ func TestRetention(t *testing.T) {
 	exec(t, pool, `UPDATE journal_outbox SET shipped_at = NULL WHERE run_id = $1`, unshipped)
 
 	// with ClickHouse a record not shipped yet keeps its run
-	deleted, done, err := retainer(t, pool, 90, true, time.Minute).Retain(context.Background())
+	deleted, done, err := retainer(t, pool, 90, true, time.Minute).Retain(tenant.Background())
 	if err != nil || !done || deleted != 2 {
 		t.Fatalf("deleted %d done %v err %v, want the old run and the one with a resolved wait", deleted, done, err)
 	}
@@ -139,7 +140,7 @@ func TestRetention(t *testing.T) {
 	}
 
 	// without ClickHouse the outbox does not hold anything
-	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(context.Background()); err != nil || deleted != 1 || exists(t, pool, unshipped) {
+	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(tenant.Background()); err != nil || deleted != 1 || exists(t, pool, unshipped) {
 		t.Fatalf("without ClickHouse: deleted %d err %v", deleted, err)
 	}
 }
@@ -150,7 +151,7 @@ func TestRetentionKeepsOpenWait(t *testing.T) {
 	id := finishedRuns(t, pool, 1)[0]
 	age(t, pool, 100, id)
 	exec(t, pool, `INSERT INTO waits (id, run_id, kind, deadline, on_timeout, state) VALUES ($1, $2, 'answer', now(), 'cancel', 'open')`, uuid.New(), id)
-	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(context.Background()); err != nil || deleted != 0 {
+	if deleted, _, err := retainer(t, pool, 90, false, time.Minute).Retain(tenant.Background()); err != nil || deleted != 0 {
 		t.Fatalf("deleted %d err %v", deleted, err)
 	}
 }
@@ -165,12 +166,12 @@ func TestRetentionOff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(time.Second)
-	_ = eng.StopAndCancel(context.Background())
-	if deleted, _, _ := eng.Retain(context.Background()); deleted != 0 || !exists(t, pool, id) {
+	_ = eng.StopAndCancel(tenant.Background())
+	if deleted, _, _ := eng.Retain(tenant.Background()); deleted != 0 || !exists(t, pool, id) {
 		t.Fatal("a run is deleted with retention off")
 	}
 	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE kind = $1`, "charter_retention"); n != 0 {
@@ -189,7 +190,7 @@ func TestRetentionAtStartAndInBatches(t *testing.T) {
 		SELECT gen_random_uuid(), agent_version_id, agent, scenario, connection, envelope, state, status, received_at, finished_at
 		FROM runs, generate_series(1, 1200) WHERE id = $1`, id)
 
-	deleted, done, err := retainer(t, pool, 90, false, time.Nanosecond).Retain(context.Background())
+	deleted, done, err := retainer(t, pool, 90, false, time.Nanosecond).Retain(tenant.Background())
 	if err != nil || done || deleted != 500 {
 		t.Fatalf("a spent budget: deleted %d done %v err %v, want one batch and more to do", deleted, done, err)
 	}
@@ -202,14 +203,14 @@ func TestRetentionAtStartAndInBatches(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := eng.Start(context.Background()); err != nil {
+		if err := eng.Start(tenant.Background()); err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+		t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	}
 	waitFor(t, "retention at start", func() bool {
 		var n int
-		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM runs WHERE finished_at < now() - interval '90 days'`).Scan(&n)
+		_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM runs WHERE finished_at < now() - interval '90 days'`).Scan(&n)
 		return n == 0
 	})
 	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE kind = $1 AND state NOT IN ('completed', 'cancelled', 'discarded')`, "charter_retention"); n > 1 {
@@ -222,7 +223,7 @@ func TestRetentionSkipsLockedAndForgetsDeliveries(t *testing.T) {
 	pool := newDB(t)
 	ids := finishedRuns(t, pool, 2)
 	age(t, pool, 100, ids...)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	tx, err := pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -259,10 +260,10 @@ func TestRetentionBatchBySteps(t *testing.T) {
 	exec(t, pool, `UPDATE runs SET steps = 10000 WHERE id = ANY($1::uuid[])`, ids)
 	exec(t, pool, `INSERT INTO journal_events (kind, run_id, data) SELECT 'step.dropped', id, '{"count": 1}' FROM runs WHERE id = ANY($1::uuid[])`, ids)
 	eng := retainer(t, pool, 30, false, time.Nanosecond)
-	if n, done, err := eng.Retain(context.Background()); err != nil || n != 5 || done {
+	if n, done, err := eng.Retain(tenant.Background()); err != nil || n != 5 || done {
 		t.Fatalf("first Retain (%d, %v, %v), want (5, false)", n, done, err)
 	}
-	if n, done, err := eng.Retain(context.Background()); err != nil || n != 1 || !done {
+	if n, done, err := eng.Retain(tenant.Background()); err != nil || n != 1 || !done {
 		t.Fatalf("second Retain (%d, %v, %v), want (1, true)", n, done, err)
 	}
 	for _, id := range ids {
@@ -292,7 +293,7 @@ func TestBodyRetention(t *testing.T) {
 	steps := count(t, pool, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND has_body`, old)
 
 	eng := bodyRetainer(t, pool, 0, 30)
-	deleted, done, err := eng.Retain(context.Background())
+	deleted, done, err := eng.Retain(tenant.Background())
 	if err != nil || !done || deleted == 0 {
 		t.Fatalf("retain: %d %v %v", deleted, done, err)
 	}
@@ -323,7 +324,7 @@ func TestRetentionEventsByAge(t *testing.T) {
 		(now() - interval '40 days', 'tool.failed', NULL, '{"old":true}'),
 		(now() - interval '2 days', 'usage.reconciled', $1, '{}')`, id)
 
-	if _, done, err := retainer(t, pool, 30, true, 0).Retain(context.Background()); err != nil || !done {
+	if _, done, err := retainer(t, pool, 30, true, 0).Retain(tenant.Background()); err != nil || !done {
 		t.Fatalf("retain: %v %v", done, err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE data ->> 'old' = $1`, "true"); n != 0 {
@@ -345,13 +346,13 @@ func TestRetentionToolEvents(t *testing.T) {
 	exec(t, pool, `INSERT INTO journal_events (at, kind, run_id, agent, data) VALUES
 		(now() - interval '40 days', 'tool.denied', NULL, 'a', '{"old":true}'),
 		(now() - interval '2 days', 'tool.denied', NULL, 'a', '{}')`)
-	if _, _, err := retainer(t, pool, 0, true, 0).Retain(context.Background()); err != nil {
+	if _, _, err := retainer(t, pool, 0, true, 0).Retain(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE kind = $1`, "tool.denied"); n != 2 {
 		t.Fatalf("retention off: %d tool events left", n)
 	}
-	if _, _, err := retainer(t, pool, 30, true, 0).Retain(context.Background()); err != nil {
+	if _, _, err := retainer(t, pool, 30, true, 0).Retain(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE kind = $1`, "tool.denied"); n != 1 {

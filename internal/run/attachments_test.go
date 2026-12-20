@@ -19,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/files"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func tinyPNG(t *testing.T) []byte {
@@ -39,10 +40,10 @@ func modelEngine(t *testing.T, pool *pgxpool.Pool, f funcModel) *run.Engine {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	return eng
 }
 
@@ -70,7 +71,7 @@ func TestAttachmentsReachTheModel(t *testing.T) {
 		mu.Unlock()
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"seen"}`)}, nil
 	})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 
@@ -159,7 +160,7 @@ func TestAttachmentsOfAnother(t *testing.T) {
 	eng := modelEngine(t, pool, func(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"ok"}`)}, nil
 	})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	f, _ := eng.UploadFile(ctx, run.Upload{ObjectID: obj.ID, ConversationID: conv.ID, By: "alice", Name: "a.txt", Data: []byte("x")})
@@ -186,7 +187,7 @@ func TestAttachmentDrafts(t *testing.T) {
 	eng := modelEngine(t, pool, func(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
 		return driver.StepResult{Output: json.RawMessage(`{"reply":"ok"}`)}, nil
 	})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	for i := range files.DraftsPerUser {
@@ -215,7 +216,7 @@ func TestModelRejectedIsFinal(t *testing.T) {
 		calls.Add(1)
 		return driver.StepResult{}, fmt.Errorf("HTTP 400: image input is not supported: %w", driver.ErrRejected)
 	})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})

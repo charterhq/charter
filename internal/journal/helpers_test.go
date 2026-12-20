@@ -1,7 +1,6 @@
 package journal_test
 
 import (
-	"context"
 	"fmt"
 	"net/url"
 	"testing"
@@ -13,6 +12,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -28,7 +28,7 @@ func newStand(t *testing.T, opt journal.Options) *stand {
 	t.Helper()
 	pool := testdb.New(t)
 	for _, a := range []string{"alpha", "beta", "gamma"} {
-		if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: a, Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
+		if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: a, Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,7 +68,7 @@ func (s *stand) add(r run) string {
 		r.Ago = time.Hour
 	}
 	id := fmt.Sprintf("00000000-0000-4000-8000-%012d", s.n)
-	_, err := s.pool.Exec(context.Background(), `
+	_, err := s.pool.Exec(tenant.Background(), `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, status, received_at, started_at,
 		                  finished_at, trigger_type, model, failed_steps, steps, state_changed_at, updated_at)
 		SELECT $1, v.id, $2, $3, 'c', '{}', $4, $5, now() - $6::interval, now() - $6::interval,

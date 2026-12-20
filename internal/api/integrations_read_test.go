@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const readRegistry = `apiVersion: charter.dev/v1
@@ -40,7 +40,7 @@ func readEnv(t *testing.T) env {
 	base, s := setupObjects(t)
 	store, _ := secret.NewStore(secret.StoreConfig{})
 	s.Integrations = integration.Env{Store: store}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := integration.Apply(ctx, base.pool, []byte(readRegistry), integration.Caller{Name: "pat", Platform: true}, integration.Options{},
 		s.Integrations); err != nil {
 		t.Fatal(err)
@@ -103,7 +103,7 @@ func TestIntegrationServers(t *testing.T) {
 // accesses, the fallback key and a refusal of the last 7 days with its run and time (FR-040).
 func TestIntegrationAccess(t *testing.T) {
 	e := readEnv(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := e.pool.Exec(ctx, `INSERT INTO journal_events (at, kind, run_id, agent, scenario, data) VALUES
 		(now() - interval '1 day', 'tool.denied', '00000000-0000-0000-0000-000000000001', 'ticket-triage', 'triage',
 		 '{"function":"jira.delete_issue","server":"jira","via":"loop","reason":"no access"}'),
@@ -159,7 +159,7 @@ func TestIntegrationAccess(t *testing.T) {
 // an evaluation have no run.
 func TestIntegrationEvents(t *testing.T) {
 	e := readEnv(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var b bytes.Buffer
 	b.WriteString(`INSERT INTO journal_events (at, kind, run_id, agent, scenario, data) VALUES `)
 	for i := range 5 {
@@ -236,7 +236,7 @@ func TestIntegrationReadsArePlatformOnly(t *testing.T) {
 func generation(t *testing.T, e env) int64 {
 	t.Helper()
 	var g int64
-	if err := e.pool.QueryRow(context.Background(), `SELECT generation FROM integrations_state`).Scan(&g); err != nil {
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT generation FROM integrations_state`).Scan(&g); err != nil {
 		t.Fatal(err)
 	}
 	return g

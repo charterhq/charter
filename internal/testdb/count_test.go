@@ -1,15 +1,19 @@
 package testdb
 
 import (
-	"context"
 	"testing"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestCounted(t *testing.T) {
 	pool := New(t)
 	var c Counter
 	p := Counted(t, pool, &c)
-	ctx := context.Background()
+	ctx := tenant.Background()
+	if _, err := p.Exec(ctx, `SELECT 1`); err != nil { // the label of the connection goes first
+		t.Fatal(err)
+	}
 	mark := c.N()
 	for range 3 {
 		if _, err := p.Exec(ctx, `SELECT 1`); err != nil {

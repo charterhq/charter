@@ -1,17 +1,17 @@
 package journal_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Five runs before and five after of the same object or conversation, nearest first.
 func TestNeighbors(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	set := func(id, objectKey, envelope string) {
 		t.Helper()
 		if _, err := s.pool.Exec(ctx, `UPDATE runs SET object_key = $2, envelope = $3::jsonb WHERE id = $1::uuid`, id, objectKey, envelope); err != nil {

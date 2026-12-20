@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // reviewPackage adds a critic people start over the object: it reads the work, writes notes, and the
@@ -38,7 +38,7 @@ func TestObjectRun(t *testing.T) {
 		`{"reply":"x","state_ops":[{"op":"set","field":"notes","value":"fine"}]}`,
 	}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 		t.Fatal(err)

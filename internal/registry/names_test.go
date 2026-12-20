@@ -10,6 +10,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -18,7 +19,7 @@ import (
 // refused; a name taken between the check and the write is not written over.
 func TestCheckName(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, pool, "https://idp.example.com", "alice-sub", "alice")
 	bob := testdb.Account(t, pool, "https://idp.example.com", "bob-sub", "bob")
 	testdb.Agent(t, pool, "a-demo", alice)

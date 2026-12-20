@@ -1,13 +1,13 @@
 package journal_test
 
 import (
-	"context"
 	"math"
 	"testing"
 	"time"
 
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // result marks a run of the stand with what S3a writes: results declared, the current result, the
@@ -32,7 +32,7 @@ func (s *stand) result(id string, r result) {
 	if r.trigger == "" {
 		r.trigger = "event"
 	}
-	if _, err := s.pool.Exec(context.Background(), `
+	if _, err := s.pool.Exec(tenant.Background(), `
 		UPDATE runs SET outcomes_declared = $2, outcome_id = $3, outcome_polarity = $5, outcome_source = $4, eff_polarity = $5,
 		       shadow = $6, trigger_type = $7, cost = $8, cost_unknown = $9
 		WHERE id = $1::uuid`, id, r.declared, null(r.outcome), null(r.source), null(r.eff), r.shadow, r.trigger, r.cost, r.unknown); err != nil {
@@ -45,7 +45,7 @@ func (s *stand) result(id string, r result) {
 // database, shadow runs and turns of a conversation included.
 func TestBenefit(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	j := journal.New(s.pool, journal.Options{RescueAfter: 10 * time.Minute})
 	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "delta", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
@@ -137,7 +137,7 @@ func TestBenefit(t *testing.T) {
 // The fields of a result filter, keep and exclude; a run without a result is not excluded by one.
 func TestOutcomeFilters(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	a := s.add(run{})
 	s.result(a, result{declared: true, outcome: "done", source: "action", eff: "positive"})
 	b := s.add(run{})

@@ -11,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -46,7 +47,7 @@ func (c *canaryTrials) count() int {
 // canaries.
 func TestCanaries(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := people["alice"]
 	for _, a := range []string{"one", "two"} {
 		testdb.Agent(t, pool, a, alice)

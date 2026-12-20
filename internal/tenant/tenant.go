@@ -110,3 +110,7 @@ func JobOrg(org uuid.UUID) uuid.UUID {
 	}
 	return org
 }
+
+// Background is context.Background acting in the default organization: what a test passes as the
+// caller, where a request of the API would pass the organization of its caller.
+func Background() context.Context { return With(context.Background(), DefaultOrg) }

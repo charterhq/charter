@@ -40,7 +40,7 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 	if base == "" {
 		t.Skip("CHARTER_TEST_DATABASE_URL is not set")
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	admin, err := db.Open(ctx, base, 0)
 	if err != nil {
 		t.Fatal(err)
@@ -68,7 +68,7 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 			app.Close()
 		}
 		owner.Close()
-		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
+		_, _ = admin.Exec(tenant.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		admin.Close()
 	})
 	if err := db.Migrate(ctx, owner); err != nil {
@@ -135,7 +135,7 @@ func Account(t *testing.T, pool *pgxpool.Pool, issuer, subject, username string)
 // Service is the service account of the platform.
 func Service(t *testing.T, pool *pgxpool.Pool) uuid.UUID {
 	t.Helper()
-	id, err := account.Service(context.Background(), pool)
+	id, err := account.Service(tenant.Background(), pool)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -147,7 +147,7 @@ func Session(t *testing.T, pool *pgxpool.Pool, accountID uuid.UUID) string {
 	t.Helper()
 	cookie := fmt.Sprintf("test-session-%d", rand.Uint64())
 	sum := sha256.Sum256([]byte(cookie))
-	if _, err := pool.Exec(context.Background(), `INSERT INTO sessions (id, person, subject, account_id, expires_at)
+	if _, err := pool.Exec(tenant.Background(), `INSERT INTO sessions (id, person, subject, account_id, expires_at)
 		SELECT $1, username, subject, id, now() + interval '1 hour' FROM accounts WHERE id = $2`,
 		hex.EncodeToString(sum[:]), accountID); err != nil {
 		t.Fatal(err)
@@ -163,7 +163,7 @@ func Agent(t *testing.T, pool *pgxpool.Pool, name string, owner uuid.UUID) {
 	if owner != uuid.Nil {
 		o = &owner
 	}
-	if _, err := pool.Exec(context.Background(), `INSERT INTO agents (name, team, owner_id)
+	if _, err := pool.Exec(tenant.Background(), `INSERT INTO agents (name, team, owner_id)
 		VALUES ($1, 't', coalesce($2, (SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')))
 		ON CONFLICT DO NOTHING`, name, o); err != nil {
 		t.Fatal(err)

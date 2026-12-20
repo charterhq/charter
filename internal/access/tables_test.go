@@ -1,7 +1,6 @@
 package access_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -69,7 +68,7 @@ type tableInfo struct {
 func tables(t *testing.T) map[string]tableInfo {
 	t.Helper()
 	pool := testdb.New(t)
-	ctx := tenant.Infra(context.Background())
+	ctx := tenant.Infra(tenant.Background())
 	rows, err := pool.Query(ctx, `
 		SELECT c.relname, c.relrowsecurity, c.relforcerowsecurity,
 		       (SELECT count(*) FROM pg_policy p WHERE p.polrelid = c.oid),
@@ -137,7 +136,7 @@ func TestEveryTableHasAKind(t *testing.T) {
 // it has org_id, or starts with a uuid or an identity, which no two rows of the installation share.
 func TestKeysOfOrganizations(t *testing.T) {
 	pool := testdb.New(t)
-	rows, err := pool.Query(tenant.Infra(context.Background()), `
+	rows, err := pool.Query(tenant.Infra(tenant.Background()), `
 		SELECT c.relname, i.relname,
 		       EXISTS (SELECT 1 FROM unnest(x.indkey) k JOIN pg_attribute a ON a.attrelid = c.oid AND a.attnum = k WHERE a.attname = 'org_id'),
 		       coalesce((SELECT a.atttypid = 'uuid'::regtype OR a.attidentity <> '' FROM pg_attribute a

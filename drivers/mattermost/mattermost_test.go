@@ -1,7 +1,6 @@
 package mattermost_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/drivers/mattermost"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/signing"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func fakeMM(t *testing.T, got *[]map[string]any) *httptest.Server {
@@ -38,7 +38,7 @@ func TestPostToThread(t *testing.T) {
 	defer srv.Close()
 	c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok"})
 
-	ref, err := c.Post(context.Background(), driver.Message{
+	ref, err := c.Post(tenant.Background(), driver.Message{
 		RunID: "r1", Agent: "alert-triage", Target: driver.Target{Channel: "ch1", Thread: "root1"},
 		Data: json.RawMessage(`{"verdict":"noise"}`),
 	})
@@ -49,7 +49,7 @@ func TestPostToThread(t *testing.T) {
 		!strings.Contains(got[0]["message"].(string), `"verdict": "noise"`) {
 		t.Fatalf("ref %+v post %v", ref, got)
 	}
-	if _, err := c.Post(context.Background(), driver.Message{RunID: "r2"}); err == nil {
+	if _, err := c.Post(tenant.Background(), driver.Message{RunID: "r2"}); err == nil {
 		t.Fatal("post without channel accepted")
 	}
 }
@@ -62,7 +62,7 @@ func TestPostRefusal(t *testing.T) {
 			_, _ = w.Write([]byte(`{"id":"model.post.is_valid.message_length.app_error"}`))
 		}))
 		c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok"})
-		_, err := c.Post(context.Background(), driver.Message{RunID: "r1", Target: driver.Target{Channel: "ch1"}, Text: "x"})
+		_, err := c.Post(tenant.Background(), driver.Message{RunID: "r1", Target: driver.Target{Channel: "ch1"}, Text: "x"})
 		srv.Close()
 		if err == nil || errors.Is(err, driver.ErrRejected) != refused {
 			t.Errorf("HTTP %d: err %v, want refused %v", code, err, refused)
@@ -80,7 +80,7 @@ func TestApprovalButtonsAreSigned(t *testing.T) {
 	secret := []byte("s3cret")
 	c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok", CallbackURL: "https://core.example", Secret: secret, DefaultChannel: "ch"})
 
-	_, err := c.AskApproval(context.Background(), driver.ApprovalRequest{
+	_, err := c.AskApproval(tenant.Background(), driver.ApprovalRequest{
 		Message: driver.Message{RunID: "r1", Agent: "a"}, WaitID: "w1", Fingerprint: "fp1",
 		Action: json.RawMessage(`{"summary":"x"}`), Deadline: time.Now().Add(time.Hour),
 	})

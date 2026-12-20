@@ -1,7 +1,6 @@
 package mcp_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -17,7 +17,7 @@ import (
 func TestTransport(t *testing.T) {
 	const key = "jira-key-0123456789"
 	other := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	// redirect to another host
 	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"a": key}, Mode: "redirect=" + other.URL + "/mcp"})

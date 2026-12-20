@@ -19,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/runnerproto"
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -30,7 +31,7 @@ const canary = "canary-key-7f3a9c41e2d8b605"
 // in what the model reads, not in the events of the journal, not in the log of the core.
 func TestCanary(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	testdb.Agent(t, pool, agentA, uuid.Nil)
 	var mu sync.Mutex
 	var keys []string

@@ -1,12 +1,12 @@
 package journal_test
 
 import (
-	"context"
 	"testing"
 	"time"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -14,7 +14,7 @@ import (
 // owner sees only his agents.
 func TestActivity(t *testing.T) {
 	s := newStand(t, journal.Options{RescueAfter: time.Minute})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, s.pool, "https://idp.example", "sub-alice", "alice")
 	if _, err := s.pool.Exec(ctx, `UPDATE agents SET owner_id = $1 WHERE name = 'alpha'`, alice); err != nil {
 		t.Fatal(err)

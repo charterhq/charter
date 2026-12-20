@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"strings"
@@ -13,13 +12,14 @@ import (
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // openPublish starts the publishing transition of a new draft and returns the wait people answer.
 func openPublish(t *testing.T, eng *run.Engine, owner string, files []run.PublishFile) (run.ObjectView, string, run.WaitView) {
 	t.Helper()
 	obj := draftWith(t, eng, owner, files)
-	runID, err := eng.StartTransition(context.Background(), obj.ID, "published", obj.Rev, as(owner))
+	runID, err := eng.StartTransition(tenant.Background(), obj.ID, "published", obj.Rev, as(owner))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,7 +33,7 @@ func openPublish(t *testing.T, eng *run.Engine, owner string, files []run.Publis
 func versions(t *testing.T, pool *pgxpool.Pool, agent string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM agent_versions WHERE agent = $1`, agent).Scan(&n); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM agent_versions WHERE agent = $1`, agent).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -51,7 +51,7 @@ func TestPublishAnswers(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	files := exampleFiles(t, "ticket-triage", nil)
 	obj, runID, w := openPublish(t, eng, "alice", files)
 
@@ -96,7 +96,7 @@ func TestPublishAnswers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	l, problems, err := publish.FromFS(context.Background(), fsys, nil, nil, publish.FetchNone)
+	l, problems, err := publish.FromFS(tenant.Background(), fsys, nil, nil, publish.FetchNone)
 	if err != nil || problems != nil {
 		t.Fatalf("load: %v %v", err, problems)
 	}
@@ -112,7 +112,7 @@ func TestPublishAnswers(t *testing.T) {
 func ownerOf(t *testing.T, pool *pgxpool.Pool, agent string) uuid.UUID {
 	t.Helper()
 	var id uuid.UUID
-	if err := pool.QueryRow(context.Background(), `SELECT owner_id FROM agents WHERE name = $1`, agent).Scan(&id); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT owner_id FROM agents WHERE name = $1`, agent).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	return id
@@ -126,7 +126,7 @@ func TestPublishOwner(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	_, r1, w1 := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", nil))
 	if err := eng.ResolveAsOwner(ctx, w1.ID, as("alice"), w1.Fingerprint, true, false); err != nil {
 		t.Fatal(err)
@@ -205,7 +205,7 @@ func TestPublishRegistryRefusals(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
 	eng := startPublisher(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	try := func(files []run.PublishFile) string {
 		obj := draftWith(t, eng, "alice", files)
 		_, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice"))

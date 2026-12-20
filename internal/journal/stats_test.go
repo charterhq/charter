@@ -1,7 +1,6 @@
 package journal_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"math"
@@ -10,12 +9,13 @@ import (
 
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // set changes a run of the stand: its duration, wait, cost and tokens.
 func (s *stand) set(id string, dur, wait time.Duration, cost float64, unknown bool) {
 	s.t.Helper()
-	if _, err := s.pool.Exec(context.Background(), `
+	if _, err := s.pool.Exec(tenant.Background(), `
 		UPDATE runs SET finished_at = CASE WHEN state = 'done' THEN started_at + $2::interval END, wait_ms = $3,
 		       cost = $4, cost_unknown = $5, tokens_in = 100, tokens_out = 10
 		WHERE id = $1::uuid`, id, dur.String(), wait.Milliseconds(), cost, unknown); err != nil {
@@ -26,7 +26,7 @@ func (s *stand) set(id string, dur, wait time.Duration, cost float64, unknown bo
 func TestStats(t *testing.T) {
 	s := newStand(t, journal.Options{})
 	j := journal.New(s.pool, journal.Options{RescueAfter: 10 * time.Minute, RetentionDays: 90})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	// the window: the last 24 hours
 	s.set(s.add(run{}), 10*time.Second, 0, 0.01, false)
@@ -77,7 +77,7 @@ func TestStats(t *testing.T) {
 
 func TestHistogram(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	s.add(run{Ago: 3 * time.Hour})
 	s.add(run{Status: "failed", Ago: 3 * time.Hour})
 	s.add(run{Agent: "beta", State: "working", Ago: 50 * time.Hour})
@@ -145,7 +145,7 @@ func TestHistogram(t *testing.T) {
 // Over 10 agents the histogram names the top 10 and puts the rest in other.
 func TestHistogramTopAgents(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for i := 1; i <= 12; i++ {
 		name := fmt.Sprintf("a%02d", i)
 		if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: name, Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {

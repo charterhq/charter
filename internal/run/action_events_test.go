@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // startSubscribed starts an engine of the open build with one subscriber of action events.
@@ -31,11 +32,11 @@ func startSubscribed(t *testing.T, model *stub.Model) (*run.Engine, *pgxpool.Poo
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -53,7 +54,7 @@ func byAction(evs []entitlement.Event) map[string][]entitlement.Event {
 // SC-004 of spec 021: a run with three calls of the model gives its start, every call with its tokens
 // and cost, and its end; the calls sum to what the journal says of the run.
 func TestRunEventsSumToTheJournal(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, sub, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Steps: [][]driver.StepEvent{sc004Events()}})
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("e1", "o1"))
 	if err != nil {
@@ -91,7 +92,7 @@ func TestRunEventsSumToTheJournal(t *testing.T) {
 // A subscriber that fails keeps its place and gets everything once it is back; a slow one does not
 // hold an action back: actions only write the outbox.
 func TestSubscriberFailsAndIsSlow(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, sub, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
 	sub.FailNext(3)
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("f1", "o1"))
@@ -115,7 +116,7 @@ func TestSubscriberFailsAndIsSlow(t *testing.T) {
 		t.Fatalf("lags %+v %v", lags, err)
 	}
 	sub.Delay(2 * time.Second)
-	go func() { _ = eng.DispatchNow(context.Background()) }()
+	go func() { _ = eng.DispatchNow(tenant.Background()) }()
 	start := time.Now()
 	if _, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("f2", "o2")); err != nil {
 		t.Fatal(err)
@@ -128,7 +129,7 @@ func TestSubscriberFailsAndIsSlow(t *testing.T) {
 // The cursor goes by transaction ids: an event of a transaction that commits later than one with a
 // greater seq is not jumped over.
 func TestCursorWaitsForASlowTransaction(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, sub, pts := startSubscribed(t, &stub.Model{})
 	slow, err := pool.Begin(ctx)
 	if err != nil {
@@ -169,7 +170,7 @@ func TestCursorWaitsForASlowTransaction(t *testing.T) {
 
 // An action rolled back leaves no event: a new agent refused by its limit.
 func TestRolledBackActionHasNoEvent(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool := newDB(t)
 	sub := entitlementtest.NewSubscriber("test")
 	res := entitlementtest.NewResolver()
@@ -188,7 +189,7 @@ func TestRolledBackActionHasNoEvent(t *testing.T) {
 // A replica that starts without the subscriber (a rolling start with an older list) drops nothing: the
 // events the subscriber is owed stay, and its cursor shows as lag, marked as not configured here.
 func TestStartWithoutSubscribersKeepsEvents(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	eng, pool, _, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("k1", "o1"))
 	if err != nil {
@@ -211,7 +212,7 @@ func TestStartWithoutSubscribersKeepsEvents(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = other.StopAndCancel(c)
 	})

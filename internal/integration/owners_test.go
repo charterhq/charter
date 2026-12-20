@@ -1,13 +1,13 @@
 package integration_test
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -25,7 +25,7 @@ scripts:
 // part of the revision; a bad section is refused with its paths.
 func TestOwners(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	res, e := apply(t, pool, ownersFile(""), platform, integration.Options{})
 	if e != nil {
 		t.Fatalf("without owners: %+v", e)
@@ -99,7 +99,7 @@ func TestHostAllowed(t *testing.T) {
 // reads them, so the masker knows the values.
 func TestIntegrationAccessInSnapshot(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	owner := testdb.Account(t, pool, "https://id.example", "u1", "alice").String()
 	var id string
 	if err := pool.QueryRow(ctx, `

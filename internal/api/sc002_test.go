@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -16,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // SC-002: a new account from its first login to its own published agent gets no agent and no run of
@@ -26,7 +26,7 @@ func TestFirstLoginToOwnAgent(t *testing.T) {
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
 	e.s.Journal = journal.New(e.pool, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	// the builder publishes: a transition with @publish over the files in the attributes
 	params := `{"files": {{json .attrs.files}}}`

@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"io/fs"
 	"net/http"
@@ -15,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // draftFiles is the package of testdata/deal-digest as files of an object, edited by fix.
@@ -64,7 +64,7 @@ func draftObject(t *testing.T, e env, token string, files []map[string]string) s
 // needs a consent, given without the key.
 func TestAccessOfDraft(t *testing.T) {
 	e, s, sys := accessEnv(t, true)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	drv, _, _, _ := stub.Set(&stub.Model{})
 	eng, err := run.New(e.pool, drv, run.Config{ScheduleInterval: -1, Packages: &publish.Publisher{Pool: e.pool}})
 	if err != nil {
@@ -73,7 +73,7 @@ func TestAccessOfDraft(t *testing.T) {
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	s.Engine = eng
 	params := `{"files": {{json .attrs.files}}}`
 	builder := run.Package{

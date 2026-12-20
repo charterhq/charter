@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -10,13 +9,14 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The list of objects narrows to one stage (spec 012, FR-004, T028), and on 10 thousand objects of an
 // agent it answers within 50 ms at p95 without an index of its own.
 func TestObjectsByStage(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"s": {Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"}},
 		Object: &run.ObjectSpec{Stages: []run.Stage{{ID: "a"}, {ID: "b"}, {ID: "c"}, {ID: "d"}, {ID: "e"}}}})
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "o-demo", Team: "t"}, "1.0.0", "sha", p); err != nil {

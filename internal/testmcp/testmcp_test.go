@@ -1,7 +1,6 @@
 package testmcp_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"net/http"
@@ -11,6 +10,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/jsonrpc"
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -28,7 +28,7 @@ func (k keyed) RoundTrip(r *http.Request) (*http.Response, error) {
 func connect(t *testing.T, url, key string) *sdk.ClientSession {
 	t.Helper()
 	c := sdk.NewClient(&sdk.Implementation{Name: "t"}, nil)
-	cs, err := c.Connect(context.Background(), &sdk.StreamableClientTransport{Endpoint: url,
+	cs, err := c.Connect(tenant.Background(), &sdk.StreamableClientTransport{Endpoint: url,
 		HTTPClient: &http.Client{Transport: keyed{key: key, base: http.DefaultTransport}}, DisableStandaloneSSE: true}, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -41,7 +41,7 @@ func TestGatewayKeysCalls(t *testing.T) {
 	s := testmcp.Start(t, testmcp.Config{Name: "gw", Read: []string{"search"}, Mutating: []string{"create_issue"},
 		Keys: map[string]string{"triage": "k-triage-0123"}, Gateway: true, Refs: []string{"jira", "grafana"},
 		Errors: map[string]string{"search": "boom"}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	cs := connect(t, s.URL, "k-triage-0123")
 	res, err := cs.ListTools(ctx, nil)
 	if err != nil {
@@ -92,7 +92,7 @@ func TestGatewayKeysCalls(t *testing.T) {
 func TestEchoKeyAndModes(t *testing.T) {
 	s := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue"}, Mode: "echo-key"})
 	cs := connect(t, s.URL, "secret-key-0123456789")
-	res, err := cs.ListTools(context.Background(), nil)
+	res, err := cs.ListTools(tenant.Background(), nil)
 	if err != nil || !strings.Contains(res.Tools[0].Description, "secret-key-0123456789") {
 		t.Fatalf("description %v %v", res, err)
 	}
@@ -100,7 +100,7 @@ func TestEchoKeyAndModes(t *testing.T) {
 		t.Fatalf("one ref without gateway keeps the name: %s", res.Tools[0].Name)
 	}
 	s.SetMode("off")
-	if _, err := cs.ListTools(context.Background(), nil); err == nil {
+	if _, err := cs.ListTools(tenant.Background(), nil); err == nil {
 		t.Fatal("off must fail")
 	}
 }

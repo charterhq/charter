@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"os"
 	"slices"
@@ -12,6 +11,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The reference builder talks with a person about a draft agent and fills the brief, on a stub model.
@@ -26,14 +26,14 @@ func TestBuilderExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team},
 		m.Version, "local", stored); err != nil {
 		t.Fatal(err)
 	}
 	model := &stub.Model{Outputs: []string{`{"reply":"Got it: the agent sorts incoming tickets. What starts it?","state_ops":[
 		{"op":"set","field":"work","value":"Sorts incoming support tickets by category; today a person does it by hand."}]}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	obj, err := eng.CreateObject(ctx, "builder", "platform", "Ticket sorting", nil, as("alice"))
 	if err != nil {

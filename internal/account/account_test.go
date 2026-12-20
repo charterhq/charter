@@ -1,7 +1,6 @@
 package account_test
 
 import (
-	"context"
 	"errors"
 	"testing"
 
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -16,7 +16,7 @@ const idp = "https://idp.example"
 
 func TestUpsert(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, pool, idp, "sub-alice", "alice")
 	if again := testdb.Account(t, pool, idp, "sub-alice", "alice"); again != alice {
 		t.Fatal("a second login made a second account")
@@ -52,7 +52,7 @@ func TestUpsert(t *testing.T) {
 
 func TestPlatformRole(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	st := &account.Store{Pool: pool}
 	svc := testdb.Service(t, pool)
 	ops := testdb.Account(t, pool, idp, "sub-ops", "ops")
@@ -127,7 +127,7 @@ func TestPlatformRole(t *testing.T) {
 // account has the name; a renamed person does not take them over later.
 func TestLazyMembers(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	testdb.Agent(t, pool, "a-demo", uuid.Nil)
 	if _, err := pool.Exec(ctx, `
 		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)

@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -58,7 +59,7 @@ func TestRepeat(t *testing.T) {
 	jira := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue"}, Mutating: []string{"create_issue"},
 		Keys: map[string]string{"shared": jiraKey}, Errors: map[string]string{}})
 	w := setup(t, repeatRegistry(jira.URL), nil)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	const run = "00000000-0000-0000-0000-0000000000a1"
 	fakeRun(t, w.pool, run, "a")
 	s := driver.ToolScope{RunID: run, State: "model", StageSeq: 1, Entry: 1, Attempt: 1, Agent: "a", Via: driver.ViaLoop,
@@ -148,7 +149,7 @@ func TestRepeatStoreFailures(t *testing.T) {
 	f := &failing{start: true}
 	w := setup(t, repeatRegistry(jira.URL), f)
 	f.StartedStore = tools.PGStarted{Pool: w.pool}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	const run = "00000000-0000-0000-0000-0000000000b1"
 	fakeRun(t, w.pool, run, "a")
 	s := driver.ToolScope{RunID: run, State: "model", StageSeq: 1, Entry: 1, Attempt: 1, Agent: "a", Via: driver.ViaLoop, Declared: []string{"jira.create_issue"}}
@@ -172,7 +173,7 @@ func TestClipAfterMask(t *testing.T) {
 	s := driver.ToolScope{Agent: "a", Via: driver.ViaLoop, Declared: []string{"jira.get_issue"}}
 	for shift := range 40 {
 		args, _ := json.Marshal(map[string]string{"q": strings.Repeat("p", 960+shift) + jiraKey})
-		out, err := w.guard.Call(context.Background(), s, "jira.get_issue", args)
+		out, err := w.guard.Call(tenant.Background(), s, "jira.get_issue", args)
 		if err != nil {
 			t.Fatal(err)
 		}

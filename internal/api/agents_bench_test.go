@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -32,7 +31,7 @@ func BenchmarkAgentsList(b *testing.B) {
 	if url == "" {
 		b.Skip("CHARTER_BENCH_DATABASE_URL is not set")
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool, err := db.Open(ctx, url, 8)
 	if err != nil {
 		b.Fatal(err)

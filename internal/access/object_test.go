@@ -1,7 +1,6 @@
 package access_test
 
 import (
-	"context"
 	"errors"
 	"slices"
 	"strconv"
@@ -10,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -17,7 +17,7 @@ import (
 // ObjectVisible lets in, for every kind of scope, and those are the ones the rules name.
 func TestObjectSeenIsObjectVisible(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, pool, "idp", "sub-alice", "alice")
 	bob := testdb.Account(t, pool, "idp", "sub-bob", "bob")
 	carol := testdb.Account(t, pool, "idp", "sub-carol", "carol")

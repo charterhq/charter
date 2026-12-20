@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -37,7 +38,7 @@ var people = map[string]uuid.UUID{
 func addPeople(t *testing.T, pool *pgxpool.Pool) {
 	t.Helper()
 	for name, id := range people {
-		if _, err := pool.Exec(context.Background(), `INSERT INTO accounts (id, issuer, subject, username) VALUES ($1, 'https://idp.example', $2, $3)
+		if _, err := pool.Exec(tenant.Background(), `INSERT INTO accounts (id, issuer, subject, username) VALUES ($1, 'https://idp.example', $2, $3)
 			ON CONFLICT DO NOTHING`, id, "sub-"+name, name); err != nil {
 			t.Fatal(err)
 		}
@@ -59,7 +60,7 @@ func checkJournal(t *testing.T, pool *pgxpool.Pool) {
 		"closed ok stages without the next stage": `SELECT count(*) FROM run_steps WHERE kind = 'stage' AND status = 'ok' AND outcome IS NULL`,
 	} {
 		var n int
-		if err := pool.QueryRow(context.Background(), q).Scan(&n); err != nil {
+		if err := pool.QueryRow(tenant.Background(), q).Scan(&n); err != nil {
 			t.Errorf("journal check %s: %v", what, err)
 		} else if n > 0 {
 			t.Errorf("journal: %d %s", n, what)
@@ -78,7 +79,7 @@ func applyAgent(t *testing.T, pool *pgxpool.Pool, scn run.Scenario) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := registry.Apply(context.Background(), pool,
+	if _, err := registry.Apply(tenant.Background(), pool,
 		registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "abc123", pkg); err != nil {
 		t.Fatal(err)
 	}
@@ -91,11 +92,11 @@ func startEngine(t *testing.T, pool *pgxpool.Pool, model *stub.Model) (*run.Engi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -127,7 +128,7 @@ func waitFor(t *testing.T, what string, cond func() bool) {
 
 func runState(t *testing.T, pool *pgxpool.Pool, id string) (state, status string) {
 	t.Helper()
-	if err := pool.QueryRow(context.Background(), `SELECT state, status FROM runs WHERE id = $1`, id).Scan(&state, &status); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT state, status FROM runs WHERE id = $1`, id).Scan(&state, &status); err != nil {
 		t.Fatal(err)
 	}
 	return state, status
@@ -154,7 +155,7 @@ func TestHappyPath(t *testing.T) {
 	applyAgent(t, pool, advise)
 	eng, _, ch, j := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
 
-	id, dup, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, dup, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if err != nil || dup {
 		t.Fatalf("accept: %v dup=%v", err, dup)
 	}
@@ -165,7 +166,7 @@ func TestHappyPath(t *testing.T) {
 		t.Fatalf("posts %d", ch.PostCount())
 	}
 	var steps int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&steps)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&steps)
 	if steps != 8 { // accepted..responding, recording -> done; no approval, no execution
 		t.Fatalf("steps %d", steps)
 	}
@@ -176,7 +177,7 @@ func TestDuplicateDelivery(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, advise)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	first, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("same", "fp1"))
 	if err != nil {
@@ -201,7 +202,7 @@ func TestIdempotencySkip(t *testing.T) {
 	applyAgent(t, pool, advise)
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	a, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, a)
@@ -223,7 +224,7 @@ func TestRestartMidStep(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if err := first.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
@@ -257,7 +258,7 @@ func TestKillSwitch(t *testing.T) {
 	applyAgent(t, pool, advise)
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "noisy", false); err != nil {
 		t.Fatal(err)
@@ -285,7 +286,7 @@ func TestValidationRetry(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`not json`, `{"verdict":"real"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -300,7 +301,7 @@ func TestValidationInvalid(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"other":1}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {
 		t.Fatalf("status %q", status)
 	}
@@ -319,7 +320,7 @@ func TestApprovalByFingerprint(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, tools, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full on db01"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
 	var req struct{ wait, fp string }
@@ -363,7 +364,7 @@ func TestApprovalExpires(t *testing.T) {
 	applyAgent(t, pool, scn)
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusCancelled {
 		t.Fatalf("status %q", status)
 	}
@@ -386,11 +387,11 @@ func TestStepTimeout(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := eng.Start(context.Background()); err != nil {
+		if err := eng.Start(tenant.Background()); err != nil {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() {
-			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 			defer cancel()
 			_ = eng.StopAndCancel(ctx)
 		})
@@ -399,7 +400,7 @@ func TestStepTimeout(t *testing.T) {
 	fits := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Steps: steps,
 		Pause: map[driver.StepEventKind]time.Duration{driver.ToolAnswered: 2 * time.Second}}
 	eng := start(fits)
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("st-1", "fp-st-1"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("st-1", "fp-st-1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,14 +409,14 @@ func TestStepTimeout(t *testing.T) {
 	}
 
 	// the first call blocks past the step timeout: the step is cut, the next attempt answers
-	stopCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	stopCtx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 	if err := eng.StopAndCancel(stopCtx); err != nil {
 		t.Fatal(err)
 	}
 	cancel()
 	cut := &stub.Model{Outputs: []string{`{"verdict":"noise"}`, `{"verdict":"noise"}`}, Block: true}
 	eng = start(cut)
-	id, _, err = eng.Accept(context.Background(), "alert-triage", "triage", envelope("st-2", "fp-st-2"))
+	id, _, err = eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("st-2", "fp-st-2"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -10,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -34,7 +34,7 @@ func TestLegacyToolSettings(t *testing.T) {
 // registry that has one; a stale file with --expect is refused.
 func TestIntegrationsApplyCommand(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	t.Setenv("CHARTER_SECRET_GW", "gateway-key-0123456789")
 	dir := t.TempDir()
 	write := func(name, body string) string {

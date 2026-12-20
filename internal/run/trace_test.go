@@ -12,6 +12,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestRunTrace(t *testing.T) {
@@ -25,20 +26,20 @@ func TestRunTrace(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
 	env := envelope("d1", "fp1")
 	env.Trace = telemetry.New("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	// the run keeps its trace in a column of its own, for the search (spec 018, FR-041)
 	var traceID string
-	if err := pool.QueryRow(context.Background(), `SELECT trace_id FROM runs WHERE id = $1`, id).Scan(&traceID); err != nil || traceID != "4bf92f3577b34da6a3ce929d0e0e4736" {
+	if err := pool.QueryRow(tenant.Background(), `SELECT trace_id FROM runs WHERE id = $1`, id).Scan(&traceID); err != nil || traceID != "4bf92f3577b34da6a3ce929d0e0e4736" {
 		t.Fatalf("trace_id %q %v", traceID, err)
 	}
 	waitDone(t, pool, id)
@@ -69,7 +70,7 @@ func TestRunTraceWithRepeatedAttempt(t *testing.T) {
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
 	env := envelope("d1", "fp1")
 	env.Trace = telemetry.New("00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01")
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", env)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
 	waitDone(t, pool, id)
 	waitFor(t, "spans", func() bool { return len(mem.GetSpans()) > 0 })
 	var names []string

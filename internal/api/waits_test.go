@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -24,7 +24,7 @@ import (
 // see it. What a publication checks in its content and 409s of the state are not the list's.
 func TestWaitsMatchResolve(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	acc := map[string]uuid.UUID{}
 	people := map[string]string{}
 	for _, p := range []string{"john", "carol", "dave", "ivan", "jane"} {

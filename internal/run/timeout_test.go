@@ -13,6 +13,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // gatewayRun runs one triage through the model driver against a fake gateway and returns its status,
@@ -29,21 +30,21 @@ func gatewayRun(t *testing.T, pool *pgxpool.Pool, delivery string, replies ...bi
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	defer func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	}()
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope(delivery, "fp-"+delivery))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope(delivery, "fp-"+delivery))
 	if err != nil {
 		t.Fatal(err)
 	}
 	status := waitDone(t, pool, id)
 	var text string
-	if err := pool.QueryRow(context.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&text); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&text); err != nil {
 		t.Fatal(err)
 	}
 	return status, text, g.Calls()
@@ -99,28 +100,28 @@ func TestStepLimitFailsAfterTwo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("limit", "fp-limit"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("limit", "fp-limit"))
 	if err != nil {
 		t.Fatal(err)
 	}
 	status := waitDone(t, pool, id)
 	var text string
-	_ = pool.QueryRow(context.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&text)
+	_ = pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&text)
 	if status != run.StatusFailed || model.CallCount() != 2 || !strings.Contains(text, "model timeout") || !strings.Contains(text, "2 attempts") {
 		t.Fatalf("status %q, calls %d, error %q", status, model.CallCount(), text)
 	}
 	// River settles the last job just after the run is done: no step job is left to run it again
 	waitFor(t, "no step jobs left", func() bool {
 		var jobs int
-		_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM river_job WHERE kind = 'charter_run_step' AND args->>'run_id' = $1
+		_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM river_job WHERE kind = 'charter_run_step' AND args->>'run_id' = $1
 			AND state IN ('available','scheduled','retryable','running')`, id).Scan(&jobs)
 		return jobs == 0
 	})

@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -50,7 +50,7 @@ func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
 	t.Helper()
 	pool := testdb.New(t)
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{scn.Name: scn}})
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
@@ -60,10 +60,10 @@ func setup(t *testing.T, scn run.Scenario, outputs ...string) env {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"kestra-token": "kestra", "cli-token": "lead"},
 		Platform: map[string]bool{"lead": true}, Formats: drv.Formats, Log: slog.Default()}
 	srv := httptest.NewServer(s.Handler())
@@ -94,7 +94,7 @@ func waitStatus(t *testing.T, e env, runID string) string {
 	t.Helper()
 	for i := 0; i < 200; i++ {
 		var state, status string
-		_ = e.pool.QueryRow(context.Background(), `SELECT state, status FROM runs WHERE id = $1`, runID).Scan(&state, &status)
+		_ = e.pool.QueryRow(tenant.Background(), `SELECT state, status FROM runs WHERE id = $1`, runID).Scan(&state, &status)
 		if state == "done" {
 			return status
 		}

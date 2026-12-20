@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -10,6 +9,7 @@ import (
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -29,7 +29,7 @@ func TestIntakeOfServiceTokens(t *testing.T) {
 	republish(t, e, pkg)
 	alice := testdb.Account(t, e.pool, "https://idp.example.com", "alice-sub", "alice")
 	b, _ := json.Marshal(pkg)
-	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "a-demo", Team: "t", OwnerID: alice}, "1.0.0", "sha", b); err != nil {
+	if _, err := registry.Apply(tenant.Background(), e.pool, registry.Agent{Name: "a-demo", Team: "t", OwnerID: alice}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
 	const notFound = `{"code":"not_found","error":"not found"}` + "\n"
@@ -86,7 +86,7 @@ func TestIntakeOfServiceTokens(t *testing.T) {
 		t.Fatalf("the agents of kestra: %d %v", code, out)
 	}
 	var audits int
-	_ = e.pool.QueryRow(context.Background(), `SELECT count(*) FROM audit WHERE action = 'token.agents' AND target = 'kestra'`).Scan(&audits)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit WHERE action = 'token.agents' AND target = 'kestra'`).Scan(&audits)
 	if audits != 1 {
 		t.Fatalf("audit rows: %d", audits)
 	}
@@ -96,7 +96,7 @@ func TestIntakeOfServiceTokens(t *testing.T) {
 	}
 	mine := out["run_id"].(string)
 	var acceptedToken string
-	_ = e.pool.QueryRow(context.Background(), `SELECT coalesce(accepted_token, '') FROM runs WHERE id = $1`, mine).Scan(&acceptedToken)
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT coalesce(accepted_token, '') FROM runs WHERE id = $1`, mine).Scan(&acceptedToken)
 	if acceptedToken != "kestra" {
 		t.Fatalf("the run does not name the token that handed it in: %q", acceptedToken)
 	}

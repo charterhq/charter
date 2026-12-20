@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -19,7 +20,7 @@ import (
 func TestRunnerDiesMidCall(t *testing.T) {
 	pool := testdb.New(t)
 	r := newReplica(t, pool)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	defer cancel()
 	took := make(chan struct{})
 	go func() {
@@ -38,7 +39,7 @@ func TestRunnerDiesMidCall(t *testing.T) {
 	}()
 	waitRunner(t, r.svc, 1)
 	start := time.Now()
-	out, err := r.svc.Call(context.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
 	select {
 	case <-took:
 	default:
@@ -57,7 +58,7 @@ func TestRunnerDiesMidCall(t *testing.T) {
 func TestReplicaDiesWithCall(t *testing.T) {
 	pool := testdb.New(t)
 	a := newReplica(t, pool)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	// the runner of replica B, connected a moment ago
 	if _, err := pool.Exec(ctx, `INSERT INTO script_runners (instance, pool, runtimes, version, egress, core, state)
 		VALUES ('runner-b', 'qa', '{python3}', 'test', 'closed', 'replica-b', 'idle')`); err != nil {

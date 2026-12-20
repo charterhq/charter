@@ -1,19 +1,19 @@
 package api_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"testing"
 
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The body of a step: stored, expired after its days, none without one; each read goes to the audit;
 // the answer is never sniffed as a page; a missing step is 404, a caller outside the platform 403.
 func TestJournalBody(t *testing.T) {
 	e, _ := journalEnv(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	_, out := call(t, e, "POST", "/v1/launches/raw?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",
 		map[string]any{"labels": map[string]string{"n": "1"}})
 	id := out["runs"].([]any)[0].(map[string]any)["run_id"].(string)
@@ -96,7 +96,7 @@ func TestJournalBody(t *testing.T) {
 // step that is not a model call is 409 not_model_call.
 func TestJournalContextRoutes(t *testing.T) {
 	e, _ := journalEnv(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	_, out := call(t, e, "POST", "/v1/launches/raw?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",
 		map[string]any{"labels": map[string]string{"n": "1"}})
 	id := out["runs"].([]any)[0].(map[string]any)["run_id"].(string)

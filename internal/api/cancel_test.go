@@ -1,9 +1,10 @@
 package api_test
 
 import (
-	"context"
 	"net/http"
 	"testing"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Only the platform stops a run; the answers tell a stop, a repeat, a finished run, a run that acts and
@@ -35,7 +36,7 @@ func TestCancelRunAPI(t *testing.T) {
 	}
 
 	// put the run back in the model step and in the action by hand: the windows are short
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := e.pool.Exec(ctx, `UPDATE runs SET state = 'executing', status = '' WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}

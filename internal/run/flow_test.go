@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"testing"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The life of the object over 7 days, counted by hand (spec 012, FR-003b, T045): a goes back once and on,
@@ -18,7 +18,7 @@ import (
 // on a stage the latest version dropped.
 func TestFlow(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	order := []string{"new", "review", "done", "closed"}
 	stages := make([]run.Stage, len(order))
 	for i, id := range order {
@@ -78,7 +78,7 @@ func TestFlow(t *testing.T) {
 // The life of the object over 30 days on 10 thousand objects with two moves each: within 150 ms at p95.
 func TestFlowSpeed(t *testing.T) {
 	pool := newDB(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	order := []string{"a", "b", "c"}
 	p, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"s": {Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"}},
 		Object: &run.ObjectSpec{Stages: []run.Stage{{ID: "a"}, {ID: "b"}, {ID: "c"}}}})

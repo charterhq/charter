@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // journalEnv is the API with the journal read through its own pool of a test database, and kestra
@@ -22,12 +22,12 @@ func journalEnv(t *testing.T, opt journal.Options) (env, *pgxpool.Pool) {
 	t.Helper()
 	e := setup(t, advise, `{"verdict":"noise"}`)
 	var name string
-	if err := e.pool.QueryRow(context.Background(), `SELECT current_database()`).Scan(&name); err != nil {
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT current_database()`).Scan(&name); err != nil {
 		t.Fatal(err)
 	}
 	u, _ := url.Parse(os.Getenv("CHARTER_TEST_DATABASE_URL"))
 	u.Path = "/" + name
-	jp, err := db.OpenJournal(context.Background(), u.String())
+	jp, err := db.OpenJournal(tenant.Background(), u.String())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ func TestJournalAccess(t *testing.T) {
 // connection in the pool of the journal.
 func TestJournalUnavailable(t *testing.T) {
 	e, jp := journalEnv(t, journal.Options{AcquireTimeout: 100 * time.Millisecond, QueryTimeout: 100 * time.Millisecond})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		t.Fatal(err)
@@ -102,7 +102,7 @@ func TestJournalUnavailable(t *testing.T) {
 
 func TestJournalFeedAndDetail(t *testing.T) {
 	e, _ := journalEnv(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var ids []string
 	for i := range 3 {
 		_, out := call(t, e, "POST", "/v1/launches/raw?agent=alert-triage&scenario=triage&connection=sre", "kestra-token",

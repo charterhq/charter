@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -11,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // transitionPackage is the builder package with a transition from request to review: the owner
@@ -45,7 +45,7 @@ func waitEvent(t *testing.T, eng *run.Engine, objID, typ string) run.Event {
 
 func fill(t *testing.T, eng *run.Engine, objID string, rev int64) run.ObjectView {
 	t.Helper()
-	v, err := eng.EditState(context.Background(), objID, map[string]run.FieldEdit{
+	v, err := eng.EditState(tenant.Background(), objID, map[string]run.FieldEdit{
 		"work":    {Value: json.RawMessage(`"triage alerts"`), Rev: rev},
 		"trigger": {Value: json.RawMessage(`"a new alert"`), Rev: rev},
 		"cases":   {Value: json.RawMessage(`[{"id":"c1","came":"disk"},{"id":"c2","came":"cpu"}]`), Rev: rev},
@@ -66,7 +66,7 @@ func TestTransition(t *testing.T) {
 	tools.Results = map[string]string{"platform.open_request": `{"artifacts":[
 		{"kind":"mr","title":"MR with the brief","system":"gitlab","ref":"!12","url":"https://git.example.com/mr/12"},
 		{"kind":"epic","title":"Epic","system":"jira","ref":"AG-1","url":"https://jira.example.com/AG-1"}]}`}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}, {Person: "bob", Role: "member"}}, as("alice")); err != nil {
 		t.Fatal(err)
@@ -160,7 +160,7 @@ func TestTransitionSuperseded(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", transitionPackage())
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	v := fill(t, eng, obj.ID, 0)
 	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
@@ -205,7 +205,7 @@ func TestSupersedeSkipsWaitBeingAnswered(t *testing.T) {
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", transitionPackage())
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	v := fill(t, eng, obj.ID, 0)
 	runID, err := eng.StartTransition(ctx, obj.ID, "review", v.Rev, as("alice"))
@@ -266,7 +266,7 @@ func TestTransitionMove(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", p)
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{})
 	tools.Results = map[string]string{"platform.open_request": `{}`}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
 	if _, err := eng.SetMembers(ctx, obj.ID, []run.Member{{Person: "alice", Role: "owner"}}, as("alice")); err != nil {
 		t.Fatal(err)

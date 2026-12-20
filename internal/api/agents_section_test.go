@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -22,7 +22,7 @@ import (
 // unknown and the rest is there.
 func TestAgentsSection(t *testing.T) {
 	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var c testdb.Counter
 	counted := testdb.Counted(t, e.pool, &c)
 	e.s.Pool = counted
@@ -165,7 +165,7 @@ func TestAgentsSection(t *testing.T) {
 func TestAgentNodes(t *testing.T) {
 	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
 	e.s.Journal = journal.New(e.pool, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	p, _ := json.Marshal(run.Package{
 		Scenarios: map[string]run.Scenario{
 			"triage": {Name: "triage", Description: "triages an alert", Level: 1, ModelClass: "c", Autonomy: "advise"},
@@ -259,7 +259,7 @@ func TestAgentNodes(t *testing.T) {
 // naming its agent, null clears, a field not given stays; the answer is the agent (spec 012, T039).
 func TestPatchAgent(t *testing.T) {
 	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
-	if _, err := registry.Apply(context.Background(), e.pool, registry.Agent{Name: "o-demo", Team: "t"}, "1.0.0", "sha", []byte(`{}`)); err != nil {
+	if _, err := registry.Apply(tenant.Background(), e.pool, registry.Agent{Name: "o-demo", Team: "t"}, "1.0.0", "sha", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
 	patch := func(name string, body any) (int, map[string]any) {

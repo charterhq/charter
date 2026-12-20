@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -41,7 +42,7 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb, Groups: groups}}}},
 	}
 	b, _ := json.Marshal(p)
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
@@ -51,10 +52,10 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	// alice and bob are people with accounts and sessions; their "tokens" stand for those sessions
 	people := map[string]string{}
 	for _, p := range []string{"alice", "bob"} {
@@ -79,7 +80,7 @@ type sse struct {
 // stream reads server-sent events into a channel until the stream ends.
 func stream(t *testing.T, e env, path, token string, header map[string]string) <-chan sse {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	t.Cleanup(cancel)
 	req, _ := http.NewRequestWithContext(ctx, http.MethodGet, e.srv.URL+path, nil)
 	authorize(e, req, token)
@@ -255,7 +256,7 @@ func TestObjectEventsResume(t *testing.T) {
 		t.Fatalf("resume: %+v", got)
 	}
 
-	if _, err := e.pool.Exec(context.Background(), `DELETE FROM object_events WHERE object_id = $1 AND seq = 1`, id); err != nil {
+	if _, err := e.pool.Exec(tenant.Background(), `DELETE FROM object_events WHERE object_id = $1 AND seq = 1`, id); err != nil {
 		t.Fatal(err)
 	}
 	evs = stream(t, e, "/v1/objects/"+id+"/events?after=0", "alice-token", nil)

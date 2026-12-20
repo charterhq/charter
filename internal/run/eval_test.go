@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -9,6 +8,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestEvaluateWithholdsAction(t *testing.T) {
@@ -20,7 +20,7 @@ func TestEvaluateWithholdsAction(t *testing.T) {
 	}
 	scn := run.Scenario{Name: "intake", Level: 3, ModelClass: "c", Autonomy: "act", Action: "jira.create_issue", ActionInput: "draft",
 		Tools: []string{"jira.search", "jira.create_issue"}, OutputSchema: json.RawMessage(`{"type": "object"}`)}
-	res, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
+	res, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestEvaluateOutcome(t *testing.T) {
 	scn := run.Scenario{Name: "s", Level: 3, ModelClass: "c", Autonomy: "advise",
 		Outcomes:     []run.Outcome{{ID: "resolved", Label: "Resolved", Polarity: "positive"}},
 		OutputSchema: json.RawMessage(`{"type":"object","additionalProperties":false,"properties":{"answer":{"type":"string"}}}`)}
-	res, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
+	res, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,13 +72,13 @@ func TestEvaluateTrial(t *testing.T) {
 	}
 	scn := run.Scenario{Name: "integrate", Level: 2, ModelClass: "c", Autonomy: "advise", Tools: []string{run.BuiltinTrial},
 		OutputSchema: json.RawMessage(`{"type": "object"}`)}
-	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{Trial: json.RawMessage(answer)}); err != nil {
+	if _, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{Trial: json.RawMessage(answer)}); err != nil {
 		t.Fatal(err)
 	}
 	if len(model.Defs) != 1 || !slices.Contains(model.Defs[0], run.TrialTool) || len(model.ToolResults) == 0 || model.ToolResults[0][0] != answer {
 		t.Fatalf("defs %v results %v", model.Defs, model.ToolResults)
 	}
-	if _, err := eng.Evaluate(context.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
+	if _, err := eng.Evaluate(tenant.Background(), "a", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
 		t.Fatal(err)
 	}
 	if len(model.Defs) != 1 {

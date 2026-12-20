@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"net/url"
@@ -15,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -24,7 +24,7 @@ import (
 // without content; an unknown version 404.
 func TestVersionsAndFiles(t *testing.T) {
 	e := setup(t, run.Scenario{Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	stored, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"s": {Name: "s", Level: 1, ModelClass: "c", Autonomy: "advise"}}})
 	file := func(path, content string) pkg.SourceFile {
 		f, _ := pkg.SourceFiles(mapFS(map[string]string{path: content}))

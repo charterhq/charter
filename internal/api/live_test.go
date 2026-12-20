@@ -1,13 +1,13 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The platform grants and revokes a connection; every caller sees how each connection runs in the
@@ -68,7 +68,7 @@ func TestConnectionLive(t *testing.T) {
 			t.Fatalf("call: %d %v", resp.StatusCode, out)
 		}
 		var ch *string
-		_ = e.pool.QueryRow(context.Background(), `SELECT envelope -> 'reply' ->> 'channel' FROM runs WHERE id = $1`, out["run_id"]).Scan(&ch)
+		_ = e.pool.QueryRow(tenant.Background(), `SELECT envelope -> 'reply' ->> 'channel' FROM runs WHERE id = $1`, out["run_id"]).Scan(&ch)
 		return ch
 	}
 	if ch := reply(); ch != nil {

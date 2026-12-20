@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func limitOf(n int64, per entitlement.Per, period entitlement.Period) entitlement.Limit {
@@ -33,7 +33,7 @@ func denial(err error) *entitlement.Denied {
 // secondPool is another pool on the same database: two replicas of the core.
 func secondPool(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
 	t.Helper()
-	p, err := pgxpool.NewWithConfig(context.Background(), pool.Config().Copy())
+	p, err := pgxpool.NewWithConfig(tenant.Background(), pool.Config().Copy())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func secondPool(t *testing.T, pool *pgxpool.Pool) *pgxpool.Pool {
 // a stopped agent still counts; a limit lowered below what exists deletes nothing and closes creation;
 // agents of the service account (the builder) are the installation's and do not count.
 func TestAgentsLimit(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool := newDB(t)
 	res := entitlementtest.NewResolver()
 	pts := entitlement.NewPoints(res, nil)
@@ -83,7 +83,7 @@ func TestAgentsLimit(t *testing.T) {
 
 // SC-003: actions at once over two replicas never pass a limit of 1 – runs (a meter) and agents (a gauge).
 func TestLimitsUnderRace(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	pool := newDB(t)
 	applyAgent(t, pool, advise)
 	other := secondPool(t, pool)
@@ -151,7 +151,7 @@ func TestLimitsUnderRace(t *testing.T) {
 // models.tokens is counted after the fact: a run that started finishes and is counted, the next run
 // of a spent window is refused before it starts.
 func TestTokensLimit(t *testing.T) {
-	ctx := context.Background()
+	ctx := tenant.Background()
 	res := entitlementtest.NewResolver()
 	res.Limit("models.tokens", limitOf(100, entitlement.PerOrg, entitlement.Day))
 	eng, pool, _ := startEntitled(t, []string{`{"summary":"s"}`}, res)

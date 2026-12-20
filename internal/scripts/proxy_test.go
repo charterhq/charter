@@ -18,6 +18,7 @@ import (
 	"github.com/charterhq/charter/internal/runnerproto"
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -108,7 +109,7 @@ func netReplica(t *testing.T, u *upstream) replica {
 	svc.Keys, svc.Masker = store, mask
 	// the key is a secret of the installation: the masker knows it once it is read
 	mask.Add(sysKey)
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	t.Cleanup(cancel)
 	svc.Start(ctx)
 	srv := httptest.NewServer(svc.Handler())
@@ -126,7 +127,7 @@ func runNet(t *testing.T, url string, reqs []runnerproto.Frame, after ...runnerp
 // runNetAs is runNet with the token of a pool.
 func runNetAs(t *testing.T, url, token string, reqs []runnerproto.Frame, after ...runnerproto.Frame) {
 	t.Helper()
-	ctx, cancel := context.WithCancel(context.Background())
+	ctx, cancel := context.WithCancel(tenant.Background())
 	done := make(chan struct{})
 	t.Cleanup(func() { cancel(); <-done })
 	go func() {
@@ -194,7 +195,7 @@ func netCall(t *testing.T, r replica, endpoints []string, reqs []runnerproto.Fra
 	waitRunner(t, r.svc, 1)
 	f := fn("trace", "python3")
 	f.Endpoints = endpoints
-	out, err := r.svc.Call(context.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}

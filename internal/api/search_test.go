@@ -1,7 +1,6 @@
 package api_test
 
 import (
-	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -19,6 +18,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -27,7 +27,7 @@ import (
 // only by its id; the order is id, the same title, the start, the start of a word, anywhere.
 func TestSearchObjects(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	acc := map[string]uuid.UUID{}
 	people := map[string]string{}
 	for _, p := range []string{"john", "jane", "carol"} {
@@ -171,7 +171,7 @@ func TestSearchObjects(t *testing.T) {
 // not by what the model answered; someone else's run is not found, a member of an object finds none.
 func TestSearchRuns(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	acc := map[string]uuid.UUID{}
 	people := map[string]string{}
 	for _, p := range []string{"john", "jane"} {

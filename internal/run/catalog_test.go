@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"errors"
 	"slices"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -29,7 +29,7 @@ func TestCatalog(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	c, err := eng.Catalog(context.Background(), access.ForPlatform(uuid.Nil))
+	c, err := eng.Catalog(tenant.Background(), access.ForPlatform(uuid.Nil))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -47,7 +47,7 @@ func TestCatalog(t *testing.T) {
 	}
 
 	// an owner sees the agents of the service account and their own, never someone else's
-	ctx := context.Background()
+	ctx := tenant.Background()
 	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
 	bob := testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
 	for name, owner := range map[string]uuid.UUID{"a-demo": alice, "b-demo": bob} {
@@ -94,7 +94,7 @@ func TestObjectRunChecks(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", p)
 	model := &stub.Model{Outputs: []string{`{"reply":"looks fine"}`, `{"reply":"looks fine"}`, `{"reply":"built"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as("alice"))
 
 	problems := func() []string {

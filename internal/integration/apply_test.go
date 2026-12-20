@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 )
@@ -44,7 +45,7 @@ func env(t *testing.T) integration.Env {
 
 func apply(t *testing.T, pool *pgxpool.Pool, file string, who integration.Caller, opt integration.Options) (*integration.Result, *integration.Error) {
 	t.Helper()
-	res, err := integration.Apply(context.Background(), pool, []byte(file), who, opt, env(t))
+	res, err := integration.Apply(tenant.Background(), pool, []byte(file), who, opt, env(t))
 	if err == nil {
 		return res, nil
 	}
@@ -125,7 +126,7 @@ access:
 		}
 	}
 	var n int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM mcp_servers`).Scan(&n)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM mcp_servers`).Scan(&n)
 	if n != 0 {
 		t.Fatalf("a refused file wrote %d servers", n)
 	}
@@ -133,7 +134,7 @@ access:
 
 func TestApplyBindingsRevisions(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	const key = "jira-token-0123456789"
 	t.Setenv("CHARTER_SECRET_JIRA", key)
 	jira := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue", "search"}, Mutating: []string{"create_issue", "delete_issue"},

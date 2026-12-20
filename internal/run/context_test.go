@@ -1,12 +1,12 @@
 package run_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestRunSeesConnectionParamsAndKnowledge(t *testing.T) {
@@ -28,7 +28,7 @@ func TestRunSeesConnectionParamsAndKnowledge(t *testing.T) {
 	})
 	model := &stub.Model{Outputs: []string{`{"verdict":"ok"}`}}
 	eng, _, ch, _ := startEngine(t, pool, model)
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage",
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage",
 		run.Envelope{Trigger: alertsTrigger, Connection: "sre", Payload: []byte(`{}`)})
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@
 package runner
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,6 +13,7 @@ import (
 	"golang.org/x/sys/unix"
 
 	"github.com/charterhq/charter/internal/runnerproto"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The test binary is the runner: its launch stage starts the scripts. The sandbox tests run only as
@@ -48,7 +48,7 @@ var testLimits = runnerproto.Limits{TimeoutMS: 10_000, CPUMS: 5_000, MemoryBytes
 func call(t *testing.T, c *Config, script string, lim runnerproto.Limits, files ...runnerproto.File) runnerproto.Frame {
 	t.Helper()
 	files = append([]runnerproto.File{{Path: "main.py", Data: script}}, files...)
-	ex := c.Run(context.Background(), runnerproto.Frame{T: runnerproto.TStart, Runtime: "python3", Entry: "main.py",
+	ex := c.Run(tenant.Background(), runnerproto.Frame{T: runnerproto.TStart, Runtime: "python3", Entry: "main.py",
 		Files: files, Stdin: []byte(`{"n": 3}`), Limits: &lim})
 	if err := c.Clean(); err != nil {
 		t.Fatalf("not clean after the call: %v", err)

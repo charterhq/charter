@@ -1,20 +1,20 @@
 package integration_test
 
 import (
-	"context"
 	"slices"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
 func TestPools(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	const key = "jira-token-0123456789"
 	t.Setenv("CHARTER_SECRET_JIRA", key)
 	jira := testmcp.Start(t, testmcp.Config{Name: "jira", Read: []string{"get_issue", "search"}, Keys: map[string]string{"shared": key}})

@@ -2,7 +2,6 @@ package secret
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -14,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // fakeVault is a KV v2 mount "secret" of a Vault with tokens, policies by path and failure modes.
@@ -163,7 +164,7 @@ func TestVaultRead(t *testing.T) {
 	f.set("charter/mcp/agents/fallback", map[string]any{"token": "fallback-key-0123456789"})
 	f.deny["charter/mcp/agents/denied-agent"] = true
 	s, c, _, mask := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", Token: "root-token-0123456789"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jira := mustRef(t, "vault:mcp/jira#token")
 	if v, err := s.Value(ctx, jira); err != nil || v != "jira-token-0123456789" {
 		t.Fatalf("value %q %v", v, err)
@@ -213,7 +214,7 @@ func TestVaultRedirect(t *testing.T) {
 	f.set("charter/mcp/jira", map[string]any{"token": "jira-token-0123456789"})
 	other, osrv := newFakeVault(t)
 	s, _, _, _ := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", Token: "root-token-0123456789"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := s.Value(ctx, mustRef(t, "vault:mcp/jira#token")); err != nil {
 		t.Fatal(err)
 	}
@@ -235,7 +236,7 @@ func TestVaultWrongPrefix(t *testing.T) {
 	f.set("charter/mcp/agents/fallback", map[string]any{"token": "fallback-key-0123456789"})
 	s, _, _, _ := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "nope", Token: "root-token-0123456789"})
 	own, fb := mustRef(t, "vault:mcp/agents/{agent}#token"), mustRef(t, "vault:mcp/agents/fallback#token")
-	_, via, err := s.AgentKey(context.Background(), own, &fb, "ticket-triage")
+	_, via, err := s.AgentKey(tenant.Background(), own, &fb, "ticket-triage")
 	if err == nil || via || errors.Is(err, ErrNoValue) || !strings.Contains(err.Error(), `prefix "nope"`) {
 		t.Fatalf("wrong prefix: %v %v", via, err)
 	}
@@ -251,7 +252,7 @@ func TestVaultTokenRenewal(t *testing.T) {
 	f.tokens["periodic-token-0123456"] = &fakeToken{ttl: 30, renewable: true}
 	f.tokens["batch-token-0123456789"] = &fakeToken{ttl: 30}
 	f.set("charter/mcp/jira", map[string]any{"token": "jira-token-0123456789"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jira := mustRef(t, "vault:mcp/jira#token")
 
 	s, c, _, _ := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", Token: "periodic-token-0123456"})
@@ -300,7 +301,7 @@ func TestVaultTokenFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, c, _, mask := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", TokenFile: file})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jira := mustRef(t, "vault:mcp/jira#token")
 	if _, err := s.Value(ctx, jira); err != nil {
 		t.Fatal(err)
@@ -347,7 +348,7 @@ func TestVaultUnreachableAtStart(t *testing.T) {
 	f.set("charter/mcp/jira", map[string]any{"token": "jira-token-0123456789"})
 	f.setMode("down")
 	s, c, _, _ := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", Token: "root-token-0123456789"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jira := mustRef(t, "vault:mcp/jira#token")
 	if _, err := s.Value(ctx, jira); err == nil {
 		t.Fatal("a value while Vault is down")
@@ -393,7 +394,7 @@ func TestRereadLimit(t *testing.T) {
 	f.tokens["root-token-0123456789"] = &fakeToken{}
 	f.set("charter/mcp/jira", map[string]any{"token": "jira-token-0123456789"})
 	s, c, _, _ := vaultStore(t, VaultConfig{Addr: srv.URL, Prefix: "charter", Token: "root-token-0123456789"})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jira := mustRef(t, "vault:mcp/jira#token")
 	if _, err := s.Value(ctx, jira); err != nil {
 		t.Fatal(err)

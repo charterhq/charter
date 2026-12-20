@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -16,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // stepBody is a step under a stage with its body, if any.
@@ -30,7 +30,7 @@ type stepBody struct {
 
 func stepBodies(t *testing.T, pool *pgxpool.Pool, id string) []stepBody {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.Query(tenant.Background(), `
 		SELECT s.seq, s.kind, s.name, s.has_body, b.run_id IS NOT NULL, b.input, b.output,
 		       coalesce(b.input_bytes, 0), coalesce(b.output_bytes, 0), coalesce(b.input_truncated, false), coalesce(b.output_truncated, false)
 		FROM run_steps s LEFT JOIN run_step_bodies b ON b.run_id = s.run_id AND b.seq = s.seq
@@ -86,7 +86,7 @@ func TestBodies(t *testing.T) {
 			Role: "assistant", Source: driver.SourceModel, Text: `{"verdict":"noise"}`}}}},
 	)}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -127,7 +127,7 @@ func TestBodies(t *testing.T) {
 	}
 	sum := sha256.Sum256([]byte("rules of triage"))
 	var hash, text string
-	if err := pool.QueryRow(context.Background(), `SELECT r.instructions_hash, i.text FROM runs r
+	if err := pool.QueryRow(tenant.Background(), `SELECT r.instructions_hash, i.text FROM runs r
 		JOIN run_instructions i ON i.hash = r.instructions_hash WHERE r.id = $1`, id).Scan(&hash, &text); err != nil {
 		t.Fatal(err)
 	}
@@ -149,7 +149,7 @@ func TestInstructionsAge(t *testing.T) {
 	scn.Instructions = "rules of triage"
 	applyAgent(t, pool, scn)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	age := func() time.Duration {
 		var d float64
 		if err := pool.QueryRow(ctx, `SELECT extract(epoch FROM now() - created_at) FROM run_instructions`).Scan(&d); err != nil {
@@ -184,7 +184,7 @@ func TestActionBody(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, actNow())
 	eng, tools, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ok, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	ok, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	waitDone(t, pool, ok)
 	var action stepBody
 	for _, s := range stepBodies(t, pool, ok) {
@@ -197,7 +197,7 @@ func TestActionBody(t *testing.T) {
 	}
 
 	tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: "project does not exist"}}}
-	failed, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d2", "fp2"))
+	failed, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d2", "fp2"))
 	waitDone(t, pool, failed)
 	for _, s := range stepBodies(t, pool, failed) {
 		if s.Kind == "action" && !strings.Contains(str(s.Output), "project does not exist") {
@@ -222,7 +222,7 @@ func TestBodiesClipAndBudget(t *testing.T) {
 	cfg.MaxRunBodies = 1030 // the first tool and the input of the second; the output of the second is over
 	cfg.Masker = secret.NewSet([]string{"canary-secret-0001"})
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	b := stepBodies(t, pool, id)
 	first := b[0]
@@ -237,7 +237,7 @@ func TestBodiesClipAndBudget(t *testing.T) {
 		t.Fatalf("steps %s", got)
 	}
 	var warnings int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM journal_events WHERE run_id = $1 AND kind = 'run.warning'`, id).Scan(&warnings); err != nil || warnings != 1 {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM journal_events WHERE run_id = $1 AND kind = 'run.warning'`, id).Scan(&warnings); err != nil || warnings != 1 {
 		t.Fatalf("warnings %d %v", warnings, err)
 	}
 }
@@ -263,7 +263,7 @@ func TestBodiesOff(t *testing.T) {
 			model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Steps: [][]driver.StepEvent{cat(
 				call("1", driver.Usage{InputTokens: 1}, ""), toolOut("1", "logs.search", `{}`, `{"n":1}`))}}
 			eng, _, _ := startWithConfig(t, pool, model, cfg)
-			id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+			id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 			waitDone(t, pool, id)
 			b := stepBodies(t, pool, id)
 			if len(b) != 4 {
@@ -275,7 +275,7 @@ func TestBodiesOff(t *testing.T) {
 				}
 			}
 			var n int
-			if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM run_instructions`).Scan(&n); err != nil || n != 0 {
+			if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_instructions`).Scan(&n); err != nil || n != 0 {
 				t.Fatalf("instructions %d %v", n, err)
 			}
 		})

@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"reflect"
 	"strings"
@@ -10,6 +9,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // partEvents are the parts the object's log carried, in order, as "type/id/state".
@@ -40,7 +40,7 @@ func same(a json.RawMessage, b string) bool {
 
 func lastAnswer(t *testing.T, eng *run.Engine, objID, convID string) run.MessageView {
 	t.Helper()
-	msgs, err := eng.Messages(context.Background(), objID, convID, run.MessagePage{})
+	msgs, err := eng.Messages(tenant.Background(), objID, convID, run.MessagePage{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,7 +63,7 @@ func TestAnswerParts(t *testing.T) {
 		}},
 	}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
@@ -103,7 +103,7 @@ func TestAnswerPartsRetry(t *testing.T) {
 		Steps:   [][]driver.StepEvent{{{Kind: driver.ToolCalled, ID: "t1", Tool: "x.y", Input: json.RawMessage(`{}`)}}},
 	}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})
@@ -131,7 +131,7 @@ func TestAnswerFailed(t *testing.T) {
 	applyPackage(t, pool, "1.0.0", builderPackage())
 	model := &stub.Model{Outputs: []string{`{"no_reply":true}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	obj, _ := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	id, _, _, _ := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "hi", run.Attachments{})

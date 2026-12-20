@@ -1,13 +1,13 @@
 package run_test
 
 import (
-	"context"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 const tmpl = `verdict: {{ .output.verdict }} · {{ .run.agent }} v{{ .run.version }} · {{ .run.short_id }}
@@ -26,7 +26,7 @@ func TestResponseTemplate(t *testing.T) {
 	applyAgent(t, pool, scn)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replyEnvelope("d1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replyEnvelope("d1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -44,7 +44,7 @@ func TestBrokenTemplateFallsBackToRaw(t *testing.T) {
 	applyAgent(t, pool, scn)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replyEnvelope("d1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replyEnvelope("d1"))
 	if status := waitDone(t, pool, id); status != run.StatusOK {
 		t.Fatalf("status %q", status)
 	}
@@ -60,7 +60,7 @@ func TestFailureNotice(t *testing.T) {
 	applyAgent(t, pool, scn)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"other":1}`}})
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replyEnvelope("d1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replyEnvelope("d1"))
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {
 		t.Fatalf("status %q", status)
 	}
@@ -75,7 +75,7 @@ func TestFailureNoticeWithoutTemplate(t *testing.T) {
 	applyAgent(t, pool, advise)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"other":1}`}})
 
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replyEnvelope("d1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replyEnvelope("d1"))
 	waitDone(t, pool, id)
 	if m, ok := ch.LastPost(); !ok || !strings.Contains(m.Text, "status `invalid`") {
 		t.Fatalf("last %+v", m)

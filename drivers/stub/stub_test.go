@@ -1,13 +1,13 @@
 package stub_test
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // A scripted model calls a tool, then the model fails with 5xx; the next attempt calls the same tool
@@ -21,16 +21,16 @@ func TestScriptedModelCallsTools(t *testing.T) {
 	}
 	scope := driver.ToolScope{RunID: "r", Agent: "a", Via: driver.ViaLoop, Entry: 1, Attempt: 1, Declared: []string{"jira.create_issue"}}
 	req := driver.StepRequest{Agent: "a", Tools: scope.Declared, ToolPort: tools.For(scope)}
-	if _, err := m.Run(context.Background(), req); err == nil {
+	if _, err := m.Run(tenant.Background(), req); err == nil {
 		t.Fatal("first call fails with 5xx")
 	}
 	scope.Attempt = 2
 	req.ToolPort = tools.For(scope)
 	req.AlreadyDone = []driver.DoneCall{{Tool: "jira.create_issue", Args: `{"a":1}`, Result: `{"ref":"stub-1"}`}}
-	if _, err := m.Run(context.Background(), req); err != nil {
+	if _, err := m.Run(tenant.Background(), req); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.Run(context.Background(), req); err != nil {
+	if _, err := m.Run(tenant.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	if tools.CallCount() != 3 || len(m.ToolResults) != 3 || len(m.Done[1]) != 1 {
@@ -46,7 +46,7 @@ func TestScriptedModelCallsTools(t *testing.T) {
 func TestScriptedModelStopsOnUnknown(t *testing.T) {
 	tools := &stub.Tools{Deny: map[string]error{"jira.create_issue": fmt.Errorf("lost: %w", driver.ErrOutcomeUnknown)}}
 	m := &stub.Model{ToolCalls: [][]stub.ToolCall{{{Tool: "jira.create_issue"}, {Tool: "jira.get_issue"}}}}
-	_, err := m.Run(context.Background(), driver.StepRequest{ToolPort: tools.For(driver.ToolScope{})})
+	_, err := m.Run(tenant.Background(), driver.StepRequest{ToolPort: tools.For(driver.ToolScope{})})
 	if !errors.Is(err, driver.ErrOutcomeUnknown) || tools.CallCount() != 0 {
 		t.Fatalf("err %v calls %d", err, tools.CallCount())
 	}

@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -49,7 +48,7 @@ func TestIsolationMatrix(t *testing.T) {
 	base, _ := setupObjects(t)
 	e := withOIDC(t, base, p)
 	e.s.Journal = journal.New(e.pool, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jane, john := login(t, e, p, "jane.doe", "/"), login(t, e, p, "john.roe", "/")
 	var johnID uuid.UUID
 	if err := e.pool.QueryRow(ctx, `SELECT id FROM accounts WHERE username = 'john.roe'`).Scan(&johnID); err != nil {

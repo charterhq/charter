@@ -1,7 +1,6 @@
 package db_test
 
 import (
-	"context"
 	"testing"
 
 	"github.com/charterhq/charter/internal/db"
@@ -13,7 +12,7 @@ import (
 // rows only, and finds out a migration is pending instead of trying it.
 func TestRoles(t *testing.T) {
 	app, owner := testdb.NewOwned(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if owns, err := db.OwnsSchema(ctx, owner); err != nil || !owns {
 		t.Fatalf("the owner owns the schema: %v %v", owns, err)
 	}

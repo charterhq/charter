@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -14,6 +13,7 @@ import (
 
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 type syncBuf struct {
@@ -40,7 +40,7 @@ func TestSecretValues(t *testing.T) {
 	base, s := setupObjects(t)
 	logs := &syncBuf{}
 	s.Log = slog.New(slog.NewJSONHandler(logs, nil))
-	ctx := context.Background()
+	ctx := tenant.Background()
 	key := bytes.Repeat([]byte{7}, 32)
 	newReplica := func() (*secret.Store, *integration.Live) {
 		v, err := secret.NewValues(base.pool, key, nil)

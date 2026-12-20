@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -60,11 +61,11 @@ func startWith(t *testing.T, pool *pgxpool.Pool, drv driver.Set, log *warnings) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -75,7 +76,7 @@ func startWith(t *testing.T, pool *pgxpool.Pool, drv driver.Set, log *warnings) 
 func attempts(t *testing.T, pool *pgxpool.Pool, id string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT coalesce(max(attempt), 0) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&n); err != nil {
+	if err := pool.QueryRow(tenant.Background(), `SELECT coalesce(max(attempt), 0) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -84,7 +85,7 @@ func attempts(t *testing.T, pool *pgxpool.Pool, id string) int {
 func count(t *testing.T, pool *pgxpool.Pool, query, id string) int {
 	t.Helper()
 	var n int
-	if err := pool.QueryRow(context.Background(), query, id).Scan(&n); err != nil {
+	if err := pool.QueryRow(tenant.Background(), query, id).Scan(&n); err != nil {
 		t.Fatal(err)
 	}
 	return n
@@ -97,7 +98,7 @@ func TestModelNotConfigured(t *testing.T) {
 	drv.Model = driver.NotConfiguredModel{Missing: []string{"CHARTER_MODEL_URL", "CHARTER_MODEL_KEY"}}
 	eng := startWith(t, pool, drv, nil)
 
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,7 +120,7 @@ func TestChannelNotConfigured(t *testing.T) {
 	drv.Channels = map[string]driver.Channel{}
 	log := &warnings{}
 	eng := startWith(t, pool, drv, log)
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	// a message from a chat has a place to answer in: without a chat driver the run fails
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", replied("d1", "fp1"))
@@ -164,7 +165,7 @@ func TestActionToolsNotConfigured(t *testing.T) {
 	drv.Tools = tools.New(tools.Config{}) // an installation without an integrations file
 	eng := startWith(t, pool, drv, nil)
 
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestChatApprovalWithoutChannel(t *testing.T) {
 	drv.Channels = map[string]driver.Channel{}
 	eng := startWith(t, pool, drv, nil)
 
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -217,7 +218,7 @@ func TestNoJournalStore(t *testing.T) {
 	drv.Journal = nil
 	eng := startWith(t, pool, drv, nil)
 
-	id, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -251,7 +252,7 @@ func TestOutboxCleanup(t *testing.T) {
 	drv.Journal = nil
 	startWith(t, pool, drv, nil)
 	var n int
-	if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM journal_outbox`).Scan(&n); err != nil || n != 0 {
+	if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM journal_outbox`).Scan(&n); err != nil || n != 0 {
 		t.Fatalf("outbox rows %d after a start without ClickHouse: %v", n, err)
 	}
 }
@@ -271,10 +272,10 @@ func TestMemoryWithoutJournal(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	heap := func() uint64 {
 		runtime.GC()
 		var m runtime.MemStats
@@ -283,13 +284,13 @@ func TestMemoryWithoutJournal(t *testing.T) {
 	}
 	batch := func(from, n int) {
 		for i := from; i < from+n; i++ {
-			if _, _, err := eng.Accept(context.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("m%d", i), fmt.Sprintf("o%d", i))); err != nil {
+			if _, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope(fmt.Sprintf("m%d", i), fmt.Sprintf("o%d", i))); err != nil {
 				t.Fatal(err)
 			}
 		}
 		waitLong(t, "runs done", func() bool {
 			var left int
-			_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM runs WHERE state <> 'done'`).Scan(&left)
+			_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM runs WHERE state <> 'done'`).Scan(&left)
 			return left == 0
 		})
 	}

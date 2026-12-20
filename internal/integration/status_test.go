@@ -1,7 +1,6 @@
 package integration_test
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -12,6 +11,7 @@ import (
 
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 )
@@ -56,7 +56,7 @@ func (v *kvVault) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // and in what /v1/secrets and /v1/integrations/servers answer – a literal reference and a template.
 func TestChecksVaultFails(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	vault := &kvVault{data: map[string]string{
 		"charter/mcp/jira":                 "jira-token-0123456789",
 		"charter/mcp/agents/ticket-triage": "agent-key-0123456789",

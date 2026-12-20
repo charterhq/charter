@@ -23,6 +23,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
 )
@@ -53,7 +54,7 @@ func (f *fakeScripts) count() int {
 // agent, and a new name a pool already names is not given out: it would reach the pool's runners.
 func TestEvalScripts(t *testing.T) {
 	pool := testdb.New(t)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	jane := testdb.Account(t, pool, "https://idp.example.com", "jane-sub", "jane.doe")
 	john := testdb.Account(t, pool, "https://idp.example.com", "john-sub", "john.roe")
 	testdb.Agent(t, pool, "scripts-demo", jane)

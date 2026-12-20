@@ -19,6 +19,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 func TestRunAgainstFakeGateway(t *testing.T) {
@@ -36,7 +37,7 @@ func TestRunAgainstFakeGateway(t *testing.T) {
 
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "alias-fast"},
 		Params: map[string]map[string]any{"fast": {"max_tokens": 100}}})
-	res, err := m.Run(context.Background(), driver.StepRequest{
+	res, err := m.Run(tenant.Background(), driver.StepRequest{
 		RunID: "r1", Agent: "a", Scenario: "s", ModelClass: "fast", Instructions: "do it",
 		Params: map[string]any{"reasoning": "low", "max_output_tokens": 500, "response_format": "json"},
 		Input:  json.RawMessage(`{"x":1}`), OutputSchema: json.RawMessage(`{"type":"object"}`),
@@ -74,13 +75,13 @@ func TestErrors(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"fast": "x"}})
 
-	if _, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast"}); err == nil || !strings.Contains(err.Error(), "rate limited") {
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "fast"}); err == nil || !strings.Contains(err.Error(), "rate limited") {
 		t.Fatalf("err %v", err)
 	}
-	if _, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "unknown"}); err == nil {
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "unknown"}); err == nil {
 		t.Fatal("unknown class accepted")
 	}
-	if _, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast", Tools: []string{"t"}}); !errors.Is(err, bifrost.ErrNoTools) {
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "fast", Tools: []string{"t"}}); !errors.Is(err, bifrost.ErrNoTools) {
 		t.Fatalf("err %v", err)
 	}
 }
@@ -106,7 +107,7 @@ func TestToolLoop(t *testing.T) {
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
 	declared := []string{"jira.jira_search", "jira.jira_get_issue"}
-	res, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{}`),
+	res, err := m.Run(tenant.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{}`),
 		Tools: declared, MaxSteps: 5, ToolPort: tools.For(driver.ToolScope{Agent: "a", Declared: declared}),
 		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
 	if err != nil {
@@ -187,7 +188,7 @@ func TestCallEventsOnError(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
+	res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
 		Progress: func(ev driver.StepEvent) { seen = append(seen, event(t, ev)) }})
 	if err == nil {
 		t.Fatal("no error")
@@ -221,7 +222,7 @@ func TestToolLoopBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f")})
+	res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f")})
 	if err != nil || string(res.Output) != "{}" || res.Usage.ToolCalls != 2 {
 		t.Fatalf("%s %+v %v", res.Output, res.Usage, err)
 	}
@@ -250,7 +251,7 @@ func TestToolBudgetSpentByEarlierAttempts(t *testing.T) {
 			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"a","type":"function","function":{"name":"t__f","arguments":"{}"}},{"id":"b","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
 		}))
 		m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
-		res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
+		res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
 			MaxToolCalls: 2, ToolCallsSpent: tc.spent})
 		srv.Close()
 		if err != nil || string(res.Output) != "{}" || res.Usage.ToolCalls != tc.calls || len(choices) == 0 || choices[0] != tc.choice {
@@ -279,7 +280,7 @@ func TestStepBudgetSpentByEarlierAttempts(t *testing.T) {
 			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
 		}))
 		m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
-		res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
+		res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"),
 			ModelCallsSpent: tc.spent})
 		srv.Close()
 		if err != nil || string(res.Output) != "{}" || res.Usage.ModelCalls != tc.calls || choices[0] != tc.choice {
@@ -301,7 +302,7 @@ func TestToolRefusedOverBudget(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
-	res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"), MaxToolCalls: 1,
+	res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 3, ToolPort: port("t.f"), MaxToolCalls: 1,
 		Progress: func(ev driver.StepEvent) {
 			if ev.Kind == driver.ToolCalled || ev.Kind == driver.ToolAnswered {
 				seen = append(seen, event(t, ev))
@@ -327,7 +328,7 @@ func TestLive(t *testing.T) {
 	}
 	m := bifrost.New(bifrost.Config{URL: url, Key: key, Classes: map[string]string{"c": model},
 		Params: map[string]map[string]any{"c": {"max_tokens": 2000}}})
-	res, err := m.Run(context.Background(), driver.StepRequest{
+	res, err := m.Run(tenant.Background(), driver.StepRequest{
 		RunID: "charter-live-test", Agent: "charter-test", Scenario: "live", ModelClass: "c",
 		Instructions: "Classify the ticket.",
 		Input:        json.RawMessage(`{"ticket":{"subject":"Refund","body":"I was charged twice"}}`),
@@ -373,7 +374,7 @@ func TestCost(t *testing.T) {
 					"opencode-zen/deepseek-v4.1-flash": {Input: 0.30, CachedInput: 0.006, Output: 1.20},
 					"opencode-zen":                     {Input: 9, Output: 9},
 				}})
-			res, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
+			res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -400,7 +401,7 @@ func TestLiveTools(t *testing.T) {
 	defer func() { _ = tools.Close() }()
 	m := bifrost.New(bifrost.Config{URL: url, Key: key, Classes: map[string]string{"c": model},
 		Params: map[string]map[string]any{"c": {"max_tokens": 4000}}})
-	res, err := m.Run(context.Background(), driver.StepRequest{
+	res, err := m.Run(tenant.Background(), driver.StepRequest{
 		RunID: "live-tools", Agent: "live", ModelClass: "c", Params: map[string]any{"reasoning": "none"},
 		Instructions: "Answer from tool results only. Call the tool, then answer.",
 		Input:        json.RawMessage(`{"question":"How many Grafana datasources have type prometheus? Name them."}`),
@@ -436,7 +437,7 @@ func TestAttachments(t *testing.T) {
 			{ID: "f1", Name: "shot.png", MediaType: "image/png", Data: []byte{0x89, 'P', 'N', 'G'}},
 			{ID: "f2", Name: "app.log", MediaType: "text/plain", Text: "level=error boom"},
 		}}
-	if _, err := m.Run(context.Background(), req); err != nil {
+	if _, err := m.Run(tenant.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	user := got["messages"].([]any)[1].(map[string]any)["content"].([]any)
@@ -453,7 +454,7 @@ func TestAttachments(t *testing.T) {
 
 	// without files the content stays a string
 	req.Attachments = nil
-	if _, err := m.Run(context.Background(), req); err != nil {
+	if _, err := m.Run(tenant.Background(), req); err != nil {
 		t.Fatal(err)
 	}
 	if _, ok := got["messages"].([]any)[1].(map[string]any)["content"].(string); !ok {
@@ -462,11 +463,11 @@ func TestAttachments(t *testing.T) {
 
 	// a refusal of the request is final; a gateway error is not
 	status = http.StatusBadRequest
-	if _, err := m.Run(context.Background(), req); !errors.Is(err, driver.ErrRejected) || !strings.Contains(err.Error(), "image input") {
+	if _, err := m.Run(tenant.Background(), req); !errors.Is(err, driver.ErrRejected) || !strings.Contains(err.Error(), "image input") {
 		t.Fatalf("400: %v", err)
 	}
 	status = http.StatusBadGateway
-	if _, err := m.Run(context.Background(), req); err == nil || errors.Is(err, driver.ErrRejected) {
+	if _, err := m.Run(tenant.Background(), req); err == nil || errors.Is(err, driver.ErrRejected) {
 		t.Fatalf("502: %v", err)
 	}
 }
@@ -501,7 +502,7 @@ func TestDirectProvider(t *testing.T) {
 			}
 			m := bifrost.New(bifrost.Config{URL: url, Key: "k", Direct: c.direct, Default: "default-model",
 				Classes: map[string]string{"fast": "fast-model"}})
-			if _, err := m.Run(context.Background(), driver.StepRequest{RunID: "r1", Agent: "a", Scenario: "s",
+			if _, err := m.Run(tenant.Background(), driver.StepRequest{RunID: "r1", Agent: "a", Scenario: "s",
 				ModelClass: "balanced", Input: json.RawMessage(`{}`)}); err != nil {
 				t.Fatal(err)
 			}
@@ -530,7 +531,7 @@ func TestCostByModel(t *testing.T) {
 	defer srv.Close()
 	priced := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Direct: true, Default: "gpt-x",
 		Prices: map[string]bifrost.Price{"gpt-x": {Input: 1, Output: 2}}})
-	res, err := priced.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
+	res, err := priced.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -538,7 +539,7 @@ func TestCostByModel(t *testing.T) {
 		t.Fatalf("usage %+v, want cost %v", res.Usage, want)
 	}
 	unpriced := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Direct: true, Default: "gpt-x"})
-	res, err = unpriced.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
+	res, err = unpriced.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`)})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -552,7 +553,7 @@ func TestCostByModel(t *testing.T) {
 func TestNoToolsIsNotConfigured(t *testing.T) {
 	m := bifrost.New(bifrost.Config{URL: "http://127.0.0.1:1", Key: "k", Default: "m"})
 	for _, port := range []driver.ScopedTools{nil, offPort{}} {
-		_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, Input: json.RawMessage(`{}`), ToolPort: port})
+		_, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, Input: json.RawMessage(`{}`), ToolPort: port})
 		var nc *driver.ErrNotConfigured
 		if !errors.As(err, &nc) || nc.Port != "tools" || strings.Contains(err.Error(), "CHARTER_MCP") {
 			t.Fatalf("err %v", err)
@@ -591,7 +592,7 @@ func TestCallMessages(t *testing.T) {
 	tools := &stub.Tools{Results: map[string]string{"jira.jira_search": `{"issues":[]}`}, Deny: map[string]error{"rm.rf": driver.ErrDenied}}
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var seen []string
-	_, err := m.Run(context.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{"q":1}`),
+	_, err := m.Run(tenant.Background(), driver.StepRequest{Agent: "a", ModelClass: "c", Input: json.RawMessage(`{"q":1}`),
 		Instructions: "secret rules", Feedback: []string{"missing field"}, Tools: []string{"jira.jira_search"}, MaxSteps: 5,
 		ToolPort:    tools.For(driver.ToolScope{Agent: "a", Declared: []string{"jira.jira_search"}}),
 		Attachments: []driver.Attachment{{ID: "f1", Name: "shot.png", MediaType: "image/png", Data: []byte{1}}},
@@ -634,7 +635,7 @@ func TestCallMessagesOnError(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
 	var ended *driver.ModelCall
-	_, _ = m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`),
+	_, _ = m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`),
 		Progress: func(ev driver.StepEvent) {
 			if ev.Kind == driver.ModelCallEnded {
 				ended = ev.Call
@@ -692,7 +693,7 @@ func TestToolNotesAndStop(t *testing.T) {
 		Unavailable: []driver.ToolNote{{Tool: "grafana.search", Reason: "server unavailable"}}},
 		fail: fmt.Errorf("lost: %w", driver.ErrOutcomeUnknown)}
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
-	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{"q":1}`), Tools: []string{"jira.*"}, MaxSteps: 5,
+	_, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{"q":1}`), Tools: []string{"jira.*"}, MaxSteps: 5,
 		ToolPort: p, AlreadyDone: []driver.DoneCall{{Tool: "jira.create_issue", Args: `{"s":"x"}`, Result: `{"key":"A-1"}`}}})
 	if !errors.Is(err, driver.ErrOutcomeUnknown) {
 		t.Fatalf("an unknown outcome stops the loop: %v", err)
@@ -722,7 +723,7 @@ func TestRequestMasked(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Default: "m", Mask: secret.NewSet([]string{key}).String})
 	in, _ := json.Marshal(map[string]string{"raw": key, "b64": b64})
-	if _, err := m.Run(context.Background(), driver.StepRequest{RunID: "r1", ModelClass: "c", Instructions: "use " + key, Input: in}); err != nil {
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{RunID: "r1", ModelClass: "c", Instructions: "use " + key, Input: in}); err != nil {
 		t.Fatal(err)
 	}
 	if !json.Valid(body) || !strings.Contains(string(body), secret.Mask) {
@@ -759,7 +760,7 @@ func TestRejectedAnswer(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "x"}})
 	var rejected bool
-	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast", Instructions: "do it",
+	_, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "fast", Instructions: "do it",
 		Input: json.RawMessage(`{"x":1}`), Feedback: []string{"verdict must be blockers: 1 critical"},
 		Rejected: json.RawMessage(`{"verdict":"ok"}`),
 		Progress: func(ev driver.StepEvent) {
@@ -794,7 +795,7 @@ func TestAlreadyRead(t *testing.T) {
 	}))
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "x"}})
-	_, err := m.Run(context.Background(), driver.StepRequest{ModelClass: "fast", Input: json.RawMessage(`{}`),
+	_, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "fast", Input: json.RawMessage(`{}`),
 		Sources: []driver.Source{{Tool: "wiki.get_page", Args: json.RawMessage(`{"id":"100"}`), Text: `{"body":"limit 100"}`, Cut: true}}})
 	if err != nil {
 		t.Fatal(err)

@@ -1,12 +1,12 @@
 package db_test
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/db"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // The main pool is big enough for the workers, unless the URL sizes it.
@@ -15,7 +15,7 @@ func TestOpenAtLeast(t *testing.T) {
 	if url == "" {
 		t.Skip("CHARTER_TEST_DATABASE_URL is not set")
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	for _, tc := range []struct {
 		url     string
 		atLeast int

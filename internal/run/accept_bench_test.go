@@ -38,7 +38,7 @@ func acceptCost(t *testing.T, ctx context.Context, calls int, points *entitlemen
 	pcfg := base.Config().Copy()
 	counter := &queryCounter{}
 	pcfg.ConnConfig.Tracer = counter
-	pool, err := pgxpool.NewWithConfig(context.Background(), pcfg)
+	pool, err := pgxpool.NewWithConfig(tenant.Background(), pcfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -92,7 +92,7 @@ func TestAcceptBench(t *testing.T) {
 	for _, c := range []struct {
 		name string
 		ctx  context.Context
-	}{{"unlabeled", context.Background()}, {"labeled", tenant.With(context.Background(), tenant.DefaultOrg)}} {
+	}{{"unlabeled", tenant.Background()}, {"labeled", tenant.With(tenant.Background(), tenant.DefaultOrg)}} {
 		p50, p95, queries, median := acceptCost(t, c.ctx, calls, nil)
 		t.Logf("accept %s: calls=%d p50=%s p95=%s queries/call=%.2f median=%d", c.name, calls, p50, p95, queries, median)
 	}
@@ -100,8 +100,8 @@ func TestAcceptBench(t *testing.T) {
 
 // SC-005 of spec 021: the action points of the open build without subscribers add no query to Accept.
 func TestAcceptOverheadOfOpenPoints(t *testing.T) {
-	_, p95a, avgA, before := acceptCost(t, context.Background(), 300, nil)
-	_, p95b, avgB, after := acceptCost(t, context.Background(), 300, entitlement.NewPoints(entitlement.OSS{}, nil))
+	_, p95a, avgA, before := acceptCost(t, tenant.Background(), 300, nil)
+	_, p95b, avgB, after := acceptCost(t, tenant.Background(), 300, entitlement.NewPoints(entitlement.OSS{}, nil))
 	t.Logf("p95 without points %s, with the open points %s; queries on average %.2f and %.2f", p95a, p95b, avgA, avgB)
 	// the median of one call: the average moves with the pool (a new connection sends its own queries,
 	// a loaded runner of CI opens more of them), the median of a call only with what Accept sends

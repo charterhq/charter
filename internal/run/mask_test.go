@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
@@ -14,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // SC-006: a secret of any setting, in any of its encodings, never reaches the errors of steps and runs,
@@ -51,7 +51,7 @@ func TestSecretsNeverReachTheJournal(t *testing.T) {
 	scn := actNow()
 	scn.Instructions = "rules " + strings.Join(forms(canary(7)), " ")
 	applyAgent(t, pool, scn)
-	ctx := context.Background()
+	ctx := tenant.Background()
 	var ids []string
 	for i := range 50 {
 		s := settings[i%len(settings)].secret

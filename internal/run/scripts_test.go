@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -48,7 +49,7 @@ func applyScriptsDemo(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	m := p.Agent.Metadata
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, "deadbeef", stored); err != nil {
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, "deadbeef", stored); err != nil {
 		t.Fatal(err)
 	}
 	return pool
@@ -74,7 +75,7 @@ func TestRunCallsScript(t *testing.T) {
 		env := envelope("d1", "t1")
 		env.Trigger.Source, env.Connection = "texts", "demo"
 		env.Payload = json.RawMessage(`{"text": "the quick brown fox jumps over the lazy dog"}`)
-		id, _, err := eng.Accept(context.Background(), "scripts-demo", "count", env)
+		id, _, err := eng.Accept(tenant.Background(), "scripts-demo", "count", env)
 		if err != nil {
 			t.Fatal(err)
 		}

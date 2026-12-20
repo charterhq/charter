@@ -1,19 +1,19 @@
 package journal_test
 
 import (
-	"context"
 	"math"
 	"testing"
 
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // steps writes n rows under run id: stages at the given seqs, every other row a tool call under the
 // stage before it, cost 0.001 each; the rows at failed have status failed.
 func (s *stand) steps(id string, n int, stages []int64, failed ...int64) {
 	s.t.Helper()
-	_, err := s.pool.Exec(context.Background(), `
+	_, err := s.pool.Exec(tenant.Background(), `
 		WITH st AS (SELECT unnest($3::bigint[]) AS seq)
 		INSERT INTO run_steps (run_id, seq, state, attempt, outcome, started_at, finished_at, kind, parent_seq, status, cost)
 		OVERRIDING SYSTEM VALUE
@@ -26,14 +26,14 @@ func (s *stand) steps(id string, n int, stages []int64, failed ...int64) {
 	if err != nil {
 		s.t.Fatal(err)
 	}
-	if _, err := s.pool.Exec(context.Background(), `UPDATE runs SET steps = $2 WHERE id = $1::uuid`, id, n); err != nil {
+	if _, err := s.pool.Exec(tenant.Background(), `UPDATE runs SET steps = $2 WHERE id = $1::uuid`, id, n); err != nil {
 		s.t.Fatal(err)
 	}
 }
 
 func TestDetailDisplayRule(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 
 	small := s.add(run{})
 	s.steps(small, 12, []int64{1, 7}, 3)
@@ -78,7 +78,7 @@ func TestDetailDisplayRule(t *testing.T) {
 // the version no longer names comes without them.
 func TestDetailOutcome(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	if _, err := registry.Apply(ctx, s.pool, registry.Agent{Name: "alpha", Team: "t"}, "1.1.0", "s2",
 		[]byte(`{"scenarios": {"s": {"outcomes": [{"id": "done", "label": "Ticket created", "polarity": "positive"}]}}}`)); err != nil {
 		t.Fatal(err)
@@ -114,7 +114,7 @@ func TestDetailOutcome(t *testing.T) {
 // value, revoked.
 func TestDetailRatings(t *testing.T) {
 	s := newStand(t, journal.Options{})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id := s.add(run{})
 	if d, err := s.j.For(everything).Detail(ctx, id, nil); err != nil || d.Ratings == nil || len(d.Ratings) != 0 {
 		t.Fatalf("no ratings: %+v %v", d.Ratings, err)

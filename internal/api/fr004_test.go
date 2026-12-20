@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 )
 
@@ -41,7 +42,7 @@ func TestRunStepsAsBeforeTheJournal(t *testing.T) {
 	scn := run.Scenario{Name: "triage", Level: 2, ModelClass: "balanced", Autonomy: "advise",
 		OutputSchema: json.RawMessage(`{"type":"object","required":["verdict"]}`)}
 	pkg, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{scn.Name: scn}})
-	if _, err := registry.Apply(context.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
+	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.0.0", "sha", pkg); err != nil {
 		t.Fatal(err)
 	}
 	drv, _, _, _ := stub.Set(&stub.Model{})
@@ -56,7 +57,7 @@ func TestRunStepsAsBeforeTheJournal(t *testing.T) {
 	t.Cleanup(srv.Close)
 	e := env{srv: srv, pool: pool, s: s}
 
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", run.Envelope{DeliveryID: "d1", Trigger: run.Trigger{Type: "event", Source: "alerts"},
 		Payload: json.RawMessage(`{}`)})
 	if err != nil {
@@ -70,7 +71,7 @@ func TestRunStepsAsBeforeTheJournal(t *testing.T) {
 	if err := eng.Start(ctx); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = eng.StopAndCancel(context.Background()) })
+	t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
 	waitStatus(t, e, id)
 	_, doc = call(t, e, "GET", "/v1/runs/"+id, "cli-token", nil)
 	var got []map[string]any

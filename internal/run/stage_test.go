@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // stageRow is a row of a stage in run_steps.
@@ -36,7 +37,7 @@ func (s stageRow) String() string {
 
 func stages(t *testing.T, pool *pgxpool.Pool, id string) []stageRow {
 	t.Helper()
-	rows, err := pool.Query(context.Background(), `
+	rows, err := pool.Query(tenant.Background(), `
 		SELECT state, status, error, outcome, entry, attempt, started_at, finished_at
 		FROM run_steps WHERE run_id = $1 AND kind = 'stage' ORDER BY seq`, id)
 	if err != nil {
@@ -74,11 +75,11 @@ func startWithConfig(t *testing.T, pool *pgxpool.Pool, model *stub.Model, cfg ru
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Start(context.Background()); err != nil {
+	if err := eng.Start(tenant.Background()); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
@@ -91,7 +92,7 @@ func TestStageRowsOfARun(t *testing.T) {
 	applyAgent(t, pool, advise)
 	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Block: true}
 	eng, _, _, _ := startEngine(t, pool, model)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 
 	// while the model works, its stage is open: no end, no next stage
 	waitFor(t, "model called", func() bool { return model.CallCount() == 1 })
@@ -100,7 +101,7 @@ func TestStageRowsOfARun(t *testing.T) {
 	if last.State != "model" || last.Status != "running" || last.Finished != nil || last.Outcome != nil {
 		t.Fatalf("open stage %s finished %v", last, last.Finished)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
 	defer cancel()
 	_ = eng.StopAndCancel(ctx) // the cancelled attempt is interrupted, the next engine repeats it
 	eng, _, _, _ = startEngine(t, pool, model)
@@ -128,13 +129,13 @@ func TestStageRowsOfARun(t *testing.T) {
 	var trigger string
 	var steps int
 	var changed bool
-	if err := pool.QueryRow(context.Background(), `SELECT trigger_type, steps, state_changed_at >= started_at FROM runs WHERE id = $1`, id).
+	if err := pool.QueryRow(tenant.Background(), `SELECT trigger_type, steps, state_changed_at >= started_at FROM runs WHERE id = $1`, id).
 		Scan(&trigger, &steps, &changed); err != nil || trigger != "event" || steps != 3 || !changed { // a call, the delivery, its message
 		t.Fatalf("summary of the run: trigger %q, steps %d, state changed after start %v, %v", trigger, steps, changed, err)
 	}
 	// the old contract sees the closed stages only
 	var old int
-	_ = pool.QueryRow(context.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&old)
+	_ = pool.QueryRow(tenant.Background(), `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND outcome IS NOT NULL`, id).Scan(&old)
 	if old != 8 {
 		t.Fatalf("closed stages %d", old)
 	}
@@ -145,7 +146,7 @@ func TestStageRowsAfterValidation(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, advise)
 	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{}`, `{"verdict":"noise"}`}})
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	rows := stages(t, pool, id)
 	var got []string
@@ -174,7 +175,7 @@ func TestStageRowsOnRetry(t *testing.T) {
 	cfg := testConfig()
 	cfg.RetryPolicy, cfg.Masker = nowRetry{}, secret.NewSet([]string{key})
 	eng, _, _ := startWithConfig(t, pool, model, cfg)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	waitDone(t, pool, id)
 	var m []stageRow
 	for _, r := range stages(t, pool, id) {
@@ -200,7 +201,7 @@ func TestRunErrorMasked(t *testing.T) {
 	cfg.Masker = secret.NewSet([]string{key})
 	eng, tools, _ := startWithConfig(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}}, cfg)
 	tools.Failures = map[string][]error{"jira.create_issue": {&driver.ToolError{Text: "bad token " + key}}}
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
@@ -219,7 +220,7 @@ func TestStageRowOfApproval(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
-	ctx := context.Background()
+	ctx := tenant.Background()
 	id, wait, fp := waitApproval(t, eng, ch)
 	time.Sleep(300 * time.Millisecond) // the job of the stage ended, the run waits without it
 	rows := stages(t, pool, id)
@@ -260,7 +261,7 @@ func TestStageRowsAfterUpgradeAndCrash(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ctx := context.Background()
+	ctx := tenant.Background()
 	inFlight, _, _ := idle.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
 	crashed, _, _ := idle.Accept(ctx, "alert-triage", "triage", envelope("d2", "fp2"))
 	exec(t, pool, `DELETE FROM run_steps WHERE run_id = $1`, inFlight)
@@ -300,7 +301,7 @@ func TestNotConnectedOneAttempt(t *testing.T) {
 	cfg.RetryPolicy = nowRetry{}
 	eng, tools, _ := startWithConfig(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}, cfg)
 	tools.ListErr = fmt.Errorf("jira.get_issue: %w", driver.ErrNotConnected)
-	id, _, _ := eng.Accept(context.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
 		t.Fatalf("status %q", status)
 	}
