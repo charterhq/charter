@@ -88,8 +88,9 @@ type Server struct {
 	hubOnce sync.Once
 	events  *hub
 
-	serviceMu sync.Mutex
-	service   uuid.UUID
+	serviceMu  sync.Mutex
+	service    uuid.UUID
+	serviceOrg uuid.UUID
 }
 
 // Handler returns the router.
@@ -240,19 +241,23 @@ func (s *Server) platform(ctx context.Context) bool {
 	return c.Kind == KindPerson && (c.role || s.PlatformGroup != "" && slices.Contains(c.Groups, s.PlatformGroup))
 }
 
-// serviceAccount is the id of the service account of the platform, read once.
-func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, error) {
+// serviceAccount is the id of the service account of the platform and its organization, read once.
+func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, uuid.UUID, error) {
 	s.serviceMu.Lock()
 	defer s.serviceMu.Unlock()
 	if s.service != uuid.Nil {
-		return s.service, nil
+		return s.service, s.serviceOrg, nil
 	}
 	id, err := account.Service(ctx, s.Pool)
 	if err != nil {
-		return uuid.Nil, err
+		return uuid.Nil, uuid.Nil, err
 	}
-	s.service = id
-	return id, nil
+	org, err := account.OrgOf(ctx, s.Pool, id)
+	if err != nil {
+		return uuid.Nil, uuid.Nil, err
+	}
+	s.service, s.serviceOrg = id, org
+	return id, org, nil
 }
 
 // auth lets in a bearer token (a system) or a session cookie (a person). A cookie request that
@@ -264,16 +269,26 @@ func (s *Server) auth(next http.Handler) http.Handler {
 			for t, name := range s.Tokens {
 				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {
 					c := Caller{Name: name, Kind: KindSystem, Groups: []string{}, Token: name}
-					if s.Platform[name] {
-						// a platform token acts as the service account
-						id, err := s.serviceAccount(r.Context())
+					if s.Pool != nil {
+						// a service token acts in the organization of the service account
+						id, org, err := s.serviceAccount(r.Context())
 						if err != nil {
 							s.Log.Error("service account", "err", err)
 							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
 							return
 						}
-						c.Account = id
-					} else if s.Pool != nil {
+						c.Org = org
+						if c.soleOrg, err = s.accounts().SoleOrg(r.Context()); err != nil {
+							s.Log.Error("organizations", "err", err)
+							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							return
+						}
+						if s.Platform[name] {
+							// a platform token acts as the service account
+							c.Account = id
+						}
+					}
+					if !s.Platform[name] && s.Pool != nil {
 						// a token with an owner acts as the account of its owner, read on every request:
 						// a binding taken away holds from the next one
 						id, err := s.accounts().TokenOwner(r.Context(), name)
@@ -283,6 +298,13 @@ func (s *Server) auth(next http.Handler) http.Handler {
 							return
 						}
 						c.Account = id
+						if id != uuid.Nil {
+							if c.Org, err = account.OrgOf(r.Context(), s.Pool, id); err != nil {
+								s.Log.Error("token owner", "err", err)
+								writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+								return
+							}
+						}
 					}
 					with(c)
 					return
@@ -346,11 +368,11 @@ func (s *Server) scope(ctx context.Context) access.Scope {
 	c := who(ctx)
 	switch {
 	case s.platform(ctx):
-		return access.ForPlatform(c.Account)
+		return access.ForPlatform(c.Account).In(c.Org).Sole(c.soleOrg)
 	case c.Account != uuid.Nil:
-		return access.ForAccount(c.Account)
+		return access.ForAccount(c.Account).In(c.Org).Sole(c.soleOrg)
 	}
-	return access.ForService(c.Token)
+	return access.ForService(c.Token).In(c.Org).Sole(c.soleOrg)
 }
 
 // intake is who hands runs in: the scope of the caller and its bearer token.
@@ -515,16 +537,15 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
-	// the platform and the owner of the agent answer any wait of it; others as a role on its object
-	anyWait := sc.Platform()
-	if !anyWait {
-		if err := s.agents().Visible(r.Context(), sc, agent); err == nil {
-			anyWait = true
-		} else if !errors.Is(err, registry.ErrNotFound) {
-			s.Log.Error("resolve wait", "wait", waitID, "err", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
-		}
+	// the platform and the owner of the agent answer any wait of it; others as a role on its object.
+	// The platform too asks whether it sees the agent: an agent of another organization is not its own.
+	anyWait := false
+	if err := s.agents().Visible(r.Context(), sc, agent); err == nil {
+		anyWait = true
+	} else if !errors.Is(err, registry.ErrNotFound) {
+		s.Log.Error("resolve wait", "wait", waitID, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
 	}
 	if !anyWait && (object == nil || s.objectVisible(r.Context(), *object) != nil) {
 		writeNotFound(w)
@@ -590,8 +611,19 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	default:
 		acct = map[string]any{"id": c.Account, "username": c.Name, "name": c.FullName, "email": c.Email}
 	}
+	// the organization the caller acts in (spec 021); none for a caller outside any
+	var org any
+	if c.Org != uuid.Nil {
+		name, err := s.accounts().OrgName(r.Context(), c.Org)
+		if err != nil {
+			s.Log.Error("me", "err", err)
+			writeErr(w, http.StatusInternalServerError, "internal error")
+			return
+		}
+		org = map[string]any{"id": c.Org, "name": name}
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
-		"platform": s.platform(r.Context())})
+		"platform": s.platform(r.Context()), "organization": org})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

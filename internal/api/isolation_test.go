@@ -249,6 +249,32 @@ func TestIsolationMatrix(t *testing.T) {
 			t.Errorf("%s as a service token: %d %s", route, code, body)
 		}
 	}
+
+	// spec 021: john, carol and john's agents move to another organization. The platform of the default
+	// one is then someone else: the canonical 404 by id, an answer without john's data by filter.
+	other := uuid.New()
+	for _, q := range []string{
+		`INSERT INTO organizations (id, name) VALUES ($1, 'other')`,
+		`UPDATE agents SET org_id = $1 WHERE name IN ('b-demo', 'b-obj')`,
+		`UPDATE organization_members SET org_id = $1 WHERE account_id IN (SELECT id FROM accounts WHERE username IN ('john.roe', 'carol'))`,
+	} {
+		if _, err := e.pool.Exec(ctx, q, other); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for route, c := range cases {
+		code, body := do(nil, "platform-token", c.method, c.path, c.body)
+		if c.has == nil && (code != http.StatusNotFound || body != notFound) {
+			t.Errorf("%s as the platform of another organization: %d %s", route, code, body)
+		}
+		if c.has != nil && (code != http.StatusOK || c.has(body)) {
+			t.Errorf("%s as the platform of another organization: %d, shows john's data: %s", route, code, body)
+		}
+	}
+	// the owner still sees his agent in his organization
+	if code, body := do(john, "", "GET", "/v1/agents/b-demo", nil); code != http.StatusOK {
+		t.Errorf("the owner in the other organization: %d %s", code, body)
+	}
 }
 
 func bearer(t *testing.T, e env, method, path, token string, body any) (int, map[string]any) {

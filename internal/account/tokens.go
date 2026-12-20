@@ -20,6 +20,33 @@ func (s *Store) TokenOwner(ctx context.Context, name string) (uuid.UUID, error) 
 	return id, err
 }
 
+// OrgOf is the organization of account: the one it joined first; uuid.Nil without one.
+func OrgOf(ctx context.Context, q Querier, account uuid.UUID) (uuid.UUID, error) {
+	var org uuid.UUID
+	err := q.QueryRow(ctx, `SELECT org_id FROM organization_members WHERE account_id = $1 ORDER BY joined_at, org_id LIMIT 1`, account).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return org, err
+}
+
+// SoleOrg says the installation has one organization.
+func (s *Store) SoleOrg(ctx context.Context) (bool, error) {
+	var one bool
+	err := s.Pool.QueryRow(ctx, `SELECT count(*) = 1 FROM organizations`).Scan(&one)
+	return one, err
+}
+
+// OrgName is the name of organization id; "" when there is none.
+func (s *Store) OrgName(ctx context.Context, id uuid.UUID) (string, error) {
+	var name string
+	err := s.Pool.QueryRow(ctx, `SELECT name FROM organizations WHERE id = $1`, id).Scan(&name)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return name, err
+}
+
 // SetTokenOwner binds a token to account (uuid.Nil unbinds it): from the next request the token acts
 // as the account. Not to the service account: a token of the platform is named in CHARTER_PLATFORM.
 func (s *Store) SetTokenOwner(ctx context.Context, name string, account uuid.UUID, by audit.Actor) error {

@@ -14,31 +14,55 @@ import (
 
 func TestZeroScopeSeesNothing(t *testing.T) {
 	var s Scope
-	if s.Platform() || len(s.Owners()) != 0 || s.Account() != uuid.Nil || s.Token() != "" {
+	if s.Platform() || len(s.Owners()) != 0 || s.Account() != uuid.Nil || s.Token() != "" || s.Org() != uuid.Nil {
 		t.Fatalf("zero scope: %+v", s)
 	}
-	if s.SeesOwner(uuid.New()) || s.SeesOwner(uuid.Nil) {
-		t.Fatal("the zero scope sees an owner")
+	if s.SeesAgent(uuid.Nil, uuid.New()) || s.SeesAgent(DefaultOrg, uuid.Nil) {
+		t.Fatal("the zero scope sees an agent")
+	}
+	var a Args
+	if got := AgentSeen("a", a.Arg, s); got != "false" {
+		t.Fatalf("the zero scope sees agents: %s", got)
 	}
 }
 
 func TestScopes(t *testing.T) {
-	alice, bob := uuid.New(), uuid.New()
+	alice, bob, other := uuid.New(), uuid.New(), uuid.New()
 	a := ForAccount(alice)
-	if a.Platform() || a.Account() != alice || !a.SeesOwner(alice) || a.SeesOwner(bob) || a.SeesOwner(uuid.Nil) {
+	if a.Platform() || a.Account() != alice || a.Org() != DefaultOrg || !a.SeesAgent(DefaultOrg, alice) ||
+		a.SeesAgent(DefaultOrg, bob) || a.SeesAgent(DefaultOrg, uuid.Nil) || a.SeesAgent(other, alice) {
 		t.Fatalf("account scope: %+v", a)
 	}
 	a.Owners()[0] = bob // the owners are a copy
-	if a.SeesOwner(bob) {
+	if a.SeesAgent(DefaultOrg, bob) {
 		t.Fatal("Owners gave away the inner slice")
 	}
 	p := ForPlatform(alice)
-	if !p.Platform() || p.Account() != alice || !p.SeesOwner(bob) || len(p.Owners()) != 0 {
+	if !p.Platform() || p.Account() != alice || !p.SeesAgent(DefaultOrg, bob) || len(p.Owners()) != 0 {
 		t.Fatalf("platform scope: %+v", p)
 	}
+	if p.SeesAgent(other, bob) || !p.In(other).SeesAgent(other, bob) || p.In(other).SeesAgent(DefaultOrg, bob) {
+		t.Fatal("the platform sees past its organization")
+	}
 	s := ForService("hook")
-	if s.Platform() || s.Token() != "hook" || s.Account() != uuid.Nil || s.SeesOwner(alice) {
+	if s.Platform() || s.Token() != "hook" || s.Account() != uuid.Nil || s.SeesAgent(DefaultOrg, alice) {
 		t.Fatalf("service scope: %+v", s)
+	}
+}
+
+func TestAgentSeen(t *testing.T) {
+	alice := uuid.New()
+	var a Args
+	if got := AgentSeen("x", a.Arg, ForPlatform(alice)); got != "(x.org_id = $1::uuid)" || a[0] != DefaultOrg {
+		t.Fatalf("platform: %s %v", got, a)
+	}
+	a = nil
+	if got := AgentSeen("x", a.Arg, ForAccount(alice)); got != "(x.org_id = $1::uuid AND x.owner_id = ANY($2::uuid[]))" {
+		t.Fatalf("account: %s", got)
+	}
+	a = nil
+	if got := AgentSeen("x", a.Arg, ForService("hook")); got != "false" {
+		t.Fatalf("service: %s", got)
 	}
 }
 

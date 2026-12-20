@@ -58,6 +58,8 @@ type Caller struct {
 	Platform bool
 	Account  uuid.UUID
 	Name     string
+	// Org is the organization of the caller: waits of agents of another one are not seen
+	Org uuid.UUID
 }
 
 // OpenWaits are the open approvals the caller may answer, the oldest first, at most WaitsLimit, and how
@@ -87,7 +89,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		JOIN agent_versions v ON v.id = r.agent_version_id
 		JOIN agents a ON a.name = r.agent
 		LEFT JOIN objects o ON o.id = r.object_id
-		WHERE w.state = 'open' AND w.kind = 'approval' AND ($3 = '' OR r.agent = $3)
+		WHERE w.state = 'open' AND w.kind = 'approval' AND ($3 = '' OR r.agent = $3) AND a.org_id = $7::uuid
 		  AND ($1 OR a.owner_id = $2 OR `+approverRole("$2")+`)
 		  AND NOT (coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false)
 		           AND CASE WHEN $2::uuid IS NOT NULL AND coalesce(r.envelope -> 'initiator' ->> 'account', '') <> ''
@@ -95,7 +97,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		                    ELSE d.initiator <> '' AND d.initiator = $4 END)
 		  AND ($6::uuid IS NULL OR (w.created_at, w.id) > (SELECT a.created_at, a.id FROM waits a WHERE a.id = $6))
 		ORDER BY w.created_at, w.id
-		LIMIT $5`, c.Platform, account, agent, c.Name, WaitsLimit, after)
+		LIMIT $5`, c.Platform, account, agent, c.Name, WaitsLimit, after, c.Org)
 	if err != nil {
 		return nil, 0, err
 	}

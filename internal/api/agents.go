@@ -431,7 +431,7 @@ func (s *Server) listWaits(w http.ResponseWriter, r *http.Request) {
 		}
 		after = &id
 	}
-	rows, total, err := s.Engine.OpenWaits(r.Context(), run.Caller{Platform: sc.Platform(), Account: sc.Account(), Name: caller(r.Context())},
+	rows, total, err := s.Engine.OpenWaits(r.Context(), run.Caller{Platform: sc.Platform(), Account: sc.Account(), Name: caller(r.Context()), Org: sc.Org()},
 		r.URL.Query().Get("agent"), after)
 	if err != nil {
 		s.Log.Error("list waits", "err", err)

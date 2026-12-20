@@ -43,14 +43,19 @@ func CheckName(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, name string, owner uuid.UUID, platform bool, keys ToolKeys) (Name, error) {
 	var n Name
-	err := q.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1`, name).Scan(&n.Owner)
+	var ours bool
+	// names are one per installation; an agent of another organization than the one of owner is taken,
+	// whoever asks (without an account – the default organization, the one the platform tokens act in)
+	err := q.QueryRow(ctx, `SELECT a.owner_id, CASE WHEN $2::uuid IS NULL THEN a.org_id = $3::uuid
+			ELSE EXISTS (SELECT 1 FROM organization_members m WHERE m.account_id = $2 AND m.org_id = a.org_id) END
+		FROM agents a WHERE a.name = $1`, name, nullUUID(owner), access.DefaultOrg).Scan(&n.Owner, &ours)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 	case err != nil:
 		return n, err
 	default:
 		n.Exists = true
-		if !platform && (owner == uuid.Nil || n.Owner != owner) {
+		if !ours || !platform && (owner == uuid.Nil || n.Owner != owner) {
 			return n, ErrNameTaken
 		}
 		return n, nil
@@ -101,4 +106,11 @@ func (s *Store) Publish(ctx context.Context, scope access.Scope, a Agent, versio
 		return "", err
 	}
 	return id, tx.Commit(ctx)
+}
+
+func nullUUID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
 }

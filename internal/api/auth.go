@@ -60,9 +60,14 @@ type Caller struct {
 	// Token is the name of the token: of a bearer caller, or of the platform token a session was
 	// opened with; empty for a person.
 	Token string `json:"-"`
+	// Org is the organization the caller acts in: of its account, of the service account for a
+	// service token; uuid.Nil sees nothing.
+	Org uuid.UUID `json:"-"`
 	// role is the platform role of the person's account, given in the core; read with the session,
 	// so a role taken away holds from the next request
 	role bool
+	// soleOrg says Org is the only organization of the installation, read with the caller
+	soleOrg bool
 }
 
 // Kinds of callers.
@@ -378,17 +383,23 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request, cookie string) 
 func sessionLookup(ctx context.Context, pool *pgxpool.Pool, o *OIDC, log *slog.Logger, cookie string, touched func(time.Duration)) (Caller, error) {
 	id := sessionID(cookie)
 	c := Caller{Kind: KindPerson}
+	var org *uuid.UUID
 	var subject, refresh string
 	var refreshedAt, seenAt time.Time
 	err := pool.QueryRow(ctx, `SELECT s.person, s.subject, s.name, s.email, s.groups, s.refresh_token, s.refreshed_at, s.last_seen_at,
-			s.account_id, s.token_name, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = s.account_id)
+			s.account_id, s.token_name, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = s.account_id),
+			(SELECT m.org_id FROM organization_members m WHERE m.account_id = s.account_id ORDER BY m.joined_at, m.org_id LIMIT 1),
+			(SELECT count(*) = 1 FROM organizations)
 		FROM sessions s WHERE s.id = $1 AND s.expires_at > now()`, id).
-		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role)
+		Scan(&c.Name, &subject, &c.FullName, &c.Email, &c.Groups, &refresh, &refreshedAt, &seenAt, &c.Account, &c.Token, &c.role, &org, &c.soleOrg)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Caller{}, errNoSession
 	}
 	if err != nil {
 		return Caller{}, err
+	}
+	if org != nil {
+		c.Org = *org
 	}
 	now := time.Now()
 	// a session of a platform token has no refresh token and no groups to take again

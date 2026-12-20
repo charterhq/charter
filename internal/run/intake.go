@@ -37,15 +37,15 @@ func (e *Engine) CheckIntake(ctx context.Context, in *Intake, agent string) erro
 func checkIntake(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, in *Intake, agent string) error {
-	if in == nil || in.Scope.Platform() {
+	if in == nil {
 		return nil
 	}
-	var owner uuid.UUID
+	var org, owner uuid.UUID
 	var service, listed bool
 	err := q.QueryRow(ctx, `
-		SELECT a.owner_id, o.issuer = 'charter' AND o.subject = 'platform',
+		SELECT a.org_id, a.owner_id, o.issuer = 'charter' AND o.subject = 'platform',
 		       EXISTS (SELECT 1 FROM api_token_agents t WHERE t.token = $2 AND t.agent = a.name)
-		FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = $1`, agent, in.Token).Scan(&owner, &service, &listed)
+		FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = $1`, agent, in.Token).Scan(&org, &owner, &service, &listed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAgentNotFound
 	}
@@ -53,7 +53,9 @@ func checkIntake(ctx context.Context, q interface {
 		return err
 	}
 	switch {
-	case in.Scope.SeesOwner(owner):
+	case org != in.Scope.Org():
+		return ErrAgentNotFound
+	case in.Scope.SeesAgent(org, owner):
 		return nil
 	case in.Scope.Account() == uuid.Nil && in.Token != "" && (service || listed):
 		return nil
@@ -66,17 +68,15 @@ func checkIntake(ctx context.Context, q interface {
 func duplicateSeen(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, in *Intake, runID uuid.UUID) (bool, error) {
-	if in == nil || in.Scope.Platform() {
+	if in == nil {
 		return true, nil
 	}
-	owners := in.Scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
+	org, owners := scopeArgs(in.Scope)
 	var seen bool
 	err := q.QueryRow(ctx, `
-		SELECT r.agent IN (SELECT name FROM agents WHERE owner_id = ANY($2)) OR ($3 <> '' AND r.accepted_token = $3)
-		FROM runs r WHERE r.id = $1`, runID, owners, in.Token).Scan(&seen)
+		SELECT ($4::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $4::uuid AND ($2::uuid[] IS NULL OR owner_id = ANY($2::uuid[]))))
+		       OR ($3 <> '' AND r.accepted_token = $3)
+		FROM runs r WHERE r.id = $1`, runID, owners, in.Token, org).Scan(&seen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

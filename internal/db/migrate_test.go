@@ -628,3 +628,53 @@ func TestMigrateVersionChanges(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// 00040 (spec 021): the data of an installation before organizations belong to the default one;
+// every account is its member, an account made later joins it, an agent written without org_id lands
+// in it; down drops it all.
+func TestMigrateOrganizations(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := context.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 39); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	alice := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice")
+	testdb.Agent(t, pool, "a", alice)
+	testdb.Agent(t, pool, "b", testdb.Service(t, pool))
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	const def = "00000000-0000-0000-0000-000000000001"
+	var agents, outside, members, accounts int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE org_id = $1), count(*) FILTER (WHERE org_id <> $1) FROM agents`, def).
+		Scan(&agents, &outside); err != nil {
+		t.Fatal(err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM organization_members WHERE org_id = $1), (SELECT count(*) FROM accounts)`, def).
+		Scan(&members, &accounts); err != nil {
+		t.Fatal(err)
+	}
+	if agents != 2 || outside != 0 || members != accounts {
+		t.Fatalf("agents in the default organization %d, outside %d, members %d of %d accounts", agents, outside, members, accounts)
+	}
+	// later: an account joins by itself, an agent without org_id lands in the default organization
+	bob := testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
+	testdb.Agent(t, pool, "c", bob)
+	var joined, landed bool
+	if err := pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_members WHERE account_id = $1 AND org_id = $2),
+		EXISTS (SELECT 1 FROM agents WHERE name = 'c' AND org_id = $2)`, bob, def).Scan(&joined, &landed); err != nil {
+		t.Fatal(err)
+	}
+	if !joined || !landed {
+		t.Fatalf("a new account joined %v, a new agent landed %v", joined, landed)
+	}
+	if _, err := p.DownTo(ctx, 39); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	var gone bool
+	if err := pool.QueryRow(ctx, `SELECT to_regclass('organizations') IS NULL AND NOT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_name = 'agents' AND column_name = 'org_id')`).Scan(&gone); err != nil || !gone {
+		t.Fatalf("down left organizations: %v %v", gone, err)
+	}
+}

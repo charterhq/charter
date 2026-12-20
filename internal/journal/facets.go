@@ -7,6 +7,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"golang.org/x/sync/errgroup"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // facetTop is how many values of a field come with their counts; the rest is one number.
@@ -143,8 +145,9 @@ func (j *Reader) facet(ctx context.Context, req FacetsRequest, name string, stuc
 				return err
 			}
 			// the words of agents out of the scope do not name a value
-			if req.Filter.scoped {
-				rows, err := tx.Query(ctx, `SELECT name FROM agents WHERE owner_id = ANY($1::uuid[])`, req.Filter.owners)
+			if req.Filter.scope != nil {
+				var a access.Args
+				rows, err := tx.Query(ctx, `SELECT sa.name FROM agents sa WHERE `+access.AgentSeen("sa", a.Arg, *req.Filter.scope), a...)
 				if err != nil {
 					return err
 				}

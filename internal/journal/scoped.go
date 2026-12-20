@@ -25,16 +25,11 @@ func (j *Reader) For(scope access.Scope) *Scoped { return &Scoped{j: j, scope: s
 
 // filter cuts f to the scope; the owner field is the platform's.
 func (s *Scoped) filter(f Filter) (Filter, error) {
-	if s.scope.Platform() {
-		return f, nil
-	}
-	if len(f.In["owner"]) > 0 || len(f.Out["owner"]) > 0 {
+	if !s.scope.Platform() && (len(f.In["owner"]) > 0 || len(f.Out["owner"]) > 0) {
 		return f, bad("bad_filter", "unknown filter %q", "owner")
 	}
-	f.scoped, f.owners = true, s.scope.Owners()
-	if f.owners == nil {
-		f.owners = []uuid.UUID{}
-	}
+	sc := s.scope
+	f.scope = &sc
 	return f, nil
 }
 
@@ -43,17 +38,11 @@ func (s *Scoped) visible(ctx context.Context, id string) error {
 	if _, err := uuid.Parse(id); err != nil {
 		return ErrNotFound
 	}
-	if s.scope.Platform() {
-		return nil
-	}
-	owners := s.scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
 	return s.j.read(ctx, func(tx pgx.Tx) error {
+		var a access.Args
+		where := "r.id = " + a.Arg(id) + "::uuid AND " + access.AgentNameSeen("r.agent", a.Arg, s.scope)
 		var ok bool
-		err := tx.QueryRow(ctx, `SELECT true FROM runs r WHERE r.id = $1::uuid
-			AND r.agent IN (SELECT name FROM agents WHERE owner_id = ANY($2::uuid[]))`, id, owners).Scan(&ok)
+		err := tx.QueryRow(ctx, `SELECT true FROM runs r WHERE `+where, a...).Scan(&ok)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

@@ -87,7 +87,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.ToolPort = readingPort{ScopedTools: req.ToolPort, sink: read, mask: e.mask.JSON}
 	}
 	runParams := evalParams(scn, conn, params)
-	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{all: opts.Scope.Platform(), owners: opts.Scope.Owners()})
+	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{org: opts.Scope.Org(), all: opts.Scope.Platform(), owners: opts.Scope.Owners()})
 	if err != nil {
 		return res, err
 	}

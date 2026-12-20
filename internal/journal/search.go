@@ -158,15 +158,8 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	if u, err := uuid.Parse(q); err == nil {
 		id = &u
 	}
-	seen := "true"
-	if !s.scope.Platform() {
-		owners := s.scope.Owners()
-		if owners == nil {
-			owners = []uuid.UUID{}
-		}
-		seen = "owner_id = ANY(" + qy.arg(owners) + "::uuid[])"
-	}
-	agents := "(SELECT name FROM agents WHERE " + seen + ")"
+	seen := access.AgentSeen("sa", qy.arg, s.scope)
+	agents := "(SELECT sa.name FROM agents sa WHERE " + seen + ")"
 	pid, pq, since, lim := qy.arg(id), qy.arg(q), qy.arg(time.Now().Add(-searchWindow)), qy.arg(searchLimit)
 	// ILIKE reads the errors twice as fast as strpos(lower()); q is escaped so % and _ are letters
 	like := qy.arg("%" + likeEscaper.Replace(q) + "%")
@@ -174,9 +167,11 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	// its agents through runs_agent_idx, the cap shared between them, so the failed runs of the other
 	// agents are not read and thrown away
 	capN := qy.arg(searchErrors)
-	failed := `SELECT r.id, r.received_at, r.error FROM runs r WHERE r.error <> '' AND r.received_at > ` + since + `
-		ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
-	if !s.scope.Platform() {
+	var failed string
+	if s.scope.Platform() {
+		failed = `SELECT r.id, r.received_at, r.error FROM runs r WHERE r.error <> '' AND r.received_at > ` + since + `
+		AND ` + access.AgentNameSeen("r.agent", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
+	} else {
 		failed = `SELECT f.* FROM ` + agents + ` a, LATERAL (SELECT r.id, r.received_at, r.error FROM runs r
 			WHERE r.agent = a.name AND r.received_at > ` + since + ` AND r.error <> ''
 			ORDER BY r.received_at DESC LIMIT ` + capN + `::int / greatest(1, (SELECT count(*) FROM ` + agents + ` c))) f`
@@ -184,7 +179,7 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	sql := `WITH hits AS (
 		  (SELECT r.id, 0 AS p, 'id' AS match FROM runs r WHERE r.id = ` + pid + `::uuid AND r.agent IN ` + agents + `)
 		  UNION ALL
-		  (SELECT k.id, 1, 'object_key' FROM (SELECT name FROM agents WHERE ` + seen + `) a, LATERAL (
+		  (SELECT k.id, 1, 'object_key' FROM ` + agents + ` a, LATERAL (
 		     SELECT r.id, r.received_at FROM runs r WHERE r.agent = a.name AND r.object_key = ` + pq + `
 		     AND r.received_at > ` + since + ` ORDER BY r.received_at DESC LIMIT ` + lim + `) k ORDER BY k.received_at DESC LIMIT ` + lim + `)
 		  UNION ALL

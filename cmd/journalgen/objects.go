@@ -105,7 +105,7 @@ func measureSearch(ctx context.Context, pool *pgxpool.Pool) error {
 	scopes := []struct {
 		name  string
 		scope access.Scope
-	}{{"platform", everything}, {"owner", access.ForAccount(owner)}, {"member", access.ForAccount(member)}}
+	}{{"platform", everything}, {"owner", access.ForAccount(owner).Sole(true)}, {"member", access.ForAccount(member).Sole(true)}}
 	for _, q := range []string{"от", "Отчет", "report", "ежик", "INC-17", "zz-nothing", someID} {
 		for _, sc := range scopes {
 			do := func() error {

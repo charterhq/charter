@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
+	"github.com/charterhq/charter/internal/access"
 )
 
 // BadRequest is a request the journal cannot read: Code is the code of the API (bad_window, bad_tz,
@@ -64,9 +64,8 @@ type Filter struct {
 	In, Out  map[string][]string
 	Error    *bool
 
-	// scoped is set by Scoped: the runs are of the agents of owners only
-	scoped bool
-	owners []uuid.UUID
+	// scope is set by Scoped: the runs are of the agents the scope sees only
+	scope *access.Scope
 }
 
 // ParseFilter reads the window and the filters from the query: period or from and to, tz, a value
@@ -172,8 +171,8 @@ func (q *query) arg(v any) string {
 // by the field itself. stuck are the ids of stuck runs, for the category.
 func (f Filter) where(q *query, stuck []string, skip string) string {
 	conds := []string{"r.received_at >= " + q.arg(f.From), "r.received_at < " + q.arg(f.To)}
-	if f.scoped {
-		conds = append(conds, "r.agent IN (SELECT name FROM agents WHERE owner_id = ANY("+q.arg(f.owners)+"::uuid[]))")
+	if f.scope != nil {
+		conds = append(conds, access.AgentNameSeen("r.agent", q.arg, *f.scope))
 	}
 	keys := make([]string, 0, len(fields))
 	for k := range fields {

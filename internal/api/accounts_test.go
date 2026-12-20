@@ -40,6 +40,9 @@ func TestAccountsAtLogin(t *testing.T) {
 	if id, name := accountOf("sub-jane.doe"); id != janeID || name != "jane.w" || countAccounts() != 2 {
 		t.Fatalf("renamed: %s %s, %d accounts", id, name, countAccounts())
 	}
+	if _, me := jane.do(t, "GET", "/v1/me", nil, false); me["organization"].(map[string]any)["name"] != "default" {
+		t.Fatalf("me without the organization: %v", me)
+	}
 	if _, me := jane.do(t, "GET", "/v1/me", nil, false); me["account"].(map[string]any)["id"] != janeID {
 		t.Fatalf("me: %v", me)
 	}

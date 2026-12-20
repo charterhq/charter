@@ -40,20 +40,21 @@ func ObjectVisible(ctx context.Context, q Querier, scope Scope, id string) error
 	return err
 }
 
-// ObjectSeen is the SQL condition of ObjectVisible over the objects aliased o: the platform sees
-// every object, an account the objects of the agents it owns and those it has a role on by account.
-// arg takes a value and returns its placeholder, so the condition fits the numbering of the caller.
+// ObjectSeen is the SQL condition of ObjectVisible over the objects aliased o: only objects of the
+// agents of the scope's organization; there the platform sees every object, an account the objects
+// of the agents it owns and those it has a role on by account. arg takes a value and returns its
+// placeholder, so the condition fits the numbering of the caller.
 func ObjectSeen(o string, arg func(any) string, scope Scope) string {
+	if scope.org == uuid.Nil {
+		return "false"
+	}
+	inOrg := o + ".agent IN (SELECT so.name FROM agents so WHERE so.org_id = " + arg(scope.org) + "::uuid)"
 	if scope.Platform() {
-		return "true"
+		return "(" + inOrg + ")"
 	}
-	owners := scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
-	cond := "(" + o + ".agent IN (SELECT name FROM agents WHERE owner_id = ANY(" + arg(owners) + "::uuid[]))"
+	cond := AgentNameSeen(o+".agent", arg, scope)
 	if a := scope.Account(); a != uuid.Nil {
 		cond += " OR EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = " + o + ".id AND m.account_id = " + arg(a) + "::uuid)"
 	}
-	return cond + ")"
+	return "(" + inOrg + " AND (" + cond + "))"
 }

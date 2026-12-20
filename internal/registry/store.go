@@ -30,8 +30,9 @@ type Store struct {
 	Pool *pgxpool.Pool
 }
 
-// seen is the condition on agent a for a scope: $1 platform, $2 owners.
-const seen = `($1 OR a.owner_id = ANY($2))`
+// seen is the condition on agent a for a scope, as access.AgentSeen: $1 the organization, $2 the
+// owners (NULL for the platform: every agent of the organization).
+const seen = `(a.org_id = $1::uuid AND ($2::uuid[] IS NULL OR a.owner_id = ANY($2::uuid[])))`
 
 // agentRow is the JSON of an agent a with its owner o and its latest version lv (agentFrom).
 const agentRow = `jsonb_build_object(
@@ -95,23 +96,26 @@ func (r Row) ConnectionNames() []string {
 	return out
 }
 
-func scopeArgs(scope access.Scope) (bool, []uuid.UUID) {
+func scopeArgs(scope access.Scope) (uuid.UUID, any) {
+	if scope.Platform() {
+		return scope.Org(), nil
+	}
 	owners := scope.Owners()
 	if owners == nil {
 		owners = []uuid.UUID{}
 	}
-	return scope.Platform(), owners
+	return scope.Org(), owners
 }
 
 // List is the agents the scope sees, by name; owner narrows them to one owner (the platform's filter).
 // The same number of queries for one agent or many.
 func (s *Store) List(ctx context.Context, scope access.Scope, owner *uuid.UUID) ([]Row, error) {
-	platform, owners := scopeArgs(scope)
+	org, owners := scopeArgs(scope)
 	var doc []byte
 	err := s.Pool.QueryRow(ctx, `
 		SELECT coalesce(jsonb_agg(`+agentRow+` ORDER BY a.name), '[]'::jsonb)
 		FROM `+agentFrom+`
-		WHERE `+seen+` AND ($3::uuid IS NULL OR a.owner_id = $3)`, platform, owners, owner).Scan(&doc)
+		WHERE `+seen+` AND ($3::uuid IS NULL OR a.owner_id = $3)`, org, owners, owner).Scan(&doc)
 	if err != nil {
 		return nil, err
 	}
@@ -154,10 +158,10 @@ func (s *Store) PublishedStates(ctx context.Context, agent string, stored []byte
 
 // Get is one agent the scope sees.
 func (s *Store) Get(ctx context.Context, scope access.Scope, name string) (Row, error) {
-	platform, owners := scopeArgs(scope)
+	org, owners := scopeArgs(scope)
 	var doc []byte
 	err := s.Pool.QueryRow(ctx, `SELECT `+agentRow+` FROM `+agentFrom+`
-		WHERE a.name = $3 AND `+seen, platform, owners, name).Scan(&doc)
+		WHERE a.name = $3 AND `+seen, org, owners, name).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Row{}, ErrNotFound
 	}
@@ -183,9 +187,9 @@ func (s *Store) Visible(ctx context.Context, scope access.Scope, name string) er
 func Visible(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
 }, scope access.Scope, name string) error {
-	platform, owners := scopeArgs(scope)
+	org, owners := scopeArgs(scope)
 	var ok bool
-	err := q.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen, platform, owners, name).Scan(&ok)
+	err := q.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen, org, owners, name).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -223,9 +227,9 @@ func (s *Store) Switch(ctx context.Context, scope access.Scope, agent, connectio
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	platform, owners := scopeArgs(scope)
+	org, owners := scopeArgs(scope)
 	var ok bool
-	err = tx.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen+` FOR UPDATE`, platform, owners, agent).Scan(&ok)
+	err = tx.QueryRow(ctx, `SELECT true FROM agents a WHERE a.name = $3 AND `+seen+` FOR UPDATE`, org, owners, agent).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}
@@ -274,7 +278,9 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		return err
 	}
 	var exists bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM accounts WHERE id = $1)`, to).Scan(&exists); err != nil {
+	// an account of another organization is no account here: the same answer as one that is not there
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM organization_members m JOIN agents a ON a.org_id = m.org_id
+		WHERE a.name = $2 AND m.account_id = $1)`, to, agent).Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
@@ -318,8 +324,8 @@ func (s *Store) Audit(ctx context.Context, by audit.Actor, action, agent string,
 // LatestPackages are the packages of the latest versions of the agents named that the scope sees, by
 // agent: one query to cut the names to the scope, then run.LatestPackages.
 func (s *Store) LatestPackages(ctx context.Context, scope access.Scope, names []string) (map[string]run.Package, error) {
-	platform, owners := scopeArgs(scope)
-	rows, err := s.Pool.Query(ctx, `SELECT a.name FROM agents a WHERE a.name = ANY($3) AND `+seen, platform, owners, names)
+	org, owners := scopeArgs(scope)
+	rows, err := s.Pool.Query(ctx, `SELECT a.name FROM agents a WHERE a.name = ANY($3) AND `+seen, org, owners, names)
 	if err != nil {
 		return nil, err
 	}
@@ -355,11 +361,11 @@ type StageCount struct {
 // ObjectStages are the stages of the objects of agent name with how many stand on each, by stage; the
 // scope's sight is checked in the query: an agent it does not see has none.
 func (s *Store) ObjectStages(ctx context.Context, scope access.Scope, name string) ([]StageCount, error) {
-	platform, owners := scopeArgs(scope)
+	org, owners := scopeArgs(scope)
 	rows, err := s.Pool.Query(ctx, `
 		SELECT o.stage, count(*) FROM objects o JOIN agents a ON a.name = o.agent
 		WHERE o.agent = $3 AND o.archived_at IS NULL AND `+seen+`
-		GROUP BY o.stage ORDER BY o.stage`, platform, owners, name)
+		GROUP BY o.stage ORDER BY o.stage`, org, owners, name)
 	if err != nil {
 		return nil, err
 	}

@@ -69,9 +69,11 @@ type CatalogAgent struct {
 // BuiltinDoc prefixes the path of a knowledge document the core writes: "@builtin/catalog".
 const BuiltinDoc = "@builtin/"
 
-// catalogArea is whose agents a catalog lists besides the agents of the service account: every
-// agent, or the agents of owners. The catalog of a run never names agents of other people.
+// catalogArea is whose agents a catalog lists besides the agents of the service account (those are
+// the installation's): every agent of the organization, or the agents of owners there. The catalog of
+// a run never names agents of other people or of another organization.
 type catalogArea struct {
+	org    uuid.UUID
 	all    bool
 	owners []uuid.UUID
 }
@@ -80,10 +82,10 @@ type catalogArea struct {
 // agent of the service account (the builder) the account that started the object; without one only
 // the agents of the service account.
 func (e *Engine) areaOf(ctx context.Context, agent string, object *uuid.UUID) (catalogArea, error) {
-	var owner uuid.UUID
+	var org, owner uuid.UUID
 	var service bool
-	err := e.pool.QueryRow(ctx, `SELECT a.owner_id, c.issuer = 'charter' AND c.subject = 'platform'
-		FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = $1`, agent).Scan(&owner, &service)
+	err := e.pool.QueryRow(ctx, `SELECT a.org_id, a.owner_id, c.issuer = 'charter' AND c.subject = 'platform'
+		FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = $1`, agent).Scan(&org, &owner, &service)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return catalogArea{}, nil
 	}
@@ -91,7 +93,7 @@ func (e *Engine) areaOf(ctx context.Context, agent string, object *uuid.UUID) (c
 		return catalogArea{}, err
 	}
 	if !service {
-		return catalogArea{owners: []uuid.UUID{owner}}, nil
+		return catalogArea{org: org, owners: []uuid.UUID{owner}}, nil
 	}
 	if object == nil {
 		return catalogArea{}, nil
@@ -104,7 +106,7 @@ func (e *Engine) areaOf(ctx context.Context, agent string, object *uuid.UUID) (c
 	if started == nil {
 		return catalogArea{}, nil
 	}
-	return catalogArea{owners: []uuid.UUID{*started}}, nil
+	return catalogArea{org: org, owners: []uuid.UUID{*started}}, nil
 }
 
 // fillDocs writes the documents the core owns into the knowledge of a step; catalog overrides the
@@ -133,7 +135,7 @@ var dataClasses = []string{"public", "internal", "confidential", "personal"}
 // Catalog reads what the installation can run now, with the agents scope sees and the agents of the
 // service account.
 func (e *Engine) Catalog(ctx context.Context, scope access.Scope) (Catalog, error) {
-	return e.listCatalog(ctx, catalogArea{all: scope.Platform(), owners: scope.Owners()})
+	return e.listCatalog(ctx, catalogArea{org: scope.Org(), all: scope.Platform(), owners: scope.Owners()})
 }
 
 func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, error) {
@@ -156,8 +158,9 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 	rows, err := e.pool.Query(ctx, `
 		SELECT DISTINCT ON (v.agent) v.agent, v.version, v.package FROM agent_versions v
 		JOIN agents a ON a.name = v.agent JOIN accounts c ON c.id = a.owner_id
-		WHERE v.applied_at IS NOT NULL AND ($1 OR a.owner_id = ANY($2) OR c.issuer = 'charter' AND c.subject = 'platform')
-		ORDER BY v.agent, v.applied_at DESC`, area.all, owners)
+		WHERE v.applied_at IS NOT NULL AND (a.org_id = $3::uuid AND ($1 OR a.owner_id = ANY($2))
+		      OR c.issuer = 'charter' AND c.subject = 'platform')
+		ORDER BY v.agent, v.applied_at DESC`, area.all, owners, area.org)
 	if err != nil {
 		return c, err
 	}

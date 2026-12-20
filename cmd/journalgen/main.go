@@ -29,7 +29,8 @@ import (
 )
 
 // everything is the scope of the platform: the generator measures reads over every run.
-var everything = access.ForPlatform(uuid.Nil)
+// the platform of an installation with one organization, as the API builds it (spec 021)
+var everything = access.ForPlatform(uuid.Nil).Sole(true)
 
 func main() {
 	dbURL := flag.String("url", os.Getenv("CHARTER_DATABASE_URL"), "database")
@@ -285,7 +286,7 @@ func measureOwners(ctx context.Context, pool *pgxpool.Pool) error {
 	scopes := []struct {
 		name  string
 		scope access.Scope
-	}{{"platform", everything}, {"owner-1", access.ForAccount(one)}, {"owner-40", access.ForAccount(many)}}
+	}{{"platform", everything}, {"owner-1", access.ForAccount(one).Sole(true)}, {"owner-40", access.ForAccount(many).Sole(true)}}
 	for _, period := range []string{"24h", "30d"} {
 		d := map[string]time.Duration{"24h": 24 * time.Hour, "30d": 30 * 24 * time.Hour}[period]
 		f, err := journal.ParseFilter(url.Values{"from": {end.Add(-d).Format(time.RFC3339)}, "to": {end.Format(time.RFC3339)}}, time.Now())

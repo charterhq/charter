@@ -33,11 +33,16 @@ type LiveCall struct {
 func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (map[string]*LiveRun, map[string]*time.Time, error) {
 	live := map[string]*LiveRun{}
 	last := map[string]*time.Time{}
+	var org any = s.scope.Org()
+	if s.scope.Everything() {
+		org = nil
+	}
 	platform, owners := s.scope.Platform(), s.scope.Owners()
 	if owners == nil {
 		owners = []uuid.UUID{}
 	}
-	const seen = `($2 OR r.agent IN (SELECT name FROM agents WHERE owner_id = ANY($3::uuid[])))`
+	// the scope as a condition on runs r: $2 organization (NULL: everything), $3 platform, $4 owners (access.AgentSeen)
+	const seen = `($2::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $2::uuid AND ($3 OR owner_id = ANY($4::uuid[]))))`
 	err := s.j.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT DISTINCT ON (r.scenario) r.scenario, r.id::text, r.state,
@@ -47,7 +52,7 @@ func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (ma
 			LEFT JOIN LATERAL (SELECT s.name FROM run_steps s WHERE s.run_id = r.id AND s.kind IN ('tool_call', 'action')
 			                   ORDER BY s.seq DESC LIMIT 1) c ON true
 			WHERE r.agent = $1 AND r.state <> 'done' AND `+seen+`
-			ORDER BY r.scenario, r.received_at DESC`, agent, platform, owners)
+			ORDER BY r.scenario, r.received_at DESC`, agent, org, platform, owners)
 		if err != nil {
 			return err
 		}
@@ -80,9 +85,9 @@ func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (ma
 			return err
 		}
 		rows, err = tx.Query(ctx, `
-			SELECT n.name, lr.received_at FROM unnest($4::text[]) n(name)
+			SELECT n.name, lr.received_at FROM unnest($5::text[]) n(name)
 			LEFT JOIN LATERAL (SELECT r.received_at FROM runs r WHERE r.agent = $1 AND r.scenario = n.name AND `+seen+`
-			                   ORDER BY r.received_at DESC LIMIT 1) lr ON true`, agent, platform, owners, scenarios)
+			                   ORDER BY r.received_at DESC LIMIT 1) lr ON true`, agent, org, platform, owners, scenarios)
 		if err != nil {
 			return err
 		}
