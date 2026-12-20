@@ -20,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/testdb"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 const accKey = "acc-key-canary-0123456789"
@@ -218,6 +219,32 @@ func TestGeneratedPool(t *testing.T) {
 	defer gen.mu.Unlock()
 	if len(qa.starts) != 1 || len(gen.starts) != 2 {
 		t.Fatalf("qa took %d, generated took %d", len(qa.starts), len(gen.starts))
+	}
+}
+
+// A trial calls a function of a draft as code a model wrote: the access counts when the creator of the
+// object entered it, whether the agent is published or not; only the pool of generated code runs it; the
+// statuses the system answered come back.
+func TestServiceTrial(t *testing.T) {
+	creator := uuid.New()
+	r, f := accReplica(t, crmSystem(t), accSetup{generated: true, owner: creator.String()})
+	runNetAs(t, r.url, tokOther, []runnerproto.Frame{{ID: 1, Endpoint: "crm", Target: "/api/deals"}, {ID: 2, Endpoint: "crm", Target: "/api/nothing"}})
+	waitRunner(t, r.svc, 1)
+	if out, err := r.svc.Trial(context.Background(), uuid.New(), agentA, f, json.RawMessage(`{}`)); err != nil || out.Failure != "integration_unavailable" {
+		t.Fatalf("someone else's trial: %+v %v", out, err)
+	}
+	out, err := r.svc.Trial(context.Background(), creator, agentA, f, json.RawMessage(`{}`))
+	if err != nil || out.Failure != "" {
+		t.Fatalf("trial: %+v %v", out, err)
+	}
+	var statuses []int
+	for _, e := range out.Events {
+		if s, ok := e.Data["statuses"].([]int); ok && e.Kind == tools.EventScriptNet {
+			statuses = append(statuses, s...)
+		}
+	}
+	if len(statuses) != 1 || statuses[0] != 200 {
+		t.Fatalf("statuses %v in %+v", statuses, out.Events)
 	}
 }
 

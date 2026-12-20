@@ -99,6 +99,10 @@ func Load(fsys fs.FS) (*Package, Problems) {
 			ps.add("agent.yml", "spec.tools: ref %s is reserved for package scripts: declare them in spec.functions", ScriptRef)
 			continue
 		}
+		if t.Ref == CoreRef {
+			ps.add("agent.yml", "spec.tools: ref %s is reserved for functions of the core: a scenario declares them with @", CoreRef)
+			continue
+		}
 		agentTools[t.Ref] = t.Functions
 	}
 	if len(a.Functions) > 0 {
@@ -223,6 +227,12 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 		ps.add(file, "level 1 is a single model call over prepared input and cannot use tools")
 	}
 	for _, t := range sp.Tools {
+		if strings.HasPrefix(t, "@") {
+			if !slices.Contains(run.Builtins, t) {
+				ps.add(file, "tool %q: the core has no such built-in function (%s)", t, strings.Join(run.Builtins, ", "))
+			}
+			continue
+		}
 		ref, fn, _ := strings.Cut(t, ".")
 		fns, ok := agentTools[ref]
 		if !ok {

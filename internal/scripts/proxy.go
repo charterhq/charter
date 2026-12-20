@@ -67,7 +67,12 @@ type NetEndpoint struct {
 	Requests int    `json:"requests"`
 	Bytes    int64  `json:"bytes"`
 	Denied   int    `json:"denied"`
+	// Statuses are the statuses the system answered, the first maxStatuses of them.
+	Statuses []int `json:"statuses,omitempty"`
 }
+
+// maxStatuses bounds the statuses a report keeps of an endpoint.
+const maxStatuses = 32
 
 // NetDenial is one refused request.
 type NetDenial struct {
@@ -287,7 +292,11 @@ func (n *netCall) respond(f runnerproto.Frame, resp *http.Response, reloc func(s
 		return
 	}
 	n.mu.Lock()
-	n.stat(f.Endpoint).Requests++
+	st := n.stat(f.Endpoint)
+	st.Requests++
+	if len(st.Statuses) < maxStatuses {
+		st.Statuses = append(st.Statuses, resp.StatusCode)
+	}
 	n.mu.Unlock()
 	if err := send(n.rc, runnerproto.Frame{T: runnerproto.THTTPRes, ID: f.ID, Status: resp.StatusCode, Headers: headers}); err != nil {
 		return
@@ -482,7 +491,7 @@ func netEvents(r *NetReport) []tools.ScriptEvent {
 	}
 	for _, e := range r.Endpoints {
 		out = append(out, tools.ScriptEvent{Kind: tools.EventScriptNet,
-			Data: map[string]any{"endpoint": e.Endpoint, "requests": e.Requests, "bytes": e.Bytes, "denied": e.Denied}})
+			Data: map[string]any{"endpoint": e.Endpoint, "requests": e.Requests, "bytes": e.Bytes, "denied": e.Denied, "statuses": e.Statuses}})
 	}
 	return out
 }

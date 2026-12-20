@@ -166,3 +166,33 @@ func TestIntegrationProblems(t *testing.T) {
 		})
 	}
 }
+
+// A scenario declares the trial of the core with @trial: it stays in the compiled tools as it is; an
+// unknown built-in and the ref of the core in spec.tools are refused.
+func TestBuiltinTrial(t *testing.T) {
+	m := withIntegration(t, crm)
+	replace(m, "scenarios/classify/scenario.yml", "  tools: [script.list_deals]\n", "  tools: [script.list_deals, \"@trial\"]\n")
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	stored, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	_ = json.Unmarshal(stored, &st)
+	if tools := st.Scenarios["classify"].Tools; strings.Join(tools, ",") != "script.list_deals,@trial" {
+		t.Fatalf("tools %v", tools)
+	}
+	m = withIntegration(t, crm)
+	replace(m, "scenarios/classify/scenario.yml", "  tools: [script.list_deals]\n", "  tools: [script.list_deals, \"@nope\"]\n")
+	if _, problems := pkg.Load(m); problems == nil || !strings.Contains(problems.Error(), "no such built-in function") {
+		t.Fatalf("@nope: %v", problems)
+	}
+	m = withIntegration(t, crm)
+	replace(m, "agent.yml", "  tools: []\n", "  tools: [{ref: charter}]\n")
+	if _, problems := pkg.Load(m); problems == nil || !strings.Contains(problems.Error(), "reserved for functions of the core") {
+		t.Fatalf("ref charter: %v", problems)
+	}
+}

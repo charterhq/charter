@@ -21,6 +21,9 @@ import (
 // ScriptRef is the ref of package scripts in the tools of a scenario: script.<name> or script.*.
 const ScriptRef = "script"
 
+// CoreRef is the ref of functions of the core the model calls (charter.trial): no server serves it.
+const CoreRef = "charter"
+
 // MaxScriptFolder bounds the folder of a script a package may carry; the installation may set less.
 const MaxScriptFolder = 2 << 20
 

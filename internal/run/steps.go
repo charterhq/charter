@@ -592,8 +592,11 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Progress: e.observe(ctx, r, w),
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
-		req.ToolPort = readingPort{ScopedTools: e.drv.Tools.For(e.toolScope(r, driver.ViaLoop)),
-			sink: runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, mask: e.mask.JSON}
+		port := e.drv.Tools.For(e.toolScope(r, driver.ViaLoop))
+		if e.trials != nil && r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinTrial) {
+			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID}
+		}
+		req.ToolPort = readingPort{ScopedTools: port, sink: runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, mask: e.mask.JSON}
 		// a new attempt knows what earlier ones read, without calling again
 		calls, err := e.readCalls(ctx, r.ID.String())
 		if err != nil {
@@ -997,7 +1000,7 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 	if via == driver.ViaAction {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
 	} else {
-		s.Declared = slices.Clone(r.Scn.Tools)
+		s.Declared = declaredTools(r.Scn.Tools)
 	}
 	return s
 }

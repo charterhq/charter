@@ -120,12 +120,18 @@ func netReplica(t *testing.T, u *upstream) replica {
 // after are frames it sends after exit.
 func runNet(t *testing.T, url string, reqs []runnerproto.Frame, after ...runnerproto.Frame) {
 	t.Helper()
+	runNetAs(t, url, tokQA, reqs, after...)
+}
+
+// runNetAs is runNet with the token of a pool.
+func runNetAs(t *testing.T, url, token string, reqs []runnerproto.Frame, after ...runnerproto.Frame) {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	t.Cleanup(func() { cancel(); <-done })
 	go func() {
 		defer close(done)
-		c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer " + tokQA}}})
+		c, _, err := websocket.Dial(ctx, url, &websocket.DialOptions{HTTPHeader: map[string][]string{"Authorization": {"Bearer " + token}}})
 		if err != nil {
 			return
 		}

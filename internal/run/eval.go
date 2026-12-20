@@ -63,7 +63,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			return res, nil
 		}
 	}
-	tools := slices.DeleteFunc(slices.Clone(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
+	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
 	req := driver.StepRequest{
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
 		Instructions: "", Input: input, OutputSchema: outcomeSchema(scn),

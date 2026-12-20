@@ -208,6 +208,23 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 
 // Call queues a call and waits for its end (tools.Scripts).
 func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
+	return s.call(ctx, sc, fn, args, "")
+}
+
+// Trial calls a function of an integration of a draft a model wrote (spec 019, П6): the agent may not be
+// published yet, so the access counts when owner – the creator of the object – entered it. The code is
+// generated whatever the draft says: only the pool of generated code runs it.
+func (s *Service) Trial(ctx context.Context, owner uuid.UUID, agent string, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
+	if fn.Integration == "" || owner == uuid.Nil {
+		return tools.ScriptOutcome{Failure: "integration_unavailable", Text: "a trial runs a function of an integration of a draft with a creator"}, nil
+	}
+	fn.FromPackage, fn.FromObject = true, true
+	return s.call(ctx, driver.ToolScope{Agent: agent, Scenario: "@trial", Version: "draft", Via: driver.ViaEval}, fn, args, owner.String())
+}
+
+// call queues a call and waits for its end; trialOwner is the owner of the access of a trial, "" – the
+// owner of the published agent.
+func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, trialOwner string) (tools.ScriptOutcome, error) {
 	var out tools.ScriptOutcome
 	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "", fn.Generated())
 	lim, clamped := s.limits(fn.Limits)
@@ -224,7 +241,7 @@ func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.Scrip
 		return out, nil
 	}
 	if fn.Integration != "" {
-		bi, why, err := s.integrationOf(ctx, sc.Agent, fn)
+		bi, why, err := s.integrationOf(ctx, sc.Agent, fn, trialOwner)
 		if err != nil {
 			return out, err
 		}
@@ -503,7 +520,7 @@ var errNoCall = errors.New("no call")
 // integrationOf checks the access of an agent to the integration of a function: entered by the owner of
 // the agent, with the way in of the version, agreed to its operations, not refused. nil and why not – the
 // text the model gets.
-func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.ScriptFunction) (*bundleIntegration, string, error) {
+func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.ScriptFunction, trialOwner string) (*bundleIntegration, string, error) {
 	spec := fn.Access
 	if spec == nil {
 		return nil, "the integration " + fn.Integration + " is not in this version", nil
@@ -519,13 +536,15 @@ func (s *Service) integrationOf(ctx context.Context, agent string, fn driver.Scr
 	case a.State != "ok":
 		return nil, fn.Integration + " refused the key: the owner of the agent enters it again", nil
 	}
-	var owner string
-	err := s.pool.QueryRow(ctx, `SELECT owner_id::text FROM agents WHERE name = $1`, agent).Scan(&owner)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, "the agent is not published: an access counts for an agent of its owner", nil
-	}
-	if err != nil {
-		return nil, "", err
+	owner := trialOwner
+	if owner == "" {
+		err := s.pool.QueryRow(ctx, `SELECT owner_id::text FROM agents WHERE name = $1`, agent).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, "the agent is not published: an access counts for an agent of its owner", nil
+		}
+		if err != nil {
+			return nil, "", err
+		}
 	}
 	if owner != a.Owner {
 		return nil, "the access to " + fn.Integration + " was entered by another owner: the owner of the agent enters it again", nil

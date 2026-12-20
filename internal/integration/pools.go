@@ -9,6 +9,9 @@ import (
 // server or the gateway.
 const ScriptRef = "script"
 
+// CoreRef is the ref of functions of the core the model calls (charter.trial): no server serves it.
+const CoreRef = "charter"
+
 // FileScripts is the scripts section of the integrations file.
 type FileScripts struct {
 	Pools []FilePool `yaml:"pools"`

@@ -33,6 +33,7 @@ import (
 	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tools"
+	"github.com/charterhq/charter/internal/trial"
 )
 
 var version = "dev"
@@ -243,12 +244,23 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		scriptRules := &publish.ScriptRules{Listen: scriptCfg.Listen != "", QueueWait: scriptCfg.QueueWait, StepTimeout: step,
 			Max: driver.ScriptLimits{TimeoutMS: scriptCfg.Max.Timeout.Milliseconds(), CPUMS: scriptCfg.Max.CPU.Milliseconds(),
 				MemoryBytes: scriptCfg.Max.Memory, OutputBytes: scriptCfg.Max.Output}}
-		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
-			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: publisher(pool, points, drv, live, vault, scriptRules, scriptSvc), Catalog: catalogBase(drv)})
+		trialCalls, trialTimeout, err := trialSettings(step)
 		if err != nil {
 			return err
 		}
+		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
+		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
+			Masker: masker, Packages: pub, Catalog: catalogBase(drv)})
+		if err != nil {
+			return err
+		}
+		// @trial: an agent that writes packages tries the read functions of its draft on the owner's access
+		trials := &trial.Runner{Drafts: eng, Live: live.Snapshot, Formats: pub.Formats, Calls: trialCalls, Timeout: trialTimeout}
+		if scriptSvc != nil {
+			trials.Scripts = scriptSvc
+		}
+		eng.SetTrials(trials)
 		guard.SetEvents(eng)
 		if err := eng.Start(ctx); err != nil {
 			return err

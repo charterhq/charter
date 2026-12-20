@@ -181,6 +181,8 @@ func expandTools(agent []Tool, scenario []string) []string {
 	for _, t := range scenario {
 		ref, fn, ok := strings.Cut(t, ".")
 		switch {
+		case strings.HasPrefix(t, "@"):
+			out = append(out, t) // a built-in function of the core
 		case ok && fn != "":
 			out = append(out, t)
 		case len(allowed[ref]) > 0:

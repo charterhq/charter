@@ -100,6 +100,7 @@ type Engine struct {
 	mask       *secret.Set
 	sourcesMax int
 	pkgs       Packages
+	trials     Trials
 	catalog    CatalogBase
 
 	// hooks of tests (export_test.go); nil in production

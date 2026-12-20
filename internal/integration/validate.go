@@ -157,8 +157,8 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 					add(fmt.Sprintf("%s.refs[%d]", p, j), "a ref is [a-z][a-z0-9-]*")
 					continue
 				}
-				if ref == ScriptRef {
-					add(fmt.Sprintf("%s.refs[%d]", p, j), "ref %s is reserved for package scripts", ScriptRef)
+				if ref == ScriptRef || ref == CoreRef {
+					add(fmt.Sprintf("%s.refs[%d]", p, j), "ref %s is reserved for the core", ref)
 					continue
 				}
 				if other, ok := direct[ref]; ok && other != fsv.Name {
