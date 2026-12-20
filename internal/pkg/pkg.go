@@ -32,6 +32,8 @@ type Package struct {
 	Persona     string
 	Scenarios   map[string]*Scenario
 	Connections map[string]*Connection
+	// IntegrationFiles are the files of the integrations that lie in their own folders, by name.
+	IntegrationFiles map[string]string
 	// Warnings are required fields this core does not enforce; they do not stop the package.
 	Warnings Problems
 	// Knowledge are the knowledge files of the package (knowledge/...) by path.

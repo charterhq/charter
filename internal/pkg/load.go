@@ -30,17 +30,19 @@ var (
 	docSchemasErr  error
 )
 
-// formatSchemas compiles the embedded schemas of agent, scenario and connection files.
+// formatSchemas compiles the embedded schemas of agent, scenario, connection and integration files; all
+// are added first, since an integration file refers to the agent schema.
 func formatSchemas() (map[string]*jsonschema.Schema, error) {
 	docSchemasOnce.Do(func() {
 		c := jsonschema.NewCompiler()
 		names := map[string]string{
-			"Agent":      "agent.schema.json",
-			"Scenario":   "scenario.schema.json",
-			"Connection": "connection.schema.json",
+			"Agent":       "agent.schema.json",
+			"Scenario":    "scenario.schema.json",
+			"Connection":  "connection.schema.json",
+			"Integration": "integration.schema.json",
 		}
 		docSchemas = map[string]*jsonschema.Schema{}
-		for kind, file := range names {
+		for _, file := range names {
 			b, err := schemas.FS.ReadFile(file)
 			if err != nil {
 				docSchemasErr = err
@@ -51,12 +53,13 @@ func formatSchemas() (map[string]*jsonschema.Schema, error) {
 				docSchemasErr = fmt.Errorf("%s: %w", file, err)
 				return
 			}
-			url := "https://charter.dev/schemas/v1/" + file
-			if err := c.AddResource(url, doc); err != nil {
+			if err := c.AddResource("https://charter.dev/schemas/v1/"+file, doc); err != nil {
 				docSchemasErr = err
 				return
 			}
-			s, err := c.Compile(url)
+		}
+		for kind, file := range names {
+			s, err := c.Compile("https://charter.dev/schemas/v1/" + file)
 			if err != nil {
 				docSchemasErr = fmt.Errorf("%s: %w", file, err)
 				return
@@ -77,6 +80,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 	if !readDoc(fsys, "agent.yml", "Agent", &p.Agent, &ps) {
 		return nil, ps
 	}
+	loadIntegrationFiles(fsys, p, &ps)
 	a := p.Agent.Spec
 
 	if b, err := fs.ReadFile(fsys, a.Persona); err != nil {

@@ -1,0 +1,16 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://charter.dev/schemas/v1/integration.schema.json",
+  "title": "Integration",
+  "description": "integrations/<name>/integration.yml of a package: a system the agent reads through the core and the functions that read it. The core adds it to spec.integrations and spec.functions of agent.yml; the folder may hold notes beside it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["integration"],
+  "properties": {
+    "integration": {"$ref": "agent.schema.json#/properties/spec/properties/integrations/items"},
+    "functions": {
+      "description": "The functions that read through this integration; their integration is this one.",
+      "$ref": "agent.schema.json#/properties/spec/properties/functions"
+    }
+  }
+}

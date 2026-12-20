@@ -196,3 +196,67 @@ func TestBuiltinTrial(t *testing.T) {
 		t.Fatalf("ref charter: %v", problems)
 	}
 }
+
+const crmFile = `integration:
+  name: crm
+  title: Fake CRM
+  host: https://api.crm.example
+  auth: {type: header, header: Authorization, scheme: Bearer}
+  check: /api/v2/me
+  operations:
+    - {id: deals, kind: read, prefix: /api/v2/deals, label: read deals}
+    - {id: me, kind: read, prefix: /api/v2/me, label: who the key is}
+  canaries:
+    - {function: list_deals, args: {limit: 3}, sample: true}
+functions:
+  - name: list_deals
+    description: The newest deals
+    script: {path: scripts/list_deals.py}
+    runtime: python3
+`
+
+// An integration in its own folder: the core adds it and its functions to the spec, as if agent.yml declared
+// them; notes lie beside it.
+func TestIntegrationFolder(t *testing.T) {
+	folder := func(content string) fstest.MapFS {
+		m := example(t)
+		replace(m, "scenarios/classify/scenario.yml", "  level: 1\n", "  level: 2\n  tools: [script.list_deals]\n")
+		m["scripts/list_deals.py"] = &fstest.MapFile{Data: []byte("import charter_http\n")}
+		m["integrations/crm/integration.yml"] = &fstest.MapFile{Data: []byte(content)}
+		m["integrations/crm/evidence.md"] = &fstest.MapFile{Data: []byte("deals: docs, section Deals\n")}
+		return m
+	}
+	p, problems := pkg.Load(folder(crmFile))
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	stored, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	_ = json.Unmarshal(stored, &st)
+	fns := st.Scenarios["classify"].Functions
+	if len(st.Agent.Spec.Integrations) != 1 || len(fns) != 1 || fns[0].Integration != "crm" || fns[0].Access == nil {
+		t.Fatalf("integrations %+v functions %+v", st.Agent.Spec.Integrations, fns)
+	}
+	if _, problems := pkg.Load(folder(strings.Replace(crmFile, "check: /api/v2/me", "check: /api/v3/me", 1))); problems == nil ||
+		!strings.Contains(problems.Error(), "integrations/crm/integration.yml") {
+		t.Errorf("a problem names the file: %v", problems)
+	}
+	for want, content := range map[string]string{
+		"the folder is named after the integration": strings.Replace(crmFile, "name: crm", "name: sales", 1),
+		"reads through other":                       strings.Replace(crmFile, "runtime: python3", "runtime: python3\n    integration: other", 1),
+		"kind":                                      strings.Replace(crmFile, "kind: read", "kind: write", 1),
+	} {
+		_, problems := pkg.Load(folder(content))
+		if problems == nil || !strings.Contains(problems.Error(), want) {
+			t.Errorf("%s: %v", want, problems)
+		}
+	}
+	m := folder(crmFile)
+	delete(m, "integrations/crm/integration.yml")
+	if _, problems := pkg.Load(m); problems == nil || !strings.Contains(problems.Error(), "holds integration.yml") {
+		t.Errorf("a folder without the file: %v", problems)
+	}
+}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/url"
+	"path"
 	"regexp"
 	"slices"
 	"sort"
@@ -97,12 +98,67 @@ func UnderPrefix(path, prefix string) bool {
 }
 
 // checkIntegrations checks spec.integrations and the functions that name one.
+// IntegrationsDir holds an integration per folder: integrations/<name>/integration.yml with the integration
+// and its functions, notes beside it. A package keeps an integration whole in one place – the agent that
+// writes it, and later a catalog, do not touch agent.yml.
+const IntegrationsDir = "integrations"
+
+// integrationFile is integrations/<name>/integration.yml.
+type integrationFile struct {
+	Integration Integration `json:"integration"`
+	Functions   []Function  `json:"functions,omitempty"`
+}
+
+// loadIntegrationFiles adds the integration of each folder of integrations/ and its functions to the spec
+// of the agent, as if agent.yml declared them; the checks of integrations and functions take them from there.
+func loadIntegrationFiles(fsys fs.FS, p *Package, ps *Problems) {
+	entries, err := fs.ReadDir(fsys, IntegrationsDir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		file := path.Join(IntegrationsDir, e.Name(), "integration.yml")
+		if _, err := fs.Stat(fsys, file); err != nil {
+			ps.add(path.Join(IntegrationsDir, e.Name()), "an integration folder holds integration.yml")
+			continue
+		}
+		var f integrationFile
+		if !readDoc(fsys, file, "Integration", &f, ps) {
+			continue
+		}
+		if f.Integration.Name != e.Name() {
+			ps.add(file, "integration %s lies in the folder %s: the folder is named after the integration", f.Integration.Name, e.Name())
+			continue
+		}
+		spec := &p.Agent.Spec
+		spec.Integrations = append(spec.Integrations, f.Integration)
+		if p.IntegrationFiles == nil {
+			p.IntegrationFiles = map[string]string{}
+		}
+		p.IntegrationFiles[f.Integration.Name] = file
+		for _, fn := range f.Functions {
+			if fn.Integration != "" && fn.Integration != f.Integration.Name {
+				ps.add(file, "function %s reads through %s: a function of this file reads through %s", fn.Name, fn.Integration, f.Integration.Name)
+				continue
+			}
+			fn.Integration = f.Integration.Name
+			spec.Functions = append(spec.Functions, fn)
+		}
+	}
+}
+
 func checkIntegrations(fsys fs.FS, p *Package, ps *Problems) {
 	spec := &p.Agent.Spec
 	byName := map[string]*Integration{}
 	for i := range spec.Integrations {
 		in := &spec.Integrations[i]
 		where := fmt.Sprintf("agent.yml spec.integrations[%d]", i)
+		if f := p.IntegrationFiles[in.Name]; f != "" {
+			where = f
+		}
 		if !integrationName.MatchString(in.Name) {
 			ps.add(where, "integration name %q: lower-case letters, digits and _, starting with a letter, at most 32", in.Name)
 			continue
