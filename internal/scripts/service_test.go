@@ -121,6 +121,20 @@ func scope(agent string) driver.ToolScope {
 	return driver.ToolScope{Agent: agent, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}
 }
 
+// waitCalls waits until n calls are in state: a test that sleeps instead races the queue under load.
+func waitCalls(t *testing.T, pool *pgxpool.Pool, state string, n int) {
+	t.Helper()
+	end := time.Now().Add(10 * time.Second)
+	for time.Now().Before(end) {
+		var got int
+		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM script_calls WHERE state = $1`, state).Scan(&got); err == nil && got >= n {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("no %d calls %s", n, state)
+}
+
 func waitRunner(t *testing.T, svc *scripts.Service, n int) {
 	t.Helper()
 	end := time.Now().Add(5 * time.Second)
@@ -248,15 +262,15 @@ func TestFairOrder(t *testing.T) {
 	}
 	wg.Add(1)
 	go call(agentA, `"a0"`) // taken first: the runner holds it at the gate
-	time.Sleep(300 * time.Millisecond)
+	waitCalls(t, pool, "running", 1)
 	for i := 1; i <= 4; i++ {
 		wg.Add(1)
 		go call(agentA, `"a`+string(rune('0'+i))+`"`)
-		time.Sleep(20 * time.Millisecond)
+		waitCalls(t, pool, "queued", i) // queued one by one: their order is the order of creation
 	}
 	wg.Add(1)
 	go call(agentB, `"b"`)
-	time.Sleep(300 * time.Millisecond)
+	waitCalls(t, pool, "queued", 5)
 	for i := 0; i < 6; i++ {
 		gate <- struct{}{}
 	}
