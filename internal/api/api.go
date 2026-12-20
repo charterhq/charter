@@ -35,6 +35,7 @@ import (
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/skills"
 	"github.com/charterhq/charter/internal/telemetry"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/webui"
 )
 
@@ -103,7 +104,7 @@ type Server struct {
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.Pool.Ping(r.Context()); err != nil {
+		if err := s.Pool.Ping(tenant.Infra(r.Context())); err != nil {
 			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
 			return
 		}
@@ -280,10 +281,14 @@ func (s *Server) serviceAccount(ctx context.Context) (uuid.UUID, uuid.UUID, erro
 }
 
 // auth lets in a bearer token (a system) or a session cookie (a person). A cookie request that
-// changes something must come from the UI's own origin.
+// changes something must come from the UI's own origin. The request then works in the organization of
+// its caller: every query of it reads that organization only (spec 022).
 func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		with := func(c Caller) { next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), ctxKey{}, c))) }
+		r = r.WithContext(callerCtx(r.Context()))
+		with := func(c Caller) {
+			next.ServeHTTP(w, r.WithContext(tenant.With(context.WithValue(r.Context(), ctxKey{}, c), c.Org)))
+		}
 		if tok, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer "); ok {
 			for t, name := range s.Tokens {
 				if subtle.ConstantTimeCompare([]byte(t), []byte(tok)) == 1 {

@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -29,8 +30,11 @@ const (
 	validationPrefix       = "validation: "
 )
 
+// stepArgs is the next step of a run. Org is the organization of the run: the job reads the run in it,
+// and a run of another organization is not found (a job queued before 022 has none: the default).
 type stepArgs struct {
-	RunID string `json:"run_id"`
+	RunID string    `json:"run_id"`
+	Org   uuid.UUID `json:"org"`
 }
 
 func (stepArgs) Kind() string { return "charter_run_step" }
@@ -38,7 +42,8 @@ func (stepArgs) Kind() string { return "charter_run_step" }
 func (stepArgs) InsertOpts() river.InsertOpts { return river.InsertOpts{MaxAttempts: stepMaxAttempts} }
 
 type deadlineArgs struct {
-	WaitID string `json:"wait_id"`
+	WaitID string    `json:"wait_id"`
+	Org    uuid.UUID `json:"org"`
 }
 
 func (deadlineArgs) Kind() string { return "charter_wait_deadline" }
@@ -99,9 +104,9 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	var env, scn, ids, conn []byte
 	// the subject of the run's actions is read only when the points ask or events go out: the open
 	// build without subscribers spends no join on a step
-	subject, subjectJoin := `'00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
+	subject, subjectJoin := `r.org_id, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
 	if e.points.Checks() || e.points.Subscribed() {
-		subject = `a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)`
+		subject = `r.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)`
 		subjectJoin = `JOIN agents a ON a.name = r.agent`
 	}
 	err := e.pool.QueryRow(ctx, `
@@ -206,7 +211,11 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	if err != nil {
 		return river.JobCancel(err)
 	}
+	ctx = tenant.With(ctx, tenant.JobOrg(job.Args.Org))
 	r, err := e.load(ctx, id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return river.JobCancel(fmt.Errorf("run %s is not in organization %s", id, tenant.JobOrg(job.Args.Org)))
+	}
 	if err != nil {
 		return err
 	}
@@ -792,7 +801,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		if err := e.emitWait(ctx, tx, r, waitID); err != nil {
 			return outcome{}, err
 		}
-		if _, err := e.client.InsertTx(ctx, tx, deadlineArgs{WaitID: waitID.String()},
+		if _, err := e.client.InsertTx(ctx, tx, deadlineArgs{WaitID: waitID.String(), Org: r.Org},
 			&river.InsertOpts{ScheduledAt: deadline}); err != nil {
 			return outcome{}, err
 		}
@@ -1154,6 +1163,7 @@ type deadlineWorker struct {
 // Work applies the timeout outcome if the wait is still open.
 func (w *deadlineWorker) Work(ctx context.Context, job *river.Job[deadlineArgs]) error {
 	e := w.e
+	ctx = tenant.With(ctx, tenant.JobOrg(job.Args.Org))
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err

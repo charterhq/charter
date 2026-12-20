@@ -26,6 +26,7 @@ import (
 	"golang.org/x/oauth2"
 
 	"github.com/charterhq/charter/internal/account"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // People log in through an OpenID Connect provider (Keycloak) with the code flow and PKCE; the core
@@ -397,6 +398,10 @@ func (s *Server) setCookie(w http.ResponseWriter, value string, ttl time.Duratio
 	http.SetCookie(w, &http.Cookie{Name: sessionCookie, Value: value, Path: s.OIDC.CookiePath, MaxAge: int(ttl.Seconds()),
 		HttpOnly: true, Secure: s.OIDC.secure(), SameSite: http.SameSiteLaxMode})
 }
+
+// callerCtx is the context a request is in while its caller is found: the connection keeps its
+// label, since the organization of the request is what the lookup finds (spec 022).
+func callerCtx(ctx context.Context) context.Context { return tenant.Keep(ctx) }
 
 // errNoSession means the cookie names no live session.
 var errNoSession = errors.New("no session")

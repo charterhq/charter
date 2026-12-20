@@ -54,14 +54,11 @@ func (c *Counter) N() int64 { return c.n.Load() }
 func (c *Counter) Since(mark int64) int64 { return c.n.Load() - mark }
 
 // Counted opens another pool on the database of pool whose queries c counts; the test gives it to the
-// code under test (the main pool, the pool of the journal, or both with one Counter).
+// code under test (the main pool, the pool of the journal, or both with one Counter). The pool labels
+// its connections as pool does, and the labels are counted too.
 func Counted(t *testing.T, pool *pgxpool.Pool, c *Counter) *pgxpool.Pool {
 	t.Helper()
-	cfg, err := pgxpool.ParseConfig(pool.Config().ConnString())
-	if err != nil {
-		t.Fatal(err)
-	}
-	cfg.MaxConns = pool.Config().MaxConns
+	cfg := pool.Config().Copy()
 	cfg.ConnConfig.Tracer = c
 	counted, err := pgxpool.NewWithConfig(context.Background(), cfg)
 	if err != nil {

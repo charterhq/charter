@@ -13,25 +13,6 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 )
 
-// runSeen is the condition on run r for a scope, as access.AgentNameSeen: $1 the organization (NULL
-// when the scope sees everything), $2 the owners (NULL for the platform: every agent of the
-// organization).
-const runSeen = `($1::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $1::uuid AND ($2::uuid[] IS NULL OR owner_id = ANY($2::uuid[]))))`
-
-func scopeArgs(scope access.Scope) (any, any) {
-	if scope.Everything() {
-		return nil, nil
-	}
-	if scope.Platform() {
-		return scope.Org(), nil
-	}
-	owners := scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
-	return scope.Org(), owners
-}
-
 // RunItem is a run in the list of GET /v1/runs.
 type RunItem struct {
 	ID         string     `json:"id"`
@@ -48,11 +29,13 @@ type RunItem struct {
 
 // Runs is the latest runs the scope sees, newest first; agent and status narrow them.
 func (e *Engine) Runs(ctx context.Context, scope access.Scope, agent, status string, limit int) ([]RunItem, error) {
-	org, owners := scopeArgs(scope)
+	var a access.Args
+	seen := access.RowSeen("r", a.Arg, scope)
+	ag, st := a.Arg(agent), a.Arg(status)
 	rows, err := e.pool.Query(ctx, `
 		SELECT r.id, r.agent, r.scenario, r.connection, r.state, r.status, r.object_key, r.error, r.received_at, r.finished_at
-		FROM runs r WHERE `+runSeen+` AND ($3 = '' OR r.agent = $3) AND ($4 = '' OR r.status = $4)
-		ORDER BY r.received_at DESC LIMIT $5`, org, owners, agent, status, limit)
+		FROM runs r WHERE `+seen+` AND (`+ag+` = '' OR r.agent = `+ag+`) AND (`+st+` = '' OR r.status = `+st+`)
+		ORDER BY r.received_at DESC LIMIT `+a.Arg(limit), a...)
 	if err != nil {
 		return nil, err
 	}
@@ -73,13 +56,13 @@ func (e *Engine) Runs(ctx context.Context, scope access.Scope, agent, status str
 // scope is ErrRunNotFound, the same as one that does not exist; a service token sees the runs it
 // handed in.
 func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (json.RawMessage, error) {
-	org, owners := scopeArgs(scope)
 	// usage is what the columns of the run sum up, in the shape of driver.Usage
 	var u driver.Usage
+	a := access.Args{id, scope.Token()}
 	err := e.pool.QueryRow(ctx, `
 		SELECT tokens_in, tokens_out, tokens_cached, tokens_reasoning, tool_calls, tool_errors, cost, cost_unknown,
 		       model, provider, finish_reason
-		FROM runs r WHERE r.id = $3 AND (`+runSeen+` OR $4 <> '' AND r.accepted_token = $4)`, org, owners, id, scope.Token()).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens,
+		FROM runs r WHERE r.id = $1 AND (`+access.RowSeen("r", a.Arg, scope)+` OR $2 <> '' AND r.accepted_token = $2)`, a...).Scan(&u.InputTokens, &u.OutputTokens, &u.CachedTokens,
 		&u.ReasoningTokens, &u.ToolCalls, &u.ToolErrors, &u.Cost, &u.CostUnknown, &u.Model, &u.Provider, &u.FinishReason)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrRunNotFound
@@ -113,9 +96,9 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 // RunVisible says whether the scope sees run id: ErrRunNotFound when not. Rights come before the
 // state of the run: a finished run of someone else is not found, not finished.
 func (e *Engine) RunVisible(ctx context.Context, scope access.Scope, id uuid.UUID) error {
-	org, owners := scopeArgs(scope)
+	a := access.Args{id}
 	var ok bool
-	err := e.pool.QueryRow(ctx, `SELECT true FROM runs r WHERE r.id = $3 AND `+runSeen, org, owners, id).Scan(&ok)
+	err := e.pool.QueryRow(ctx, `SELECT true FROM runs r WHERE r.id = $1 AND `+access.RowSeen("r", a.Arg, scope), a...).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrRunNotFound
 	}

@@ -148,7 +148,7 @@ var likeEscaper = strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`)
 // searchRuns: a run whose id is q, at any age; of the last 30 days the runs whose object key, delivery
 // id or trace is q and, among the searchErrors newest failed ones, those whose error holds q, in
 // either case. Each field is read through its own
-// index (runs_object_idx agent by agent seen, deliveries_delivery_idx, runs_trace_idx, runs_error_idx);
+// index (runs_object_idx agent by agent seen, deliveries_delivery_idx, runs_trace_idx, runs_org_error_idx);
 // a run found by several fields says the first of them. The newest first, the error cut to 200
 // characters. The scope sees the runs of the agents it owns, as the journal; bodies of steps are not
 // searched.
@@ -163,14 +163,14 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	pid, pq, since, lim := qy.arg(id), qy.arg(q), qy.arg(time.Now().Add(-searchWindow)), qy.arg(searchLimit)
 	// ILIKE reads the errors twice as fast as strpos(lower()); q is escaped so % and _ are letters
 	like := qy.arg("%" + likeEscaper.Replace(q) + "%")
-	// the newest failed runs the scope sees: the platform reads runs_error_idx; an owner reads each of
+	// the newest failed runs the scope sees: the platform reads runs_org_error_idx; an owner reads each of
 	// its agents through runs_agent_idx, the cap shared between them, so the failed runs of the other
 	// agents are not read and thrown away
 	capN := qy.arg(searchErrors)
 	var failed string
 	if s.scope.Platform() {
 		failed = `SELECT r.id, r.received_at, r.error FROM runs r WHERE r.error <> '' AND r.received_at > ` + since + `
-		AND ` + access.AgentNameSeen("r.agent", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
+		AND ` + access.RowSeen("r", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
 	} else {
 		failed = `SELECT f.* FROM ` + agents + ` a, LATERAL (SELECT r.id, r.received_at, r.error FROM runs r
 			WHERE r.agent = a.name AND r.received_at > ` + since + ` AND r.error <> ''

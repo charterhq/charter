@@ -137,8 +137,9 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	}
 	id := uuid.New()
 	oid := o.ID
-	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: scenario, Env: env,
-		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
+	org, err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: scenario, Env: env,
+		EnvJSON: envJSON, ObjectID: &oid})
+	if err != nil {
 		return "", err
 	}
 	if err := e.emitRunStart(ctx, tx, id, o.Agent, &oid); err != nil {
@@ -150,7 +151,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	if err := runEvent(ctx, tx, o.ID, id, "", scenario, "accepted", "", ""); err != nil {
 		return "", err
 	}
-	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String()}, nil); err != nil {
+	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
 		return "", err
 	}
 	return id.String(), tx.Commit(ctx)

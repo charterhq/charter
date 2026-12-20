@@ -100,7 +100,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 
 	switch args[0] {
 	case "migrate":
-		return db.Migrate(ctx, pool)
+		return migrate(ctx, pool, url)
 	case "apply":
 		if len(args) < 2 {
 			return errors.New("usage: agentd apply <package-dir> [git-sha]")
@@ -109,7 +109,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if len(args) > 2 {
 			sha = args[2]
 		}
-		if err := db.Migrate(ctx, pool); err != nil {
+		if err := migrate(ctx, pool, url); err != nil {
 			return err
 		}
 		if err := loadOrgs(ctx, pool, points, log); err != nil {
@@ -152,7 +152,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 				log.Warn("CHARTER_PLATFORM names no API token: a person gets the platform role with agentctl accounts platform", "name", n)
 			}
 		}
-		if err := db.Migrate(ctx, pool); err != nil {
+		if err := migrate(ctx, pool, url); err != nil {
 			return err
 		}
 		if err := loadOrgs(ctx, pool, points, log); err != nil {
@@ -479,5 +479,44 @@ func loadOrgs(ctx context.Context, pool *pgxpool.Pool, points *entitlement.Point
 		return fmt.Errorf("organizations: %w", err)
 	}
 	points.WithOrgs(orgs)
+	return nil
+}
+
+// migrate brings the schema up before the core works (spec 022). With CHARTER_MIGRATE_DATABASE_URL the
+// owner of the schema migrates through a short pool of its own and gives the role of url (the core)
+// what it needs; the core never owns the tables, so the policies of organizations hold it. Without it
+// the role of url migrates, as before 022, when it owns the schema; a role that does not and finds a
+// migration pending stops the start.
+func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
+	if owner := config.Env("CHARTER_MIGRATE_DATABASE_URL"); owner != "" {
+		app, err := pgxpool.ParseConfig(url)
+		if err != nil {
+			return fmt.Errorf("CHARTER_DATABASE_URL: %w", err)
+		}
+		op, err := db.Open(ctx, owner, 0)
+		if err != nil {
+			return fmt.Errorf("CHARTER_MIGRATE_DATABASE_URL: %w", err)
+		}
+		defer op.Close()
+		if err := db.Migrate(ctx, op); err != nil {
+			return err
+		}
+		return db.Grant(ctx, op, app.ConnConfig.User)
+	}
+	owns, err := db.OwnsSchema(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if owns {
+		return db.Migrate(ctx, pool)
+	}
+	pending, err := db.Pending(ctx, pool)
+	if err != nil {
+		return err
+	}
+	if pending {
+		return errors.New("the role of CHARTER_DATABASE_URL does not own the schema and migrations are pending: " +
+			"set CHARTER_MIGRATE_DATABASE_URL to the owner of the schema (README, Roles of the database)")
+	}
 	return nil
 }

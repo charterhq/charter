@@ -4,10 +4,14 @@ package db
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"strings"
+	"sync/atomic"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
 	"github.com/pressly/goose/v3"
@@ -15,11 +19,24 @@ import (
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
 	"github.com/riverqueue/river/rivermigrate"
 
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/migrations"
 )
 
+// ErrNoOrganization is a query without the organization of its work, refused in the strict mode
+// (CHARTER_TENANT_STRICT=1, tests and CI): outside it the database takes the only organization.
+var ErrNoOrganization = errors.New("charter: no organization in context")
+
+// unlabeled counts the connections handed to work without a label: in the strict mode each would
+// have failed.
+var unlabeled atomic.Int64
+
+// Unlabeled is how many times a connection went to work without the organization of the work.
+func Unlabeled() int64 { return unlabeled.Load() }
+
 // Open connects to PostgreSQL and checks the connection. The pool has at least atLeast connections
-// unless the URL sets pool_max_conns; 0 keeps the default of pgxpool.
+// unless the URL sets pool_max_conns; 0 keeps the default of pgxpool. A connection carries the
+// organization of the context of its work (Label).
 func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -28,11 +45,12 @@ func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 	if !strings.Contains(url, "pool_max_conns") && int32(atLeast) > cfg.MaxConns {
 		cfg.MaxConns = int32(atLeast)
 	}
+	Label(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-	if err := pool.Ping(ctx); err != nil {
+	if err := pool.Ping(tenant.Infra(ctx)); err != nil {
 		pool.Close()
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
@@ -47,6 +65,7 @@ func OpenJournal(ctx context.Context, url string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("open journal pool: %w", err)
 	}
 	cfg.MaxConns = 4
+	Label(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open journal pool: %w", err)
@@ -54,9 +73,73 @@ func OpenJournal(ctx context.Context, url string) (*pgxpool.Pool, error) {
 	return pool, nil
 }
 
-// Migrate applies the River queue schema and the core schema.
+// labelKey keeps on a connection the label it carries now: the pool sets it again only when the
+// work of the next query has another one.
+const labelKey = "charter.label"
+
+type setting struct{ org, mode string }
+
+// Label makes the pool of cfg set the organization of the context of a query on its connection
+// (tenant.With, tenant.System) before handing it out: one set_config when the label differs from the
+// one the connection carries, nothing when it is the same. A context without a label clears it, and
+// the database then takes the only organization; CHARTER_TENANT_STRICT=1 refuses it instead.
+func Label(cfg *pgxpool.Config) {
+	strict := os.Getenv("CHARTER_TENANT_STRICT") == "1"
+	cfg.PrepareConn = func(ctx context.Context, conn *pgx.Conn) (bool, error) {
+		l, ok := tenant.From(ctx)
+		if ok && l.Keep() {
+			return true, nil
+		}
+		if !ok {
+			unlabeled.Add(1)
+			if strict {
+				return true, ErrNoOrganization
+			}
+		}
+		want := setting{}
+		switch {
+		case l.System:
+			want.mode = "system"
+		case ok:
+			want.org = l.Org.String()
+		}
+		data := conn.PgConn().CustomData()
+		if cur, _ := data[labelKey].(setting); cur == want {
+			return true, nil
+		}
+		// the simple protocol: one round trip, no statement to prepare
+		if _, err := conn.Exec(ctx, `SELECT set_config('charter.org', $1, false), set_config('charter.mode', $2, false)`,
+			pgx.QueryExecModeSimpleProtocol, want.org, want.mode); err != nil {
+			return false, fmt.Errorf("label the connection: %w", err)
+		}
+		data[labelKey] = want
+		return true, nil
+	}
+}
+
+// Unlabel is a copy of the config of pool without the label of connections: the pool of the queue,
+// whose tables belong to no organization.
+func Unlabel(pool *pgxpool.Pool) *pgxpool.Config {
+	cfg := pool.Config().Copy()
+	cfg.PrepareConn = nil
+	return cfg
+}
+
+// Migrate applies the River queue schema and the core schema. It migrates over every organization:
+// its own short pool sets charter.mode = 'system' on each connection.
 func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
-	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	cfg := Unlabel(pool)
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	cfg.ConnConfig.RuntimeParams["charter.mode"] = "system"
+	cfg.MinConns = 0
+	owner, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return fmt.Errorf("migration pool: %w", err)
+	}
+	defer owner.Close()
+	migrator, err := rivermigrate.New(riverpgxv5.New(owner), nil)
 	if err != nil {
 		return fmt.Errorf("river migrator: %w", err)
 	}
@@ -64,7 +147,7 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 		return fmt.Errorf("river migrate: %w", err)
 	}
 
-	sqlDB := stdlib.OpenDBFromPool(pool)
+	sqlDB := stdlib.OpenDBFromPool(owner)
 	defer func(d *sql.DB) { _ = d.Close() }(sqlDB)
 	provider, err := NewProvider(sqlDB, migrations.FS)
 	if err != nil {
@@ -72,6 +155,83 @@ func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
 	}
 	if _, err := provider.Up(ctx); err != nil {
 		return fmt.Errorf("core migrate: %w", err)
+	}
+	return nil
+}
+
+// Pending says whether the core schema or the queue has migrations to apply.
+func Pending(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	ctx = tenant.Infra(ctx)
+	migrator, err := rivermigrate.New(riverpgxv5.New(pool), nil)
+	if err != nil {
+		return false, fmt.Errorf("river migrator: %w", err)
+	}
+	have, err := migrator.ExistingVersions(ctx)
+	if err != nil {
+		return true, nil // no table of the queue yet
+	}
+	if len(have) < len(migrator.AllVersions()) {
+		return true, nil
+	}
+	sqlDB := stdlib.OpenDBFromPool(pool)
+	defer func(d *sql.DB) { _ = d.Close() }(sqlDB)
+	provider, err := NewProvider(sqlDB, migrations.FS)
+	if err != nil {
+		return false, err
+	}
+	pending, err := provider.HasPending(ctx)
+	if err != nil {
+		return true, nil // no table of versions yet
+	}
+	return pending, nil
+}
+
+// OwnsSchema says whether the role of pool may migrate: a superuser, the owner of the table of
+// versions of the core, or anyone on an empty database (its first migration makes it the owner).
+func OwnsSchema(ctx context.Context, pool *pgxpool.Pool) (bool, error) {
+	var owns bool
+	err := pool.QueryRow(tenant.Infra(ctx), `
+		SELECT (SELECT rolsuper FROM pg_roles WHERE rolname = current_user)
+		    OR coalesce((SELECT tableowner = current_user FROM pg_tables
+		                 WHERE schemaname = current_schema() AND tablename = 'goose_db_version'), true)`).Scan(&owns)
+	return owns, err
+}
+
+// Grant gives role app what the core does with the schema the role of pool owns: rows of every table,
+// the sequences, the functions charter_* of the policies, and the same for what later migrations
+// create. Idempotent: it runs after every migration. Nothing when app is the role of pool.
+func Grant(ctx context.Context, pool *pgxpool.Pool, app string) error {
+	ctx = tenant.Infra(ctx)
+	var owner string
+	if err := pool.QueryRow(ctx, `SELECT current_user`).Scan(&owner); err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	if app == "" || app == owner {
+		return nil
+	}
+	rows, err := pool.Query(ctx, `SELECT p.oid::regprocedure::text FROM pg_proc p
+		WHERE p.pronamespace = current_schema()::regnamespace AND p.proname LIKE 'charter\_%' ORDER BY 1`)
+	if err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	funcs, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	role, own := pgx.Identifier{app}.Sanitize(), pgx.Identifier{owner}.Sanitize()
+	stmts := []string{
+		`GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ` + role,
+		`GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO ` + role,
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + own + ` IN SCHEMA public GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO ` + role,
+		`ALTER DEFAULT PRIVILEGES FOR ROLE ` + own + ` IN SCHEMA public GRANT USAGE, SELECT ON SEQUENCES TO ` + role,
+	}
+	if len(funcs) > 0 {
+		stmts = append(stmts, `GRANT EXECUTE ON FUNCTION `+strings.Join(funcs, ", ")+` TO `+role)
+	}
+	for _, s := range stmts {
+		if _, err := pool.Exec(ctx, s); err != nil {
+			return fmt.Errorf("grant to %s: %w", app, err)
+		}
 	}
 	return nil
 }

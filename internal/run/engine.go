@@ -75,15 +75,21 @@ type Config struct {
 // for them.
 const DefaultWorkers = 20
 
+// queueConns is the size of the pool of River: fetching, completing and the leader, not the steps.
+const queueConns = 4
+
 // Engine owns runs: it accepts launches, drives the state machine and resolves waits.
 type Engine struct {
 	points *entitlement.Points
 	pool   *pgxpool.Pool
 	drv    driver.Set
 	client *river.Client[pgx.Tx]
-	log    *slog.Logger
-	tel    *telemetry.Exporter
-	now    func() time.Time
+	// queue is the pool of River: its tables belong to no organization, so its connections carry no
+	// label; a job goes in through a transaction of pool (InsertTx)
+	queue *pgxpool.Pool
+	log   *slog.Logger
+	tel   *telemetry.Exporter
+	now   func() time.Time
 
 	lookback time.Duration
 	loc      *time.Location
@@ -227,7 +233,15 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
 
-	client, err := river.NewClient(riverpgxv5.New(pool), &river.Config{
+	qcfg := pool.Config().Copy()
+	qcfg.PrepareConn = nil // as db.Unlabel
+	qcfg.MaxConns, qcfg.MinConns = queueConns, 0
+	queue, err := pgxpool.NewWithConfig(context.Background(), qcfg)
+	if err != nil {
+		return nil, fmt.Errorf("queue pool: %w", err)
+	}
+	e.queue = queue
+	client, err := river.NewClient(riverpgxv5.New(queue), &river.Config{
 		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}},
 		Workers:              workers,
 		FetchPollInterval:    cfg.FetchPollInterval,
@@ -240,6 +254,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 		RetryPolicy:  cfg.RetryPolicy,
 	})
 	if err != nil {
+		queue.Close()
 		return nil, fmt.Errorf("river client: %w", err)
 	}
 	e.client = client
@@ -270,10 +285,18 @@ func (e *Engine) Start(ctx context.Context) error {
 func (e *Engine) RescueAfter() time.Duration { return e.rescueAfter }
 
 // Stop waits for running steps to finish.
-func (e *Engine) Stop(ctx context.Context) error { return e.client.Stop(ctx) }
+func (e *Engine) Stop(ctx context.Context) error {
+	err := e.client.Stop(ctx)
+	e.queue.Close()
+	return err
+}
 
 // StopAndCancel cancels running steps; they are retried by the next engine.
-func (e *Engine) StopAndCancel(ctx context.Context) error { return e.client.StopAndCancel(ctx) }
+func (e *Engine) StopAndCancel(ctx context.Context) error {
+	err := e.client.StopAndCancel(ctx)
+	e.queue.Close()
+	return err
+}
 
 // Accept creates a run for a launch. A repeated delivery returns the existing run, to a caller that
 // sees it. A launch through the API (env.Intake) is checked before anything of the agent is read.
@@ -328,8 +351,9 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 
 	id := uuid.New()
-	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
-		EnvJSON: envJSON, IdemKey: idempotencyKey(agent, scenario, env), ObjectID: objectID(env)}); err != nil {
+	org, err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
+		EnvJSON: envJSON, IdemKey: idempotencyKey(agent, scenario, env), ObjectID: objectID(env)})
+	if err != nil {
 		return "", false, err
 	}
 	if env.Denied == nil {
@@ -365,7 +389,7 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 			return "", false, err
 		}
 	}
-	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String()}, nil); err != nil {
+	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
 		return "", false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -485,6 +509,10 @@ func hasTrigger(p Package, c Connection, typ, source string) bool {
 // Converse takes a message for an agent: the connection must bind the source, the author must be
 // allowed, the source must start exactly one scenario.
 func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool, error) {
+	ctx, err := e.inAgentOrg(ctx, m.Agent)
+	if err != nil {
+		return "", false, err
+	}
 	return e.converse(ctx, nil, m, Object{})
 }
 
@@ -584,6 +612,10 @@ func Fingerprint(action json.RawMessage) (string, error) {
 // A publication of a package is not confirmed from a chat: who confirms and the summary are checked
 // only in the UI and the API.
 func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	ctx, err := e.inWaitOrg(ctx, waitID)
+	if err != nil {
+		return err
+	}
 	if approve {
 		builtin, err := e.waitBuiltin(ctx, waitID)
 		if err != nil {
@@ -848,7 +880,8 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 	if err != nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `
+	var org uuid.UUID
+	err = tx.QueryRow(ctx, `
 		UPDATE runs
 		SET state = $3,
 		    status = CASE WHEN $4 <> '' THEN $4 ELSE status END,
@@ -858,12 +891,13 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 		        FROM waits w WHERE w.run_id = $1 AND w.kind = 'approval' ORDER BY w.created_at DESC LIMIT 1), 0) ELSE 0 END,
 		    state_changed_at = now(),
 		    updated_at = now()
-		WHERE id = $1 AND state = $2`, runID, from, to, status, errText)
+		WHERE id = $1 AND state = $2
+		RETURNING org_id`, runID, from, to, status, errText).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errStale
+	}
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return errStale
 	}
 	if from == Approving {
 		if err := waitClosedEvent(ctx, tx, runID); err != nil {
@@ -885,7 +919,7 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 	if to == Done {
 		return e.emitRunDone(ctx, tx, runID)
 	}
-	_, err = e.client.InsertTx(ctx, tx, stepArgs{RunID: runID.String()}, nil)
+	_, err = e.client.InsertTx(ctx, tx, stepArgs{RunID: runID.String(), Org: org}, nil)
 	return err
 }
 
@@ -926,23 +960,26 @@ type newRun struct {
 
 // insertRun inserts a run in accepted with the open row of that stage. Its results are declared when
 // the scenario of its version names any.
-func insertRun(ctx context.Context, tx pgx.Tx, n newRun) error {
-	if _, err := tx.Exec(ctx, `
+// insertRun writes the run and its first stage and says its organization: the one of the work.
+func insertRun(ctx context.Context, tx pgx.Tx, n newRun) (uuid.UUID, error) {
+	var org uuid.UUID
+	if err := tx.QueryRow(ctx, `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
 		                  state, received_at, object_id, trigger_type, shadow, accepted_token, accepted_account,
 		                  steps, state_changed_at, outcomes_declared, trace_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, now(),
 		        coalesce((SELECT jsonb_array_length(package -> 'scenarios' -> $4::text -> 'outcomes') > 0
-		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false), $16)`,
+		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false), $16)
+		RETURNING org_id`,
 		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
 		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow, acceptedToken(n.Env.Intake), acceptedAccount(n.Env.Intake),
-		n.Env.Trace.TraceID); err != nil {
-		return err
+		n.Env.Trace.TraceID).Scan(&org); err != nil {
+		return uuid.Nil, err
 	}
 	_, err := tx.Exec(ctx, `
 		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
 		VALUES ($1, $2, 1, 1, 'running', now(), NULL)`, n.ID, Accepted)
-	return err
+	return org, err
 }
 
 // objectID is the run's business object of the core, if any.

@@ -17,10 +17,24 @@ import (
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
-// New skips the test without CHARTER_TEST_DATABASE_URL.
+// AppRole is the role tests work under: neither a superuser nor the owner of the schema, so the
+// policies of the tables of an organization hold for it as for the core of a pool (spec 022).
+const AppRole = "charter_test_app"
+
+// New is a migrated database of its own for the test, under AppRole; it skips the test without
+// CHARTER_TEST_DATABASE_URL.
 func New(t *testing.T) *pgxpool.Pool {
+	t.Helper()
+	pool, _ := NewOwned(t)
+	return pool
+}
+
+// NewOwned is New with the pool of the owner of the schema too: what migrations and the tests of
+// migrations do (a superuser, the admin of CHARTER_TEST_DATABASE_URL).
+func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 	t.Helper()
 	base := os.Getenv("CHARTER_TEST_DATABASE_URL")
 	if base == "" {
@@ -29,6 +43,10 @@ func New(t *testing.T) *pgxpool.Pool {
 	ctx := context.Background()
 	admin, err := db.Open(ctx, base, 0)
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := appRole(ctx, admin); err != nil {
+		admin.Close()
 		t.Fatal(err)
 	}
 	name := fmt.Sprintf("charter_test_%d", rand.Uint64())
@@ -40,19 +58,58 @@ func New(t *testing.T) *pgxpool.Pool {
 		t.Fatal(err)
 	}
 	u.Path = "/" + name
-	pool, err := db.Open(ctx, u.String(), run.DefaultWorkers+5)
+	owner, err = db.Open(ctx, u.String(), 0)
 	if err != nil {
 		t.Fatal(err)
 	}
+	u.User = url.UserPassword(AppRole, AppRole)
 	t.Cleanup(func() {
-		pool.Close()
+		if app != nil {
+			app.Close()
+		}
+		owner.Close()
 		_, _ = admin.Exec(context.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		admin.Close()
 	})
-	if err := db.Migrate(ctx, pool); err != nil {
+	if err := db.Migrate(ctx, owner); err != nil {
 		t.Fatal(err)
 	}
-	return pool
+	if err := db.Grant(ctx, owner, AppRole); err != nil {
+		t.Fatal(err)
+	}
+	if app, err = db.Open(ctx, u.String(), run.DefaultWorkers+5); err != nil {
+		t.Fatal(err)
+	}
+	return app, owner
+}
+
+// appRole makes AppRole once per cluster: packages of tests start in parallel, so under a lock.
+func appRole(ctx context.Context, admin *pgxpool.Pool) error {
+	tx, err := admin.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('charter-test-app-role'))`); err != nil {
+		return err
+	}
+	var exists bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = $1)`, AppRole).Scan(&exists); err != nil {
+		return err
+	}
+	if !exists {
+		if _, err := tx.Exec(ctx, `CREATE ROLE `+AppRole+` LOGIN PASSWORD '`+AppRole+`'`); err != nil {
+			return fmt.Errorf("create role %s: %w", AppRole, err)
+		}
+	}
+	return tx.Commit(ctx)
+}
+
+// Ctx is a context of work in organization org: what a test that has two organizations passes to the
+// code under test.
+func Ctx(t *testing.T, org uuid.UUID) context.Context {
+	t.Helper()
+	return tenant.With(context.Background(), org)
 }
 
 // Account makes the account of a person who logged in with issuer and subject.

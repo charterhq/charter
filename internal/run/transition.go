@@ -158,8 +158,9 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	}
 	id := uuid.New()
 	oid := o.ID
-	if err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: TransitionPrefix + to, Env: env,
-		EnvJSON: envJSON, ObjectID: &oid}); err != nil {
+	org, err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: o.Agent, Scenario: TransitionPrefix + to, Env: env,
+		EnvJSON: envJSON, ObjectID: &oid})
+	if err != nil {
 		return "", err
 	}
 	if err := e.emitRunStart(ctx, tx, id, o.Agent, &oid); err != nil {
@@ -168,7 +169,7 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	if err := writeAudit(ctx, tx, who, "object.transition", o.ID.String(), map[string]any{"from": o.Stage, "to": to, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}
-	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String()}, nil); err != nil {
+	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
 		return "", err
 	}
 	return id.String(), tx.Commit(ctx)

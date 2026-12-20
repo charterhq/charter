@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // isolationPending are the routes of the classes own, agent and object the matrix does not call, with
@@ -259,13 +260,17 @@ func TestIsolationMatrix(t *testing.T) {
 
 	// spec 021: john, carol and john's agents move to another organization. The platform of the default
 	// one is then someone else: the canonical 404 by id, an answer without john's data by filter.
+	// The runs of the agents go with them (spec 022: a run is of an organization by its own column);
+	// two organizations, so the move works over every organization.
 	other := uuid.New()
+	sys := tenant.System(ctx, tenant.Installation)
 	for _, q := range []string{
-		`INSERT INTO organizations (id, name) VALUES ($1, 'other')`,
+		`INSERT INTO organizations (id, name, slug) VALUES ($1, 'other', 'other')`,
 		`UPDATE agents SET org_id = $1 WHERE name IN ('b-demo', 'b-obj')`,
+		`UPDATE runs SET org_id = $1 WHERE agent IN ('b-demo', 'b-obj')`,
 		`UPDATE organization_members SET org_id = $1 WHERE account_id IN (SELECT id FROM accounts WHERE username IN ('john.roe', 'carol'))`,
 	} {
-		if _, err := e.pool.Exec(ctx, q, other); err != nil {
+		if _, err := e.pool.Exec(sys, q, other); err != nil {
 			t.Fatal(err)
 		}
 	}

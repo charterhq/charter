@@ -172,7 +172,7 @@ func (q *query) arg(v any) string {
 func (f Filter) where(q *query, stuck []string, skip string) string {
 	conds := []string{"r.received_at >= " + q.arg(f.From), "r.received_at < " + q.arg(f.To)}
 	if f.scope != nil {
-		conds = append(conds, access.AgentNameSeen("r.agent", q.arg, *f.scope))
+		conds = append(conds, access.RowSeen("r", q.arg, *f.scope))
 	}
 	keys := make([]string, 0, len(fields))
 	for k := range fields {

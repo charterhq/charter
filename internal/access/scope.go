@@ -114,6 +114,28 @@ func AgentNameSeen(col string, arg func(any) string, s Scope) string {
 	return col + " IN (SELECT sa.name FROM agents sa WHERE " + AgentSeen("sa", arg, s) + ")"
 }
 
+// RowSeen is the SQL condition over the rows aliased a of a table of an organization (org_id and
+// agent columns: runs) that the scope sees: the platform the rows of its organization, by the
+// organization of the row itself, so the index with org_id first serves it (spec 022); an account the
+// rows of the agents it owns in its organization; a service token none. The policy of the table holds
+// the same line behind it.
+//
+// The rows of an owner go by the agents alone: with org_id = $org beside them the planner takes the
+// index of the organization for the whole window instead of the few agents (10 times slower, bench.md
+// of 022). While a name of an agent is unique in the installation the agents are of the organization
+// already; when it is unique in an organization only (S2), the key of the agent carries org_id.
+func RowSeen(a string, arg func(any) string, s Scope) string {
+	if s.org == uuid.Nil || !s.platform && len(s.owners) == 0 {
+		return "false"
+	}
+	org := arg(s.org)
+	if s.platform {
+		return "(" + a + ".org_id = " + org + "::uuid)"
+	}
+	return "(" + a + ".agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = " + org +
+		"::uuid AND sa.owner_id = ANY(" + arg(slices.Clone(s.owners)) + "::uuid[])))"
+}
+
 // Args numbers the values of a query: arg appends a value and returns its placeholder.
 type Args []any
 

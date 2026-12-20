@@ -2,11 +2,13 @@ package journal
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // LiveRun is what the freshest running run of a scenario does now (spec 012, FR-003a): words of the
@@ -33,16 +35,9 @@ type LiveCall struct {
 func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (map[string]*LiveRun, map[string]*time.Time, error) {
 	live := map[string]*LiveRun{}
 	last := map[string]*time.Time{}
-	var org any = s.scope.Org()
-	if s.scope.Everything() {
-		org = nil
-	}
-	platform, owners := s.scope.Platform(), s.scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
-	// the scope as a condition on runs r: $2 organization (NULL: everything), $3 platform, $4 owners (access.AgentSeen)
-	const seen = `($2::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $2::uuid AND ($3 OR owner_id = ANY($4::uuid[]))))`
+	// $1 the agent, then the scope as a condition on runs r
+	args := access.Args{agent}
+	seen := access.RowSeen("r", args.Arg, s.scope)
 	err := s.j.read(ctx, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT DISTINCT ON (r.scenario) r.scenario, r.id::text, r.state,
@@ -52,7 +47,7 @@ func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (ma
 			LEFT JOIN LATERAL (SELECT s.name FROM run_steps s WHERE s.run_id = r.id AND s.kind IN ('tool_call', 'action')
 			                   ORDER BY s.seq DESC LIMIT 1) c ON true
 			WHERE r.agent = $1 AND r.state <> 'done' AND `+seen+`
-			ORDER BY r.scenario, r.received_at DESC`, agent, org, platform, owners)
+			ORDER BY r.scenario, r.received_at DESC`, args...)
 		if err != nil {
 			return err
 		}
@@ -84,10 +79,12 @@ func (s *Scoped) Live(ctx context.Context, agent string, scenarios []string) (ma
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		withScenarios := slices.Clone(args)
+		names := withScenarios.Arg(scenarios)
 		rows, err = tx.Query(ctx, `
-			SELECT n.name, lr.received_at FROM unnest($5::text[]) n(name)
+			SELECT n.name, lr.received_at FROM unnest(`+names+`::text[]) n(name)
 			LEFT JOIN LATERAL (SELECT r.received_at FROM runs r WHERE r.agent = $1 AND r.scenario = n.name AND `+seen+`
-			                   ORDER BY r.received_at DESC LIMIT 1) lr ON true`, agent, org, platform, owners, scenarios)
+			                   ORDER BY r.received_at DESC LIMIT 1) lr ON true`, withScenarios...)
 		if err != nil {
 			return err
 		}

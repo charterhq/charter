@@ -10,6 +10,7 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Intake is who hands a run in through the API: the scope of the caller and the name of its bearer
@@ -26,6 +27,46 @@ var (
 	// ErrDuplicateUnseen means a delivery repeats one the caller does not see: its run is not told.
 	ErrDuplicateUnseen = errors.New("not found")
 )
+
+// inAgentOrg is ctx in the organization of agent: a message from a channel comes without a caller, so
+// it works in the organization of the agent it is for, found over every organization by the row of the
+// agent. A context that has its organization (a request of the API) keeps it; an agent that is not
+// there leaves ctx as it is, and the work finds nothing.
+func (e *Engine) inAgentOrg(ctx context.Context, agent string) (context.Context, error) {
+	if _, ok := tenant.From(ctx); ok {
+		return ctx, nil
+	}
+	var org uuid.UUID
+	err := e.pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT org_id FROM agents WHERE name = $1`, agent).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ctx, nil
+	}
+	if err != nil {
+		return ctx, err
+	}
+	return tenant.With(ctx, org), nil
+}
+
+// inWaitOrg is ctx in the organization of the run of wait id: a press of a button in a chat comes
+// without a caller, as a message does.
+func (e *Engine) inWaitOrg(ctx context.Context, id string) (context.Context, error) {
+	if _, ok := tenant.From(ctx); ok {
+		return ctx, nil
+	}
+	if _, err := uuid.Parse(id); err != nil {
+		return ctx, nil
+	}
+	var org uuid.UUID
+	err := e.pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup),
+		`SELECT r.org_id FROM waits w JOIN runs r ON r.id = w.run_id WHERE w.id = $1::uuid`, id).Scan(&org)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ctx, nil
+	}
+	if err != nil {
+		return ctx, err
+	}
+	return tenant.With(ctx, org), nil
+}
 
 // CheckIntake says whether in may hand runs to agent: the platform to any agent, an account to its
 // own, a service token to agents of the service account and to agents the platform listed for it.
@@ -71,12 +112,11 @@ func duplicateSeen(ctx context.Context, q interface {
 	if in == nil {
 		return true, nil
 	}
-	org, owners := scopeArgs(in.Scope)
+	a := access.Args{runID, in.Token}
 	var seen bool
 	err := q.QueryRow(ctx, `
-		SELECT ($4::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $4::uuid AND ($2::uuid[] IS NULL OR owner_id = ANY($2::uuid[]))))
-		       OR ($3 <> '' AND r.accepted_token = $3)
-		FROM runs r WHERE r.id = $1`, runID, owners, in.Token, org).Scan(&seen)
+		SELECT `+access.RowSeen("r", a.Arg, in.Scope)+` OR ($2 <> '' AND r.accepted_token = $2)
+		FROM runs r WHERE r.id = $1`, a...).Scan(&seen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

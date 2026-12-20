@@ -33,7 +33,7 @@ func provider(t *testing.T, pool *pgxpool.Pool) *goose.Provider {
 
 // The retention indexes build on a database with data and roll back.
 func TestRetentionMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	index := func() int {
@@ -69,7 +69,7 @@ func TestRetentionMigration(t *testing.T) {
 
 // Cores that start together migrate one after another: none fails, every index is valid.
 func TestConcurrentMigrate(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 10); err != nil { // the retention and journal indexes are built again, by three cores at once
@@ -94,7 +94,7 @@ func TestConcurrentMigrate(t *testing.T) {
 // are filled from usage, envelope and waits, a second fill keeps what is filled, and an index a
 // killed build left invalid is built again.
 func TestJournalMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 11); err != nil {
@@ -223,8 +223,9 @@ func TestJournalMigration(t *testing.T) {
 	if n := count(`SELECT count(*) FROM pg_index WHERE NOT indisvalid`); n != 0 {
 		t.Fatalf("%d invalid indexes after up", n)
 	}
-	// the covering index of 00014 is swapped for the one with results by 00017
-	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_v2_idx', 'runs_updated_idx', 'runs_open_idx',
+	// the covering index of 00014 is swapped for the one with results by 00017, and that one for the
+	// one with the organization first by 00052
+	if n := count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_org_journal_idx', 'runs_updated_idx', 'runs_open_idx',
 		'run_steps_one_running_idx', 'journal_events_run_idx', 'journal_events_at_idx')`); n != 6 {
 		t.Fatalf("%d journal indexes of 6", n)
 	}
@@ -232,7 +233,7 @@ func TestJournalMigration(t *testing.T) {
 
 // The bodies tables come and go with their migration; a body goes with its step.
 func TestBodiesMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	tables := func() int {
@@ -283,7 +284,7 @@ func TestBodiesMigration(t *testing.T) {
 // The results of runs: their table and columns, and the covering index of the journal swapped for one
 // with the columns of results; Down brings the old index back.
 func TestOutcomesMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	count := func(sql string) int {
@@ -302,7 +303,7 @@ func TestOutcomesMigration(t *testing.T) {
 	if count(cols) != 6 || count(`SELECT count(*) FROM pg_tables WHERE tablename = 'run_outcomes'`) != 1 {
 		t.Fatal("no columns or table of results after migrate")
 	}
-	if valid("runs_journal_v2_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_idx'`) != 0 {
+	if valid("runs_org_journal_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname IN ('runs_journal_idx', 'runs_journal_v2_idx')`) != 0 {
 		t.Fatal("the covering index is not swapped")
 	}
 	if _, err := p.DownTo(ctx, 15); err != nil {
@@ -329,14 +330,15 @@ func TestOutcomesMigration(t *testing.T) {
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if valid("runs_journal_v2_idx") != 1 {
+	// 00017 builds it again and 00052 swaps it for the one with the organization
+	if valid("runs_org_journal_idx") != 1 || count(`SELECT count(*) FROM pg_indexes WHERE indexname = 'runs_journal_v2_idx'`) != 0 {
 		t.Fatal("the invalid index is not built again")
 	}
 }
 
 // What the model said the result was: a column of runs, gone after Down.
 func TestOutcomeSaidMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	col := func() int {
@@ -361,7 +363,7 @@ func TestOutcomeSaidMigration(t *testing.T) {
 
 // Ratings of answers: their table, gone after Down.
 func TestRatingsMigration(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	table := func() int {
@@ -386,7 +388,7 @@ func TestRatingsMigration(t *testing.T) {
 // R15: a core of the version before 005 starts over a base with the registry tables: goose leaves
 // versions above its own alone. The migration of 005 also rolls back and forward.
 func TestIntegrationsMigrationRollback(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	old := fstest.MapFS{}
 	entries, err := fs.ReadDir(migrations.FS, ".")
@@ -435,7 +437,7 @@ func oldAgent(t *testing.T, pool *pgxpool.Pool) {
 
 // 00029 gives the agents before it to the service account and keys a delivery by its agent.
 func TestMigrateAgentOwner(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 28); err != nil {
@@ -473,7 +475,7 @@ func TestMigrateAgentOwner(t *testing.T) {
 // shadow channel, nothing to one in shadow without a channel, each on the surface of the current
 // version with reply_redirect; the builder of the example is granted and is within its grant.
 func TestMigrateConnectionLive(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 31); err != nil {
@@ -524,7 +526,7 @@ func TestMigrateConnectionLive(t *testing.T) {
 
 // 00035 gives agents an alias and a colour, unique aliases in any case, and goes down and up again.
 func TestMigrateAgentSettings(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	testdb.Agent(t, pool, "a", testdb.Service(t, pool))
 	testdb.Agent(t, pool, "b", testdb.Service(t, pool))
@@ -552,7 +554,7 @@ func TestMigrateAgentSettings(t *testing.T) {
 
 // 00036 keeps the files of a version, gone with the version, and goes down and up again.
 func TestMigrateVersionFiles(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "a", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
@@ -577,7 +579,7 @@ func TestMigrateVersionFiles(t *testing.T) {
 // 00037 keeps with each version what it changed against the version before it with files, fills the
 // versions from before it, and goes down and up again.
 func TestMigrateVersionChanges(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 36); err != nil {
@@ -633,7 +635,7 @@ func TestMigrateVersionChanges(t *testing.T) {
 // every account is its member, an account made later joins it, an agent written without org_id lands
 // in it; down drops it all.
 func TestMigrateOrganizations(t *testing.T) {
-	pool := testdb.New(t)
+	_, pool := testdb.NewOwned(t)
 	ctx := context.Background()
 	p := provider(t, pool)
 	if _, err := p.DownTo(ctx, 39); err != nil {

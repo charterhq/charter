@@ -25,6 +25,7 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -97,7 +98,7 @@ func (s *Service) listen(ctx context.Context) {
 }
 
 func (s *Service) listenOnce(ctx context.Context) error {
-	conn, err := s.pool.Acquire(ctx)
+	conn, err := s.pool.Acquire(tenant.Infra(ctx))
 	if err != nil {
 		return err
 	}

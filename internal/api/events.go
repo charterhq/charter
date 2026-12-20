@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // heartbeat keeps idle streams open through proxies.
@@ -90,7 +91,7 @@ func (h *hub) start() {
 }
 
 func (h *hub) listen(ctx context.Context) error {
-	conn, err := h.pool.Acquire(ctx)
+	conn, err := h.pool.Acquire(tenant.Infra(ctx))
 	if err != nil {
 		return err
 	}

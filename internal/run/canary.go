@@ -6,9 +6,12 @@ import (
 	"errors"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/rivertype"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // Canaries of published integrations (spec 019, S3): a tick on the River leader once a minute takes the
@@ -40,8 +43,9 @@ func (w *canaryTickWorker) Work(ctx context.Context, _ *river.Job[canaryTickArgs
 }
 
 type canaryArgs struct {
-	Agent       string `json:"agent"`
-	Integration string `json:"integration"`
+	Agent       string    `json:"agent"`
+	Integration string    `json:"integration"`
+	Org         uuid.UUID `json:"org"`
 }
 
 func (canaryArgs) Kind() string { return "charter_canary" }
@@ -63,7 +67,7 @@ func (w *canaryWorker) Work(ctx context.Context, j *river.Job[canaryArgs]) error
 	if w.e.trials == nil {
 		return nil
 	}
-	return w.e.trials.Canary(ctx, j.Args.Agent, j.Args.Integration)
+	return w.e.trials.Canary(tenant.With(ctx, tenant.JobOrg(j.Args.Org)), j.Args.Agent, j.Args.Integration)
 }
 
 // CanaryTick queues a job for each integration whose canaries are due and says how many.
@@ -81,14 +85,14 @@ func (e *Engine) CanaryTick(ctx context.Context) (int, error) {
 		FROM (SELECT agent, integration FROM integration_canaries WHERE next_at <= now()
 		      ORDER BY next_at LIMIT $2 FOR UPDATE SKIP LOCKED) due
 		WHERE c.agent = due.agent AND c.integration = due.integration
-		RETURNING c.agent, c.integration`, int64(canaryLease/time.Second), canaryBatch)
+		RETURNING c.agent, c.integration, (SELECT a.org_id FROM agents a WHERE a.name = c.agent)`, int64(canaryLease/time.Second), canaryBatch)
 	if err != nil {
 		return 0, err
 	}
 	var jobs []river.InsertManyParams
 	for rows.Next() {
 		var a canaryArgs
-		if err := rows.Scan(&a.Agent, &a.Integration); err != nil {
+		if err := rows.Scan(&a.Agent, &a.Integration, &a.Org); err != nil {
 			rows.Close()
 			return 0, err
 		}

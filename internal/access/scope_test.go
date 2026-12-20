@@ -66,6 +66,25 @@ func TestAgentSeen(t *testing.T) {
 	}
 }
 
+// A row of an organization is seen by its own org_id (spec 022), the platform of the only organization
+// included: no scope reads every row; an owner by the agents it owns in its organization.
+func TestRowSeen(t *testing.T) {
+	alice := uuid.New()
+	var a Args
+	if got := RowSeen("r", a.Arg, ForPlatform(alice).Sole(true)); got != "(r.org_id = $1::uuid)" || a[0] != DefaultOrg {
+		t.Fatalf("platform: %s %v", got, a)
+	}
+	a = nil
+	want := "(r.agent IN (SELECT sa.name FROM agents sa WHERE sa.org_id = $1::uuid AND sa.owner_id = ANY($2::uuid[])))"
+	if got := RowSeen("r", a.Arg, ForAccount(alice)); got != want || len(a) != 2 {
+		t.Fatalf("account: %s %v", got, a)
+	}
+	a = nil
+	if got := RowSeen("r", a.Arg, ForService("hook")); got != "false" || len(a) != 0 {
+		t.Fatalf("service: %s", got)
+	}
+}
+
 // Only internal/api builds a scope: a store or the engine that made one up would widen what a
 // caller sees past the one place that decides it.
 func TestOnlyTheAPIBuildsScopes(t *testing.T) {

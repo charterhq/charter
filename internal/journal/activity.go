@@ -2,10 +2,12 @@ package journal
 
 import (
 	"context"
+	"slices"
 	"time"
 
-	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // The activity of agents for the section "Agents" (spec 012): what goes on now and what went on in
@@ -69,16 +71,9 @@ func (s *Scoped) Activity(ctx context.Context, agents []string) (map[string]*Age
 	if len(agents) == 0 {
 		return out, nil
 	}
-	var org any = s.scope.Org()
-	if s.scope.Everything() {
-		org = nil
-	}
-	platform, owners := s.scope.Platform(), s.scope.Owners()
-	if owners == nil {
-		owners = []uuid.UUID{}
-	}
-	// the scope as a condition on runs r: $2 organization (NULL: everything), $3 platform, $4 owners (access.AgentSeen)
-	const seen = `($2::uuid IS NULL OR r.agent IN (SELECT name FROM agents WHERE org_id = $2::uuid AND ($3 OR owner_id = ANY($4::uuid[]))))`
+	// $1 the agents, then the scope as a condition on runs r
+	args := access.Args{agents}
+	seen := access.RowSeen("r", args.Arg, s.scope)
 	scn := func(a, name string) *ScenarioActivity {
 		act := out[a]
 		if act.Scenarios[name] == nil {
@@ -92,11 +87,13 @@ func (s *Scoped) Activity(ctx context.Context, agents []string) (map[string]*Age
 			return err
 		}
 		// open runs: running, stuck and waiting for a person, by scenario
+		open := slices.Clone(args)
+		stuckIDs := open.Arg(stuck)
 		rows, err := tx.Query(ctx, `
-			SELECT r.agent, r.scenario, count(*), count(*) FILTER (WHERE r.id::text = ANY($5::text[])), count(w.id)
+			SELECT r.agent, r.scenario, count(*), count(*) FILTER (WHERE r.id::text = ANY(`+stuckIDs+`::text[])), count(w.id)
 			FROM runs r LEFT JOIN waits w ON w.run_id = r.id AND w.state = 'open' AND w.kind = 'approval'
 			WHERE r.state <> 'done' AND r.agent = ANY($1) AND `+seen+`
-			GROUP BY 1, 2`, agents, org, platform, owners, stuck)
+			GROUP BY 1, 2`, open...)
 		if err != nil {
 			return err
 		}
@@ -124,7 +121,7 @@ func (s *Scoped) Activity(ctx context.Context, agents []string) (map[string]*Age
 			       max(r.received_at)
 			FROM runs r
 			WHERE r.received_at >= now() - interval '24 hours' AND r.agent = ANY($1) AND `+seen+`
-			GROUP BY 1, 2`, agents, org, platform, owners)
+			GROUP BY 1, 2`, args...)
 		if err != nil {
 			return err
 		}
@@ -153,7 +150,7 @@ func (s *Scoped) Activity(ctx context.Context, agents []string) (map[string]*Age
 			                   ORDER BY r.received_at DESC LIMIT 1) lr ON true
 			LEFT JOIN LATERAL (SELECT r.id, r.status, coalesce(r.finished_at, r.received_at) AS at FROM runs r
 			                   WHERE r.agent = a.name AND r.state = 'done' AND r.status NOT IN `+neutralStatuses+` AND `+seen+`
-			                   ORDER BY r.received_at DESC LIMIT 1) lf ON true`, agents, org, platform, owners)
+			                   ORDER BY r.received_at DESC LIMIT 1) lf ON true`, args...)
 		if err != nil {
 			return err
 		}

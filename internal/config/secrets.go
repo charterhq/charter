@@ -97,7 +97,7 @@ func Secrets() ([]string, error) {
 	for _, tok := range bots {
 		out = append(out, tok)
 	}
-	for _, name := range []string{"CHARTER_DATABASE_URL", "CHARTER_CH_URL"} {
+	for _, name := range []string{"CHARTER_DATABASE_URL", "CHARTER_MIGRATE_DATABASE_URL", "CHARTER_CH_URL"} {
 		v := Env(name)
 		if v == "" {
 			continue

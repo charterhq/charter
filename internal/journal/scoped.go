@@ -40,7 +40,7 @@ func (s *Scoped) visible(ctx context.Context, id string) error {
 	}
 	return s.j.read(ctx, func(tx pgx.Tx) error {
 		var a access.Args
-		where := "r.id = " + a.Arg(id) + "::uuid AND " + access.AgentNameSeen("r.agent", a.Arg, s.scope)
+		where := "r.id = " + a.Arg(id) + "::uuid AND " + access.RowSeen("r", a.Arg, s.scope)
 		var ok bool
 		err := tx.QueryRow(ctx, `SELECT true FROM runs r WHERE `+where, a...).Scan(&ok)
 		if errors.Is(err, pgx.ErrNoRows) {
