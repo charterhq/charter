@@ -210,6 +210,9 @@ func (s *Server) Handler() http.Handler {
 			r.With(installation).Get("/v1/operator/organizations", s.listOrganizations)
 			r.With(installation).Post("/v1/operator/organizations", s.createOrganization)
 			r.With(installation).Put("/v1/operator/organizations/{id}/state", s.putOrganizationState)
+			// the audit log of the installation: logins, accounts and what the operator did anywhere
+			r.Get("/v1/operator/audit", s.auditFeed(true))
+			r.Get("/v1/operator/audit/export", s.auditExport(true))
 			r.Get("/v1/integrations/servers", s.integrationServers)
 			r.Get("/v1/integrations/events", s.integrationEvents)
 			// the secrets and the accounts of the installation: over every organization
@@ -219,15 +222,10 @@ func (s *Server) Handler() http.Handler {
 			r.With(installation).Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.With(installation).Post("/v1/secrets/rekey", s.rekeySecrets)
 			r.With(installation).Get("/v1/accounts", s.listAccounts)
-			// handing an agent to another account is the operator's (Р4 of spec 022)
-			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
 			r.With(installation).Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.With(installation).Delete("/v1/accounts/{id}/platform", s.platformRole(false))
-			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
 			r.Put("/v1/tokens/{name}/owner", s.tokenOwner(true))
 			r.Delete("/v1/tokens/{name}/owner", s.tokenOwner(false))
-			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
-			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
 		})
 		// the routes of an organization: its administrators
 		r.Group(func(r chi.Router) {
@@ -242,9 +240,14 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
 			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
 			r.Put("/v1/organization/state", s.putOrgState)
-			// the audit log of the organization; of the installation for its operator (?scope=installation)
-			r.Get("/v1/audit", s.auditFeed)
-			r.Get("/v1/audit/export", s.auditExport)
+			// the agents of the organization: handed to another member, listed for a token
+			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
+			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)
+			r.Put("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(true))
+			r.Delete("/v1/tokens/{name}/agents/{agent}", s.setTokenAgent(false))
+			// the audit log of the organization
+			r.Get("/v1/audit", s.auditFeed(false))
+			r.Get("/v1/audit/export", s.auditExport(false))
 		})
 
 		r.Get("/v1/me", s.me)
@@ -315,7 +318,11 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r = r.WithContext(callerCtx(r.Context()))
 		want, err := orgWanted(r)
-		if err != nil {
+		switch {
+		case errors.Is(err, errNoOrg):
+			writeNotFound(w) // as an organization the caller is no member of
+			return
+		case err != nil:
 			writeErrCode(w, http.StatusBadRequest, "org_mismatch", err.Error())
 			return
 		}
@@ -380,9 +387,12 @@ func (s *Server) auth(next http.Handler) http.Handler {
 	})
 }
 
+// errNoOrg means a request named an organization by a value that is no id: no organization of anyone.
+var errNoOrg = errors.New("no such organization")
+
 // orgWanted is the organization a request names (spec 022): X-Charter-Org, or ?org= – for a read,
 // which a link of a file in the UI makes without headers. Both and different is an error; a value that
-// is no id names no organization of the caller, and finds nothing.
+// is no id is errNoOrg, answered as an organization the caller is no member of.
 func orgWanted(r *http.Request) (*uuid.UUID, error) {
 	h, q := r.Header.Get("X-Charter-Org"), ""
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
@@ -400,7 +410,7 @@ func orgWanted(r *http.Request) (*uuid.UUID, error) {
 	}
 	id, err := uuid.Parse(v)
 	if err != nil {
-		id = uuid.UUID{0xff} // no organization has it: not a member
+		return nil, errNoOrg
 	}
 	return &id, nil
 }
@@ -481,7 +491,7 @@ func systemOnly(next http.Handler) http.Handler {
 // scope is what the caller sees in the organization of the request: an administrator everything, a
 // person or a token with an owner the agents of the account, a service token nothing. The operator of
 // the installation administers the default organization, its own; elsewhere it is what its
-// membership says (spec 022, A52).
+// membership says (spec 022).
 func (s *Server) scope(ctx context.Context) access.Scope {
 	c := who(ctx)
 	var sc access.Scope

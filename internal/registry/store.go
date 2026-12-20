@@ -273,7 +273,8 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var from, org uuid.UUID
-	err = tx.QueryRow(ctx, `SELECT owner_id, org_id FROM agents WHERE name = $1 FOR UPDATE`, agent).Scan(&from, &org)
+	// an agent of the organization of the work, not one shared with it
+	err = tx.QueryRow(ctx, `SELECT owner_id, org_id FROM agents WHERE name = $1 AND org_id = charter_org() FOR UPDATE`, agent).Scan(&from, &org)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

@@ -11,7 +11,7 @@ import (
 	"testing"
 )
 
-// Where the core may leave the organization of its work (spec 022, A48): over every organization
+// Where the core may leave the organization of its work (spec 022): over every organization
 // (System), keeping the label of the connection (Keep), without one for the infrastructure of the pool
 // (Infra), or choosing the organization itself (With). A new place is a decision: it is added here with
 // its reason, and a reviewer sees it.

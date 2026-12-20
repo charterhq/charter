@@ -89,6 +89,10 @@ func TestOrganizationsAndRoles(t *testing.T) {
 	if code, out := jane.in(t, alpha, "GET", "/v1/me?org="+def, nil); code != http.StatusBadRequest || out["code"] != "org_mismatch" {
 		t.Fatalf("header and parameter: %d %v", code, out)
 	}
+	// a value that is no id names no organization: as one she is no member of
+	if code, _ := jane.in(t, "not-an-id", "GET", "/v1/me", nil); code != http.StatusNotFound {
+		t.Fatalf("an organization that is no id: %d", code)
+	}
 	// members of alpha are its administrator's; in the default organization jane administers nothing
 	if code, _ := jane.in(t, def, "GET", "/v1/organization/members", nil); code != http.StatusForbidden {
 		t.Fatalf("members of the default organization as a member: %d", code)
@@ -118,6 +122,11 @@ func TestOrganizationsAndRoles(t *testing.T) {
 	if code, _ := jane.in(t, alpha, "DELETE", "/v1/organization/members/"+janeID, nil); code != http.StatusConflict {
 		t.Fatalf("the last administrator leaves: %d", code)
 	}
+	// nor is she added again as a member, which would take her role the same way
+	if code, out := jane.in(t, alpha, "POST", "/v1/organization/members", map[string]any{
+		"issuer": p.srv.URL, "subject": "sub-jane.doe", "username": "jane.doe", "role": "member"}); code != http.StatusConflict || out["code"] != "last_admin" {
+		t.Fatalf("the last administrator added as a member: %d %v", code, out)
+	}
 
 	// carol, made by the administrator of alpha: a member of alpha only (two organizations: no one joins
 	// the default one by itself)
@@ -135,13 +144,13 @@ func TestOrganizationsAndRoles(t *testing.T) {
 			t.Errorf("%s %s as a member: %d", r.method, r.path, code)
 		}
 	}
-	// an administrator reaches the routes of the organization, not of the operator: the transfer of an
-	// agent is the operator's (Р4)
+	// an administrator reaches the routes of the organization, not of the operator: the owner of a
+	// token is the operator's
 	if code, _ := jane.in(t, alpha, "GET", "/v1/entitlements/overrides", nil); code != http.StatusOK {
 		t.Fatalf("overrides as the administrator: %d", code)
 	}
 	for _, r := range []struct{ method, path string }{{"GET", "/v1/operator/organizations"}, {"GET", "/v1/accounts"},
-		{"POST", "/v1/agents/builder/transfer"}, {"GET", "/v1/secrets"}} {
+		{"PUT", "/v1/tokens/hook/owner"}, {"GET", "/v1/secrets"}} {
 		if code, _ := jane.in(t, alpha, r.method, r.path, map[string]any{"account": carolID}); code != http.StatusForbidden {
 			t.Errorf("%s %s as the administrator of alpha: %d", r.method, r.path, code)
 		}
@@ -219,7 +228,7 @@ func TestTokensAndOrganizations(t *testing.T) {
 	}
 }
 
-// A second organization needs a role of the core the policies hold (A46): under the owner of the
+// A second organization needs a role of the core the policies hold: under the owner of the
 // schema, a superuser here, the operator gets 503 not_pool_ready.
 func TestNotPoolReady(t *testing.T) {
 	testdb.AsOwner(t)

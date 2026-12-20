@@ -20,7 +20,7 @@ const (
 )
 
 // sharedRead is what a table of KindOrgShared lets every organization read besides its own rows; no
-// function is called per row (EGM-2): the names and versions of the shared agents are read once.
+// function is called per row: the names and versions of the shared agents are read once.
 var sharedRead = map[string]string{
 	"agents":              `visible_to = 'installation'`,
 	"agent_versions":      `(org_id = (SELECT charter_default_org()) AND agent = ANY ((SELECT charter_shared_agents())::text[]))`,

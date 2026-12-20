@@ -41,6 +41,7 @@ export function AgentsView({
   agents,
   waits,
   platform,
+  transfer = platform,
   failed,
   stale,
   onRetry,
@@ -67,6 +68,8 @@ export function AgentsView({
   agents: AgentRow[] | undefined;
   waits: WaitRow[];
   platform: boolean;
+  // transfer: who sees can hand an agent to another member (the administrators of the organization)
+  transfer?: boolean;
   failed?: boolean;
   // the time of the agents shown when the core stopped answering after them
   stale?: string;
@@ -211,7 +214,7 @@ export function AgentsView({
           <ul className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {shown.map((a) => (
               <li key={a.name}>
-                <AgentCard a={a} platform={platform} onOpen={onOpen} onPoint={onPoint} onMenu={onMenu} />
+                <AgentCard a={a} platform={platform} transfer={transfer} onOpen={onOpen} onPoint={onPoint} onMenu={onMenu} />
               </li>
             ))}
           </ul>
@@ -248,12 +251,14 @@ function Dot({ state }: { state: AgentState }) {
 function AgentCard({
   a,
   platform,
+  transfer,
   onOpen,
   onPoint,
   onMenu,
 }: {
   a: AgentRow;
   platform: boolean;
+  transfer: boolean;
   onOpen?: (name: string) => void;
   onPoint?: (a: AgentRow) => void;
   onMenu?: (a: AgentRow, kind: DialogKind) => void;
@@ -273,7 +278,7 @@ function AgentCard({
       : { label: p.start, icon: <Play size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "start") },
     ...(hold !== "off" ? [{ label: p.stop, icon: <Square size={14} />, onSelect: () => onMenu?.(a, "stop") }] : []),
     { label: p.aliasColor, icon: <Palette size={14} />, separatorBefore: true, onSelect: () => onMenu?.(a, "settings") },
-    ...(platform ? [{ label: p.transfer, icon: <UserRoundCog size={14} />, onSelect: () => onMenu?.(a, "transfer") }] : []),
+    ...(transfer ? [{ label: p.transfer, icon: <UserRoundCog size={14} />, onSelect: () => onMenu?.(a, "transfer") }] : []),
   ];
   const card = (
     <button

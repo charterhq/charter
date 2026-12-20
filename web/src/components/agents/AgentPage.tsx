@@ -38,6 +38,7 @@ export function AgentPage({
   objects,
   accounts = [],
   platform,
+  transfer = platform,
   onBack,
   initial,
   live,
@@ -93,6 +94,8 @@ export function AgentPage({
   objects?: ObjectRow[];
   accounts?: { id: string; username: string; name: string }[];
   platform: boolean;
+  // transfer: the menu hands the agent to another member (the administrators of the organization)
+  transfer?: boolean;
   onBack?: () => void;
   initial?: { node?: string; tab?: Tab; dialog?: DialogKind };
 }) {
@@ -183,7 +186,7 @@ export function AgentPage({
               align="end"
               items={[
                 { key: "settings", label: v.aliasColor, onSelect: () => setDialog("settings") },
-                ...(platform ? [{ key: "transfer", label: v.transfer, onSelect: () => setDialog("transfer") }] : []),
+                ...(transfer ? [{ key: "transfer", label: v.transfer, onSelect: () => setDialog("transfer") }] : []),
                 { key: "journal", label: v.openJournal, separatorBefore: true, onSelect: () => onJournal?.() },
               ]}
             />

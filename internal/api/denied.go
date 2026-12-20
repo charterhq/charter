@@ -11,23 +11,20 @@ import (
 	"github.com/charterhq/charter/internal/tenant"
 )
 
-// auditDenied writes a refusal of rights (403) of a known caller to the audit log, in a transaction
-// of its own: the refused request changed nothing (FR-030). Data of another organization answers 404
-// and is not written: the log tells nobody what is there.
+// auditDenied writes a refusal of rights (403) of a known caller to change something to the audit log,
+// in a transaction of its own: the refused request changed nothing. A refused read is not written, nor
+// is data of another organization, which answers 404: the log tells nobody what is there.
 func (s *Server) auditDenied(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		sw := &statusWriter{ResponseWriter: w}
 		next.ServeHTTP(sw, r)
-		if sw.status != http.StatusForbidden || s.Pool == nil {
+		if sw.status != http.StatusForbidden || s.Pool == nil || !unsafeMethod(r.Method) {
 			return
 		}
 		ctx := r.Context()
 		route := r.URL.Path
 		if rc := chi.RouteContext(ctx); rc != nil && rc.RoutePattern() != "" {
 			route = rc.RoutePattern()
-		}
-		if route == "/v1/status" {
-			return // the UI asks every load whether the caller is the platform: an answer, not an attempt
 		}
 		e := actor(ctx).Entry(audit.RequestDenied, r.Method+" "+route, nil)
 		e.Outcome = "denied"

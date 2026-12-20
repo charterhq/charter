@@ -37,11 +37,14 @@ func TestAuditLog(t *testing.T) {
 	}
 	// the log of the installation is its operator's; a member reads no log: refused, and the refusal
 	// is written
-	if code, _ := jane.in(t, alpha, "GET", "/v1/audit?scope=installation", nil); code != http.StatusForbidden {
+	if code, _ := jane.in(t, alpha, "GET", "/v1/operator/audit", nil); code != http.StatusForbidden {
 		t.Fatalf("an administrator reads the log of the installation: %d", code)
 	}
 	if code, _ := carolLogin.in(t, alpha, "GET", "/v1/audit", nil); code != http.StatusForbidden {
 		t.Fatalf("a member reads the log: %d", code)
+	}
+	if code, _ := carolLogin.in(t, alpha, "PUT", "/v1/organization/state", map[string]any{"state": "read_only", "reason": "x"}); code != http.StatusForbidden {
+		t.Fatalf("a member stops the organization: %d", code)
 	}
 
 	// the administrator of alpha: the newest first; the operator unnamed; people by name
@@ -68,8 +71,15 @@ func TestAuditLog(t *testing.T) {
 	if m := byAction["organization.member"]; m == nil || m["actor_kind"] != "person" || m["actor_name"] != "jane.doe" || m["source"] != "ui" {
 		t.Fatalf("carol added by jane: %v", m)
 	}
-	if d := byAction["request.denied"]; d == nil || d["outcome"] != "denied" || d["actor_name"] != "carol" || d["target"] != "GET /v1/audit" {
-		t.Fatalf("the refusal of carol: %v", d)
+	// a refused change is written, a refused read is not
+	denied := 0
+	for _, it := range items {
+		if it.(map[string]any)["action"] == "request.denied" {
+			denied++
+		}
+	}
+	if d := byAction["request.denied"]; denied != 1 || d["outcome"] != "denied" || d["actor_name"] != "carol" || d["target"] != "PUT /v1/organization/state" {
+		t.Fatalf("the refusals: %d, %v", denied, d)
 	}
 	code, out = jane.in(t, alpha, "GET", "/v1/audit?action=organization.&limit=1", nil)
 	if code != http.StatusOK || len(out["items"].([]any)) != 1 || out["next"] == nil {
@@ -112,9 +122,22 @@ func TestAuditLog(t *testing.T) {
 	if code, _ := carolLogin.do(t, "POST", "/v1/auth/logout", nil, true); code != http.StatusOK {
 		t.Fatalf("logout: %d", code)
 	}
-	code, out = call(t, e, "GET", "/v1/audit?scope=installation&limit=200", "platform-token", nil)
+	code, out = call(t, e, "GET", "/v1/operator/audit?limit=200", "platform-token", nil)
 	if code != http.StatusOK {
 		t.Fatalf("the log of the installation: %d %v", code, out)
+	}
+	// an operator of the installation whose organization is not the default one reads it the same
+	p.groups["pat.lee"] = []string{"charter-platform"}
+	if code, out := call(t, e, "POST", "/v1/operator/organizations", "platform-token",
+		map[string]any{"name": "Gamma", "slug": "gamma", "admin": map[string]string{"issuer": p.srv.URL, "subject": "sub-pat.lee", "username": "pat.lee"}}); code != http.StatusCreated {
+		t.Fatalf("create gamma: %d %v", code, out)
+	}
+	pat := login(t, e, p, "pat.lee", "/")
+	if code, me := pat.in(t, "", "GET", "/v1/me", nil); me["organization"] == nil || me["organization"].(map[string]any)["slug"] != "gamma" {
+		t.Fatalf("pat works in gamma: %d %v", code, me)
+	}
+	if code, log := pat.in(t, "", "GET", "/v1/operator/audit", nil); code != http.StatusOK || len(log["items"].([]any)) == 0 {
+		t.Fatalf("the operator in gamma reads the log of the installation: %d %v", code, log)
 	}
 	seen := map[string]int{}
 	for _, it := range out["items"].([]any) {
@@ -126,6 +149,15 @@ func TestAuditLog(t *testing.T) {
 	}
 	if seen["auth.login"] != 2 || seen["auth.logout"] != 1 || seen["organization.state"] != 1 || seen["organization.member"] != 0 {
 		t.Fatalf("the log of the installation: %v", seen)
+	}
+
+	// each action of this test has its row, of the installation or of alpha
+	for action, where := range map[string]string{"auth.login": "", "auth.logout": "", "organization.create": alpha, "organization.member": alpha} {
+		var n int
+		if err := e.pool.QueryRow(tenant.System(t.Context(), tenant.Installation), `SELECT count(*) FROM audit_log
+			WHERE action = $1 AND coalesce(org_id::text, '') = $2`, action, where).Scan(&n); err != nil || n == 0 {
+			t.Errorf("%s: %d rows %v", action, n, err)
+		}
 	}
 
 	// no row keeps a name, a full name or an address of a person

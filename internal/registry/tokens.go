@@ -31,7 +31,8 @@ func (s *Store) SetTokenAgent(ctx context.Context, token, agent string, on bool,
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	var ok bool
-	err = tx.QueryRow(ctx, `SELECT true FROM agents WHERE name = $1`, agent).Scan(&ok)
+	// an agent of the organization of the work: one it only sees, shared by another, is not its to give
+	err = tx.QueryRow(ctx, `SELECT true FROM agents WHERE name = $1 AND org_id = charter_org()`, agent).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrNotFound
 	}

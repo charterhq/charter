@@ -76,6 +76,20 @@ func (s *Store) AddMember(ctx context.Context, org uuid.UUID, p Person, role str
 	if err != nil {
 		return err
 	}
+	// adding a member who is the last administrator as a member takes the role away: as SetRole, refused
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM organization_members WHERE org_id = $1 AND role = 'admin' FOR UPDATE`, org); err != nil {
+		return err
+	}
+	var cur string
+	if err := tx.QueryRow(ctx, `SELECT role FROM organization_members WHERE org_id = $1 AND account_id = $2`, org, id).Scan(&cur); err != nil &&
+		!errors.Is(err, pgx.ErrNoRows) {
+		return err
+	}
+	if cur == RoleAdmin && role != RoleAdmin {
+		if err := lastAdmin(ctx, tx, org); err != nil {
+			return err
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO organization_members (org_id, account_id, role) VALUES ($1, $2, $3)
 		ON CONFLICT (org_id, account_id) DO UPDATE SET role = excluded.role`, org, id, role); err != nil {
 		return err
@@ -228,7 +242,7 @@ func (s *Store) CreateOrganization(ctx context.Context, name, slug string, admin
 }
 
 // PoolReady says why a second organization may not be made: the role of the core passes the policies
-// by (a superuser, BYPASSRLS) or owns the tables (it could lift them); "" when it may (A46).
+// by (a superuser, BYPASSRLS) or owns the tables (it could lift them); "" when it may.
 func (s *Store) PoolReady(ctx context.Context) (string, error) {
 	var super, bypass, owner bool
 	err := s.Pool.QueryRow(tenant.Infra(ctx), `

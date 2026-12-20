@@ -15,7 +15,7 @@ import (
 // audit log); org-shared – as org, and the rows of the agents the
 // default organization shares with the installation are read everywhere; org-null – as org, a row
 // without an organization is of the installation; installation – shared by every organization, no
-// policy; accounts – its own policy (A51); none – the queue and the versions of the schema. A new
+// policy; accounts – its own policy; none – the queue and the versions of the schema. A new
 // table without a kind fails: whoever adds it says whose it is.
 var tableKind = map[string]string{
 	"organizations": "org", "organization_members": "org", "entitlement_usage": "org", "entitlement_overrides": "org",
@@ -133,7 +133,7 @@ func TestEveryTableHasAKind(t *testing.T) {
 	}
 }
 
-// Every unique index of a table of an organization holds rows of two organizations apart (EGM-2 N1):
+// Every unique index of a table of an organization holds rows of two organizations apart:
 // it has org_id, or starts with a uuid or an identity, which no two rows of the installation share.
 func TestKeysOfOrganizations(t *testing.T) {
 	pool := testdb.New(t)

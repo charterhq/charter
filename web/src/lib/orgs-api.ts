@@ -14,6 +14,12 @@ export async function members(): Promise<Member[]> {
   return (await api<{ members: Member[] }>("GET", "/organization/members")).members;
 }
 
+// TransferTarget is a member an administrator can hand an agent to.
+export type TransferTarget = { id: string; username: string; name: string };
+export async function transferTargets(): Promise<TransferTarget[]> {
+  return (await members()).map((m) => ({ id: m.account, username: m.username, name: m.name }));
+}
+
 export const addMember = (p: Person, role: Role) => api<void>("POST", "/organization/members", { ...p, role });
 export const setRole = (account: string, role: Role) => api<void>("PUT", `/organization/members/${account}`, { role });
 export const removeMember = (account: string) => api<void>("DELETE", `/organization/members/${account}`);

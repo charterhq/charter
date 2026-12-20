@@ -3,19 +3,19 @@ import { AgentDialogs } from "./AgentParts";
 import { accountsToTransfer, useAgentActions } from "./useAgentActions";
 import { useAgents } from "@/lib/agents-store";
 import { closeAgentDialog, useAgentDialog } from "@/lib/agent-dialog";
-import { accounts as listAccounts, type AccountRow } from "@/lib/api";
+import { transferTargets, type TransferTarget } from "@/lib/orgs-api";
 
 // AgentDialogHost draws the dialog of an agent asked from the menu of a card or from the palette, over
 // whatever screen is open. The agent comes from the agents the app keeps; the accounts to transfer to are
-// asked when a transfer opens (the platform only reaches it).
+// asked when a transfer opens (the administrators of the organization only reach it).
 export default function AgentDialogHost() {
   const asked = useAgentDialog();
   const { agents } = useAgents();
   const agent = asked && agents?.find((a) => a.name === asked.name);
-  const [people, setPeople] = useState<AccountRow[]>([]);
+  const [people, setPeople] = useState<TransferTarget[]>([]);
   const transfer = asked?.kind === "transfer";
   useEffect(() => {
-    if (transfer) void listAccounts().then(setPeople, () => setPeople([]));
+    if (transfer) void transferTargets().then(setPeople, () => setPeople([]));
   }, [transfer]);
   const actions = useAgentActions(agent?.name, people);
   if (!asked || !agent) return null;

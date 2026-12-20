@@ -81,7 +81,7 @@ func TestNamesOfOrganizations(t *testing.T) {
 	}
 }
 
-// The race of the two sides (EGM-2 N2): alpha creates race while the default organization shares
+// The race of the two sides: alpha creates race while the default organization shares
 // its race; the lock on the name lets one through and the other gets name_taken.
 func TestSharedNameRace(t *testing.T) {
 	app, owner := testdb.NewOwned(t)

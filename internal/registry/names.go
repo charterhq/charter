@@ -121,7 +121,7 @@ func nullUUID(id uuid.UUID) *uuid.UUID {
 // nameFree holds the name of an agent for the transaction and says whether it may be an agent of the
 // organization of the work (shared false) or an agent the default organization shares (shared true):
 // the names of shared agents are taken in every organization, so neither side takes the name while
-// the other holds it (EGM-2 N2). ErrNameTaken otherwise.
+// the other holds it. ErrNameTaken otherwise.
 func nameFree(ctx context.Context, tx pgx.Tx, name string, shared bool) error {
 	if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('charter-agent-name:' || $1))`, name); err != nil {
 		return err

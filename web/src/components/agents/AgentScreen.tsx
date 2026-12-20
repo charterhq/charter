@@ -78,6 +78,7 @@ export function prefetchAgent(name: string, digest: string) {
 export function AgentScreen({
   row,
   platform,
+  transfer,
   connections,
   accounts,
   actions,
@@ -86,6 +87,7 @@ export function AgentScreen({
 }: {
   row: AgentRow;
   platform: boolean;
+  transfer: boolean;
   connections: Connection[];
   accounts: { id: string; username: string; name: string }[];
   actions?: AgentActions;
@@ -303,6 +305,7 @@ export function AgentScreen({
       live={live}
       waits={waitRows ?? []}
       platform={platform}
+      transfer={transfer}
       connections={connections}
       accounts={accounts}
       actions={{ ...actions, stopRun: (run, reason) => cancelRun(run, reason).then(() => page.refresh()) }}

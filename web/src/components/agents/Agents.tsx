@@ -8,7 +8,8 @@ import { accountsToTransfer, useAgentActions } from "./useAgentActions";
 import { formatTime } from "@/i18n";
 import { openAgentDialog } from "@/lib/agent-dialog";
 import { agentsState, restore, setAgents, setPolling, setWaits, useAgents } from "@/lib/agents-store";
-import { accounts as listAccounts, agents as listAgents, waitPages, type AccountRow } from "@/lib/api";
+import { agents as listAgents, waitPages } from "@/lib/api";
+import { transferTargets, type TransferTarget } from "@/lib/orgs-api";
 import { openWait } from "@/lib/nav";
 import { newAgent, useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
@@ -35,6 +36,8 @@ function connectionsOf(a: AgentRow): Connection[] {
 export default function Agents() {
   const d = useDraft();
   const platform = !!d.platform;
+  // an agent is handed to another member by the administrators of its organization
+  const admin = !!d.admin;
   const search = useSearch();
   const open = search.get("agent");
   restore(d.me);
@@ -80,11 +83,11 @@ export default function Agents() {
   useEffect(() => {
     if (open && poll.data && !poll.data.agents.some((a) => a.name === open)) setParams({ agent: null, tab: null });
   }, [open, poll.data]);
-  // the accounts to transfer to: the platform's only, asked when a page opens
-  const [people, setPeople] = useState<AccountRow[]>([]);
+  // the members to transfer to: the administrators' only, asked when a page opens
+  const [people, setPeople] = useState<TransferTarget[]>([]);
   useEffect(() => {
-    if (platform && open) void listAccounts().then(setPeople, () => setPeople([]));
-  }, [platform, open]);
+    if (admin && open) void transferTargets().then(setPeople, () => setPeople([]));
+  }, [admin, open]);
   const actions = useAgentActions(agent?.name, people);
 
   return (
@@ -97,6 +100,7 @@ export default function Agents() {
           onMoreWaits={moreWaits}
           onOpenWait={openWait}
           platform={platform}
+          transfer={admin}
           failed={!!poll.error && !rows}
           // the core stopped answering after the box was drawn: the cubes stay, said as of when
           stale={poll.error && rows && kept.at ? formatTime(kept.at) : undefined}
@@ -119,6 +123,7 @@ export default function Agents() {
           key={agent.name}
           row={agent}
           platform={platform}
+          transfer={admin}
           connections={connectionsOf(agent)}
           accounts={accountsToTransfer(people)}
           actions={actions}

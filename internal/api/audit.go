@@ -14,10 +14,10 @@ import (
 	"github.com/charterhq/charter/internal/tenant"
 )
 
-// auditFilter reads the filter of a read of the audit log: the organization of the request, or with
-// ?scope=installation the log of the installation, for its operator. ok is false once the answer is
-// written.
-func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request) (context.Context, audit.Filter, bool) {
+// auditFilter reads the filter of a read of the audit log: of the organization of the request, or of
+// the installation – its own events and what its operator did – over every organization. ok is false
+// once the answer is written.
+func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request, installation bool) (context.Context, audit.Filter, bool) {
 	q, ctx := r.URL.Query(), r.Context()
 	f := audit.Filter{Org: who(ctx).Org, Actor: q.Get("actor"), Action: q.Get("action"), Target: q.Get("target"), Outcome: q.Get("outcome")}
 	for _, p := range []struct {
@@ -33,29 +33,24 @@ func (s *Server) auditFilter(w http.ResponseWriter, r *http.Request) (context.Co
 			*p.to = t
 		}
 	}
-	switch q.Get("scope") {
-	case "":
-		if f.Org == uuid.Nil {
-			writeNotFound(w)
-			return nil, f, false
-		}
-	case "installation":
-		if !s.platform(ctx) {
-			writeErrCode(w, http.StatusForbidden, "forbidden", "the log of the installation is for its operator")
-			return nil, f, false
-		}
+	switch {
+	case installation:
 		f.Org, ctx = uuid.Nil, tenant.System(ctx, tenant.Installation)
-	default:
-		writeErrCode(w, http.StatusBadRequest, "bad_request", "scope is installation or none")
+	case f.Org == uuid.Nil:
+		writeNotFound(w)
 		return nil, f, false
 	}
 	return ctx, f, true
 }
 
-// auditFeed: GET /v1/audit?from&to&actor&action&target&outcome&cursor&limit[&scope=installation] →
-// {items, next} – the newest rows first.
-func (s *Server) auditFeed(w http.ResponseWriter, r *http.Request) {
-	ctx, f, ok := s.auditFilter(w, r)
+// auditFeed: GET /v1/audit?from&to&actor&action&target&outcome&cursor&limit → {items, next} – the
+// newest rows first; GET /v1/operator/audit the same of the installation.
+func (s *Server) auditFeed(installation bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { s.feed(w, r, installation) }
+}
+
+func (s *Server) feed(w http.ResponseWriter, r *http.Request, installation bool) {
+	ctx, f, ok := s.auditFilter(w, r, installation)
 	if !ok {
 		return
 	}
@@ -86,11 +81,15 @@ func (s *Server) auditFeed(w http.ResponseWriter, r *http.Request) {
 // exportBatch is how many rows an export reads at a time.
 const exportBatch = 1000
 
-// auditExport: GET /v1/audit/export?from&to&after=<xid:id>[&scope=installation] → NDJSON, a row a line
-// in the order the rows committed in; each row carries the cursor to go on after it. A row that
-// commits later never lands before a cursor already handed out.
-func (s *Server) auditExport(w http.ResponseWriter, r *http.Request) {
-	ctx, f, ok := s.auditFilter(w, r)
+// auditExport: GET /v1/audit/export?from&to&after=<xid:id> → NDJSON, a row a line in the order the rows
+// committed in; each row carries the cursor to go on after it. A row that commits later never lands
+// before a cursor already handed out. GET /v1/operator/audit/export the same of the installation.
+func (s *Server) auditExport(installation bool) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) { s.export(w, r, installation) }
+}
+
+func (s *Server) export(w http.ResponseWriter, r *http.Request, installation bool) {
+	ctx, f, ok := s.auditFilter(w, r, installation)
 	if !ok {
 		return
 	}

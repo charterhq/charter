@@ -154,6 +154,8 @@ func (s *Server) addMember(w http.ResponseWriter, r *http.Request) {
 	switch err := s.accounts().AddMember(r.Context(), orgOf(r.Context()), req.Person, req.Role, actor(r.Context())); {
 	case errors.Is(err, account.ErrBadRole), errors.Is(err, account.ErrNoPerson):
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_member", err.Error())
+	case errors.Is(err, account.ErrLastAdmin):
+		writeErrCode(w, http.StatusConflict, "last_admin", err.Error())
 	case err != nil:
 		s.Log.Error("add member", "err", err)
 		writeErr(w, http.StatusInternalServerError, "internal error")
