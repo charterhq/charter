@@ -49,3 +49,6 @@ docs/guide/.astro/
 site/node_modules/
 site/dist/
 site/.astro/
+
+# Generated from brand/DESIGN.md
+brand/tokens.css

@@ -7,4 +7,6 @@ export default defineConfig({
   integrations: [sitemap()],
   // One page: its styles inline, so the first paint waits for no stylesheet request.
   build: { inlineStylesheets: 'always' },
+  // the brand tokens live in ../brand, outside the project
+  vite: { server: { fs: { allow: ['..'] } } },
 })

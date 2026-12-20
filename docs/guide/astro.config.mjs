@@ -3,6 +3,8 @@ import { defineConfig } from 'astro/config'
 import starlight from '@astrojs/starlight'
 
 export default defineConfig({
+  // the brand tokens live in ../../brand, outside the project
+  vite: { server: { fs: { allow: ['../..'] } } },
   site: 'https://docs.charterhq.io',
   integrations: [
     starlight({
