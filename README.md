@@ -98,6 +98,6 @@ Bug reports, ideas and pull requests are welcome. Start with [CONTRIBUTING.md](C
 
 ## License
 
-[GNU AGPL v3](LICENSE). Use, self-host and modify Charter for free, privately or inside a company. If you let people use a changed version over a network, offer them its source under the same license. For other terms, such as embedding Charter in a closed product, open an issue.
+[GNU AGPL v3](LICENSE). Use, self-host and modify Charter for free, privately or inside a company. If you let people use a changed version over a network, offer them its source under the same license. The `ee/` directory is the exception: it is source-available under the [Charter Enterprise License](ee/LICENSE), built only with the `ee` tag, and needs a paid license key in production. See [LICENSING.md](LICENSING.md). For other terms, such as embedding Charter in a closed product, open an issue.
 
 Third-party code is listed in [THIRD_PARTY.md](THIRD_PARTY.md).

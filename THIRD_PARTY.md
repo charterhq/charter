@@ -1,6 +1,6 @@
 # Third-party code
 
-Charter is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0-only`, `LICENSE`). Some source code in this repository comes
+Charter is licensed under the GNU Affero General Public License v3.0 (`AGPL-3.0-only`, `LICENSE`), except `ee/`, see `LICENSING.md`. Some source code in this repository comes
 from other open projects; it keeps its own license, listed here.
 
 | Code | Where | From | License |

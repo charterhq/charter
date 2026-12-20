@@ -33,6 +33,19 @@ jobs:
       - run: make lint
       - run: make test
       - run: go run ./cmd/agentctl validate examples/builder
+  ee:
+    # the commercial build (spec 021): it builds and passes its tests; the default build links none of
+    # it and no third-party copyleft module is linked with it
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: "! go list -deps ./cmd/... | grep -E '^github.com/charterhq/charter/ee(/|$)'"
+      - run: go build -tags ee ./...
+      - run: go vet -tags ee ./ee/... ./cmd/agentd
+      - run: go test -tags ee ./ee/...
   test-runner:
     runs-on: ubuntu-latest
     steps:

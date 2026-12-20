@@ -1,0 +1,54 @@
+DRAFT – not in force. The licensor, the terms and the governing law are to be set before any paid use.
+
+Charter Enterprise License
+
+Copyright (c) 2026-present [Licensor]
+
+This license applies to the source code in the "ee/" directory of the Charter
+repository and to any compiled form of it (the "Software"). The rest of the
+repository is licensed under the GNU Affero General Public License v3.0, see
+LICENSE and LICENSING.md. Third-party components keep their own licenses.
+
+1. Production use requires a subscription. You may use the Software in
+   production only if you (and any entity you act for) have agreed to and
+   comply with the Charter subscription terms at [Terms URL], or another
+   written agreement with [Licensor], and hold a valid license key from
+   [Licensor] for the scope of use you pay for.
+
+2. Development and testing. Without a subscription you may copy, build,
+   run and modify the Software to develop and test it, including to
+   prepare changes you submit to [Licensor]. Such use must not serve real
+   users or handle production data.
+
+3. Changes. You may modify the Software and publish patches to it. Modified
+   versions and patches may be used in production only under section 1.
+   You grant [Licensor] a perpetual, worldwide, royalty-free license to use,
+   copy, modify, distribute and sublicense any patch you publish or submit.
+   Patches submitted to the Charter repository are also covered by the
+   Charter Contributor License Agreement (CLA.md).
+
+4. License keys. You must not move, change, disable or circumvent the
+   license key functionality, or modify the Software or the rest of Charter
+   so that functionality protected by a license key works without a valid
+   key.
+
+5. No other rights. Except as stated above, you may not copy, merge,
+   publish, distribute, sublicense or sell the Software, or provide it to
+   others as a hosted service. No trademark rights are granted.
+
+6. Termination. If you breach this license, your rights under it end
+   automatically. If you cure the breach within 30 days of a notice from
+   [Licensor], your rights are reinstated, unless the breach repeats.
+
+7. No warranty. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY
+   KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF
+   MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN
+   NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+   DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+   OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE
+   USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+8. Governing law. [Governing law and venue].
+
+The full text of this license must be included in all copies or substantial
+portions of the Software.
