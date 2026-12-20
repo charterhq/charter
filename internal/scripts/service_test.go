@@ -127,7 +127,7 @@ func waitCalls(t *testing.T, pool *pgxpool.Pool, state string, n int) {
 	end := time.Now().Add(10 * time.Second)
 	for time.Now().Before(end) {
 		var got int
-		if err := pool.QueryRow(context.Background(), `SELECT count(*) FROM script_calls WHERE state = $1`, state).Scan(&got); err == nil && got >= n {
+		if err := pool.QueryRow(tenant.Background(), `SELECT count(*) FROM script_calls WHERE state = $1`, state).Scan(&got); err == nil && got >= n {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)
