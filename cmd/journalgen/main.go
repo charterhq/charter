@@ -21,6 +21,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
@@ -243,6 +244,35 @@ func measureReads(ctx context.Context, pool *pgxpool.Pool) error {
 			fmt.Printf("SC001 %s %s p50=%.1fms p95=%.1fms max=%.1fms\n", name, period, ms[50], ms[94], ms[99])
 		}
 	}
+	return measureOpen(ctx, pool, j)
+}
+
+// measureOpen opens 100 runs of the last 24 hours one by one, after 10 to warm up: the detail of a run
+// as the screen of a run reads it (spec 022: the cost of the organization of a row).
+func measureOpen(ctx context.Context, pool *pgxpool.Pool, j *journal.Reader) error {
+	rows, err := pool.Query(ctx, `SELECT id::text FROM runs ORDER BY received_at DESC LIMIT 110`)
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return err
+	}
+	if len(ids) < 110 {
+		return fmt.Errorf("the stand has %d runs, 110 or more are needed", len(ids))
+	}
+	var ms []float64
+	for i, id := range ids {
+		t := time.Now()
+		if _, err := j.For(everything).Detail(ctx, id, nil); err != nil {
+			return fmt.Errorf("open %s: %w", id, err)
+		}
+		if i >= 10 {
+			ms = append(ms, float64(time.Since(t).Microseconds())/1000)
+		}
+	}
+	slices.Sort(ms)
+	fmt.Printf("SC001 open p50=%.1fms p95=%.1fms max=%.1fms\n", ms[50], ms[94], ms[99])
 	return nil
 }
 
