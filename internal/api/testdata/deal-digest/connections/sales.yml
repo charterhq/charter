@@ -1,0 +1,8 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata: {name: sales, team: sales, owner: platform}
+spec:
+  agent: {name: deal-digest, versions: "^0"}
+  scenarios: [digest]
+  triggers: {chat: {receiver: web}}
+  status: shadow

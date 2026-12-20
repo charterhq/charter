@@ -125,6 +125,8 @@ type Item struct {
 	OpsDigest  string  `json:"ops_digest"`
 	CheckedAt  *string `json:"checked_at,omitempty"`
 	Reason     string  `json:"check_reason,omitempty"`
+	// DomainMismatch: the address the person is entering is not on the domain the package names.
+	DomainMismatch bool `json:"domain_mismatch,omitempty"`
 }
 
 // Field is a field the owner enters; a secret one is never shown back.
@@ -270,6 +272,9 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := ownName(ctx, tx, t); err != nil {
+		return Result{}, err
+	}
 	fieldsJSON, _ := json.Marshal(plain)
 	var id string
 	err = tx.QueryRow(ctx, `
@@ -305,6 +310,54 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 	}
 	s.synced(ctx)
 	return Result{State: state, Origin: origin, Domain: Domain(host), Check: check}, nil
+}
+
+// ownName refuses an access to a name that is not the owner's: an agent of someone else, or a name
+// without an agent another account entered an access for first (an access of a draft holds the name).
+func ownName(ctx context.Context, tx pgx.Tx, t Target) error {
+	var agentOwner *uuid.UUID
+	err := tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1`, t.Agent).Scan(&agentOwner)
+	switch {
+	case err == nil:
+		if agentOwner == nil || *agentOwner != t.Owner {
+			return refuse(http.StatusForbidden, "forbidden", "agent %s is someone else's", t.Agent)
+		}
+		return nil
+	case !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	var other bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM integration_accesses WHERE agent = $1 AND owner_account <> $2)`,
+		t.Agent, t.Owner).Scan(&other); err != nil {
+		return err
+	}
+	if other {
+		return refuse(http.StatusForbidden, "forbidden", "the name %s is held by an access of someone else", t.Agent)
+	}
+	return nil
+}
+
+// Preview is what the form of an access shows before the key: the integration of the target with its
+// state and the rights the core built; with the address the person is entering, the rights, the hint
+// and the warning are about its domain.
+func (s *Service) Preview(ctx context.Context, t Target, rawURL string) (Item, error) {
+	items, err := s.List(ctx, t.Agent, t.Owner, []pkg.Integration{t.Integration}, t.Connections)
+	if err != nil {
+		return Item{}, err
+	}
+	it := items[0]
+	if rawURL == "" {
+		return it, nil
+	}
+	o := s.Live().Owners
+	origin, host, err := netguard.Policy{PrivateNetworks: o.PrivateNetworks, Ports: o.Ports, AllowHTTP: o.AllowHTTP}.Origin(rawURL)
+	if err != nil {
+		return Item{}, refuse(http.StatusUnprocessableEntity, "invalid_url", "%s", strings.TrimPrefix(err.Error(), "netguard: "))
+	}
+	d := Domain(host)
+	it.Domain, it.Hint, it.Rights = d, hint(t.Integration.Hint, d), Rights(t.Integration, origin)
+	it.DomainMismatch = it.HostDomain != "" && it.HostDomain != d
+	return it, nil
 }
 
 // Recheck checks the key of an access again and keeps the answer.
@@ -356,13 +409,15 @@ func (s *Service) Recheck(ctx context.Context, by audit.Actor, t Target) (Result
 	return Result{State: state, Origin: a.Origin, Domain: Domain(strings.Split(host, ":")[0]), Check: check}, nil
 }
 
-// Consent agrees an access to the operations of the latest version: digest is what the owner was shown.
+// Consent agrees the access of the owner of the target to its operations (of the latest version or of
+// a draft): digest is what the owner was shown.
 func (s *Service) Consent(ctx context.Context, by audit.Actor, t Target, digest string) error {
 	if want := pkg.OpsDigest(t.Integration); digest != want {
 		return refuse(http.StatusConflict, "stale", "the agent changed after the rights were shown: look at them again")
 	}
 	return s.write(ctx, by, "access.consented", t, map[string]any{"ops_digest": digest},
-		`UPDATE integration_accesses SET ops_digest = $3 WHERE agent = $1 AND integration = $2`, t.Agent, t.Integration.Name, digest)
+		`UPDATE integration_accesses SET ops_digest = $3 WHERE agent = $1 AND integration = $2 AND owner_account = $4`,
+		t.Agent, t.Integration.Name, digest, t.Owner)
 }
 
 // Delete takes an access and its secret values away.

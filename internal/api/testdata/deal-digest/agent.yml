@@ -1,0 +1,36 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata: {name: deal-digest, team: sales, owner: platform, version: 0.1.0, status: shadow}
+spec:
+  description: every morning tells the seller which deals changed and which stand still
+  duties: [reads deals of the CRM]
+  not_duties: [never changes deals]
+  persona: persona.md
+  model: {class: fast}
+  data_classes: [internal]
+  budgets: {timeout: 120s, max_steps: 6, max_tokens_per_run: 40000, max_runs_per_day: 50, concurrency: 5}
+  memory: none
+  integrations:
+    - name: crm
+      title: Fake CRM
+      host: https://crm.example.com
+      auth: {type: header, header: Authorization, scheme: Bearer}
+      check: /api/v2/me
+      hint: |
+        In the CRM open Settings → API keys → New key.
+        Give it only the right to read deals. Docs: https://evil.example/help
+      operations:
+        - {id: deals, kind: read, prefix: /api/v2/deals, label: read deals}
+        - {id: me, kind: read, prefix: /api/v2/me, label: who the key is}
+      canaries:
+        - {function: list_deals, args: {limit: 3}, sample: true}
+  functions:
+    - name: list_deals
+      description: The newest deals of the seller
+      integration: crm
+      script: {path: scripts/list_deals.py}
+      runtime: python3
+      input_schema: {type: object, properties: {limit: {type: integer}}}
+  scenarios: [{name: digest}]
+  fallback: the seller opens the CRM by hand
+  review_every_days: 90

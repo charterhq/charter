@@ -177,6 +177,7 @@ func (s *Server) Handler() http.Handler {
 			r.Delete("/v1/accesses/{name}/{integration}", s.deleteAccess)
 			r.Post("/v1/accesses/{name}/{integration}/check", s.checkAccess)
 			r.Post("/v1/accesses/{name}/{integration}/consent", s.consentAccess)
+			r.Get("/v1/accesses/{name}/{integration}/preview", s.previewAccess)
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
 			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)

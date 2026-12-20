@@ -74,7 +74,7 @@ func accessEnv(t *testing.T, ownersEnabled bool) (env, *api.Server, string) {
 	var h http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	s := &api.Server{Pool: pool, Tokens: map[string]string{"cli-token": "lead"}, Platform: map[string]bool{"lead": true}, Values: values, Log: slog.Default(),
-		Live: live, Accesses: &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot},
+		Live: live, Accesses: &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, Sync: live.Sync},
 		OIDC: &api.OIDC{RedirectURL: srv.URL + "/v1/auth/callback"}}
 	if err := s.OIDC.Validate(); err != nil {
 		t.Fatal(err)

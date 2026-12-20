@@ -94,6 +94,7 @@ var routeTable = map[string]routeClass{
 	"DELETE /v1/accesses/{name}/{integration}":       classAgent,
 	"POST /v1/accesses/{name}/{integration}/check":   classAgent,
 	"POST /v1/accesses/{name}/{integration}/consent": classAgent,
+	"GET /v1/accesses/{name}/{integration}/preview":  classAgent,
 	"GET /v1/integrations/servers":                   classPlatform,
 	"GET /v1/integrations/events":                    classPlatform,
 	"POST /v1/integrations/apply":                    classApplier,

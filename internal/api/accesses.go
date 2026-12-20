@@ -12,7 +12,9 @@ import (
 
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/pkg"
+	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
 )
 
 // accessTarget is the latest version of agent name as its owner or the platform sees it: the owner, the
@@ -67,6 +69,101 @@ func (s *Server) accessOf(w http.ResponseWriter, r *http.Request) (accesses.Targ
 	return accesses.Target{}, false
 }
 
+// draftOf is the target of one integration of the draft package of a builder object: the files the
+// @publish transition of the object would take now. Only the creator of the object or the platform sees
+// it; the access goes to the creator, for a name that is free or the creator's.
+func (s *Server) draftOf(w http.ResponseWriter, r *http.Request, objectID string) (accesses.Target, bool) {
+	name, integ := chi.URLParam(r, "name"), chi.URLParam(r, "integration")
+	if s.Accesses == nil {
+		writeErrCode(w, http.StatusNotImplemented, "off", "accesses of owners are off in this core")
+		return accesses.Target{}, false
+	}
+	ctx := r.Context()
+	platform := s.scope(ctx).Platform()
+	d, err := s.Engine.DraftPackage(ctx, objectID)
+	var pe *run.PublishError
+	switch {
+	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrNoPublish):
+		writeNotFound(w)
+		return accesses.Target{}, false
+	case errors.As(err, &pe):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_draft", pe.Error())
+		return accesses.Target{}, false
+	case err != nil:
+		s.Log.Error("access: draft", "object", objectID, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return accesses.Target{}, false
+	}
+	if !platform && (d.Creator == uuid.Nil || d.Creator != who(ctx).Account) {
+		writeNotFound(w) // an object of someone else is not shown
+		return accesses.Target{}, false
+	}
+	if d.Creator == uuid.Nil {
+		writeErrCode(w, http.StatusForbidden, "forbidden", "the draft has no account of its creator to own the access")
+		return accesses.Target{}, false
+	}
+	fsys, err := publish.Files(d.Files)
+	var l publish.Loaded
+	var problems pkg.Problems
+	if err == nil {
+		l, problems, err = publish.FromFS(ctx, fsys, nil, nil, publish.FetchNone)
+	}
+	if err != nil || problems != nil {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_draft", "the draft does not load as a package yet")
+		return accesses.Target{}, false
+	}
+	if l.Package.Agent.Metadata.Name != name {
+		writeErrCode(w, http.StatusConflict, "stale", "the draft names agent "+l.Package.Agent.Metadata.Name)
+		return accesses.Target{}, false
+	}
+	if _, err := s.agents().CheckName(ctx, s.scope(ctx), name, d.Creator, nil); err != nil {
+		writeErrCode(w, http.StatusForbidden, "forbidden", "agent "+name+" is someone else's")
+		return accesses.Target{}, false
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(l.Stored, &st); err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return accesses.Target{}, false
+	}
+	conns := make([]string, 0, len(st.Connections))
+	for c := range st.Connections {
+		conns = append(conns, c)
+	}
+	sort.Strings(conns)
+	for _, in := range st.Agent.Spec.Integrations {
+		if in.Name == integ {
+			return accesses.Target{Agent: name, Owner: d.Creator, Integration: in, Connections: conns}, true
+		}
+	}
+	writeErrCode(w, http.StatusNotFound, "integration_unknown", "the draft has no integration "+integ)
+	return accesses.Target{}, false
+}
+
+// targetOf is the target of the draft of object, or of the latest version without one.
+func (s *Server) targetOf(w http.ResponseWriter, r *http.Request, object string) (accesses.Target, bool) {
+	if object != "" {
+		return s.draftOf(w, r, object)
+	}
+	return s.accessOf(w, r)
+}
+
+// previewAccess is what the form shows before the key: rights, hint, who sees the data, the state.
+//
+//	GET /v1/accesses/{name}/{integration}/preview?object=…&url=…
+func (s *Server) previewAccess(w http.ResponseWriter, r *http.Request) {
+	q := r.URL.Query()
+	t, ok := s.targetOf(w, r, q.Get("object"))
+	if !ok {
+		return
+	}
+	it, err := s.Accesses.Preview(r.Context(), t, q.Get("url"))
+	if err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
 func (s *Server) accessErr(w http.ResponseWriter, err error) {
 	var e *accesses.Error
 	if errors.As(err, &e) {
@@ -97,15 +194,11 @@ func (s *Server) listIntegrations(w http.ResponseWriter, r *http.Request) {
 // putAccess enters the access of the owner to an integration. Neither the body nor an error of reading
 // it is logged or answered: it holds the key.
 //
-//	PUT /v1/accesses/{name}/{integration}   {"url": "...", "fields": {"key": "..."}, "ops_digest": "sha256:..."}
+//	PUT /v1/accesses/{name}/{integration}   {"url": "...", "fields": {"key": "..."}, "ops_digest": "sha256:...", "object": "..."}
 func (s *Server) putAccess(w http.ResponseWriter, r *http.Request) {
 	c := who(r.Context())
 	if c.Account == uuid.Nil {
 		writeErrCode(w, http.StatusForbidden, "forbidden", "an access is entered by a person or a platform token")
-		return
-	}
-	t, ok := s.accessOf(w, r)
-	if !ok {
 		return
 	}
 	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
@@ -123,8 +216,8 @@ func (s *Server) putAccess(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
 		return
 	}
-	if body.Object != "" {
-		writeErrCode(w, http.StatusNotImplemented, "object_later", "an access for a draft of the builder comes with the next step")
+	t, ok := s.targetOf(w, r, body.Object)
+	if !ok {
 		return
 	}
 	res, err := s.Accesses.Set(r.Context(), actor(r.Context()), c.Account, t, body.URL, body.Fields, body.OpsDigest)
@@ -166,19 +259,20 @@ func (s *Server) checkAccess(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, res)
 }
 
-// consentAccess agrees the access to the operations of the latest version.
+// consentAccess agrees the access to the operations of the latest version or of the draft of object.
 //
-//	POST /v1/accesses/{name}/{integration}/consent   {"ops_digest": "sha256:..."}
+//	POST /v1/accesses/{name}/{integration}/consent   {"ops_digest": "sha256:...", "object": "..."}
 func (s *Server) consentAccess(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.accessOf(w, r)
-	if !ok {
-		return
-	}
 	var body struct {
 		OpsDigest string `json:"ops_digest"`
+		Object    string `json:"object"`
 	}
 	if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body) != nil {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+		return
+	}
+	t, ok := s.targetOf(w, r, body.Object)
+	if !ok {
 		return
 	}
 	if err := s.Accesses.Consent(r.Context(), actor(r.Context()), t, body.OpsDigest); err != nil {

@@ -1,0 +1,15 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata: {name: digest, description: the morning digest of deals}
+spec:
+  triggers: [{type: message, source: chat}]
+  level: 2
+  tools: [script.list_deals]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [scenario, input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

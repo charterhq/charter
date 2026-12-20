@@ -159,6 +159,7 @@ func TestIsolationMatrix(t *testing.T) {
 		"DELETE /v1/accesses/{name}/{integration}":                       {"DELETE", "/v1/accesses/b-demo/crm", nil, 501, nil, false},
 		"POST /v1/accesses/{name}/{integration}/check":                   {"POST", "/v1/accesses/b-demo/crm/check", nil, 501, nil, false},
 		"POST /v1/accesses/{name}/{integration}/consent":                 {"POST", "/v1/accesses/b-demo/crm/consent", map[string]any{"ops_digest": "x"}, 501, nil, false},
+		"GET /v1/accesses/{name}/{integration}/preview":                  {"GET", "/v1/accesses/b-demo/crm/preview", nil, 501, nil, false},
 		"GET /v1/agents/{agent}/objects":                                 {"GET", "/v1/agents/b-obj/objects?connection=platform", nil, 200, hasObj, true},
 		"POST /v1/agents/{agent}/objects":                                {"POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "from": objID}, 201, nil, true},
 		"GET /v1/objects/{id}":                                           {"GET", ob, nil, 200, nil, true},
