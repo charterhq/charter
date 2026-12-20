@@ -117,7 +117,8 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		// (Grant) acts with the platform role
 		s := entitlement.Subject{Org: org, Account: ownerID, Admin: o.Grant, Agent: a.Name}
 		if created {
-			if err := o.Points.Allowed(ctx, entitlement.AgentsCreate, s); err != nil {
+			// counted with the new agent written, under the lock of the name (spec 021)
+			if err := o.Points.Do(ctx, tx, entitlement.AgentsCreate, s); err != nil {
 				return "", err
 			}
 		}

@@ -15,7 +15,7 @@ import (
 // accounts, settings of the core, the registry of integrations, the queue). A new table without a class
 // fails: whoever adds it says whose it is.
 var tableClass = map[string]string{
-	"organizations": "direct", "organization_members": "direct", "agents": "direct",
+	"organizations": "direct", "organization_members": "direct", "agents": "direct", "entitlement_usage": "direct",
 
 	"agent_versions": "agent", "agent_version_files": "agent", "api_token_agents": "agent", "artifacts": "agent",
 	"connection_live": "agent", "conversations": "agent", "conversation_files": "agent", "conversation_messages": "agent",

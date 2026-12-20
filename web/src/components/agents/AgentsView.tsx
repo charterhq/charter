@@ -128,7 +128,8 @@ export function AgentsView({
           <Button size="sm" onClick={onCreate} disabled={!create.allowed}>
             {v.create}
           </Button>
-          <p className="min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}</p>
+          <p className="min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}
+          {!create.allowed && create.limit?.used != null && ` · ${t.entitlements.used(create.limit.used, create.limit.limit)}`}</p>
         </div>
       </main>
     );

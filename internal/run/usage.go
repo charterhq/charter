@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"github.com/charterhq/charter/internal/entitlement"
 	"time"
 
 	"github.com/google/uuid"
@@ -157,6 +158,13 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 		total.Cost, total.CostUnknown, total.ToolCalls, total.ToolErrors, total.Model, total.Provider, total.FinishReason, stage, total.ModelCalls).
 		Scan(&d.InputTokens, &d.OutputTokens, &d.CachedTokens, &d.ReasoningTokens, &d.Cost); err != nil {
 		return err
+	}
+	// models.tokens counts the tokens of the stage after the fact: the next run checks the window
+	if e.points.Checks() {
+		s := entitlement.Subject{Org: r.Org, Account: r.Owner, Admin: r.OwnerAdmin, Agent: r.Agent}
+		if err := e.points.Record(ctx, tx, entitlement.ModelsTokens, s, int64(total.InputTokens+total.OutputTokens)); err != nil {
+			return err
+		}
 	}
 	if d != (usageDiff{}) {
 		return e.writeEvent(ctx, tx, journalEvent{Kind: eventUsageReconciled, RunID: &r.ID, StepSeq: &stage,

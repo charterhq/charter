@@ -624,6 +624,7 @@ export const en = {
   entitlements: {
     reason: { disabled: "Not available on this installation", limit: "The limit of your organization is reached", org_state: "Your organization is paused" },
     loginRefused: "Your organization takes no new members now. Ask its administrator.",
+    used: (used: number, limit: number) => `${used} of ${limit}`,
   },
   first: {
     title: "Create your first agent",

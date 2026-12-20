@@ -631,6 +631,7 @@ export const ru: Messages = {
   entitlements: {
     reason: { disabled: "Недоступно на этой установке", limit: "Предел организации исчерпан", org_state: "Организация на паузе" },
     loginRefused: "Организация сейчас не принимает новых участников. Обратись к ее администратору.",
+    used: (used: number, limit: number) => `${used} из ${limit}`,
   },
   first: {
     title: "Создай первого агента",

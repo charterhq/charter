@@ -67,8 +67,18 @@ func TestEntitlementsList(t *testing.T) {
 	if c := byName["agents.create"]; c["allowed"] != false || c["reason"] != "disabled" || c["source"] != "resolver" {
 		t.Errorf("agents.create %v", c)
 	}
-	if r := byName["runs.start"]; r["allowed"] != true || r["kind"] != "meter" || len(r["limits"].([]any)) != 1 {
+	if r := byName["runs.start"]; r["allowed"] != true || r["kind"] != "meter" || len(r["limits"].([]any)) != 1 ||
+		r["limits"].([]any)[0].(map[string]any)["used"] != float64(0) {
 		t.Errorf("runs.start %v", r)
+	}
+	// a limit reached is not available (agents of the service account do not count: the setup has none
+	// of a person, so a limit of 0 is reached)
+	res.Limit("agents.create", entitlement.Limit{N: 0, Per: entitlement.PerOrg})
+	_, out = call(t, e, "GET", "/v1/entitlements", "platform-token", nil)
+	for _, it := range out["entitlements"].([]any) {
+		if m := it.(map[string]any); m["name"] == "agents.create" && (m["allowed"] != false || m["reason"] != "limit") {
+			t.Errorf("agents.create at its limit: %v", m)
+		}
 	}
 	if code, _ := call(t, e, "GET", "/v1/entitlements", "hook-token", nil); code != http.StatusForbidden {
 		t.Errorf("a service token: %d", code)

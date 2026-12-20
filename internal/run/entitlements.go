@@ -21,23 +21,27 @@ func agentSubject(ctx context.Context, q Querier, agent string) (entitlement.Sub
 	return s, err
 }
 
-// startAllowed asks runs.start and models.tokens for a new run of agent: nil when it may start. The
-// open build asks nothing.
-func (e *Engine) startAllowed(ctx context.Context, q Querier, agent string) (*entitlement.Denied, error) {
+// startAllowed asks runs.start and models.tokens for a new run of agent in tx, the transaction that
+// writes the run: runs.start counts the run in its windows, models.tokens refuses a window spent
+// already. nil when it may start; a refusal leaves nothing counted. The open build asks nothing.
+func (e *Engine) startAllowed(ctx context.Context, tx pgx.Tx, agent string) (*entitlement.Denied, error) {
 	if !e.points.Checks() {
 		return nil, nil
 	}
-	s, err := agentSubject(ctx, q, agent)
+	s, err := agentSubject(ctx, tx, agent)
 	if err != nil {
 		return nil, err
 	}
-	for _, n := range []entitlement.Name{entitlement.RunsStart, entitlement.ModelsTokens} {
-		var d *entitlement.Denied
-		if err := e.points.Allowed(ctx, n, s); errors.As(err, &d) {
-			return d, nil
-		} else if err != nil {
-			return nil, err
-		}
+	var d *entitlement.Denied
+	if err := e.points.Within(ctx, tx, entitlement.ModelsTokens, s); errors.As(err, &d) {
+		return d, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if err := e.points.Do(ctx, tx, entitlement.RunsStart, s); errors.As(err, &d) {
+		return d, nil
+	} else if err != nil {
+		return nil, err
 	}
 	return nil, nil
 }

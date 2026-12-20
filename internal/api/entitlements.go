@@ -36,6 +36,11 @@ func nilIfEmpty(s string) any {
 	return s
 }
 
+// usage builds the store that counts what the limits of the caller use.
+func (s *Server) usage() *entitlement.UsageStore {
+	return &entitlement.UsageStore{Pool: s.Pool, Points: s.Points}
+}
+
 // entitlementItem is a name of the registry as a caller sees it now.
 type entitlementItem struct {
 	Name    string           `json:"name"`
@@ -66,6 +71,15 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 		it := entitlementItem{Name: d.Name, Kind: d.Kind.String(), Title: d.Title, Allowed: dec.Allowed, Limits: []entitlementLim{}}
 		for _, l := range dec.Limits {
 			lim := entitlementLim{Limit: l.N, Per: string(l.Per)}
+			if c.Org != uuid.Nil {
+				used, err := s.usage().Used(r.Context(), n, sub, l)
+				if err != nil {
+					s.Log.Error("entitlements", "err", err)
+					writeErr(w, http.StatusInternalServerError, "internal error")
+					return
+				}
+				lim.Used = used
+			}
 			if l.Period != "" {
 				p := string(l.Period)
 				lim.Period = &p
@@ -81,6 +95,13 @@ func (s *Server) entitlements(w http.ResponseWriter, r *http.Request) {
 				reason = "limit"
 			}
 			it.Reason, it.Source = &reason, &source
+		}
+		// a limit reached is not available either: the next action would be refused
+		for _, l := range it.Limits {
+			if it.Allowed && l.Used != nil && *l.Used >= l.Limit {
+				reason, source := "limit", "resolver"
+				it.Allowed, it.Reason, it.Source = false, &reason, &source
+			}
 		}
 		items = append(items, it)
 	}

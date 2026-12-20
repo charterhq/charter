@@ -341,7 +341,7 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 		if err != nil {
 			return uuid.Nil, err
 		}
-		if err := s.Points.Allowed(ctx, entitlement.MembersAdd, entitlement.Subject{Org: org, Account: a.ID}); err != nil {
+		if err := s.Points.Do(ctx, tx, entitlement.MembersAdd, entitlement.Subject{Org: org, Account: a.ID}); err != nil {
 			return uuid.Nil, err
 		}
 	}

@@ -45,8 +45,10 @@ function subscribe(l: () => void) {
   return () => listeners.delete(l);
 }
 
-// useEntitlement is allowedNow that re-renders when the core says something new.
+// useEntitlement is allowedNow that re-renders when the core says something new; limit is the first
+// limit with what it uses, for "7 of 20".
 export function useEntitlement(name: string) {
   const e = useSyncExternalStore(subscribe, () => byName.get(name));
-  return e ? { allowed: e.allowed, reason: e.reason } : { allowed: true, reason: null as EntitlementReason | null };
+  const limit = e?.limits.find((l) => l.used !== null) ?? null;
+  return e ? { allowed: e.allowed, reason: e.reason, limit } : { allowed: true, reason: null as EntitlementReason | null, limit: null };
 }

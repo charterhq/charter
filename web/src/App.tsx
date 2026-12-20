@@ -365,7 +365,8 @@ function FirstAgent() {
           {t.first.create}
         </Button>
         {/* the place of the reason is kept, so the screen does not move when the core changes its mind */}
-        <p className="mt-3 min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}</p>
+        <p className="mt-3 min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}
+          {!create.allowed && create.limit?.used != null && ` · ${t.entitlements.used(create.limit.used, create.limit.limit)}`}</p>
       </div>
     </main>
   );
