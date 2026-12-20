@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from "react";
+import { loadEntitlements } from "./entitlements";
 import { forget, remember as rememberRecent } from "./palette/recent";
 import { onLang, t } from "@/i18n";
 import { param, setParams } from "./url";
@@ -6,6 +7,7 @@ import {
   ApiError,
   BUILDER,
   api,
+  onEntitlementDenied,
   onSessionEnd,
   subscribe,
   type Conversation,
@@ -269,15 +271,22 @@ async function load(id: string) {
   if (open && !ready.find((r) => r.id === room)?.loaded) await selectRoom(room);
 }
 
+onEntitlementDenied(() => void loadEntitlements());
+// loginRefused is the text of a login the organization refused (spec 021): the core sends the browser
+// back with login_error in the address, and it is what the login screen says before anything else.
+function loginRefused(): string | undefined {
+  return param("login_error") === "entitlement_denied" ? t().entitlements.loginRefused : undefined;
+}
+
 onSessionEnd(() => {
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ status: "login", error: t().store.sessionEnded });
+  draft.set({ status: "login", error: loginRefused() ?? t().store.sessionEnded });
 });
 
 function fail(e: unknown) {
   if (e instanceof ApiError && e.status === 401) {
-    draft.set({ status: "login", error: draft.get().me ? t().store.sessionEnded : undefined });
+    draft.set({ status: "login", error: loginRefused() ?? (draft.get().me ? t().store.sessionEnded : undefined) });
     return;
   }
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
@@ -298,7 +307,7 @@ export function boot() {
 async function start() {
   draft.set({ status: "loading", error: undefined });
   try {
-    const me = await api<Me>("GET", "/me");
+    const [me] = await Promise.all([api<Me>("GET", "/me"), loadEntitlements()]);
     draft.set({ me: me.person, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform });
     const drafts = await refreshDrafts();
     const asked = param(DRAFT_PARAM);

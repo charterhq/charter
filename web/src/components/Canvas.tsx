@@ -1,3 +1,4 @@
+import { useEntitlement } from "@/lib/entitlements";
 import { Archive, Check, ChevronDown, CircleDashed, Copy, ExternalLink, Lock, Pencil, Plus, RefreshCw } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { AgentFlow } from "./AgentFlow";
@@ -143,6 +144,7 @@ const afterMenu = (f: () => void) => setTimeout(f, 50);
 // The draft: its name opens the menu of the person's drafts – switch, start another, rename, archive.
 function DraftMenu({ d }: { d: Draft }) {
   const t = useT();
+  const create = useEntitlement("agents.create");
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -156,7 +158,8 @@ function DraftMenu({ d }: { d: Draft }) {
       checked: o.id === d.id,
       onSelect: () => o.id !== d.id && void openDraft(o.id),
     })),
-    { key: "new", label: t.drafts.new, icon: <Plus size={14} />, separatorBefore: true, onSelect: () => void newAgent() },
+    { key: "new", label: t.drafts.new, icon: <Plus size={14} />, separatorBefore: true, disabled: !create.allowed,
+      hint: create.allowed ? undefined : t.entitlements.reason[create.reason ?? "disabled"], onSelect: () => void newAgent() },
     { key: "copy", label: t.drafts.copy, icon: <Copy size={14} />, onSelect: () => void newFromThis() },
     { key: "rename", label: t.drafts.rename, icon: <Pencil size={14} />, onSelect: () => afterMenu(() => setRenaming(true)) },
     { key: "archive", label: t.drafts.archive, icon: <Archive size={14} />, destructive: true, onSelect: () => afterMenu(() => setArchiving(true)) },

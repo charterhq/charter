@@ -1,3 +1,4 @@
+import { useEntitlement } from "@/lib/entitlements";
 import { LazyMotion, MotionConfig } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "./components/arc/button/button";
@@ -344,6 +345,7 @@ function Loading({ draft }: { draft?: boolean }) {
 function FirstAgent() {
   const t = useT();
   const [busy, setBusy] = useState(false);
+  const create = useEntitlement("agents.create");
   return (
     <main className="grid flex-1 place-items-center p-4">
       <div className="flex max-w-md flex-col items-center text-center">
@@ -353,7 +355,7 @@ function FirstAgent() {
         <Button
           size="lg"
           className="mt-6"
-          disabled={busy}
+          disabled={busy || !create.allowed}
           onClick={() => {
             setBusy(true);
             void newAgent().finally(() => setBusy(false));
@@ -362,6 +364,8 @@ function FirstAgent() {
           <Plus size={18} />
           {t.first.create}
         </Button>
+        {/* the place of the reason is kept, so the screen does not move when the core changes its mind */}
+        <p className="mt-3 min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}</p>
       </div>
     </main>
   );

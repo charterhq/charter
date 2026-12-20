@@ -79,6 +79,12 @@ export async function logout() {
   else location.reload();
 }
 
+// entitlementDenied is called when the core refuses an action by an entitlement.
+let entitlementDenied = () => {};
+export function onEntitlementDenied(f: () => void) {
+  entitlementDenied = f;
+}
+
 // sessionEnded is called when the core says the session is gone (401): the store shows the login.
 let sessionEnded = () => {};
 export function onSessionEnd(f: () => void) {
@@ -112,7 +118,10 @@ export async function api<T>(method: string, path: string, body?: unknown, opts:
     signal: opts.signal,
   });
   const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
-  if (res.status === 401 && path !== "/me") sessionEnded();
+  // what is read with /me at start answers 401 before a login: that is not a session that ended
+  if (res.status === 401 && path !== "/me" && path !== "/entitlements") sessionEnded();
+  // a refusal of an entitlement: what the UI knows of them is stale, read them again
+  if (res.status === 403 && data.code === "entitlement_denied") entitlementDenied();
   if (!res.ok) throw new ApiError(res.status, String(data.code ?? "internal"), String(data.error ?? res.statusText), data);
   return data as T;
 }

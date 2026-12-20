@@ -621,6 +621,10 @@ export const en = {
     title: "Hello",
     skip: "Click or press any key to continue",
   },
+  entitlements: {
+    reason: { disabled: "Not available on this installation", limit: "The limit of your organization is reached", org_state: "Your organization is paused" },
+    loginRefused: "Your organization takes no new members now. Ask its administrator.",
+  },
   first: {
     title: "Create your first agent",
     text: "Describe the job in the chat – the builder asks questions and puts together the agent's brief.",

@@ -1,3 +1,4 @@
+import { useEntitlement } from "@/lib/entitlements";
 import { ArrowUpRight, ChevronDown, CircleAlert, Layers, Palette, Pause, Play, ScrollText, Search, Square, UserRoundCog, X } from "lucide-react";
 import { useMemo, useState } from "react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
@@ -80,6 +81,7 @@ export function AgentsView({
 }) {
   const t = useT();
   const v = t.agentsView;
+  const create = useEntitlement("agents.create");
   const [ownQuery, setOwnQuery] = useState("");
   const [ownState, setOwnState] = useState<AgentState | "">("");
   const query = onQuery ? (queryProp ?? "") : ownQuery;
@@ -123,9 +125,10 @@ export function AgentsView({
           <Cube name="empty" color="graphite" state="idle" size={72} />
           <h1 className="text-[17px] font-semibold">{v.empty}</h1>
           <p className="text-[14px] text-muted-foreground">{v.emptyText}</p>
-          <Button size="sm" onClick={onCreate}>
+          <Button size="sm" onClick={onCreate} disabled={!create.allowed}>
             {v.create}
           </Button>
+          <p className="min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}</p>
         </div>
       </main>
     );
