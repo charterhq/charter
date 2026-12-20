@@ -335,7 +335,7 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 		return uuid.Nil, err
 	}
 	// members.add: a new account joined its organization (a trigger) in this transaction; a refusal
-	// takes the whole login back (spec 021, plan Р35)
+	// takes the whole login back, so a refused person leaves no account behind (spec 021)
 	if created && s.Points.Checks() {
 		org, err := account.OrgOf(ctx, tx, a.ID)
 		if err != nil {

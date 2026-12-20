@@ -133,7 +133,7 @@ type Env struct {
 // Denied is the refusal of an action.
 type Denied struct {
 	Entitlement string
-	Reason      string // "disabled" | "limit" | "org_state"
+	Reason      string // "disabled" | "admin_only" | "limit" | "org_state"
 	Source      string // "resolver" | "admin"
 	Limit, Used int64
 	Period      Period

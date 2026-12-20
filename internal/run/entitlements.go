@@ -32,11 +32,17 @@ func (e *Engine) startAllowed(ctx context.Context, tx pgx.Tx, agent string) (*en
 	if err != nil {
 		return nil, err
 	}
-	// an organization read only or stopped starts nothing new (plan Р22: the state comes first)
+	// an organization read only or stopped starts nothing new; the state is the first reason
 	if st := e.points.OrgState(ctx, s.Org); st.State != entitlement.Active {
 		return &entitlement.Denied{Entitlement: entitlement.RunsStart.String(), Reason: "org_state", Source: st.Source, State: st.State}, nil
 	}
 	var d *entitlement.Denied
+	// switches before limits: runs.start turned off is the reason, not a spent window of tokens
+	if err := e.points.Allowed(ctx, entitlement.RunsStart, s); errors.As(err, &d) {
+		return d, nil
+	} else if err != nil {
+		return nil, err
+	}
 	if err := e.points.Within(ctx, tx, entitlement.ModelsTokens, s); errors.As(err, &d) {
 		return d, nil
 	} else if err != nil {

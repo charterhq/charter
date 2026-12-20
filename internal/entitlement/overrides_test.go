@@ -37,7 +37,7 @@ func put(t *testing.T, st *entitlement.OverrideStore, ov entitlement.Override) {
 }
 
 // T068 of spec 021: an override and the resolver at once – the stricter wins; limits join and all of
-// them hold; the reason is the first in the order of plan Р22.
+// them hold; the reason is the first that refuses, switches before limits.
 func TestOverridesStricterWins(t *testing.T) {
 	ctx := context.Background()
 	res := entitlementtest.NewResolver()

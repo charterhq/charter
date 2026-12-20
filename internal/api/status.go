@@ -32,11 +32,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	// the subscribers of action events and how far behind they are (spec 021): the platform's only
-	if s.platform(r.Context()) && s.Engine != nil && s.Points.Subscribed() {
+	if s.platform(r.Context()) && s.Engine != nil {
 		lags, err := s.Engine.SubscriberLags(r.Context())
 		if err != nil {
 			s.Log.Warn("lags of subscribers", "err", err)
-		} else {
+		} else if len(lags) > 0 || s.Points.Subscribed() {
 			out["subscribers"] = lags
 		}
 	}

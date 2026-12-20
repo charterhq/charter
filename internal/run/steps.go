@@ -97,6 +97,13 @@ type runRow struct {
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	var r runRow
 	var env, scn, ids, conn []byte
+	// the subject of the run's actions is read only when the points ask or events go out: the open
+	// build without subscribers spends no join on a step
+	subject, subjectJoin := `'00000000-0000-0000-0000-000000000000'::uuid, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
+	if e.points.Checks() || e.points.Subscribed() {
+		subject = `a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)`
+		subjectJoin = `JOIN agents a ON a.name = r.agent`
+	}
 	err := e.pool.QueryRow(ctx, `
 		SELECT r.id, r.agent, v.version, r.scenario, r.connection, r.state, r.status, r.envelope,
 		       r.object_key, r.idempotency_key, r.input, r.output,
@@ -118,8 +125,8 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		                 WHERE u.run_id = r.id AND u.kind = 'tool.outcome_unknown'
 		                 UNION -- a writing call still running when the stop came: its cut is not written yet
 		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), ''),
-		       a.org_id, a.owner_id, EXISTS (SELECT 1 FROM platform_roles p WHERE p.account_id = a.owner_id)
-		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id JOIN agents a ON a.name = r.agent
+		       `+subject+`
+		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id `+subjectJoin+`
 		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j

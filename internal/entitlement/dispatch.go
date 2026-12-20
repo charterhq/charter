@@ -134,23 +134,16 @@ func ensureCursor(ctx context.Context, pool *pgxpool.Pool, name string) error {
 	return err
 }
 
-// Prune is the start of the subscribers: a configured one gets its cursor at the head now, so it gets
-// everything from the start of the core on; the cursors of subscribers no longer configured are
-// forgotten, so they hold no event back; without subscribers the outbox is dropped.
+// Prune is the start of the subscribers: a configured one without a cursor gets it at the head now, so
+// it gets everything from the start of the core on. Nothing is deleted here: during a rolling start
+// replicas may hold different lists of subscribers, and one that lacks a subscriber must not drop what
+// the others still owe it. The cursor of a subscriber removed for good keeps its events; /v1/status
+// shows it as lag, and the operator deletes its row in action_subscribers.
 func Prune(ctx context.Context, pool *pgxpool.Pool, subs []Subscriber) error {
-	names := make([]string, len(subs))
-	for i, s := range subs {
-		names[i] = s.Name()
+	for _, s := range subs {
 		if err := ensureCursor(ctx, pool, s.Name()); err != nil {
 			return err
 		}
-	}
-	if _, err := pool.Exec(ctx, `DELETE FROM action_subscribers WHERE NOT (name = ANY($1))`, names); err != nil {
-		return err
-	}
-	if len(subs) == 0 {
-		_, err := pool.Exec(ctx, `DELETE FROM action_events`)
-		return err
 	}
 	return nil
 }
@@ -161,18 +154,30 @@ type Lag struct {
 	Events    int64  `json:"lag_events"`
 	Seconds   int64  `json:"lag_seconds"`
 	LastError string `json:"last_error"`
+	// Configured is false for a cursor whose subscriber is no longer in CHARTER_ACTION_SUBSCRIBERS
+	Configured bool `json:"configured"`
 }
 
-// Lags are the lags of the configured subscribers.
+// Lags are the lags of every subscriber with a cursor, configured or not.
 func Lags(ctx context.Context, pool *pgxpool.Pool, subs []Subscriber) ([]Lag, error) {
+	configured := make([]string, len(subs))
+	for i, s := range subs {
+		configured[i] = s.Name()
+	}
+	// every cursor, not only the configured ones: a subscriber removed from the list still holds its
+	// events, and the operator should see it
+	rows, err := pool.Query(ctx, `SELECT c.name, c.name = ANY($1), count(e.seq), min(e.at), coalesce(c.last_error, '')
+		FROM action_subscribers c LEFT JOIN action_events e ON (e.xid, e.seq) > (c.xid, c.seq)
+		GROUP BY c.name, c.last_error ORDER BY c.name`, configured)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
 	out := []Lag{}
-	for _, s := range subs {
-		l := Lag{Name: s.Name()}
+	for rows.Next() {
+		var l Lag
 		var oldest *time.Time
-		err := pool.QueryRow(ctx, `SELECT count(e.seq), min(e.at), coalesce(max(c.last_error), '')
-			FROM action_subscribers c LEFT JOIN action_events e ON (e.xid, e.seq) > (c.xid, c.seq)
-			WHERE c.name = $1`, s.Name()).Scan(&l.Events, &oldest, &l.LastError)
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		if err := rows.Scan(&l.Name, &l.Configured, &l.Events, &oldest, &l.LastError); err != nil {
 			return nil, err
 		}
 		if oldest != nil {
@@ -180,5 +185,5 @@ func Lags(ctx context.Context, pool *pgxpool.Pool, subs []Subscriber) ([]Lag, er
 		}
 		out = append(out, l)
 	}
-	return out, nil
+	return out, rows.Err()
 }

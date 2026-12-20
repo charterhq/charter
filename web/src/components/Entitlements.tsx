@@ -230,14 +230,7 @@ function LimitsDialog(props: { e: Entitlement | null; limits: Limit[]; onClose: 
       <DialogContent title={s.dialogTitle(title)} description={s.dialogHint} closeLabel={s.cancel}>
         <div className="flex flex-col gap-3">
           {rows.map((r, i) => (
-            <div
-              key={i}
-              className={
-                e && e.periods.length > 0
-                  ? "grid grid-cols-[6rem_minmax(0,1fr)_auto] items-end gap-2"
-                  : "grid grid-cols-[6rem_minmax(0,1fr)_auto] items-end gap-2"
-              }
-            >
+            <div key={i} className="grid grid-cols-[6rem_minmax(0,1fr)_auto] items-end gap-2">
               <div>
                 <Input
                   label={s.value}

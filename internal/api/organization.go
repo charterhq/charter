@@ -34,11 +34,14 @@ func (s *Server) orgInfo(ctx context.Context, org uuid.UUID) (map[string]any, er
 	st := s.Points.OrgState(ctx, org)
 	out["id"], out["name"], out["state"], out["effective_state"] = org, name, st.Admin, st.State
 	out["state_source"], out["reason"] = nilIfEmpty(st.Source), nilIfEmpty(st.Reason)
-	if o := s.Points.Orgs().Get(org); o != nil && o.By != uuid.Nil {
-		out["state_by"] = o.By
-	}
-	if o := s.Points.Orgs().Get(org); o != nil && !o.At.IsZero() {
-		out["state_at"] = o.At
+	// one snapshot for both, so who and when come from the same change
+	if o := s.Points.Orgs().Get(org); o != nil {
+		if o.By != uuid.Nil {
+			out["state_by"] = o.By
+		}
+		if !o.At.IsZero() {
+			out["state_at"] = o.At
+		}
 	}
 	return out, nil
 }
@@ -90,7 +93,8 @@ func (s *Server) putOrgState(w http.ResponseWriter, r *http.Request) {
 }
 
 // orgActive refuses an action that manages agents in an organization that is read only or stopped:
-// 403 entitlement_denied with reason org_state (spec 021, plan Р13).
+// 403 entitlement_denied with reason org_state (spec 021). Reading, the overrides and the state itself
+// stay open, so the platform can see what happened and bring the organization back.
 func (s *Server) orgActive(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if writeDenied(w, s.Points.Managed(r.Context(), orgOf(r.Context()))) {

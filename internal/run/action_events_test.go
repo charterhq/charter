@@ -184,3 +184,43 @@ func TestRolledBackActionHasNoEvent(t *testing.T) {
 		t.Fatalf("%d events of a refused action (%v)", n, err)
 	}
 }
+
+// A replica that starts without the subscriber (a rolling start with an older list) drops nothing: the
+// events the subscriber is owed stay, and its cursor shows as lag, marked as not configured here.
+func TestStartWithoutSubscribersKeepsEvents(t *testing.T) {
+	ctx := context.Background()
+	eng, pool, _, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("k1", "o1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	var owed int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM action_events`).Scan(&owed); err != nil || owed == 0 {
+		t.Fatalf("events before the second replica: %d %v", owed, err)
+	}
+
+	drv, _, _, _ := stub.Set(&stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	cfg := testConfig()
+	cfg.Points = entitlement.NewPoints(entitlement.OSS{}, nil)
+	other, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := other.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		c, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = other.StopAndCancel(c)
+	})
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM action_events`).Scan(&left); err != nil || left < owed {
+		t.Fatalf("a replica without subscribers dropped events: %d of %d %v", left, owed, err)
+	}
+	lags, err := other.SubscriberLags(ctx)
+	if err != nil || len(lags) != 1 || lags[0].Name != "test" || lags[0].Configured || lags[0].Events == 0 {
+		t.Fatalf("the cursor seen from a replica without it: %+v %v", lags, err)
+	}
+}

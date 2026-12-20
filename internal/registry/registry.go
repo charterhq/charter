@@ -112,7 +112,7 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		Scan(&created, &service, &org, &ownerID); err != nil {
 		return "", err
 	}
-	// an organization read only or stopped publishes nothing (spec 021, plan Р13)
+	// an organization read only or stopped publishes nothing (spec 021)
 	if err := o.Points.Managed(ctx, org); err != nil {
 		return "", err
 	}

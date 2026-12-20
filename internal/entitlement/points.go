@@ -95,8 +95,8 @@ type Answer struct {
 
 // Allowed says whether the action of name may happen for s: nil, or *Denied. It checks the switches
 // of the resolver and of the admin; limits are checked by Do in the transaction of the action. The
-// state of the organization is not checked here: begun runs live on in a paused organization
-// (spec 021, plan Р13).
+// state of the organization is not checked here: begun runs live on in a paused organization;
+// Managed refuses the actions that manage agents.
 func (p *Points) Allowed(ctx context.Context, n Name, s Subject) error {
 	if d := p.Answer(ctx, n, s).Denied; d != nil {
 		return d
@@ -105,7 +105,10 @@ func (p *Points) Allowed(ctx context.Context, n Name, s Subject) error {
 }
 
 // Answer joins the answer of the resolver, with the rules of failure applied, and the override of the
-// admin of s.Org; the first refusal in the order of plan Р22 stands.
+// admin of s.Org. The first refusal stands, in this order: the resolver turned the name off, the
+// admin turned it off, the admin kept it for the platform role, then the limits by organization, agent
+// and account (the resolver's before the admin's). The state of the organization comes before all of
+// them where it applies (Managed, a new run).
 func (p *Points) Answer(ctx context.Context, n Name, s Subject) Answer {
 	if p == nil || n.d == nil {
 		return Answer{}

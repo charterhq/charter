@@ -20,7 +20,7 @@ const OrgStopInterval = 30 * time.Second
 var orgActor = audit.Actor{Name: "charter"}
 
 // held is switchedOff with the state of the organization of the agent over it: read_only holds a run
-// not begun like a pause, stopped holds every run like an off (spec 021, plan Р13). The open build
+// not begun like a pause, stopped holds every run like an off (spec 021). The open build
 // with every organization active asks nothing more.
 func (e *Engine) held(ctx context.Context, q Querier, agent, connection string, begun bool) (string, error) {
 	if e.points.Holds() {

@@ -136,3 +136,20 @@ func TestEveryEntitlementCanBeTurnedOff(t *testing.T) {
 		t.Run(n.String(), func(t *testing.T) { row(t, entitlementtest.NewResolver()) })
 	}
 }
+
+// Plan order of reasons: a switch comes before a limit, so runs.start turned off is the reason even
+// when the window of tokens is spent too.
+func TestStartSwitchBeforeTokenLimit(t *testing.T) {
+	ctx := context.Background()
+	res := entitlementtest.NewResolver()
+	eng, _, _ := startEntitled(t, nil, res)
+	res.Disable("runs.start")
+	res.Limit("models.tokens", entitlement.Limit{N: 0, Period: entitlement.Day, Per: entitlement.PerOrg})
+	env := envelope("o1", "o1")
+	env.Intake = &run.Intake{Scope: access.ForPlatform(people["alice"])}
+	_, _, err := eng.Accept(ctx, "alert-triage", "triage", env)
+	var d *entitlement.Denied
+	if !errors.As(err, &d) || d.Entitlement != "runs.start" || d.Reason != "disabled" {
+		t.Fatalf("the reason: %+v %v", d, err)
+	}
+}

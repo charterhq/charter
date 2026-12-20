@@ -42,7 +42,7 @@ type states struct {
 
 // OrgState is the effective state of org: the stricter of what its admin set (from memory) and what
 // the resolver answers; on a tie the admin's. A resolver that fails gives its last answer, or active:
-// a failure never stops an organization (spec 021, T077).
+// a failure never stops an organization (spec 021).
 func (p *Points) OrgState(ctx context.Context, org uuid.UUID) OrgState {
 	if p == nil || org == uuid.Nil {
 		return OrgState{State: Active, Admin: Active}
