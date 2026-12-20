@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -58,6 +59,8 @@ type accSetup struct {
 	noAccess bool
 	owners   *integration.Owners
 	rate     int
+	requests int  // requests of a call; 0 – 50
+	public   bool // the listener of runners on all interfaces: a runner in a container reaches it
 }
 
 // accReplica is a replica whose registry has an access of agentA to integration crm at the system.
@@ -126,13 +129,25 @@ func accReplica(t *testing.T, u *upstream, s accSetup) (replica, driver.ScriptFu
 	})
 	cfg := settings()
 	cfg.ProxyRequests, cfg.ProxyResponse, cfg.ProxyTotal, cfg.ProxyTimeout = 50, 1024, 4096, 2*time.Second
+	if s.requests > 0 {
+		cfg.ProxyRequests, cfg.ProxyTotal = s.requests, int64(s.requests)*1024
+	}
 	svc := scripts.New(pool, cfg, func() *integration.Snapshot { return snap }, nil)
 	svc.Keys, svc.Masker, svc.AccessRate = store, mask, s.rate
 	mask.Add(accKey)
 	cctx, cancel := context.WithCancel(ctx)
 	t.Cleanup(cancel)
 	svc.Start(cctx)
-	srv := httptest.NewServer(svc.Handler())
+	srv := httptest.NewUnstartedServer(svc.Handler())
+	if s.public {
+		ln, err := net.Listen("tcp", "0.0.0.0:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = srv.Listener.Close()
+		srv.Listener = ln
+	}
+	srv.Start()
 	t.Cleanup(srv.Close)
 	return replica{svc: svc, url: "ws" + strings.TrimPrefix(srv.URL, "http") + runnerproto.Path}, fn
 }

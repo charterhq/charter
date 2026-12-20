@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/runnerproto"
@@ -383,8 +384,9 @@ func checkRequest(f runnerproto.Frame) string {
 }
 
 // checkPath takes a path in origin form as the script wrote it and returns it decoded once, or a reason:
-// no backslashes, control characters, encoded slashes, backslashes or zeros; after one decoding no dot
-// segments, no empty segments but a trailing slash, nothing left that decodes again.
+// no backslashes, control characters, encoded slashes, backslashes or zeros; after one decoding valid
+// UTF-8, no dot segments, also with path parameters (a Java server reads "..;" as ".."), no empty
+// segments but a trailing slash, nothing left that decodes again.
 func checkPath(raw string) (string, string) {
 	if !strings.HasPrefix(raw, "/") || strings.HasPrefix(raw, "//") || strings.ContainsAny(raw, "\\#") || hasControl(raw) || strings.Contains(raw, " ") {
 		return "", DenyPath
@@ -396,12 +398,12 @@ func checkPath(raw string) (string, string) {
 		}
 	}
 	path, err := url.PathUnescape(raw)
-	if err != nil || hasControl(path) || strings.Contains(path, "\\") || stillEncoded(path) {
+	if err != nil || !utf8.ValidString(path) || hasControl(path) || strings.Contains(path, "\\") || stillEncoded(path) {
 		return "", DenyPath
 	}
 	segs := strings.Split(strings.TrimPrefix(path, "/"), "/")
 	for i, s := range segs {
-		if s == "." || s == ".." || (s == "" && i != len(segs)-1) {
+		if s, _, _ = strings.Cut(s, ";"); s == "." || s == ".." || (s == "" && i != len(segs)-1) {
 			return "", DenyPath
 		}
 	}

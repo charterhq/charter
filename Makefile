@@ -1,4 +1,4 @@
-.PHONY: build test test-runner lint db web web-dev
+.PHONY: build test test-runner test-attacks lint db web web-dev
 
 build:
 	go build -o bin/ ./cmd/...
@@ -18,6 +18,12 @@ test-runner:
 		--pids-limit 128 --memory 1280m --cpus 1 --network none \
 		-v $(CURDIR)/bin:/t:ro -v $(CURDIR)/deploy/runner:/py:ro python:3.12-slim /t/runner.test -test.v -test.count=1
 	docker run --rm --platform linux/$(RUNNER_ARCH) -v $(CURDIR)/bin:/t:ro python:3.12-slim /t/runnerproto.test -test.count=1
+
+# Attacks of a script in the sandbox on the proxy of integrations: the core runs here (needs
+# CHARTER_TEST_DATABASE_URL), the runner image in docker; RUNNER_RUNTIME=runsc runs it under gVisor.
+test-attacks:
+	docker build -q -f deploy/runner/Dockerfile -t charter-runner:attack .
+	CHARTER_ATTACK_RUNNER=charter-runner:attack CHARTER_ATTACK_RUNTIME=$(RUNNER_RUNTIME) go test -count=1 -run TestAttacks -v ./internal/scripts
 
 lint:
 	gofmt -l . | (! grep .)
