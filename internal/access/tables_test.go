@@ -35,7 +35,7 @@ var tableClass = map[string]string{
 	"river_job": "installation", "river_leader": "installation", "river_migration": "installation",
 	"river_notification": "installation", "river_queue": "installation",
 	// spec 019: accesses of integrations are an owner's, by owner_account
-	"integration_accesses": "direct", "integration_access_requests": "direct",
+	"integration_accesses": "direct", "integration_access_requests": "direct", "integration_canaries": "direct",
 }
 
 func TestEveryTableHasAClass(t *testing.T) {
