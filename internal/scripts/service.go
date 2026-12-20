@@ -81,6 +81,7 @@ func (s *Service) MaxArgs() int64 { return s.cfg.MaxArgs }
 func (s *Service) Start(ctx context.Context) {
 	go s.listen(ctx)
 	go s.cleanLoop(ctx)
+	go s.budgetLoop(ctx)
 }
 
 func (s *Service) listen(ctx context.Context) {

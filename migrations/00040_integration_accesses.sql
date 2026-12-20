@@ -28,7 +28,19 @@ ALTER TABLE agent_versions ADD COLUMN accepted_ops jsonb;
 -- The section owners of the integrations file: whether owners of agents enter accesses and within what.
 ALTER TABLE integrations_state ADD COLUMN owners jsonb;
 
+-- Requests of each access by minute as each replica of the core counted them: a replica adds the
+-- counts of the others to its own, so the budget of an access (CHARTER_ACCESS_RATE an hour) holds across
+-- replicas. Rows older than two hours are cleaned by every replica.
+CREATE TABLE integration_access_requests (
+    access_id uuid NOT NULL,
+    minute    timestamptz NOT NULL,
+    core      text NOT NULL,
+    count     int NOT NULL,
+    PRIMARY KEY (access_id, minute, core)
+);
+
 -- +goose Down
+DROP TABLE integration_access_requests;
 ALTER TABLE integrations_state DROP COLUMN owners;
 ALTER TABLE agent_versions DROP COLUMN accepted_ops;
 DROP TABLE integration_accesses;
