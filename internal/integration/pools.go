@@ -48,19 +48,34 @@ func (p *Pool) Admits(agent string) bool {
 }
 
 // PoolsOfFunction are the names of the pools that take a call of a function of the agent. A function of
-// an integration goes only to the pool of generated code, which takes any agent; without that pool – to
-// the pools of the agent, as a function people wrote (a version a model wrote is refused before, at
-// publication and by the guard). An ordinary function never goes to the pool of generated code.
-func (s *Snapshot) PoolsOfFunction(agent string, integration bool) []string {
+// an integration goes only to the pool of generated code, which takes any agent; without that pool a
+// function people wrote goes to the pools of the agent. Code a model wrote (generated) runs only in the
+// pool of generated code and only as a function of an integration. An ordinary function never goes to
+// the pool of generated code.
+func (s *Snapshot) PoolsOfFunction(agent string, integration, generated bool) []string {
 	if s == nil {
 		return nil
 	}
 	if integration {
-		if p := s.Pools[s.Owners.GeneratedPool]; p != nil && p.Generated {
+		if p := s.GeneratedPool(); p != nil {
 			return []string{p.Name}
 		}
 	}
+	if generated {
+		return nil
+	}
 	return s.PoolsOf(agent)
+}
+
+// GeneratedPool is the pool owners.generated_pool names; nil – code a model wrote does not run here.
+func (s *Snapshot) GeneratedPool() *Pool {
+	if s == nil {
+		return nil
+	}
+	if p := s.Pools[s.Owners.GeneratedPool]; p != nil && p.Generated {
+		return p
+	}
+	return nil
 }
 
 // PoolsOf are the names of the pools that take calls of ordinary functions of the agent.

@@ -170,6 +170,8 @@ type bundle struct {
 	Limits    runnerproto.Limits  `json:"limits"`
 	Endpoints []string            `json:"endpoints,omitempty"`
 	Digest    string              `json:"digest"`
+	// Generated: a model wrote the code; only the pool of generated code takes the call.
+	Generated bool `json:"generated,omitempty"`
 	// Integration is the integration the script reads through and the access the caller checked: the
 	// proxy reads only with this access, within these prefixes.
 	Integration *bundleIntegration `json:"integration,omitempty"`
@@ -207,12 +209,20 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 // Call queues a call and waits for its end (tools.Scripts).
 func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
 	var out tools.ScriptOutcome
-	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "")
+	pools := s.live().PoolsOfFunction(sc.Agent, fn.Integration != "", fn.Generated())
 	lim, clamped := s.limits(fn.Limits)
 	for _, c := range clamped {
 		out.Events = append(out.Events, tools.ScriptEvent{Kind: "tool.script_limit_clamped", Data: map[string]any{"limit": c}})
 	}
-	bd := bundle{Entry: fn.Entry, Files: fn.Files, Argv: fn.Argv, Env: fn.Env, Limits: lim, Endpoints: fn.Endpoints, Digest: fn.Digest}
+	bd := bundle{Entry: fn.Entry, Files: fn.Files, Argv: fn.Argv, Env: fn.Env, Limits: lim, Endpoints: fn.Endpoints, Digest: fn.Digest,
+		Generated: fn.Generated()}
+	if fn.Generated() && (fn.Integration == "" || s.live().GeneratedPool() == nil) {
+		// the guard refuses it before: a model wrote the code and no pool of generated code takes it
+		out.Failure, out.Text = "generated_off", "this installation does not run code a model wrote"
+		out.Events = append(out.Events, tools.ScriptEvent{Kind: tools.EventScriptDenied,
+			Data: map[string]any{"function": fn.Name, "reason": "generated_off"}})
+		return out, nil
+	}
 	if fn.Integration != "" {
 		bi, why, err := s.integrationOf(ctx, sc.Agent, fn)
 		if err != nil {

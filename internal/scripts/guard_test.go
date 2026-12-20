@@ -142,3 +142,76 @@ func TestGuardRunsScripts(t *testing.T) {
 		t.Fatalf("a script as an action: %v", err)
 	}
 }
+
+// guardOf is a guard over a registry applied from the file, with no runner.
+func guardOf(t *testing.T, file string) *tools.Guard {
+	t.Helper()
+	pool := testdb.New(t)
+	ctx := context.Background()
+	testdb.Agent(t, pool, agentA, uuid.Nil)
+	mask := secret.NewSet(nil)
+	store, err := secret.NewStore(secret.StoreConfig{Masker: mask})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := integration.Apply(ctx, pool, []byte(file), integration.Caller{Name: "pat", Platform: true}, integration.Options{},
+		integration.Env{Store: store}); err != nil {
+		t.Fatalf("apply: %v", err)
+	}
+	live, err := integration.NewLive(ctx, pool, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tools.New(tools.Config{Live: live, Store: store, Masker: mask, Scripts: scripts.New(pool, settings(), live.Snapshot, nil)})
+}
+
+// Code a model wrote runs only as a function of an integration and only where the installation names a
+// pool of generated code: without it – generated_off; an ordinary function of its own files – source_object.
+func TestGuardGeneratedCode(t *testing.T) {
+	ctx := context.Background()
+	head := "apiVersion: charter.dev/v1\nkind: Integrations\nmetadata: {id: test}\nscripts:\n  pools:\n    - {name: qa, agents: [" + agentA + "]}\n"
+	integ := fn("deals", "python3")
+	integ.FromPackage, integ.FromObject, integ.Integration = true, true, "crm"
+	plain := fn("count", "python3")
+	plain.FromPackage, plain.FromObject = true, true
+	people := fn("words", "python3")
+	s := driver.ToolScope{RunID: uuid.NewString(), Agent: agentA, Scenario: "s", Declared: []string{"script.*"}, Via: driver.ViaLoop,
+		Version: "1.0.0", Functions: []driver.ScriptFunction{integ, plain, people}}
+	offered := func(g *tools.Guard) []string {
+		list, err := g.List(ctx, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, d := range list.Defs {
+			out = append(out, d.Name)
+		}
+		return out
+	}
+	reason := func(g *tools.Guard, tool string) string {
+		var de *tools.DeniedError
+		if _, err := g.Call(ctx, s, tool, json.RawMessage(`{}`)); errors.As(err, &de) {
+			return de.Reason
+		}
+		return ""
+	}
+
+	off := guardOf(t, head)
+	if got := offered(off); strings.Join(got, ",") != "script.words" {
+		t.Fatalf("without a pool of generated code: %v", got)
+	}
+	if r := reason(off, "script.deals"); r != tools.ReasonGeneratedOff {
+		t.Fatalf("generated code of an integration without the pool: %q", r)
+	}
+	if r := reason(off, "script.count"); r != tools.ReasonSourceObject {
+		t.Fatalf("generated ordinary function: %q", r)
+	}
+
+	on := guardOf(t, head+"    - {name: generated, agents: \"*\"}\nowners:\n  enabled: true\n  generated_pool: generated\n")
+	if got := offered(on); strings.Join(got, ",") != "script.deals,script.words" {
+		t.Fatalf("with a pool of generated code: %v", got)
+	}
+	if r := reason(on, "script.count"); r != tools.ReasonSourceObject {
+		t.Fatalf("generated ordinary function with the pool: %q", r)
+	}
+}

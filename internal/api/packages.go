@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 
 	"github.com/google/uuid"
 
@@ -92,7 +93,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, stored, src := l.Package, l.Stored, l.Source
-	if err := publish.CheckFunctions(stored, s.ScriptRules, false); err != nil {
+	if err := publish.CheckFunctions(stored, s.ScriptRules, false, false); err != nil {
 		var pe *run.PublishError
 		if errors.As(err, &pe) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": pe.Msg, "code": pe.Code, "problems": pe.Problems})
@@ -101,6 +102,8 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	// from git people wrote the scripts: an access not entered yet is a warning, not a refusal
+	accessWarnings, _ := publish.CheckIntegrations(stored, m.Name, owner, s.installation(ctx).Registry, false)
 	if dry {
 		conns, err := s.agents().PublishedStates(ctx, m.Name, stored)
 		if err != nil {
@@ -110,7 +113,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		}
 		out := map[string]any{"agent": m.Name, "version": m.Version, "owner": owner, "new": !name.Exists, "dry_run": true,
 			"connections": conns, "skills": skillsOrEmpty(l.Skills), "functions": publish.FunctionSummaries(stored, m.Name, s.installation(ctx)),
-			"warnings": append(append(append([]string{}, l.Warnings...), problemTexts(p.Warnings)...), publish.FunctionWarnings(stored, m.Name, s.installation(ctx))...)}
+			"warnings": append([]string{}, slices.Concat(l.Warnings, problemTexts(p.Warnings), publish.FunctionWarnings(stored, m.Name, s.installation(ctx)), accessWarnings)...)}
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -158,7 +161,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	for _, msg := range publish.FunctionWarnings(stored, m.Name, s.installation(ctx)) {
+	for _, msg := range append(publish.FunctionWarnings(stored, m.Name, s.installation(ctx)), accessWarnings...) {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 	}
 	if len(warnings) > 0 {

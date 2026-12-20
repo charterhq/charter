@@ -363,6 +363,10 @@ type ScriptFunction struct {
 	FromObject bool `json:"from_object,omitempty"`
 }
 
+// Generated says whether a model wrote the code: the package's own files of a version published from an
+// object. It runs only as a function of an integration, in the pool of generated code (spec 019).
+func (f ScriptFunction) Generated() bool { return f.FromPackage && f.FromObject }
+
 // ScriptIntegration is an integration of the version a script reads through: the way the key goes in,
 // the prefixes of its operations and their digest. The address and the key are the owner's access.
 type ScriptIntegration struct {

@@ -21,10 +21,6 @@ CREATE TABLE integration_accesses (
     UNIQUE (agent, integration)
 );
 
--- The digests of the operations of each integration the confirmed card of a publication showed with
--- samples: {"crm": "sha256:..."}. Code a model wrote runs only for an integration listed here.
-ALTER TABLE agent_versions ADD COLUMN accepted_ops jsonb;
-
 -- The section owners of the integrations file: whether owners of agents enter accesses and within what.
 ALTER TABLE integrations_state ADD COLUMN owners jsonb;
 
@@ -42,5 +38,4 @@ CREATE TABLE integration_access_requests (
 -- +goose Down
 DROP TABLE integration_access_requests;
 ALTER TABLE integrations_state DROP COLUMN owners;
-ALTER TABLE agent_versions DROP COLUMN accepted_ops;
 DROP TABLE integration_accesses;

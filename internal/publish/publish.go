@@ -219,7 +219,29 @@ func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fet
 		}
 		return Loaded{}, &run.PublishError{Code: "invalid", Msg: "the package has problems", Problems: ps}
 	}
+	if l.Stored, err = markFromObject(l.Stored); err != nil {
+		return Loaded{}, err
+	}
 	return l, nil
+}
+
+// markFromObject marks the functions of a version published from an object: a model wrote it, so the
+// package's own files are generated code (driver.ScriptFunction.Generated), whatever runs them later.
+func markFromObject(stored json.RawMessage) (json.RawMessage, error) {
+	var st pkg.Stored
+	if err := json.Unmarshal(stored, &st); err != nil {
+		return nil, err
+	}
+	marked := false
+	for _, sc := range st.Scenarios {
+		for i := range sc.Functions {
+			sc.Functions[i].FromObject, marked = true, true
+		}
+	}
+	if !marked {
+		return stored, nil
+	}
+	return json.Marshal(st)
 }
 
 // NameError turns a refusal of registry.CheckName into a refusal of a publication; other errors
@@ -254,18 +276,24 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
-	if err := CheckFunctions(l.Stored, p.Scripts, true); err != nil {
+	inst := p.installation(ctx)
+	if err := CheckFunctions(l.Stored, p.Scripts, true, inst.Registry.GeneratedPool() != nil); err != nil {
+		return run.PublishSummary{}, err
+	}
+	integrationWarnings, err := CheckIntegrations(l.Stored, m.Name, pub.Owner, inst.Registry, true)
+	if err != nil {
 		return run.PublishSummary{}, err
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
 		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
-		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, p.installation(ctx))}
+		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, m.Name, inst)}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(m.Name, l.Stored)...)
 	}
-	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, p.installation(ctx))...)
+	s.Warnings = append(s.Warnings, FunctionWarnings(l.Stored, m.Name, inst)...)
+	s.Warnings = append(s.Warnings, integrationWarnings...)
 	// a publication from an object grants nothing: each connection runs as its grant says, or in
 	// shadow on the journal only until the platform grants it
 	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {

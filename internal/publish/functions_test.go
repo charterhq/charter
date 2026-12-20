@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
@@ -27,10 +29,10 @@ func TestCheckFunctions(t *testing.T) {
 	rules := &publish.ScriptRules{Listen: true, QueueWait: 30 * time.Second, StepTimeout: 10 * time.Minute,
 		Max: driver.ScriptLimits{TimeoutMS: 600_000, CPUMS: 600_000, MemoryBytes: 1 << 30, OutputBytes: 4 << 20}}
 	ok := driver.ScriptFunction{Name: "wordcount", Runtime: "python3", Limits: driver.ScriptLimits{TimeoutMS: 60_000}}
-	if err := publish.CheckFunctions(stored(t, ok), rules, false); err != nil {
+	if err := publish.CheckFunctions(stored(t, ok), rules, false, false); err != nil {
 		t.Fatalf("a fitting function: %v", err)
 	}
-	if err := publish.CheckFunctions(stored(t), nil, false); err != nil {
+	if err := publish.CheckFunctions(stored(t), nil, false, false); err != nil {
 		t.Fatalf("no functions, no listener: %v", err)
 	}
 	for _, tc := range []struct {
@@ -38,15 +40,17 @@ func TestCheckFunctions(t *testing.T) {
 		fn         driver.ScriptFunction
 		rules      *publish.ScriptRules
 		fromObject bool
+		generated  bool
 		code, want string
 	}{
-		{"no listener", ok, &publish.ScriptRules{}, false, "scripts_off", "CHARTER_RUNNER_LISTEN"},
-		{"above the ceiling", driver.ScriptFunction{Name: "big", Limits: driver.ScriptLimits{MemoryBytes: 2 << 30}}, rules, false, "invalid", "limits.memory"},
-		{"no room in a step", driver.ScriptFunction{Name: "slow", Limits: driver.ScriptLimits{TimeoutMS: 590_000}}, rules, false, "invalid", "do not fit in a step"},
-		{"own files from an object", driver.ScriptFunction{Name: "own", FromPackage: true, Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, "script_from_object", "skill sources only"},
+		{"no listener", ok, &publish.ScriptRules{}, false, false, "scripts_off", "CHARTER_RUNNER_LISTEN"},
+		{"above the ceiling", driver.ScriptFunction{Name: "big", Limits: driver.ScriptLimits{MemoryBytes: 2 << 30}}, rules, false, false, "invalid", "limits.memory"},
+		{"no room in a step", driver.ScriptFunction{Name: "slow", Limits: driver.ScriptLimits{TimeoutMS: 590_000}}, rules, false, false, "invalid", "do not fit in a step"},
+		{"own files from an object", driver.ScriptFunction{Name: "own", FromPackage: true, Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, true, "script_from_object", "only as a function of an integration"},
+		{"generated code, no pool for it", driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, false, "generated_off", "owners.generated_pool"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := publish.CheckFunctions(stored(t, tc.fn), tc.rules, tc.fromObject)
+			err := publish.CheckFunctions(stored(t, tc.fn), tc.rules, tc.fromObject, tc.generated)
 			var pe *run.PublishError
 			if !errors.As(err, &pe) || pe.Code != tc.code || !strings.Contains(pe.Msg+strings.Join(pe.Problems, ";"), tc.want) {
 				t.Fatalf("got %v, want %s %q", err, tc.code, tc.want)
@@ -56,8 +60,13 @@ func TestCheckFunctions(t *testing.T) {
 	// a script of a skill source is fine from an object
 	src := ok
 	src.Skill, src.Commit = "count", "abc"
-	if err := publish.CheckFunctions(stored(t, src), rules, true); err != nil {
+	if err := publish.CheckFunctions(stored(t, src), rules, true, false); err != nil {
 		t.Fatalf("a skill source script from an object: %v", err)
+	}
+	// a function of an integration a model wrote, where a pool of generated code runs it
+	gen := driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}
+	if err := publish.CheckFunctions(stored(t, gen), rules, true, true); err != nil {
+		t.Fatalf("generated code of an integration: %v", err)
 	}
 	if s := publish.FunctionSummaries(stored(t, src), "qa", publish.Installation{}); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||
 		!s[0].Visible || s[0].Note != "" {
@@ -116,5 +125,55 @@ func TestFunctionPools(t *testing.T) {
 	}
 	if s := publish.FunctionSummaries(stored(t, f), "qa", publish.Installation{Registry: snap}); s[0].Pools[0].Runner != "unknown" {
 		t.Fatalf("runners not known here: %+v", s)
+	}
+}
+
+// The accesses of the owner for the integrations of a version: none, another owner's, another way in or a
+// refused key – access_missing, a refusal from an object and a warning from git; another domain –
+// access_mismatch, other operations – needs_consent, both warnings.
+func TestCheckIntegrations(t *testing.T) {
+	owner, other := uuid.New(), uuid.New()
+	in := pkg.Integration{Name: "crm", Host: "https://crm.example.com", Auth: pkg.IntegrationAuth{Type: "header", Header: "Authorization", Scheme: "Bearer"},
+		Operations: []pkg.IntegrationOperation{{ID: "deals", Kind: "read", Prefix: "/api/deals"}}}
+	auth, _ := json.Marshal(in.Auth)
+	st, err := json.Marshal(pkg.Stored{Agent: pkg.Agent{Spec: pkg.AgentSpec{Integrations: []pkg.Integration{in}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	access := func(mod func(a *integration.IntegrationAccess)) *integration.Snapshot {
+		a := &integration.IntegrationAccess{ID: "a1", Agent: "qa", Integration: "crm", Owner: owner.String(), Origin: "https://eu.crm.example.com",
+			Auth: auth, OpsDigest: pkg.OpsDigest(in), State: "ok"}
+		if mod != nil {
+			mod(a)
+		}
+		return integration.NewSnapshot(integration.Snapshot{IntegrationAccesses: map[string]*integration.IntegrationAccess{"qa\x1fcrm": a}})
+	}
+	if w, err := publish.CheckIntegrations(st, "qa", owner, access(nil), true); err != nil || len(w) != 0 {
+		t.Fatalf("a working access: %v %v", w, err)
+	}
+	for name, c := range map[string]struct {
+		snap  *integration.Snapshot
+		owner uuid.UUID
+	}{
+		"none":          {integration.NewSnapshot(integration.Snapshot{}), owner},
+		"another owner": {access(nil), other},
+		"no owner yet":  {access(nil), uuid.Nil},
+		"another way":   {access(func(a *integration.IntegrationAccess) { a.Auth = json.RawMessage(`{"type":"query","param":"k"}`) }), owner},
+		"refused":       {access(func(a *integration.IntegrationAccess) { a.State = "refused" }), owner},
+	} {
+		_, err := publish.CheckIntegrations(st, "qa", c.owner, c.snap, true)
+		var pe *run.PublishError
+		if !errors.As(err, &pe) || pe.Code != "access_missing" {
+			t.Errorf("%s from an object: %v", name, err)
+		}
+		if w, err := publish.CheckIntegrations(st, "qa", c.owner, c.snap, false); err != nil || len(w) != 1 || !strings.Contains(w[0], "access_missing") {
+			t.Errorf("%s from git: %v %v", name, w, err)
+		}
+	}
+	w, err := publish.CheckIntegrations(st, "qa", owner, access(func(a *integration.IntegrationAccess) {
+		a.Origin, a.OpsDigest = "https://crm.attacker.example", "sha256:old"
+	}), true)
+	if err != nil || len(w) != 2 || !strings.Contains(w[0], "access_mismatch") || !strings.Contains(w[1], "needs_consent") {
+		t.Fatalf("another domain and other operations: %v %v", w, err)
 	}
 }

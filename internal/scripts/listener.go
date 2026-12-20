@@ -176,14 +176,14 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 	defer func() { _ = tx.Rollback(ctx) }()
 	var id, agent string
 	var timeoutMS int64
-	var integ bool
+	var integ, generated bool
 	err = tx.QueryRow(ctx, `
-		SELECT c.id, c.agent, (c.bundle->'limits'->>'timeout_ms')::bigint, c.bundle ? 'integration' FROM script_calls c
+		SELECT c.id, c.agent, (c.bundle->'limits'->>'timeout_ms')::bigint, c.bundle ? 'integration', coalesce((c.bundle->>'generated')::boolean, false) FROM script_calls c
 		LEFT JOIN script_fair f ON f.agent = c.agent
 		WHERE c.state = 'queued' AND c.runtime = ANY($1) AND $2 = ANY(c.pools) AND c.queued_until > now()
 		  AND (SELECT count(*) FROM script_calls r WHERE r.agent = c.agent AND r.state = 'running') < $3
 		ORDER BY f.served_at NULLS FIRST, c.created_at
-		LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, hello.Runtimes, pool, s.cfg.AgentCalls).Scan(&id, &agent, &timeoutMS, &integ)
+		LIMIT 1 FOR UPDATE OF c SKIP LOCKED`, hello.Runtimes, pool, s.cfg.AgentCalls).Scan(&id, &agent, &timeoutMS, &integ, &generated)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", errNoCall
 	}
@@ -192,7 +192,7 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 	}
 	// the pool may have dropped the agent since the call was queued: the replica checks its own registry;
 	// the pool of generated code takes only functions of integrations, and those go nowhere else
-	if !slices.Contains(s.live().PoolsOfFunction(agent, integ), pool) {
+	if !slices.Contains(s.live().PoolsOfFunction(agent, integ, generated), pool) {
 		if _, err := tx.Exec(ctx, `UPDATE script_calls SET state = 'failed', error = 'no_pool' WHERE id = $1`, id); err != nil {
 			return "", err
 		}

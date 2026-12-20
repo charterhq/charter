@@ -26,7 +26,10 @@ const (
 
 // Reasons a script call is refused before it is queued.
 const (
-	ReasonSourceObject    = "source_object"
+	ReasonSourceObject = "source_object"
+	// ReasonGeneratedOff: a model wrote a function of an integration and the installation has no pool of
+	// generated code (owners.generated_pool).
+	ReasonGeneratedOff    = "generated_off"
 	ReasonNoPool          = "no_pool"
 	ReasonEndpointUnknown = "endpoint_unknown"
 )
@@ -75,6 +78,14 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
 	}
 	i := slices.IndexFunc(s.Functions, func(f driver.ScriptFunction) bool { return f.Name == name })
+	if i >= 0 {
+		if why := g.generatedRefused(s.Functions[i]); why != "" {
+			if events {
+				g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": why})
+			}
+			return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: why}
+		}
+	}
 	if i < 0 || g.cfg.Scripts == nil || !g.pooled(s.Agent, s.Functions[i]) || s.Via == driver.ViaAction {
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonNoPool}
 	}
@@ -82,19 +93,28 @@ func (g *Guard) scriptOf(ctx context.Context, s driver.ToolScope, tool string, e
 	if !g.endpointsOpen(s.Agent, f) {
 		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonEndpointUnknown}
 	}
-	if f.FromPackage && f.FromObject {
-		if events {
-			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": ReasonSourceObject})
-		}
-		return driver.ScriptFunction{}, &DeniedError{Tool: tool, Reason: ReasonSourceObject}
-	}
 	return f, nil
+}
+
+// generatedRefused is why code a model wrote may not run: it is not a function of an integration
+// (source_object, as in 014), or no pool of generated code takes it (generated_off); "" – it may, or
+// people wrote it. Whether the owner's access is ok and agrees to the operations is checked by the call.
+func (g *Guard) generatedRefused(f driver.ScriptFunction) string {
+	switch {
+	case !f.Generated():
+		return ""
+	case f.Integration == "":
+		return ReasonSourceObject
+	case g.snapshot().GeneratedPool() == nil:
+		return ReasonGeneratedOff
+	}
+	return ""
 }
 
 // pooled says whether a pool takes calls of the function of the agent: a function of an integration goes
 // only to the pool of generated code, an ordinary one to the pools of the agent.
 func (g *Guard) pooled(agent string, f driver.ScriptFunction) bool {
-	return len(g.snapshot().PoolsOfFunction(agent, f.Integration != "")) > 0
+	return len(g.snapshot().PoolsOfFunction(agent, f.Integration != "", f.Generated())) > 0
 }
 
 // endpointsOpen says whether every endpoint the function reads is in the registry and lets the agent in:
@@ -118,7 +138,7 @@ func (g *Guard) scriptDefs(s driver.ToolScope, decl string) []driver.ToolDef {
 	_, name := integration.SplitTool(decl)
 	var out []driver.ToolDef
 	for _, f := range s.Functions {
-		if (name != "*" && f.Name != name) || (f.FromPackage && f.FromObject) || !g.pooled(s.Agent, f) || !g.endpointsOpen(s.Agent, f) {
+		if (name != "*" && f.Name != name) || g.generatedRefused(f) != "" || !g.pooled(s.Agent, f) || !g.endpointsOpen(s.Agent, f) {
 			continue
 		}
 		out = append(out, g.def(integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,

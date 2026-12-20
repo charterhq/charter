@@ -3,11 +3,15 @@ package publish
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"slices"
 	"sort"
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
@@ -50,8 +54,9 @@ func Functions(stored []byte) []driver.ScriptFunction {
 
 // CheckFunctions refuses a package whose scripts the installation cannot run as declared: no listener
 // of runners, a limit above a ceiling, a call that does not fit in a step, or – published from an
-// object, so written by a model – a script of the package's own files.
-func CheckFunctions(stored []byte, rules *ScriptRules, fromObject bool) error {
+// object, so written by a model – a script of the package's own files: allowed only for a function of an
+// integration and only where a pool of generated code runs it (generated).
+func CheckFunctions(stored []byte, rules *ScriptRules, fromObject, generated bool) error {
 	fns := Functions(stored)
 	if len(fns) == 0 {
 		return nil
@@ -60,9 +65,15 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject bool) error {
 		return &run.PublishError{Code: "scripts_off", Msg: "the package has package scripts and this installation has no runner listener (CHARTER_RUNNER_LISTEN)"}
 	}
 	var problems []string
+	off := 0
 	for _, f := range fns {
-		if fromObject && f.FromPackage {
-			problems = append(problems, fmt.Sprintf("function %s: a package written in a conversation runs scripts of skill sources only, not its own files", f.Name))
+		switch {
+		case !fromObject || !f.FromPackage:
+		case f.Integration == "":
+			problems = append(problems, fmt.Sprintf("function %s: a package written in a conversation runs its own files only as a function of an integration", f.Name))
+		case !generated:
+			off++
+			problems = append(problems, fmt.Sprintf("function %s: this installation does not run code a model wrote (owners.generated_pool)", f.Name))
 		}
 		for _, l := range []struct {
 			name       string
@@ -85,7 +96,10 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject bool) error {
 	}
 	if len(problems) > 0 {
 		code := "invalid"
-		if fromObject {
+		switch {
+		case off == len(problems):
+			code = "generated_off"
+		case fromObject:
 			code = "script_from_object"
 		}
 		return &run.PublishError{Code: code, Msg: "the package scripts cannot run as declared", Problems: problems}
@@ -120,7 +134,7 @@ func FunctionSummaries(stored []byte, agent string, in Installation) []run.Publi
 	for _, f := range Functions(stored) {
 		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
 			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
-		for _, pool := range snap.PoolsOfFunction(agent, f.Integration != "") {
+		for _, pool := range snap.PoolsOfFunction(agent, f.Integration != "", f.Generated()) {
 			s.Pools = append(s.Pools, run.PublishPool{Name: pool, Runner: in.runner(pool, f.Runtime)})
 		}
 		if snap != nil && len(s.Pools) == 0 {
@@ -176,4 +190,52 @@ func FunctionWarnings(stored []byte, agent string, in Installation) []string {
 		}
 	}
 	return out
+}
+
+// CheckIntegrations says how the accesses of the owner stand for the integrations of a version. No access
+// that works for it (none, another owner's, another way in, the key refused) – access_missing: a version
+// published from an object is refused, since its samples cannot be shown; from git it is a warning. An
+// address on another domain than the package names – access_mismatch, operations other than the access
+// agreed to – needs_consent: warnings.
+func CheckIntegrations(stored []byte, agent string, owner uuid.UUID, snap *integration.Snapshot, fromObject bool) ([]string, error) {
+	var st pkg.Stored
+	if json.Unmarshal(stored, &st) != nil {
+		return nil, nil
+	}
+	var warnings, missing []string
+	for _, in := range st.Agent.Spec.Integrations {
+		a := snap.IntegrationAccessOf(agent, in.Name)
+		auth, _ := json.Marshal(in.Auth)
+		switch {
+		case a == nil || owner == uuid.Nil || a.Owner != owner.String():
+			missing = append(missing, fmt.Sprintf("%s: the owner of the agent has not entered the access (access_missing)", in.Name))
+			continue
+		case !integration.SameAuth(a.Auth, auth):
+			missing = append(missing, fmt.Sprintf("%s: the access was entered for another way in (access_missing): the owner enters it again", in.Name))
+			continue
+		case a.State != "ok":
+			missing = append(missing, fmt.Sprintf("%s: the system refused the key of the access (access_missing): the owner enters it again", in.Name))
+			continue
+		}
+		if host := hostOf(in.Host); host != "" && accesses.Domain(host) != accesses.Domain(hostOf(a.Origin)) {
+			warnings = append(warnings, fmt.Sprintf("%s: the access goes to %s, the package names %s (access_mismatch)",
+				in.Name, accesses.Domain(hostOf(a.Origin)), accesses.Domain(host)))
+		}
+		if a.OpsDigest != pkg.OpsDigest(in) {
+			warnings = append(warnings, fmt.Sprintf("%s: the version reads other paths than the owner agreed to (needs_consent)", in.Name))
+		}
+	}
+	if fromObject && len(missing) > 0 {
+		return nil, &run.PublishError{Code: "access_missing", Msg: "no samples of the integrations can be shown: the owner enters the accesses first", Problems: missing}
+	}
+	return append(missing, warnings...), nil
+}
+
+// hostOf is the host of an address; "" – none.
+func hostOf(raw string) string {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return ""
+	}
+	return u.Hostname()
 }
