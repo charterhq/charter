@@ -19,7 +19,6 @@ permissions: {}
 # One run at a time per pull request; the rest wait in line instead of replacing each other.
 concurrency:
   group: cla-${{ github.event.pull_request.number || github.event.issue.number }}
-  queue: max
 
 jobs:
   cla:
