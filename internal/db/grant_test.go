@@ -40,6 +40,18 @@ func TestRoles(t *testing.T) {
 	if _, err := app.Exec(ctx, `ALTER TABLE runs NO FORCE ROW LEVEL SECURITY`); err == nil {
 		t.Fatal("the role of the core lifts the policy of runs")
 	}
+	// nor puts a function of its own in public, even where PUBLIC may create there (before PostgreSQL 15)
+	for _, grant := range []string{`GRANT CREATE ON SCHEMA public TO PUBLIC`, `GRANT CREATE ON SCHEMA public TO ` + testdb.AppRole} {
+		if _, err := owner.Exec(tenant.Infra(ctx), grant); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.Grant(ctx, owner, testdb.AppRole); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.Exec(tenant.Infra(ctx), `CREATE FUNCTION mine() RETURNS uuid LANGUAGE sql AS 'SELECT NULL::uuid'`); err == nil {
+		t.Fatal("the role of the core creates a function in public")
+	}
 	// a migration the owner has not applied yet: the role of the core sees it pending
 	p := provider(t, owner)
 	if _, err := p.DownTo(ctx, 51); err != nil {

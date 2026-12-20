@@ -247,9 +247,22 @@ func Grant(ctx context.Context, pool *pgxpool.Pool, app string) error {
 	if audit {
 		stmts = append(stmts, `REVOKE UPDATE, DELETE, TRUNCATE ON audit_log FROM `+role)
 	}
+	// the role of the core creates nothing in the schema: a function of its own in public would run in
+	// the queries of the owner and of the policies
+	stmts = append(stmts, `REVOKE CREATE ON SCHEMA public FROM `+role)
 	for _, s := range stmts {
 		if _, err := pool.Exec(ctx, s); err != nil {
 			return fmt.Errorf("grant to %s: %w", app, err)
+		}
+	}
+	var creates bool
+	if err := pool.QueryRow(ctx, `SELECT has_schema_privilege($1, 'public', 'CREATE')`, app).Scan(&creates); err != nil {
+		return fmt.Errorf("grant: %w", err)
+	}
+	if creates {
+		// through PUBLIC, as before PostgreSQL 15
+		if _, err := pool.Exec(ctx, `REVOKE CREATE ON SCHEMA public FROM PUBLIC`); err != nil {
+			return fmt.Errorf("grant: %s may create in schema public through PUBLIC; revoke it as the owner of the schema: %w", app, err)
 		}
 	}
 	return nil
