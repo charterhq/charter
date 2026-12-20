@@ -264,7 +264,7 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 	if ps := object.CheckForm(objectSchema, b); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	if ps := e.fieldChecks(context.Background(), fields, res.State, opFields(ops), uuid.Nil); len(ps) > 0 {
+	if ps := e.fieldChecks(context.Background(), fields, res.State, opFields(ops), uuid.Nil, nil); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	return ""

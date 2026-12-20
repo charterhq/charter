@@ -27,6 +27,16 @@ func (e *Engine) DraftPackage(ctx context.Context, id string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
+	files, err := draftFiles(o)
+	if err != nil {
+		return Draft{}, err
+	}
+	return Draft{Files: files, Creator: o.CreatedAccount}, nil
+}
+
+// draftFiles renders the parameters of the @publish transition of the object on its state: the files a
+// publication would take. ErrNoPublish – the object publishes nothing.
+func draftFiles(o objectRow) ([]PublishFile, error) {
 	for _, tr := range o.Spec.Transitions {
 		if tr.Action != ActionPublish {
 			continue
@@ -34,13 +44,9 @@ func (e *Engine) DraftPackage(ctx context.Context, id string) (Draft, error) {
 		params, err := object.Params(TransitionPrefix+tr.To, tr.Params, object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title,
 			Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: o.Stage, To: tr.To})
 		if err != nil {
-			return Draft{}, &PublishError{Code: "invalid", Msg: "transition parameters: " + err.Error()}
+			return nil, &PublishError{Code: "invalid", Msg: "transition parameters: " + err.Error()}
 		}
-		files, err := publishFiles(params)
-		if err != nil {
-			return Draft{}, err
-		}
-		return Draft{Files: files, Creator: o.CreatedAccount}, nil
+		return publishFiles(params)
 	}
-	return Draft{}, ErrNoPublish
+	return nil, ErrNoPublish
 }

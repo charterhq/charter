@@ -762,7 +762,7 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
-	if ps := e.fieldChecks(ctx, o.Fields, state, changed, o.CreatedAccount); len(ps) > 0 {
+	if ps := e.fieldChecks(ctx, o.Fields, state, changed, o.CreatedAccount, &o); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
 	if len(changed) == 0 && len(skipped) == 0 {
@@ -1344,7 +1344,7 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount); len(ps) > 0 {
+	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount, &o); len(ps) > 0 {
 		return "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	return ""

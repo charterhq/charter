@@ -395,8 +395,10 @@ func (e *Engine) waitBuiltin(ctx context.Context, waitID string) (string, error)
 
 // fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a
 // package field must load as a package, under a name free or of owner (the creator of the object).
-// Without a publisher nothing checks packages.
-func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state map[string]any, changed []string, owner uuid.UUID) []string {
+// With the object (o, nil in an evaluation) the package is the draft its @publish takes on the new state –
+// the field and what the template joins to it, such as an integration in its own field. Without a
+// publisher nothing checks packages.
+func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state map[string]any, changed []string, owner uuid.UUID, o *objectRow) []string {
 	if e.pkgs == nil {
 		return nil
 	}
@@ -405,9 +407,24 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 		f, _, _ := strings.Cut(c, "/")
 		touched[f] = true
 	}
+	// the draft of a publication on the new state, and whether the change moved it: a field the template
+	// joins to the package (an integration in its own field) changes the package too
+	var draft []PublishFile
+	moved := false
+	if o != nil {
+		next := *o
+		next.State = state
+		if d, err := draftFiles(next); err == nil {
+			draft = d
+			before, _ := draftFiles(*o)
+			a, _ := json.Marshal(before)
+			b, _ := json.Marshal(d)
+			moved = string(a) != string(b)
+		}
+	}
 	var ps []string
 	for _, f := range fields {
-		if f.Check != object.CheckPackage || !touched[f.Name] {
+		if f.Check != object.CheckPackage || !touched[f.Name] && !moved {
 			continue
 		}
 		b, _ := json.Marshal(state[f.Name])
@@ -415,6 +432,9 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 		_ = json.Unmarshal(b, &files)
 		if len(files) == 0 {
 			continue // an emptied package is no package to check
+		}
+		if len(draft) > 0 {
+			files = draft
 		}
 		if err := e.pkgs.Check(ctx, files, owner); err != nil {
 			ps = append(ps, f.Name+": "+err.Error())
