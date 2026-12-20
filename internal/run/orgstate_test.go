@@ -161,9 +161,11 @@ func TestOrgStopped(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// the open wait, not the state: a run turns approving one step before its wait is written
 	waitFor(t, "the next run asks for approval", func() bool {
-		state, _ := runState(t, pool, next)
-		return state == string(run.Approving)
+		var open bool
+		_ = pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits WHERE run_id = $1 AND state = 'open')`, next).Scan(&open)
+		return open
 	})
 	// the stop of the leader closes an open wait with the reason
 	set(entitlement.Stopped, "unpaid again")

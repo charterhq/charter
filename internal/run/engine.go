@@ -46,6 +46,10 @@ type Config struct {
 	Telemetry *telemetry.Exporter
 	// ScheduleInterval is how often schedule triggers are checked (1m); negative switches the scheduler off.
 	ScheduleInterval time.Duration
+	// OrgStopInterval is how often the leader cuts what runs in a stopped organization (OrgStopInterval);
+	// negative switches the pass off (tests that stop by hand: the first pass comes when the leader is
+	// elected, at any moment of a test).
+	OrgStopInterval time.Duration
 	// ScheduleLookback is how far back a tick looks for missed occurrences (10m): a restart within it loses nothing.
 	ScheduleLookback time.Duration
 	// ScheduleLocation is the time zone of crons without CRON_TZ (UTC).
@@ -221,9 +225,12 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
 	// a stopped organization: what still asks the model is cut and its waits closed (spec 021)
-	if cfg.Points != nil {
+	if cfg.OrgStopInterval == 0 {
+		cfg.OrgStopInterval = OrgStopInterval
+	}
+	if cfg.Points != nil && cfg.OrgStopInterval > 0 {
 		river.AddWorker(workers, &orgStopWorker{e: e})
-		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(OrgStopInterval),
+		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(cfg.OrgStopInterval),
 			func() (river.JobArgs, *river.InsertOpts) { return orgStopArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
