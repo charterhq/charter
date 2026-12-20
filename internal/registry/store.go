@@ -318,10 +318,12 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 // ErrNoAccount means the account to hand an agent to does not exist.
 var ErrNoAccount = errors.New("no such account")
 
-// Exists says whether an agent of that name exists, whoever owns it: names are global.
+// Exists says whether an agent of that name exists, whoever owns it: in the organization of the work,
+// or shared by the default organization (its name is taken everywhere).
 func (s *Store) Exists(ctx context.Context, name string) (bool, error) {
 	var ok bool
-	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1)`, name).Scan(&ok)
+	err := s.Pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1
+		AND (org_id = charter_org() OR visible_to = 'installation'))`, name).Scan(&ok)
 	return ok, err
 }
 

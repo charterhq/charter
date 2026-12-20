@@ -123,7 +123,7 @@ func (s *Scoped) searchObjects(ctx context.Context, tx pgx.Tx, q string) ([]Sear
 	}
 	pid, pq := qy.arg(id), qy.arg(q)
 	sql := `SELECT o.id::text, o.agent, o.key, o.title, o.stage, o.updated_at, o.archived_at IS NOT NULL
-		FROM objects o JOIN agents a ON a.name = o.agent
+		FROM objects o JOIN agents a ON a.name = o.agent AND a.org_id = o.org_id
 		WHERE (o.id = ` + pid + `::uuid OR o.archived_at IS NULL AND strpos(lower(o.title), lower(` + pq + `)) > 0)
 		  AND ` + access.ObjectSeen("o", qy.arg, s.scope) + `
 		ORDER BY CASE WHEN o.id = ` + pid + `::uuid THEN 0
@@ -160,6 +160,8 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	}
 	seen := access.AgentSeen("sa", qy.arg, s.scope)
 	agents := "(SELECT sa.name FROM agents sa WHERE " + seen + ")"
+	// a run of the organization of the scope: an agent of the same name in another one is not it
+	inOrg := " AND r.org_id = " + qy.arg(s.scope.Org()) + "::uuid"
 	pid, pq, since, lim := qy.arg(id), qy.arg(q), qy.arg(time.Now().Add(-searchWindow)), qy.arg(searchLimit)
 	// ILIKE reads the errors twice as fast as strpos(lower()); q is escaped so % and _ are letters
 	like := qy.arg("%" + likeEscaper.Replace(q) + "%")
@@ -173,20 +175,20 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 		AND ` + access.RowSeen("r", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
 	} else {
 		failed = `SELECT f.* FROM ` + agents + ` a, LATERAL (SELECT r.id, r.received_at, r.error FROM runs r
-			WHERE r.agent = a.name AND r.received_at > ` + since + ` AND r.error <> ''
+			WHERE r.agent = a.name` + inOrg + ` AND r.received_at > ` + since + ` AND r.error <> ''
 			ORDER BY r.received_at DESC LIMIT ` + capN + `::int / greatest(1, (SELECT count(*) FROM ` + agents + ` c))) f`
 	}
 	sql := `WITH hits AS (
-		  (SELECT r.id, 0 AS p, 'id' AS match FROM runs r WHERE r.id = ` + pid + `::uuid AND r.agent IN ` + agents + `)
+		  (SELECT r.id, 0 AS p, 'id' AS match FROM runs r WHERE r.id = ` + pid + `::uuid AND r.agent IN ` + agents + inOrg + `)
 		  UNION ALL
 		  (SELECT k.id, 1, 'object_key' FROM ` + agents + ` a, LATERAL (
-		     SELECT r.id, r.received_at FROM runs r WHERE r.agent = a.name AND r.object_key = ` + pq + `
+		     SELECT r.id, r.received_at FROM runs r WHERE r.agent = a.name` + inOrg + ` AND r.object_key = ` + pq + `
 		     AND r.received_at > ` + since + ` ORDER BY r.received_at DESC LIMIT ` + lim + `) k ORDER BY k.received_at DESC LIMIT ` + lim + `)
 		  UNION ALL
 		  (SELECT r.id, 2, 'delivery_id' FROM deliveries d JOIN runs r ON r.id = d.run_id WHERE d.delivery_id = ` + pq + `
-		     AND r.agent IN ` + agents + ` AND r.received_at > ` + since + ` ORDER BY r.received_at DESC LIMIT ` + lim + `)
+		     AND r.agent IN ` + agents + inOrg + ` AND r.received_at > ` + since + ` ORDER BY r.received_at DESC LIMIT ` + lim + `)
 		  UNION ALL
-		  (SELECT r.id, 3, 'trace_id' FROM runs r WHERE r.trace_id <> '' AND r.trace_id = lower(` + pq + `) AND r.agent IN ` + agents + `
+		  (SELECT r.id, 3, 'trace_id' FROM runs r WHERE r.trace_id <> '' AND r.trace_id = lower(` + pq + `) AND r.agent IN ` + agents + inOrg + `
 		     AND r.received_at > ` + since + ` ORDER BY r.received_at DESC LIMIT ` + lim + `)
 		  UNION ALL
 		  (SELECT e.id, 4, 'error' FROM (` + failed + `) e

@@ -84,8 +84,11 @@ type catalogArea struct {
 func (e *Engine) areaOf(ctx context.Context, agent string, object *uuid.UUID) (catalogArea, error) {
 	var org, owner uuid.UUID
 	var service bool
-	err := e.pool.QueryRow(ctx, `SELECT a.org_id, a.owner_id, c.issuer = 'charter' AND c.subject = 'platform'
-		FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = $1`, agent).Scan(&org, &owner, &service)
+	// a shared agent (the builder) runs in the organization of the work: its catalog is of that one
+	err := e.pool.QueryRow(ctx, `SELECT CASE WHEN a.visible_to = 'installation' THEN charter_org() ELSE a.org_id END,
+		       a.owner_id, c.issuer = 'charter' AND c.subject = 'platform'
+		FROM agents a JOIN accounts c ON c.id = a.owner_id
+		WHERE a.name = $1 AND (a.org_id = charter_org() OR a.visible_to = 'installation')`, agent).Scan(&org, &owner, &service)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return catalogArea{}, nil
 	}

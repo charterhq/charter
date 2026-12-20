@@ -335,9 +335,16 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 // without an agent another account entered an access for first (an access of a draft holds the name).
 func ownName(ctx context.Context, tx pgx.Tx, t Target) error {
 	var agentOwner *uuid.UUID
-	err := tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1`, t.Agent).Scan(&agentOwner)
+	var shared bool
+	// the agent of the organization of the work, or a shared one: an access to a shared agent is
+	// entered in the default organization only (spec 022)
+	err := tx.QueryRow(ctx, `SELECT owner_id, org_id <> charter_org() FROM agents
+		WHERE name = $1 AND (org_id = charter_org() OR visible_to = 'installation')`, t.Agent).Scan(&agentOwner, &shared)
 	switch {
 	case err == nil:
+		if shared {
+			return refuse(http.StatusForbidden, "forbidden", "agent %s is shared by the installation: its accesses are not entered here", t.Agent)
+		}
 		if agentOwner == nil || *agentOwner != t.Owner {
 			return refuse(http.StatusForbidden, "forbidden", "agent %s is someone else's", t.Agent)
 		}
@@ -346,7 +353,7 @@ func ownName(ctx context.Context, tx pgx.Tx, t Target) error {
 		return err
 	}
 	var other bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM integration_accesses WHERE agent = $1 AND owner_account <> $2)`,
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM integration_accesses WHERE agent = $1 AND owner_account <> $2 AND org_id = charter_org())`,
 		t.Agent, t.Owner).Scan(&other); err != nil {
 		return err
 	}

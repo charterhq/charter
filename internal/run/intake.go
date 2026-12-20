@@ -82,16 +82,24 @@ func checkIntake(ctx context.Context, q interface {
 		return nil
 	}
 	var org, owner uuid.UUID
-	var service, listed bool
+	var service, listed, shared bool
+	// the agent of the organization of the caller, or one the default organization shares with every
+	// organization (spec 022): a shared agent takes runs as an agent of the service account there
 	err := q.QueryRow(ctx, `
 		SELECT a.org_id, a.owner_id, o.issuer = 'charter' AND o.subject = 'platform',
-		       EXISTS (SELECT 1 FROM api_token_agents t WHERE t.token = $2 AND t.agent = a.name)
-		FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = $1`, agent, in.Token).Scan(&org, &owner, &service, &listed)
+		       EXISTS (SELECT 1 FROM api_token_agents t WHERE t.token = $2 AND t.agent = a.name AND t.org_id = $3),
+		       a.visible_to = 'installation'
+		FROM agents a JOIN accounts o ON o.id = a.owner_id
+		WHERE a.name = $1 AND (a.org_id = $3 OR a.visible_to = 'installation')`, agent, in.Token, in.Scope.Org()).
+		Scan(&org, &owner, &service, &listed, &shared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrAgentNotFound
 	}
 	if err != nil {
 		return err
+	}
+	if shared {
+		org = in.Scope.Org()
 	}
 	switch {
 	case org != in.Scope.Org():
