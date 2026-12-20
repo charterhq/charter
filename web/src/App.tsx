@@ -13,6 +13,7 @@ import { Activity, BarChart3, Boxes, Gauge, Languages, LogOut, Moon, Plus, Setti
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { openProfile } from "./lib/profile-dialog";
 import { openDraft } from "./lib/nav";
+import { NoOrganization } from "./components/NoOrganization";
 import { ApiError, authConfig, login, logout, poolUnsafe, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, followAddress, newAgent, newAgentSaying, useDraft } from "./lib/store";
 import { useAgentDialog } from "./lib/agent-dialog";
@@ -41,16 +42,16 @@ let Journal: JournalView | undefined;
 let journalCode: Promise<unknown> | undefined;
 const loadJournal = () => (journalCode ??= import("./components/journal/Journal").then((m) => (Journal = m.default)));
 // The accounts are the platform's too, loaded the same way.
-type AccountsView = typeof import("./components/Accounts").default;
+type AccountsView = typeof import("./components/Installation").default;
 let Accounts: AccountsView | undefined;
 let accountsCode: Promise<unknown> | undefined;
-const loadAccounts = () => (accountsCode ??= import("./components/Accounts").then((m) => (Accounts = m.default)));
+const loadAccounts = () => (accountsCode ??= import("./components/Installation").then((m) => (Accounts = m.default)));
 // The entitlements of the organization, in the settings, are the platform's too.
-type EntitlementsView = typeof import("./components/Entitlements").default;
+type EntitlementsView = typeof import("./components/Settings").default;
 let EntitlementsScreen: EntitlementsView | undefined;
 let entitlementsCode: Promise<unknown> | undefined;
 const loadEntitlementsScreen = () =>
-  (entitlementsCode ??= import("./components/Entitlements").then((m) => (EntitlementsScreen = m.default)));
+  (entitlementsCode ??= import("./components/Settings").then((m) => (EntitlementsScreen = m.default)));
 // The section "Agents" is every account's (its own agents), loaded the same way.
 type AgentsView = typeof import("./components/agents/Agents").default;
 let Agents: AgentsView | undefined;
@@ -162,8 +163,10 @@ export default function App() {
   }, [d.me]);
   useEffect(() => {
     if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
-    if (d.platform) void loadEntitlementsScreen().then(() => entitlementsLoaded(true));
   }, [d.platform]);
+  useEffect(() => {
+    if (d.admin) void loadEntitlementsScreen().then(() => entitlementsLoaded(true));
+  }, [d.admin]);
   if (!settled && d.status !== "loading" && !waitModel && (d.status !== "ready" || ((room?.loaded || !d.rooms.length) && Builder))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
   useEffect(() => {
@@ -288,7 +291,9 @@ export default function App() {
           poolUnsafe={d.status !== "login" && unsafe}
           platform={d.platform}
         />
-        {view === "builder" && d.status === "empty" ? (
+        {d.noOrg && d.status !== "login" ? (
+          <NoOrganization />
+        ) : view === "builder" && d.status === "empty" ? (
           <FirstAgent />
         ) : view === "builder" && d.status !== "ready" ? (
           <Gate draft />
@@ -307,7 +312,7 @@ export default function App() {
           Journal ? <Journal /> : <Loading />
         ) : view === "accounts" && d.platform ? (
           Accounts ? <Accounts /> : <Loading />
-        ) : view === "settings" && d.platform ? (
+        ) : view === "settings" && d.admin ? (
           EntitlementsScreen ? <EntitlementsScreen /> : <Loading />
         ) : view !== "accounts" ? (
           <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">

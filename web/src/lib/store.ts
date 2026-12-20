@@ -3,6 +3,7 @@ import { loadEntitlements } from "./entitlements";
 import { forget, remember as rememberRecent } from "./palette/recent";
 import { onLang, t } from "@/i18n";
 import { param, setParams } from "./url";
+import { orgId, setOrgs } from "./org";
 import {
   ApiError,
   BUILDER,
@@ -69,6 +70,10 @@ export type Draft = {
   meEmail?: string;
   // the platform team sees the journal of every run
   platform?: boolean;
+  // spec 022: the person administers the organization of the tab; is a member of no organization, or
+  // not of the one the address names
+  admin?: boolean;
+  noOrg?: boolean;
   id: string;
   name: string;
   attrs: Record<string, unknown>;
@@ -259,7 +264,7 @@ async function load(id: string) {
   }
   unsubscribe?.();
   // another draft starts clean: nothing of the last one stays but the person and the layout
-  const base: Partial<Draft> = same ? {} : { ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, pane: state.pane, drafts: state.drafts, focus: undefined };
+  const base: Partial<Draft> = same ? {} : { ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: state.drafts, focus: undefined };
   draft.set({ ...base, ...snap, rooms: ready, room: shownRoom, status: "ready", error: undefined, switching: false, ...(notice ? { notice } : {}) });
   remember(o.id);
   rememberRecent(state.me, { kind: o.agent === BUILDER.agent ? "draft" : "object", id: o.id, title: o.title, subtitle: o.agent === BUILDER.agent ? undefined : o.agent });
@@ -307,8 +312,18 @@ export function boot() {
 async function start() {
   draft.set({ status: "loading", error: undefined });
   try {
-    const [me] = await Promise.all([api<Me>("GET", "/me"), loadEntitlements()]);
-    draft.set({ me: me.person, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform });
+    // who signed in first: the organization of the tab names every request after
+    const me = await api<Me>("GET", "/me");
+    setOrgs(me.organizations ?? [], me.organization?.id);
+    const current = me.organizations?.find((o) => o.id === orgId());
+    const noOrg = me.kind === "person" && !current;
+    draft.set({ me: me.person, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform,
+      admin: current ? current.role === "admin" : me.role === "admin", noOrg });
+    if (noOrg) {
+      draft.set({ status: "empty" });
+      return;
+    }
+    await loadEntitlements();
     const drafts = await refreshDrafts();
     const asked = param(DRAFT_PARAM);
     if (asked) {
@@ -332,7 +347,7 @@ async function start() {
 function showEmpty() {
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, pane: state.pane, drafts: [], status: "empty" });
+  draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: [], status: "empty" });
   setParams({ [DRAFT_PARAM]: null });
 }
 
@@ -370,7 +385,7 @@ export async function openDraft(id: string | (() => Promise<string>)) {
     return;
   }
   try {
-    if (!shown) draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, pane: state.pane, drafts: state.drafts });
+    if (!shown) draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: state.drafts });
     await load(target);
     void refreshDrafts().catch(() => undefined);
   } catch (e) {

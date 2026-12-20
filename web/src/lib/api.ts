@@ -1,14 +1,17 @@
 // The core's public API: the UI talks to nothing else. People sign in through the core's OIDC
 // login; the session is an HttpOnly cookie the UI never sees.
 
+import { orgId, type Org } from "./org";
+
 // The builder is an ordinary agent with memory: object; the installation may name it differently.
 export const BUILDER = {
   agent: (import.meta.env.VITE_BUILDER_AGENT as string | undefined) ?? "builder",
   connection: (import.meta.env.VITE_BUILDER_CONNECTION as string | undefined) ?? "platform",
 };
 
-// The API sits next to the UI: /charter/ui/ → /charter/v1/, /ui/ → /v1/.
-const BASE = new URL("../v1/", new URL(".", location.href)).pathname.replace(/\/$/, "");
+// The API sits next to the UI: /charter/ui/ → /charter/v1/, /ui/ → /v1/. The base of the document is
+// the root of the UI also at an address of an organization (…/ui/o/<slug>/, index.html).
+const BASE = new URL("../v1/", new URL(".", document.baseURI)).pathname.replace(/\/$/, "");
 
 // The UI before the provider login kept an API token in localStorage: drop it.
 try {
@@ -55,7 +58,19 @@ export async function status(): Promise<Status> {
 // Me is who signed in (GET /v1/me): account is null for a service token; a platform token and the
 // session it opened are the service account of the platform.
 export type Account = { id: string; username: string; name: string; email: string };
-export type Me = { person: string; account: Account | null; kind: "person" | "system"; groups: string[]; platform: boolean };
+// organizations are the person's (spec 022), organization the one the request worked in – null for a
+// person who is a member of none; role is the role there; operator – the operator of the installation.
+export type Me = {
+  person: string;
+  account: Account | null;
+  kind: "person" | "system";
+  groups: string[];
+  platform: boolean;
+  operator: boolean;
+  organizations: Org[];
+  organization: { id: string; name: string; slug?: string; role: string | null } | null;
+  role: "admin" | "member" | null;
+};
 
 // AccountRow is an account in the list of the platform (GET /v1/accounts): idle_days is null for the
 // service account, platform_source says where the role comes from.
@@ -116,6 +131,9 @@ function headers(json: boolean): HeadersInit {
   // with the session cookie the core takes changes only with this header (CSRF)
   const h: Record<string, string> = { "X-Charter-Request": "1" };
   if (json) h["Content-Type"] = "application/json";
+  // the organization of the tab (spec 022)
+  const org = orgId();
+  if (org) h["X-Charter-Org"] = org;
   return h;
 }
 
@@ -281,6 +299,8 @@ export function uploadFile(objectId: string, roomId: string, file: File, onProgr
     const x = new XMLHttpRequest();
     x.open("POST", `${BASE}/objects/${objectId}/conversations/${roomId}/files?name=${encodeURIComponent(file.name)}`);
     x.setRequestHeader("X-Charter-Request", "1");
+    const org = orgId();
+    if (org) x.setRequestHeader("X-Charter-Org", org);
     x.setRequestHeader("Content-Type", "application/octet-stream");
     x.responseType = "json";
     x.upload.onprogress = (e) => e.lengthComputable && onProgress(e.loaded / e.total);
@@ -297,7 +317,11 @@ export function uploadFile(objectId: string, roomId: string, file: File, onProgr
   });
 }
 
-export const fileUrl = (objectId: string, fileId: string) => `${BASE}/objects/${objectId}/files/${fileId}`;
+// a file goes into <img> and <a download>, which send no headers: the organization rides in ?org=
+export const fileUrl = (objectId: string, fileId: string) => {
+  const org = orgId();
+  return `${BASE}/objects/${objectId}/files/${fileId}${org ? `?org=${org}` : ""}`;
+};
 
 export type ObjectView = {
   id: string;

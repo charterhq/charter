@@ -2,6 +2,8 @@ import { Moon, Sun, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Boat } from "./Mascot";
 import { UserMenu, type Prefs } from "./UserMenu";
+import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
+import { orgHref, useOrgs } from "@/lib/org";
 import { useT, type Messages } from "@/i18n";
 import { useOrganization } from "@/lib/entitlements";
 import { cn } from "@/lib/utils";
@@ -69,6 +71,7 @@ export function TopBar(
           <Boat />
           <span className="hidden sm:inline">charter</span>
         </div>
+        {props.signedIn && <OrgSwitcher />}
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
         {props.signedIn && <span className="min-w-0 truncate text-[15px] font-semibold sm:hidden">{navLabel(t, props.view)}</span>}
         {props.signedIn && (
@@ -170,6 +173,32 @@ function OrgBanner() {
         {b[org.effective_state]}
         {org.reason && <span className="text-muted-foreground"> {b.reason(org.reason)}</span>}
       </p>
+    </div>
+  );
+}
+
+// OrgSwitcher names the organization of the tab and leads to the others of the person (spec 022): an
+// organization opens at its own address, so two tabs keep two organizations apart.
+function OrgSwitcher() {
+  const t = useT();
+  const { orgs, current } = useOrgs();
+  if (orgs.length < 2 || !current) return null;
+  return (
+    <div className="shrink-0">
+      <DropdownMenu
+        label={current.name}
+        align="start"
+        header={<span className="px-2 text-[12px] text-faint">{t.orgs.switcher}</span>}
+        items={orgs.map((o) => ({
+          key: o.id,
+          label: o.name,
+          hint: o.role === "admin" ? t.orgs.members.roles.admin : undefined,
+          checked: o.id === current.id,
+          onSelect: () => {
+            if (o.id !== current.id) location.assign(orgHref(o.slug));
+          },
+        }))}
+      />
     </div>
   );
 }

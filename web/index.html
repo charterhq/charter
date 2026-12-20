@@ -1,6 +1,14 @@
 <!doctype html>
 <html lang="en" class="dark booting">
   <head>
+    <script>
+      // An address of an organization, …/o/<slug>/, is the UI of that organization: its files and the API
+      // are under the root of the UI, so relative addresses resolve against the root, not the slug.
+      (function () {
+        var m = location.pathname.match(/^(.*\/)o\/[a-z0-9][a-z0-9-]{1,38}[a-z0-9]\/?$/);
+        if (m) document.write('<base href="' + m[1] + '">');
+      })();
+    </script>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <link rel="icon" href="./favicon.ico" sizes="48x48" />
