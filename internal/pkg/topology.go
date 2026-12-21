@@ -145,7 +145,7 @@ func Topology(p Stored, agent, version, digest string) TopologyDoc {
 		switch {
 		case s.Transition != nil:
 			ts.Kind, ts.Label = "transition", transitionLabel[name]
-		case s.Object != nil:
+		case s.ObjectAction():
 			ts.Kind, ts.Label = "object_action", s.Object.Label
 		}
 		for _, t := range s.Triggers {

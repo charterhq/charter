@@ -164,7 +164,8 @@ func Compile(p *Package) (json.RawMessage, error) {
 	}
 	if st.Object != nil {
 		for _, ref := range p.Agent.Spec.Scenarios {
-			if o := st.Scenarios[ref.Name].Object; o != nil {
+			if sc := st.Scenarios[ref.Name]; sc.ObjectAction() {
+				o := sc.Object
 				var checks string
 				if ps := p.Scenarios[ref.Name]; ps != nil {
 					checks = ps.ObjectChecks

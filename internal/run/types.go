@@ -147,7 +147,8 @@ type Scenario struct {
 	// Transition is set on the scenario the compiler makes of a transition of the object: its run has
 	// no model step, the action's parameters come from a template over the object.
 	Transition *Transition `json:"transition,omitempty"`
-	// Object is set on a scenario a person starts over an object (trigger type object).
+	// Object is set on a scenario that works on an object: one a person starts over it (trigger type
+	// object, ObjectAction) or one of an event or a call whose object key names it (spec 017).
 	Object *ScenarioObject `json:"object,omitempty"`
 	// NoJournalBodies keeps the steps of its runs without bodies (spec.journal.bodies: false of the
 	// agent). Inverted so that versions stored before the field keep their bodies.
@@ -171,6 +172,12 @@ type Outcome struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Polarity string `json:"polarity"` // positive, negative, neutral
+}
+
+// ObjectAction says whether people start the scenario over an object: an action of the object in the
+// UI. A scenario of an event with spec.object works on the object its key names and is no action.
+func (s Scenario) ObjectAction() bool {
+	return s.Object != nil && slices.ContainsFunc(s.Triggers, func(t Trigger) bool { return t.Type == TriggerObject })
 }
 
 // outcome finds a declared result by id.

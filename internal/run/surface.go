@@ -73,7 +73,7 @@ func SurfaceOf(p Package, connection string) Surface {
 		scn := p.Scenarios[name]
 		// a transition or an action over the object runs in any connection with the object; a scenario
 		// with a trigger only where the connection enables it
-		if !c.enables(name) && scn.Transition == nil && scn.Object == nil {
+		if !c.enables(name) && scn.Transition == nil && !scn.ObjectAction() {
 			continue
 		}
 		if scn.Action != "" {

@@ -293,8 +293,11 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 		return
 	case a.Object == nil:
 		for name, s := range p.Scenarios {
-			if slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
+			switch {
+			case slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }):
 				ps.add("scenarios/"+name+"/scenario.yml", "a trigger of type object needs memory: object")
+			case s.Spec.Object != nil:
+				ps.add("scenarios/"+name+"/scenario.yml", "spec.object needs memory: object and spec.object of the agent")
 			}
 		}
 		return
@@ -329,8 +332,9 @@ func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 	checkObjectScenarios(fsys, p, ps)
 }
 
-// checkObjectScenarios: a scenario a person starts over an object has a label, reads and writes
-// fields of the state, and only it has spec.object.
+// checkObjectScenarios: a scenario a person starts over an object has a label; a scenario of an event
+// or a call may work on the object its key names (spec 017); both read and write fields of the state.
+// A message or a schedule brings no key, so a scenario they start has no spec.object.
 func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 	fields, err := object.Fields(p.ObjectSchema)
 	if err != nil {
@@ -342,16 +346,26 @@ func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 	}
 	for name, s := range p.Scenarios {
 		file := "scenarios/" + name + "/scenario.yml"
-		started := slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" })
-		switch {
-		case started && s.Spec.Object == nil:
+		has := func(types ...string) bool {
+			return slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return slices.Contains(types, t.Type) })
+		}
+		started := has("object")
+		switch o := s.Spec.Object; {
+		case started && o == nil:
 			ps.add(file, "a trigger of type object needs spec.object with its label")
 			continue
-		case !started && s.Spec.Object != nil:
-			ps.add(file, "spec.object is only meaningful with a trigger of type object")
+		case o == nil:
 			continue
-		case !started:
+		case has("message", "schedule"):
+			ps.add(file, "spec.object is not for a scenario a message or a schedule starts: they name no object")
 			continue
+		case !started && !has("event", "call"):
+			ps.add(file, "spec.object needs a trigger of type object, event or call")
+			continue
+		case started && o.Label == "":
+			ps.add(file, "a trigger of type object needs spec.object with its label")
+		case !started && (o.Label != "" || o.Checks != ""):
+			ps.add(file, "spec.object: label and checks are for a trigger of type object")
 		}
 		for _, f := range append(slices.Clone(s.Spec.Object.Reads), s.Spec.Object.Writes...) {
 			if !known[f] {

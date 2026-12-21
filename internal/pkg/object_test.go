@@ -342,3 +342,82 @@ func TestObjectScenarioProblems(t *testing.T) {
 		})
 	}
 }
+
+// withEventObject makes the example scenario of an event work on the object its key names (spec 017).
+func withEventObject(m fstest.MapFS) {
+	withObject(m)
+	replace(m, "scenarios/classify/scenario.yml", "  level: 1\n", "  object: {reads: [work], writes: [cases]}\n  level: 1\n")
+}
+
+// A scenario of an event with spec.object loads, keeps its fields and is no action of the object.
+func TestEventObjectScenario(t *testing.T) {
+	m := example(t)
+	withEventObject(m)
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	sc := st.Scenarios["classify"]
+	if sc.Object == nil || sc.Object.Writes[0] != "cases" || sc.ObjectAction() {
+		t.Fatalf("scenario object: %+v, action %v", sc.Object, sc.ObjectAction())
+	}
+	if len(st.Object.Actions) != 0 {
+		t.Fatalf("actions of the object: %+v", st.Object.Actions)
+	}
+	for _, s := range pkg.Topology(st, "a", "1.0.0", "d").Scenarios {
+		if s.Name == "classify" && s.Kind != "scenario" {
+			t.Fatalf("topology kind %q", s.Kind)
+		}
+	}
+}
+
+func TestEventObjectScenarioProblems(t *testing.T) {
+	const scn = "scenarios/classify/scenario.yml"
+	cases := []struct {
+		name string
+		edit func(m fstest.MapFS)
+		want string
+	}{
+		{"label without a trigger of type object", func(m fstest.MapFS) {
+			withEventObject(m)
+			replace(m, scn, "object: {reads:", "object: {label: Review, reads:")
+		}, "label and checks are for a trigger of type object"},
+		{"checks without a trigger of type object", func(m fstest.MapFS) {
+			withEventObject(m)
+			replace(m, scn, "object: {reads:", "object: {checks: object/checks.tmpl, reads:")
+		}, "label and checks are for a trigger of type object"},
+		{"a message", func(m fstest.MapFS) {
+			withEventObject(m)
+			replace(m, scn, "    - {type: event, source: tickets}\n", "    - {type: event, source: tickets}\n    - {type: message, source: chat}\n")
+		}, "not for a scenario a message or a schedule starts"},
+		{"a schedule", func(m fstest.MapFS) {
+			withEventObject(m)
+			replace(m, scn, "    - {type: event, source: tickets}\n", "    - {type: event, source: tickets}\n    - {type: schedule, source: daily, schedule: \"0 9 * * *\"}\n")
+		}, "not for a scenario a message or a schedule starts"},
+		{"an agent without memory object", func(m fstest.MapFS) {
+			replace(m, scn, "  level: 1\n", "  object: {reads: [work]}\n  level: 1\n")
+		}, "spec.object needs memory: object"},
+		{"unknown field", func(m fstest.MapFS) {
+			withEventObject(m)
+			replace(m, scn, "writes: [cases]", "writes: [nope]")
+		}, `"nope" is not a field of the object state`},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			m := example(t)
+			c.edit(m)
+			_, problems := pkg.Load(m)
+			if problems == nil || !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, problems)
+			}
+		})
+	}
+}

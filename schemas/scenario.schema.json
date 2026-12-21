@@ -87,9 +87,8 @@
         "object": {
           "type": "object",
           "additionalProperties": false,
-          "required": ["label"],
           "properties": {
-            "label": {"type": "string", "minLength": 1},
+            "label": {"type": "string", "minLength": 1, "description": "The name of the action over the object; required with a trigger of type object, not allowed without it."},
             "reads": {"type": "array", "items": {"type": "string"}},
             "writes": {"type": "array", "items": {"type": "string"}},
             "checks": {"type": "string", "minLength": 1, "description": "A template over the object, like the checks of a transition: one line for each thing that keeps the scenario from starting."}
