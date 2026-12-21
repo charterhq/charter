@@ -239,3 +239,30 @@ func TestNotPoolReady(t *testing.T) {
 		t.Fatalf("%d %v", code, out)
 	}
 }
+
+// The operator administers the default organization in the list of /v1/me too: the service account of a
+// platform token joined it as a member when the migrations moved it in, and the UI reads the role of
+// the organization of its tab from that list.
+func TestOperatorAdminInList(t *testing.T) {
+	e := setup(t, advise)
+	sys := tenant.System(t.Context(), tenant.Installation)
+	if _, err := e.pool.Exec(sys, `INSERT INTO organization_members (org_id, account_id, role)
+		SELECT $1, id, 'member' FROM accounts WHERE issuer = 'charter' AND subject = 'platform'
+		ON CONFLICT (org_id, account_id) DO UPDATE SET role = 'member'`, tenant.DefaultOrg); err != nil {
+		t.Fatal(err)
+	}
+	code, me := call(t, e, "GET", "/v1/me", "cli-token", nil)
+	if code != http.StatusOK || me["operator"] != true || me["role"] != "admin" {
+		t.Fatalf("me of the operator: %d %v", code, me)
+	}
+	orgs, _ := me["organizations"].([]any)
+	if len(orgs) != 1 {
+		t.Fatalf("organizations of the operator: %v", me["organizations"])
+	}
+	if o := orgs[0].(map[string]any); o["id"] != tenant.DefaultOrg.String() || o["role"] != "admin" {
+		t.Fatalf("the default organization in the list: %v", o)
+	}
+	if o := me["organization"].(map[string]any); o["role"] != "admin" {
+		t.Fatalf("the organization of the request: %v", o)
+	}
+}

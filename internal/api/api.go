@@ -784,7 +784,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	} else if c.Org != uuid.Nil {
 		role = account.RoleMember
 	}
-	for _, o := range orgs {
+	// the operator administers the default organization whatever the row of its account says (the
+	// service account joined it as a member), so the list tells the same role as admin() does
+	operator := s.platform(r.Context())
+	for i, o := range orgs {
+		if operator && o.ID == access.DefaultOrg {
+			orgs[i].Role = account.RoleAdmin
+		}
 		if o.ID == c.Org {
 			org = map[string]any{"id": o.ID, "name": o.Name, "slug": o.Slug, "role": role}
 		}
@@ -799,7 +805,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		org = map[string]any{"id": c.Org, "name": name, "role": role}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
-		"platform": s.platform(r.Context()), "operator": s.platform(r.Context()), "organizations": orgs,
+		"platform": operator, "operator": operator, "organizations": orgs,
 		"organization": org, "role": nilIfEmpty(role)})
 }
 
