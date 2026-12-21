@@ -54,7 +54,9 @@
 /* cards come in once, a little after one another */
 .crew-card { animation: crew-enter 380ms var(--crew-ease) backwards; }
 /* a popover is open: the rest of the tree steps back */
-.crew[data-peek] .crew-card:not([data-peeked]) { opacity: 0.45; }
+/* filter, not opacity: Firefox starts a transition of opacity from the value of the entering animation and
+   the card goes out and in again (21.12); the step back has a property of its own */
+.crew[data-peek] .crew-card:not([data-peeked]) { filter: opacity(0.45); }
 .crew[data-peek] .crew-line, .crew[data-peek] .crew-dot { opacity: 0.3; }
 @keyframes crew-enter { from { opacity: 0; transform: translateY(6px) scale(0.98) } }
 

@@ -621,7 +621,7 @@ function Card({
       data-on={on ? "1" : "0"}
       data-peeked={peeked || undefined}
       className={cn(
-        "crew-card relative flex w-full flex-col rounded-[10px] border bg-card text-left shadow-panel transition-[border-color,box-shadow,opacity] duration-200",
+        "crew-card relative flex w-full flex-col rounded-[10px] border bg-card text-left shadow-panel transition-[border-color,box-shadow,filter] duration-200",
         small ? "gap-1 px-3 py-2.5" : "gap-2 px-3.5 py-3",
         onClick && "hover:border-foreground/20",
         status === "waiting" && "crew-waiting",
