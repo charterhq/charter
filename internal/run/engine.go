@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"log/slog"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -310,6 +311,7 @@ func (e *Engine) StopAndCancel(ctx context.Context) error {
 // Accept creates a run for a launch. A repeated delivery returns the existing run, to a caller that
 // sees it. A launch through the API (env.Intake) is checked before anything of the agent is read.
 func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelope) (runID string, duplicate bool, err error) {
+	keyOK := usableObjectKey(env.Object.Key) // before the mask: its round trip through JSON mends broken UTF-8
 	env = e.maskEnvelope(ctx, env)
 	if env.ReceivedAt.IsZero() {
 		env.ReceivedAt = e.now()
@@ -337,6 +339,10 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	if err := applyConnection(cv, agent, scenario, &env); err != nil {
 		return "", false, err
 	}
+	byKey := ByObjectKey(cv.Package.Scenarios[scenario], env)
+	if byKey && !keyOK {
+		return "", false, fmt.Errorf("%s/%s: %w", agent, scenario, ErrNoObjectKey)
+	}
 	// runs.start: a caller of the API gets the refusal; a launch without one (a schedule, a message)
 	// is kept and ends suspended, so the refusal is in the journal and a schedule does not retry it
 	if d, err := e.startAllowed(ctx, tx, agent); err != nil {
@@ -354,6 +360,11 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		c.Text, _ = hideKeys(c.Text)
 		env.Conversation = &c
 	}
+	if byKey && env.Denied == nil {
+		if err := keyObject(ctx, tx, cv, agent, &env); err != nil {
+			return "", false, err
+		}
+	}
 	envJSON, err := json.Marshal(env)
 	if err != nil {
 		return "", false, err
@@ -367,6 +378,11 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 	if env.Denied == nil {
 		if err := e.emitRunStart(ctx, tx, id, agent, objectID(env)); err != nil {
+			return "", false, err
+		}
+	}
+	if oid := objectID(env); oid != nil && byKey {
+		if err := runEvent(ctx, tx, *oid, id, "", scenario, "accepted", "", ""); err != nil {
 			return "", false, err
 		}
 	}
@@ -405,6 +421,84 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		return "", false, err
 	}
 	return id.String(), false, nil
+}
+
+// ErrNoObjectKey refuses an event or a call to a scenario that works on the object its key names when
+// the key is missing or unusable: without it the state the scenario writes would be lost.
+var ErrNoObjectKey = fmt.Errorf("the scenario works on the object the event names: X-Charter-Object-Key is required, at most %d bytes of UTF-8", maxObjectKey)
+
+const maxObjectKey = 512
+
+func usableObjectKey(key string) bool {
+	return key != "" && len(key) <= maxObjectKey && utf8.ValidString(key)
+}
+
+// ByObjectKey says whether a run of the scenario from env works on the object the key of the event
+// names (spec 017): the scenario declares spec.object and an event or a call starts it.
+func ByObjectKey(scn Scenario, env Envelope) bool {
+	return scn.Object != nil && env.Conversation == nil && (env.Trigger.Type == "event" || env.Trigger.Type == "call")
+}
+
+// CheckObjectKeys refuses a batch of launches before any of them is accepted when one of them goes to a
+// scenario that works on the object its key names and has no usable key: a refusal after the first
+// runs would leave the rest of the batch unrun on every retry.
+func (e *Engine) CheckObjectKeys(ctx context.Context, agent, connection string, scenarios []string, envs []Envelope) error {
+	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
+	if err != nil {
+		return err
+	}
+	for _, s := range scenarios {
+		for _, env := range envs {
+			if ByObjectKey(cv.Package.Scenarios[s], env) && !usableObjectKey(env.Object.Key) {
+				return fmt.Errorf("%s/%s: %w", agent, s, ErrNoObjectKey)
+			}
+		}
+	}
+	return nil
+}
+
+// keyObject finds or makes the object the key of an event names in the agent and the connection, and
+// takes it out of the archive: an archive by idleness is a cleanup, not a decision; a pause stops events.
+// One statement for two events with a new key at once; the old archived_at comes back as the update
+// leaves it, and the row is locked for the rest of the transaction.
+func keyObject(ctx context.Context, tx pgx.Tx, cv ConnVersion, agent string, env *Envelope) error {
+	spec := cv.Package.Object
+	if spec == nil {
+		return fmt.Errorf("%s: %w", agent, ErrNoObjectSpec)
+	}
+	stage := ""
+	if len(spec.Stages) > 0 {
+		stage = spec.Stages[0].ID
+	}
+	by := env.Initiator.ID
+	if by == "" {
+		by = env.Trigger.Source
+	}
+	id := uuid.New()
+	var got uuid.UUID
+	var archived *time.Time
+	if err := tx.QueryRow(ctx, `
+		INSERT INTO objects (id, agent, connection, key, title, agent_version_id, stage, created_by)
+		VALUES ($1, $2, $3, $4, $4, $5, $6, $7)
+		ON CONFLICT ON CONSTRAINT objects_agent_connection_key_org DO UPDATE SET updated_at = now()
+		RETURNING id, archived_at`, id, agent, env.Connection, env.Object.Key, cv.VersionID, stage, by).Scan(&got, &archived); err != nil {
+		return err
+	}
+	if got == id {
+		if _, err := appendEvent(ctx, tx, id, "object", map[string]any{"title": env.Object.Key, "attrs": map[string]any{}, "created_by": by}); err != nil {
+			return err
+		}
+	}
+	if archived != nil {
+		if _, err := tx.Exec(ctx, `UPDATE objects SET archived_at = NULL WHERE id = $1`, got); err != nil {
+			return err
+		}
+		if _, err := appendEvent(ctx, tx, got, "object", map[string]any{"archived": false}); err != nil {
+			return err
+		}
+	}
+	env.Object.ID = got.String()
+	return nil
 }
 
 // applyConnection checks that the connection takes this launch and sets where the answer goes, by
@@ -1027,8 +1121,9 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 	var obj *uuid.UUID
 	var status, errText string
 	var env []byte
-	if err := tx.QueryRow(ctx, `SELECT object_id, status, error, envelope FROM runs WHERE id = $1`, runID).
-		Scan(&obj, &status, &errText, &env); err != nil {
+	var runScenario string
+	if err := tx.QueryRow(ctx, `SELECT object_id, status, error, envelope, scenario FROM runs WHERE id = $1`, runID).
+		Scan(&obj, &status, &errText, &env, &runScenario); err != nil {
 		return err
 	}
 	if obj == nil {
@@ -1039,8 +1134,8 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 	if json.Unmarshal(env, &en) == nil && en.Conversation != nil {
 		conv = en.Conversation.ID
 	}
-	if en.Trigger.Type == TriggerObject {
-		scenario = en.Trigger.Source
+	if en.Conversation == nil {
+		scenario = runScenario // a run started over the object or by an event with its key
 	}
 	if state != "done" {
 		status, errText = "", ""

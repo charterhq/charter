@@ -56,6 +56,10 @@ func (s *Server) hook(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.Engine.CheckObjectKeys(r.Context(), agent, connection, scenarios, envs); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
 	out := []accepted{}
 	for _, scenario := range scenarios {
 		for _, env := range envs {

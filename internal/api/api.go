@@ -576,6 +576,10 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
+	if err := s.Engine.CheckObjectKeys(r.Context(), agent, connection, []string{scenario}, envs); err != nil {
+		writeAcceptErr(w, err)
+		return
+	}
 	type accepted struct {
 		RunID     string `json:"run_id"`
 		Duplicate bool   `json:"duplicate"`
@@ -601,6 +605,8 @@ func (s *Server) launch(w http.ResponseWriter, r *http.Request) {
 // acceptStatus maps an Accept error to an HTTP status.
 func acceptStatus(err error) int {
 	switch {
+	case errors.Is(err, run.ErrNoObjectKey):
+		return http.StatusBadRequest
 	case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrNoConnection), strings.Contains(err.Error(), "has no scenario"),
 		errors.Is(err, run.ErrAgentNotFound), errors.Is(err, run.ErrDuplicateUnseen):
 		return http.StatusNotFound

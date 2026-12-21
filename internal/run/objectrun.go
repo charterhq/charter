@@ -51,7 +51,8 @@ type ActionView struct {
 	Problems []string `json:"problems,omitempty"`
 }
 
-// stale says whether a field the scenario reads changed after rev other than by a run over the object.
+// stale says whether a field the scenario reads changed after rev by people or a conversation, not by a
+// run of a scenario over the object or of an event with its key.
 // A change of a field the scenario writes does not count: people answering its output – closing a
 // remark, say – do not change what it read.
 func stale(ctx context.Context, q interface {
@@ -63,7 +64,7 @@ func stale(ctx context.Context, q interface {
 		               WHERE f.object_id = $1 AND f.rev > $2
 		                 AND (cardinality($3::text[]) = 0 OR split_part(f.path, '/', 1) = ANY($3))
 		                 AND NOT (split_part(f.path, '/', 1) = ANY($4))
-		                 AND (r.id IS NULL OR coalesce(r.envelope -> 'trigger' ->> 'type', '') <> 'object'))`,
+		                 AND (r.id IS NULL OR r.envelope -> 'conversation' IS NOT NULL))`,
 		objectID, rev, reads, writes).Scan(&s)
 	return s, err
 }
@@ -158,7 +159,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 }
 
 // objectRunInput builds the input of a run started over an object: the object with the fields the
-// scenario reads.
+// scenario reads; a run of an event with its key has the event next to it (spec 017).
 func (e *Engine) objectRunInput(ctx context.Context, r runRow) (json.RawMessage, error) {
 	obj, err := e.objectInput(ctx, r.Env.Object.ID)
 	if err != nil {
@@ -180,7 +181,11 @@ func (e *Engine) objectRunInput(ctx context.Context, r runRow) (json.RawMessage,
 		}
 		obj.Missing = missing
 	}
-	return json.Marshal(map[string]any{"object": obj})
+	in := map[string]any{"object": obj}
+	if r.Env.Trigger.Type != TriggerObject {
+		in["event"] = json.RawMessage(r.Env.Payload)
+	}
+	return json.Marshal(in)
 }
 
 // writable says why an operation of a scenario started over an object may not change its field, or "".

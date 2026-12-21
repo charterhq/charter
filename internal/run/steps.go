@@ -409,7 +409,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			if input, err = e.conversationInput(ctx, r); err != nil {
 				return outcome{}, err
 			}
-		case r.Env.Trigger.Type == TriggerObject:
+		case r.Env.Trigger.Type == TriggerObject, r.Env.Object.ID != "" && r.Scn.Object != nil:
 			var err error
 			if input, err = e.objectRunInput(ctx, r); err != nil {
 				return outcome{}, err
@@ -480,7 +480,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			return out, nil // shadow without a shadow channel: journal only
 		}
 		if r.Env.Object.ID != "" && r.Env.Reply == nil {
-			return out, nil // a conversation about an object: people read the answer from the object's stream
+			return out, nil // a run about an object: people read the answer from the object's stream or the run
 		}
 		if r.Env.Reply == nil && len(e.drv.Channels) == 0 {
 			return out, nil // nowhere to answer (a scenario call, a webhook): the answer stays in the run

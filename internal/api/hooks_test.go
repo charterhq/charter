@@ -244,3 +244,60 @@ func TestHookTwoConnections(t *testing.T) {
 		t.Fatalf("a repeat in ops: %q duplicate %v, want %q", again, dup, ops)
 	}
 }
+
+// A hook to scenarios one of which works on the object its key names refuses the whole batch without
+// the key, before any run; a call with the key finds the object (spec 017).
+func TestHookObjectKey(t *testing.T) {
+	e := setup(t, advise, `{"verdict":"a"}`, `{"verdict":"b"}`, `{"verdict":"c"}`)
+	plain := advise
+	plain.Triggers = []run.Trigger{{Type: "event", Source: "button"}}
+	keyed := plain
+	keyed.Name, keyed.Memory = "keyed", "object"
+	keyed.Triggers = []run.Trigger{{Type: "event", Source: "button"}, {Type: "call", Source: "agents"}}
+	keyed.Object = &run.ScenarioObject{Writes: []string{"notes"}}
+	republish(t, e, run.Package{
+		Scenarios: map[string]run.Scenario{"plain": plain, "keyed": keyed},
+		Object:    &run.ObjectSpec{Schema: `{"type":"object","properties":{"notes":{"type":"string"}}}`},
+		Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"plain", "keyed"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"button": {Receiver: "raw"}}}},
+	})
+	post := func(path, key string) (int, map[string]any) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.srv.URL+path, strings.NewReader(`{"issue":"DOC-1"}`))
+		req.Header.Set("Authorization", "Bearer kestra-token")
+		if key != "" {
+			req.Header.Set("X-Charter-Object-Key", key)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		return resp.StatusCode, out
+	}
+	count := func() int {
+		var n int
+		_ = e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM runs WHERE scenario IN ('plain', 'keyed')`).Scan(&n)
+		return n
+	}
+	if code, out := post("/v1/hooks/alert-triage/sre/button", ""); code != http.StatusBadRequest || count() != 0 {
+		t.Fatalf("no key: %d %v, %d runs", code, out, count())
+	}
+	if code, out := post("/v1/hooks/alert-triage/sre/button", "DOC-1"); code != http.StatusAccepted || count() != 2 {
+		t.Fatalf("with the key: %d %v", code, out)
+	}
+	if code, out := post("/v1/agents/alert-triage/scenarios/keyed/call?connection=sre", ""); code != http.StatusBadRequest {
+		t.Fatalf("a call without the key: %d %v", code, out)
+	}
+	code, out := post("/v1/agents/alert-triage/scenarios/keyed/call?connection=sre", "DOC-1")
+	if code != http.StatusAccepted && code != http.StatusOK {
+		t.Fatalf("a call with the key: %d %v", code, out)
+	}
+	var objects, keyedRuns int
+	_ = e.pool.QueryRow(tenant.Background(), `SELECT count(DISTINCT object_id), count(*) FROM runs WHERE scenario = 'keyed'`).Scan(&objects, &keyedRuns)
+	if objects != 1 || keyedRuns != 2 {
+		t.Fatalf("the hook and the call find one object: %d objects, %d runs", objects, keyedRuns)
+	}
+}
