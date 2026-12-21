@@ -1,0 +1,19 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: cases
+  description: checks the test cases of an issue against the remarks of its review
+spec:
+  triggers:
+    - {type: event, source: issues}
+  object: {reads: [review]}
+  level: 2
+  tools: [tracker.get_export, script.trace]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

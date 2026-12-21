@@ -1,0 +1,5 @@
+{
+  "type": "object",
+  "required": ["reply"],
+  "properties": {"reply": {"type": "string"}, "state_ops": {"type": "array"}}
+}

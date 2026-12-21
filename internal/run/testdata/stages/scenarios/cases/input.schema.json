@@ -1,0 +1,5 @@
+{
+  "type": "object",
+  "required": ["object", "event"],
+  "properties": {"object": {"type": "object"}, "event": {"type": "object"}}
+}

@@ -1,0 +1,6 @@
+id: remarks
+input:
+  object: {rev: 0, state: {}}
+  event: {issue: DOC-1, text: "Login with a phone number"}
+expected:
+  reply: two remarks

@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: review
+  description: reviews an issue and leaves the remarks on its object
+spec:
+  triggers:
+    - {type: event, source: issues}
+  object: {writes: [review]}
+  level: 2
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: advise
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

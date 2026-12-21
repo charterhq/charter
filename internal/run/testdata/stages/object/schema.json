@@ -1,0 +1,6 @@
+{
+  "type": "object",
+  "properties": {
+    "review": {"type": "string", "title": "Review", "description": "The remarks of the review of the issue"}
+  }
+}

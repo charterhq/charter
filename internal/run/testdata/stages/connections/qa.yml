@@ -1,0 +1,12 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: qa
+  team: demo
+  owner: jane.doe
+spec:
+  agent: {name: stages-demo, versions: "^1"}
+  scenarios: [review, cases]
+  triggers:
+    issues: {receiver: raw}
+  status: shadow

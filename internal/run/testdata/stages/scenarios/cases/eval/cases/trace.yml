@@ -1,0 +1,6 @@
+id: trace
+input:
+  object: {rev: 1, state: {review: "no error case"}}
+  event: {issue: DOC-1}
+expected:
+  reply: covered

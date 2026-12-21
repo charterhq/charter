@@ -1,0 +1,41 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: stages-demo
+  team: demo
+  owner: jane.doe
+  version: 1.0.0
+  status: shadow
+spec:
+  description: works on an issue of a tracker in two stages that leave each other the fields of one object
+  duties:
+    - reviews an issue and leaves its remarks on the object of the issue
+    - later checks the export of test cases of the issue against the remarks with a script
+  not_duties:
+    - does not write to the tracker
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0}
+  data_classes: [internal]
+  tools:
+    - {ref: tracker, functions: [get_export]}
+  functions:
+    - name: trace
+      description: "Counts which remarks the test cases of an export cover. Arguments: {\"export\": \"s<n>\"}."
+      input_schema:
+        type: object
+        required: [export]
+        properties: {export: {type: string, x-charter-ref: true}}
+      script: {path: scripts/trace.py}
+      runtime: python3
+      limits: {timeout: 10s, cpu: 5s, memory: 64Mi, output: 64Ki}
+  budgets: {timeout: 120s, max_steps: 4, max_tool_calls: 4, max_tokens_per_run: 8000, max_runs_per_day: 100, concurrency: 2}
+  memory: object
+  object:
+    schema: object/schema.json
+  scenarios:
+    - name: review
+    - name: cases
+  fallback: the issue is left without a review
+  review_every_days: 90

@@ -29,7 +29,8 @@ func (q *refQueue) Call(_ context.Context, _ driver.ToolScope, _ driver.ScriptFu
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	q.args, q.inputs = append(q.args, string(args)), append(q.inputs, in)
-	return tools.ScriptOutcome{Output: json.RawMessage(`{"covered": 3}`)}, nil
+	return tools.ScriptOutcome{Output: json.RawMessage(`{"covered": 3}`),
+		Events: []tools.ScriptEvent{{Kind: tools.EventScriptCall, Data: map[string]any{"exit": 0}}}}, nil
 }
 
 func (q *refQueue) MaxArgs() int64 { return 1 << 20 }
