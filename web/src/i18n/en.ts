@@ -598,6 +598,8 @@ export const en = {
     missingTotal: (n: number) => (n === 1 ? "1 function is declared but not granted: the agent runs without it." : `${n} functions are declared but not granted: the agent runs without them.`),
     matches: (fns: string) => `by pattern: ${fns}`,
     readOnly: "reads",
+    copyHint: "Click to copy",
+    copied: "Copied",
     changes: "changes – an action",
     stopTitle: (name: string) => `Stop ${name}?`,
     stopText: "New runs will not start, what waits for approval is closed, runs asking the model are cut. A run already acting finishes.",
@@ -674,6 +676,7 @@ export const en = {
     transition: "Transition",
     status: { working: "Working", waiting: "Needs you", idle: "Idle", failed: "Failed" },
     access: { read: "reads", change: "changes", missing: "no access", builtin: "built in" },
+    missingOf: (n: number, total: number) => `${n} of ${total} no access`,
     peek: {
       decide: "Open and decide",
       elapsed: "Running for",

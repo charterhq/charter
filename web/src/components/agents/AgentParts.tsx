@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
+import { useCopyFeedback } from "../arc/lib/use-copy-feedback";
+import { Tooltip } from "../arc/tooltip/tooltip";
 import { Cube, CUBE_COLORS, cubeColor } from "./Cube";
 import { LoadFailed } from "./later";
 import { NodeRail } from "./NodeRail";
@@ -174,6 +176,8 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
   const t = useT();
   const u = t.agentUi;
   const label = (s: string) => topo?.scenarios.find((x) => x.name === s)?.label ?? s;
+  const { state, activeKey, copy } = useCopyFeedback();
+  const copied = state === "copied" ? activeKey : null;
   const missing = access.reduce((n, a) => n + a.missing.length, 0);
   // an agent that declares no function reaches no system: say so instead of an empty frame
   if (!access.some((a) => a.declared.length)) return <p className="text-[13px] text-muted-foreground">{u.noFunctions}</p>;
@@ -201,10 +205,21 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
                       <span className="font-mono text-[12px]">{fn}</span>
                       <span className="text-[12px] text-muted-foreground sm:ml-auto">
                         {miss ? (
-                          <span className="text-destructive">
-                            {miss.reason}
-                            {miss.hint && <span className="text-muted-foreground"> – {miss.hint}</span>}
-                          </span>
+                          // the hint is often a line to paste into the registry: behind a tooltip, a click copies it
+                          miss.hint ? (
+                            <Tooltip content={copied === fn ? u.copied : miss.hint}>
+                              <button
+                                type="button"
+                                aria-label={`${miss.reason}: ${miss.hint}. ${u.copyHint}`}
+                                onClick={() => copy(miss.hint!, fn)}
+                                className="cursor-copy text-destructive underline decoration-dotted underline-offset-2"
+                              >
+                                {miss.reason}
+                              </button>
+                            </Tooltip>
+                          ) : (
+                            <span className="text-destructive">{miss.reason}</span>
+                          )
                         ) : pattern ? (
                           u.matches(seen.join(", ") || "–")
                         ) : a.read.includes(fn) ? (

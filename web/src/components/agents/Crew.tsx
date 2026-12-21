@@ -31,18 +31,19 @@ type Hue = (typeof HUES)[number] | "graphite";
 const ROOT = "@root";
 const hueVar = (h: Hue) => (h === "graphite" ? "var(--muted-foreground)" : `var(--crew-${h})`);
 
-type System = { name: string; functions: string[]; state: "read" | "change" | "missing" | "builtin" };
+type System = { name: string; functions: string[]; missing: string[]; state: "read" | "change" | "missing" | "builtin" };
 
 // the systems a scenario reaches: functions grouped by the part before the dot
 function systemsOf(s: TopoScenario, access?: ScenarioAccess): System[] {
   const by = new Map<string, System>();
   const add = (fn: string, state: System["state"]) => {
     const sys = fn.startsWith("@") ? "core" : fn.split(".")[0];
-    const cur = by.get(sys) ?? { name: sys, functions: [], state };
+    const cur = by.get(sys) ?? { name: sys, functions: [], missing: [], state };
     const rank = { missing: 3, change: 2, read: 1, builtin: 0 };
     if (rank[state] > rank[cur.state]) cur.state = state;
     const short = fn.startsWith("@") ? fn : fn.slice(sys.length + 1);
     if (!cur.functions.includes(short)) cur.functions.push(short);
+    if (state === "missing" && !cur.missing.includes(short)) cur.missing.push(short);
     by.set(sys, cur);
   };
   for (const step of s.rail) {
@@ -434,7 +435,10 @@ export function Crew({
                             title={sys.name}
                             status={on ? "working" : sys.state === "missing" ? "missing" : "idle"}
                             doing={sys.functions.join(", ")}
-                            tag={t.crew.access[sys.state]}
+                            // one function without access marks the system, but the tag says how many of its functions it is
+                            tag={sys.state === "missing" && sys.missing.length < sys.functions.length
+                              ? t.crew.missingOf(sys.missing.length, sys.functions.length)
+                              : t.crew.access[sys.state]}
                           />
                         </li>
                       );

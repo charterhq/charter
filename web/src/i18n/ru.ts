@@ -606,6 +606,8 @@ export const ru: Messages = {
     missingTotal: (n: number) => `Объявлено, но не выдано функций: ${n}. Агент работает без них.`,
     matches: (fns: string) => `по шаблону: ${fns}`,
     readOnly: "читает",
+    copyHint: "Нажмите, чтобы скопировать",
+    copied: "Скопировано",
     changes: "меняет – действие",
     stopTitle: (name: string) => `Остановить ${name}?`,
     stopText: "Новые прогоны не начнутся, ждущие подтверждения закроются, прогоны у модели прервутся. Прогон, который уже действует, доработает.",
@@ -682,6 +684,7 @@ export const ru: Messages = {
     transition: "Переход",
     status: { working: "Работает", waiting: "Ждет тебя", idle: "Спит", failed: "Провал" },
     access: { read: "читает", change: "меняет", missing: "нет доступа", builtin: "встроенный" },
+    missingOf: (n: number, total: number) => `нет доступа: ${n} из ${total}`,
     peek: {
       decide: "Открыть и решить",
       elapsed: "Идет",
