@@ -85,3 +85,32 @@ func TestEvaluateTrial(t *testing.T) {
 		t.Fatalf("the trial without a case answer: %v", model.Defs)
 	}
 }
+
+// A case of a scenario of an event with spec.object gives the input {object, event} itself; its
+// state_ops are checked by what the scenario writes, as in a run (spec 017).
+func TestEvaluateEventObject(t *testing.T) {
+	model := &stub.Model{Outputs: []string{
+		`{"reply":"x","state_ops":[{"op":"set","field":"notes","value":"two gaps"}]}`,
+		`{"reply":"x","state_ops":[{"op":"set","field":"work","value":"rewritten"}]}`,
+		`{"reply":"x","state_ops":[{"op":"set","field":"work","value":"rewritten"}]}`,
+	}}
+	drv, _, _, _ := stub.Set(model)
+	eng, err := run.New(newDB(t), drv, run.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	scn := stagesPackage().Scenarios["review"]
+	in := json.RawMessage(`{"object":{"rev":3,"state":{"work":"triage alerts"}},"event":{"issue":"DOC-1"}}`)
+	opts := run.EvalOptions{ObjectSchema: json.RawMessage(intakeSchema)}
+	res, err := eng.Evaluate(tenant.Background(), "alert-triage", scn, nil, nil, in, opts)
+	if err != nil || res.Problem != "" {
+		t.Fatalf("a case that writes its field: %+v %v", res, err)
+	}
+	if string(model.Inputs[0]) != string(in) {
+		t.Fatalf("the model sees the input of the case: %s", model.Inputs[0])
+	}
+	res, err = eng.Evaluate(tenant.Background(), "alert-triage", scn, nil, nil, in, opts)
+	if err != nil || !strings.Contains(res.Problem, "may change only") {
+		t.Fatalf("a case that writes a field it may not: %+v %v", res, err)
+	}
+}
