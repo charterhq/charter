@@ -195,7 +195,7 @@ func netCall(t *testing.T, r replica, endpoints []string, reqs []runnerproto.Fra
 	waitRunner(t, r.svc, 1)
 	f := fn("trace", "python3")
 	f.Endpoints = endpoints
-	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}

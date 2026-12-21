@@ -222,6 +222,8 @@ type Tools struct {
 	ListErr error
 	// Scopes are the scopes of every List, Check and Call, in order.
 	Scopes []driver.ToolScope
+	// MaxResultBytes cuts an answer the model gets, as the limit of a server does; 0 – not cut.
+	MaxResultBytes int
 }
 
 // Results, when set, are returned by Call per tool name instead of the fixed reference.
@@ -271,7 +273,17 @@ func (t *Tools) ScopeList() []driver.ToolScope {
 	return append([]driver.ToolScope{}, t.Scopes...)
 }
 
-func (t *Tools) Call(_ context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+// Call answers as the guard would: the answer is kept by the reads of the scope and gets the form the
+// model sees there (spec 017).
+func (t *Tools) Call(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	res, err := t.answer(s, tool, args)
+	if err != nil || s.Reads == nil {
+		return res, err
+	}
+	return driver.Answer(ctx, s, driver.ReadCall{Tool: tool, Args: args}, res, t.MaxResultBytes), nil
+}
+
+func (t *Tools) answer(s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	t.Scopes = append(t.Scopes, s)

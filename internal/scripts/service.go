@@ -6,6 +6,7 @@ package scripts
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -209,8 +210,8 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 }
 
 // Call queues a call and waits for its end (tools.Scripts).
-func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (tools.ScriptOutcome, error) {
-	return s.call(ctx, sc, fn, args, how{})
+func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, inputs []tools.ScriptInput) (tools.ScriptOutcome, error) {
+	return s.call(ctx, sc, fn, args, how{inputs: inputs})
 }
 
 // Trial calls a function of an integration of a draft a model wrote (spec 019, П6): the agent may not be
@@ -239,6 +240,15 @@ func (s *Service) Canary(ctx context.Context, agent, version string, fn driver.S
 type how struct {
 	trialOwner string
 	canary     bool
+	// inputs are the files of the call: answers the run read, by reference (spec 017)
+	inputs []tools.ScriptInput
+}
+
+// queuedInput is a file of a call as the queue keeps it until the runner takes it.
+type queuedInput struct {
+	Name   string `json:"name"`
+	SHA256 string `json:"sha256"`
+	Text   []byte `json:"text"`
 }
 
 // call queues a call and waits for its end.
@@ -294,10 +304,18 @@ func (s *Service) call(ctx context.Context, sc driver.ToolScope, fn driver.Scrip
 	queued := time.Now()
 	done, stop := s.subscribe(chanDone, id)
 	defer stop()
+	queuedInputs := make([]queuedInput, 0, len(h.inputs))
+	for _, in := range h.inputs {
+		queuedInputs = append(queuedInputs, queuedInput{Name: in.Name, SHA256: hex.EncodeToString(in.SHA256), Text: in.Text})
+	}
+	inputs, err := json.Marshal(queuedInputs)
+	if err != nil {
+		return out, err
+	}
 	if _, err := s.pool.Exec(ctx, `
-		INSERT INTO script_calls (id, run_id, agent, version, function, runtime, pools, bundle, args, state, queued_until)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'queued', now() + $10::interval)`,
-		id, runID, sc.Agent, version, fn.Name, fn.Runtime, pools, b, args, s.cfg.QueueWait.String()); err != nil {
+		INSERT INTO script_calls (id, run_id, agent, version, function, runtime, pools, bundle, args, state, queued_until, inputs)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, 'queued', now() + $10::interval, $11)`,
+		id, runID, sc.Agent, version, fn.Name, fn.Runtime, pools, b, args, s.cfg.QueueWait.String(), inputs); err != nil {
 		return out, err
 	}
 	if _, err := s.pool.Exec(ctx, `SELECT pg_notify($1, $2)`, chanCall, id); err != nil {

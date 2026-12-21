@@ -168,6 +168,27 @@ func (c *Client) once(ctx context.Context, hc *http.Client) (served bool, err er
 	case <-cctx.Done():
 		return false, context.Cause(cctx)
 	}
+	// the files of the call come before it starts, each to its end
+	for i := 0; i < len(start.Inputs); {
+		select {
+		case f, ok := <-frames:
+			if !ok {
+				return false, context.Cause(cctx)
+			}
+			if f.T != runnerproto.TInput || f.Name != start.Inputs[i].Name {
+				return false, fmt.Errorf("want input %s, got %s %s", start.Inputs[i].Name, f.T, f.Name)
+			}
+			if int64(len(start.Inputs[i].Data)+len(f.Data)) > start.Inputs[i].Bytes {
+				return false, fmt.Errorf("input %s is longer than %d bytes", f.Name, start.Inputs[i].Bytes)
+			}
+			start.Inputs[i].Data = append(start.Inputs[i].Data, f.Data...)
+			if f.End {
+				i++
+			}
+		case <-cctx.Done():
+			return false, context.Cause(cctx)
+		}
+	}
 
 	// the call: a cancel frame or a lost connection kills it
 	callCtx, stopCall := context.WithCancel(cctx)

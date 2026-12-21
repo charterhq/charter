@@ -225,13 +225,18 @@ func (s *Service) claim(ctx context.Context, pool string, hello runnerproto.Fram
 func (s *Service) run(rc *conn, id, instance string) error {
 	db := context.WithoutCancel(rc.ctx)
 	var b bundle
-	var raw, args []byte
+	var raw, args, rawInputs []byte
 	var runtime, agent string
 	var org uuid.UUID
-	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime, agent, org_id FROM script_calls WHERE id = $1`, id).Scan(&raw, &args, &runtime, &agent, &org); err != nil {
+	if err := s.pool.QueryRow(db, `SELECT bundle, args, runtime, agent, org_id, inputs FROM script_calls WHERE id = $1`, id).
+		Scan(&raw, &args, &runtime, &agent, &org, &rawInputs); err != nil {
 		return err
 	}
 	if err := json.Unmarshal(raw, &b); err != nil {
+		return err
+	}
+	var inputs []queuedInput
+	if err := json.Unmarshal(rawInputs, &inputs); err != nil {
 		return err
 	}
 	files := make([]runnerproto.File, 0, len(b.Files))
@@ -241,12 +246,18 @@ func (s *Service) run(rc *conn, id, instance string) error {
 	limits := b.Limits
 	start := runnerproto.Frame{T: runnerproto.TStart, Call: id, Runtime: runtime, Entry: b.Entry, Files: files, Argv: b.Argv,
 		Env: b.Env, Stdin: args, Limits: &limits, Endpoints: b.Endpoints}
+	for _, in := range inputs {
+		start.Inputs = append(start.Inputs, runnerproto.Input{Name: in.Name, Bytes: int64(len(in.Text)), SHA256: in.SHA256})
+	}
 	fail := func(reason string) error {
 		_, _ = s.pool.Exec(db, `UPDATE script_calls SET state = 'failed', error = $2 WHERE id = $1 AND state = 'running'`, id, reason)
 		_, _ = s.pool.Exec(db, `SELECT pg_notify($1, $2)`, chanDone, id)
 		return nil
 	}
 	if err := send(rc, start); err != nil {
+		return fail("aborted")
+	}
+	if err := sendInputs(rc, inputs); err != nil {
 		return fail("aborted")
 	}
 	cancelled, stop := s.subscribe(chanCancel, id)
@@ -304,4 +315,20 @@ func send(rc *conn, f runnerproto.Frame) error {
 	ctx, done := context.WithTimeout(rc.ctx, 10*time.Second)
 	defer done()
 	return rc.c.Write(ctx, websocket.MessageText, b)
+}
+
+// sendInputs sends the files of a call after its start, each in input frames to its end.
+func sendInputs(rc *conn, inputs []queuedInput) error {
+	for _, in := range inputs {
+		data := in.Text
+		for end := false; !end; {
+			n := min(len(data), runnerproto.MaxInputChunk)
+			end = n == len(data)
+			if err := send(rc, runnerproto.Frame{T: runnerproto.TInput, Name: in.Name, Data: data[:n], End: end}); err != nil {
+				return err
+			}
+			data = data[n:]
+		}
+	}
+	return nil
 }

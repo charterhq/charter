@@ -34,7 +34,7 @@ type fakeScripts struct {
 	calls []driver.ToolScope
 }
 
-func (f *fakeScripts) Call(_ context.Context, s driver.ToolScope, _ driver.ScriptFunction, _ json.RawMessage) (tools.ScriptOutcome, error) {
+func (f *fakeScripts) Call(_ context.Context, s driver.ToolScope, _ driver.ScriptFunction, _ json.RawMessage, _ []tools.ScriptInput) (tools.ScriptOutcome, error) {
 	f.mu.Lock()
 	f.calls = append(f.calls, s)
 	f.mu.Unlock()

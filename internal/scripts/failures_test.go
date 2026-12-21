@@ -39,7 +39,7 @@ func TestRunnerDiesMidCall(t *testing.T) {
 	}()
 	waitRunner(t, r.svc, 1)
 	start := time.Now()
-	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil)
 	select {
 	case <-took:
 	default:
@@ -76,7 +76,7 @@ func TestReplicaDiesWithCall(t *testing.T) {
 			time.Sleep(20 * time.Millisecond)
 		}
 	}()
-	out, err := a.svc.Call(ctx, scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err := a.svc.Call(ctx, scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "aborted" {
 		t.Fatalf("a replica died with the call: %+v %v", out, err)
 	}

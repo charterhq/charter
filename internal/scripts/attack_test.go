@@ -118,7 +118,7 @@ func attackCall(t *testing.T, r replica, f driver.ScriptFunction, args string) m
 	t.Helper()
 	f.Files = []driver.ScriptFile{{Path: "main.py", Text: attackScript}}
 	f.Limits = driver.ScriptLimits{TimeoutMS: 55_000, CPUMS: 30_000, MemoryBytes: 256 << 20, OutputBytes: 1 << 20}
-	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(args))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(args), nil)
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}

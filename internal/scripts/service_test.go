@@ -2,6 +2,8 @@ package scripts_test
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"net/http/httptest"
 	"slices"
@@ -94,6 +96,17 @@ func runFake(t *testing.T, url, token string, runtimes []string, do func(runnerp
 				continue
 			}
 			st, _ := runnerproto.Decode(msg)
+			for i := 0; i < len(st.Inputs); { // the files of the call, as a runner gathers them
+				_, msg, err := c.Read(ctx)
+				if err != nil {
+					break
+				}
+				f, _ := runnerproto.Decode(msg)
+				st.Inputs[i].Data = append(st.Inputs[i].Data, f.Data...)
+				if f.End {
+					i++
+				}
+			}
 			fr.mu.Lock()
 			fr.starts = append(fr.starts, st)
 			fr.mu.Unlock()
@@ -153,7 +166,7 @@ func TestCallAcrossReplicas(t *testing.T) {
 	a, b := newReplica(t, pool), newReplica(t, pool)
 	runFake(t, b.url, tokQA, []string{"python3"}, echo)
 	waitRunner(t, a.svc, 1)
-	out, err := a.svc.Call(tenant.Background(), scope(agentA), fn("wordcount", "python3"), json.RawMessage(`{"text":"a b"}`))
+	out, err := a.svc.Call(tenant.Background(), scope(agentA), fn("wordcount", "python3"), json.RawMessage(`{"text":"a b"}`), nil)
 	var got map[string]string
 	if err != nil || out.Failure != "" || json.Unmarshal(out.Output, &got) != nil || got["text"] != "a b" {
 		t.Fatalf("call: %+v %v", out, err)
@@ -188,7 +201,7 @@ func TestOutcomes(t *testing.T) {
 		{`"limit"`, "limit", "limit exceeded: memory"},
 		{`"text"`, "", `"plain words\n"`},
 	} {
-		out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(tc.args))
+		out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(tc.args), nil)
 		if err != nil || out.Failure != tc.failure || (tc.failure != "" && !strings.Contains(out.Text, tc.want)) || (tc.failure == "" && string(out.Output) != tc.want) {
 			t.Fatalf("%s: %+v %v", tc.args, out, err)
 		}
@@ -198,14 +211,14 @@ func TestOutcomes(t *testing.T) {
 func TestRunnerMissingAndBusy(t *testing.T) {
 	pool := testdb.New(t)
 	r := newReplica(t, pool)
-	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "runner_missing" || out.Events[0].Kind != tools.EventScriptRunnerMissing {
 		t.Fatalf("no runner: %+v %v", out, err)
 	}
 	// a runner of another runtime is no runner for this one
 	runFake(t, r.url, tokQA, []string{"node"}, echo)
 	waitRunner(t, r.svc, 1)
-	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
+	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil); out.Failure != "runner_missing" {
 		t.Fatalf("runtime: %+v", out)
 	}
 	// a busy runner: the second call waits out the queue
@@ -213,11 +226,11 @@ func TestRunnerMissingAndBusy(t *testing.T) {
 	runFake(t, r.url, tokQA, []string{"python3"}, func(st runnerproto.Frame) runnerproto.Frame { <-release; return echo(st) })
 	waitRunner(t, r.svc, 2)
 	go func() {
-		_, _ = r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`))
+		_, _ = r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil)
 	}()
 	time.Sleep(300 * time.Millisecond)
 	start := time.Now()
-	out, err = r.svc.Call(tenant.Background(), scope(agentB), fn("f", "python3"), json.RawMessage(`{}`))
+	out, err = r.svc.Call(tenant.Background(), scope(agentB), fn("f", "python3"), json.RawMessage(`{}`), nil)
 	close(release)
 	if err != nil || out.Failure != "busy" || time.Since(start) < 2*time.Second {
 		t.Fatalf("busy: %+v %v after %s", out, err, time.Since(start))
@@ -230,7 +243,7 @@ func TestPoolsDecide(t *testing.T) {
 	other := runFake(t, r.url, tokOther, []string{"python3"}, echo)
 	waitRunner(t, r.svc, 1)
 	// the only runner is of a pool without the agent: none for it
-	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); out.Failure != "runner_missing" {
+	if out, _ := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil); out.Failure != "runner_missing" {
 		t.Fatalf("other pool: %+v", out)
 	}
 	other.mu.Lock()
@@ -258,7 +271,7 @@ func TestFairOrder(t *testing.T) {
 	var wg sync.WaitGroup
 	call := func(agent, arg string) {
 		defer wg.Done()
-		_, _ = r.svc.Call(tenant.Background(), scope(agent), fn("f", "python3"), json.RawMessage(arg))
+		_, _ = r.svc.Call(tenant.Background(), scope(agent), fn("f", "python3"), json.RawMessage(arg), nil)
 	}
 	wg.Add(1)
 	go call(agentA, `"a0"`) // taken first: the runner holds it at the gate
@@ -290,7 +303,7 @@ func TestCancelAndDeadline(t *testing.T) {
 	waitRunner(t, r.svc, 1)
 	ctx, cancel := context.WithTimeout(tenant.Background(), 500*time.Millisecond)
 	defer cancel()
-	if _, err := r.svc.Call(ctx, scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); err == nil {
+	if _, err := r.svc.Call(ctx, scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil); err == nil {
 		t.Fatal("a cancelled call returned no error")
 	}
 	var states []string
@@ -349,7 +362,7 @@ func TestOverhead(t *testing.T) {
 	var took []time.Duration
 	for i := 0; i < 20; i++ {
 		start := time.Now()
-		if out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`)); err != nil || out.Failure != "" {
+		if out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("f", "python3"), json.RawMessage(`{}`), nil); err != nil || out.Failure != "" {
 			t.Fatalf("call %d: %+v %v", i, out, err)
 		}
 		took = append(took, time.Since(start))
@@ -358,5 +371,45 @@ func TestOverhead(t *testing.T) {
 	slices.Sort(took)
 	if p95 := took[18]; p95 > 300*time.Millisecond {
 		t.Fatalf("p95 of the overhead %s, want under 300ms (SC-003): %v", p95, took)
+	}
+}
+
+// A call gets the answers it refers to as files whole: 300 KB and 4 MiB of text whose runes cross the
+// edges of the input frames reach the runner with their hashes (spec 017).
+func TestCallInputs(t *testing.T) {
+	pool := testdb.New(t)
+	r := newReplica(t, pool)
+	runFake(t, r.url, tokQA, []string{"python3"}, func(st runnerproto.Frame) runnerproto.Frame {
+		var got []map[string]any
+		for _, in := range st.Inputs {
+			sum := sha256.Sum256(in.Data)
+			got = append(got, map[string]any{"name": in.Name, "bytes": len(in.Data), "sha256": hex.EncodeToString(sum[:]), "want": in.SHA256})
+		}
+		b, _ := json.Marshal(got)
+		return runnerproto.Frame{Stdout: b}
+	})
+	waitRunner(t, r.svc, 1)
+	small := []byte(strings.Repeat("x", 300_000))
+	big := []byte(" " + strings.Repeat("я", 2<<20)) // 4 MiB + 1: every edge of a frame falls inside a rune
+	var inputs []tools.ScriptInput
+	for name, text := range map[string][]byte{"cases": small, "export": big} {
+		sum := sha256.Sum256(text)
+		inputs = append(inputs, tools.ScriptInput{Name: name, Ref: "s1", SHA256: sum[:], Text: text})
+	}
+	out, err := r.svc.Call(tenant.Background(), scope(agentA), fn("trace", "python3"), json.RawMessage(`{}`), inputs)
+	if err != nil || out.Failure != "" {
+		t.Fatalf("call: %+v %v", out, err)
+	}
+	var got []struct {
+		Name, SHA256, Want string
+		Bytes              int
+	}
+	if err := json.Unmarshal(out.Output, &got); err != nil || len(got) != 2 {
+		t.Fatalf("output %s: %v", out.Output, err)
+	}
+	for _, g := range got {
+		if g.SHA256 != g.Want || (g.Name == "export" && g.Bytes != len(big)) || (g.Name == "cases" && g.Bytes != len(small)) {
+			t.Fatalf("input %+v", g)
+		}
 	}
 }

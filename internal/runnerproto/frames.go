@@ -14,6 +14,7 @@ import (
 const (
 	THello    = "hello"
 	TStart    = "start"
+	TInput    = "input"
 	THTTPReq  = "http_req"
 	THTTPRes  = "http_res"
 	THTTPBody = "http_body"
@@ -27,6 +28,8 @@ const (
 	MaxRunnerFrame = 64 << 10
 	// MaxStartFrame bounds the start frame: files, arguments and limits of a call.
 	MaxStartFrame = 4 << 20
+	// MaxInputChunk bounds the data of one input frame.
+	MaxInputChunk = 256 << 10
 	// MaxBodyChunk bounds the data of one http_body frame.
 	MaxBodyChunk = 32 << 10
 	// PingEvery is how often both sides ping; a connection with no answer for DeadAfter is dead.
@@ -56,6 +59,12 @@ type Frame struct {
 	Stdin     []byte            `json:"stdin,omitempty"`
 	Limits    *Limits           `json:"limits,omitempty"`
 	Endpoints []string          `json:"endpoints,omitempty"`
+	// Inputs are the files the call gets before it starts (spec 017): their data follows in input
+	// frames, in this order, each ended by End.
+	Inputs []Input `json:"inputs,omitempty"`
+
+	// input: Name and its Data; End closes the file
+	Name string `json:"name,omitempty"`
 
 	// http_req, http_res, http_body
 	ID       int64       `json:"id,omitempty"`
@@ -83,6 +92,15 @@ type Frame struct {
 type File struct {
 	Path string `json:"path"`
 	Data string `json:"data"`
+}
+
+// Input is a file the call gets in tmp/inputs/<Name> (inputs/<Name> to the script): an answer a run
+// read, by its size and hash. Data is what the runner gathered from the input frames.
+type Input struct {
+	Name   string `json:"name"`
+	Bytes  int64  `json:"bytes"`
+	SHA256 string `json:"sha256"`
+	Data   []byte `json:"-"`
 }
 
 // Limits of one call.
@@ -119,7 +137,7 @@ func Decode(b []byte) (Frame, error) {
 		return Frame{}, fmt.Errorf("bad frame: %w", err)
 	}
 	switch f.T {
-	case THello, TStart, THTTPReq, THTTPRes, THTTPBody, TExit, TCancel:
+	case THello, TStart, TInput, THTTPReq, THTTPRes, THTTPBody, TExit, TCancel:
 		return f, nil
 	}
 	return Frame{}, fmt.Errorf("%w: %q", ErrUnknown, f.T)

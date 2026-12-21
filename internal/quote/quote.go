@@ -129,7 +129,7 @@ func (f Filter) allows(s Source) bool {
 func normalizeSource(s Source) string { return Normalize(Text(s.Text)) }
 
 // cutMark is what the tools port appends to an answer it cuts.
-var cutMark = regexp.MustCompile(`\n\[cut: \d+ of \d+ bytes\]$`)
+var cutMark = regexp.MustCompile(`\n\[cut: \d+ of \d+ bytes(; full: (s\d+|not kept))?\]$`)
 
 // Text is the text of an answer: the string values of its JSON, those of JSON inside a string too, or
 // the answer as it is when it is not JSON. A cut answer – a JSON string with the start of the JSON and

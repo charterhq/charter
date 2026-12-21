@@ -332,6 +332,11 @@ type ToolScope struct {
 	// an evaluation and a check before a run: those are not runs.
 	Org, Owner uuid.UUID
 	OwnerAdmin bool
+	// Reads keeps the answers of the run; nil – nothing is kept (an action, a check before a run).
+	Reads Reads
+	// Refs: the model of the run is offered a function script with a reference argument; the answers are
+	// kept whole and carry their number (spec 017).
+	Refs bool
 }
 
 // ScriptFunction is a package script the model calls as a function script.<Name>: what a runner needs

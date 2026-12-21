@@ -39,9 +39,17 @@ const (
 type Scripts interface {
 	// Call runs a script for the scope with checked arguments and returns its outcome. An error is a
 	// failure of the core (the database), not of the script.
-	Call(ctx context.Context, s driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage) (ScriptOutcome, error)
+	Call(ctx context.Context, s driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, inputs []ScriptInput) (ScriptOutcome, error)
 	// MaxArgs bounds the arguments of a call.
 	MaxArgs() int64
+}
+
+// ScriptInput is an answer the run read that a call gets as the file inputs/<Name> (spec 017): the
+// argument Name referred to it as Ref.
+type ScriptInput struct {
+	Name, Ref string
+	SHA256    []byte
+	Text      []byte
 }
 
 // ScriptOutcome is how a call ended. Failure is empty on success; otherwise a code of contracts/package.md
@@ -165,7 +173,7 @@ func (g *Guard) callScript(ctx context.Context, s driver.ToolScope, tool string,
 			return nil, &driver.ToolError{Text: "the arguments do not match the schema: " + strings.Join(problems, "; ")}
 		}
 	}
-	out, err := g.cfg.Scripts.Call(ctx, s, f, args)
+	out, err := g.cfg.Scripts.Call(ctx, s, f, args, nil)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
@@ -176,5 +184,6 @@ func (g *Guard) callScript(ctx context.Context, s driver.ToolScope, tool string,
 	if out.Failure != "" {
 		return nil, &driver.ToolError{Text: clip(g.mask(ctx, out.Text), maxErrorText)}
 	}
-	return g.cfg.Masker.In(ctx).JSON(out.Output), nil
+	// the output of a script is not cut: it has no server whose limit would cut it
+	return driver.Answer(ctx, s, g.readCall(ctx, tool, args), g.cfg.Masker.In(ctx).JSON(out.Output), 0), nil
 }

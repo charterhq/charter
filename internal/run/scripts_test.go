@@ -27,7 +27,7 @@ type scriptQueue struct {
 	fns    []driver.ScriptFunction
 }
 
-func (q *scriptQueue) Call(_ context.Context, s driver.ToolScope, f driver.ScriptFunction, _ json.RawMessage) (tools.ScriptOutcome, error) {
+func (q *scriptQueue) Call(_ context.Context, s driver.ToolScope, f driver.ScriptFunction, _ json.RawMessage, _ []tools.ScriptInput) (tools.ScriptOutcome, error) {
 	q.mu.Lock()
 	q.scopes, q.fns = append(q.scopes, s), append(q.fns, f)
 	q.mu.Unlock()

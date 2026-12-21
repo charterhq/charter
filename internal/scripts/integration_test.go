@@ -170,7 +170,7 @@ func accCall(t *testing.T, r replica, f driver.ScriptFunction, reqs []runnerprot
 	t.Helper()
 	runNet(t, r.url, reqs)
 	waitRunner(t, r.svc, 1)
-	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}
@@ -209,7 +209,7 @@ func TestGeneratedPool(t *testing.T) {
 		c.runner.mu.Lock()
 		before := len(c.runner.starts)
 		c.runner.mu.Unlock()
-		if out, err := r.svc.Call(tenant.Background(), sc, c.f, json.RawMessage(`{}`)); err != nil || out.Failure != "" {
+		if out, err := r.svc.Call(tenant.Background(), sc, c.f, json.RawMessage(`{}`), nil); err != nil || out.Failure != "" {
 			t.Fatalf("%s: %+v %v", c.f.Name, out, err)
 		}
 		c.runner.mu.Lock()
@@ -260,7 +260,7 @@ func TestServiceCanary(t *testing.T) {
 	r, f := accReplica(t, crmSystem(t), accSetup{broken: true})
 	runNetAs(t, r.url, tokQA, []runnerproto.Frame{{ID: 1, Endpoint: "crm", Target: "/api/deals"}})
 	waitRunner(t, r.svc, 1)
-	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "integration_unavailable" || !strings.Contains(out.Text, "broken") {
 		t.Fatalf("a function of a broken integration: %+v %v", out, err)
 	}
@@ -319,7 +319,7 @@ func TestIntegrationBounds(t *testing.T) {
 	}
 	runNet(t, r.url, reqs)
 	waitRunner(t, r.svc, 1)
-	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+	out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`), nil)
 	if err != nil || out.Failure != "" {
 		t.Fatalf("call: %+v %v", out, err)
 	}
@@ -413,7 +413,7 @@ func TestIntegrationAccessRefused(t *testing.T) {
 			if tc.name == "another way in" {
 				f.Access.Auth = json.RawMessage(`{"type":"header","header":"X-Key"}`)
 			}
-			out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`))
+			out, err := r.svc.Call(tenant.Background(), driver.ToolScope{Agent: agentA, Scenario: "s", Version: "1.0.0", Via: driver.ViaLoop}, f, json.RawMessage(`{}`), nil)
 			if err != nil || out.Failure != "integration_unavailable" || out.Text == "" {
 				t.Fatalf("call: %+v %v", out, err)
 			}

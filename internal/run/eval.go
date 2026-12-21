@@ -72,6 +72,8 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		Instructions: "", Input: input, OutputSchema: outcomeSchema(scn),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
 	}
+	// what the model reads in the case: an evaluation has no run to keep it in
+	read := &memSink{left: e.sourcesMax}
 	if len(tools) > 0 && e.drv.Tools != nil {
 		// an evaluation sees the functions to read only: nothing it does writes
 		version := opts.Version
@@ -79,22 +81,17 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			version = "eval"
 		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: version, Functions: scn.Functions})
+			Version: version, Functions: scn.Functions, Reads: read})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}
 	}
 	if len(opts.Trial) > 0 && slices.Contains(scn.Tools, BuiltinTrial) && e.drv.Tools != nil {
 		if req.ToolPort == nil {
-			req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Via: driver.ViaEval, Version: "eval"})
+			req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Via: driver.ViaEval, Version: "eval", Reads: read})
 		}
-		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial)}
+		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
 		req.Tools = append(slices.Clone(req.Tools), BuiltinTrial) // the driver offers the port when the step has tools
-	}
-	// what the model reads in the case: an evaluation has no run to keep it in
-	read := &memSink{left: e.sourcesMax}
-	if req.ToolPort != nil {
-		req.ToolPort = readingPort{ScopedTools: req.ToolPort, sink: read, mask: e.mask.JSON}
 	}
 	runParams := evalParams(scn, conn, params)
 	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()})
@@ -130,7 +127,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 		req.Feedback = []string{res.Problem}
 		req.Rejected = out.Output
-		req.Sources = readSources(read.sources())
+		req.Sources = readSources(read.rows())
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
 	}
 	if res.Problem == "" && scn.Autonomy == "act" && scn.Action != "" {

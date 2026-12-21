@@ -290,7 +290,7 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 			return nil, fmt.Errorf("%w: cannot check earlier calls now, try later", driver.ErrNotSent)
 		}
 		if done != nil {
-			return alreadyDone(done.Result), nil
+			return g.keepDone(ctx, s, tool, args, alreadyDone(done.Result)), nil
 		}
 		if started, err = g.cfg.Started.Start(ctx, c); err != nil {
 			g.cfg.Log.Warn("started call not written: the call is not made", "run_id", s.RunID, "tool", tool, "err", err)
@@ -317,9 +317,13 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	var te *driver.ToolError
 	switch {
 	case err == nil:
-		out := g.result(ctx, res, d.srv.MaxResultBytes)
-		finish(OutcomeDone, string(out))
-		return out, nil
+		// a started call keeps what the model saw of it, without the number of a reference
+		shown := g.result(ctx, res, d.srv.MaxResultBytes)
+		finish(OutcomeDone, string(shown))
+		if s.Reads == nil {
+			return shown, nil
+		}
+		return driver.Answer(ctx, s, g.readCall(ctx, tool, args), g.cfg.Masker.In(ctx).JSON(res), d.srv.MaxResultBytes), nil
 	case errors.As(err, &te):
 		text := clip(g.mask(ctx, te.Text), maxErrorText)
 		finish(OutcomeToolError, text)
@@ -364,6 +368,25 @@ func (g *Guard) result(ctx context.Context, res json.RawMessage, limit int) json
 	return b
 }
 
+// readCall names an answer for the run with the arguments masked.
+func (g *Guard) readCall(ctx context.Context, tool string, args json.RawMessage) driver.ReadCall {
+	return driver.ReadCall{Tool: tool, Args: g.cfg.Masker.In(ctx).JSON(args)}
+}
+
+// keepDone keeps the answer of a call done in an earlier attempt as the model gets it: only what that
+// attempt saw is left of it, so a reference to it is refused.
+func (g *Guard) keepDone(ctx context.Context, s driver.ToolScope, tool string, args, out json.RawMessage) json.RawMessage {
+	if s.Reads == nil {
+		return out
+	}
+	_, _ = s.Reads.Keep(ctx, g.readCall(ctx, tool, args), out, len(out), false)
+	if !s.Refs {
+		return out
+	}
+	b, _ := json.Marshal(map[string]any{"ref": driver.NotKept, "answer": out})
+	return b
+}
+
 // alreadyDone is the answer of a call done in an earlier attempt: its saved result, not called again.
 func alreadyDone(result string) json.RawMessage {
 	r := json.RawMessage(result)
@@ -374,16 +397,7 @@ func alreadyDone(result string) json.RawMessage {
 	return b
 }
 
-func clip(s string, n int) string {
-	if len(s) <= n {
-		return s
-	}
-	cut := n
-	for cut > 0 && (s[cut]&0xC0) == 0x80 {
-		cut--
-	}
-	return s[:cut] + fmt.Sprintf("\n[cut: %d of %d bytes]", cut, len(s))
-}
+func clip(s string, n int) string { return driver.Clip(s, n, "") }
 
 // modelName is the name a model driver gives a tool ("." becomes "__"); two tools with one such name
 // clash.

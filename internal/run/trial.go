@@ -42,6 +42,9 @@ type trialPort struct {
 	driver.ScopedTools
 	trials Trials
 	object string
+	// scope keeps the answer of a trial with the other answers of the run, mask masks its arguments
+	scope driver.ToolScope
+	mask  func(json.RawMessage) json.RawMessage
 }
 
 // trialDef is the trial as the model sees it.
@@ -67,7 +70,11 @@ func (p trialPort) Call(ctx context.Context, tool string, args json.RawMessage) 
 	if tool != TrialTool {
 		return p.ScopedTools.Call(ctx, tool, args)
 	}
-	return p.trials.Trial(ctx, p.object, args)
+	res, err := p.trials.Trial(ctx, p.object, args)
+	if err != nil || p.scope.Reads == nil {
+		return res, err
+	}
+	return driver.Answer(ctx, p.scope, driver.ReadCall{Tool: tool, Args: p.mask(args)}, res, 0), nil
 }
 
 // fixedTrial answers the trial of a case of an evaluation with the answer the case gives: an evaluation

@@ -602,11 +602,13 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Progress: e.observe(ctx, r, w),
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
-		port := e.drv.Tools.For(e.toolScope(r, driver.ViaLoop))
+		scope := e.toolScope(r, driver.ViaLoop)
+		scope.Reads = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}
+		port := e.drv.Tools.For(scope)
 		if e.trials != nil && r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinTrial) {
-			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID}
+			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}
 		}
-		req.ToolPort = readingPort{ScopedTools: port, sink: runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, mask: e.mask.JSON}
+		req.ToolPort = port
 		// a new attempt knows what earlier ones read, without calling again
 		calls, err := e.readCalls(ctx, r.ID.String())
 		if err != nil {

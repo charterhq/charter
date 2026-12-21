@@ -4,6 +4,8 @@ package runner
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -89,6 +91,9 @@ func (c *Config) RunWith(ctx context.Context, st runnerproto.Frame, relay *Relay
 		return fail("the folder of the call is not a folder")
 	}
 	if err := layOut(scripts, tmp, st.Files, st.Entry); err != nil {
+		return fail(err.Error())
+	}
+	if err := writeInputs(tmp, st.Inputs); err != nil {
 		return fail(err.Error())
 	}
 
@@ -284,6 +289,31 @@ func layOut(scripts, tmp string, files []runnerproto.File, entry string) error {
 		_ = os.Chmod(dirs[i], 0o555)
 	}
 	return os.Chmod(scripts, 0o555)
+}
+
+// writeInputs writes the files of the call into tmp/inputs, each checked by its size and hash: a script
+// counts on exactly what the run read or does not run.
+func writeInputs(tmp string, inputs []runnerproto.Input) error {
+	if len(inputs) == 0 {
+		return nil
+	}
+	dir := filepath.Join(tmp, "inputs")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return err
+	}
+	for _, in := range inputs {
+		if !cleanRel(in.Name) || strings.Contains(in.Name, "/") {
+			return fmt.Errorf("bad name of an input: %q", in.Name)
+		}
+		sum := sha256.Sum256(in.Data)
+		if int64(len(in.Data)) != in.Bytes || hex.EncodeToString(sum[:]) != in.SHA256 {
+			return fmt.Errorf("input %s does not match its size and hash", in.Name)
+		}
+		if err := os.WriteFile(filepath.Join(dir, in.Name), in.Data, 0o444); err != nil {
+			return err
+		}
+	}
+	return os.Chmod(dir, 0o555)
 }
 
 // cleanRel says whether p is a clean relative path inside its folder.
