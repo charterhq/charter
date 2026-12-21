@@ -112,6 +112,36 @@ func TestStreamToolCalls(t *testing.T) {
 	}
 }
 
+// A gateway that sends each piece of reasoning under both names gives it once, as a whole answer does.
+func TestStreamReasoningUnderBothNames(t *testing.T) {
+	parts := []string{
+		`{"choices":[{"delta":{"reasoning":"Need","reasoning_content":"Need"}}]}`,
+		`{"choices":[{"delta":{"reasoning":" to fix","reasoning_content":" to fix"}}]}`,
+		`{"choices":[{"delta":{"reasoning_content":", в какой"}}]}`,
+		`{"choices":[{"delta":{"reasoning":" системе"}}]}`,
+		`{"choices":[{"delta":{"content":"{}"},"finish_reason":"stop"}]}`,
+		`{"choices":[],"usage":{"prompt_tokens":1,"completion_tokens":1}}`,
+	}
+	g := bifrosttest.New(bifrosttest.Reply{Parts: parts})
+	defer g.Close()
+	var mu sync.Mutex
+	var reasoning string
+	req := step()
+	req.Progress = func(ev driver.StepEvent) {
+		mu.Lock()
+		defer mu.Unlock()
+		if ev.Kind == driver.ModelReasoned {
+			reasoning += ev.Text
+		}
+	}
+	if _, err := streamModel(g, time.Second).Run(tenant.Background(), req); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Need to fix, в какой системе"; reasoning != want {
+		t.Fatalf("reasoning %q, want %q", reasoning, want)
+	}
+}
+
 // A stream without usage, or one that breaks after it started, costs an unknown amount, not zero.
 func TestStreamCostUnknown(t *testing.T) {
 	g := bifrosttest.New(bifrosttest.Reply{Parts: bifrosttest.Text(`{}`, 2, "")})

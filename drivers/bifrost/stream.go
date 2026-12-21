@@ -2,6 +2,7 @@ package bifrost
 
 import (
 	"bufio"
+	"cmp"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -102,8 +103,8 @@ func readStream(r io.Reader, onData func()) (chatResponse, bool, error) {
 			}
 			for _, c := range ch.Choices {
 				content.WriteString(c.Delta.Content)
-				reasoning.WriteString(c.Delta.Reasoning)
-				reasoning.WriteString(c.Delta.ReasoningContent)
+				// Some gateways send the same piece under both names: take one, as a whole answer does.
+				reasoning.WriteString(cmp.Or(c.Delta.Reasoning, c.Delta.ReasoningContent))
 				if c.FinishReason != nil && *c.FinishReason != "" {
 					finish = *c.FinishReason
 				}
