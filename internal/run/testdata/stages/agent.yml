@@ -4,7 +4,7 @@ metadata:
   name: stages-demo
   team: demo
   owner: jane.doe
-  version: 1.0.0
+  version: 1.0.1
   status: shadow
 spec:
   description: works on an issue of a tracker in two stages that leave each other the fields of one object
@@ -15,7 +15,7 @@ spec:
     - does not write to the tracker
   persona: persona.md
   model:
-    class: fast
+    class: balanced
     params: {temperature: 0}
   data_classes: [internal]
   tools:

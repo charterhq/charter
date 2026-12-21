@@ -9,4 +9,5 @@ spec:
   scenarios: [review, cases]
   triggers:
     issues: {receiver: raw}
+    cases: {receiver: raw}
   status: shadow

@@ -5,7 +5,7 @@ metadata:
   description: checks the test cases of an issue against the remarks of its review
 spec:
   triggers:
-    - {type: event, source: issues}
+    - {type: event, source: cases}
   object: {reads: [review]}
   level: 2
   tools: [tracker.get_export, script.trace]
