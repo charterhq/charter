@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -133,5 +134,65 @@ func TestRefToScript(t *testing.T) {
 	waitDone(t, pool, other)
 	if got := model.ToolResults[1][0]; got != "error: tool error: no such reference: s1" {
 		t.Fatalf("s1 of another run: %s", got)
+	}
+}
+
+// A new attempt of the model step keeps the numbers of the one before: the model gets the answer as it
+// saw it, cut with its number, and hands the number on.
+func TestRefAfterRetry(t *testing.T) {
+	t.Setenv("CHARTER_SECRET_JIRA", toolKey)
+	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"s": toolKey}})
+	pool := newDB(t)
+	applyAgent(t, pool, traceScenario())
+	g := guardOver(t, pool, refsRegistry(jira.URL))
+	q := &refQueue{}
+	g.SetScripts(q)
+	pad := strings.Repeat("x", 300_000) + "TAIL-MARK"
+	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`},
+		ToolCalls: [][]stub.ToolCall{{{Tool: "jira.get_issue", Args: `{"pad":"` + pad + `"}`}}, {{Tool: "script.trace", Args: `{"cases":"s1"}`}}},
+		Errors:    []error{errors.New("bifrost: HTTP 502: bad gateway")}}
+	eng, _ := engineWith(t, pool, model, g)
+	id, _, _ := eng.Accept(tenant.Background(), "alert-triage", "triage", envelope("d1", "fp1"))
+	if status := waitDone(t, pool, id); status != run.StatusOK {
+		t.Fatalf("status %q, error %q", status, runError(t, pool, id))
+	}
+	if len(model.Read) < 2 || len(model.Read[1]) != 1 || !strings.HasSuffix(model.Read[1][0].Text, `; full: s1]"`) ||
+		strings.Contains(model.Read[1][0].Text, "TAIL-MARK") {
+		t.Fatalf("the second attempt reads %v", model.Read)
+	}
+	if len(q.inputs) != 1 || !strings.Contains(string(q.inputs[0][0].Text), "TAIL-MARK") {
+		t.Fatalf("the script after the retry: %d calls", len(q.inputs))
+	}
+}
+
+// An evaluation numbers what its case reads in memory; a case does not see the numbers of another.
+func TestEvaluateRefs(t *testing.T) {
+	t.Setenv("CHARTER_SECRET_JIRA", toolKey)
+	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"s": toolKey}})
+	pool := newDB(t)
+	applyAgent(t, pool, traceScenario())
+	g := guardOver(t, pool, refsRegistry(jira.URL))
+	q := &refQueue{}
+	g.SetScripts(q)
+	model := &stub.Model{Outputs: []string{`{"verdict":"x"}`},
+		ToolCalls: [][]stub.ToolCall{{{Tool: "jira.get_issue", Args: `{"k":"one"}`}, {Tool: "script.trace", Args: `{"cases":"s1"}`}},
+			{{Tool: "script.trace", Args: `{"cases":"s1"}`}}}}
+	drv, _, _, _ := stub.Set(model)
+	drv.Tools = g
+	eng, err := run.New(pool, drv, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	scn := traceScenario()
+	for range 2 {
+		if _, err := eng.Evaluate(tenant.Background(), "alert-triage", scn, nil, nil, json.RawMessage(`{}`), run.EvalOptions{}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if len(q.inputs) != 1 || !strings.Contains(string(q.inputs[0][0].Text), "one") {
+		t.Fatalf("the first case hands s1 on: %d calls", len(q.inputs))
+	}
+	if got := model.ToolResults[1][0]; got != "error: tool error: no such reference: s1" {
+		t.Fatalf("s1 of another case: %s", got)
 	}
 }
