@@ -183,3 +183,64 @@ func TestHookPressID(t *testing.T) {
 		t.Fatalf("a new press: %d runs that are not skipped, want 2", n)
 	}
 }
+
+// One event in two connections of an agent runs in each (spec 017): the delivery and the
+// idempotency of one connection do not swallow the other; a repeat in a connection is its own.
+func TestHookTwoConnections(t *testing.T) {
+	e := setup(t, advise, `{"verdict":"noise"}`, `{"verdict":"noise"}`)
+	scn := advise
+	scn.Triggers = []run.Trigger{{Type: "event", Source: "button"}}
+	conn := func(name string) run.Connection {
+		return run.Connection{Name: name, Scenarios: []string{"triage"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"button": {Receiver: "raw"}}}
+	}
+	republish(t, e, run.Package{
+		Scenarios:   map[string]run.Scenario{"triage": scn},
+		Connections: map[string]run.Connection{"sre": conn("sre"), "ops": conn("ops")},
+	})
+	hook := func(connection string) (runID string, duplicate bool) {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.srv.URL+"/v1/hooks/alert-triage/"+connection+"/button",
+			strings.NewReader(`{"issue":"DOC-1"}`))
+		req.Header.Set("Authorization", "Bearer kestra-token")
+		req.Header.Set("X-Charter-Object-Key", "DOC-1")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		var out struct {
+			Runs []struct {
+				RunID     string `json:"run_id"`
+				Duplicate bool   `json:"duplicate"`
+			} `json:"runs"`
+			RunID     string `json:"run_id"`
+			Duplicate bool   `json:"duplicate"`
+		}
+		_ = json.NewDecoder(resp.Body).Decode(&out)
+		if resp.StatusCode != http.StatusAccepted && resp.StatusCode != http.StatusOK {
+			t.Fatalf("hook %s: %d", connection, resp.StatusCode)
+		}
+		if len(out.Runs) > 0 {
+			return out.Runs[0].RunID, out.Runs[0].Duplicate
+		}
+		return out.RunID, out.Duplicate
+	}
+	sre, dup := hook("sre")
+	if dup || sre == "" {
+		t.Fatalf("sre: %q duplicate %v", sre, dup)
+	}
+	ops, dup := hook("ops")
+	if dup || ops == "" || ops == sre {
+		t.Fatalf("ops: %q duplicate %v, sre %q", ops, dup, sre)
+	}
+	for _, id := range []string{sre, ops} {
+		if status := waitStatus(t, e, id); status == run.StatusSkipped {
+			t.Fatalf("run %s skipped", id)
+		}
+	}
+	again, dup := hook("ops")
+	if !dup || again != ops {
+		t.Fatalf("a repeat in ops: %q duplicate %v, want %q", again, dup, ops)
+	}
+}

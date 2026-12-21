@@ -372,16 +372,16 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	}
 	if env.DeliveryID != "" {
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO deliveries (agent, source, delivery_id, run_id) VALUES ($1, $2, $3, $4)
-			ON CONFLICT DO NOTHING`, agent, env.Trigger.Source, env.DeliveryID, id)
+			INSERT INTO deliveries (agent, connection, source, delivery_id, run_id) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT DO NOTHING`, agent, env.Connection, env.Trigger.Source, env.DeliveryID, id)
 		if err != nil {
 			return "", false, err
 		}
 		if tag.RowsAffected() == 0 {
 			_ = tx.Rollback(ctx)
 			var existing uuid.UUID
-			if err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND source = $2 AND delivery_id = $3`,
-				agent, env.Trigger.Source, env.DeliveryID).Scan(&existing); err != nil {
+			if err := e.pool.QueryRow(ctx, `SELECT run_id FROM deliveries WHERE agent = $1 AND connection = $2 AND source = $3 AND delivery_id = $4`,
+				agent, env.Connection, env.Trigger.Source, env.DeliveryID).Scan(&existing); err != nil {
 				return "", false, err
 			}
 			// the run of a delivery is told only to whom it is visible (FR-029)
@@ -606,14 +606,14 @@ func (e *Engine) CallSource(ctx context.Context, agent, connection, scenario str
 	return "", fmt.Errorf("%s/%s: %w", agent, scenario, ErrNotCallable)
 }
 
-// idempotencyKey: object, scenario and input fingerprint.
+// idempotencyKey: connection, scenario, object and input fingerprint.
 // Messages are deduplicated by message ID only: the same words twice in a conversation are two turns.
 func idempotencyKey(agent, scenario string, env Envelope) string {
 	if env.Object.Key == "" || env.Conversation != nil {
 		return ""
 	}
 	h := sha256.Sum256(env.Payload)
-	return agent + "/" + scenario + "/" + env.Object.Key + "/" + hex.EncodeToString(h[:8])
+	return agent + "/" + env.Connection + "/" + scenario + "/" + env.Object.Key + "/" + hex.EncodeToString(h[:8])
 }
 
 // Fingerprint is the SHA-256 of an action's canonical JSON parameters.

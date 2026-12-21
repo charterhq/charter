@@ -54,7 +54,7 @@ func objects(ctx context.Context, pool *pgxpool.Pool, n int) error {
 		       now() - make_interval(hours => g.i % 2000), now() - make_interval(mins => g.i % 50000),
 		       CASE WHEN g.i % 20 = 7 THEN now() - interval '1 day' END
 		FROM g JOIN a ON a.k = g.i % a.total JOIN v ON v.agent = a.name
-		ON CONFLICT (agent, key, org_id) DO NOTHING`, n); err != nil {
+		ON CONFLICT (agent, connection, key, org_id) DO NOTHING`, n); err != nil {
 		return err
 	}
 	if err := exec("object members", `

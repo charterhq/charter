@@ -739,3 +739,60 @@ func TestMigrateAuditLog(t *testing.T) {
 		t.Fatalf("audit after down: %d %v", n, err)
 	}
 }
+
+// 00057 keys an object and a delivery by the connection too: a delivery takes the connection of its
+// run; after it one key and one delivery are in two connections; down refuses while they are.
+func TestMigrateObjectKeyConnection(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	ctx := tenant.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 56); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	testdb.Agent(t, pool, "a", testdb.Service(t, pool))
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+		VALUES (gen_random_uuid(), 'a', '1.0.0', 's', 'd', '{}', now());
+		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, state, received_at)
+		SELECT '00000000-0000-0000-0000-0000000000c1', v.id, 'a', 's', 'c', '{}', 'done', now() FROM agent_versions v;
+		INSERT INTO deliveries (agent, source, delivery_id, run_id) VALUES ('a', 'raw:', 'd1', '00000000-0000-0000-0000-0000000000c1');
+		INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		SELECT gen_random_uuid(), 'a', 'c', 'DOC-1', v.id, 'alice' FROM agent_versions v`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	var conn string
+	if err := pool.QueryRow(ctx, `SELECT connection FROM deliveries WHERE delivery_id = 'd1'`).Scan(&conn); err != nil || conn != "c" {
+		t.Fatalf("delivery connection %q %v", conn, err)
+	}
+	if _, err := pool.Exec(ctx, `
+		INSERT INTO deliveries (agent, connection, source, delivery_id, run_id) VALUES ('a', 'd', 'raw:', 'd1', '00000000-0000-0000-0000-0000000000c1');
+		INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		SELECT gen_random_uuid(), 'a', 'd', 'DOC-1', v.id, 'alice' FROM agent_versions v`); err != nil {
+		t.Fatalf("the same key and delivery in another connection: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO objects (id, agent, connection, key, agent_version_id, created_by)
+		SELECT gen_random_uuid(), 'a', 'd', 'DOC-1', v.id, 'alice' FROM agent_versions v`); err == nil {
+		t.Fatal("a key twice in one connection")
+	}
+	if _, err := p.DownTo(ctx, 56); err == nil || !strings.Contains(err.Error(), "two connections") {
+		t.Fatalf("down with a key in two connections: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM objects WHERE connection = 'd'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 56); err == nil || !strings.Contains(err.Error(), "delivery") {
+		t.Fatalf("down with a delivery in two connections: %v", err)
+	}
+	if _, err := pool.Exec(ctx, `DELETE FROM deliveries WHERE connection = 'd'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.DownTo(ctx, 56); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

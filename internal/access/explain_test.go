@@ -16,7 +16,7 @@ import (
 // T034): the keys of agents end with org_id, the policies add the organization, and each still has an
 // index to read – never the whole table.
 var hotPaths = map[string]string{
-	"accept: a repeated delivery": `SELECT run_id FROM deliveries WHERE agent = 'a' AND source = 's' AND delivery_id = 'd'`,
+	"accept: a repeated delivery": `SELECT run_id FROM deliveries WHERE agent = 'a' AND connection = 'c' AND source = 's' AND delivery_id = 'd'`,
 	"accept: idempotency":         `SELECT run_id FROM idempotency WHERE key = 'k'`,
 	"step: the run and its version": `SELECT r.id, v.version FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE r.id = '00000000-0000-4000-8000-000000000001'`,
@@ -25,7 +25,7 @@ var hotPaths = map[string]string{
 	"publication: a version":     `SELECT id FROM agent_versions WHERE agent = 'a' AND version = '1.0.0'`,
 	"switches":                   `SELECT state FROM switches WHERE agent = 'a' AND connection = 'c'`,
 	"objects of an agent":        `SELECT stage, count(*) FROM objects WHERE agent = 'a' AND archived_at IS NULL GROUP BY stage`,
-	"an object by its key":       `SELECT id FROM objects WHERE agent = 'a' AND key = 'k'`,
+	"an object by its key":       `SELECT id FROM objects WHERE agent = 'a' AND connection = 'c' AND key = 'k'`,
 	"an access of an agent":      `SELECT id FROM integration_accesses WHERE agent = 'a' AND integration = 'i'`,
 	"tool events of an agent":    `SELECT id FROM journal_events WHERE kind LIKE 'tool.%' AND agent = 'a' ORDER BY at DESC LIMIT 50`,
 	"search: a delivery":         `SELECT r.id FROM deliveries d JOIN runs r ON r.id = d.run_id WHERE d.delivery_id = 'd'`,

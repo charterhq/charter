@@ -179,8 +179,8 @@ func fill(ctx context.Context, pool *pgxpool.Pool, runs, days, steps, agents, mo
 		}
 	}
 	if err := exec("deliveries", `
-		INSERT INTO deliveries (agent, source, delivery_id, run_id, received_at)
-		SELECT agent, 'gen', envelope->>'delivery_id', id, received_at FROM runs WHERE envelope->>'delivery_id' LIKE 'dlv-%'
+		INSERT INTO deliveries (agent, connection, source, delivery_id, run_id, received_at)
+		SELECT agent, connection, 'gen', envelope->>'delivery_id', id, received_at FROM runs WHERE envelope->>'delivery_id' LIKE 'dlv-%'
 		ON CONFLICT DO NOTHING`); err != nil {
 		return err
 	}
