@@ -337,6 +337,9 @@ type ToolScope struct {
 	// Refs: the model of the run is offered a function script with a reference argument; the answers are
 	// kept whole and carry their number (spec 017).
 	Refs bool
+	// ReadsMax bounds the answers one call of a script gets by reference, together: the bound of what
+	// a run keeps (CHARTER_RUN_SOURCES_MAX_BYTES).
+	ReadsMax int
 }
 
 // ScriptFunction is a package script the model calls as a function script.<Name>: what a runner needs
@@ -368,6 +371,9 @@ type ScriptFunction struct {
 	FromPackage bool `json:"from_package,omitempty"`
 	// FromObject: the version was published from an object.
 	FromObject bool `json:"from_object,omitempty"`
+	// Refs are the arguments of InputSchema that take a reference to an answer the run read (s<n>,
+	// x-charter-ref): the script gets the answer as the file inputs/<argument> (spec 017).
+	Refs []string `json:"refs,omitempty"`
 }
 
 // Generated says whether a model wrote the code: the package's own files of a version published from an

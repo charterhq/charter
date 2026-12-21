@@ -76,6 +76,10 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject, generated boo
 			off++
 			problems = append(problems, fmt.Sprintf("function %s: this installation does not run code a model wrote (owners.generated_pool)", f.Name))
 		}
+		if fromObject && f.FromPackage && len(f.Refs) > 0 {
+			// what a run read would reach code a model wrote, and its requests could carry it out
+			problems = append(problems, fmt.Sprintf("function %s: code a model wrote takes no reference (x-charter-ref)", f.Name))
+		}
 		for _, l := range []struct {
 			name       string
 			v, ceiling int64
@@ -134,7 +138,7 @@ func FunctionSummaries(stored []byte, key access.AgentKey, in Installation) []ru
 	out := []run.PublishFunction{}
 	for _, f := range Functions(stored) {
 		s := run.PublishFunction{Name: "script." + f.Name, Skill: f.Skill, Path: f.Path, Commit: f.Commit, Digest: f.Digest,
-			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true}
+			Runtime: f.Runtime, Pools: []run.PublishPool{}, Endpoints: []run.PublishEndpoint{}, OwnFiles: f.FromPackage, Visible: true, Refs: f.Refs}
 		for _, pool := range snap.PoolsOfFunction(key, f.Integration != "", f.Generated()) {
 			s.Pools = append(s.Pools, run.PublishPool{Name: pool, Runner: in.runner(pool, f.Runtime)})
 		}

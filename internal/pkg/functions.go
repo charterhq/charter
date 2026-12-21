@@ -82,8 +82,10 @@ func checkFunctions(fsys fs.FS, p *Package, ps *Problems) {
 			var schema any
 			if err := json.Unmarshal(f.InputSchema, &schema); err != nil {
 				ps.add(where, "function %s: input_schema is not JSON: %v", f.Name, err)
-			} else if hasKey(schema, "x-charter-ref") {
-				ps.add(where, "function %s: x-charter-ref is not supported: a script reads what it needs itself", f.Name)
+			} else if _, problems := refArgs(schema); len(problems) > 0 {
+				for _, pr := range problems {
+					ps.add(where, "function %s: %s", f.Name, pr)
+				}
 			}
 		}
 		for k := range f.Env {
@@ -235,6 +237,10 @@ func (p *Package) compileFunctions(tools []string) []driver.ScriptFunction {
 			Argv: f.Argv, Env: f.Env, Endpoints: f.Endpoints, Integration: f.Integration, Limits: lim, Skill: f.Script.Skill, Path: f.Script.Path,
 			Entry: path.Base(f.Script.Path), Files: files, Digest: ScriptDigest(files)}
 		sf.FromPackage = true
+		var schema any
+		if json.Unmarshal(f.InputSchema, &schema) == nil {
+			sf.Refs, _ = refArgs(schema)
+		}
 		for _, in := range p.Agent.Spec.Integrations {
 			if in.Name == f.Integration {
 				auth, _ := json.Marshal(in.Auth)
@@ -323,6 +329,50 @@ func cleanPath(p string) bool {
 }
 
 // hasKey says whether a JSON document has the key at any depth.
+// refArgs are the arguments of the input schema of a function that take a reference (spec 017): a
+// top-level string property with x-charter-ref: true, named as a file can be. x-charter-ref anywhere
+// else is a problem.
+func refArgs(schema any) ([]string, []string) {
+	var refs, problems []string
+	m, _ := schema.(map[string]any)
+	props, _ := m["properties"].(map[string]any)
+	for _, name := range sortedKeys(props) {
+		prop, _ := props[name].(map[string]any)
+		v, marked := prop["x-charter-ref"]
+		rest := map[string]any{}
+		for k, e := range prop {
+			if k != "x-charter-ref" {
+				rest[k] = e
+			}
+		}
+		if hasKey(rest, "x-charter-ref") {
+			problems = append(problems, fmt.Sprintf("x-charter-ref: only on an argument itself, not inside %s", name))
+		}
+		switch {
+		case !marked:
+			continue
+		case v != true:
+			problems = append(problems, fmt.Sprintf("x-charter-ref of %s: only true", name))
+		case prop["type"] != "string":
+			problems = append(problems, fmt.Sprintf("x-charter-ref of %s: the argument takes a string, the reference s<n>", name))
+		case !functionName.MatchString(name):
+			problems = append(problems, fmt.Sprintf("x-charter-ref of %s: the name of the file inputs/%s: lower-case letters, digits and _", name, name))
+		default:
+			refs = append(refs, name)
+		}
+	}
+	others := map[string]any{}
+	for k, e := range m {
+		if k != "properties" {
+			others[k] = e
+		}
+	}
+	if hasKey(others, "x-charter-ref") {
+		problems = append(problems, "x-charter-ref: only on an argument of the function")
+	}
+	return refs, problems
+}
+
 func hasKey(v any, key string) bool {
 	switch x := v.(type) {
 	case map[string]any:

@@ -18,5 +18,7 @@ type scoped struct {
 func (s scoped) List(ctx context.Context) (driver.ToolList, error) { return s.g.List(ctx, s.s) }
 
 func (s scoped) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
-	return s.g.Call(ctx, s.s, tool, args)
+	sc := s.s
+	sc.Refs = s.g.RefsOffered(ctx, sc)
+	return s.g.Call(ctx, sc, tool, args)
 }

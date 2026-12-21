@@ -106,6 +106,9 @@ type PublishFunction struct {
 	Reason  string `json:"reason"`
 	// Note says what reading through the endpoints means; empty without endpoints.
 	Note string `json:"note"`
+	// Refs are the arguments that take an answer the run read by reference (spec 017): it reaches the
+	// script whole, and a script with endpoints could carry it out in a request.
+	Refs []string `json:"refs,omitempty"`
 }
 
 // PublishPool is a pool of runners of a script: Runner is ready, missing, or unknown on a replica without

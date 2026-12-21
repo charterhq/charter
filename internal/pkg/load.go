@@ -166,6 +166,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 
 	loadKnowledge(fsys, p, &ps)
 	loadObject(fsys, p, &ps)
+	checkRefKeys(p, &ps)
 	checkOutcomes(p, &ps, &p.Warnings)
 	checkParams(p, &ps)
 	checkSupport(p, &ps, &p.Warnings)
@@ -812,4 +813,22 @@ func quoteSources(text string, tools []string) []string {
 	}
 	walk(t.Tree.Root)
 	return out
+}
+
+// checkRefKeys: x-charter-ref belongs to an argument of a function script only (spec 017); in the
+// schemas of a scenario or of the object it would mean nothing.
+func checkRefKeys(p *Package, ps *Problems) {
+	has := func(b json.RawMessage) bool {
+		var v any
+		return json.Unmarshal(b, &v) == nil && hasKey(v, "x-charter-ref")
+	}
+	for _, name := range sortedKeys(p.Scenarios) {
+		s := p.Scenarios[name]
+		if has(s.InputSchema) || has(s.OutputSchema) {
+			ps.add("scenarios/"+name+"/scenario.yml", "x-charter-ref is for an argument of a function script only")
+		}
+	}
+	if has(p.ObjectSchema) {
+		ps.add("agent.yml", "spec.object.schema: x-charter-ref is for an argument of a function script only")
+	}
 }

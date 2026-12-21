@@ -80,8 +80,17 @@ func TestFunctionProblems(t *testing.T) {
 		edit                         func(fstest.MapFS)
 	}{
 		{"undeclared", wordcount, "[script.other]", `function "other" of tool "script"`, nil},
-		{"x-charter-ref", strings.Replace(wordcount, "{text: {type: string}}", "{text: {type: string, x-charter-ref: true}}", 1),
-			"[script.wordcount]", "x-charter-ref is not supported", nil},
+		{"x-charter-ref on a number", strings.Replace(wordcount, "{text: {type: string}}", "{text: {type: integer, x-charter-ref: true}}", 1),
+			"[script.wordcount]", "the argument takes a string", nil},
+		{"x-charter-ref inside an argument", strings.Replace(wordcount, "{text: {type: string}}",
+			"{text: {type: object, properties: {a: {type: string, x-charter-ref: true}}}}", 1),
+			"[script.wordcount]", "not inside text", nil},
+		{"x-charter-ref false", strings.Replace(wordcount, "{text: {type: string}}", "{text: {type: string, x-charter-ref: false}}", 1),
+			"[script.wordcount]", "only true", nil},
+		{"x-charter-ref in a scenario", wordcount, "[script.wordcount]", "x-charter-ref is for an argument of a function script only",
+			func(m fstest.MapFS) {
+				replace(m, "scenarios/classify/input.schema.json", `"type"`, `"x-charter-ref": true, "type"`)
+			}},
 		{"charter env", strings.Replace(wordcount, "{TZ: UTC}", "{CHARTER_X: y}", 1), "[script.wordcount]", "CHARTER_", nil},
 		{"root script", strings.Replace(wordcount, "scripts/wordcount.py", "wordcount.py", 1), "[script.wordcount]", "put the script in a folder", nil},
 		{"dotdot", strings.Replace(wordcount, "scripts/wordcount.py", "../x/wordcount.py", 1), "[script.wordcount]", "not a clean relative path", nil},
@@ -144,5 +153,20 @@ func TestFunctionOfSkillSource(t *testing.T) {
 	fetched[0].Folder = append(fetched[0].Folder, pkg.SkillFile{Path: "scripts/tool.bin", Skipped: true})
 	if ps := pkg.AddSkills(p, fetched); ps == nil || !strings.Contains(ps.Error(), "binary file or a link") {
 		t.Fatalf("binary in a skill folder: %v", ps)
+	}
+}
+
+// A string argument with x-charter-ref takes a reference: the function carries it (spec 017).
+func TestFunctionRefs(t *testing.T) {
+	m := withFunction(t, strings.Replace(wordcount, "{text: {type: string}}", "{text: {type: string, x-charter-ref: true}}", 1), "[script.wordcount]")
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	stored, _ := pkg.Compile(p)
+	var st pkg.Stored
+	_ = json.Unmarshal(stored, &st)
+	if fs := st.Scenarios["classify"].Functions; len(fs) != 1 || len(fs[0].Refs) != 1 || fs[0].Refs[0] != "text" {
+		t.Fatalf("functions %+v", fs)
 	}
 }

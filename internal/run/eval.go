@@ -81,7 +81,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			version = "eval"
 		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: version, Functions: scn.Functions, Reads: read})
+			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}

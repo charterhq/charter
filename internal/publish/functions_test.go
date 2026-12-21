@@ -49,6 +49,8 @@ func TestCheckFunctions(t *testing.T) {
 		{"no room in a step", driver.ScriptFunction{Name: "slow", Limits: driver.ScriptLimits{TimeoutMS: 590_000}}, rules, false, false, "invalid", "do not fit in a step"},
 		{"own files from an object", driver.ScriptFunction{Name: "own", FromPackage: true, Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, true, "script_from_object", "only as a function of an integration"},
 		{"generated code, no pool for it", driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, false, "generated_off", "owners.generated_pool"},
+		{"generated code with a reference", driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Refs: []string{"cases"},
+			Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, true, "script_from_object", "takes no reference"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			err := publish.CheckFunctions(stored(t, tc.fn), tc.rules, tc.fromObject, tc.generated)

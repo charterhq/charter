@@ -603,7 +603,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	if len(r.Scn.Tools) > 0 && e.drv.Tools != nil {
 		scope := e.toolScope(r, driver.ViaLoop)
-		scope.Reads = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}
+		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax
 		port := e.drv.Tools.For(scope)
 		if e.trials != nil && r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinTrial) {
 			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}

@@ -2,9 +2,13 @@ package tools
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/charterhq/charter/internal/access"
@@ -139,6 +143,100 @@ func (g *Guard) endpointsOpen(agent access.AgentKey, f driver.ScriptFunction) bo
 	return true
 }
 
+// RefsOffered says whether the model of the scope is offered a function script with a reference
+// argument (spec 017): then the answers of the run are kept whole and carry their number. The same
+// rule as scriptDefs, so the model sees numbers exactly when it can pass one on.
+func (g *Guard) RefsOffered(ctx context.Context, s driver.ToolScope) bool {
+	if s.Reads == nil || g.cfg.Scripts == nil || s.Via == driver.ViaAction {
+		return false
+	}
+	for _, f := range s.Functions {
+		if len(f.Refs) > 0 && declared(s, integration.ScriptRef+"."+f.Name) && g.offered(ctx, s, f) {
+			return true
+		}
+	}
+	return false
+}
+
+func (g *Guard) offered(ctx context.Context, s driver.ToolScope, f driver.ScriptFunction) bool {
+	return g.generatedRefused(f) == "" && g.pooled(keyOf(ctx, s), f) && g.endpointsOpen(keyOf(ctx, s), f)
+}
+
+// refPattern is a reference to an answer of the run.
+var refPattern = regexp.MustCompile(`^s([1-9][0-9]{0,8})$`)
+
+// modelSchema is the input schema of a function as the model sees it: a reference argument says what
+// it takes instead of x-charter-ref.
+func modelSchema(f driver.ScriptFunction) json.RawMessage {
+	if len(f.Refs) == 0 {
+		return f.InputSchema
+	}
+	var m map[string]any
+	if json.Unmarshal(f.InputSchema, &m) != nil {
+		return f.InputSchema
+	}
+	props, _ := m["properties"].(map[string]any)
+	for _, name := range f.Refs {
+		p, _ := props[name].(map[string]any)
+		if p == nil {
+			continue
+		}
+		delete(p, "x-charter-ref")
+		p["pattern"] = `^s[0-9]+$`
+		d, _ := p["description"].(string)
+		p["description"] = strings.TrimSpace(d + " A reference s<n> to an answer of a function read in this run (its \"ref\" or \"full:\"): the script gets that answer whole as a file.")
+	}
+	b, err := json.Marshal(m)
+	if err != nil {
+		return f.InputSchema
+	}
+	return b
+}
+
+// resolveRefs puts the answers the reference arguments name in place of the references: the script
+// gets each as inputs/<argument>, the arguments say where and what. A reference the run does not have
+// – of another run, made up, written wrong – gets one answer, so nothing of another run is told.
+func (g *Guard) resolveRefs(ctx context.Context, s driver.ToolScope, f driver.ScriptFunction, args json.RawMessage) (json.RawMessage, []ScriptInput, error) {
+	if len(f.Refs) == 0 {
+		return args, nil, nil
+	}
+	var m map[string]any
+	if err := json.Unmarshal(args, &m); err != nil {
+		return nil, nil, &driver.ToolError{Text: "the arguments are not a JSON object"}
+	}
+	var inputs []ScriptInput
+	total := 0
+	for _, name := range f.Refs {
+		v, ok := m[name]
+		if !ok {
+			continue
+		}
+		ref, _ := v.(string)
+		mm := refPattern.FindStringSubmatch(ref)
+		if mm == nil || s.Reads == nil {
+			return nil, nil, &driver.ToolError{Text: fmt.Sprintf("no such reference: %v", v)}
+		}
+		n, _ := strconv.Atoi(mm[1])
+		k, text, err := s.Reads.Find(ctx, n)
+		switch {
+		case errors.Is(err, driver.ErrNoRef):
+			return nil, nil, &driver.ToolError{Text: "no such reference: " + ref}
+		case errors.Is(err, driver.ErrNotWhole):
+			return nil, nil, &driver.ToolError{Text: ref + " was not kept whole: the script would count on part of it"}
+		case err != nil:
+			return nil, nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
+		}
+		total += len(text)
+		if s.ReadsMax > 0 && total > s.ReadsMax {
+			return nil, nil, &driver.ToolError{Text: fmt.Sprintf("the inputs are %d bytes, at most %d", total, s.ReadsMax)}
+		}
+		inputs = append(inputs, ScriptInput{Name: name, Ref: ref, SHA256: k.SHA256, Text: text})
+		m[name] = map[string]any{"path": "inputs/" + name, "bytes": len(text), "sha256": hex.EncodeToString(k.SHA256)}
+	}
+	out, err := json.Marshal(m)
+	return out, inputs, err
+}
+
 // scriptDefs are the functions script.* or script.<name> of the scope offers the model.
 func (g *Guard) scriptDefs(ctx context.Context, s driver.ToolScope, decl string) []driver.ToolDef {
 	if g.cfg.Scripts == nil || s.Via == driver.ViaAction {
@@ -147,11 +245,11 @@ func (g *Guard) scriptDefs(ctx context.Context, s driver.ToolScope, decl string)
 	_, name := integration.SplitTool(decl)
 	var out []driver.ToolDef
 	for _, f := range s.Functions {
-		if (name != "*" && f.Name != name) || g.generatedRefused(f) != "" || !g.pooled(keyOf(ctx, s), f) || !g.endpointsOpen(keyOf(ctx, s), f) {
+		if (name != "*" && f.Name != name) || !g.offered(ctx, s, f) {
 			continue
 		}
 		out = append(out, g.def(ctx, integration.ScriptRef+"."+f.Name, driver.ToolDef{Name: f.Name, Description: f.Description,
-			InputSchema: f.InputSchema, ReadOnlyHint: true}))
+			InputSchema: modelSchema(f), ReadOnlyHint: true}))
 	}
 	return out
 }
@@ -173,17 +271,33 @@ func (g *Guard) callScript(ctx context.Context, s driver.ToolScope, tool string,
 			return nil, &driver.ToolError{Text: "the arguments do not match the schema: " + strings.Join(problems, "; ")}
 		}
 	}
-	out, err := g.cfg.Scripts.Call(ctx, s, f, args, nil)
+	given := args
+	args, inputs, err := g.resolveRefs(ctx, s, f, args)
+	if err != nil {
+		var te *driver.ToolError
+		if errors.As(err, &te) {
+			g.event(ctx, s, EventScriptDenied, map[string]any{"function": tool, "reason": "ref", "text": te.Text})
+		}
+		return nil, err
+	}
+	out, err := g.cfg.Scripts.Call(ctx, s, f, args, inputs)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
 	for _, ev := range out.Events {
 		ev.Data["function"] = tool
+		if ev.Kind == EventScriptCall && len(inputs) > 0 {
+			var got []map[string]any
+			for _, in := range inputs {
+				got = append(got, map[string]any{"arg": in.Name, "ref": in.Ref, "bytes": len(in.Text), "sha256": hex.EncodeToString(in.SHA256)})
+			}
+			ev.Data["inputs"] = got
+		}
 		g.event(ctx, s, ev.Kind, ev.Data)
 	}
 	if out.Failure != "" {
 		return nil, &driver.ToolError{Text: clip(g.mask(ctx, out.Text), maxErrorText)}
 	}
 	// the output of a script is not cut: it has no server whose limit would cut it
-	return driver.Answer(ctx, s, g.readCall(ctx, tool, args), g.cfg.Masker.In(ctx).JSON(out.Output), 0), nil
+	return driver.Answer(ctx, s, g.readCall(ctx, tool, given), g.cfg.Masker.In(ctx).JSON(out.Output), 0), nil
 }
