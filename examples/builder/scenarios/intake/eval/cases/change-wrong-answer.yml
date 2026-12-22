@@ -1,0 +1,16 @@
+id: change-wrong-answer
+base_dir: packages/release-notes
+input:
+  message: {text: "Yesterday someone asked about CSV export and it said 5.0. That is wrong, it was 4.7. Make sure this does not happen again."}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+checks:
+  - {path: state_ops, matches: 'scenarios/answer/eval/cases/[a-z0-9_-]+[.]yml'}
+  - "A state_op adds an evaluation case about the CSV export with the expected version 4.7"

@@ -614,6 +614,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Progress: e.observe(ctx, r, w),
 	}
 	files := r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinFiles)
+	if files {
+		// only the draft of a published agent has files to read: the rest is in the input
+		link, err := linkOf(ctx, e.pool, uuid.MustParse(r.Env.Object.ID))
+		if err != nil {
+			return outcome{}, err
+		}
+		files = link != nil
+	}
 	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files) {
 		scope := e.toolScope(r, driver.ViaLoop)
 		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax

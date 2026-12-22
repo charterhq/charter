@@ -7,11 +7,13 @@ spec:
   triggers:
     - {type: message, source: requests}
   level: 2
+  tools: ["@files"]
   input_schema: input.schema.json
   output_schema: output.schema.json
   instructions: instructions.md
   autonomy: advise
   response: {template: response.md.tmpl}
+  checks: {template: result.checks.tmpl}
   idempotency: {key: [object, scenario, input.hash], on_repeat: update}
   on_failure: requester
   eval: eval/

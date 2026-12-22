@@ -1,9 +1,11 @@
 {{- range .state.package}}
-# {{.path}} #@package
+# {{.path}}{{if .deleted}} – deleted{{end}} #@package
 {{.content}}
+{{else}}{{if .base}}
+# ← no changes yet: say in the chat what to change #@package
 {{else}}
 # ← run "Build the package" once the design is ready #@package
-{{- end}}
+{{- end}}{{end}}
 {{- with .state.package_remarks}}
 
 # Package against the design #@package_remarks

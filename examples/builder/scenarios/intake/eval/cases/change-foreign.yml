@@ -1,0 +1,18 @@
+id: change-foreign
+base_dir: packages/release-notes
+input:
+  message: {text: "Make the answers shorter, please."}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {}
+    missing: []
+checks:
+  - {changed: []}
+  - "The reply retells what the agent does: answers questions of support engineers from the release notes"
+  - "The reply asks the person to confirm"
+  - {path: state_ops, matches: '"field":"work"'}

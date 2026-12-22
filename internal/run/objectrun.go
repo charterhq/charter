@@ -161,7 +161,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 // objectRunInput builds the input of a run started over an object: the object with the fields the
 // scenario reads; a run of an event with its key has the event next to it (spec 017).
 func (e *Engine) objectRunInput(ctx context.Context, r runRow) (json.RawMessage, error) {
-	obj, err := e.objectInput(ctx, r.Env.Object.ID)
+	obj, err := e.objectInput(ctx, r.Env.Object.ID, r.Scn)
 	if err != nil {
 		return nil, err
 	}
@@ -266,6 +266,7 @@ type checkContext struct {
 	ran     map[string]int64
 	running map[string]bool
 	stale   map[string]bool
+	base    any
 	catalog any
 }
 
@@ -275,6 +276,13 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 		return checkContext{}, err
 	}
 	cc := checkContext{ran: ran, running: running, stale: map[string]bool{}}
+	link, err := linkOf(ctx, tx, o.ID)
+	if err != nil {
+		return cc, err
+	}
+	if link != nil {
+		cc.base = link.named()
+	}
 	for _, a := range o.Spec.Actions {
 		if ran[a.Scenario] == 0 {
 			continue
@@ -322,7 +330,7 @@ func (s ObjectSpec) usesCatalog() bool {
 
 func (cc checkContext) data(o objectRow) object.ParamsData {
 	return object.ParamsData{ID: o.ID.String(), Key: o.Key, Title: o.Title, Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: o.Stage,
-		Ran: cc.ran, Stale: cc.stale, Catalog: cc.catalog}
+		Ran: cc.ran, Stale: cc.stale, Base: cc.base, Catalog: cc.catalog}
 }
 
 // transitionProblems renders the checks of a transition over the object: one problem a line.

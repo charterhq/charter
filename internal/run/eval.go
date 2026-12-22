@@ -10,6 +10,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/render"
@@ -31,6 +32,9 @@ type EvalOptions struct {
 	// Trial is what the built-in @trial answers in the case; without it a scenario with @trial is evaluated
 	// without the trial.
 	Trial json.RawMessage
+	// Base are the files of the published version the object of the case is a draft of: @files reads them,
+	// state_ops change them. Without them a scenario with @files is evaluated without it.
+	Base []PublishFile
 }
 
 // EvalResult is what one evaluation case produced.
@@ -44,7 +48,9 @@ type EvalResult struct {
 	Attempts   int             `json:"attempts"`
 	// Outcome is the result the model named in the last output, nil when none; a live run records it
 	// only when it ends ok and the result is one of the scenario's.
-	Outcome *string      `json:"outcome,omitempty"`
+	Outcome *string `json:"outcome,omitempty"`
+	// Changed are the files the last output changes in the package of the case (EvalOptions.Base).
+	Changed []string     `json:"changed,omitempty"`
 	Usage   driver.Usage `json:"usage"`
 }
 
@@ -93,6 +99,19 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
 		req.Tools = append(slices.Clone(req.Tools), BuiltinTrial) // the driver offers the port when the step has tools
 	}
+	if len(opts.Base) > 0 && slices.Contains(scn.Tools, BuiltinFiles) {
+		if req.ToolPort == nil {
+			req.ToolPort = noTools{}
+		}
+		req.ToolPort = filesPort{ScopedTools: req.ToolPort, files: caseFiles{input: input, schema: objectSchema, base: opts.Base},
+			scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
+		req.Tools = append(slices.Clone(req.Tools), BuiltinFiles)
+		var err error
+		if input, err = withFiles(ctx, input, objectSchema, opts.Base); err != nil {
+			return res, err
+		}
+		req.Input = input
+	}
 	runParams := evalParams(scn, conn, params)
 	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()})
 	if err != nil {
@@ -109,7 +128,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		res.Usage = addUsage(res.Usage, out.Usage)
 		res.Problem = checkOutput(res.Output, scn.OutputSchema)
 		if res.Problem == "" && len(objectSchema) > 0 && scn.Memory == "object" {
-			res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output)
+			res.Changed, res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output, opts.Base)
 		}
 		if res.Problem == "" && scn.Checks != nil {
 			sources := append(baseSources(input, prompt, nil), read.sources()...)
@@ -235,17 +254,18 @@ func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection,
 	return Prompt(scn.Instructions, docs, params), nil
 }
 
-// evalStateOps applies the output's state_ops to the state of the case input, like step 5 of a run.
-func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.RawMessage) string {
+// evalStateOps applies the output's state_ops to the state of the case input, like step 5 of a run. With a base it
+// says which files of it they change, and the package they make has to load.
+func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.RawMessage, base []PublishFile) ([]string, string) {
 	ops, err := stateOps(output)
 	if err != nil {
-		return err.Error() // a run takes these operations for invalid too
+		return nil, err.Error() // a run takes these operations for invalid too
 	}
 	if len(ops) == 0 {
-		return ""
+		return nil, ""
 	}
 	if p := writable(runRow{Scn: scn}, ops); p != "" {
-		return p
+		return nil, p
 	}
 	var in struct {
 		Object *struct {
@@ -254,27 +274,98 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 		} `json:"object"`
 	}
 	if json.Unmarshal(input, &in) != nil || in.Object == nil || in.Object.Frozen {
-		return ""
+		return nil, ""
 	}
 	fields, err := object.Fields(objectSchema)
 	if err != nil {
-		return "object schema: " + err.Error()
+		return nil, "object schema: " + err.Error()
 	}
 	if in.Object.State == nil {
 		in.Object.State = map[string]any{}
 	}
-	res, problems := object.Apply(fields, in.Object.State, ops, nil, nil)
+	res, problems := object.Apply(fields, in.Object.State, ops, nil, draftWork{link: &agentLink{}, base: base}.text)
 	if len(problems) > 0 {
-		return strings.Join(problems, "; ")
+		return nil, strings.Join(problems, "; ")
 	}
 	b, _ := json.Marshal(res.State)
 	if ps := object.CheckForm(objectSchema, b); len(ps) > 0 {
-		return "state after state_ops: " + strings.Join(ps, "; ")
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	if len(base) > 0 {
+		changes := changesOf(objectRow{Fields: fields, State: res.State})
+		files, err := draft.Merge(base, changes)
+		if err != nil {
+			return nil, "state after state_ops: " + err.Error()
+		}
+		if e.pkgs != nil {
+			if err := e.pkgs.Check(context.Background(), files, uuid.Nil); err != nil {
+				return nil, "state after state_ops: " + err.Error()
+			}
+		}
+		diff, err := draft.Diff(base, changes)
+		if err != nil {
+			return nil, err.Error()
+		}
+		changed := []string{}
+		for _, c := range diff {
+			changed = append(changed, c.Path)
+		}
+		return changed, ""
 	}
 	if ps := e.fieldChecks(context.Background(), fields, res.State, opFields(ops), uuid.Nil, nil); len(ps) > 0 {
-		return "state after state_ops: " + strings.Join(ps, "; ")
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	return ""
+	return nil, ""
+}
+
+// withFiles puts the package of a case into its input, as a live run has it.
+func withFiles(ctx context.Context, input, objectSchema json.RawMessage, base []PublishFile) (json.RawMessage, error) {
+	set, err := caseFiles{input: input, schema: objectSchema, base: base}.ReadFiles(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	var in map[string]json.RawMessage
+	var obj map[string]json.RawMessage
+	if err := json.Unmarshal(input, &in); err != nil {
+		return nil, err
+	}
+	if err := json.Unmarshal(in["object"], &obj); err != nil {
+		return input, nil // a case without an object has nothing to put them into
+	}
+	if obj["files"], err = json.Marshal(inputFiles(set)); err != nil {
+		return nil, err
+	}
+	if in["object"], err = json.Marshal(obj); err != nil {
+		return nil, err
+	}
+	return json.Marshal(in)
+}
+
+// caseFiles are the files of a case: the package of its base with the changes the state of the input has.
+type caseFiles struct {
+	input, schema json.RawMessage
+	base          []PublishFile
+}
+
+func (c caseFiles) ReadFiles(context.Context, string) (FileSet, error) {
+	var in struct {
+		Object struct {
+			State map[string]any `json:"state"`
+			Base  DraftBase      `json:"base"`
+		} `json:"object"`
+	}
+	_ = json.Unmarshal(c.input, &in)
+	fields, err := object.Fields(c.schema)
+	if err != nil {
+		return FileSet{}, err
+	}
+	changes := changesOf(objectRow{Fields: fields, State: in.Object.State})
+	out := FileSet{Agent: in.Object.Base.Agent, Base: in.Object.Base.Version}
+	if out.Files, err = draft.Merge(c.base, changes); err != nil {
+		return out, err
+	}
+	out.Changes, err = draft.Diff(c.base, changes)
+	return out, err
 }
 
 // scriptPort tells of every call of a package script of an evaluation before it is made.

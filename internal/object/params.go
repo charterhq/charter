@@ -27,6 +27,9 @@ type ParamsData struct {
 	// Stale is, for checks and views, the scenarios over the object that ran before a person or a
 	// conversation changed a field they read.
 	Stale map[string]bool `json:"stale"`
+	// Base is, for checks and views, the agent and the version a draft of a published agent changes; nil for
+	// an object that is the draft of none.
+	Base any `json:"base,omitempty"`
 	// Catalog is what the installation can run (run.Catalog), for checks and views; nil for parameters.
 	Catalog any `json:"catalog,omitempty"`
 }

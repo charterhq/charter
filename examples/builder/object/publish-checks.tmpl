@@ -1,3 +1,4 @@
+{{- if not .base}}
 {{- if not .state.package}}
 the package is not built yet: run "Build the package"
 {{- else if not .ran.describe}}
@@ -15,3 +16,4 @@ the design changed after the package was built: run "Build the package" again
 {{- range .state.package_remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
 open gap in the package: {{.text}}
 {{- end}}{{end}}
+{{- end}}

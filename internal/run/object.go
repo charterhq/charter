@@ -230,6 +230,23 @@ type ObjectInput struct {
 	Missing []string       `json:"missing"`
 	// Frozen: the object left its first stage, the state does not change any more (state_ops are not applied).
 	Frozen bool `json:"frozen,omitempty"`
+	// Base: the object is the draft of a published agent; what is not in the state is as this version has it.
+	Base *DraftBase `json:"base,omitempty"`
+	// Files are the files of that agent with the changes made so far, for a scenario with @files.
+	Files []listedFile `json:"files,omitempty"`
+}
+
+// DraftBase names the version a draft of a published agent changes.
+type DraftBase struct {
+	Agent   string `json:"agent"`
+	Version string `json:"version"`
+}
+
+func (l *agentLink) named() *DraftBase {
+	if l == nil {
+		return nil
+	}
+	return &DraftBase{Agent: l.Agent, Version: l.BaseVersion}
 }
 
 // frozen says the object left its first stage: the state went out with the transition.
@@ -1333,12 +1350,24 @@ func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
 }
 
 // objectInput is the object part of a conversation run's input.
-func (e *Engine) objectInput(ctx context.Context, id string) (*ObjectInput, error) {
+func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*ObjectInput, error) {
 	o, err := e.loadObject(ctx, e.pool, id, false)
 	if err != nil {
 		return nil, err
 	}
-	return &ObjectInput{ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
+	link, err := linkOf(ctx, e.pool, o.ID)
+	if err != nil {
+		return nil, err
+	}
+	var files []listedFile
+	if link != nil && slices.Contains(scn.Tools, BuiltinFiles) {
+		set, err := e.ReadFiles(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		files = inputFiles(set)
+	}
+	return &ObjectInput{Base: link.named(), Files: files, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
 		Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 

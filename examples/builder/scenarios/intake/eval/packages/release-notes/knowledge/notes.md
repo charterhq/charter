@@ -1,0 +1,3 @@
+- 4.2: single sign-on for teams.
+- 4.7: export to CSV keeps the time zone.
+- 5.0: dark mode.

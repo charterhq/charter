@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.9.21
+  version: 0.10.0
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -13,6 +13,7 @@ spec:
   duties:
     - starts from a real case and traces every input to the system where it originates
     - checks the design against what Charter can run and records what is missing
+    - changes a published agent by the word of its owner, only what the owner names
     - says plainly when a rule, a script or a schedule does the job better than an agent
   not_duties:
     - does not create or change anything in other systems
@@ -22,7 +23,7 @@ spec:
     class: reasoning-light
     params: {temperature: 0.1}
   data_classes: [internal]
-  budgets: {timeout: 120s, max_steps: 2, max_tokens_per_run: 80000, max_runs_per_day: 2000, concurrency: 10}
+  budgets: {timeout: 180s, max_steps: 5, max_tokens_per_run: 160000, max_runs_per_day: 2000, concurrency: 10}
   memory: object
   outcomes:
     - {id: brief_ready, label: Brief and design are complete, polarity: positive}
@@ -49,6 +50,7 @@ spec:
         hint: The agent goes to this installation in shadow and becomes yours; you or the platform confirm it.
       - from: published
         to: request
+        on: message
         label: Fix
         hint: The published agent keeps working as it is; you change the package and publish a new version.
     views:

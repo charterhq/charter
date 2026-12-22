@@ -1,0 +1,17 @@
+id: change-question
+base_dir: packages/release-notes
+input:
+  message: {text: "How does it decide which version to name? Just curious."}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+checks:
+  - {changed: []}
+  - {path: state_ops, equals: []}
+  - "The reply says that the agent takes the version from the release notes and answers unknown when the notes say nothing"

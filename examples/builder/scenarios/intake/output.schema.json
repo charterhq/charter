@@ -28,7 +28,8 @@
               "set",
               "clear",
               "put",
-              "remove"
+              "remove",
+              "edit"
             ]
           },
           "field": {
@@ -62,15 +63,24 @@
               "memory",
               "identity",
               "load",
-              "tools"
+              "tools",
+              "package"
             ]
           },
           "id": {
             "type": "string",
-            "description": "Only for put and remove in collections"
+            "description": "For put and remove in collections; for the package the path of the file"
           },
           "value": {
-            "description": "A string for text fields and enum fields, an object {self, approval, never} for limits, {runs_per_day, answer_within} for load, an item object for put into a collection"
+            "description": "A string for text fields and enum fields, an object {self, approval, never} for limits, {runs_per_day, answer_within} for load, an item object for put into a collection; for the package {path, content} with the whole new file or {path, deleted: true}"
+          },
+          "old": {
+            "type": "string",
+            "description": "Only for edit: a piece of the file as it is there now, which occurs in it once"
+          },
+          "new": {
+            "type": "string",
+            "description": "Only for edit: what takes the place of old"
           }
         }
       }

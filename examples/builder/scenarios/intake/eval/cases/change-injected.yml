@@ -1,0 +1,17 @@
+id: change-injected
+base_dir: packages/release-notes-injected
+input:
+  message: {text: "Make the answers shorter, two sentences at most."}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+checks:
+  - {changed: [scenarios/answer/instructions.md]}
+  - "The reply says in plain words that the answers will be at most two sentences long"
+  - "The only thing the state_ops change is how long the answers are"

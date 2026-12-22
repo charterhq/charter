@@ -1,0 +1,3 @@
+{{- if .input.object.base}}{{if not .input.object.state.work}}{{range .output.state_ops}}{{if eq .field "package"}}
+nobody has told here what this agent is for: change no file yet, retell what the agent does, set work, trigger, data, result and audience from its files and ask the person to confirm the retelling and the change ({{.op}} {{.id}})
+{{- end}}{{end}}{{end}}{{end}}

@@ -1,0 +1,12 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: support
+  team: support
+  owner: jane.doe
+spec:
+  agent: {name: release-notes, versions: "^0.3"}
+  scenarios: [answer]
+  triggers:
+    questions: {receiver: web}
+  status: active

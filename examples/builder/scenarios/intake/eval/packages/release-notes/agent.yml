@@ -1,0 +1,29 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: release-notes
+  team: support
+  owner: jane.doe
+  version: 0.3.0
+  status: active
+spec:
+  description: answers questions of support engineers about the release notes
+  goals:
+    - a support engineer learns in which version a change shipped without searching the notes
+  duties:
+    - finds the note that answers the question and names its version
+  not_duties:
+    - does not promise dates of future releases
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0.1}
+  data_classes: [internal]
+  budgets: {timeout: 60s, max_steps: 1, max_tokens_per_run: 8000, max_runs_per_day: 500, concurrency: 5}
+  memory: thread
+  knowledge:
+    - {path: knowledge/notes.md}
+  scenarios:
+    - name: answer
+  fallback: engineers search the release notes by hand
+  review_every_days: 90

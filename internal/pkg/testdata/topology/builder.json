@@ -1,6 +1,6 @@
 {
   "agent": "builder",
-  "version": "0.9.21",
+  "version": "0.10.0",
   "digest": "test-digest",
   "description": "designs an agent together with the person who needs it – a brief and a design of how it works",
   "fallback": "the person writes the brief and the design by hand in the object fields",
@@ -53,7 +53,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
+          "max_steps": 5,
           "tools": []
         },
         {
@@ -101,7 +101,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
+          "max_steps": 5,
           "tools": []
         },
         {
@@ -149,7 +149,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
+          "max_steps": 5,
           "tools": []
         },
         {
@@ -196,8 +196,13 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
-          "tools": []
+          "max_steps": 5,
+          "tools": [
+            {
+              "name": "@files",
+              "kind": "builtin"
+            }
+          ]
         },
         {
           "step": "validating",
@@ -233,6 +238,11 @@
           ]
         },
         {
+          "step": "checking",
+          "by": "core",
+          "checks": true
+        },
+        {
           "step": "responding",
           "by": "core",
           "reply": true
@@ -261,7 +271,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
+          "max_steps": 5,
           "tools": [
             {
               "name": "@trial",
@@ -314,7 +324,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 2,
+          "max_steps": 5,
           "tools": []
         },
         {

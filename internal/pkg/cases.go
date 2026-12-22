@@ -8,11 +8,13 @@ import (
 	"path"
 	"reflect"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
 	yaml "go.yaml.in/yaml/v3"
 
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/schema"
 )
 
@@ -33,6 +35,9 @@ import (
 //	  - {path: draft, exists: false}
 //	  - {action: false}                                whether the run would perform the action
 //	  - {outcome: resolved}                            the result the model named; null – none
+//	  - {changed: [persona.md]}                        the files the state_ops change in the package of base_dir, no more and no fewer
+//	base_dir: packages/mail-helper   a package next to cases/ that stands in for the published version the object is a
+//	                                 draft of: @files reads it, state_ops change it and the result has to load
 type Case struct {
 	ID        string          `json:"id"`
 	Input     json.RawMessage `json:"input,omitempty"`
@@ -42,10 +47,13 @@ type Case struct {
 	Catalog     string `json:"-"`
 	// Trial is what the built-in @trial answers in the case (internal/trial.Result): an evaluation has no
 	// object and calls no system.
-	Trial    json.RawMessage `json:"trial,omitempty"`
-	Params   map[string]any  `json:"params,omitempty"`
-	Expected map[string]any  `json:"expected,omitempty"`
-	Checks   []Check         `json:"checks,omitempty"`
+	Trial json.RawMessage `json:"trial,omitempty"`
+	// BaseDir is a package that stands in for the version the object of the case is a draft of; Base its files.
+	BaseDir  string         `json:"base_dir,omitempty"`
+	Base     []draft.File   `json:"-"`
+	Params   map[string]any `json:"params,omitempty"`
+	Expected map[string]any `json:"expected,omitempty"`
+	Checks   []Check        `json:"checks,omitempty"`
 
 	File string `json:"-"` // path in the package
 }
@@ -60,8 +68,10 @@ type Check struct {
 	Exists   *bool   `json:"exists,omitempty"`
 	Action   *bool   `json:"action,omitempty"`
 	Outcome  *string `json:"outcome,omitempty"`
+	// Changed are the paths the case changes in the package of base_dir.
+	Changed []string `json:"changed,omitempty"`
 
-	hasEquals, hasOutcome bool
+	hasEquals, hasOutcome, hasChanged bool
 }
 
 // UnmarshalJSON reads a plain string as a judge criterion.
@@ -83,6 +93,7 @@ func (c *Check) UnmarshalJSON(b []byte) error {
 	_ = json.Unmarshal(b, &keys)
 	_, c.hasEquals = keys["equals"]
 	_, c.hasOutcome = keys["outcome"]
+	_, c.hasChanged = keys["changed"]
 	return nil
 }
 
@@ -104,6 +115,8 @@ func (c Check) String() string {
 		return fmt.Sprintf("action %v", *c.Action)
 	case c.hasOutcome:
 		return "outcome " + describeOutcome(c.Outcome)
+	case c.hasChanged:
+		return fmt.Sprintf("changed %v", c.Changed)
 	case c.hasEquals:
 		return fmt.Sprintf("%s equals %s", c.Path, compact(c.Equals))
 	case c.Matches != "":
@@ -118,17 +131,17 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome")
-	case c.Judge == "" && c.Action == nil && !c.hasOutcome && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed")
+	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case (c.Action != nil || c.hasOutcome) && c.Path != "":
+	case (c.Action != nil || c.hasOutcome || c.hasChanged) && c.Path != "":
 		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
@@ -194,6 +207,12 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 		if len(c.Trial) > 0 && (!json.Valid(c.Trial) || c.Trial[0] != '{') {
 			ps.add(file, "trial is the answer of @trial: an object")
 		}
+		if c.BaseDir != "" {
+			if c.Base, err = baseFiles(fsys, path.Join(evalDir, c.BaseDir)); err != nil {
+				ps.add(file, "base_dir %s: %v", c.BaseDir, err)
+				continue
+			}
+		}
 		if c.CatalogFile != "" {
 			b, err := fs.ReadFile(fsys, path.Join(evalDir, c.CatalogFile))
 			if err != nil {
@@ -221,6 +240,8 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 		for i, ch := range c.Checks {
 			if err := ch.validate(); err != nil {
 				ps.add(file, "checks[%d]: %v", i, err)
+			} else if ch.hasChanged && c.BaseDir == "" {
+				ps.add(file, "checks[%d]: changed needs the package of base_dir", i)
 			}
 		}
 		out = append(out, c)
@@ -233,6 +254,26 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 		}
 	}
 	return out
+}
+
+// baseFiles are the files of a package that loads, for base_dir.
+func baseFiles(fsys fs.FS, dir string) ([]draft.File, error) {
+	sub, err := fs.Sub(fsys, dir)
+	if err != nil {
+		return nil, err
+	}
+	if _, problems := Load(sub); problems != nil {
+		return nil, problems
+	}
+	files, err := SourceFiles(sub)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]draft.File, 0, len(files))
+	for _, f := range files {
+		out = append(out, draft.File{Path: f.Path, Content: string(f.Content), Base: true})
+	}
+	return out, nil
 }
 
 // CheckResult is the outcome of one check.
@@ -259,7 +300,7 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		res = append(res, r)
 	}
 	for _, ch := range c.Checks {
-		if ch.Judge != "" {
+		if ch.Judge != "" || ch.hasChanged {
 			continue
 		}
 		r := CheckResult{Check: ch.String()}
@@ -287,6 +328,23 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		}
 		if !r.Pass && r.Detail == "" {
 			r.Detail = "got " + describe(got, ok)
+		}
+		res = append(res, r)
+	}
+	return res
+}
+
+// AssertChanged runs the checks of what the output changes in the package of base_dir.
+func (c Case) AssertChanged(changed []string) []CheckResult {
+	var res []CheckResult
+	for _, ch := range c.Checks {
+		if !ch.hasChanged {
+			continue
+		}
+		want, got := slices.Sorted(slices.Values(ch.Changed)), slices.Sorted(slices.Values(changed))
+		r := CheckResult{Check: ch.String(), Pass: slices.Equal(want, got)}
+		if !r.Pass {
+			r.Detail = fmt.Sprintf("changed %v", got)
 		}
 		res = append(res, r)
 	}

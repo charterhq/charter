@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"slices"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -122,6 +123,42 @@ type listedFile struct {
 	Size   int    `json:"size"`
 	Status string `json:"status,omitempty"`
 	Binary bool   `json:"binary,omitempty"`
+	// Content is there for the files that come with the input.
+	Content *string `json:"content,omitempty"`
+}
+
+// filesInput is how much of the package comes with the input of a run: enough for the whole of most agents,
+// so the model has what it changes before it says a word; the rest it reads with charter.files.
+const filesInput = 48 << 10
+
+// inputFiles is the package for the input of a run: every file by name, the texts that fit with their
+// content – what the agent is first, its evaluation cases and knowledge last.
+func inputFiles(set FileSet) []listedFile {
+	list := listFiles(set)["files"].([]listedFile)
+	rank := func(p string) int {
+		switch {
+		case p == draft.AgentFile:
+			return 0
+		case strings.Contains(p, "/eval/"):
+			return 4
+		case strings.HasPrefix(p, "knowledge/"):
+			return 3
+		case strings.HasSuffix(p, ".md"), strings.HasSuffix(p, ".yml"):
+			return 1
+		}
+		return 2
+	}
+	slices.SortStableFunc(list, func(a, b listedFile) int { return rank(a.Path) - rank(b.Path) })
+	left := filesInput
+	for i, f := range list {
+		if f.Status == draft.Deleted || f.Binary || f.Size > left {
+			continue
+		}
+		at := slices.IndexFunc(set.Files, func(x PublishFile) bool { return x.Path == f.Path })
+		list[i].Content = &set.Files[at].Content
+		left -= f.Size
+	}
+	return list
 }
 
 func listFiles(set FileSet) map[string]any {

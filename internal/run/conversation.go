@@ -111,7 +111,7 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 	in := MessageInput{Conversation: c.ID, History: []Turn{}}
 	in.Message.Author, in.Message.Text, in.Message.Links = c.Author, c.Text, c.Links
 	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
-		obj, err := e.objectInput(ctx, r.Env.Object.ID)
+		obj, err := e.objectInput(ctx, r.Env.Object.ID, r.Scn)
 		if err != nil {
 			return nil, err
 		}

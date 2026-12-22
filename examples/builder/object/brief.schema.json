@@ -544,7 +544,7 @@
       "x-charter-short": "Package",
       "title": "Agent package",
       "description": "The files of the agent package the builder wrote from the design.",
-      "x-charter-collection": true,
+      "x-charter-collection": true, "x-charter-files": "changes",
       "x-charter-check": "package",
       "items": {
         "type": "object",
@@ -563,7 +563,7 @@
           "content": {
             "type": "string",
             "title": "Content"
-          }
+          }, "deleted": {"type": "boolean", "title": "Deleted"}
         }
       }
     },
@@ -651,7 +651,7 @@
       "x-charter-short": "Integration",
       "title": "Integration",
       "description": "The files of the integration the builder wrote for a system: its operations and functions, the evidence for each operation, open questions and the personal data it touches.",
-      "x-charter-collection": true,
+      "x-charter-collection": true, "x-charter-files": "changes",
       "items": {
         "type": "object",
         "additionalProperties": false,
@@ -669,7 +669,7 @@
           "content": {
             "type": "string",
             "title": "Content"
-          }
+          }, "deleted": {"type": "boolean", "title": "Deleted"}
         }
       }
     }

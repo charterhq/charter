@@ -1,0 +1,3 @@
+id: sso
+input: {message: {text: "When did SSO for teams ship?"}}
+expected: {version: "4.2"}

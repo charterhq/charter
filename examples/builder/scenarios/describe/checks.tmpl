@@ -1,3 +1,6 @@
+{{- if .base}}
+the agent is published: say in the chat what to change
+{{- else}}
 {{- $s := .state -}}
 {{- if not $s.need}}
 decide first whether an agent is needed
@@ -48,3 +51,4 @@ input {{$in.id}}: receiver {{$in.receiver}} of {{$in.launch}} is not in this ins
 {{- if not $s.questions}}{{range lines "work\ntrigger\ndata\nresult\naudience\nlimits\nquality\nfailure"}}{{if not (index $s .)}}
 the brief section {{.}} is empty and no open question says why
 {{- end}}{{end}}{{end}}
+{{- end}}

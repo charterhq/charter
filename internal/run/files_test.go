@@ -62,3 +62,22 @@ func TestFilesPort(t *testing.T) {
 		t.Errorf("another tool: %v", err)
 	}
 }
+
+// The input carries the package: what the agent is first, and only the texts that fit.
+func TestInputFiles(t *testing.T) {
+	big := strings.Repeat("k", filesInput-6)
+	list := inputFiles(FileSet{Files: []PublishFile{{Path: "a.bin", Content: "\xff"}, {Path: "agent.yml", Content: "agent"},
+		{Path: "knowledge/big.md", Content: big}, {Path: "scenarios/s/eval/cases/c.yml", Content: "case"}, {Path: "persona.md", Content: "me"}},
+		Changes: []draft.Change{{Path: "gone.md", Status: "D"}}})
+	var got []string
+	for _, f := range list {
+		s := f.Path
+		if f.Content != nil {
+			s += "+"
+		}
+		got = append(got, s)
+	}
+	if want := "agent.yml+ gone.md persona.md+ a.bin knowledge/big.md scenarios/s/eval/cases/c.yml+"; strings.Join(got, " ") != want {
+		t.Fatalf("%v", got)
+	}
+}
