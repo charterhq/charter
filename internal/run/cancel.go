@@ -52,6 +52,11 @@ type cancelData struct {
 var cancellable = map[State]bool{Accepted: true, Filtering: true, Preparing: true, Modeling: true,
 	Validating: true, Checking: true, Approving: true}
 
+// cancelTries is how many times a stop looks at a run that moves under it. A lost try is mostly a stage the
+// run has passed, so it is well above the stages before the action, with room for deadlocks and for a
+// model asked again: the stop then catches the run or finds it acting.
+const cancelTries = 30
+
 // Cancel stops a run before its action: the step that runs is cut, a wait is closed, the run records
 // as cancelled with who stopped it and why, and its idempotency key is released so the same input can
 // run again. A second stop returns the first one with Already.
@@ -61,7 +66,7 @@ func (e *Engine) Cancel(ctx context.Context, id uuid.UUID, by, reason string) (C
 
 // CancelAs is Cancel with the account of who stops the run, for the audit.
 func (e *Engine) CancelAs(ctx context.Context, id uuid.UUID, who audit.Actor, reason string) (CancelResult, error) {
-	for range 5 {
+	for range cancelTries {
 		res, err := e.cancelOnce(ctx, id, who, reason)
 		var pe *pgconn.PgError
 		if errors.Is(err, errStale) || errors.As(err, &pe) && (pe.Code == "40P01" || pe.ConstraintName == "run_steps_one_running_idx") {
