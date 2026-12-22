@@ -40,9 +40,20 @@ export function openObject(id: string) {
   replaceParams((k) => k !== "kit", new URLSearchParams({ draft: id }), true);
 }
 
-// openWait leads to where a wait is answered: its object, or the run in the journal when it has none.
-export function openWait(w: { object?: { id: string } | null; run_id?: string }) {
+// openThread opens a talk of the person with an agent.
+export function openThread(id: string) {
+  replaceParams((k) => k !== "kit", new URLSearchParams({ thread: id }), true);
+}
+
+// openTalk opens the place of a new talk with an agent.
+export function openTalk(agent: string) {
+  replaceParams((k) => k !== "kit", new URLSearchParams({ agent }), true);
+}
+
+// openWait leads to where a wait is answered: its object, the talk of the person, or the run in the journal.
+export function openWait(w: { object?: { id: string } | null; conversation?: string; run_id?: string }) {
   if (w.object) openObject(w.object.id);
+  else if (w.conversation) openThread(w.conversation);
   else if (w.run_id) openRun(w.run_id);
 }
 

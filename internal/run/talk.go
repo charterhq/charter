@@ -247,6 +247,8 @@ type TalkView struct {
 	// Waits are the open approvals of its runs; LastSeq is where the stream of its events goes on.
 	Waits   []WaitView `json:"waits"`
 	LastSeq int64      `json:"last_seq"`
+	// Own: the caller is the person of the talk; an administrator reads it and writes nothing.
+	Own bool `json:"own"`
 
 	account uuid.UUID
 }
@@ -402,8 +404,8 @@ func (e *Engine) talkRow(ctx context.Context, q Querier, id string) (TalkView, e
 	return t, err
 }
 
-// Talk is the snapshot of a talk without its messages.
-func (e *Engine) Talk(ctx context.Context, id string) (TalkView, error) {
+// Talk is the snapshot of a talk for account without its messages.
+func (e *Engine) Talk(ctx context.Context, account uuid.UUID, id string) (TalkView, error) {
 	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
 	if err != nil {
 		return TalkView{}, err
@@ -413,6 +415,7 @@ func (e *Engine) Talk(ctx context.Context, id string) (TalkView, error) {
 	if err != nil {
 		return t, err
 	}
+	t.Own = t.account == account
 	t.Waits, err = collect(ctx, tx, `SELECT `+waitColumns+` FROM `+waitTables+` WHERE r.conversation_id = $1 AND w.state = 'open' ORDER BY w.created_at`,
 		func(rows pgx.Rows) (WaitView, error) { return scanWait(rows) }, t.ID)
 	return t, err
@@ -478,7 +481,7 @@ func (e *Engine) TalkMessages(ctx context.Context, id string, p MessagePage) ([]
 }
 
 // UpdateTalk renames or archives a talk.
-func (e *Engine) UpdateTalk(ctx context.Context, id string, title *string, archived *bool) (TalkView, error) {
+func (e *Engine) UpdateTalk(ctx context.Context, account uuid.UUID, id string, title *string, archived *bool) (TalkView, error) {
 	if title != nil {
 		masked := e.mask.In(ctx).String(*title)
 		title = &masked
@@ -504,7 +507,7 @@ func (e *Engine) UpdateTalk(ctx context.Context, id string, title *string, archi
 	if err != nil {
 		return TalkView{}, err
 	}
-	return e.Talk(ctx, id)
+	return e.Talk(ctx, account, id)
 }
 
 // StopTalk stops the runs that answer in a talk, those waiting for a person too; n is how many. One that acts

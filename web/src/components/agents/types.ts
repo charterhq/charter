@@ -29,12 +29,14 @@ export type AgentRow = {
 
 export type WaitRow = {
   id: string;
-  as: "platform" | "owner" | "member";
+  as: "platform" | "owner" | "author" | "member";
   agent: { name: string; alias?: string; color?: string };
   scenario?: string;
   kind: "transition" | "action";
   label: string;
   object: { id: string; title: string; stage: string } | null;
+  // the talk of the person the wait is in
+  conversation?: string;
   run_id?: string;
   initiator: string;
   since: string;

@@ -2,6 +2,7 @@ import { ChevronRight, PanelLeft, Plus, SquarePen } from "lucide-react";
 import { useState } from "react";
 import { Cube } from "../agents/Cube";
 import type { AgentRow } from "../agents/types";
+import { modeIcon, type Mode } from "./ModeMenu";
 import { Collapse } from "../blocks/Collapse";
 import { Spinner } from "../blocks/status";
 import { useT } from "@/i18n";
@@ -9,9 +10,10 @@ import { cn } from "@/lib/utils";
 
 // The list on the left: agents, and under each its threads. An agent folds; "+" on it opens a new thread.
 
-export type RailThread = { id: string; title: string; running: boolean };
-// object: the draft the threads are about; without one the agent is published and has nothing to talk about here
-export type RailItem = { key: string; title: string; object?: string; row?: AgentRow; threads: RailThread[] };
+export type RailThread = { id: string; title: string; running: boolean; waiting?: boolean; mode: Mode };
+// object: the draft of the agent, if there is one; talk: the agent is talked to here. With neither there are no
+// threads to have: the row opens the agent.
+export type RailItem = { key: string; title: string; object?: string; talk?: string; agent?: { name: string; color?: string; state?: AgentRow["state"] }; threads: RailThread[] };
 
 export function Rail({ items, open, current, item, creating, canCreate, whyNot, more, onToggle, onThread, onNew, onAgent, onNewAgent, onPoint, onHide }: {
   items: RailItem[];
@@ -24,8 +26,8 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
   // reads the next page of drafts, when there is one
   more?: () => Promise<void>;
   onToggle: (key: string) => void;
-  onThread: (object: string, id: string) => void;
-  onNew: (object: string) => void;
+  onThread: (item: RailItem, thread: RailThread) => void;
+  onNew: (item: RailItem) => void;
   onAgent: (name: string) => void;
   onNewAgent: () => void;
   onPoint: (object: string) => void;
@@ -33,6 +35,9 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
 }) {
   const t = useT();
   const [reading, setReading] = useState(false);
+  // an agent shows its last threads, and as many as it takes to show the open one, until asked for all
+  const [all, setAll] = useState(() => new Set<string>());
+  const shown = (a: RailItem) => (all.has(a.key) || a.threads.length <= FEW + 1 ? a.threads.length : Math.max(FEW, a.threads.findIndex((x) => x.id === current) + 1));
   return (
     <div className="flex h-full flex-col px-2.5 py-2">
       <div className="flex items-center gap-1">
@@ -51,22 +56,22 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
           {items.map((a) => {
             const isOpen = open.has(a.key);
             const running = a.threads.some((x) => x.running);
-            const state = running ? "working" : (a.row?.state ?? "idle");
-            const cube = <Cube name={a.row?.name ?? a.key} color={a.row?.color} state={state} size={20} still={state !== "working"} className={cn(a.object && "transition-opacity group-hover:opacity-0 [@media(hover:none)]:opacity-100")} />;
-            if (!a.object)
+            const state = running ? "working" : (a.agent?.state ?? "idle");
+            const talks = !!a.object || !!a.talk;
+            const cube = <Cube name={a.agent?.name ?? a.key} color={a.agent?.color} state={state} size={20} still={state !== "working"} className={cn(talks && "transition-opacity group-hover:opacity-0 [@media(hover:none)]:opacity-100")} />;
+            if (!talks)
               return (
                 <li key={a.key}>
-                  <button type="button" aria-current={item === a.key ? "page" : undefined} onClick={() => onAgent(a.row!.name)} className={cn(line, "w-full", item === a.key && "bg-accent text-foreground")}>
+                  <button type="button" aria-current={item === a.key ? "page" : undefined} onClick={() => onAgent(a.agent!.name)} className={cn(line, "w-full", item === a.key && "bg-accent text-foreground")}>
                     <span className="grid size-5 shrink-0 place-items-center">{cube}</span>
                     <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>
                   </button>
                 </li>
               );
-            const object = a.object;
             return (
               <li key={a.key}>
-                <div className="group relative" onPointerEnter={() => onPoint(object)}>
-                  <button type="button" aria-expanded={isOpen} onClick={() => onToggle(a.key)} className={cn(line, "w-full", item === a.key && "text-foreground")}>
+                <div className="group relative" onPointerEnter={() => a.object && onPoint(a.object)}>
+                  <button type="button" aria-expanded={isOpen} onClick={() => (a.threads.length || a.object ? onToggle(a.key) : onNew(a))} className={cn(line, "w-full", item === a.key && "text-foreground", item === a.key && !a.threads.length && !isOpen && "bg-accent")}>
                     {/* the cube turns into the arrow under the pointer, so the name keeps the whole row */}
                     <span className="relative grid size-5 shrink-0 place-items-center">
                       {cube}
@@ -75,12 +80,12 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
                     <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>
                     {/* the place of the badge and, under the pointer, of "+" */}
                     <span className="flex min-w-7 shrink-0 justify-end transition-opacity group-hover:opacity-0 [@media(hover:none)]:pr-7 [@media(hover:none)]:opacity-100">
-                      {!a.row && <span className="rounded-full border px-1.5 text-[11px] leading-4 text-faint">{t.ws.draft}</span>}
+                      {!a.agent && <span className="rounded-full border px-1.5 text-[11px] leading-4 text-faint">{t.ws.draft}</span>}
                     </span>
                   </button>
                   <button
                     type="button"
-                    onClick={() => onNew(object)}
+                    onClick={() => onNew(a)}
                     aria-label={t.ws.newThreadIn(a.title)}
                     title={t.ws.newThread}
                     className={cn(small, "absolute top-0.5 right-0.5 size-[26px] opacity-0 group-hover:opacity-100 focus-visible:opacity-100 [@media(hover:none)]:opacity-100")}
@@ -90,17 +95,22 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
                 </div>
                 <Collapse open={isOpen}>
                   <ul className="space-y-0.5 pt-0.5 pb-1.5">
-                    {a.threads.map((x) => (
+                    {a.threads.slice(0, shown(a)).map((x) => (
                       <li key={x.id}>
-                        <button type="button" aria-current={current === x.id ? "page" : undefined} onClick={() => onThread(object, x.id)} className={cn(line, "w-full pl-[34px]", current === x.id && "bg-accent text-foreground")}>
-                          <span className="min-w-0 flex-1 truncate">{x.title}</span>
-                          {x.running && <Spinner size={13} className="shrink-0" />}
-                        </button>
+                        <ThreadLine x={x} current={current === x.id} onClick={() => onThread(a, x)} />
                       </li>
                     ))}
+                    {a.threads.length > shown(a) && (
+                      <li>
+                        <button type="button" onClick={() => setAll((s) => new Set(s).add(a.key))} className={cn(line, "w-full pl-[34px] text-faint")}>
+                          {t.ws.moreThreads(a.threads.length - shown(a))}
+                        </button>
+                      </li>
+                    )}
                     {!a.threads.length && (
                       <li>
-                        <button type="button" onClick={() => onNew(object)} className={cn(line, "w-full pl-[34px] text-faint")}>
+                        <button type="button" onClick={() => onNew(a)} className={cn(line, "w-full pl-[9px] text-faint")}>
+                          <Plus size={13} aria-hidden className="mx-0.5 shrink-0" />
                           {t.ws.newThread}
                         </button>
                       </li>
@@ -126,6 +136,23 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
         )}
       </nav>
     </div>
+  );
+}
+
+const FEW = 6;
+
+// A thread with who answers in it: the agent or the one who changes it. One that works or waits says so in place
+// of the icon, so the name stays where it was.
+function ThreadLine({ x, current, onClick }: { x: RailThread; current: boolean; onClick: () => void }) {
+  const t = useT();
+  const Icon = modeIcon[x.mode];
+  return (
+    <button type="button" aria-current={current ? "page" : undefined} onClick={onClick} className={cn(line, "w-full pl-[9px]", current && "bg-accent text-foreground")}>
+      <span className="mx-0.5 grid size-[13px] shrink-0 place-items-center">
+        {x.waiting ? <span role="img" aria-label={t.ws.waits} className="size-1.5 rounded-full bg-warning" /> : x.running ? <Spinner size={13} /> : <Icon size={13} aria-label={t.ws.mode[x.mode]} className="text-faint" />}
+      </span>
+      <span className="min-w-0 flex-1 truncate">{x.title}</span>
+    </button>
   );
 }
 

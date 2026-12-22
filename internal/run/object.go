@@ -104,7 +104,7 @@ type MessageView struct {
 	RunID        string    `json:"run_id,omitempty"`
 	Fields       []string  `json:"fields"`
 	At           time.Time `json:"at"`
-	// An agent's answer: running while the run works on it, then done or failed; its parts when the
+	// An agent's answer: running while the run works on it, then done, stopped or failed; its parts when the
 	// core wrote it in parts (answers from before that have text and fields only).
 	Status string `json:"status,omitempty"`
 	Parts  []Part `json:"parts,omitempty"`

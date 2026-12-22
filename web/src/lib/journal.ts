@@ -80,6 +80,10 @@ export type RatingView = { person: string; value: "up" | "down" | null; at: stri
 
 export type RunDetail = {
   run: JournalRun & {
+    // it answers in a talk of a person (conversation_id); content_closed: of another one, so what was said,
+    // the errors and the data of the events are not given
+    talk?: boolean;
+    content_closed?: boolean;
     error: string;
     tokens_cached: number;
     tokens_reasoning: number;

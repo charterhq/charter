@@ -202,6 +202,8 @@ export type Wait = {
   to?: string;
   approvers?: string[];
   initiator?: string;
+  // whoever asked does not answer it
+  distinct?: boolean;
   // what a built-in action will do, in words people check: for @publish the agent and what it may call
   summary?: PublishSummary;
 };
@@ -257,7 +259,7 @@ export type Message = {
   at: string;
   // An agent's answer in parts, and whether it is still being written (.tmp design: answer in parts).
   // Without parts the answer is its text and the fields it wrote.
-  status?: "running" | "done" | "failed";
+  status?: "running" | "done" | "stopped" | "failed";
   parts?: MessagePart[];
   // The reader's own rating of an agent's answer.
   rating?: "up" | "down";
@@ -357,8 +359,14 @@ export type ObjectView = {
 // whose current version was published from it.
 export type Builder = { agent: string; connection: string };
 export type ChatDraft = { id: string; title: string; stage: string; agent: string | null; updated_at: string };
-export type ChatTalk = { id: string; object: string; title: string; updated_at: string; running: boolean };
-export type ChatList = { builder: Builder | null; drafts: ChatDraft[]; conversations: ChatTalk[]; next: string | null };
+// A thread: about a draft (object), or a talk with an agent (agent); waiting – a run of it waits for a person.
+export type ChatTalk = { id: string; object?: string; agent?: string; title: string; updated_at: string; running: boolean; waiting?: boolean };
+// Where a person talks to an agent and how. shadow: it answers and does nothing, why says why; closed: nothing
+// can be said now – paused, stopped, no_talk (nothing starts by a message), object (it has a screen of its own).
+export type TalkPlace = { connection?: string; mode?: "active" | "shadow"; why?: "shadow" | "ungranted" | "no_web"; closed?: "paused" | "stopped" | "no_talk" | "object" };
+export type ChatAgent = { name: string; alias?: string; color?: string; own: boolean; talk: TalkPlace };
+export type TalkView = { id: string; agent: string; connection: string; title: string; opened_by: string; running: boolean; waits: Wait[]; last_seq: number; own: boolean };
+export type ChatList = { builder: Builder | null; drafts: ChatDraft[]; conversations: ChatTalk[]; agents: ChatAgent[]; next: string | null };
 
 // The draft of a published agent (spec 025, S2): what it changes and what it stands on.
 export type DraftChange = { path: string; status: "A" | "M" | "D" };
@@ -386,8 +394,9 @@ export type ObjectEvent = { seq: number; type: string; data: any };
 
 // Server-sent events over fetch, to send the CSRF header and read statuses. The stream resumes after the
 // last event it saw; "reset" means events were lost and the snapshot must be read again.
+// of is what the stream is of: "/objects/<id>" or "/conversations/<id>".
 export function subscribe(
-  objectID: string,
+  of: string,
   after: number,
   on: { event: (e: ObjectEvent) => void; reset: () => void; status?: (live: boolean) => void },
 ): () => void {
@@ -397,7 +406,7 @@ export function subscribe(
   const run = async () => {
     while (!ctl.signal.aborted) {
       try {
-        const res = await fetch(`${BASE}/objects/${objectID}/events?after=${last}`, {
+        const res = await fetch(`${BASE}${of}/events?after=${last}`, {
           headers: { ...headers(false), Accept: "text/event-stream" },
           signal: ctl.signal,
         });

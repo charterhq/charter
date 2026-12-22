@@ -191,11 +191,15 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 }
 
 // closeAnswer ends an answer the run left running: done after a run that finished without answering,
-// failed after one that broke. It is part of the transaction that ends the run.
+// stopped after
+// one people stopped, failed after one that broke. It is part of the transaction that ends the run.
 func closeAnswer(ctx context.Context, tx pgx.Tx, to stream, runID uuid.UUID, status string) error {
 	end := "failed"
-	if status == StatusOK {
+	switch status {
+	case StatusOK:
 		end = "done"
+	case StatusCancelled:
+		end = "stopped"
 	}
 	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET status = $2
 		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, end))

@@ -7,14 +7,15 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Boat } from "../Mascot";
-import { Confirm, holds, Move, next } from "./Decisions";
-import { Rail, small, type RailItem } from "./Rail";
+import { Approvals, Confirm, holds, Move, next } from "./Decisions";
+import { ModeMenu, type Mode } from "./ModeMenu";
+import { Rail, small, type RailItem, type RailThread } from "./Rail";
 import { AgentPanel, DraftPanel, type Tab } from "./SidePanel";
 import { Talk } from "./Talk";
 import { useT, type Messages } from "@/i18n";
 import { useEntitlement } from "@/lib/entitlements";
 import { openAgent as openAgentPage } from "@/lib/nav";
-import { archiveDraft, archiveRoom, changeAgent, moreChat, newFromThis, openThread, refreshAgents, refreshChat, rename, showNew, useDraft, prefetchRooms, type Draft } from "@/lib/store";
+import { archiveDraft, archiveRoom, changeAgent, draft, moreChat, newFromThis, openTalk, openThread, placeOf, talks, refreshAgents, refreshChat, rename, showNew, useDraft, prefetchRooms, type Draft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import "./workspace.css";
@@ -32,7 +33,9 @@ export default function Workspace() {
   const search = useSearch();
   const create = useEntitlement("agents.create");
   const asked = search.get("agent");
-  const published = asked ? d.agents.find((a) => a.name === asked) : undefined;
+  // an agent nobody talks to in a chat has a page here; the others have threads
+  const published = asked && !talks(d, asked) ? d.agents.find((a) => a.name === asked) : undefined;
+  const talking = published ? undefined : d.talking;
   const isNew = !published && d.status === "empty";
   const room = published || isNew ? undefined : d.rooms.find((r) => r.id === d.room);
   // an object of another agent opened to answer it: it is not a draft and has no place in the list
@@ -42,22 +45,23 @@ export default function Workspace() {
   const [side, setSide] = useState(() => kept.side && !under(1179));
   const [wide, setWide] = useState(kept.wide);
   const [tab, setTab] = useState<Tab>(kept.tab);
-  const items = useMemo(() => list(d, t), [d.drafts, d.talks, d.agents, d.rooms, d.id, d.name, d.builder, t]); // eslint-disable-line react-hooks/exhaustive-deps
-  const [open, setOpen] = useState(() => kept.open ?? new Set(d.id ? [d.id] : items[0] ? [items[0].key] : []));
+  const items = useMemo(() => list(d, t), [d.drafts, d.talks, d.agents, d.places, d.rooms, d.waits, d.room, d.talking, d.id, d.name, d.builder, t]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [open, setOpen] = useState(() => kept.open ?? new Set(d.id ? [d.id] : d.talking ? [] : items[0] ? [items[0].key] : []));
   useEffect(() => void Object.assign(kept, { rail: rail || under(767), side, wide, tab, open }), [rail, side, wide, tab, open]);
 
   // the list is read again on a beat: another tab, another person or a run may have changed it; only the
   // open draft has a stream
-  const elsewhere = d.talks.some((c) => c.running && c.object !== d.id);
+  const elsewhere = d.talks.some((c) => c.running && !c.waiting && c.id !== d.room && (!c.object || c.object !== d.id));
   usePoll(refreshChat, [], { interval: elsewhere ? 4000 : 20_000 });
   usePoll(refreshAgents, [], { interval: 20_000 });
 
+  const itemKey = talking ? (items.find((a) => a.talk === talking || a.agent?.name === talking)?.key ?? talking) : d.id;
   // the thread shown is unfolded in the list; what lay over the chat gives way to it
   useEffect(() => {
-    if (d.id) setOpen((o) => (o.has(d.id) ? o : new Set(o).add(d.id)));
+    if (itemKey && d.room) setOpen((o) => (o.has(itemKey) ? o : new Set(o).add(itemKey)));
     if (under(767)) setRail(false);
     if (under(1179)) setSide(false);
-  }, [d.id, d.room, d.status, asked]);
+  }, [itemKey, d.room, d.status, asked]);
   // a field pointed at in the chat opens in the panel
   const focus = d.focus?.n;
   useEffect(() => {
@@ -67,9 +71,10 @@ export default function Workspace() {
   }, [focus]);
   // a decision is taken in the chat: a panel lying over it moves away
   const { tr, wait } = next(d);
+  const asks = wait?.id ?? (talking ? d.waits[0]?.id : undefined);
   useEffect(() => {
-    if (wait && under(1179)) setSide(false);
-  }, [wait?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (asks && under(1179)) setSide(false);
+  }, [asks]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const fold = (w: boolean) => {
     setWide(w);
@@ -81,10 +86,34 @@ export default function Workspace() {
   };
   const row = d.drafts.find((x) => x.id === d.id)?.agent;
   const live = row ? d.agents.find((a) => a.name === row) : undefined;
-  const title = published ? published.alias || published.name : live?.alias || live?.name || d.name;
+  const place = talking ? placeOf(d, talking) : undefined;
+  const talker = talking ? { name: talking, title: place?.alias || talking, color: place?.color } : undefined;
+  const title = talker ? talker.title : published ? published.alias || published.name : live?.alias || live?.name || d.name;
   const whyNot = !d.builder ? t.ws.noBuilder : create.allowed ? undefined : t.entitlements.reason[create.reason ?? "disabled"];
   const panel = published || !isNew;
   const shown = side && panel;
+  // who answers in a thread of this agent: it, once it is published and talks; the builder, for whoever may
+  // change it. Another agent opened to answer it has no such choice.
+  const name = talking ?? row ?? undefined;
+  const owns = talking ? !!place?.own : own;
+  const pick = (m: Mode) => {
+    if (!name) return;
+    if (m === "work") void openTalk(name);
+    else void changeAgent(name).then((why) => why && draft.set({ notice: t.ws.noChange[why] ?? t.ws.noChange.invalid }));
+  };
+  const closedTalk = name ? placeOf(d, name)?.talk.closed : undefined;
+  const mode = !isNew && !published && (talking || own) && (
+    <ModeMenu
+      mode={talking ? "work" : "edit"}
+      started={!!room}
+      locked={{
+        ...(!owns ? { edit: t.ws.notYours } : !d.builder ? { edit: t.ws.noBuilder } : {}),
+        ...(!name ? { work: t.ws.notReady } : closedTalk === "no_talk" || closedTalk === "object" ? { work: t.ws.noTalk[closedTalk] } : {}),
+      }}
+      onPick={pick}
+    />
+  );
+  const closedNow = isNew ? whyNot : d.reading ? t.ws.reading(d.reading) : talking && (!place ? t.ws.gone : place.talk.closed) ? (place ? t.ws.closed[place.talk.closed as "paused" | "stopped"] : t.ws.gone) : undefined;
 
   return (
     <div
@@ -99,7 +128,7 @@ export default function Workspace() {
           items={items}
           open={open}
           current={room?.id}
-          item={published?.name ?? (isNew ? undefined : d.id)}
+          item={published?.name ?? (isNew ? undefined : itemKey)}
           creating={isNew && !!d.builder}
           canCreate={!whyNot}
           whyNot={whyNot}
@@ -111,8 +140,9 @@ export default function Workspace() {
               return n;
             })
           }
-          onThread={(object, id) => void openThread(object, id)}
-          onNew={(object) => void openThread(object)}
+          onThread={(a, x) => void (x.mode === "work" ? openTalk(undefined, x.id) : openThread(a.object!, x.id))}
+          // a published agent is talked to first, a draft is changed
+          onNew={(a) => void (a.talk ? openTalk(a.talk) : openThread(a.object!))}
           onAgent={(name) => setParams({ agent: name }, true)}
           onNewAgent={() => {
             setParams({ agent: null });
@@ -132,7 +162,7 @@ export default function Workspace() {
               <PanelLeft size={16} aria-hidden />
             </button>
           )}
-          {isNew ? <h1 className="px-1 text-[13px] font-medium">{d.builder ? t.ws.newAgent : t.ws.agents}</h1> : published ? <h1 className="min-w-0 truncate px-1 text-[13px] font-medium">{title}</h1> : <Title d={d} title={title} thread={room ? room.title || t.ws.untitled : t.ws.newThread} own={own} inRoom={!!room} canCreate={!whyNot} />}
+          {isNew ? <h1 className="px-1 text-[13px] font-medium">{d.builder ? t.ws.newAgent : t.ws.agents}</h1> : published ? <h1 className="min-w-0 truncate px-1 text-[13px] font-medium">{title}</h1> : <Title d={d} title={title} talking={talking} thread={room ? room.title || t.ws.untitled : t.ws.newThread} own={own} inRoom={!!room} canCreate={!whyNot} />}
           <span className="flex-1" />
           {!isNew && !published && !d.live && <Offline />}
           {!isNew && !published && !side && !!d.work?.files.length && !wait && (
@@ -160,7 +190,7 @@ export default function Workspace() {
           )}
         </header>
         {published ? (
-          <Published key={published.name} row={published} canChange={!!d.builder} />
+          <Published key={published.name} row={published} canChange={!!d.builder} why={placeOf(d, published.name)?.talk.closed} />
         ) : isNew && !d.builder ? (
           // nobody makes agents here: the published ones are in the list, and no question is asked in vain
           <div className="ws-in m-auto flex max-w-[460px] flex-col items-center px-4 pb-[12vh] text-center">
@@ -170,13 +200,22 @@ export default function Workspace() {
           </div>
         ) : (
           <Talk
-            key={isNew ? "new" : `${d.id}:${d.room}`}
+            key={isNew ? "new" : `${talking ?? d.id}:${d.room}`}
             room={room}
-            above={!isNew && <Confirm d={d} />}
-            closed={isNew ? whyNot : undefined}
+            above={!isNew && (talking ? <Approvals d={d} /> : <Confirm d={d} />)}
+            closed={closedNow}
+            tools={mode}
             suggestions={isNew && !whyNot ? t.ws.starters.map((s) => ({ id: s, label: s })) : undefined}
             who={
-              own ? (
+              talker ? (
+                <>
+                  <Cube name={talker.name} color={talker.color} state={room?.running && room.run?.phase !== "waiting" ? "working" : "idle"} size={20} />
+                  <b className="max-w-[45%] shrink-0 truncate font-medium text-foreground">{talker.title}</b>
+                  <span title={place?.talk.why && t.ws.shadowWhy[place.talk.why]} className="min-w-0 truncate">
+                    {place?.talk.mode === "shadow" ? t.ws.worksShadow : t.ws.works}
+                  </span>
+                </>
+              ) : own ? (
                 <>
                   <Boat size={20} />
                   <b className="shrink-0 font-medium text-foreground">{t.chat.builder}</b>
@@ -191,9 +230,9 @@ export default function Workspace() {
             }
             start={
               <div className="mb-6 flex flex-col items-center text-center">
-                {isNew ? <Boat size={56} bob /> : <Cube name={live?.name ?? d.id} color={live?.color} state="idle" size={64} />}
-                <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : own ? (d.work ? t.ws.startChange(title) : t.ws.startEdit(title)) : title}</h2>
-                {isNew && <p className="mt-1 min-h-5 text-[13.5px] text-faint">{t.ws.startNewHint}</p>}
+                {isNew ? <Boat size={56} bob /> : <Cube name={talker?.name ?? live?.name ?? d.id} color={talker ? talker.color : live?.color} state="idle" size={64} />}
+                <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : talker ? t.ws.startWork(title) : own ? (d.work ? t.ws.startChange(title) : t.ws.startEdit(title)) : title}</h2>
+                {(isNew || talker) && <p className="mt-1 min-h-5 text-[13.5px] text-balance text-faint">{isNew ? t.ws.startNewHint : place?.talk.why && t.ws.shadowWhy[place.talk.why]}</p>}
               </div>
             }
           />
@@ -201,8 +240,10 @@ export default function Workspace() {
       </main>
 
       <aside inert={!shown} className={cn("ws-side", side && wide ? "pl-2" : "min-[1180px]:pl-2")}>
-        {published ? (
-          <AgentPanel row={published} wide={wide} onWide={fold} onClose={closeSide} />
+        {talker ? (
+          <AgentPanel key={talker.name} row={d.agents.find((a) => a.name === talker.name)} agent={talker} room={room} wide={wide} onWide={fold} onClose={closeSide} />
+        ) : published ? (
+          <AgentPanel key={published.name} row={published} agent={{ name: published.name, title, color: published.color }} wide={wide} onWide={fold} onClose={closeSide} />
         ) : (
           !isNew && <DraftPanel d={d} row={live} badge={live?.version ?? d.stages[d.stage]?.title ?? t.ws.draft} tab={tab} onTab={setTab} wide={wide} onWide={fold} onClose={closeSide} />
         )}
@@ -213,21 +254,38 @@ export default function Workspace() {
   );
 }
 
-// list puts the drafts and the published agents into one list. A draft an agent was published from is that
-// agent; the open draft shows its threads as the stream tells them, the others as the list was last read.
+// list puts the drafts, the published agents and those of others who let the person in into one list. A draft
+// an agent was published from is that agent; the open draft shows its threads as the stream tells them, the
+// others as the list was last read. The threads of an agent stand together, the last spoken in first.
 function list(d: Draft, t: Messages): RailItem[] {
   const rows = new Map(d.agents.map((a) => [a.name, a]));
+  const worked = (agent: string): RailThread[] =>
+    d.talks
+      .filter((c) => c.agent === agent)
+      .map((c) => {
+        const r = d.talking && c.id === d.room ? d.rooms[0] : undefined;
+        return { id: c.id, title: (r?.title ?? c.title) || t.ws.untitled, running: r ? r.running : c.running, waiting: r ? d.waits.length > 0 : c.waiting, mode: "work" };
+      });
+  const at = new Map(d.talks.map((c) => [c.id, c.updated_at]));
+  // a thread the list has not read yet was opened just now
+  const sorted = (x: RailThread[]) => x.map((r) => ({ r, at: at.get(r.id) ?? "9" })).sort((a, b) => b.at.localeCompare(a.at)).map(({ r }) => r);
+  const published = (name: string) => {
+    const [row, place] = [rows.get(name), placeOf(d, name)];
+    const talk = talks(d, name) ? name : undefined;
+    return { talk, agent: { name, color: row?.color ?? place?.color, state: row?.state }, title: row?.alias || place?.alias || name };
+  };
   const drafts = d.drafts.map((o): RailItem => {
-    const row = o.agent ? (rows.get(o.agent) ?? undefined) : undefined;
     const here = o.id === d.id && d.status === "ready";
-    const threads = here
-      ? d.rooms.map((r) => ({ id: r.id, title: r.title || t.ws.untitled, running: r.running || (!r.loaded && d.talks.some((c) => c.id === r.id && c.running)) }))
-      : d.talks.filter((c) => c.object === o.id).map((c) => ({ id: c.id, title: c.title || t.ws.untitled, running: c.running }));
-    return { key: o.id, object: o.id, row, title: row?.alias || row?.name || (here ? d.name : o.title) || t.ws.newAgent, threads };
+    const threads: RailThread[] = here
+      ? d.rooms.map((r) => ({ id: r.id, title: r.title || t.ws.untitled, running: r.running || (!r.loaded && d.talks.some((c) => c.id === r.id && c.running)), mode: "edit" }))
+      : d.talks.filter((c) => c.object === o.id).map((c) => ({ id: c.id, title: c.title || t.ws.untitled, running: c.running, mode: "edit" }));
+    if (o.agent && (rows.has(o.agent) || placeOf(d, o.agent))) return { key: o.id, object: o.id, ...published(o.agent), threads: sorted([...threads, ...worked(o.agent)]) };
+    return { key: o.id, object: o.id, title: (here ? d.name : o.title) || t.ws.newAgent, threads };
   });
   const made = new Set(d.drafts.map((o) => o.agent));
-  const rest = d.agents.filter((a) => !made.has(a.name) && a.name !== d.builder?.agent);
-  return [...drafts, ...rest.map((a): RailItem => ({ key: a.name, row: a, title: a.alias || a.name, threads: [] }))];
+  const names = new Set([...d.agents.map((a) => a.name), ...d.places.filter((a) => talks(d, a.name)).map((a) => a.name)]);
+  const rest = [...names].filter((n) => !made.has(n) && n !== d.builder?.agent);
+  return [...drafts, ...rest.map((n): RailItem => ({ key: n, ...published(n), threads: worked(n) }))];
 }
 
 // The menu gives focus back to its button as it closes; what an item opens takes focus after that,
@@ -235,7 +293,7 @@ function list(d: Draft, t: Messages): RailItem[] {
 const afterMenu = (f: () => void) => setTimeout(f, 50);
 
 // The agent and the thread in the header, and what can be done with them.
-function Title({ d, title, thread, own, inRoom, canCreate }: { d: Draft; title: string; thread: string; own: boolean; inRoom: boolean; canCreate: boolean }) {
+function Title({ d, title, talking, thread, own, inRoom, canCreate }: { d: Draft; title: string; talking?: string; thread: string; own: boolean; inRoom: boolean; canCreate: boolean }) {
   const t = useT();
   const [renaming, setRenaming] = useState(false);
   const [archiving, setArchiving] = useState(false);
@@ -253,7 +311,11 @@ function Title({ d, title, thread, own, inRoom, canCreate }: { d: Draft; title: 
       <DropdownMenu
         label={t.ws.options}
         align="start"
-        items={[
+        items={talking ? [
+          ...(inRoom ? [{ key: "thread", label: t.ws.newThread, icon: <MessageSquarePlus size={14} />, onSelect: () => void openTalk(talking) }] : []),
+          ...(d.agents.some((a) => a.name === talking) ? [{ key: "page", label: t.ws.page, icon: <ArrowUpRight size={14} />, onSelect: () => openAgentPage(talking) }] : []),
+          ...(inRoom && !d.reading ? [{ key: "room", label: t.ws.archiveThread, icon: <Archive size={14} />, separatorBefore: true, onSelect: () => void archiveRoom() }] : []),
+        ] : [
           ...(inRoom ? [{ key: "thread", label: t.ws.newThread, icon: <MessageSquarePlus size={14} />, onSelect: () => void openThread(d.id) }] : []),
           ...(own ? [{ key: "copy", label: t.drafts.copy, icon: <Copy size={14} />, disabled: !canCreate, onSelect: () => newFromThis() }] : []),
           { key: "rename", label: t.drafts.rename, icon: <Pencil size={14} />, onSelect: () => afterMenu(() => setRenaming(true)) },
@@ -338,7 +400,7 @@ function Offline() {
 
 // A published agent without a draft: what it is, the way to change it and to its page. Why it is not changed
 // here is said where it was asked.
-function Published({ row, canChange }: { row: AgentRow; canChange: boolean }) {
+function Published({ row, canChange, why: closed }: { row: AgentRow; canChange: boolean; why?: string }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string>();
@@ -349,6 +411,7 @@ function Published({ row, canChange }: { row: AgentRow; canChange: boolean }) {
         <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{row.alias || row.name}</h2>
         {row.description && <p className="mt-2 text-[14px] text-muted-foreground [overflow-wrap:anywhere]">{row.description}</p>}
         <p className="mt-2 text-[13px] text-faint">{t.ws.published(row.version, row.owner.name)}</p>
+        {(closed === "no_talk" || closed === "object") && <p className="mt-1 text-[13px] text-faint">{t.ws.noTalk[closed]}</p>}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {canChange && !why && (
             <Button

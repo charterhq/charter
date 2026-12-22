@@ -92,6 +92,18 @@ func (e *Engine) loadDraft(ctx context.Context, runID uuid.UUID) (draftRow, bool
 	return d, err == nil, err
 }
 
+// actionPart is the action the run made as a call in its answer; nothing when it made none.
+func (e *Engine) actionPart(ctx context.Context, r runRow) ([]Part, error) {
+	d, ok, err := e.loadDraft(ctx, r.ID)
+	if err != nil || !ok || d.CalledAt == nil {
+		return nil, err
+	}
+	p := Part{Type: "tool-call", ID: "action-" + d.ID.String(), Tool: r.Scn.Action, State: "output-available"}
+	p.Input, _ = capJSON(d.Action)
+	p.Output, p.Truncated = capJSON(d.Result)
+	return []Part{p}, nil
+}
+
 // actionData is what a template sees as .action.
 func actionData(d draftRow, state, by string) json.RawMessage {
 	b, _ := json.Marshal(map[string]any{"input": d.Action, "result": d.Result, "state": state, "by": by})

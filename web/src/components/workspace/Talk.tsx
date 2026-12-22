@@ -24,7 +24,7 @@ import type { StepStatus } from "../blocks/status";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
-import { draft, fieldOf, focusField, label, rate, say, startThread, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { draft, fieldOf, focusField, label, rate, say, startThread, stopTalk, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // One thread, or the place of a new one: the messages from the core and the prompt box under them. A place
@@ -76,8 +76,8 @@ function convert(m: Message): ThreadMessageLike {
     content: partsOf(m).map(toContent),
     id: keyOf(m),
     createdAt: new Date(m.at),
-    status: m.status === "running" ? { type: "running" } : m.status === "failed" ? { type: "incomplete", reason: "error" } : { type: "complete", reason: "stop" },
-    metadata: { custom: { seq: m.seq, rated: Boolean(m.run_id) && m.status !== "running", rating: m.rating } },
+    status: m.status === "running" ? { type: "running" } : m.status === "failed" || m.status === "stopped" ? { type: "incomplete", reason: m.status === "failed" ? "error" : "cancelled" } : { type: "complete", reason: "stop" },
+    metadata: { custom: { seq: m.seq, run: m.run_id, rated: Boolean(m.run_id) && m.status !== "running" && m.status !== "stopped", rating: m.rating } },
   };
 }
 
@@ -85,11 +85,11 @@ function convert(m: Message): ThreadMessageLike {
 // person, so the greeting before them is not drawn; one that nobody answered yet is.
 const greets = (ms: Message[]) => ms[0]?.role === "agent" && !ms[0].run_id && !!ms[0].seq && ms[1]?.role === "user";
 
-const failedSilently = (m: Message) => m.role === "agent" && m.status === "failed" && !m.text && !m.parts?.some((p) => p.type === "text" && p.text);
+const endedSilently = (m: Message) => m.role === "agent" && (m.status === "failed" || m.status === "stopped") && !m.text && !m.parts?.some((p) => p.type === "text" && p.text);
 
 const NONE: Message[] = [];
 
-export function Talk({ room, who, start, above, suggestions, closed }: {
+export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   room?: Room;
   // the line over the prompt box: who answers and what it changes
   who: ReactNode;
@@ -100,6 +100,8 @@ export function Talk({ room, who, start, above, suggestions, closed }: {
   suggestions?: Suggestion[];
   // why nothing can be sent here
   closed?: string;
+  // what stands in the prompt box beside "+": who answers in the thread
+  tools?: ReactNode;
 }) {
   const t = useT();
   const d = useDraft();
@@ -115,8 +117,11 @@ export function Talk({ room, who, start, above, suggestions, closed }: {
   const messages = useMemo(() => {
     const shown = !greeted && greets(all) ? all.slice(1) : all;
     // an answer that failed: the note of the stream says why; after a reload only the core's empty row is left
-    return shown.flatMap((m) => (!failedSilently(m) ? [m] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [{ ...m, text: t.chat.noAnswer }]));
+    return shown.flatMap((m) =>
+      !endedSilently(m) ? [m] : m.status === "stopped" ? [{ ...m, text: t.chat.stopped }] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [{ ...m, text: t.chat.noAnswer }],
+    );
   }, [all, greeted, t]);
+  const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);
   // a thread opens with its messages in place: only what comes later moves in
   const [seen] = useState(() => new Set(all.map(keyOf)));
   const runtime = useExternalStoreRuntime<Message>({
@@ -130,12 +135,13 @@ export function Talk({ room, who, start, above, suggestions, closed }: {
   const box = (
     <div className="mx-auto w-full max-w-[680px]">
       <p className="mb-2 flex h-[22px] min-w-0 items-center gap-2 px-1 text-[13px] text-faint">{who}</p>
-      <Composer room={room} att={att} suggestions={suggestions} closed={closed} />
+      <Composer room={room} att={att} suggestions={suggestions} closed={closed} tools={tools} />
+      <p className="mt-2 text-center text-[12px] text-faint">{t.ws.aiNote}</p>
     </div>
   );
   return (
     <AssistantRuntimeProvider runtime={runtime}>
-      <DropZone onFiles={att.addFiles} onFolder={() => att.setNotice(t.attach.folder)} label={t.attach.drop} hint={t.attach.dropHint} disabled={!!closed} className="flex min-h-0 flex-1 flex-col">
+      <DropZone onFiles={att.addFiles} onFolder={() => att.setNotice(t.attach.folder)} label={t.attach.drop} hint={t.attach.dropHint} disabled={!!closed || !!d.talking} className="flex min-h-0 flex-1 flex-col">
         {room ? (
           <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
             <ThreadPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges]">
@@ -155,14 +161,14 @@ export function Talk({ room, who, start, above, suggestions, closed }: {
                     ) : (
                       <MessagePrimitive.Root className={cn("min-w-0", !seen.has(message.id) && "ws-in")}>
                         <AnswerParts run={room.run} />
-                        <AnswerRating roomId={room.id} />
+                        {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
                       </MessagePrimitive.Root>
                     )
                   }
                 </ThreadPrimitive.Messages>
               </div>
             </ThreadPrimitive.Viewport>
-            <div className="shrink-0 overflow-x-hidden px-4 pb-5 [scrollbar-gutter:stable_both-edges]">
+            <div className="shrink-0 overflow-x-hidden px-4 pb-2.5 [scrollbar-gutter:stable_both-edges]">
               {above}
               {box}
             </div>
@@ -198,7 +204,7 @@ function AnswerParts({ run }: { run?: RoomRun }) {
           case "indicator":
             return <Thinking run={run} />;
           case "text":
-            return part.text ? <div className="text-[14.5px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">{part.text}</div> : <></>;
+            return part.text ? <div className="text-[14.5px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] [.ws-calls+&]:mt-3">{part.text}</div> : <></>;
           case "group-reasoning":
             return <Thought running={part.status.type === "running"}>{children}</Thought>;
           case "reasoning":
@@ -213,7 +219,7 @@ function AnswerParts({ run }: { run?: RoomRun }) {
             );
           case "group-tool":
             return (
-              <div className="mt-3">
+              <div className="ws-calls [&:not(:first-child)]:mt-3">
                 <ToolCallGroup defaultOpen={false} title={t.blocks.usedTools(part.indices.length)} failed={failed(part.indices)} icons={[<Wrench key="tool" size={11} />]}>
                   {children}
                 </ToolCallGroup>
@@ -260,7 +266,7 @@ function Thought({ running, children }: { running: boolean; children: ReactNode 
   const [open, setOpen] = useState(false);
   const id = useId();
   return (
-    <div className="mb-2">
+    <div className="mb-2 [&:not(:first-child)]:mt-3">
       <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
         <Shimmer active={running}>{running ? t.chat.thinking : t.chat.thoughts}</Shimmer>
         <ChevronDown size={14} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
@@ -295,12 +301,12 @@ const iconButton =
   "grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent";
 
 // The prompt box is the composer block; the text lives in the assistant-ui composer, so dictation writes
-// into it. Stop comes when a person may stop a run of the builder.
-function Composer({ room, att, suggestions, closed }: { room?: Room; att: ReturnType<typeof useAttachments>; suggestions?: Suggestion[]; closed?: string }) {
+// into it. The answer of an agent is stopped here; a talk takes no files yet.
+function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att: ReturnType<typeof useAttachments>; suggestions?: Suggestion[]; closed?: string; tools?: ReactNode }) {
   const t = useT();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
-  const { starting, words, status } = useDraft();
+  const { starting, words, status, talking } = useDraft();
   const isNew = status === "empty";
   const set = (v: string) => aui.composer().setText(v);
   // words given elsewhere (the palette) wait in the box
@@ -328,11 +334,14 @@ function Composer({ room, att, suggestions, closed }: { room?: Room; att: Return
       onChange={set}
       onSubmit={(v) => void send(v)}
       label={t.chat.input}
-      placeholder={closed ?? (isNew ? t.ws.placeholder : t.chat.inputPlaceholder)}
+      placeholder={closed ?? (isNew ? t.ws.placeholder : talking ? t.ws.placeholderWork : t.chat.inputPlaceholder)}
       disabled={!!closed || (!room && !!starting)}
-      running={!!room?.running}
-      onFiles={att.addFiles}
-      onLink={att.addLink}
+      // an answer that waits for a person is not in the way of the next message: it takes the place of the action
+      running={!!room?.running && room.run?.phase !== "waiting"}
+      onStop={talking && room ? () => void stopTalk() : undefined}
+      onFiles={talking ? undefined : att.addFiles}
+      onLink={talking ? undefined : att.addLink}
+      tools={tools}
       accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
       hasAttachments={att.ready}
       blocked={att.blocked}
@@ -375,9 +384,10 @@ function Composer({ room, att, suggestions, closed }: { room?: Room; att: Return
 }
 
 // AnswerRating is the thumb up and down under an answer of the agent with its run, once it is written.
-function AnswerRating({ roomId }: { roomId: string }) {
+// A run that asked a person says two things: the thumbs stand under the last.
+function AnswerRating({ roomId, last }: { roomId: string; last: Set<number> }) {
   const meta = useAuiState((s) => s.message.metadata.custom) as { seq?: number; rated?: boolean; rating?: "up" | "down" };
-  if (!meta.rated || !meta.seq) return null;
+  if (!meta.rated || !meta.seq || !last.has(meta.seq)) return null;
   const seq = meta.seq;
   return (
     <div className="mt-2 -ml-1.5 flex gap-0.5">

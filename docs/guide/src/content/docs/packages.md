@@ -64,6 +64,15 @@ The response template may cut a long answer into messages with `{{ thread }}`: t
 
 `users` on a message source in the connection lists who may talk to the agent; others get 403 and the driver tells them. A source with `receiver: web` may also name `groups`: OIDC groups of people who talk to the agent in the UI. The core knows no chat: a driver maps its threads to conversation IDs.
 
+### Talk to an agent in the UI
+
+A person talks to a published agent in the chat of the UI when one of its connections has a message source with `receiver: web` that lets the person in; the agent needs no channel. The talk goes on the version the connection runs on, by its grant: live, or in shadow, where the agent answers and does nothing. The owner of the agent and an administrator may always talk to it, in shadow where the source does not let them in. An agent with `memory: object` is talked to about its objects, on their screen.
+
+- `POST /v1/agents/{agent}/conversations` `{"message_id", "text"}` starts a talk with its first message; the same `message_id` gives the same talk. `409 agent_held` – the agent is paused or stopped, `409 no_talk` – nothing in it starts by a message here; whoever is not let in gets `404`.
+- `GET /v1/conversations/{id}` gives the talk with its open approvals, `PATCH` renames or archives it, `GET …/messages` and `POST …/messages` read and continue it, `GET …/events?after=` streams it as an object's events, `POST …/stop` cuts the answer under way, `PUT …/messages/{seq}/rating` rates an answer.
+
+What the agent answers and asks stays in the talk: nothing goes to `channels.reply`, and a channel driver cannot continue a talk by its id. An approval stands in the talk; the person of the talk answers it as an owner would, the owner of the agent and the platform may too, and `distinct_approver` holds. What was said is of the person: the owner of the agent sees the run, its steps, time and cost without the texts, the errors and the bodies (`403 content_closed`); an administrator may read a talk, and each read is `conversation.read` in the audit log. A talk nobody speaks in for 180 days loses its messages.
+
 An act scenario in a conversation names the output field with the action arguments, `spec.action_input: draft`. A turn without the field is an answer; a turn with it shows the answer with Approve and Reject buttons bound to the draft fingerprint. A newer message in the conversation replaces a pending draft. After the decision the template block `done` or `rejected` renders the outcome, with `.action.input`, `.action.result` and `.action.by`.
 
 The Mattermost driver serves the logical system `chat` (`CHARTER_MM_SYSTEM`) and listens as each agent bot named in `spec.identities` with that system and a token in `CHARTER_MM_BOTS`, over a websocket pinged every 30 seconds and reconnected when a pong is late. A post reaches the agent when it names the bot as `@name` (not `@channel` or `@here`) or comes in a direct message; a thread is a conversation, in direct messages the channel is. `channels` on the message source binds a connection to channel IDs. The agent answers as its own bot.

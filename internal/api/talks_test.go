@@ -106,6 +106,9 @@ func TestTalk(t *testing.T) {
 	if got := strings.Join(texts, "|"); !strings.HasPrefix(got, "write a letter\nabout the plan|Whom to?|to Ann|Here is the letter|") || !strings.Contains(got, "done (`mail.send`)") {
 		t.Fatalf("messages: %s", got)
 	}
+	if b, _ := json.Marshal(page); !strings.Contains(string(b), `"tool":"mail.send"`) {
+		t.Fatalf("the answer after the action does not tell of it: %s", b)
+	}
 	if n := e.ch.PostCalls() + len(e.ch.ApprovalRequests()); n != 0 {
 		t.Fatalf("%d messages went to the channel of the team", n)
 	}

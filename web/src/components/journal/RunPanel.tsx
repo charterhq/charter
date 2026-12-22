@@ -1,11 +1,14 @@
-import { Check, ChevronLeft, ChevronRight, CircleStop, Copy, Rows3, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, CircleStop, Copy, MessageSquare, Rows3, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { Textarea } from "../arc/textarea/textarea";
-import { ApiError } from "@/lib/api";
+import { Approval } from "../blocks/Approval";
+import { api, ApiError, type Wait } from "@/lib/api";
 import { useT } from "@/i18n";
+import { openThread } from "@/lib/nav";
+import { answerWait } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { cancelRun, STOPPABLE, journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RatingView, type RunDetail } from "@/lib/journal";
 import { loadViewer } from "./StepBody";
@@ -275,6 +278,26 @@ function RatingsBlock({ ratings }: { ratings: RatingView[] }) {
   );
 }
 
+// An action that waits for a person and has no object to answer it on is answered here, by whoever may. The poll
+// of the run says how it ended.
+function OpenWait({ id, own, text }: { id: string; own: boolean; text: string }) {
+  const [wait, setWait] = useState<Wait>();
+  const [done, setDone] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (own) void api<Wait>("GET", `/waits/${id}`).then((w) => live && setWait(w)).catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [id, own]);
+  if (!wait || done) return <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{text}</div>;
+  return (
+    <div className="border-b px-4 py-3">
+      <Approval wait={wait} onAnswer={(yes) => answerWait(wait, yes).then(() => setDone(true))} className="shadow-none" />
+    </div>
+  );
+}
+
 export function RunPanel({
   run,
   onClose,
@@ -454,9 +477,15 @@ export function RunPanel({
               ))}
             </div>
           )}
-          {detail?.wait && detail.wait.state === "open" && (
-            <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{p.wait(detail.wait.kind, detail.wait.state)}</div>
+          {detail?.run.content_closed && <p className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{t.journal.closed}</p>}
+          {detail?.run.talk && !detail.run.content_closed && r.conversation_id && (
+            <div className="border-b px-4 py-2">
+              <Button size="sm" variant="ghost" className="-ml-2" onClick={() => openThread(r.conversation_id!)}>
+                <MessageSquare size={14} aria-hidden /> {t.journal.openTalk}
+              </Button>
+            </div>
           )}
+          {detail?.wait && detail.wait.state === "open" && <OpenWait key={detail.wait.id} id={detail.wait.id} own={!detail.run.object_id} text={p.wait(detail.wait.kind, detail.wait.state)} />}
         </div>
         <div
           className={cn("px-4 py-3 transition-opacity duration-150", dim && "pointer-events-none opacity-50")}

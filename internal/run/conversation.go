@@ -167,7 +167,8 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 
 // saveAgentMessage records the answer people saw, in the transaction that ends step 9. In a
 // conversation about an object it carries the state paths the run changed and is an event of the object.
-func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string) error {
+// deeds are the calls made on the way that the answer has not told of.
+func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string, deeds ...Part) error {
 	changed := []string{}
 	if r.Env.Object.ID != "" {
 		var err error
@@ -179,7 +180,7 @@ func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string) err
 	if err != nil {
 		return err
 	}
-	final, err := json.Marshal(finalParts(text, changed))
+	final, err := json.Marshal(append(deeds, finalParts(text, changed)...))
 	if err != nil {
 		return err
 	}

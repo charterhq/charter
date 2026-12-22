@@ -30,6 +30,8 @@ type RunDetail struct {
 	Version         string  `json:"version"`
 	ObjectKey       string  `json:"object_key"`
 	StepCount       *int    `json:"step_count"`
+	// Talk: the run answers in a talk of a person in the UI (conversation_id).
+	Talk bool `json:"talk,omitempty"`
 	// ContentClosed: the run is of a talk of another person: what was said, the errors and the data of
 	// the events are not given.
 	ContentClosed bool `json:"content_closed,omitempty"`
@@ -151,10 +153,10 @@ func (j *Reader) detail(ctx context.Context, scope access.Scope, id string, sinc
 		cols, open := runColumns(q, stuck), access.RunOpen("r", q.arg, scope)
 		run, err := scanRun(tx.QueryRow(ctx, `
 			SELECT `+cols+`, r.error, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.provider,
-			       r.finish_reason, v.version, r.object_key, r.steps, coalesce(v.package -> 'skills', '[]'), NOT `+open+`
+			       r.finish_reason, v.version, r.object_key, r.steps, coalesce(v.package -> 'skills', '[]'), NOT `+open+`, r.conversation_id IS NOT NULL
 			FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id WHERE r.id = $1::uuid`, q.args...),
 			&r.Error, &r.TokensCached, &r.TokensReasoning, &r.ToolCalls, &r.ToolErrors, &r.Provider, &r.FinishReason,
-			&r.Version, &r.ObjectKey, &r.StepCount, &r.Skills, &r.ContentClosed)
+			&r.Version, &r.ObjectKey, &r.StepCount, &r.Skills, &r.ContentClosed, &r.Talk)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}

@@ -1,4 +1,4 @@
-import { ChevronDown, ExternalLink, FileText, Maximize2, Minimize2, PanelRight } from "lucide-react";
+import { ChevronDown, ExternalLink, FileText, Maximize2, Minimize2, PanelRight, Wrench } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { AgentFlow } from "../AgentFlow";
 import { Crew } from "../agents/Crew";
@@ -6,6 +6,7 @@ import { Cube } from "../agents/Cube";
 import type { AgentRow } from "../agents/types";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Collapse } from "../blocks/Collapse";
+import { ToolCall } from "../blocks/ToolCall";
 import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
 import { Changes, MoveChanges } from "./Changes";
@@ -13,7 +14,7 @@ import { Actions, holds, Move, next } from "./Decisions";
 import { small } from "./Rail";
 import { useScheme } from "./scheme";
 import { useT } from "@/i18n";
-import { counted, label, refreshViews, type Draft } from "@/lib/store";
+import { counted, label, refreshViews, type Draft, type Room } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // The panel on the right: what the agent is made of. A draft shows its fields as the agent they describe,
@@ -23,13 +24,13 @@ export type Tab = "scheme" | "changes" | "state" | "views";
 
 type Frame = { wide: boolean; onWide: (w: boolean) => void; onClose: () => void };
 
-function Head({ cube, title, badge, wide, onWide, onClose }: Frame & { cube: ReactNode; title: string; badge: string }) {
+function Head({ cube, title, badge, wide, onWide, onClose }: Frame & { cube: ReactNode; title: string; badge?: string }) {
   const t = useT();
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
       {cube}
       <h2 className="min-w-0 truncate text-[13.5px] font-medium">{title}</h2>
-      <span className="shrink-0 rounded-full border px-1.5 text-[11.5px] leading-[18px] text-faint">{badge}</span>
+      {badge && <span className="shrink-0 rounded-full border px-1.5 text-[11.5px] leading-[18px] text-faint">{badge}</span>}
       <span className="flex-1" />
       <button type="button" onClick={() => onWide(!wide)} aria-label={wide ? t.ws.shrink : t.ws.expand} title={wide ? t.ws.shrink : t.ws.expand} className={cn(small, "max-[1179px]:hidden")}>
         {wide ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
@@ -191,19 +192,69 @@ function Views({ d, wide }: { d: Draft; wide: boolean }) {
   );
 }
 
-export function AgentPanel({ row, ...frame }: Frame & { row: AgentRow }) {
+// The panel of a published agent: its tree, and in a talk what it did there. Someone else's agent shows the
+// deeds only: its tree is its owner's.
+export function AgentPanel({ row, agent, room, ...frame }: Frame & { row?: AgentRow; agent: { name: string; title: string; color?: string }; room?: Room }) {
   const t = useT();
   const s = useScheme(row);
+  const [tab, setTab] = useState<"scheme" | "deeds">("scheme");
+  const at = row && (tab === "scheme" || !room) ? "scheme" : "deeds";
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-card">
-      <Head cube={<Cube name={row.name} color={row.color} state={row.state} size={22} />} title={row.alias || row.name} badge={row.version} {...frame} />
+      <Head cube={<Cube name={agent.name} color={agent.color} state={room?.running ? "working" : (row?.state ?? "idle")} size={22} />} title={agent.title} badge={row?.version} {...frame} />
+      {row && room && (
+        <div className="shrink-0 px-4 pt-4">
+          <SegmentedControl
+            fullWidth
+            label={agent.title}
+            value={at}
+            onValueChange={(v) => setTab(v as "scheme" | "deeds")}
+            options={[
+              { value: "scheme", label: t.ws.scheme },
+              { value: "deeds", label: t.ws.deeds },
+            ]}
+          />
+        </div>
+      )}
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6 [scrollbar-width:none]">
-        {s === "failed" ? (
+        {at === "deeds" ? (
+          <Deeds room={room} />
+        ) : s === "failed" ? (
           <p className="py-10 text-center text-[13px] text-faint">{t.ws.noScheme}</p>
         ) : (
-          s && <Crew key={`${s.topo.digest}:${frame.wide}`} agent={row} topo={s.topo} nodes={s.nodes} access={s.access} column={!frame.wide} />
+          s && row && <Crew key={`${s.topo.digest}:${frame.wide}`} agent={row} topo={s.topo} nodes={s.nodes} access={s.access} column={!frame.wide} />
         )}
       </div>
+    </div>
+  );
+}
+
+// The calls the agent made in the thread, as its answers report them.
+function Deeds({ room }: { room?: Room }) {
+  const t = useT();
+  const calls = (room?.messages ?? []).flatMap((m) => (m.parts ?? []).flatMap((p) => (p.type === "tool-call" ? [{ ...p, key: `${m.seq}:${p.id}`, live: m.status === "running" }] : [])));
+  if (!calls.length)
+    return (
+      <div className="px-4 py-10 text-center text-[13px]">
+        <p className="font-medium text-muted-foreground">{t.ws.noDeeds}</p>
+        <p className="mt-1 text-faint">{t.ws.noDeedsHint}</p>
+      </div>
+    );
+  const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+  return (
+    <div className="space-y-1">
+      {calls.map((c) => (
+        <ToolCall
+          key={c.key}
+          icon={<Wrench size={13} />}
+          title={c.tool}
+          status={c.state === "output-error" ? "error" : c.state === "output-available" ? "done" : c.live ? "running" : "skipped"}
+          message={c.state === "output-error" ? c.error : undefined}
+          input={Object.fromEntries(Object.entries((c.input ?? {}) as Record<string, unknown>).map(([k, v]) => [k, show(v)]))}
+          output={c.output !== undefined ? <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{show(c.output)}</pre> : undefined}
+          outputText={c.output !== undefined ? show(c.output) : undefined}
+        />
+      ))}
     </div>
   );
 }

@@ -1,6 +1,7 @@
 import { Check, CircleDashed, RefreshCw } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "../arc/button/button";
+import { Approval } from "../blocks/Approval";
 import { Collapse } from "../blocks/Collapse";
 import { PublishIntegrations } from "../PublishIntegrations";
 import { formatDateTime, useT } from "@/i18n";
@@ -149,6 +150,24 @@ export function Confirm({ d }: { d: Draft }) {
           </div>
         </div>
       )}
+    </Collapse>
+  );
+}
+
+// Approvals are the actions of the talk that wait for a person, a card each over the prompt box.
+export function Approvals({ d }: { d: Draft }) {
+  const t = useT();
+  const [last, setLast] = useState(d.waits);
+  useEffect(() => {
+    if (d.waits.length) setLast(d.waits);
+  }, [d.waits]);
+  return (
+    <Collapse open={d.waits.length > 0}>
+      <div className="mx-auto w-full max-w-[680px] space-y-2 pb-4">
+        {(d.waits.length ? d.waits : last).map((w) => (
+          <Approval key={w.id} wait={w} why={d.reading || w.distinct ? t.blocks.approveOther : w.approvers?.length && !w.approvers.includes("owner") ? t.canvas.confirmWaiting(w.approvers.join(", ")) : undefined} onAnswer={(yes) => answerWait(w, yes)} />
+        ))}
+      </div>
     </Collapse>
   );
 }

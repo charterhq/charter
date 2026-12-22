@@ -490,7 +490,14 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		out := outcome{next: Recording}
 		if r.Env.Conversation != nil {
 			text := answerText(m.Text, r.Output)
-			out.apply = func(ctx context.Context, tx pgx.Tx) error { return saveAgentMessage(ctx, tx, r, text) }
+			var deeds []Part
+			if r.quiet() {
+				var err error
+				if deeds, err = e.actionPart(ctx, r); err != nil {
+					return outcome{}, err
+				}
+			}
+			out.apply = func(ctx context.Context, tx pgx.Tx) error { return saveAgentMessage(ctx, tx, r, text, deeds...) }
 		}
 		if r.quiet() {
 			return out, nil // people read the answer where they asked

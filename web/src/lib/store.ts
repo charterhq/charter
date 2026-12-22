@@ -30,11 +30,13 @@ import {
   resolveDraft,
   type AgentDraft,
   type Builder,
+  type ChatAgent,
   type ChatDraft,
   type ChatList,
   type ChatTalk,
   type ObjectView,
   type Stage,
+  type TalkView,
   type Artifact,
   type ObjectAction,
   type ObjectLabels,
@@ -87,6 +89,10 @@ export type Draft = {
   admin?: boolean;
   noOrg?: boolean;
   id: string;
+  // A talk with this agent is open, or the place of a new one (no room): there is no object then.
+  talking?: string;
+  // the talk of another person, open to an administrator to read: opened_by
+  reading?: string;
   // the agent the object belongs to: the builder for a draft, another one for an object opened to answer
   agent: string;
   name: string;
@@ -127,8 +133,10 @@ export type Draft = {
   drafts: ChatDraft[];
   talks: ChatTalk[];
   next: string | null;
-  // The published agents the person sees.
+  // The published agents the person owns, or all of them for an administrator.
   agents: AgentRow[];
+  // The agents the person sees in the chat, with those of others who let the person in.
+  places: ChatAgent[];
 };
 
 const empty: Draft = {
@@ -159,12 +167,23 @@ const empty: Draft = {
   talks: [],
   next: null,
   agents: [],
+  places: [],
+  // named, so that a screen set to empty keeps nothing of the last one
+  switching: false,
+  talking: undefined,
+  reading: undefined,
+  schema: undefined,
+  work: undefined,
+  moving: undefined,
+  lastFilled: undefined,
+  focus: undefined,
+  words: undefined,
 };
 
 // fresh is an empty screen for the same person: nothing of the last draft stays but who they are and the list.
 const fresh = (): Draft => ({
   ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg,
-  builder: state.builder, drafts: state.drafts, talks: state.talks, next: state.next, agents: state.agents,
+  builder: state.builder, drafts: state.drafts, talks: state.talks, next: state.next, agents: state.agents, places: state.places,
 });
 
 let state: Draft = empty;
@@ -253,9 +272,18 @@ function newRoom(c: Conversation): Room {
 
 let unsubscribe: (() => void) | undefined;
 
+// pathOf is where the calls about a room go: a conversation about the object, or a talk.
+const pathOf = (object: string, room: string) => (object ? `/objects/${object}` : "") + `/conversations/${room}`;
+
 // messagesOf reads the messages of a conversation.
-const messagesOf = (object: string, room: string) =>
-  api<{ messages: Message[] }>("GET", `/objects/${object}/conversations/${room}/messages?limit=200`).then((r) => r.messages);
+const messagesOf = (object: string, room: string) => api<{ messages: Message[] }>("GET", `${pathOf(object, room)}/messages?limit=200`).then((r) => r.messages);
+
+// arrived takes the messages of a room that opens. An answer under way: its events before the snapshot are gone.
+function arrived(r: Room, messages: Message[]): Room {
+  const said = messages.at(-1);
+  const running = said?.status === "running" || (said?.role === "user" && state.talks.some((c) => c.id === r.id && c.running));
+  return { ...r, loaded: true, running, messages: merge(messages, r.messages) };
+}
 
 // load reads the snapshot of an object and the messages of its open conversation, puts them on screen
 // in one step and follows its events from there. Until then the screen keeps what it shows (another
@@ -279,10 +307,7 @@ async function load(id: string, asked?: string) {
   if (open && !open.loaded) {
     const messages = await messagesOf(o.id, room).catch(() => undefined);
     if (n !== loads) return;
-    // an answer under way when the thread opens: its events before the snapshot are gone
-    const said = messages?.at(-1);
-    const running = said?.status === "running" || (said?.role === "user" && state.talks.some((c) => c.id === room && c.running));
-    if (messages) ready = rooms.map((r) => (r.id === room ? { ...r, loaded: true, running, messages: merge(messages, r.messages) } : r));
+    if (messages) ready = rooms.map((r) => (r.id === room ? arrived(r, messages) : r));
   }
   unsubscribe?.();
   // another draft starts clean: nothing of the last one stays but the person and the list
@@ -290,12 +315,67 @@ async function load(id: string, asked?: string) {
   remember(o.id, room);
   const own = o.agent === state.builder?.agent;
   rememberRecent(state.me, { kind: own ? "draft" : "object", id: o.id, title: o.title, subtitle: own ? undefined : o.agent });
-  unsubscribe = subscribe(o.id, o.last_seq, {
+  unsubscribe = subscribe(`/objects/${o.id}`, o.last_seq, {
     event: apply,
     reset: () => void load(o.id).catch(fail),
     status: (live) => draft.set({ live }),
   });
   if (open && !ready.find((r) => r.id === room)?.loaded) await selectRoom(room);
+}
+
+// placeOf is where the person talks to an agent; talks says whether there is anything to say to it here at
+// all: a paused one has its thread, closed for a while.
+export const placeOf = (d: Draft, agent: string) => d.places.find((a) => a.name === agent);
+export const talks = (d: Draft, agent: string) => {
+  const p = placeOf(d, agent);
+  return !!p && p.talk.closed !== "no_talk" && p.talk.closed !== "object";
+};
+
+// openTalk opens a talk with an agent, or without a room the place of a new one. The screen keeps what it
+// shows until the talk is read, as with a draft.
+export async function openTalk(agent?: string, room?: string) {
+  const n = ++loads;
+  let open: Partial<Draft> = { agent, talking: agent, live: true };
+  let after = 0;
+  if (room) {
+    if (state.status === "ready" || state.status === "empty") draft.set({ switching: true });
+    try {
+      const v = await api<TalkView>("GET", `/conversations/${room}`);
+      if (n !== loads) return;
+      const messages = await messagesOf("", room);
+      if (n !== loads) return;
+      const r = arrived({ id: v.id, title: v.title, messages: [], loaded: false, running: false }, messages);
+      const waiting = v.waits.length > 0;
+      open = { agent: v.agent, talking: v.agent, reading: v.own ? undefined : v.opened_by, waits: v.waits, room: v.id,
+        rooms: [{ ...r, running: v.running, run: v.running ? { phase: waiting ? "waiting" : "running" } : undefined }] };
+      after = v.last_seq;
+    } catch (e) {
+      if (n !== loads) return;
+      if (e instanceof ApiError && e.status === 401) return fail(e);
+      draft.set({ switching: false, notice: e instanceof Error ? e.message : String(e) });
+      if (state.status === "loading") throw e;
+      return;
+    }
+  }
+  unsubscribe?.();
+  unsubscribe = undefined;
+  draft.set({ ...fresh(), ...open, status: "ready" });
+  setParams({ [DRAFT_PARAM]: null, [THREAD_PARAM]: room ?? null, agent: room ? null : (agent ?? null) }, !room);
+  if (room)
+    unsubscribe = subscribe(`/conversations/${room}`, after, {
+      event: apply,
+      reset: () => void openTalk(undefined, room).catch(fail),
+      status: (live) => draft.set({ live }),
+    });
+}
+
+// stopTalk cuts the answer under way.
+export async function stopTalk() {
+  try {
+    await api("POST", `/conversations/${state.room}/stop`);
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
 }
 
 onEntitlementDenied(() => void loadEntitlements());
@@ -352,6 +432,16 @@ async function start() {
     await Promise.race([named, new Promise((r) => setTimeout(r, 1200))]);
     const asked = param(DRAFT_PARAM);
     if (asked === NEW) return showNew();
+    const [thread, agent] = [param(THREAD_PARAM), param("view") ? null : param("agent")];
+    if (!asked && thread)
+      try {
+        return await openTalk(undefined, thread);
+      } catch (e) {
+        // a talk that is gone or of someone else: the last one opens instead
+        if (!(e instanceof ApiError) || e.status !== 404) throw e;
+        draft.set({ notice: undefined });
+      }
+    if (!asked && agent && talks(state, agent)) return await openTalk(agent);
     if (asked) {
       try {
         await load(asked, param(THREAD_PARAM) ?? undefined);
@@ -363,10 +453,13 @@ async function start() {
         forget(state.me, "draft", asked);
       }
     }
-    const last = state.talks[0];
-    if (last) await load(last.object, last.id);
+    const last = [...state.talks].sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+    if (last?.object) await load(last.object, last.id);
+    else if (last) await openTalk(undefined, last.id);
     else if (state.drafts[0]) await load(state.drafts[0].id);
     else showNew();
+    // the page of an agent nobody talks to stands over what was opened last
+    if (agent) setParams({ agent });
   } catch (e) {
     fail(e);
   }
@@ -398,7 +491,7 @@ function changed(patch: Partial<Draft>) {
 // refreshChat reads the list again, as many drafts as are shown.
 export async function refreshChat() {
   const list = await api<ChatList>("GET", `/chat?limit=${Math.min(200, Math.max(50, state.drafts.length))}`);
-  changed({ builder: list.builder, drafts: list.drafts, talks: list.conversations, next: list.next });
+  changed({ builder: list.builder, drafts: list.drafts, talks: list.conversations, places: list.agents, next: list.next });
 }
 
 // moreChat adds the next page of drafts.
@@ -408,7 +501,7 @@ export async function moreChat() {
   draft.set((d) => {
     const had = new Set(d.drafts.map((x) => x.id));
     const more = list.drafts.filter((x) => !had.has(x.id));
-    return { drafts: [...d.drafts, ...more], talks: [...d.talks, ...list.conversations.filter((c) => !had.has(c.object))], next: list.next };
+    return { drafts: [...d.drafts, ...more], talks: [...d.talks, ...list.conversations.filter((c) => !c.object || !had.has(c.object))], next: list.next };
   });
 }
 
@@ -465,8 +558,14 @@ export async function openDraft(id: string | (() => Promise<string>), room?: str
 // The draft named in the address opens when the address changes (a wait or an object opened from
 // another section, Back), the same way the list opens one.
 let followed = false;
-export function followAddress(asked: string | null, room: string | null) {
-  if (!followed || !asked || state.starting || (state.status !== "ready" && state.status !== "empty")) return;
+export function followAddress(asked: string | null, room: string | null, agent: string | null) {
+  if (!followed || state.starting || (state.status !== "ready" && state.status !== "empty")) return;
+  if (!asked) {
+    if (room) {
+      if (!state.talking || room !== state.room) void openTalk(undefined, room);
+    } else if (agent && talks(state, agent) && (state.talking !== agent || state.room)) void openTalk(agent);
+    return;
+  }
   if (asked === NEW) {
     if (state.status === "ready") showNew();
   } else if (asked !== state.id || state.status === "empty") void openDraft(asked, room ?? undefined);
@@ -503,6 +602,7 @@ let begun: Begun | undefined;
 // when it did not: the notice says why, and the words stay where they were typed.
 export async function startThread(text: string, items: Attached[] = []): Promise<boolean> {
   if (state.starting) return false;
+  if (state.talking) return startTalk(state.talking, text);
   const target = state.status === "ready" ? state.id : "";
   if (begun?.target !== target) begun = { target, object: target || undefined, message: crypto.randomUUID(), parts: new Map() };
   const b = begun!;
@@ -534,6 +634,27 @@ export async function startThread(text: string, items: Attached[] = []): Promise
   return true;
 }
 
+// startTalk sends the first message of a talk, which makes it; sent again after a failure, it is the same
+// message to the core.
+let first: { agent: string; text: string; id: string } | undefined;
+async function startTalk(agent: string, text: string): Promise<boolean> {
+  if (first?.agent !== agent || first.text !== text) first = { agent, text, id: crypto.randomUUID() };
+  draft.set({ starting: true });
+  let id: string;
+  try {
+    id = (await api<{ conversation: { id: string } }>("POST", `/agents/${encodeURIComponent(agent)}/conversations`, { message_id: first.id, text })).conversation.id;
+  } catch (e) {
+    draft.set({ starting: false, notice: e instanceof Error ? e.message : String(e) });
+    void refreshChat().catch(() => undefined); // it may have been paused or taken away meanwhile
+    return false;
+  }
+  first = undefined;
+  await refreshChat().catch(() => undefined);
+  if (state.talking === agent && !state.room) await openTalk(undefined, id).catch(fail);
+  draft.set({ starting: false });
+  return true;
+}
+
 // archiveDraft sends the open draft to the archive and opens the next newest, or the place of a new one.
 export async function archiveDraft() {
   const id = state.id;
@@ -552,13 +673,14 @@ export async function archiveDraft() {
 export async function archiveRoom() {
   const [object, room] = [state.id, state.room];
   try {
-    await api("PATCH", `/objects/${object}/conversations/${room}`, { archived: true });
+    await api("PATCH", pathOf(object, room), { archived: true });
   } catch (e) {
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
     return;
   }
   draft.set((d) => ({ rooms: d.rooms.filter((r) => r.id !== room), talks: d.talks.filter((c) => c.id !== room) }));
-  if (state.id === object) await openThread(object, state.rooms[0]?.id);
+  if (state.talking && !object) await openTalk(state.talking, state.talks.find((c) => c.agent === state.talking)?.id);
+  else if (state.id === object) await openThread(object, state.rooms[0]?.id);
 }
 
 // selectRoom switches to a room once its messages are here: until then the last room stays on screen.
@@ -607,12 +729,12 @@ export async function say(roomId: string, text: string, sent: SentPart[] = [], s
   const room = state.rooms.find((r) => r.id === roomId);
   updateRoom(roomId, (r) => ({ messages: [...r.messages, mine], running: true, run: { phase: "sending" } }));
   try {
-    await api("POST", `/objects/${state.id}/conversations/${roomId}/messages`, sent.length ? { message_id: id, text, parts: sent } : { message_id: id, text });
+    await api("POST", `${pathOf(state.id, roomId)}/messages`, sent.length ? { message_id: id, text, parts: sent } : { message_id: id, text });
     const first = text || shown.map((p) => (p.type === "file" ? p.name : p.type === "link" ? p.url : "")).find(Boolean) || "";
     if (room && !room.title && first) {
       const title = first.length > 38 ? first.slice(0, 38) + "…" : first;
       updateRoom(roomId, () => ({ title }));
-      void api("PATCH", `/objects/${state.id}/conversations/${roomId}`, { title }).catch(() => undefined);
+      void api("PATCH", pathOf(state.id, roomId), { title }).catch(() => undefined);
     }
     return true;
   } catch (e) {
@@ -642,6 +764,8 @@ export function refreshViews() {
 // changeAgent opens the draft of a published agent and the place of a new thread about it. The code of the
 // refusal when there is no draft: the screen says why where it was asked.
 export async function changeAgent(agent: string): Promise<string | undefined> {
+  const had = state.drafts.find((o) => o.agent === agent);
+  if (had) return void (await openThread(had.id));
   try {
     const d = await openAgentDraft(agent);
     await refreshChat().catch(() => undefined);
@@ -768,7 +892,7 @@ export async function rate(roomId: string, seq: number, value: "up" | "down" | u
     updateRoom(roomId, (r) => ({ messages: r.messages.map((m) => (m.seq === seq ? { ...m, rating: v } : m)) }));
   set(value);
   try {
-    await api("PUT", `/objects/${id}/conversations/${roomId}/messages/${seq}/rating`, { value: value ?? null });
+    await api("PUT", `${pathOf(id, roomId)}/messages/${seq}/rating`, { value: value ?? null });
   } catch (e) {
     set(before);
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
@@ -842,7 +966,7 @@ function apply(e: ObjectEvent) {
           running: d.state !== "done",
           run: { id: d.run_id, phase: d.state, status: d.status, error: d.error },
         }));
-      if (d.state === "done" && d.status && d.status !== "ok" && d.conversation) {
+      if (d.state === "done" && d.status && d.status !== "ok" && d.status !== "cancelled" && d.conversation) {
         addMessage({
           seq: 0,
           conversation: d.conversation,

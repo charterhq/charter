@@ -2,6 +2,9 @@ package run_test
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
+	"sync"
 	"testing"
 	"time"
 
@@ -38,7 +41,7 @@ func TestStopTalk(t *testing.T) {
 		t.Fatal(err)
 	}
 	waitFor(t, "the model", func() bool { return model.CallCount() == 1 })
-	if v, err := eng.Talk(ctx, id); err != nil || !v.Running || v.Title != "a long question" {
+	if v, err := eng.Talk(ctx, people["alice"], id); err != nil || !v.Running || v.Title != "a long question" {
 		t.Fatalf("the talk: %+v %v", v, err)
 	}
 	if n, err := eng.StopTalk(ctx, id, as("alice")); err != nil || n != 1 {
@@ -51,7 +54,7 @@ func TestStopTalk(t *testing.T) {
 		t.Fatalf("a stop of nothing: %d, %v", n, err)
 	}
 	ms, err := eng.TalkMessages(ctx, id, run.MessagePage{})
-	if err != nil || len(ms) != 2 || ms[1].Status != "failed" {
+	if err != nil || len(ms) != 2 || ms[1].Status != "stopped" {
 		t.Fatalf("messages %+v %v", ms, err)
 	}
 	r, _, _, err = eng.SayTalk(ctx, alice, id, talker("alice"), "m2", "a short one")
@@ -98,7 +101,33 @@ func TestTalkRetention(t *testing.T) {
 			t.Errorf("talk %d: %d events, %v", i, len(evs), err)
 		}
 	}
-	if v, err := eng.Talk(ctx, ids[0]); err != nil || v.ArchivedAt == nil || v.Title != "" {
+	if v, err := eng.Talk(ctx, people["alice"], ids[0]); err != nil || v.ArchivedAt == nil || v.Title != "" {
 		t.Errorf("the old talk: %+v %v", v, err)
 	}
+}
+
+// A stop finds a run at any moment: between its steps, as a step opens, after its end.
+func TestStopTalkAnyMoment(t *testing.T) {
+	pool := newDB(t)
+	talkAgent(t, pool)
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"reply":"hello"}`}})
+	ctx, alice := tenant.Background(), access.ForAccount(people["alice"])
+	var wg sync.WaitGroup
+	for i := range 24 {
+		wg.Go(func() {
+			id, r, _, _, err := eng.StartTalk(ctx, alice, "alert-triage", talker("alice"), fmt.Sprint(i), "hello")
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			time.Sleep(time.Duration(i) * 12 * time.Millisecond)
+			if _, err := eng.StopTalk(ctx, id, as("alice")); err != nil && !errors.Is(err, run.ErrRunActing) {
+				t.Errorf("stop %d: %v", i, err)
+			}
+			if st := waitDone(t, pool, r); st != run.StatusOK && st != run.StatusCancelled {
+				t.Errorf("talk %d: %s", i, st)
+			}
+		})
+	}
+	wg.Wait()
 }

@@ -87,7 +87,7 @@ func (s *Server) startTalk(w http.ResponseWriter, r *http.Request) {
 		s.objectErr(w, err)
 		return
 	}
-	t, err := s.Engine.Talk(r.Context(), id)
+	t, err := s.Engine.Talk(r.Context(), sc.Account(), id)
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -101,7 +101,7 @@ func (s *Server) startTalk(w http.ResponseWriter, r *http.Request) {
 
 // getTalk: GET /v1/conversations/{id} – the talk with its open waits; last_seq is where its stream goes on.
 func (s *Server) getTalk(w http.ResponseWriter, r *http.Request) {
-	t, err := s.Engine.Talk(r.Context(), chi.URLParam(r, "id"))
+	t, err := s.Engine.Talk(r.Context(), s.scope(r.Context()).Account(), chi.URLParam(r, "id"))
 	if err != nil {
 		s.objectErr(w, err)
 		return
@@ -118,7 +118,7 @@ func (s *Server) updateTalk(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req) {
 		return
 	}
-	t, err := s.Engine.UpdateTalk(r.Context(), chi.URLParam(r, "id"), req.Title, req.Archived)
+	t, err := s.Engine.UpdateTalk(r.Context(), s.scope(r.Context()).Account(), chi.URLParam(r, "id"), req.Title, req.Archived)
 	if err != nil {
 		s.objectErr(w, err)
 		return

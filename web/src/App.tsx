@@ -108,7 +108,8 @@ export default function App() {
   // a draft named in the address later (a wait or an object opened from another section) opens
   const askedDraft = search.get("draft");
   const askedThread = search.get("thread");
-  useEffect(() => followAddress(askedDraft, askedThread), [askedDraft, askedThread]);
+  const askedTalk = view === "builder" ? search.get("agent") : null;
+  useEffect(() => followAddress(askedDraft, askedThread, askedTalk), [askedDraft, askedThread, askedTalk]);
   // Coming to the chat for another draft (a wait or an object opened from Agents) is an entry into
   // the section: one loading screen until that draft is read, not the last draft for a moment.
   const [lastView, setLastView] = useState(view);
@@ -117,7 +118,7 @@ export default function App() {
     setLastView(view);
     setArrived(view === "builder");
   }
-  const otherDraft = !!askedDraft && askedDraft !== "new" && askedDraft !== d.id && d.status === "ready";
+  const otherDraft = d.status === "ready" && (askedDraft ? askedDraft !== "new" && askedDraft !== d.id : !!askedThread && askedThread !== d.room);
   if (arrived && !otherDraft) setArrived(false);
   const waitDraft = view === "builder" && arrived && otherDraft;
 
