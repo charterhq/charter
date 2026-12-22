@@ -3,6 +3,7 @@ package pkg
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"strings"
 	"time"
 
@@ -75,7 +76,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			Description:     s.Metadata.Description,
 			Level:           s.Spec.Level,
 			ModelClass:      p.Agent.Spec.Model.Class,
-			ModelParams:     p.Agent.Spec.Model.Params,
+			ModelParams:     modelParams(p.Agent.Spec.Model.Params, s.Spec.ModelParams),
 			Instructions:    p.Persona + "\n\n" + s.Instructions + skills,
 			InputSchema:     s.InputSchema,
 			OutputSchema:    s.OutputSchema,
@@ -234,5 +235,18 @@ func SkillInfos(skills []SkillFiles) []run.SkillInfo {
 		}
 		out = append(out, si)
 	}
+	return out
+}
+
+// modelParams are the parameters of the agent's model with those of the scenario over them.
+func modelParams(agent, scenario map[string]any) map[string]any {
+	if len(scenario) == 0 {
+		return agent
+	}
+	out := maps.Clone(agent)
+	if out == nil {
+		out = map[string]any{}
+	}
+	maps.Copy(out, scenario)
 	return out
 }

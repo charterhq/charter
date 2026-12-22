@@ -150,6 +150,11 @@
           ]
         },
         "outcomes": {"type": "array", "items": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}},
+        "model_params": {
+          "type": "object",
+          "minProperties": 1,
+          "description": "parameters of the model for this scenario, over spec.model.params of the agent"
+        },
         "action_outcome": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"},
         "action_input": {
           "type": "string",

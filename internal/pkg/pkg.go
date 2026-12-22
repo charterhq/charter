@@ -270,9 +270,12 @@ type ScenarioSpec struct {
 	OutputSchema string      `json:"output_schema"`
 	InputsFrom   []InputFrom `json:"inputs_from,omitempty"`
 	Instructions string      `json:"instructions"`
-	Tools        []string    `json:"tools,omitempty"`
-	Autonomy     string      `json:"autonomy"`
-	Action       string      `json:"action,omitempty"`
+	// ModelParams go over the parameters of the agent's model, key by key: scenarios of one agent may
+	// need different reasoning.
+	ModelParams map[string]any `json:"model_params,omitempty"`
+	Tools       []string       `json:"tools,omitempty"`
+	Autonomy    string         `json:"autonomy"`
+	Action      string         `json:"action,omitempty"`
 	// ActionInput names the output field that holds the action arguments; without the field in the
 	// output there is no action, only the answer. Empty means the whole output is the arguments.
 	ActionInput string    `json:"action_input,omitempty"`
