@@ -126,7 +126,7 @@ function layout(w: number, nIn: number, nOut: number): Geometry {
     };
   }
   // Narrow: inputs in a row on top, outputs in a row at the bottom, the edges run down.
-  const h = Math.round(clamp(1.08 * w, 410, 480));
+  const h = Math.round(clamp(0.72 * w, 340, 390));
   const cs = 84;
   const ch = 60;
   const c = { x: Math.round(w / 2), y: Math.round(h / 2) };
@@ -311,8 +311,8 @@ export function AgentFlow({ d, panel = false }: { d: Draft; panel?: boolean }) {
 
   // Not positioned on purpose: the card of a node anchors to the canvas frame, not to the scrolled content.
   return (
-    <div className="min-h-full">
-      <div className={cn("mx-auto w-full max-w-[880px] pb-10", panel ? "pt-1" : "pt-6 sm:px-4")}>
+    <div>
+      <div className={cn("mx-auto w-full max-w-[880px]", panel ? "pb-2" : "pb-10", panel ? "pt-1" : "pt-6 sm:px-4")}>
         <div ref={stage} className={cn("relative w-full", !flow && "hidden")} style={{ height: g?.h ?? 380 }}>
           {g && flow && (
             <div className="absolute inset-0 animate-[fade-in_.36s_var(--ease-standard)]">
@@ -393,12 +393,12 @@ export function AgentFlow({ d, panel = false }: { d: Draft; panel?: boolean }) {
         </div>
 
         {(shelf.length > 0 || notes.length > 0) && (
-          <fieldset className="mt-8 rounded-2xl border border-dashed border-border-strong/70 p-3 pt-1.5">
+          <fieldset className={cn("rounded-2xl border border-dashed border-border-strong/70 p-3 pt-1.5", panel ? "mt-5" : "mt-8")}>
             <legend className="flex items-center gap-1.5 px-1.5 text-[12px] font-medium text-faint">
               <FlaskConical size={12} aria-hidden />
               {t.graph.check}
             </legend>
-            <div className={cn("grid gap-2.5", !panel && "sm:grid-cols-2")}>
+            <div className={cn("grid gap-2.5", panel ? w >= 440 && "grid-cols-2" : "sm:grid-cols-2")}>
               {shelf.map((f) => (
                 <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => toggle(f.name)} />
               ))}

@@ -1,5 +1,5 @@
 import { Archive, ArrowUpRight, Copy, FlaskConical, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Wrench } from "lucide-react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Cube } from "../agents/Cube";
 import { usePoll } from "../agents/poll";
 import type { AgentRow } from "../agents/types";
@@ -116,6 +116,22 @@ export default function Workspace() {
   );
   const closedNow = isNew ? whyNot : d.reading ? t.ws.reading(d.reading) : talking && (!place ? t.ws.gone : place.talk.closed) ? (place ? t.ws.closed[place.talk.closed as "paused" | "stopped"] : t.ws.gone) : undefined;
 
+  // The columns change at once (workspace.css); the chat glides from where it stood, moved by the compositor.
+  const main = useRef<HTMLElement>(null);
+  const stood = useRef<DOMRect>(undefined);
+  useEffect(() => {
+    const ro = new ResizeObserver(() => (stood.current = main.current?.getBoundingClientRect()));
+    ro.observe(main.current!);
+    return () => ro.disconnect();
+  }, []);
+  useLayoutEffect(() => {
+    const was = stood.current;
+    const now = main.current?.getBoundingClientRect();
+    if (!was || !now || document.documentElement.classList.contains("reduce-motion") || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const dx = was.left + was.width / 2 - (now.left + now.width / 2);
+    if (Math.abs(dx) > 1) main.current!.lastElementChild?.animate([{ transform: `translateX(${dx}px)` }, { transform: "none" }], { duration: 300, easing: "cubic-bezier(0.22, 1, 0.36, 1)" });
+  }, [rail, shown, wide]);
+
   return (
     <div
       aria-busy={d.switching || undefined}
@@ -156,7 +172,7 @@ export default function Workspace() {
       </aside>
 
       {/* another draft being read: this one stays, dimmed after a beat, and the next one replaces it whole */}
-      <main className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card transition-opacity duration-200 max-md:rounded-none max-md:border-0", !rail && "md:ml-2", d.switching && "pointer-events-none opacity-60 delay-200")}>
+      <main ref={main} className={cn("flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card transition-opacity duration-200 max-md:rounded-none max-md:border-0", !rail && "md:ml-2", d.switching && "pointer-events-none opacity-60 delay-200")}>
         <header className="flex h-12 shrink-0 items-center gap-2 px-3">
           {!rail && (
             <button type="button" onClick={() => setRail(true)} aria-label={t.ws.showRail} title={t.ws.showRail} className={small}>

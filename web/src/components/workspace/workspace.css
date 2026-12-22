@@ -1,22 +1,34 @@
-/* The frame of the chat with agents: the list, the chat and the panel are columns of one grid. A column
-   opens and closes by its width, and what is inside keeps its own width, so nothing reflows on the way. */
+/* The frame of the chat with agents: the list, the chat and the panel are columns of one grid. The columns
+   take their new width at once and what moves is moved by the compositor: a width that changes frame by frame
+   lays the whole thread out again on each of them, and a long thread cannot do that sixty times a second. */
 .ws {
   --ws-ease: cubic-bezier(0.22, 1, 0.36, 1);
   --ws-rail: 272px;
   --ws-side: 0px;
+  /* half as wide again as a phone, while the chat keeps 600px beside it */
+  --ws-panel: clamp(376px, calc(100vw - 872px), 564px);
   display: grid;
   grid-template-columns: var(--ws-rail) minmax(0, 1fr) var(--ws-side);
-  transition: grid-template-columns 420ms var(--ws-ease);
 }
 .ws[data-rail="off"] { --ws-rail: 0px; }
-.ws[data-side="on"] { --ws-side: 376px; }
-/* the scheme takes the room, the chat keeps 420px beside it; the columns stay of one kind, so the change is
-   a move and not a jump (8px is the padding of the frame) */
+.ws[data-side="on"] { --ws-side: var(--ws-panel); }
+/* the scheme takes the room, the chat keeps 420px beside it (8px is the padding of the frame) */
 .ws[data-wide="on"] { --ws-side: calc(100vw - 428px); }
-.ws-rail, .ws-side { min-width: 0; overflow: hidden; transition: opacity 200ms ease, visibility 0s; }
+.ws-rail, .ws-side { min-width: 0; overflow: hidden; }
 .ws-rail > div { width: 272px; }
-.ws-side > div { min-width: 368px; }
-.ws[data-rail="off"] .ws-rail, .ws[data-side="off"] .ws-side { opacity: 0; visibility: hidden; transition: opacity 200ms ease, visibility 0s 420ms; }
+/* closed, the panel keeps its width: nothing in it is laid out for a column of no width */
+.ws-side > div { min-width: calc(var(--ws-panel) - 8px); }
+.ws[data-rail="off"] .ws-rail, .ws[data-side="off"] .ws-side { visibility: hidden; }
+@media (min-width: 768px) {
+  .ws[data-rail="on"] .ws-rail > div { animation: ws-from-left 300ms var(--ws-ease); }
+}
+@media (min-width: 1180px) {
+  .ws[data-side="on"] .ws-side > div { animation: ws-from-right 300ms var(--ws-ease); }
+  .ws[data-wide="on"] .ws-side > div { animation-name: ws-widen; }
+}
+@keyframes ws-from-left { from { opacity: 0; transform: translateX(-32px) } }
+@keyframes ws-from-right { from { opacity: 0; transform: translateX(48px) } }
+@keyframes ws-widen { from { opacity: 0; transform: translateX(64px) } }
 
 /* Too narrow for three columns: the panel comes over the chat, on a phone the list does too. */
 @media (max-width: 1179px) {
@@ -39,6 +51,13 @@
   .ws[data-rail="off"] .ws-rail { opacity: 1; transform: translateX(-100%); transition: transform 420ms var(--ws-ease), visibility 0s 420ms; }
   .ws-side { width: 100vw; padding: 0; }
 }
+
+/* A message off the screen is not laid out or painted until it comes near: a long thread costs what is seen of
+   it. Every message is laid out once first (.ws-still comes a moment after the thread), and that height holds
+   its place: by a guessed one the thread would jump as it is scrolled. The padding keeps rings and buttons at the
+   edge from being cut. */
+.ws-still .ws-msg { content-visibility: auto; }
+.ws-msg { contain-intrinsic-size: auto 180px; margin: -8px; padding: 8px; }
 
 /* a menu unrolls from the edge it hangs on */
 .ws-menu { animation: ws-unroll 380ms cubic-bezier(0.32, 0.72, 0, 1), fade-in 220ms ease-out; }
