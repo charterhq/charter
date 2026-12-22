@@ -101,16 +101,28 @@ func TestChecksSendTheAnswerBack(t *testing.T) {
 	}
 }
 
-// Two refused answers make the run invalid; the problems are in the journal.
-func TestChecksTwiceInvalid(t *testing.T) {
+// An answer may be corrected twice: a slip of the form does not take the correction the checks need.
+func TestSecondCorrection(t *testing.T) {
 	pool := newDB(t)
 	applyChecksAgent(t, pool)
-	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{okWithCritical, okWithCritical}})
+	model := &stub.Model{Outputs: []string{`{"other":1}`, okWithCritical, blockers}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	id := reviewRun(t, eng, "c3")
+	if status := waitDone(t, pool, id); status != run.StatusOK || model.CallCount() != 3 {
+		t.Fatalf("status %q, calls %d", status, model.CallCount())
+	}
+}
+
+// Three refused answers make the run invalid; the problems are in the journal.
+func TestChecksInvalid(t *testing.T) {
+	pool := newDB(t)
+	applyChecksAgent(t, pool)
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{okWithCritical, okWithCritical, okWithCritical}})
 	id := reviewRun(t, eng, "c2")
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {
 		t.Fatalf("status %q", status)
 	}
-	if evs := checksEvents(t, pool, id); len(evs) != 2 || len(evs[1].Problems) != 1 {
+	if evs := checksEvents(t, pool, id); len(evs) != 3 || len(evs[2].Problems) != 1 {
 		t.Fatalf("check events %+v", evs)
 	}
 }
@@ -184,7 +196,7 @@ func TestActionRender(t *testing.T) {
 // An evaluation checks the result as a live run does, sends the rejected answer back and draws the
 // action fields.
 func TestEvaluateChecks(t *testing.T) {
-	model := &stub.Model{Outputs: []string{okWithCritical, okWithCritical}}
+	model := &stub.Model{Outputs: []string{okWithCritical, okWithCritical, okWithCritical}}
 	drv, _, _, _ := stub.Set(model)
 	eng, err := run.New(newDB(t), drv, run.Config{})
 	if err != nil {
@@ -196,7 +208,7 @@ func TestEvaluateChecks(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Attempts != 2 || res.Problem != "verdict must be blockers" || !sameJSON(model.Rejected[1], okWithCritical) {
+	if res.Attempts != 3 || res.Problem != "verdict must be blockers" || !sameJSON(model.Rejected[1], okWithCritical) {
 		t.Fatalf("eval %+v, rejected %q", res, model.Rejected)
 	}
 

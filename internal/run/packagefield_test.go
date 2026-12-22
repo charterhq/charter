@@ -40,7 +40,7 @@ func packageItems(files []run.PublishFile) []map[string]any {
 var badPackage = `[{"id":"f1","path":"agent.yml","content":"kind: Agent\nmetadata: {name: x}"}]`
 
 // A field marked as a package is checked as a package whenever people or the model write it: a broken
-// package is refused, the model gets the problems once more; a draft that held a broken package
+// package is refused, the model gets the problems back; a draft that held a broken package
 // before the mark still takes edits of its other fields.
 func TestPackageField(t *testing.T) {
 	pool := newDB(t)
@@ -49,6 +49,7 @@ func TestPackageField(t *testing.T) {
 	model := &stub.Model{Outputs: []string{
 		`{"reply":"built","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
 		`{"reply":"built again","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
+		`{"reply":"built once more","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
 		`{"reply":"fixed","state_ops":[{"op":"set","field":"work","value":"sort tickets"}]}`,
 	}}
 	eng := startPublisherWith(t, pool, model)
@@ -68,7 +69,7 @@ func TestPackageField(t *testing.T) {
 		t.Fatalf("a package that loads: %v", err)
 	}
 
-	// the model writes a broken package twice: the run is invalid and the state keeps the good one
+	// the model writes a broken package three times: the run is invalid and the state keeps the good one
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	runID, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "build it", run.Attachments{})
 	if err != nil {
@@ -96,17 +97,18 @@ func TestPackageField(t *testing.T) {
 	scn.Object = &run.ScenarioObject{Writes: []string{"package"}}
 	model.Outputs = append(model.Outputs,
 		`{"reply":"x","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
+		`{"reply":"x","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`,
 		`{"reply":"x","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"agent.yml","content":"kind: Agent"}}]}`)
 	res, err := eng.Evaluate(ctx, "alert-triage", scn, nil, nil, json.RawMessage(`{"object":{"state":{}}}`),
 		run.EvalOptions{ObjectSchema: json.RawMessage(packageSchema)})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Attempts != 2 || !strings.Contains(res.Problem, "state after state_ops: package:") {
+	if res.Attempts != 3 || !strings.Contains(res.Problem, "state after state_ops: package:") {
 		t.Fatalf("a case with a broken package: %+v", res)
 	}
 	// operations that do not parse fail the case, as they make a run invalid
-	model.Outputs = append(model.Outputs, `{"reply":"x","state_ops":"put the package"}`, `{"reply":"x","state_ops":"put the package"}`)
+	model.Outputs = append(model.Outputs, `{"reply":"x","state_ops":"put the package"}`, `{"reply":"x","state_ops":"put the package"}`, `{"reply":"x","state_ops":"put the package"}`)
 	res, err = eng.Evaluate(ctx, "alert-triage", scn, nil, nil, json.RawMessage(`{"object":{"state":{}}}`),
 		run.EvalOptions{ObjectSchema: json.RawMessage(packageSchema)})
 	if err != nil {

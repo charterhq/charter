@@ -666,7 +666,12 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}}, nil
 }
 
-// validate checks the output against the scenario schema; one retry with feedback.
+// maxAnswers is how many answers a run may give before it is invalid: the first and two corrected ones.
+// A slip of the form takes one, what the checks of the result find takes the other.
+const maxAnswers = 3
+
+// validate checks the output against the scenario schema; an answer that fails goes back to the model
+// with what is wrong, up to maxAnswers.
 // With an object, the model's state_ops must fit its schema too, and they are saved here: a run with
 // an approval or one that is cancelled never reaches step 9, the state must not wait for it.
 func (e *Engine) validate(ctx context.Context, r runRow) outcome {
@@ -706,7 +711,8 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 			return err
 		}}
 	}
-	if len(r.Error) >= len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
+	// every answer enters this stage once, whatever the attempts of the job
+	if r.StageEntry >= maxAnswers {
 		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}
 	}
 	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}

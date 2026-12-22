@@ -99,7 +99,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		return res, err
 	}
 	req.Instructions = outcomeInstructions(scn, prompt)
-	for res.Attempts < 2 {
+	for res.Attempts < maxAnswers {
 		res.Attempts++
 		out, err := e.drv.Model.Run(ctx, req)
 		if err != nil {

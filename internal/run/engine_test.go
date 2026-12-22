@@ -305,7 +305,7 @@ func TestValidationInvalid(t *testing.T) {
 	if status := waitDone(t, pool, id); status != run.StatusInvalid {
 		t.Fatalf("status %q", status)
 	}
-	if model.CallCount() != 2 || ch.PostCount() != 0 {
+	if model.CallCount() != 3 || ch.PostCount() != 0 {
 		t.Fatalf("model=%d posts=%d", model.CallCount(), ch.PostCount())
 	}
 }

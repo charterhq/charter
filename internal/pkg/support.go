@@ -104,7 +104,7 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.triggers.schedule", Executed, ""},
 	{"Scenario", "spec.level", Executed, "level 1 cannot use tools"},
 	{"Scenario", "spec.input_schema", Executed, "the input is checked before the model"},
-	{"Scenario", "spec.output_schema", Executed, "one retry with the validation error"},
+	{"Scenario", "spec.output_schema", Executed, "up to two corrections with the validation error"},
 	{"Scenario", "spec.inputs_from", Unsupported, "no inputs from other scenarios"},
 	{"Scenario", "spec.instructions", Executed, ""},
 	{"Scenario", "spec.tools", Executed, ""},
