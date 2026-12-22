@@ -115,6 +115,11 @@ func (e *Engine) GrantConnection(ctx context.Context, agent, connection string, 
 	if _, ok := p.Connections[connection]; !ok {
 		return ConnVersion{}, fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
 	}
+	before, err := ConnectionVersion(ctx, tx, agent, connection)
+	if err != nil {
+		return ConnVersion{}, err
+	}
+	was := before.Mode
 	if err := writeGrant(ctx, tx, agent, connection, id, req.Mode, req.ReplyRedirect, SurfaceOf(p, connection), by, true); err != nil {
 		return ConnVersion{}, err
 	}
@@ -122,26 +127,44 @@ func (e *Engine) GrantConnection(ctx context.Context, agent, connection string, 
 	if err != nil {
 		return ConnVersion{}, err
 	}
-	return cv, tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return ConnVersion{}, err
+	}
+	if was == EffActive && cv.Mode != EffActive {
+		_, err = e.cutLive(ctx, agent, connection, by)
+	}
+	return cv, err
+}
+
+// cutLive ends what the live runs of a connection that is live no more would still do: the runs asking
+// the model now are cut, open approvals closed. A run between its steps ends at its next one; a call
+// already sent to another system is not taken back. It returns how many approvals it closed.
+func (e *Engine) cutLive(ctx context.Context, agent, connection string, by audit.Actor) (int, error) {
+	if _, err := e.cancelRunning(ctx, []string{agent}, connection, by, "the connection is no longer live", true); err != nil {
+		return 0, err
+	}
+	return e.CancelWaits(ctx, agent, connection, by.Name)
 }
 
 // ErrBadGrant means the grant asked for is not one.
 var ErrBadGrant = errors.New("bad grant")
 
 // RevokeConnection takes the grant of a connection away: it runs in shadow on the journal only, and
-// its open waits are closed as after a switch. It returns how many waits it closed.
+// its runs asking the model are cut and its
+// open waits are closed as after a switch. It returns how many waits it closed.
 func (e *Engine) RevokeConnection(ctx context.Context, agent, connection string, by audit.Actor) (int, error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	tag, err := tx.Exec(ctx, `DELETE FROM connection_live WHERE agent = $1 AND connection = $2`, agent, connection)
+	var mode string
+	err = tx.QueryRow(ctx, `DELETE FROM connection_live WHERE agent = $1 AND connection = $2 RETURNING mode`, agent, connection).Scan(&mode)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, ErrNoGrant
+	}
 	if err != nil {
 		return 0, err
-	}
-	if tag.RowsAffected() == 0 {
-		return 0, ErrNoGrant
 	}
 	if err := audit.Write(ctx, tx, by.Entry(audit.ConnectionRevoke, agent, map[string]any{"connection": connection})); err != nil {
 		return 0, err
@@ -149,7 +172,10 @@ func (e *Engine) RevokeConnection(ctx context.Context, agent, connection string,
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
-	return e.CancelWaits(ctx, agent, connection, by.Name)
+	if mode != GrantLive {
+		return e.CancelWaits(ctx, agent, connection, by.Name) // runs in shadow go on: they do nothing outside
+	}
+	return e.cutLive(ctx, agent, connection, by)
 }
 
 // ConnectionState is a connection of an agent as the platform and its owner see it: what the latest

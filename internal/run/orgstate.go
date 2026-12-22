@@ -69,7 +69,7 @@ func (e *Engine) StopOrg(ctx context.Context, org uuid.UUID, reason string) (int
 		return 0, err
 	}
 	why := "organization stopped" + because(reason)
-	n, err := e.cancelRunning(ctx, agents, "", orgActor, why)
+	n, err := e.cancelRunning(ctx, agents, "", orgActor, why, false)
 	if err != nil {
 		return n, err
 	}

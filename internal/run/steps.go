@@ -437,6 +437,9 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		} else if off != "" {
 			return outcome{next: Recording, status: StatusSuspended, errText: "agent switched off before the model: " + off}, nil
 		}
+		if out, lost, err := e.noLongerLive(ctx, r, " before the model"); err != nil || lost {
+			return out, err
+		}
 		return e.model(ctx, r, w)
 	case Validating:
 		return e.validate(ctx, r), nil
@@ -482,6 +485,14 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 	case Executing:
 		return e.execute(ctx, r, w)
 	case Responding:
+		// taken out of the live mode meanwhile, the agent says nothing more, but for what it has done
+		if done, err := e.acted(ctx, r); err != nil {
+			return outcome{}, err
+		} else if !done {
+			if out, lost, err := e.noLongerLive(ctx, r, " before the answer"); err != nil || lost {
+				return out, err
+			}
+		}
 		m, parts := e.answerParts(r)
 		if om, oparts, ok, err := e.outcomeMessage(ctx, r); err != nil {
 			return outcome{}, err
@@ -567,11 +578,23 @@ func (e *Engine) suspended(ctx context.Context, r runRow, when string, begun boo
 		}
 		return outcome{next: Recording, status: StatusSuspended, errText: what + when + ": " + off}, true, nil
 	}
+	return e.noLongerLive(ctx, r, when)
+}
+
+// noLongerLive ends a live run whose connection lost its live mode since the run was accepted.
+func (e *Engine) noLongerLive(ctx context.Context, r runRow, when string) (outcome, bool, error) {
 	lost, err := grantLost(ctx, e.pool, r.Agent, r.Connection, r.Env.Shadow)
 	if err != nil || !lost {
 		return outcome{}, false, err
 	}
 	return outcome{next: Recording, status: StatusSuspended, errText: "the connection is no longer live" + when}, true, nil
+}
+
+// acted says whether the run called its action: its answer then tells people what was done.
+func (e *Engine) acted(ctx context.Context, r runRow) (bool, error) {
+	var yes bool
+	err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)`, r.ID).Scan(&yes)
+	return yes, err
 }
 
 // grantLost says a live run's connection is no longer live: the grant was revoked or turned to
@@ -1098,6 +1121,13 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
 	} else {
 		s.Declared = declaredTools(r.Scn.Tools)
+		if !r.Env.Shadow {
+			// the loop of a model goes on for minutes: the live mode may be gone before its next call
+			s.Live = func(ctx context.Context) (bool, error) {
+				lost, err := grantLost(ctx, e.pool, r.Agent, r.Connection, false)
+				return !lost, err
+			}
+		}
 	}
 	return s
 }

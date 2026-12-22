@@ -895,16 +895,18 @@ func (e *Engine) cancelWait(ctx context.Context, tx pgx.Tx, waitID string, runID
 // call. What waits in the queue ends at that gate with no call; what acts or answers finishes (015).
 // A run that moved past the cut meanwhile is skipped. It returns how many were cut.
 func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, who audit.Actor, reason string) (int, error) {
-	return e.cancelRunning(ctx, []string{agent}, connection, who, "agent stopped: "+reason)
+	return e.cancelRunning(ctx, []string{agent}, connection, who, "agent stopped: "+reason, false)
 }
 
-// cancelRunning is CancelRunning for a set of agents in one query; why is the reason in the journal.
-func (e *Engine) cancelRunning(ctx context.Context, agents []string, connection string, who audit.Actor, why string) (int, error) {
+// cancelRunning is CancelRunning for a set of agents in one query; why is the reason in the journal. live
+// leaves the runs in shadow alone: a talk of an owner may be in shadow over a live connection.
+func (e *Engine) cancelRunning(ctx context.Context, agents []string, connection string, who audit.Actor, why string, live bool) (int, error) {
 	rows, err := e.pool.Query(ctx, `
 		SELECT r.id FROM runs r
 		WHERE r.agent = ANY($1) AND ($2 = '' OR r.connection = $2) AND r.state = $3
+		  AND (NOT $4 OR (r.envelope->>'shadow')::boolean IS NOT TRUE)
 		  AND EXISTS (SELECT 1 FROM river_job j WHERE j.kind = 'charter_run_step' AND j.state = 'running'
-		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agents, connection, string(Modeling))
+		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agents, connection, string(Modeling), live)
 	if err != nil {
 		return 0, err
 	}

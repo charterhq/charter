@@ -321,6 +321,9 @@ type ToolScope struct {
 	ApprovalRequested bool
 	// Shadow: the run is in shadow, its functions change nothing: only the functions to read are called.
 	Shadow bool
+	// Live says whether a live run is still live, asked before every call with side effects of the loop;
+	// nil – not asked.
+	Live func(context.Context) (bool, error)
 	// Initiator is the verified initiator of the run.
 	Initiator string
 	// Version is the version of the agent; in an evaluation, eval:<digest of the package>.

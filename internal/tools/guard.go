@@ -281,6 +281,16 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 		g.cfg.Log.Warn("integrations registry not confirmed: a function with side effects waits", "run_id", s.RunID, "tool", tool)
 		return nil, fmt.Errorf("%w: registry not confirmed, try later", driver.ErrNotSent)
 	}
+	if d.mutating && s.Via == driver.ViaLoop && s.Live != nil {
+		live, err := s.Live(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("%w: cannot check the mode of the connection now, try later", driver.ErrNotSent)
+		}
+		if !live {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": d.srv.Name, "via": string(s.Via), "reason": integration.ReasonShadow})
+			return nil, &DeniedError{Tool: tool, Reason: integration.ReasonShadow}
+		}
+	}
 	if err := g.key(ctx, snap, s, d.srv); err != nil {
 		if s.Via == driver.ViaAction {
 			return nil, fmt.Errorf("%w: %w", driver.ErrNotSent, err)
