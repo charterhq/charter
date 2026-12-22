@@ -60,6 +60,7 @@ type Snap = {
   integrations?: IntegrationItem[];
   settings?: AgentSettings;
   webhooks?: Awaited<ReturnType<typeof agentWebhooks>>;
+  noHooks?: boolean;
   flow?: { digest: string; stats: FlowStats };
   objects: Record<string, ObjectRow[]>;
   versions?: VersionRow[];
@@ -187,8 +188,9 @@ export function AgentScreen({
     };
   }, [name]);
 
-  // how the connections run: looked at while the tab is open, asked again after a change here
-  const set = usePoll(() => agentSettings(name), [name, digest, retry], { enabled: tab === "settings" });
+  // how the connections run: read once with the page, so the tab opens whole, then looked at while it is open
+  // and asked again after a change here
+  const set = usePoll(() => agentSettings(name), [name, digest, retry], { enabled: tab === "settings" || !snap.settings });
   const settings = set.data ?? snap.settings;
   useEffect(() => {
     if (set.data) snap.settings = set.data;
@@ -212,11 +214,13 @@ export function AgentScreen({
   );
 
   // the webhooks are looked at while their tab is open: an event shows without a reload
-  const hooks = usePoll(() => agentWebhooks({ agent: name }), [name, digest, retry], { enabled: tab === "settings" });
+  const hooks = usePoll(() => agentWebhooks({ agent: name }), [name, digest, retry], { enabled: tab === "settings" || (!snap.webhooks && !snap.noHooks) });
   const webhooks = hooks.data ?? snap.webhooks;
   useEffect(() => {
     if (hooks.data) snap.webhooks = hooks.data;
-  }, [snap, hooks.data]);
+    // an older core: the page does not ask on and on for what is not there
+    snap.noHooks = !!hooks.error && !snap.webhooks;
+  }, [snap, hooks.data, hooks.error]);
   const refreshHooks = hooks.refresh;
   const webhookActions = useMemo(() => webhookActionsOf({ agent: name }, refreshHooks), [name, refreshHooks]);
 
@@ -229,7 +233,7 @@ export function AgentScreen({
   const [lists, setLists] = useState(snap.objects);
   const [wanted, setWanted] = useState(!!snap.flow);
   const want = useCallback(() => setWanted(true), []);
-  const hasObject = !!topo?.object && wanted;
+  const hasObject = !!topo?.object && (wanted || tab === "objects");
   useEffect(() => {
     if (!hasObject || flowAt?.digest === digest) return;
     let live = true;
@@ -351,6 +355,7 @@ export function AgentScreen({
       settings={settings}
       settingsActions={settingsActions}
       webhooks={webhooks}
+      webhooksFailed={!!hooks.error}
       webhookActions={webhookActions}
       live={live}
       waits={waitRows ?? []}

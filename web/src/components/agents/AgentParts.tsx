@@ -83,7 +83,8 @@ export function ObjectsTab({
   const shown = stage ? objects.filter((x) => x.stage === stage) : objects;
   return (
     <div className="grid gap-4">
-      <ObjectFlow topo={topo} nodes={nodes} stats={stats} onPeriod={onPeriod} stage={stage} onStage={onStage} />
+      {/* objects without stages have no life to draw: the list says it all */}
+      {topo.object.stages.length > 0 && <ObjectFlow topo={topo} nodes={nodes} stats={stats} onPeriod={onPeriod} stage={stage} onStage={onStage} />}
       {stage && (
         <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
           {o.only(title(stage) ?? stage)}
@@ -103,9 +104,11 @@ export function ObjectsTab({
                     {o.waiting} {t.agentsView.waits}
                   </Badge>
                 )}
-                <Badge size="sm" outline={!title(o.stage)}>
-                  {title(o.stage) ?? o.stage}
-                </Badge>
+                {o.stage && (
+                  <Badge size="sm" outline={!title(o.stage)}>
+                    {title(o.stage) ?? o.stage}
+                  </Badge>
+                )}
                 {o.members && <span className="truncate">{o.members.join(", ")}</span>}
               </span>
             </button>

@@ -1,5 +1,5 @@
 import { ArrowLeft, MoreHorizontal, Pause, Play, Square } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
@@ -39,6 +39,7 @@ export function AgentPage({
   settings,
   settingsActions,
   webhooks,
+  webhooksFailed,
   webhookActions,
   connections = [],
   objects,
@@ -101,6 +102,8 @@ export function AgentPage({
   settingsActions?: SettingsActions;
   // the addresses systems send events to (026); none – no section
   webhooks?: { items: WebhookItem[]; modes: WebhookMode[] };
+  // the core did not answer for them: the tab does not wait
+  webhooksFailed?: boolean;
   webhookActions?: WebhookActions;
   connections?: Connection[];
   objects?: ObjectRow[];
@@ -316,32 +319,47 @@ export function AgentPage({
             )}
           </TabsContent>
           <TabsContent value="settings" className="pt-5">
-            {settings && settingsActions ? <Modes settings={settings} off={connections} actions={settingsActions} /> : <Waiting failed={failed.settings} onRetry={onRetry} />}
-            {settings && webhooks && webhooks.items.length > 0 && webhookActions && (
+            <Whole ready={(!!settings || !!failed.settings) && (!!webhooks || !!webhooksFailed) && !!integrations && (!!access || !!failed.access)}>
+              {settings && settingsActions ? <Modes settings={settings} off={connections} actions={settingsActions} /> : <Waiting failed={failed.settings} onRetry={onRetry} />}
+              {settings && webhooks && webhooks.items.length > 0 && webhookActions && (
+                <div className="mt-8">
+                  <Webhooks
+                    items={webhooks.items}
+                    modes={webhooks.modes}
+                    live={(connections ?? []).filter((c) => c.effective === "active").map((c) => c.name)}
+                    actions={webhookActions}
+                    onRun={onJournal && ((run) => onJournal(undefined, run))}
+                  />
+                </div>
+              )}
+              {settings && integrations && integrations.length > 0 && (
+                <div className="mt-8">
+                  <Integrations items={integrations} actions={integrationActions} />
+                </div>
+              )}
               <div className="mt-8">
-                <Webhooks
-                  items={webhooks.items}
-                  modes={webhooks.modes}
-                  live={(connections ?? []).filter((c) => c.effective === "active").map((c) => c.name)}
-                  actions={webhookActions}
-                  onRun={onJournal && ((run) => onJournal(undefined, run))}
-                />
+                {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
               </div>
-            )}
-            {settings && integrations && integrations.length > 0 && (
-              <div className="mt-8">
-                <Integrations items={integrations} actions={integrationActions} />
-              </div>
-            )}
-            <div className="mt-8">
-              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
-            </div>
+            </Whole>
           </TabsContent>
         </Tabs>
       </div>
       <AgentDialogs kind={dialog} agent={agent} run={runToStop} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
     </main>
   );
+}
+
+// Whole shows a tab once every answer of its first view is in, so its blocks do not push each other down one
+// by one. An answer late for more than a moment does not hold the others.
+function Whole({ ready, children }: { ready: boolean; children: ReactNode }) {
+  const [shown, setShown] = useState(ready);
+  if (ready && !shown) setShown(true);
+  useEffect(() => {
+    if (shown) return;
+    const id = window.setTimeout(() => setShown(true), 1200);
+    return () => window.clearTimeout(id);
+  }, [shown]);
+  return shown ? children : <Waiting />;
 }
 
 // Waiting is a tab whose answers are not in yet: its place, and the cube only when the wait has lasted;

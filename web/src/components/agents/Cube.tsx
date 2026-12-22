@@ -348,11 +348,11 @@ class Animator {
   private state: CubeState;
   private t0 = seconds();
   private clock = 0; // seconds since the cube appeared
-  private since = 0; // the clock when the state (or the hover) began
+  private since = 0; // the clock when the state began
+  private mixAt = 0; // the clock when the blend from the last pose began
   private from: Pose;
   private now: Pose;
   private fade = 0.42;
-  private faceAt = 0; // the side the face is on
   private lastDraw = 0;
   private hovered = false;
   private blinkFrom = -1; // a blink of a resting cube under way, from this clock
@@ -399,21 +399,25 @@ class Animator {
   private time() {
     return seconds() - this.t0;
   }
-  private restart() {
+  // blends on from the pose on screen
+  private mixIn() {
     this.clock = this.time();
     this.from = this.now;
-    this.since = this.clock;
+    this.mixAt = this.clock;
+    this.blinkFrom = -1;
   }
-  private enter = () => {
-    this.hovered = true;
-    this.restart();
+  // The pointer wakes a resting cube. One that turns goes on as it was, and what a state plays once
+  // stays played: only the shake of a broken one is worth another look.
+  private hover(on: boolean) {
+    this.hovered = on;
+    if (this.state !== "working") {
+      this.mixIn();
+      if (on && this.state === "broken" && this.clock - this.since > SETTLE.broken!) this.since = this.clock;
+    }
     this.update();
-  };
-  private leave = () => {
-    this.hovered = false;
-    this.restart();
-    this.update();
-  };
+  }
+  private enter = () => this.hover(true);
+  private leave = () => this.hover(false);
 
   // the calm frame of the state: no turn, no shake, no hop
   private rest(): Pose {
@@ -430,7 +434,7 @@ class Animator {
   private due(): number {
     if (this.hovered || this.state === "working" || this.blinkFrom >= 0) return 0;
     const t = this.time() - this.since;
-    if (t < this.fade) return 0;
+    if (this.time() - this.mixAt < this.fade) return 0;
     if (this.state === "waiting" && !this.cssHop()) {
       const phase = this.time() % HOP;
       return phase < HOP_LEN ? 0 : HOP - phase;
@@ -466,13 +470,12 @@ class Animator {
 
   setState(s: CubeState) {
     if (s === this.state) return;
-    // a face half way to the next side counts as moved there, so the blend does not turn it back
-    if (this.now.turn > 0.35) {
-      this.faceAt = (this.faceAt + 1) % 4;
-      this.now = { ...this.now, turn: this.now.turn - 1, next: 0 };
-    }
+    // a cube past half of its turn finishes it instead of turning back: 0.6 of a quarter with the face on the
+    // next side looks the same as -0.4 with the face on its own, and ends with the face to the viewer
+    if (this.now.turn > 0.5) this.now = { ...this.now, turn: this.now.turn - 1, next: 0 };
     this.state = s;
-    this.restart();
+    this.mixIn();
+    this.since = this.clock;
     this.fade = s === "broken" ? 0.24 : 0.42;
     this.update();
   }
@@ -509,7 +512,7 @@ class Animator {
     // quarter turn, and the face is on the front side again; nothing to move
     const settled = !this.hovered && t >= (SETTLE[this.state] ?? (this.cssHop() ? 0 : Infinity));
     const target = settled ? this.rest() : pose(this.state, t, this.clock);
-    const k = t / this.fade;
+    const k = (this.clock - this.mixAt) / this.fade;
     this.now = k < 1 ? blend(this.from, target, inOut(k)) : target;
     this.draw(this.now);
     if (this.due() !== 0) this.update();
@@ -576,9 +579,8 @@ class Animator {
     // the face: on its side, fading in on the next one as the cube turns
     const blink = p.blink > 0 ? p.blink * blinkAt(this.clock) : 0;
     e.faces.forEach((f, i) => {
-      const k = (i - this.faceAt + 4) % 4;
       // the face leaves its side as it comes onto the next one: one face at a time, a short crossfade
-      const weight = (k === 0 ? 1 - p.next : k === 1 ? p.next : 0) * smooth(0.08, 0.4, depth[i]);
+      const weight = (i === 0 ? 1 - p.next : i === 1 ? p.next : 0) * smooth(0.08, 0.4, depth[i]);
       if (weight < 0.005) return show(f.g, false);
       const { n, u, v } = SIDES[i];
       const cu = turn(u), cv = turn(v), cn = turn(n);

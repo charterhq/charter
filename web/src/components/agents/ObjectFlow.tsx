@@ -49,7 +49,7 @@ export function ObjectFlow({
   const object = topo.object!;
   const stages: Stage[] = [
     ...object.stages,
-    ...(nodes?.stages ?? []).filter((s) => s.objects > 0 && !object.stages.some((x) => x.id === s.id)).map((s) => ({ id: s.id, title: s.id, gone: true })),
+    ...(nodes?.stages ?? []).filter((s) => s.id && s.objects > 0 && !object.stages.some((x) => x.id === s.id)).map((s) => ({ id: s.id, title: s.id, gone: true })),
   ];
   const index = (id: string) => stages.findIndex((s) => s.id === id);
   const objects = (id: string) => nodes?.stages.find((s) => s.id === id)?.objects ?? 0;
