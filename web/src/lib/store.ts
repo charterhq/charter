@@ -267,7 +267,7 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     actions: o.actions ?? [],
     artifacts: o.artifacts ?? [],
     waits: o.waits ?? [],
-    rooms: o.conversations.map((c) => known.get(c.id) ?? newRoom(c)),
+    rooms: o.conversations.map((c) => ({ ...(known.get(c.id) ?? newRoom(c)), title: c.title })),
   };
 }
 
@@ -319,7 +319,7 @@ async function load(id: string, asked?: string) {
   draft.set({ ...(same ? {} : fresh()), ...snap, rooms: ready, room, status: "ready", error: undefined, switching: false });
   remember(o.id, room);
   const own = o.agent === state.builder?.agent;
-  rememberRecent(state.me, { kind: own ? "draft" : "object", id: o.id, title: o.title, subtitle: own ? undefined : o.agent });
+  rememberRecent(state.me, { kind: own ? "draft" : "object", id: o.id, title: o.title || t().store.newAgent, subtitle: own ? undefined : o.agent });
   unsubscribe = subscribe(`/objects/${o.id}`, o.last_seq, {
     event: apply,
     reset: () => void load(o.id).catch(fail),
@@ -587,13 +587,14 @@ export function followAddress(asked: string | null, room: string | null, agent: 
   else if (room && room !== state.room) void selectRoom(room);
 }
 
-const cut = (text: string, n: number) => (text.length > n ? text.slice(0, n).trimEnd() + "…" : text);
 const createObject = (b: Builder, title: string, from?: string) =>
   api<ObjectView>("POST", `/agents/${b.agent}/objects`, { connection: b.connection, title, ...(from ? { from } : {}) });
 
 // newFromThis starts another draft as a copy of the open one; what is copied the package's schema says.
 export function newFromThis() {
-  const [from, title, b] = [state.id, state.name, state.builder];
+  const [from, b] = [state.id, state.builder];
+  // a draft without a name gives none to its copy: the agent names it as any other
+  const title = state.drafts.find((o) => o.id === from)?.title ?? "";
   if (b) void openDraft(async () => (await createObject(b, title, from)).id, "");
 }
 
@@ -621,14 +622,13 @@ export async function startThread(text: string, items: Attached[] = []): Promise
   const target = state.status === "ready" ? state.id : "";
   if (begun?.target !== target) begun = { target, object: target || undefined, message: crypto.randomUUID(), parts: new Map() };
   const b = begun!;
-  const title = text || items[0]?.name || t().store.newAgent;
   draft.set({ starting: true });
   try {
     if (!b.object) {
       if (!state.builder) throw new Error(t().ws.noBuilder);
-      b.object = (await createObject(state.builder, cut(title, 60))).id;
+      b.object = (await createObject(state.builder, "")).id;
     }
-    b.room ??= (await api<{ conversation: Conversation }>("POST", `/objects/${b.object}/conversations`, { title: cut(title, 38) })).conversation.id;
+    b.room ??= (await api<{ conversation: Conversation }>("POST", `/objects/${b.object}/conversations`, {})).conversation.id;
     for (const a of items) {
       if (b.parts.has(a.key)) continue;
       if (a.kind === "link") b.parts.set(a.key, { type: "link", url: a.url! });
@@ -746,16 +746,9 @@ export function prefetchRooms() {
 export async function say(roomId: string, text: string, sent: SentPart[] = [], shown: MessagePart[] = []): Promise<boolean> {
   const id = crypto.randomUUID();
   const mine: Message = { seq: 0, message_id: id, conversation: roomId, role: "user", author: state.me ?? "", text, fields: [], at: new Date().toISOString(), parts: shown };
-  const room = state.rooms.find((r) => r.id === roomId);
   updateRoom(roomId, (r) => ({ messages: [...r.messages, mine], running: true, run: { phase: "sending" } }));
   try {
     await api("POST", `${pathOf(state.id, roomId)}/messages`, sent.length ? { message_id: id, text, parts: sent } : { message_id: id, text });
-    const first = text || shown.map((p) => (p.type === "file" ? p.name : p.type === "link" ? p.url : "")).find(Boolean) || "";
-    if (room && !room.title && first) {
-      const title = first.length > 38 ? first.slice(0, 38) + "…" : first;
-      updateRoom(roomId, () => ({ title }));
-      void api("PATCH", pathOf(state.id, roomId), { title }).catch(() => undefined);
-    }
     return true;
   } catch (e) {
     updateRoom(roomId, (r) => ({ messages: r.messages.filter((m) => m.message_id !== id), running: false, run: undefined }));
@@ -853,6 +846,15 @@ export async function startAction(scenario: string) {
       actions: s.actions.map((a) => (a.scenario === scenario ? { ...a, running: false } : a)),
       notice: t().store.actionFailed(e instanceof Error ? e.message : String(e)),
     }));
+  }
+}
+
+// startOffered presses the button of an offer in an answer: the card of the offer becomes the card of the run.
+export async function startOffered(scenario: string, answer: string) {
+  try {
+    await api("POST", `/objects/${state.id}/runs`, { scenario, answer });
+  } catch (e) {
+    draft.set({ notice: t().store.actionFailed(e instanceof Error ? e.message : String(e)) });
   }
 }
 
@@ -957,14 +959,21 @@ function apply(e: ObjectEvent) {
   const d = e.data;
   switch (e.type) {
     case "object":
-      draft.set((s) => ({ name: d.title ?? s.name, attrs: d.attrs ?? s.attrs }));
+      draft.set((s) => ({
+        name: d.title || s.name,
+        attrs: d.attrs ?? s.attrs,
+        drafts: d.title === undefined ? s.drafts : s.drafts.map((x) => (x.id === s.id ? { ...x, title: d.title } : x)),
+      }));
       break;
     case "members":
       draft.set({ members: d.members });
       break;
     case "conversation":
       if (d.archived_at) draft.set((s) => ({ rooms: s.rooms.filter((r) => r.id !== d.id) }));
-      else upsertRoom(d);
+      else {
+        upsertRoom(d);
+        draft.set((s) => ({ talks: s.talks.map((c) => (c.id === d.id ? { ...c, title: d.title || c.title } : c)) }));
+      }
       break;
     case "message":
       addMessage(d);

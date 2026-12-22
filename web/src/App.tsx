@@ -270,7 +270,7 @@ export default function App() {
     { id: "cmd:profile", group: cmd, title: t.palette.profile, keywords: ["profile", "профиль", "settings", "настройки"], icon: tile(<UserRound />), run: openProfile },
     { id: "cmd:signout", group: cmd, title: t.palette.signOut, keywords: ["logout", "sign out", "выход", "выйти"], icon: tile(<LogOut />), run: () => void logout() },
     // the person's drafts, to open one (only on a search: the empty palette has the recent ones)
-    ...d.drafts.map((o) => ({ id: `draft:${o.id}`, group: goTo, title: o.title, subtitle: t.palette.draft, icon: tile(<Wand2 />), searchOnly: true, run: () => openDraft(o.id) })),
+    ...d.drafts.map((o) => ({ id: `draft:${o.id}`, group: goTo, title: o.title || t.store.newAgent, subtitle: t.palette.draft, icon: tile(<Wand2 />), searchOnly: true, run: () => openDraft(o.id) })),
   ];
 
   return (

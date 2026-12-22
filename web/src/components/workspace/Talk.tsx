@@ -12,17 +12,18 @@ import {
 } from "@assistant-ui/react";
 import { ArrowRight, ChevronDown, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
 import { AttachmentChip, ImageTile } from "../blocks/Attachment";
 import { Collapse } from "../blocks/Collapse";
 import { DropZone } from "../blocks/DropZone";
 import { Feedback } from "../blocks/Feedback";
+import { ImageViewer } from "../blocks/ImageViewer";
 import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
 import { askedIn, CONNECT_TOOL, ConnectCard } from "./ConnectCard";
+import { START_TOOL, StartCard } from "./StartCard";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
@@ -71,12 +72,16 @@ function toContent(p: MessagePart): Content {
 
 const keyOf = (m: Message) => m.message_id || `seq-${m.seq}`;
 
+// What an answer starts or offers stands under its words, whenever the core wrote it.
+const isStart = (p: MessagePart) => p.type === "tool-call" && p.tool === START_TOOL;
+const startsLast = (parts: MessagePart[]) => (parts.some(isStart) ? [...parts.filter((p) => !isStart(p)), ...parts.filter(isStart)] : parts);
+
 function convert(m: Message): ThreadMessageLike {
   if (m.role !== "agent")
     return { role: "user", content: [{ type: "text", text: m.text }], id: keyOf(m), createdAt: new Date(m.at), metadata: { custom: { parts: m.parts ?? [] } } };
   return {
     role: "assistant",
-    content: partsOf(m).map(toContent),
+    content: startsLast(partsOf(m)).map(toContent),
     id: keyOf(m),
     createdAt: new Date(m.at),
     status: m.status === "running" ? { type: "running" } : m.status === "failed" || m.status === "stopped" ? { type: "incomplete", reason: m.status === "failed" ? "error" : "cancelled" } : { type: "complete", reason: "stop" },
@@ -127,6 +132,13 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);
   // a thread opens with its messages in place: only what comes later moves in
   const [seen] = useState(() => new Set(all.map(keyOf)));
+  const [still, setStill] = useState(false);
+  const loaded = !!room?.loaded;
+  useEffect(() => {
+    if (!loaded) return;
+    const id = window.setTimeout(() => setStill(true), 800);
+    return () => window.clearTimeout(id);
+  }, [loaded]);
   const runtime = useExternalStoreRuntime<Message>({
     messages,
     isRunning: !!room?.running,
@@ -148,12 +160,12 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
         {room ? (
           <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
             <ThreadPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges]">
-              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10">
+              <div className={cn("mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10", still && "ws-still")}>
                 <ThreadPrimitive.Messages>
                   {({ message }) =>
                     // an answer the run closed without saying anything: the failure note stands for it
                     message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
-                      <MessagePrimitive.Root className={cn("flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
+                      <MessagePrimitive.Root className={cn("ws-msg flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
                         <SentAttachments objectId={d.id} />
                         {message.content.some((p) => p.type === "text" && p.text) && (
                           <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-[14.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -162,8 +174,8 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                         )}
                       </MessagePrimitive.Root>
                     ) : (
-                      <MessagePrimitive.Root className={cn("min-w-0", !seen.has(message.id) && "ws-in")}>
-                        <AnswerParts run={room.run} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} />
+                      <MessagePrimitive.Root className={cn("ws-msg min-w-0", !seen.has(message.id) && "ws-in")}>
+                        <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} />
                         {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
                       </MessagePrimitive.Root>
                     )
@@ -192,23 +204,28 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
 
 // While the runtime waits for an answer that has no parts yet, the indicator slot says Thinking.
 const groupBy = (part: { type: string; toolName?: string; args?: unknown; result?: unknown; isError?: boolean }) =>
-  // a connection asked for is a card of its own, not one of the calls
-  part.type === "tool-call" && part.toolName === CONNECT_TOOL && !part.isError && askedIn(part.args, part.result) ? null : part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
+  // a connection asked for and a scenario started are cards of their own, not calls among the others
+  part.type === "tool-call" && part.toolName === START_TOOL ? null : part.type === "tool-call" && part.toolName === CONNECT_TOOL && !part.isError && askedIn(part.args, part.result) ? null : part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
 
 // fresh: the last answer of the thread; a card above it is history and does not ask the core often.
-function AnswerParts({ run, onConnected }: { run?: RoomRun; onConnected?: (name: string) => void }) {
+function AnswerParts({ run, asked, onConnected, onStarted }: { run?: RoomRun; asked?: Message; onConnected?: (name: string) => void; onStarted?: (label: string) => void }) {
   const t = useT();
   const d = useDraft();
   // Failed calls by index, for the group header: the runtime's own tally does not count isError.
   const parts = useAuiState((s) => s.message.parts);
   const fresh = useAuiState((s) => s.message.isLast);
+  // Two experts end at different times: the button of the second stays while the person goes through the first,
+  // and goes away once its own result was asked for.
+  const seq = useAuiState((s) => (s.message.metadata?.custom?.seq ?? 0) as number);
+  const answer = useAuiState((s) => s.message.metadata?.custom?.run as string | undefined);
+  const went = (text: string) => !!d.rooms.find((r) => r.id === d.room)?.messages.some((m) => m.role === "user" && m.text === text && (!m.seq || m.seq > seq));
   const failed = (indices: readonly number[]) => indices.filter((i) => (parts[i] as { isError?: boolean } | undefined)?.isError).length;
   return (
     <MessagePrimitive.GroupedParts groupBy={groupBy} indicator="empty">
       {({ part, children }) => {
         switch (part.type) {
           case "indicator":
-            return <Thinking run={run} />;
+            return <Thinking run={run} asked={asked} />;
           case "text":
             return part.text ? <div className="text-[14.5px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] [.ws-calls+&]:mt-3">{part.text}</div> : <></>;
           case "group-reasoning":
@@ -236,6 +253,7 @@ function AnswerParts({ run, onConnected }: { run?: RoomRun; onConnected?: (name:
               const f = fieldOf(String((part.args as { field?: string }).field ?? ""));
               return <ToolCall icon={<ArrowRight size={13} />} title={label(d, f)} status="done" onOpen={() => focusField(f)} openLabel={t.blocks.openField(label(d, f))} />;
             }
+            if (part.toolName === START_TOOL) return <StartCard args={part.args} result={part.isError ? undefined : part.result} error={part.isError ? String(part.result ?? "") : undefined} answer={onStarted ? answer : undefined} onDone={onStarted} went={(name) => went(t.start.say(name))} />;
             const ask = part.toolName === CONNECT_TOOL && !part.isError ? askedIn(part.args, part.result) : undefined;
             if (ask) return <ConnectCard asked={ask.asked} note={ask.note} fresh={fresh} onDone={fresh && onConnected ? () => onConnected(ask.asked.name) : undefined} />;
             return <ToolPart part={part} />;
@@ -286,16 +304,31 @@ function Thought({ running, children }: { running: boolean; children: ReactNode 
   );
 }
 
+const lastAsked = (all: Message[]) => all.filter((m) => m.role === "user").at(-1);
+
+// When a message was asked by the clock of this browser: a message sent here has its time, one read from the
+// core has the core's. The first time seen is kept, so the core's copy of a sent message does not move it.
+const askedTimes = new Map<string, number>();
+function askedAt(m?: Message): number {
+  const key = m?.message_id || `${m?.conversation}/${m?.seq}`;
+  const known = askedTimes.get(key);
+  if (known !== undefined) return known;
+  const at = Math.min(Date.now(), (m && Date.parse(m.at)) || Date.now());
+  askedTimes.set(key, at);
+  return at;
+}
+
 // Thinking stands for an answer that has no parts yet: a line with a light running over it, and after
-// a few seconds how long it has been.
-function Thinking({ run }: { run?: RoomRun }) {
+// a few seconds how long it has been since the person asked: leaving the thread does not start it over.
+function Thinking({ run, asked }: { run?: RoomRun; asked?: Message }) {
   const t = useT();
-  const [secs, setSecs] = useState(0);
+  const start = askedAt(asked);
+  const [now, setNow] = useState(Date.now);
   useEffect(() => {
-    const start = Date.now();
-    const id = window.setInterval(() => setSecs(Math.floor((Date.now() - start) / 1000)), 1000);
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
     return () => window.clearInterval(id);
   }, []);
+  const secs = Math.max(0, Math.floor((now - start) / 1000));
   const waiting = run?.phase === "waiting";
   return (
     <div className="text-[14.5px]" role="status">
@@ -467,13 +500,7 @@ function SentAttachments({ objectId }: { objectId: string }) {
           )}
         </div>
       )}
-      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(undefined)}>
-        {open && (
-          <DialogContent title={open.name} closeLabel={t.attach.close} className="w-auto max-w-[min(92vw,1100px)]">
-            <img src={open.src} alt={open.name} className="block max-h-[78vh] max-w-full rounded-lg object-contain" />
-          </DialogContent>
-        )}
-      </Dialog>
+      <ImageViewer image={open} onClose={() => setOpen(undefined)} />
     </>
   );
 }

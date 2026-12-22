@@ -30,7 +30,8 @@
 .spinner { display: block; width: 15px; height: 15px; border: 1.75px solid currentColor; border-right-color: transparent; border-radius: var(--arc-radius-pill); animation: spin .8s linear infinite; }
 
 .copy { position: relative; min-width: 0; flex: 1; font-size: var(--arc-text-sm); letter-spacing: var(--arc-tracking-body); line-height: 20px; }
-.title { position: relative; display: block; font-weight: 500; }
+/* a long reason of the core stays a toast and does not cover the screen */
+.title { position: relative; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 6; overflow: hidden; font-weight: 500; }
 .line { display: block; }
 .description { display: block; margin-top: 2px; color: var(--arc-text-secondary); }
 

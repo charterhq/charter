@@ -6,7 +6,7 @@ import { Collapse } from "../blocks/Collapse";
 import { PublishIntegrations } from "../PublishIntegrations";
 import { formatDateTime, useT } from "@/i18n";
 import type { PublishSummary, Wait } from "@/lib/api";
-import { answerWait, startAction, startTransition, type Draft } from "@/lib/store";
+import { answerWait, say, startAction, startTransition, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // What people decide about an object: the way to its next stage, the checks they start over it, and the
@@ -58,9 +58,14 @@ export function Actions({ d }: { d: Draft }) {
   const t = useT();
   // over the draft of a published agent only the checks that make sense there
   const actions = d.work ? d.actions.filter((a) => !a.problems?.length) : d.actions;
+  // one that cannot start yet says what holds it, in place, and the agent of the conversation helps with it
+  const [asked, setAsked] = useState<string>();
+  const held = actions.find((a) => a.scenario === asked && a.problems?.length && !a.running);
+  const room = d.rooms.find((r) => r.id === d.room);
   if (!actions.length) return null;
   return (
-    <div className="mb-4 flex flex-wrap gap-1.5">
+    <div className="mb-4">
+    <div className="flex flex-wrap gap-1.5">
       {actions.map((a) => {
         const state = a.running ? t.canvas.actionRunning : !a.ran ? t.canvas.actionNever : a.stale ? t.canvas.actionStale : t.canvas.actionFresh;
         const fresh = !a.running && a.ran > 0 && !a.stale;
@@ -69,7 +74,8 @@ export function Actions({ d }: { d: Draft }) {
             key={a.scenario}
             type="button"
             disabled={a.running}
-            onClick={() => void startAction(a.scenario)}
+            aria-expanded={a.problems?.length ? held === a : undefined}
+            onClick={() => (a.problems?.length ? setAsked(held === a ? undefined : a.scenario) : void startAction(a.scenario))}
             title={`${a.label}: ${state}`}
             className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground disabled:opacity-70"
           >
@@ -84,6 +90,21 @@ export function Actions({ d }: { d: Draft }) {
           </button>
         );
       })}
+    </div>
+    {held && (
+      <div role="region" aria-label={held.label} className="mt-2 rounded-xl border bg-surface/50 px-3.5 py-3 text-[12.5px]">
+        <ul className="max-h-48 space-y-1.5 overflow-y-auto text-muted-foreground">
+          {held.problems!.map((p) => (
+            <li key={p} className="line-clamp-3 [overflow-wrap:anywhere]">{p}</li>
+          ))}
+        </ul>
+        {room && !d.reading && (
+          <Button size="sm" variant="secondary" className="mt-3" disabled={room.running} onClick={() => { setAsked(undefined); void say(room.id, t.start.ask(held.label)); }}>
+            {t.start.askAction}
+          </Button>
+        )}
+      </div>
+    )}
     </div>
   );
 }
