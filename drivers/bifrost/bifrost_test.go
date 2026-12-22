@@ -805,3 +805,30 @@ func TestAlreadyRead(t *testing.T) {
 		t.Fatalf("user message:\n%s", user)
 	}
 }
+
+// The JSON mode goes only with a call that must answer: with tools on offer some models would write
+// the call as the JSON of the answer.
+func TestJSONModeOnlyWithoutTools(t *testing.T) {
+	var modes []any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		modes = append(modes, body["response_format"])
+		if body["tool_choice"] == "auto" {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c1","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "m"}})
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, ToolPort: port("t.f"), MaxSteps: 2}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c"}); err != nil {
+		t.Fatal(err)
+	}
+	if len(modes) != 3 || modes[0] != nil || modes[1] == nil || modes[2] == nil {
+		t.Fatalf("response_format per call: %v", modes)
+	}
+}

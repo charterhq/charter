@@ -445,9 +445,8 @@ func addUsage(u *driver.Usage, call driver.Usage) {
 // answer arrived: a call that breaks after that was made and cost something.
 func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, msgs []chatMessage, tools []map[string]any, offer bool) (chatResponse, bool, error) {
 	body := map[string]any{
-		"model":           model,
-		"messages":        msgs,
-		"response_format": map[string]string{"type": "json_object"},
+		"model":    model,
+		"messages": msgs,
 		// a stream keeps the gateway waiting while parts come, instead of cutting a long answer
 		"stream":         true,
 		"stream_options": map[string]bool{"include_usage": true},
@@ -461,6 +460,11 @@ func (m *Model) call(ctx context.Context, req driver.StepRequest, model string, 
 		} else {
 			body["tool_choice"] = "none"
 		}
+	}
+	if !offer {
+		// Only when the model must answer: with tools on offer the JSON mode makes some models write the
+		// call as the JSON of the answer instead of calling. The schema is in the instructions either way.
+		body["response_format"] = map[string]string{"type": "json_object"}
 	}
 	// Platform defaults for the class first, then the agent's own parameters from its package.
 	for k, v := range m.cfg.Params[req.ModelClass] {
@@ -634,7 +638,7 @@ func response(content, reasoning string, calls []toolCall, byFn map[string]strin
 	return msg
 }
 
-// extractJSON strips a markdown code fence around the answer, if the model added one.
+// extractJSON strips a markdown code fence around the answer, or the words around its one object.
 // Whatever remains goes to schema validation as is.
 func extractJSON(s string) string {
 	s = strings.TrimSpace(s)
@@ -646,6 +650,9 @@ func extractJSON(s string) string {
 	}
 	if json.Valid([]byte(s)) {
 		return s
+	}
+	if i, j := strings.Index(s, "{"), strings.LastIndex(s, "}"); i >= 0 && j > i && json.Valid([]byte(s[i:j+1])) {
+		return s[i : j+1]
 	}
 	// Not JSON: wrap as a JSON string so the run record stays valid JSON and validation reports it.
 	b, _ := json.Marshal(s)
