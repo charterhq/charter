@@ -7,7 +7,21 @@ import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Collapse } from "../blocks/Collapse";
 import { CopyButton } from "../blocks/CopyButton";
 import { formatDateTime, useT } from "@/i18n";
-import { ApiError, type IssuedKey, type WebhookEvent, type WebhookItem, type WebhookMode } from "@/lib/api";
+import {
+  ApiError,
+  clearWebhookEvents,
+  deleteWebhookKey,
+  putWebhookKey,
+  replayWebhookEvent,
+  webhookEvents,
+  webhookTrials,
+  type IssuedKey,
+  type Of,
+  type TrialResult,
+  type WebhookEvent,
+  type WebhookItem,
+  type WebhookMode,
+} from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // What the section does with the core: each returns when the core answered; a refusal comes back by its code.
@@ -17,7 +31,23 @@ export type WebhookActions = {
   events: (w: WebhookItem) => Promise<WebhookEvent[]>;
   replay: (w: WebhookItem, event: string) => Promise<void>;
   clear: (w: WebhookItem) => Promise<void>;
+  // what the draft would do on an event; an agent that is published has runs instead
+  trials: (w: WebhookItem, event: string) => Promise<TrialResult[]>;
 };
+
+// webhookActionsOf are the actions on the webhooks of an agent or of a draft, one for the tab of settings and
+// for the card in the chat; again looks at the webhooks after each that changes something.
+export function webhookActionsOf(of: Of, again: () => void): WebhookActions {
+  const then = <T,>(p: Promise<T>) => p.finally(again);
+  return {
+    issue: (w, mode, secret) => then(putWebhookKey(of, w, mode, secret)),
+    revoke: (w) => then(deleteWebhookKey(of, w)),
+    events: (w) => webhookEvents(of, w),
+    replay: (w, id) => then(replayWebhookEvent(of, w, id)),
+    clear: (w) => then(clearWebhookEvents(of, w)),
+    trials: (w, id) => webhookTrials(of, w, id),
+  };
+}
 
 const keyOf = (w: { connection: string; source: string }) => `${w.connection}/${w.source}`;
 
@@ -30,7 +60,10 @@ export function Webhooks({
   live,
   actions,
   onRun,
+  bare,
 }: {
+  // the rows alone, without the title: the card in the chat has its own
+  bare?: boolean;
   items: WebhookItem[];
   modes: WebhookMode[];
   live: string[];
@@ -50,11 +83,13 @@ export function Webhooks({
   };
   return (
     <section className="space-y-3">
-      <div>
-        <h3 className="text-[15px] font-semibold">{u.title}</h3>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
-      </div>
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
+      {!bare && (
+        <div>
+          <h3 className="text-[15px] font-semibold">{u.title}</h3>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
+        </div>
+      )}
+      <ul className={cn("divide-y overflow-hidden", !bare && "rounded-xl border bg-card shadow-panel")}>
         {items.map((w) => (
           <Row
             key={keyOf(w)}
@@ -215,7 +250,7 @@ function Details({
       {events && events.length > 0 && (
         <ul className="divide-y rounded-lg border bg-card">
           {events.map((ev) => (
-            <EventRow key={ev.id} ev={ev} live={live} onRun={onRun} replay={() => act(() => actions.replay(w, ev.id))} />
+            <EventRow key={ev.id} ev={ev} live={live} onRun={onRun} replay={() => act(() => actions.replay(w, ev.id))} trials={() => actions.trials(w, ev.id)} />
           ))}
         </ul>
       )}
@@ -255,7 +290,20 @@ function Sure({ label, sure, onSure, icon }: { label: string; sure: string; onSu
   );
 }
 
-function EventRow({ ev, live, replay, onRun }: { ev: WebhookEvent; live: boolean; replay: () => Promise<void>; onRun?: (run: string) => void }) {
+function EventRow({
+  ev,
+  live,
+  replay,
+  trials,
+  onRun,
+}: {
+  ev: WebhookEvent;
+  live: boolean;
+  replay: () => Promise<void>;
+  trials: () => Promise<TrialResult[]>;
+  onRun?: (run: string) => void;
+}) {
+  const [tried, setTried] = useState(false);
   const u = useT().webhooks;
   const [busy, setBusy] = useState(false);
   const again = async () => {
@@ -279,6 +327,11 @@ function EventRow({ ev, live, replay, onRun }: { ev: WebhookEvent; live: boolean
         {rest && <span className="block break-words font-mono text-[12px] text-muted-foreground">{rest}</span>}
       </span>
       <span className="ml-auto flex h-8 shrink-0 items-center gap-1">
+        {!!ev.trials?.length && (
+          <Button size="sm" variant="ghost" aria-expanded={tried} onClick={() => setTried(!tried)}>
+            {u.trial}
+          </Button>
+        )}
         {onRun &&
           ev.runs.map((r) => (
             <Button key={r} size="sm" variant="ghost" onClick={() => onRun(r)}>
@@ -286,7 +339,7 @@ function EventRow({ ev, live, replay, onRun }: { ev: WebhookEvent; live: boolean
             </Button>
           ))}
         {ev.has_body &&
-          (ev.outcome === "rejected" || ev.outcome === "held") &&
+          ["rejected", "held", "trial", "sample"].includes(ev.outcome) &&
           (live ? (
             <Sure label={u.replay} sure={u.replaySure} onSure={again} icon={<Play size={13} />} />
           ) : (
@@ -295,7 +348,54 @@ function EventRow({ ev, live, replay, onRun }: { ev: WebhookEvent; live: boolean
             </Button>
           ))}
       </span>
+      {tried && <Tried read={trials} />}
     </li>
+  );
+}
+
+// Tried is what the draft would do on an event: asked again until the trial ends.
+function Tried({ read }: { read: () => Promise<TrialResult[]> }) {
+  const u = useT().webhooks;
+  const [list, setList] = useState<TrialResult[]>();
+  const [turn, setTurn] = useState(0);
+  const ask = useRef(read);
+  ask.current = read;
+  const going = !list || list.some((r) => r.state === "queued" || r.state === "running");
+  useEffect(() => {
+    if (!going) return;
+    let on = true;
+    const t = window.setTimeout(
+      () =>
+        ask.current().then(
+          (r) => on && (setList(r), setTurn((n) => n + 1)),
+          () => on && setList([]),
+        ),
+      turn ? 1500 : 0,
+    );
+    return () => {
+      on = false;
+      window.clearTimeout(t);
+    };
+  }, [turn, going]);
+  return (
+    <div className="order-4 basis-full space-y-2 rounded-md bg-muted/50 px-3 py-2 text-[13px]" aria-busy={going}>
+      {going && <p className="text-muted-foreground">{u.trying}</p>}
+      {list?.length === 0 && <p className="text-muted-foreground">{u.trialGone}</p>}
+      {!going &&
+        list?.map((r) => (
+          <div key={r.id} className="space-y-1.5">
+            {r.state === "failed" && (
+              <p className="text-warning">
+                {u.trialFailed}
+                {r.detail && `: ${r.detail}`}
+              </p>
+            )}
+            {r.result?.problem && <p className="text-warning">{u.trialProblem(r.result.problem)}</p>}
+            {r.answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{r.answer}</p>}
+            {r.result?.action && <p className="text-muted-foreground [overflow-wrap:anywhere]">{u.trialAction(JSON.stringify(r.result.action_args ?? {}))}</p>}
+          </div>
+        ))}
+    </div>
   );
 }
 

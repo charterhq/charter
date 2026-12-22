@@ -13,11 +13,6 @@ import {
   agentFlow,
   agentIntegrations,
   agentWebhooks,
-  clearWebhookEvents,
-  deleteWebhookKey,
-  putWebhookKey,
-  replayWebhookEvent,
-  webhookEvents,
   agentObjects,
   agentPage,
   agentVersions,
@@ -39,7 +34,7 @@ import {
 } from "@/lib/api";
 import type { IntegrationActions } from "./Integrations";
 import type { SettingsActions } from "./Modes";
-import type { WebhookActions } from "./Webhooks";
+import { webhookActionsOf } from "./Webhooks";
 import { refresh as refreshAgents } from "@/lib/agents-store";
 import { cancelRun } from "@/lib/journal";
 import { openJournal, openObject } from "@/lib/nav";
@@ -217,22 +212,13 @@ export function AgentScreen({
   );
 
   // the webhooks are looked at while their tab is open: an event shows without a reload
-  const hooks = usePoll(() => agentWebhooks(name), [name, digest, retry], { enabled: tab === "settings" });
+  const hooks = usePoll(() => agentWebhooks({ agent: name }), [name, digest, retry], { enabled: tab === "settings" });
   const webhooks = hooks.data ?? snap.webhooks;
   useEffect(() => {
     if (hooks.data) snap.webhooks = hooks.data;
   }, [snap, hooks.data]);
   const refreshHooks = hooks.refresh;
-  const webhookActions: WebhookActions = useMemo(() => {
-    const again = <T,>(p: Promise<T>) => p.finally(refreshHooks);
-    return {
-      issue: (w, mode, secret) => again(putWebhookKey(name, w, mode, secret)),
-      revoke: (w) => again(deleteWebhookKey(name, w)),
-      events: (w) => webhookEvents(name, w),
-      replay: (w, id) => again(replayWebhookEvent(name, w, id)),
-      clear: (w) => again(clearWebhookEvents(name, w)),
-    };
-  }, [name, refreshHooks]);
+  const webhookActions = useMemo(() => webhookActionsOf({ agent: name }, refreshHooks), [name, refreshHooks]);
 
   // the life of the object, asked when the tab of objects is pointed at or opened (wanted), once per
   // version: the week first, another period when the funnel asks it; the list of objects asked again

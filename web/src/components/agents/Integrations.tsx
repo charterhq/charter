@@ -26,7 +26,7 @@ const tone: Record<IntegrationItem["state"], BadgeTone> = {
 
 // Integrations are the systems the package of an agent reads with the access of its owner (019): what the
 // agent may read, said from the operations, who sees it, and the way to connect, agree or disconnect.
-export function Integrations({ items, actions }: { items: IntegrationItem[]; actions?: IntegrationActions }) {
+export function Integrations({ items, actions, bare }: { items: IntegrationItem[]; actions?: IntegrationActions; bare?: boolean }) {
   const t = useT();
   const u = t.integrations;
   const [open, setOpen] = useState<IntegrationItem | null>(null);
@@ -47,11 +47,13 @@ export function Integrations({ items, actions }: { items: IntegrationItem[]; act
   };
   return (
     <section className="space-y-3">
-      <div>
-        <h3 className="text-[15px] font-semibold">{u.title}</h3>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
-      </div>
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
+      {!bare && (
+        <div>
+          <h3 className="text-[15px] font-semibold">{u.title}</h3>
+          <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
+        </div>
+      )}
+      <ul className={cn("divide-y overflow-hidden", !bare && "rounded-xl border bg-card shadow-panel")}>
         {items.map((it) => (
           <li key={it.name} className="space-y-2.5 px-4 py-3.5">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">

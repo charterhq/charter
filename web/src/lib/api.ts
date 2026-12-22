@@ -576,12 +576,14 @@ export type WebhookMode = "header" | "signature" | "url";
 export type WebhookEvent = {
   id: string;
   at: string;
-  outcome: "accepted" | "duplicate" | "filtered" | "rejected" | "held";
+  // trial and sample are of a draft: tried on it, or kept while it makes no package
+  outcome: "accepted" | "duplicate" | "filtered" | "rejected" | "held" | "trial" | "sample";
   reason?: string;
   detail?: string;
   object_key?: string;
   sender?: string;
   runs: string[];
+  trials?: string[];
   body_bytes: number;
   has_body: boolean;
   replay_of?: string;
@@ -602,16 +604,30 @@ export type WebhookItem = {
 };
 // The key comes in this answer only.
 export type IssuedKey = { id: string; mode: WebhookMode; url: string; key?: string };
-const hookPath = (agent: string, w: { connection: string; source: string }) =>
-  `/agents/${encodeURIComponent(agent)}/webhooks/${encodeURIComponent(w.connection)}/${encodeURIComponent(w.source)}`;
-export const agentWebhooks = (name: string) => api<{ items: WebhookItem[]; modes: WebhookMode[] }>("GET", `/agents/${encodeURIComponent(name)}/webhooks`);
-export const putWebhookKey = (agent: string, w: WebhookItem, mode: WebhookMode, secret?: string) =>
-  api<IssuedKey>("PUT", `${hookPath(agent, w)}/key`, { mode, replaces: w.key?.set_at ?? null, secret });
-export const deleteWebhookKey = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/key`);
-export const webhookEvents = (agent: string, w: WebhookItem) => api<{ items: WebhookEvent[] }>("GET", `${hookPath(agent, w)}/events?limit=8`).then((r) => r.items);
-export const replayWebhookEvent = (agent: string, w: WebhookItem, event: string) =>
-  api<unknown>("POST", `${hookPath(agent, w)}/events/${event}/replay`, { request_id: crypto.randomUUID() }).then(() => undefined);
-export const clearWebhookEvents = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/events`);
+// Of is whose connections they are: an agent, or the draft (object) of one that is not published yet.
+export type Of = { agent: string; object?: string };
+const ofQuery = (of: Of, more = "") => (of.object ? `?object=${of.object}${more && `&${more}`}` : more && `?${more}`);
+const hookPath = (of: Of, w: { connection: string; source: string }, tail: string, more?: string) =>
+  `/agents/${encodeURIComponent(of.agent)}/webhooks/${encodeURIComponent(w.connection)}/${encodeURIComponent(w.source)}${tail}${ofQuery(of, more)}`;
+export const agentWebhooks = (of: Of) => api<{ items: WebhookItem[]; modes: WebhookMode[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/webhooks${ofQuery(of)}`);
+export const putWebhookKey = (of: Of, w: WebhookItem, mode: WebhookMode, secret?: string) =>
+  api<IssuedKey>("PUT", hookPath(of, w, "/key"), { mode, replaces: w.key?.set_at ?? null, secret });
+export const deleteWebhookKey = (of: Of, w: WebhookItem) => api<void>("DELETE", hookPath(of, w, "/key"));
+export const webhookEvents = (of: Of, w: WebhookItem) => api<{ items: WebhookEvent[] }>("GET", hookPath(of, w, "/events", "limit=8")).then((r) => r.items);
+export const replayWebhookEvent = (of: Of, w: WebhookItem, event: string) =>
+  api<unknown>("POST", hookPath(of, w, `/events/${event}/replay`), { request_id: crypto.randomUUID() }).then(() => undefined);
+export const clearWebhookEvents = (of: Of, w: WebhookItem) => api<void>("DELETE", hookPath(of, w, "/events"));
+// What the draft would do on an event; the core tells it to the creator of the draft alone.
+export type TrialResult = {
+  id: string;
+  state: "queued" | "running" | "done" | "failed";
+  reason?: string;
+  detail?: string;
+  answer?: string;
+  result?: { problem?: string; action: boolean; action_args?: unknown };
+};
+export const webhookTrials = (of: Of, w: { connection: string; source: string }, event: string) =>
+  api<{ results?: TrialResult[] }>("GET", hookPath(of, w, `/events/${event}`)).then((r) => r.results ?? []);
 
 // The cases of an agent or of its draft, tried without any action (025, story 5).
 export type Example = {
@@ -710,9 +726,10 @@ export type IntegrationCanary = {
 export type AccessResult = { state: "ok" | "refused"; origin: string; domain: string; check: { ok: boolean; status: number; reason: string } };
 const accessPath = (agent: string, integration: string) => `/accesses/${encodeURIComponent(agent)}/${encodeURIComponent(integration)}`;
 export const agentIntegrations = (name: string) => api<IntegrationItem[]>("GET", `/agents/${encodeURIComponent(name)}/integrations`);
-export const putAccess = (agent: string, integration: string, body: { url: string; fields: Record<string, string>; ops_digest: string }) =>
+export const previewAccess = (of: Of, integration: string) => api<IntegrationItem>("GET", `${accessPath(of.agent, integration)}/preview${ofQuery(of)}`);
+export const putAccess = (agent: string, integration: string, body: { url: string; fields: Record<string, string>; ops_digest: string; object?: string }) =>
   api<AccessResult>("PUT", accessPath(agent, integration), body);
-export const deleteAccess = (agent: string, integration: string) => api<void>("DELETE", accessPath(agent, integration));
-export const checkAccess = (agent: string, integration: string) => api<AccessResult>("POST", `${accessPath(agent, integration)}/check`);
-export const consentAccess = (agent: string, integration: string, ops_digest: string) =>
-  api<void>("POST", `${accessPath(agent, integration)}/consent`, { ops_digest });
+export const deleteAccess = (agent: string, integration: string, object?: string) => api<void>("DELETE", accessPath(agent, integration) + ofQuery({ agent, object }));
+export const checkAccess = (agent: string, integration: string, object?: string) => api<AccessResult>("POST", `${accessPath(agent, integration)}/check${ofQuery({ agent, object })}`);
+export const consentAccess = (agent: string, integration: string, ops_digest: string, object?: string) =>
+  api<void>("POST", `${accessPath(agent, integration)}/consent`, { ops_digest, object });

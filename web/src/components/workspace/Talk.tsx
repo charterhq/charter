@@ -22,6 +22,7 @@ import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
+import { askedIn, CONNECT_TOOL, ConnectCard } from "./ConnectCard";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
@@ -162,7 +163,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                       </MessagePrimitive.Root>
                     ) : (
                       <MessagePrimitive.Root className={cn("min-w-0", !seen.has(message.id) && "ws-in")}>
-                        <AnswerParts run={room.run} />
+                        <AnswerParts run={room.run} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} />
                         {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
                       </MessagePrimitive.Root>
                     )
@@ -190,14 +191,17 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
 }
 
 // While the runtime waits for an answer that has no parts yet, the indicator slot says Thinking.
-const groupBy = (part: { type: string; toolName?: string }) =>
-  part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
+const groupBy = (part: { type: string; toolName?: string; args?: unknown; result?: unknown; isError?: boolean }) =>
+  // a connection asked for is a card of its own, not one of the calls
+  part.type === "tool-call" && part.toolName === CONNECT_TOOL && !part.isError && askedIn(part.args, part.result) ? null : part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
 
-function AnswerParts({ run }: { run?: RoomRun }) {
+// fresh: the last answer of the thread; a card above it is history and does not ask the core often.
+function AnswerParts({ run, onConnected }: { run?: RoomRun; onConnected?: (name: string) => void }) {
   const t = useT();
   const d = useDraft();
   // Failed calls by index, for the group header: the runtime's own tally does not count isError.
   const parts = useAuiState((s) => s.message.parts);
+  const fresh = useAuiState((s) => s.message.isLast);
   const failed = (indices: readonly number[]) => indices.filter((i) => (parts[i] as { isError?: boolean } | undefined)?.isError).length;
   return (
     <MessagePrimitive.GroupedParts groupBy={groupBy} indicator="empty">
@@ -232,6 +236,8 @@ function AnswerParts({ run }: { run?: RoomRun }) {
               const f = fieldOf(String((part.args as { field?: string }).field ?? ""));
               return <ToolCall icon={<ArrowRight size={13} />} title={label(d, f)} status="done" onOpen={() => focusField(f)} openLabel={t.blocks.openField(label(d, f))} />;
             }
+            const ask = part.toolName === CONNECT_TOOL && !part.isError ? askedIn(part.args, part.result) : undefined;
+            if (ask) return <ConnectCard asked={ask.asked} note={ask.note} fresh={fresh} onDone={fresh && onConnected ? () => onConnected(ask.asked.name) : undefined} />;
             return <ToolPart part={part} />;
           }
           default:
