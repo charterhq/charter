@@ -87,12 +87,13 @@ scripts:
 func TestScenarioAfterAnother(t *testing.T) {
 	for _, tc := range []struct {
 		name, access string
-		granted      bool
+		granted, off bool
 		calls        int
 	}{
-		{"shadow holds the action", "", true, 0},
-		{"in_shadow lets it run", ", in_shadow: true", true, 1},
-		{"a connection without a grant never acts", ", in_shadow: true", false, 0},
+		{"shadow holds the action", "", true, false, 0},
+		{"in_shadow lets it run", ", in_shadow: true", true, false, 1},
+		{"one its owner turned off never acts", ", in_shadow: true", true, true, 0},
+		{"a connection without a grant never acts", ", in_shadow: true", false, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("CHARTER_SECRET_JIRA", toolKey)
@@ -101,6 +102,11 @@ func TestScenarioAfterAnother(t *testing.T) {
 			stored := chainPackage(t, true)
 			if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "stages-demo", Team: "demo"}, "1.0.0", "deadbeef", stored); err != nil {
 				t.Fatal(err)
+			}
+			if tc.off {
+				if _, err := pool.Exec(ctx, `UPDATE connection_live SET off_by_owner = true`); err != nil {
+					t.Fatal(err)
+				}
 			}
 			if !tc.granted {
 				if _, err := pool.Exec(ctx, `DELETE FROM connection_live`); err != nil {

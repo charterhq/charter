@@ -352,7 +352,7 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err := CheckFunctions(l.Stored, p.Scripts, inst.Registry.GeneratedPool() != nil); err != nil {
 		return run.PublishSummary{}, err
 	}
-	integrationWarnings, err := CheckIntegrations(l.Stored, access.AgentOf(ctx, m.Name), pub.Owner, inst.Registry, true)
+	integrationWarnings, err := CheckIntegrations(l.Stored, access.AgentOf(ctx, m.Name), pub.Owner, inst.Registry, !pub.Settings)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
@@ -429,6 +429,9 @@ func baseHolds(ctx context.Context, q pgx.Tx, name string, exists bool, pub run.
 	}
 	if pub.Base == uuid.Nil {
 		return &run.PublishError{Code: "base_changed", Msg: "the current version of " + name + ", " + version + ", was not published from here: open a draft of the agent and make the change there"}
+	}
+	if pub.Settings {
+		return &run.PublishError{Code: "base_changed", Msg: name + " " + version + " was published meanwhile: look at the change over it again"}
 	}
 	return &run.PublishError{Code: "base_changed", Msg: name + " " + version + " was published after this draft was opened: move the changes to it"}
 }

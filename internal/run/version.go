@@ -9,6 +9,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/driver"
 )
 
 // Querier is a pool, a connection or a transaction.
@@ -30,6 +32,9 @@ type ConnVersion struct {
 	Pending []string
 	Latest  bool
 	Grant   *Grant
+	// Place is the shadow channel of a connection without a grant, when its owner proved it by a code:
+	// the one place such a connection writes to, never as an account of the agent.
+	Place *driver.Target
 }
 
 // Shadow says a run of it does not act and answers in the shadow channel at most.
@@ -50,13 +55,13 @@ func ConnectionVersion(ctx context.Context, q Querier, agent, connection string)
 	var latest uuid.UUID
 	var grantVersion *uuid.UUID
 	var mode *string
-	var redirect *bool
+	var redirect, off *bool
 	var surface []byte
 	err := q.QueryRow(ctx, `
-		SELECT v.id, g.version_id, g.mode, g.reply_redirect, g.surface
+		SELECT v.id, g.version_id, g.mode, g.reply_redirect, g.surface, g.off_by_owner
 		FROM agent_versions v LEFT JOIN connection_live g ON g.agent = v.agent AND g.connection = $2
 		WHERE v.agent = $1 AND v.applied_at IS NOT NULL
-		ORDER BY v.applied_at DESC LIMIT 1`, agent, connection).Scan(&latest, &grantVersion, &mode, &redirect, &surface)
+		ORDER BY v.applied_at DESC LIMIT 1`, agent, connection).Scan(&latest, &grantVersion, &mode, &redirect, &surface, &off)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ConnVersion{}, fmt.Errorf("%s: %w", agent, ErrNoVersion)
 	}
@@ -77,12 +82,17 @@ func ConnectionVersion(ctx context.Context, q Querier, agent, connection string)
 		return out, nil
 	}
 	if grantVersion != nil {
-		out.Grant = &Grant{VersionID: grantVersion.String(), Mode: *mode, ReplyRedirect: *redirect}
+		out.Grant = &Grant{VersionID: grantVersion.String(), Mode: *mode, ReplyRedirect: *redirect, OffByOwner: *off}
 		if err := json.Unmarshal(surface, &out.Grant.Surface); err != nil {
 			return ConnVersion{}, fmt.Errorf("surface of %s/%s: %w", agent, connection, err)
 		}
 	}
 	out.Mode, out.Pending = Effective(pkg, connection, out.Grant)
+	if ch := pkg.Connections[connection].Channels["shadow"]; out.Mode == EffUngranted && ch != "" {
+		if out.Place, err = confirmedPlace(ctx, q, agent, ch); err != nil {
+			return ConnVersion{}, err
+		}
+	}
 	if out.Grant == nil || !surfacePending(out.Pending) {
 		return out, nil
 	}

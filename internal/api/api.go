@@ -88,6 +88,8 @@ type Server struct {
 	ToolKeys registry.ToolKeys
 	// Values is the db backend of secrets; nil without CHARTER_SECRETS_KEY.
 	Values *secret.Values
+	// Settings changes the settings of agents that live in their packages (spec 026); nil answers 501.
+	Settings *publish.Publisher
 	// Accesses keeps the accesses owners enter for integrations (spec 019); nil answers 501.
 	Accesses *accesses.Service
 	// PublicURL is the address of the core outside (CHARTER_PUBLIC_URL): the addresses of webhooks start
@@ -203,6 +205,13 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/accesses/{name}/{integration}/consent", s.consentAccess)
 			r.Get("/v1/accesses/{name}/{integration}/preview", s.previewAccess)
 			r.Get("/v1/waits/{id}", s.getWait)
+			// the settings of agents (spec 026); a connection is turned off in any state of the organization,
+			// so saving asks the state itself
+			r.Get("/v1/agents/{name}/settings", s.getSettings)
+			r.Post("/v1/agents/{name}/settings/preview", s.previewSettings)
+			r.Post("/v1/agents/{name}/settings", s.saveSettings)
+			r.With(s.orgActive).Post("/v1/agents/{name}/channels", s.sendPlaceCode)
+			r.With(s.orgActive).Post("/v1/agents/{name}/channels/confirm", s.confirmPlace)
 			// webhooks of agents (spec 026)
 			r.Get("/v1/agents/{name}/webhooks", s.listWebhooks)
 			r.Route("/v1/agents/{name}/webhooks/{connection}/{source}", func(r chi.Router) {
@@ -279,6 +288,7 @@ func (s *Server) Handler() http.Handler {
 			r.Put("/v1/entitlements/overrides/{name}", s.putOverride)
 			r.Delete("/v1/entitlements/overrides/{name}", s.deleteOverride)
 			r.Put("/v1/organization/state", s.putOrgState)
+			r.Put("/v1/organization/settings", s.putOrgSettings)
 			// the agents of the organization: handed to another member, listed for a token
 			r.With(s.orgActive).Post("/v1/agents/{name}/transfer", s.transferAgent)
 			r.Get("/v1/tokens/{name}/agents", s.tokenAgents)

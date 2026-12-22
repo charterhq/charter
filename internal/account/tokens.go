@@ -81,6 +81,26 @@ func (s *Store) OrgName(ctx context.Context, id uuid.UUID) (string, error) {
 	return name, err
 }
 
+// SetLiveBy says who turns the agents of an organization live: their owners or its administrators.
+func (s *Store) SetLiveBy(ctx context.Context, org uuid.UUID, who string, by audit.Actor) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	tag, err := tx.Exec(ctx, `UPDATE organizations SET live_by = $2 WHERE id = $1`, org, who)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return ErrNotFound
+	}
+	if err := audit.Write(ctx, tx, by.Entry(audit.OrganizationSettings, org.String(), map[string]any{"live_by": who})); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
 // SetTokenOwner binds a token to account (uuid.Nil unbinds it): from the next request the token acts
 // as the account. Not to the service account: a token of the platform is named in CHARTER_PLATFORM.
 func (s *Store) SetTokenOwner(ctx context.Context, name string, account uuid.UUID, by audit.Actor) error {

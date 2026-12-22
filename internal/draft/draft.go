@@ -257,52 +257,14 @@ func Version(content string) (string, error) {
 // SetVersion writes the number of the version into an agent.yml in its place: nothing else of the file
 // moves, not a comment nor a space.
 func SetVersion(content, version string) (string, error) {
-	n, err := versionNode(content)
-	if err != nil {
+	if _, err := versionNode(content); err != nil {
 		return "", err
 	}
-	lines := strings.SplitAfter(content, "\n")
-	if n.Line < 1 || n.Line > len(lines) {
-		return "", fmt.Errorf("%s: metadata.version is out of place", AgentFile)
-	}
-	line := lines[n.Line-1]
-	// the column counts characters, the value may come after ones of several bytes
-	at := 0
-	for i, col := 0, 1; i < len(line) && col < n.Column; col++ {
-		_, size := firstRune(line[i:])
-		i += size
-		at = i
-	}
-	quote := ""
-	switch {
-	case n.Style&yaml.DoubleQuotedStyle != 0:
-		quote = `"`
-	case n.Style&yaml.SingleQuotedStyle != 0:
-		quote = `'`
-	}
-	was := quote + n.Value + quote
-	if !strings.HasPrefix(line[at:], was) {
-		return "", fmt.Errorf("%s: metadata.version is written in a way the core does not change", AgentFile)
-	}
-	lines[n.Line-1] = line[:at] + quote + version + quote + line[at+len(was):]
-	out := strings.Join(lines, "")
-	if v, err := Version(out); err != nil || v != version {
-		return "", fmt.Errorf("%s: metadata.version is written in a way the core does not change", AgentFile)
+	out, _, err := SetField(content, []string{"metadata", "version"}, version)
+	if err != nil {
+		return "", fmt.Errorf("%s: %w", AgentFile, err)
 	}
 	return out, nil
-}
-
-func firstRune(s string) (rune, int) {
-	for i, r := range s {
-		if i == 0 {
-			n := len(string(r))
-			if n > len(s) {
-				n = 1
-			}
-			return r, n
-		}
-	}
-	return 0, 1
 }
 
 // NextVersion numbers what a draft publishes: the number the draft gives itself when it is above every

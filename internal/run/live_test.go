@@ -22,6 +22,10 @@ func TestLiveModeGoneCutsTheModel(t *testing.T) {
 			_, err := e.RevokeConnection(tenant.Background(), "alert-triage", "sre", audit.Actor{Name: "ops"})
 			return err
 		},
+		"turned off by its owner": func(e *run.Engine) error {
+			_, err := e.TurnOff(tenant.Background(), "alert-triage", "sre", audit.Actor{Name: "jane"})
+			return err
+		},
 		"to shadow": func(e *run.Engine) error {
 			_, err := e.GrantConnection(tenant.Background(), "alert-triage", "sre", run.GrantRequest{Version: "1.0.0", Mode: run.GrantShadow}, audit.Actor{Name: "ops"})
 			return err

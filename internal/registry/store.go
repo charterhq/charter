@@ -317,6 +317,14 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'acc-' || id || '-%' FROM gone)`, agent); err != nil {
 		return err
 	}
+	// the webhooks go on, or the systems that send events would stop: the new owner is told to change the keys
+	if _, err := tx.Exec(ctx, `UPDATE webhooks SET transferred_at = now() WHERE agent = $1 AND org_id = charter_org() AND key_mode IS NOT NULL`, agent); err != nil {
+		return err
+	}
+	// the channels the former owner proved are theirs: the new one proves those they see
+	if _, err := tx.Exec(ctx, `DELETE FROM connection_places WHERE agent = $1 AND org_id = charter_org()`, agent); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`); err != nil {
 		return err
 	}

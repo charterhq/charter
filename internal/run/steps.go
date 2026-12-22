@@ -159,6 +159,11 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	if err := json.Unmarshal(env, &r.Env); err != nil {
 		return r, fmt.Errorf("decode envelope: %w", err)
 	}
+	if r.Env.Ungranted {
+		for sys := range r.Identities {
+			r.Identities[sys] = "" // the system still picks the channel driver, its common bot writes
+		}
+	}
 	if err := json.Unmarshal(scn, &r.Scn); err != nil {
 		return r, fmt.Errorf("decode scenario: %w", err)
 	}
@@ -1056,7 +1061,8 @@ type shadowActs interface {
 }
 
 // actsInShadow says whether the action of a run in shadow runs: its access has in_shadow, the scenario
-// asks no person, and the platform granted the connection its shadow – one without a grant never acts. A
+// asks no person, and the platform granted the connection its shadow – one without a grant never acts, nor
+// one its owner turned off. A
 // talk in shadow never does: it says so to the person.
 func (e *Engine) actsInShadow(ctx context.Context, r runRow) (bool, error) {
 	if r.Env.Talk || r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
@@ -1070,7 +1076,7 @@ func (e *Engine) actsInShadow(ctx context.Context, r runRow) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	return cv.Mode == EffShadow, nil
+	return cv.Mode == EffShadow && !cv.Grant.OffByOwner, nil
 }
 
 // startedCalls is the history of calls with side effects the tools port keeps for the model loop.

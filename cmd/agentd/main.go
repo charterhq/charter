@@ -145,6 +145,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		log.Info("package applied", "agent", m.Name, "version", m.Version, "version_id", id)
+		if kept, err := registry.KeptOver(ctx, pool, m.Name, m.Version); err != nil {
+			return err
+		} else if kept != "" {
+			log.Warn("another version stays current: it was made in the settings of the agent after this one", "agent", m.Name, "applied", m.Version, "current", kept)
+		}
 		return nil
 	case "integrations":
 		return integrationsCmd(ctx, log, masker, pool, args[1:])
@@ -323,7 +328,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		} else if agent != "" {
 			apiSrv.Builder = &api.Builder{Agent: agent, Connection: conn}
 		}
-		apiSrv.ScriptRules = scriptRules
+		apiSrv.ScriptRules, apiSrv.Settings = scriptRules, pub
 		if scriptSvc != nil {
 			apiSrv.Scripts = scriptSvc
 		}

@@ -111,11 +111,7 @@ func workOn(ctx context.Context, q Querier, link *agentLink) (draftWork, error) 
 	if w.base, err = versionFiles(ctx, q, link.Base); err != nil {
 		return w, err
 	}
-	rows, err := q.Query(ctx, `SELECT version FROM agent_versions WHERE agent = $1 AND org_id = charter_org()`, link.Agent)
-	if err != nil {
-		return w, err
-	}
-	w.taken, err = pgx.CollectRows(rows, pgx.RowTo[string])
+	w.taken, err = takenVersions(ctx, q, link.Agent)
 	return w, err
 }
 

@@ -161,6 +161,11 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
+	if kept, err := s.agents().KeptOver(ctx, m.Name, m.Version); err != nil {
+		s.Log.Error("publish", "agent", m.Name, "err", err)
+	} else if kept != "" {
+		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: "version " + kept + " stays current: it was made in the settings of the agent after " + m.Version})
+	}
 	for _, msg := range append(publish.FunctionWarnings(stored, access.AgentOf(ctx, m.Name), s.installation(ctx)), accessWarnings...) {
 		warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 	}

@@ -247,6 +247,8 @@ type Grant struct {
 	Mode          string  `json:"mode"`
 	ReplyRedirect bool    `json:"reply_redirect"`
 	Surface       Surface `json:"surface"`
+	// OffByOwner: the owner of the agent turned the connection off; no publication turns it live again.
+	OffByOwner bool `json:"off_by_owner,omitempty"`
 }
 
 // Effective is the mode a connection of a package works in under a grant (nil: none) and what of it

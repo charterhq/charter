@@ -17,32 +17,53 @@ const serviceAccount = `(SELECT id FROM accounts WHERE issuer = 'charter' AND su
 
 // GrantPublished grants the connections of a version the platform published (agentd apply, a
 // publication by the platform through the API): live to a connection that declares active, shadow to
-// one in shadow, on the surface of this version. A paused connection keeps what it had. A grant that
-// was there keeps its reply_redirect; a new one may redirect, as every launch could before grants.
-// A publication from an object never comes here: @publish grants nothing.
+// one in shadow, on the surface of this version. A paused connection keeps what it had, and so does one
+// already granted on this very version: the same version published again changes no mode. A connection
+// its owner turned off stays in shadow. A grant that was there keeps its reply_redirect; a new one may
+// redirect, as every launch could before grants. A publication from an object never comes here:
+// @publish grants nothing.
 func GrantPublished(ctx context.Context, tx pgx.Tx, agent string, versionID uuid.UUID, stored []byte, by audit.Actor) error {
 	var p Package
 	if err := json.Unmarshal(stored, &p); err != nil {
 		return fmt.Errorf("decode package: %w", err)
 	}
+	grants, err := Grants(ctx, tx, agent)
+	if err != nil {
+		return err
+	}
 	for _, name := range sortedNames(p.Connections) {
+		g := grants[name]
+		if g != nil && g.VersionID == versionID.String() {
+			continue
+		}
 		mode := GrantShadow
 		switch p.Connections[name].Status {
 		case ConnPaused:
 			continue
 		case ConnActive:
-			mode = GrantLive
+			if g == nil || !g.OffByOwner {
+				mode = GrantLive
+			}
 		}
-		if err := writeGrant(ctx, tx, agent, name, versionID, mode, true, SurfaceOf(p, name), by, false); err != nil {
+		if err := writeGrant(ctx, tx, agent, name, newGrant{version: versionID, mode: mode, redirect: true, surface: SurfaceOf(p, name),
+			off: g != nil && g.OffByOwner}, by); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, versionID uuid.UUID, mode string, redirect bool,
-	s Surface, by audit.Actor, setRedirect bool) error {
-	surface, err := json.Marshal(s)
+// newGrant is a grant to write. redirect is for a connection without one, unless setRedirect.
+type newGrant struct {
+	version               uuid.UUID
+	mode                  string
+	redirect, setRedirect bool
+	surface               Surface
+	off                   bool
+}
+
+func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, g newGrant, by audit.Actor) error {
+	surface, err := json.Marshal(g.surface)
 	if err != nil {
 		return err
 	}
@@ -51,19 +72,20 @@ func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, versio
 		approver = &by.Account
 	}
 	keep := `connection_live.reply_redirect`
-	if setRedirect {
+	if g.setRedirect {
 		keep = `excluded.reply_redirect`
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO connection_live (agent, connection, version_id, mode, reply_redirect, surface, approved_by, approved_at)
-		VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, `+serviceAccount+`), now())
+		INSERT INTO connection_live (agent, connection, version_id, mode, reply_redirect, surface, approved_by, approved_at, off_by_owner)
+		VALUES ($1, $2, $3, $4, $5, $6, coalesce($7, `+serviceAccount+`), now(), $8)
 		ON CONFLICT (agent, connection, org_id) DO UPDATE SET version_id = excluded.version_id, mode = excluded.mode,
-			reply_redirect = `+keep+`, surface = excluded.surface, approved_by = excluded.approved_by, approved_at = now()`,
-		agent, connection, versionID, mode, redirect, surface, approver); err != nil {
+			reply_redirect = `+keep+`, surface = excluded.surface, approved_by = excluded.approved_by, approved_at = now(),
+			off_by_owner = excluded.off_by_owner`,
+		agent, connection, g.version, g.mode, g.redirect, surface, approver, g.off); err != nil {
 		return err
 	}
 	return audit.Write(ctx, tx, by.Entry(audit.ConnectionLive, agent,
-		map[string]any{"connection": connection, "version_id": versionID, "mode": mode}))
+		map[string]any{"connection": connection, "version_id": g.version, "mode": g.mode}))
 }
 
 var (
@@ -95,6 +117,9 @@ func (e *Engine) GrantConnection(ctx context.Context, agent, connection string, 
 		return ConnVersion{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockAgent(ctx, tx, agent); err != nil {
+		return ConnVersion{}, err
+	}
 	var id uuid.UUID
 	var version string
 	err = tx.QueryRow(ctx, `SELECT id, version FROM agent_versions WHERE agent = $1 AND applied_at IS NOT NULL
@@ -120,7 +145,10 @@ func (e *Engine) GrantConnection(ctx context.Context, agent, connection string, 
 		return ConnVersion{}, err
 	}
 	was := before.Mode
-	if err := writeGrant(ctx, tx, agent, connection, id, req.Mode, req.ReplyRedirect, SurfaceOf(p, connection), by, true); err != nil {
+	// an administrator who grants live by hand answers for it: the switch of the owner is lifted
+	off := req.Mode != GrantLive && before.Grant != nil && before.Grant.OffByOwner
+	if err := writeGrant(ctx, tx, agent, connection, newGrant{version: id, mode: req.Mode, redirect: req.ReplyRedirect, setRedirect: true,
+		surface: SurfaceOf(p, connection), off: off}, by); err != nil {
 		return ConnVersion{}, err
 	}
 	cv, err := ConnectionVersion(ctx, tx, agent, connection)
@@ -134,6 +162,47 @@ func (e *Engine) GrantConnection(ctx context.Context, agent, connection string, 
 		_, err = e.cutLive(ctx, agent, connection, by)
 	}
 	return cv, err
+}
+
+// lockAgent takes the row of an agent first, as a publication does: a grant and a publication of one
+// agent go one after the other.
+func lockAgent(ctx context.Context, tx pgx.Tx, agent string) error {
+	_, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, agent)
+	return err
+}
+
+// TurnOff takes a connection out of the live mode for the owner of its agent: its grant becomes a grant
+// of shadow on the same version and surface, whatever the package declares, and what its live runs would
+// still do is cut (cutLive). It needs no version, so nothing about the package keeps it from working.
+// false – the connection was not granted live.
+func (e *Engine) TurnOff(ctx context.Context, agent, connection string, by audit.Actor) (bool, error) {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockAgent(ctx, tx, agent); err != nil {
+		return false, err
+	}
+	var version uuid.UUID
+	err = tx.QueryRow(ctx, `UPDATE connection_live SET mode = $3, off_by_owner = true
+		WHERE agent = $1 AND connection = $2 AND org_id = charter_org() AND NOT off_by_owner RETURNING version_id`,
+		agent, connection, GrantShadow).Scan(&version)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // no grant: nothing of it is live; or off already
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := audit.Write(ctx, tx, by.Entry(audit.ConnectionLive, agent,
+		map[string]any{"connection": connection, "version_id": version, "mode": GrantShadow, "off_by_owner": true})); err != nil {
+		return false, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return false, err
+	}
+	_, err = e.cutLive(ctx, agent, connection, by)
+	return true, err
 }
 
 // cutLive ends what the live runs of a connection that is live no more would still do: the runs asking
@@ -158,6 +227,9 @@ func (e *Engine) RevokeConnection(ctx context.Context, agent, connection string,
 		return 0, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := lockAgent(ctx, tx, agent); err != nil {
+		return 0, err
+	}
 	var mode string
 	err = tx.QueryRow(ctx, `DELETE FROM connection_live WHERE agent = $1 AND connection = $2 RETURNING mode`, agent, connection).Scan(&mode)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -233,7 +305,7 @@ func ConnectionStates(ctx context.Context, q Querier, agent string) ([]Connectio
 
 // Grants are the grants of the connections of agent, by connection.
 func Grants(ctx context.Context, q Querier, agent string) (map[string]*Grant, error) {
-	rows, err := q.Query(ctx, `SELECT connection, version_id, mode, reply_redirect, surface FROM connection_live WHERE agent = $1`, agent)
+	rows, err := q.Query(ctx, `SELECT connection, version_id, mode, reply_redirect, surface, off_by_owner FROM connection_live WHERE agent = $1`, agent)
 	if err != nil {
 		return nil, err
 	}
@@ -244,7 +316,7 @@ func Grants(ctx context.Context, q Querier, agent string) (map[string]*Grant, er
 		var id uuid.UUID
 		var g Grant
 		var surface []byte
-		if err := rows.Scan(&name, &id, &g.Mode, &g.ReplyRedirect, &surface); err != nil {
+		if err := rows.Scan(&name, &id, &g.Mode, &g.ReplyRedirect, &surface, &g.OffByOwner); err != nil {
 			return nil, err
 		}
 		g.VersionID = id.String()

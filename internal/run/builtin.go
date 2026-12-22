@@ -174,6 +174,8 @@ type Publication struct {
 	Base      uuid.UUID
 	BaseAgent string
 	BaseFiles []PublishFile
+	// Settings: the version is made in the settings of BaseAgent, not from an object.
+	Settings bool
 	// By is who confirmed, for the version and the audit.
 	By        string
 	ByAccount uuid.UUID

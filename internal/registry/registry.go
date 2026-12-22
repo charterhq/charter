@@ -84,6 +84,10 @@ type Origin struct {
 	Points *entitlement.Points
 }
 
+// SettingsSHA starts the git_sha of a version made in the settings of an agent; the version it was made
+// of follows.
+const SettingsSHA = "settings:"
+
 // serviceOwner is the service account in SQL: the owner of an agent nobody was named for.
 const serviceOwner = `(SELECT id FROM accounts WHERE issuer = 'charter' AND subject = 'platform')`
 
@@ -160,6 +164,14 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 		return "", err
 	}
 	id := uuid.New()
+	keep, err := settingsOver(ctx, tx, a.Name, version)
+	if err != nil {
+		return "", err
+	}
+	applied := `now()`
+	if keep != "" {
+		applied = `agent_versions.applied_at`
+	}
 	// the origin columns are written only for a publication from an object: other callers work on an
 	// older schema too (migration tests apply packages before they migrate further)
 	insert := `INSERT INTO agent_versions (id, agent, version, git_sha, digest, source_digest, package, applied_at)
@@ -172,7 +184,7 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 	}
 	if err := tx.QueryRow(ctx, insert+`
 		ON CONFLICT (agent, version, org_id) DO UPDATE
-		SET applied_at = now(), package = excluded.package, digest = excluded.digest,
+		SET applied_at = `+applied+`, package = excluded.package, digest = excluded.digest,
 		    source_digest = CASE WHEN excluded.source_digest <> '' THEN excluded.source_digest ELSE agent_versions.source_digest END
 		WHERE CASE
 		    WHEN excluded.source_digest <> '' AND agent_versions.source_digest <> ''
@@ -190,12 +202,49 @@ func ApplySourceTx(ctx context.Context, tx pgx.Tx, a Agent, version, gitSHA, sou
 	if err := writeFiles(ctx, tx, id, o.Files); err != nil {
 		return "", err
 	}
-	if o.Grant && o.Object == nil {
+	if o.Grant && o.Object == nil && keep == "" {
 		if err := run.GrantPublished(ctx, tx, a.Name, id, b, o.GrantBy); err != nil {
 			return "", err
 		}
 	}
 	return id.String(), nil
+}
+
+// settingsOver is the current version of the agent when it was made in the settings and version, another
+// one, is there already; else "". The older one does not become current then: a deploy that applies the
+// same files again would undo what the owner changed. Everywhere else an older version published again
+// becomes current, that is how a version is rolled back.
+func settingsOver(ctx context.Context, tx pgx.Tx, agent, version string) (string, error) {
+	var current string
+	err := tx.QueryRow(ctx, `
+		SELECT c.version FROM (SELECT version, git_sha FROM agent_versions
+			WHERE agent = $1 AND org_id = charter_org() AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1) c
+		WHERE starts_with(c.git_sha, $3) AND c.version <> $2
+		  AND EXISTS (SELECT 1 FROM agent_versions WHERE agent = $1 AND org_id = charter_org() AND version = $2)`,
+		agent, version, SettingsSHA).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	return current, err
+}
+
+// KeptOver is the current version of the agent when it stayed current over version, just published
+// again (settingsOver); "" – version is current.
+func KeptOver(ctx context.Context, q interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}, agent, version string) (string, error) {
+	var current string
+	err := q.QueryRow(ctx, `SELECT version FROM agent_versions
+		WHERE agent = $1 AND org_id = charter_org() AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`, agent).Scan(&current)
+	if errors.Is(err, pgx.ErrNoRows) || current == version {
+		return "", nil
+	}
+	return current, err
+}
+
+// KeptOver is KeptOver for the store.
+func (s *Store) KeptOver(ctx context.Context, agent, version string) (string, error) {
+	return KeptOver(ctx, s.Pool, agent, version)
 }
 
 // ErrSchemaChanged means the new version's object schema would break objects of the current one.

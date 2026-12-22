@@ -507,7 +507,7 @@ func keyObject(ctx context.Context, tx pgx.Tx, cv ConnVersion, agent string, env
 }
 
 // applyConnection checks that the connection takes this launch and sets where the answer goes, by
-// the mode ConnectionVersion gives: without a grant the journal only; in shadow the shadow channel,
+// the mode ConnectionVersion gives: without a grant the journal, and the shadow channel its owner proved; in shadow the shadow channel,
 // if any; live the place of the launch, else the reply channel of the connection. A launch through
 // the API names another place only when the grant lets it (reply_redirect).
 func applyConnection(cv ConnVersion, agent, scenario string, env *Envelope) error {
@@ -529,7 +529,7 @@ func applyConnection(cv ConnVersion, agent, scenario string, env *Envelope) erro
 	}
 	switch cv.Mode {
 	case EffUngranted:
-		env.Shadow, env.Reply = true, nil
+		env.Shadow, env.Ungranted, env.Reply = true, true, cv.Place
 	case EffShadow:
 		env.Shadow, env.Reply = true, nil
 		if ch := c.Channels["shadow"]; ch != "" {

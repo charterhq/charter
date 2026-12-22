@@ -47,6 +47,12 @@ var routeAudit = map[string]any{
 	"DELETE /v1/agents/{name}/webhooks/{connection}/{source}/events":              audit.WebhookClear,
 	"POST /v1/agents/{name}/webhooks/{connection}/{source}/events/{event}/replay": audit.WebhookReplay,
 
+	"POST /v1/agents/{name}/settings/preview": "changes nothing: says what saving would do",
+	"POST /v1/agents/{name}/settings":         audit.PackagePublish,
+	"POST /v1/agents/{name}/channels":         "a code on its way gives nothing: audit.ChannelConfirm is when it comes back",
+	"POST /v1/agents/{name}/channels/confirm": audit.ChannelConfirm,
+	"PUT /v1/organization/settings":           audit.OrganizationSettings,
+
 	"POST /v1/packages":                             audit.PackagePublish,
 	"DELETE /v1/skills/snapshots":                   audit.SkillsForget,
 	"POST /v1/eval":                                 audit.EvalRun,

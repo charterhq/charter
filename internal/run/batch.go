@@ -88,7 +88,7 @@ func latestVersions(ctx context.Context, q Querier, agents []string) ([]latestVe
 // connection, in one query.
 func grantsOf(ctx context.Context, q Querier, agents []string) (map[string]map[string]*Grant, error) {
 	rows, err := q.Query(ctx, `
-		SELECT agent, connection, version_id, mode, reply_redirect, surface FROM connection_live
+		SELECT agent, connection, version_id, mode, reply_redirect, surface, off_by_owner FROM connection_live
 		WHERE $1::text[] IS NULL OR agent = ANY($1)`, agents)
 	if err != nil {
 		return nil, err
@@ -100,7 +100,7 @@ func grantsOf(ctx context.Context, q Querier, agents []string) (map[string]map[s
 		var id uuid.UUID
 		var g Grant
 		var surface []byte
-		if err := rows.Scan(&agent, &name, &id, &g.Mode, &g.ReplyRedirect, &surface); err != nil {
+		if err := rows.Scan(&agent, &name, &id, &g.Mode, &g.ReplyRedirect, &surface, &g.OffByOwner); err != nil {
 			return nil, err
 		}
 		g.VersionID = id.String()

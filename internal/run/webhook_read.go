@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -49,7 +50,9 @@ type WebhookInfo struct {
 	// first scenario takes.
 	Event       *eventmap.Spec  `json:"event"`
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
-	// Warnings: no_delivery_id – a repeated delivery runs again; no_object_key – a loop is not seen.
+	// Warnings: no_delivery_id – a repeated delivery runs again; no_object_key – a loop is not seen;
+	// input_changed – the last event that started runs was read another way than the next will be;
+	// transferred – the former owner of the agent knows the key.
 	Warnings []string `json:"warnings"`
 }
 
@@ -106,12 +109,7 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 				continue
 			}
 			w := WebhookInfo{Connection: st.Name, Source: src, State: WebhookNoKey, Event: ct.Event, Warnings: []string{}}
-			for _, name := range c.Scenarios {
-				if s := cv.Package.Scenarios[name]; slices.ContainsFunc(s.Triggers, func(t Trigger) bool { return t.Type == "event" && t.Source == src }) {
-					w.InputSchema = s.InputSchema
-					break
-				}
-			}
+			_, w.InputSchema = sourceOf(cv.Package, st.Name, src)
 			if ct.Event != nil && len(ct.Event.DeliveryID) == 0 {
 				w.Warnings = append(w.Warnings, "no_delivery_id")
 			}
@@ -124,19 +122,25 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 	rows, err := e.pool.Query(ctx, `
 		SELECT w.id, w.connection, w.source, w.key_mode, coalesce(a.username, ''), w.key_set_at, w.last_used_at, w.last_refused_at, w.dropped_at,
 		       (SELECT outcome FROM webhook_events ev WHERE ev.webhook_id = w.id AND ev.at >= w.key_set_at AND ev.outcome NOT IN ('duplicate', 'filtered')
-		        ORDER BY ev.at DESC, ev.id DESC LIMIT 1)
+		        ORDER BY ev.at DESC, ev.id DESC LIMIT 1),
+		       w.transferred_at IS NOT NULL,
+		       (SELECT r.agent_version_id FROM webhook_events ev JOIN runs r ON r.id = ev.run_ids[1]
+		        WHERE ev.webhook_id = w.id AND ev.at >= w.key_set_at ORDER BY ev.at DESC, ev.id DESC LIMIT 1)
 		FROM webhooks w LEFT JOIN accounts a ON a.id = w.key_set_by
 		WHERE w.agent = $1 AND w.org_id = charter_org() ORDER BY w.connection, w.source`, agent)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
+	ranOn := map[int]uuid.UUID{} // the version the last runs of a webhook went on
 	for rows.Next() {
 		var id uuid.UUID
+		var transferred bool
+		var version *uuid.UUID
 		var conn, src, by string
 		var mode, last *string
 		var set, used, refused, dropped *time.Time
-		if err := rows.Scan(&id, &conn, &src, &mode, &by, &set, &used, &refused, &dropped, &last); err != nil {
+		if err := rows.Scan(&id, &conn, &src, &mode, &by, &set, &used, &refused, &dropped, &last, &transferred, &version); err != nil {
 			return nil, err
 		}
 		i := slices.IndexFunc(out, func(w WebhookInfo) bool { return w.Connection == conn && w.Source == src })
@@ -153,6 +157,12 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 			continue
 		}
 		w.Key = &WebhookKey{Mode: *mode, SetBy: by, SetAt: *set, LastUsedAt: used}
+		if transferred {
+			w.Warnings = append(w.Warnings, "transferred")
+		}
+		if version != nil && w.State != WebhookUnused {
+			ranOn[i] = *version
+		}
 		switch {
 		case w.State == WebhookUnused:
 		case last != nil && *last == EventRejected:
@@ -167,6 +177,15 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 	}
 	if err := rows.Err(); err != nil {
 		return nil, err
+	}
+	for i, version := range ranOn {
+		p, err := packageOf(ctx, e.pool, version)
+		if err != nil {
+			return nil, err
+		}
+		if ev, schema := sourceOf(p, out[i].Connection, out[i].Source); !sameJSON(ev, out[i].Event) || !sameJSON(schema, out[i].InputSchema) {
+			out[i].Warnings = append(out[i].Warnings, "input_changed")
+		}
 	}
 	for i := range out {
 		if out[i].ID == nil {
@@ -183,6 +202,23 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 		out[i].LastEvent = &ev
 	}
 	return out, nil
+}
+
+// sourceOf is how a source of a package reads an event: its map and what its first scenario takes.
+func sourceOf(p Package, connection, source string) (*eventmap.Spec, json.RawMessage) {
+	c := p.Connections[connection]
+	for _, name := range c.Scenarios {
+		if s := p.Scenarios[name]; slices.ContainsFunc(s.Triggers, func(t Trigger) bool { return t.Type == "event" && t.Source == source }) {
+			return c.Triggers[source].Event, s.InputSchema
+		}
+	}
+	return c.Triggers[source].Event, nil
+}
+
+func sameJSON(a, b any) bool {
+	x, errX := json.Marshal(a)
+	y, errY := json.Marshal(b)
+	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
 const ofTarget = `ev.webhook_id = (SELECT id FROM webhooks WHERE agent = $1 AND connection = $2 AND source = $3 AND org_id = charter_org())`

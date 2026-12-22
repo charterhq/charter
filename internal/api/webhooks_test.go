@@ -17,11 +17,13 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/eventmap"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 const hookBase = "/v1/agents/alert-triage/webhooks/desk/tickets"
@@ -547,3 +549,64 @@ func TestWebhookQuiet(t *testing.T) {
 }
 
 var _ = bytes.NewReader
+
+// The owner is told when the next event will be read another way than the last one, and when the former
+// owner of the agent knows the key; a new key ends both.
+func TestWebhookWarnings(t *testing.T) {
+	e := setupWebhook(t, run.ConnShadow, nil)
+	warnings := func() string { return fmt.Sprint(hookInfo(t, e)["warnings"]) }
+	path, key := issue(t, e, "header")
+	if code, out := send(t, e, path, ticket("DEMO-1", "Open"), "X-Key", key); code != http.StatusOK {
+		t.Fatalf("%d %s", code, out)
+	}
+	eventually(t, "the run", func() bool { return len(events(t, e)[0]["runs"].([]any)) == 1 })
+	if w := warnings(); w != "[]" {
+		t.Fatalf("nothing changed: %s", w)
+	}
+	republish := func(version string, edit func(*run.Package)) {
+		t.Helper()
+		cur, err := run.CurrentOf(tenant.Background(), e.pool, "alert-triage")
+		if err != nil {
+			t.Fatal(err)
+		}
+		p := cur.Package
+		p.Connections = map[string]run.Connection{"desk": p.Connections["desk"]}
+		edit(&p)
+		raw, _ := json.Marshal(p)
+		if _, err := registry.Apply(tenant.Background(), e.pool, registry.Agent{Name: "alert-triage", Team: "sre"}, version, "sha", raw); err != nil {
+			t.Fatal(err)
+		}
+	}
+	republish("2.1.0", func(p *run.Package) {
+		c := p.Connections["desk"]
+		c.Channels = map[string]string{"shadow": "x"}
+		p.Connections["desk"] = c
+	})
+	if w := warnings(); w != "[]" {
+		t.Fatalf("a version that reads events the same way: %s", w)
+	}
+	republish("2.2.0", func(p *run.Package) {
+		s := ticketMap(t)
+		s.DeliveryID = nil
+		c := p.Connections["desk"]
+		c.Triggers = map[string]run.ConnectionTrigger{"tickets": {Receiver: "raw", Event: s}}
+		p.Connections["desk"] = c
+	})
+	if w := warnings(); w != "[no_delivery_id input_changed]" {
+		t.Fatalf("a version that reads events another way: %s", w)
+	}
+	bob := testdb.Account(t, e.pool, "https://idp.example.com", "bob-sub", "bob")
+	if err := (&registry.Store{Pool: e.pool}).Transfer(tenant.Background(), "alert-triage", bob, audit.Actor{Name: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	if w := warnings(); w != "[no_delivery_id transferred input_changed]" {
+		t.Fatalf("after the transfer: %s", w)
+	}
+	if code, _ := send(t, e, path, ticket("DEMO-2", "Open"), "X-Key", key); code != http.StatusOK {
+		t.Fatalf("the webhook stopped with the transfer: %d", code)
+	}
+	issue(t, e, "header")
+	if w := warnings(); w != "[no_delivery_id]" {
+		t.Fatalf("after a new key: %s", w)
+	}
+}

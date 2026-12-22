@@ -59,6 +59,8 @@ type Envelope struct {
 	Reply *driver.Target `json:"reply,omitempty"`
 	// Shadow: the connection is in shadow, the answer goes only to its shadow channel, if any.
 	Shadow bool `json:"shadow,omitempty"`
+	// Ungranted: the connection has no grant, so the run never speaks as an account of the agent.
+	Ungranted bool `json:"ungranted,omitempty"`
 	// Conversation is set for message triggers: the message and the conversation it belongs to.
 	Conversation *Conversation `json:"conversation,omitempty"`
 	// Talk: the conversation is a talk of a person in the UI (spec 025). Its answers and its questions stay

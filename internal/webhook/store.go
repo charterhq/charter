@@ -70,7 +70,7 @@ func (s *Store) SetKey(ctx context.Context, t Target, mode, key string, replaces
 		if by.Account != uuid.Nil {
 			account = &by.Account
 		}
-		if _, err := tx.Exec(ctx, `UPDATE webhooks SET key_mode = $2, key_hash = $3, key_set_by = $4, key_set_at = clock_timestamp(),
+		if _, err := tx.Exec(ctx, `UPDATE webhooks SET key_mode = $2, key_hash = $3, key_set_by = $4, key_set_at = clock_timestamp(), transferred_at = NULL,
 			last_used_at = NULL, last_refused_at = NULL WHERE id = $1`, id, mode, hash, account); err != nil {
 			return err
 		}

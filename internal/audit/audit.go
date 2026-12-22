@@ -91,6 +91,11 @@ const (
 	ConnectionLive   Action = "connection.live"
 	ConnectionRevoke Action = "connection.revoke"
 
+	// ChannelConfirm is a channel an agent may write to, proved by a code.
+	ChannelConfirm Action = "channel.confirm"
+	// OrganizationSettings is what an administrator set for the organization (who turns agents live).
+	OrganizationSettings Action = "organization.settings"
+
 	WebhookKeySet    Action = "webhook.key.set"
 	WebhookKeyRevoke Action = "webhook.key.revoke"
 	// WebhookBody is a body of an event a person opened.
@@ -126,6 +131,7 @@ var Actions = []Action{
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
+	ChannelConfirm, OrganizationSettings,
 	WebhookKeySet, WebhookKeyRevoke, WebhookBody, WebhookReplay, WebhookClear,
 	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, RunCancel,
 	DraftOpen, DraftRebase,
