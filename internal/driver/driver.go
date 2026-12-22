@@ -501,6 +501,12 @@ type Channel interface {
 	AskApproval(ctx context.Context, r ApprovalRequest) (MessageRef, error)
 }
 
+// DirectChannel is a Channel that can write to one person: Direct gives the id of the direct messages of the
+// common bot with them, by the login they have in the chat.
+type DirectChannel interface {
+	Direct(ctx context.Context, login string) (string, error)
+}
+
 // Incoming is a message a channel driver received for an agent.
 type Incoming struct {
 	Agent, Connection, Source string

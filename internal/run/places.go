@@ -87,6 +87,25 @@ var (
 	ErrPlaceFailed = errors.New("the code was not delivered to the channel")
 )
 
+// DirectPlace is the channel of the direct messages of the bot with a person, by their login; ErrPlaceFailed when
+// the chat has no such person or cannot open them.
+func (e *Engine) DirectPlace(ctx context.Context, login string) (string, error) {
+	m := driver.Message{}
+	c, err := e.channelFor(&m)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrPlaceFailed, err)
+	}
+	d, ok := c.(driver.DirectChannel)
+	if !ok || login == "" {
+		return "", fmt.Errorf("%w: this chat has no direct messages", ErrPlaceFailed)
+	}
+	ch, err := d.Direct(ctx, login)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrPlaceFailed, err)
+	}
+	return ch, nil
+}
+
 // SendPlaceCode sends a code to a channel as the common bot of the installation: whoever reads it back
 // sees the channel. The answer never says whether the channel exists for others.
 func (e *Engine) SendPlaceCode(ctx context.Context, h Holder, channel string) error {

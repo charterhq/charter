@@ -418,6 +418,19 @@ func prove(t *testing.T, e *settingsEnv, ch string) {
 	}
 }
 
+// "@me" is the direct messages with whoever is logged in, never with somebody else, and is proved by a code too.
+func TestSettingsDirect(t *testing.T) {
+	e := newSettings(t)
+	e.apply(t, triageFiles(t, "1.0.0", nil), "api", true)
+	code, out := e.jane.do(t, "POST", "/v1/agents/ticket-triage/channels", map[string]string{"channel": "@me"}, true)
+	if code != http.StatusAccepted || !strings.HasPrefix(fmt.Sprint(out["channel"]), "dm-jane") {
+		t.Fatalf("%d %v", code, out)
+	}
+	if m, _ := e.ch.LastPost(); m.Target.Channel != out["channel"] || sixDigits.FindString(m.Text) == "" {
+		t.Fatalf("the code went to %v", m.Target)
+	}
+}
+
 // The channel of the shadow: only one the owner proved; it works from the next run on, with a grant and
 // without one, and never as an account of the agent.
 func TestSettingsShadowChannel(t *testing.T) {

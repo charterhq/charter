@@ -387,6 +387,9 @@ func (j *Journal) Write(_ context.Context, records []json.RawMessage) error {
 	return nil
 }
 
+// Direct is the direct messages with a person: "dm-<login>".
+func (c *Channel) Direct(_ context.Context, login string) (string, error) { return "dm-" + login, nil }
+
 // Set returns a full set of stub drivers.
 func Set(m *Model) (driver.Set, *Tools, *Channel, *Journal) {
 	t, c, j := &Tools{}, &Channel{}, &Journal{}

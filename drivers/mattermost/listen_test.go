@@ -298,3 +298,33 @@ func TestTypingUntilAnswer(t *testing.T) {
 		t.Fatalf("typing must stop after the answer: %d -> %d", n, f.typing)
 	}
 }
+
+// The direct messages with a person are opened by their login, as the common bot.
+func TestDirect(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /api/v4/users/me", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(`{"id":"bot-id"}`)) })
+	mux.HandleFunc("GET /api/v4/users/username/{name}", func(w http.ResponseWriter, r *http.Request) {
+		if r.PathValue("name") != "jane.doe" {
+			http.Error(w, "no", http.StatusNotFound)
+			return
+		}
+		_, _ = w.Write([]byte(`{"id":"u-jane"}`))
+	})
+	mux.HandleFunc("POST /api/v4/channels/direct", func(w http.ResponseWriter, r *http.Request) {
+		var ids []string
+		if json.NewDecoder(r.Body).Decode(&ids) != nil || len(ids) != 2 || ids[0] != "bot-id" || ids[1] != "u-jane" || r.Header.Get("Authorization") != "Bearer bot-token" {
+			t.Errorf("asked for %v", ids)
+		}
+		w.WriteHeader(http.StatusCreated)
+		_, _ = w.Write([]byte(`{"id":"dm-jane"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c := New(Config{URL: srv.URL, Token: "bot-token"})
+	if id, err := c.Direct(t.Context(), "jane.doe"); err != nil || id != "dm-jane" {
+		t.Fatalf("%q %v", id, err)
+	}
+	if _, err := c.Direct(t.Context(), "nobody"); err == nil {
+		t.Fatal("a person the chat does not know")
+	}
+}

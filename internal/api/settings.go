@@ -221,6 +221,10 @@ func (s *Server) holderOf(w http.ResponseWriter, r *http.Request) (run.Holder, b
 // sendPlaceCode sends a code to a channel the owner wants the agent to write to.
 //
 //	POST /v1/agents/{name}/channels   {"channel": "..."}
+//
+// channelMe in place of the id of a channel is the direct messages of the bot with the caller.
+const channelMe = "@me"
+
 func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 	h, ok := s.holderOf(w, r)
 	var req struct {
@@ -233,6 +237,21 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 	if req.Channel == "" || len(req.Channel) > 200 {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_channel", "channel is the id of a channel")
 		return
+	}
+	if req.Channel == channelMe {
+		// only one's own: the login is the one of the session
+		c := who(r.Context())
+		login := ""
+		if c.Kind == KindPerson {
+			login = c.Name
+		}
+		ch, err := s.Engine.DirectPlace(r.Context(), login)
+		if err != nil {
+			s.Log.Warn("settings: no direct messages", "of", h.String(), "err", err)
+			writeErrCode(w, http.StatusConflict, "no_direct", "the bot cannot write to you directly: choose a channel")
+			return
+		}
+		req.Channel = ch
 	}
 	switch err := s.Engine.SendPlaceCode(r.Context(), h, req.Channel); {
 	case errors.Is(err, run.ErrTooManyCodes):

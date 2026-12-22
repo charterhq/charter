@@ -8,6 +8,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"regexp"
 	"strings"
 	"sync"
@@ -382,4 +383,28 @@ func (c *Channel) do(ctx context.Context, token, method, path string, body []byt
 		return json.Unmarshal(raw, out)
 	}
 	return nil
+}
+
+// Direct opens the direct messages of the common bot with a person and gives their id: the same for the same two.
+func (c *Channel) Direct(ctx context.Context, login string) (string, error) {
+	var me, person, ch struct {
+		ID string `json:"id"`
+	}
+	if err := c.get(ctx, c.cfg.Token, "/api/v4/users/me", &me); err != nil {
+		return "", fmt.Errorf("users/me: %w", err)
+	}
+	if err := c.get(ctx, c.cfg.Token, "/api/v4/users/username/"+url.PathEscape(login), &person); err != nil {
+		return "", fmt.Errorf("user: %w", err)
+	}
+	body, err := json.Marshal([]string{me.ID, person.ID})
+	if err != nil {
+		return "", err
+	}
+	if err := c.do(ctx, c.cfg.Token, http.MethodPost, "/api/v4/channels/direct", body, &ch); err != nil {
+		return "", fmt.Errorf("direct channel: %w", err)
+	}
+	if ch.ID == "" {
+		return "", errors.New("direct channel: no id")
+	}
+	return ch.ID, nil
 }
