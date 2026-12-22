@@ -1,4 +1,4 @@
-import { ArrowRightLeft, CircleAlert, Pause, Play, ShieldCheck, Square, X } from "lucide-react";
+import { ArrowRightLeft, CircleAlert, Pause, Play, Square, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -9,14 +9,13 @@ import { Cube, CUBE_COLORS, cubeColor } from "./Cube";
 import { LoadFailed } from "./later";
 import { NodeRail } from "./NodeRail";
 import { ObjectFlow } from "./ObjectFlow";
-import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
+import type { FlowPeriod, FlowStats, Nodes, ObjectRow, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
 import type { AgentRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
-// The parts of the agent's page around the topology: the panel with the rails of a node, the connections
-// with their mode, the tabs Objects and Access, and the dialogs of the switch, the transfer, the grant and
-// the alias. Views: data through props, the page wires them to the API.
+// The parts of the agent's page around the topology: the panel with the rails of a node, the tabs
+// Objects and the tools of Settings, and the dialogs of the switch, the transfer and the alias. Views: data through props, the page wires them to the API.
 
 // ---- the side panel with the rails of the chosen node; on a phone a sheet over the page ----
 
@@ -41,59 +40,6 @@ export function NodePanel({ node, access, fallback, onClose, onAccess }: { node:
         <NodeRail node={node} access={access} fallback={fallback} onAccess={onAccess} onJournal={() => {}} />
       </aside>
     </>
-  );
-}
-
-// ---- connections and their mode; the platform grants and revokes the live mode ----
-
-export function Connections({ items, platform, onGrant, onRevoke }: { items: Connection[]; platform: boolean; onGrant: (c: Connection) => void; onRevoke: (c: Connection) => void }) {
-  const t = useT();
-  const u = t.agentUi;
-  if (!items.length) return null;
-  return (
-    <section>
-      <h3 className="mb-2 text-[13px] font-medium">{u.connections}</h3>
-      <ul className="divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
-        {items.map((c) => {
-          const mode = c.pending ? "awaiting_grant" : c.effective === "active" ? "live" : "shadow";
-          return (
-            <li key={c.name} className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-center sm:gap-4">
-              <div className="min-w-0 sm:w-48">
-                <div className="truncate font-mono text-[13px]">{c.name}</div>
-                <div className="text-[12px] text-faint">{u.version(c.version)}</div>
-              </div>
-              <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-[12px] text-muted-foreground">
-                <Badge size="sm" tone={mode === "live" ? "success" : mode === "awaiting_grant" ? "warning" : "neutral"}>
-                  {t.agentsView.modes[mode]}
-                </Badge>
-                {c.off && (
-                  <Badge size="sm" tone="neutral" dot>
-                    {t.agentsView.states[c.off.state.startsWith("paused_") ? "paused" : "stopped"]}
-                  </Badge>
-                )}
-                {c.off?.reason && <span>{c.off.reason}</span>}
-                {c.effective === "ungranted" && !c.pending && <span>{u.noGrant}</span>}
-                {c.pending && <span>{u.pending(c.pending.version, c.pending.fields.map((f) => u.surface[f as keyof typeof u.surface] ?? f).join(", "))}</span>}
-              </div>
-              {platform && (
-                <div className="flex shrink-0 gap-2">
-                  {mode !== "live" && (
-                    <Button size="sm" onClick={() => onGrant(c)}>
-                      <ShieldCheck size={14} /> {u.grant}
-                    </Button>
-                  )}
-                  {mode === "live" && (
-                    <Button size="sm" variant="secondary" onClick={() => onRevoke(c)}>
-                      {u.revoke}
-                    </Button>
-                  )}
-                </div>
-              )}
-            </li>
-          );
-        })}
-      </ul>
-    </section>
   );
 }
 
@@ -239,10 +185,9 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
   );
 }
 
-
 // ---- dialogs ----
 
-export type DialogKind = "pause" | "stop" | "start" | "stoprun" | "transfer" | "grant" | "revoke" | "settings";
+export type DialogKind = "pause" | "stop" | "start" | "stoprun" | "transfer" | "settings";
 
 // What the dialogs do: each returns when the core answered; a rejection is shown in the dialog by its code.
 export type AgentActions = {
@@ -250,8 +195,6 @@ export type AgentActions = {
   stop?: (reason: string) => Promise<void>;
   start?: (reason: string) => Promise<void>;
   transfer?: (account: string) => Promise<void>;
-  grant?: (c: Connection) => Promise<void>;
-  revoke?: (c: Connection) => Promise<void>;
   // stop one run (015): the run a card of the tree shows, with a reason
   stopRun?: (run: string, reason: string) => Promise<void>;
   // the alias and the colour of this installation; "" clears
@@ -261,7 +204,6 @@ export type AgentActions = {
 export function AgentDialogs({
   kind,
   agent,
-  connection,
   run: runID,
   accounts,
   actions = {},
@@ -269,7 +211,6 @@ export function AgentDialogs({
 }: {
   kind: DialogKind | null;
   agent: AgentRow;
-  connection?: Connection;
   run?: string;
   accounts: { id: string; username: string; name: string }[];
   actions?: AgentActions;
@@ -410,45 +351,6 @@ export function AgentDialogs({
             </DialogClose>
             <Button disabled={!to || busy} onClick={run(actions.transfer && (() => actions.transfer!(to)))}>
               <ArrowRightLeft size={14} /> {u.transfer}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={open("grant")} onOpenChange={set}>
-        <DialogContent title={u.grantTitle(connection?.name ?? "")} description={u.grantText(name, connection?.pending?.version ?? connection?.version ?? "")}>
-          {connection?.pending && (
-            <div className="mt-3 rounded-[10px] border px-3 py-2">
-              <div className="text-[12px] font-medium">{u.changed}</div>
-              <ul className="mt-1 list-inside list-disc text-[12px] text-muted-foreground">
-                {connection.pending.fields.map((f) => (
-                  <li key={f}>{u.surface[f as keyof typeof u.surface] ?? f}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-          <p className="mt-3 text-[12px] text-muted-foreground">{u.grantWarn}</p>
-          {failure}
-          <div className="flex justify-end gap-2 pt-4">
-            <DialogClose asChild>
-              <Button variant="ghost">{u.cancel}</Button>
-            </DialogClose>
-            <Button disabled={busy} onClick={run(actions.grant && connection && (() => actions.grant!(connection)))}>
-              <ShieldCheck size={14} /> {u.grant}
-            </Button>
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      <Dialog open={open("revoke")} onOpenChange={set}>
-        <DialogContent title={u.revokeTitle(connection?.name ?? "")} description={u.revokeText}>
-          {failure}
-          <div className="flex justify-end gap-2 pt-4">
-            <DialogClose asChild>
-              <Button variant="ghost">{u.cancel}</Button>
-            </DialogClose>
-            <Button variant="secondary" disabled={busy} onClick={run(actions.revoke && connection && (() => actions.revoke!(connection)))}>
-              {u.revoke}
             </Button>
           </div>
         </DialogContent>

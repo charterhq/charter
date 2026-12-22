@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { AgentPage, type Failed, type Tab } from "./AgentPage";
 
-const TABS: Tab[] = ["overview", "objects", "access", "package", "versions"];
+const TABS: Tab[] = ["overview", "objects", "settings", "package", "versions"];
 import { loadHighlight } from "./code";
 import type { AgentActions } from "./AgentParts";
 import type { Live } from "./Crew";
@@ -29,10 +29,18 @@ import {
   versionFile,
   versionFiles,
   waits as listWaits,
+  agentSettings,
+  confirmPlace,
+  previewSettings,
+  saveSettings,
+  sendPlaceCode,
+  type AgentSettings,
   type IntegrationItem,
 } from "@/lib/api";
 import type { IntegrationActions } from "./Integrations";
+import type { SettingsActions } from "./Modes";
 import type { WebhookActions } from "./Webhooks";
+import { refresh as refreshAgents } from "@/lib/agents-store";
 import { cancelRun } from "@/lib/journal";
 import { openJournal, openObject } from "@/lib/nav";
 import { remember } from "@/lib/palette/recent";
@@ -55,6 +63,7 @@ type Snap = {
   topo?: { digest: string; doc: Topology };
   access?: { digest: string; list: ScenarioAccess[] };
   integrations?: IntegrationItem[];
+  settings?: AgentSettings;
   webhooks?: Awaited<ReturnType<typeof agentWebhooks>>;
   flow?: { digest: string; stats: FlowStats };
   objects: Record<string, ObjectRow[]>;
@@ -109,7 +118,8 @@ export function AgentScreen({
   useEffect(() => remember(me, { kind: "agent", id: name, title: row.alias || name, subtitle: row.alias ? name : undefined }), [me, name, row.alias]);
   // the open tab is in the address (?tab=), so the palette leads to one and Back returns to the last
   const tabParam = useSearch().get("tab");
-  const tab = (TABS.includes(tabParam as Tab) ? tabParam : "overview") as Tab;
+  // links made before the tab was named so keep working
+  const tab = (tabParam === "access" ? "settings" : TABS.includes(tabParam as Tab) ? tabParam : "overview") as Tab;
   // the highlighter of the Package tab, started with the page so the tab opens in color
   useEffect(() => void loadHighlight(), []);
   const page = usePoll(() => agentPage(name), [name]);
@@ -182,8 +192,32 @@ export function AgentScreen({
     };
   }, [name]);
 
+  // how the connections run: looked at while the tab is open, asked again after a change here
+  const set = usePoll(() => agentSettings(name), [name, digest, retry], { enabled: tab === "settings" });
+  const settings = set.data ?? snap.settings;
+  useEffect(() => {
+    if (set.data) snap.settings = set.data;
+    fail("settings", !!set.error && !snap.settings);
+  }, [snap, set.data, set.error]);
+  const refreshSettings = set.refresh;
+  const refreshPage = page.refresh;
+  const settingsActions: SettingsActions = useMemo(
+    () => ({
+      preview: (base, changes) => previewSettings(name, base, changes),
+      save: (base, changes, d) =>
+        saveSettings(name, base, changes, d).finally(() => {
+          refreshSettings();
+          refreshPage();
+          refreshAgents();
+        }),
+      sendCode: (ch) => sendPlaceCode(name, ch),
+      confirm: (ch, code) => confirmPlace(name, ch, code),
+    }),
+    [name, refreshSettings, refreshPage],
+  );
+
   // the webhooks are looked at while their tab is open: an event shows without a reload
-  const hooks = usePoll(() => agentWebhooks(name), [name, digest, retry], { enabled: tab === "access" });
+  const hooks = usePoll(() => agentWebhooks(name), [name, digest, retry], { enabled: tab === "settings" });
   const webhooks = hooks.data ?? snap.webhooks;
   useEffect(() => {
     if (hooks.data) snap.webhooks = hooks.data;
@@ -328,6 +362,8 @@ export function AgentScreen({
       access={access}
       integrations={integrations}
       integrationActions={integrationActions}
+      settings={settings}
+      settingsActions={settingsActions}
       webhooks={webhooks}
       webhookActions={webhookActions}
       live={live}

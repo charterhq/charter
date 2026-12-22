@@ -1,4 +1,4 @@
-import { ArrowUpRight, Boxes, FileCode2, History, KeyRound, LayoutGrid, Palette as PaletteIcon, Pause, Play, ScrollText, Square, UserRoundCog } from "lucide-react";
+import { ArrowUpRight, Boxes, FileCode2, History, LayoutGrid, Palette as PaletteIcon, Pause, Play, ScrollText, Settings2, Square, UserRoundCog } from "lucide-react";
 import { Cube } from "../agents/Cube";
 import { STATE_DOT, holdOf, agentSwitch, type AgentRow } from "../agents/types";
 import type { PaletteAction, PaletteRow } from "./Row";
@@ -14,7 +14,7 @@ import { splitTab, type AgentTab } from "@/lib/palette/parse";
 // of the best agent on that tab first. Every agent has the actions of its page behind → / ⌘K.
 
 const LIMIT = 8;
-const TAB_ICON: Record<AgentTab, typeof LayoutGrid> = { overview: LayoutGrid, objects: Boxes, package: FileCode2, versions: History, access: KeyRound };
+const TAB_ICON: Record<AgentTab, typeof LayoutGrid> = { overview: LayoutGrid, objects: Boxes, package: FileCode2, versions: History, settings: Settings2 };
 
 function cube(a: AgentRow) {
   return (
@@ -39,7 +39,7 @@ export function agentActions(a: AgentRow, platform: boolean, t: Dict): PaletteAc
     tab("objects"),
     tab("package"),
     tab("versions"),
-    tab("access"),
+    tab("settings"),
     { id: "journal", title: p.openJournal, icon: <ScrollText />, run: () => openJournal(a.name) },
     hold === "on"
       ? { id: "pause", title: p.pause, icon: <Pause />, run: () => openAgentDialog(a.name, "pause") }

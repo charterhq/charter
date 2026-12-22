@@ -471,11 +471,6 @@ export const pauseAgent = (name: string, reason: string, connection = "") =>
 export const resumeAgent = (name: string, reason: string, connection = "") =>
   api<unknown>("POST", `/agents/${encodeURIComponent(name)}/resume`, { connection, reason });
 export const transferAgent = (name: string, account: string) => api<unknown>("POST", `/agents/${encodeURIComponent(name)}/transfer`, { account });
-// grantLive gives a connection the live mode on the version that waits; a redirect stays as it is.
-export const grantLive = (name: string, connection: string, version: string, replyRedirect: boolean) =>
-  api<unknown>("PUT", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`, { version, mode: "live", reply_redirect: replyRedirect });
-export const revokeLive = (name: string, connection: string) =>
-  api<{ cancelled_waits?: number }>("DELETE", `/agents/${encodeURIComponent(name)}/connections/${encodeURIComponent(connection)}/live`);
 
 type WaitsPage = { waits: import("@/components/agents/types").WaitRow[]; total: number; next?: string };
 export const waits = (agent?: string, after?: string) => {
@@ -613,6 +608,44 @@ export const webhookEvents = (agent: string, w: WebhookItem) => api<{ items: Web
 export const replayWebhookEvent = (agent: string, w: WebhookItem, event: string) =>
   api<unknown>("POST", `${hookPath(agent, w)}/events/${event}/replay`, { request_id: crypto.randomUUID() }).then(() => undefined);
 export const clearWebhookEvents = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/events`);
+
+// Settings of an agent (026): how its connections run, and a change of the package shown before it is made.
+export type SettingsConnection = {
+  name: string;
+  declared: string;
+  effective: "active" | "shadow" | "ungranted" | "paused";
+  pending: string[];
+  version?: string;
+  off_by_owner: boolean;
+  granted: boolean;
+  shadow_channel: { value: string; allowed: boolean } | null;
+  needs: SettingsNeed[];
+};
+export type SettingsNeed = { connection: string; kind: string; name: string; reason?: string; ask?: string };
+export type AgentSettings = {
+  version: string;
+  editable: { code: string; message: string } | null;
+  live_by: "owner" | "admin";
+  connections: SettingsConnection[];
+};
+export type SettingChange = { connection: string; field: "status" | "channels.shadow"; value: string };
+export type SettingsPlan = {
+  base: string;
+  version: string | null;
+  files: { path: string; line: number; before: string | null; after: string }[];
+  effects: { connection: string; from: string; to: string; takes: string[] }[];
+  needs: SettingsNeed[];
+  warnings: string[];
+  digest: string;
+  problem: { code: string; message: string; problems: string[] } | null;
+};
+const agentPath = (name: string) => `/agents/${encodeURIComponent(name)}`;
+export const agentSettings = (name: string) => api<AgentSettings>("GET", `${agentPath(name)}/settings`);
+export const previewSettings = (name: string, base: string, changes: SettingChange[]) => api<SettingsPlan>("POST", `${agentPath(name)}/settings/preview`, { base, changes });
+export const saveSettings = (name: string, base: string, changes: SettingChange[], digest: string) =>
+  api<{ version: string | null; problem: { code: string; message: string } | null }>("POST", `${agentPath(name)}/settings`, { base, changes, digest });
+export const sendPlaceCode = (name: string, channel: string) => api<unknown>("POST", `${agentPath(name)}/channels`, { channel }).then(() => undefined);
+export const confirmPlace = (name: string, channel: string, code: string) => api<unknown>("POST", `${agentPath(name)}/channels/confirm`, { channel, code }).then(() => undefined);
 
 // Integrations of an agent (019): the systems its package reads, with the access the owner entered.
 export type IntegrationRight = { host: string; path: string; text: string; label?: string; change?: "added" | "removed" };

@@ -174,8 +174,9 @@ export function VersionsTab({ versions, onFile }: { versions: VersionRow[]; onFi
                 <span className="font-mono text-[14px] font-medium">{v.version}</span>
                 {v.current && <span className="rounded-md bg-info/10 px-1.5 py-0.5 text-[12px] text-info">{p.current}</span>}
                 {v.from_draft && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">{p.fromDraft}</span>}
+                {v.git_sha.startsWith("settings:") && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">{p.fromSettings}</span>}
                 <span className="text-[12px] text-faint">{p.published(when(v.created_at), v.published_by)}</span>
-                <span className="ml-auto font-mono text-[12px] text-faint">{p.sha[v.git_sha] ?? (v.git_sha.startsWith("object:") ? "" : v.git_sha.slice(0, 7))}</span>
+                <span className="ml-auto font-mono text-[12px] text-faint">{p.sha[v.git_sha] ?? (/^(object|settings):/.test(v.git_sha) ? "" : v.git_sha.slice(0, 7))}</span>
               </button>
               {expanded && v.changed.length > 0 && (
                 <ul className="grid gap-0.5 border-t px-4 py-2.5">

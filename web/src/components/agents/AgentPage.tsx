@@ -4,7 +4,7 @@ import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "../arc/tabs/tabs";
-import { AccessTab, AgentDialogs, Connections, NodePanel, ObjectsTab, type AgentActions, type DialogKind } from "./AgentParts";
+import { AccessTab, AgentDialogs, NodePanel, ObjectsTab, type AgentActions, type DialogKind } from "./AgentParts";
 import { STATE_TONE } from "./AgentsView";
 import { Cube } from "./Cube";
 import { Crew, type Live } from "./Crew";
@@ -12,8 +12,9 @@ import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import { Integrations, type IntegrationActions } from "./Integrations";
+import { Modes, type SettingsActions } from "./Modes";
 import { Webhooks, type WebhookActions } from "./Webhooks";
-import type { IntegrationItem, WebhookItem, WebhookMode } from "@/lib/api";
+import type { AgentSettings, IntegrationItem, WebhookItem, WebhookMode } from "@/lib/api";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -22,11 +23,11 @@ import "./topo.css";
 
 // The page of an agent (spec 012, stories 3–7): the head with the cube, the switch and the menu, then the
 // tabs every package gets – Overview (the topology, the rails of a node in a side panel, the connections),
-// Objects, Access – and the dialogs. A view: data through props.
+// Objects, Settings – and the dialogs. A view: data through props.
 
-export type Tab = "overview" | "objects" | "access" | "package" | "versions";
+export type Tab = "overview" | "objects" | "settings" | "package" | "versions";
 // what the core did not answer: the tab that needs it says so instead of waiting for ever
-export type Failed = Partial<Record<"topo" | "access" | "flow" | "objects" | "versions" | "files", boolean>>;
+export type Failed = Partial<Record<"topo" | "access" | "settings" | "flow" | "objects" | "versions" | "files", boolean>>;
 
 export function AgentPage({
   agent,
@@ -35,6 +36,8 @@ export function AgentPage({
   access,
   integrations,
   integrationActions,
+  settings,
+  settingsActions,
   webhooks,
   webhookActions,
   connections = [],
@@ -93,6 +96,9 @@ export function AgentPage({
   // the systems the package reads with the access of the owner (019); none – no section
   integrations?: IntegrationItem[];
   integrationActions?: IntegrationActions;
+  // how the connections run and what of it the owner changes (026)
+  settings?: AgentSettings;
+  settingsActions?: SettingsActions;
   // the addresses systems send events to (026); none – no section
   webhooks?: { items: WebhookItem[]; modes: WebhookMode[] };
   webhookActions?: WebhookActions;
@@ -124,7 +130,6 @@ export function AgentPage({
   const [focus, setFocus] = useState<string>();
   const [pkgFile, setPkgFile] = useState<string>();
   const [dialog, setDialog] = useState<DialogKind | null>(initial?.dialog ?? null);
-  const [conn, setConn] = useState<Connection | undefined>(initial?.dialog === "grant" ? connections.find((c) => c.pending) : undefined);
   const [runToStop, setRunToStop] = useState<string>();
   const sw = agentSwitch(agent);
   const hold = holdOf(sw);
@@ -212,8 +217,8 @@ export function AgentPage({
             <TabsTrigger value="objects" onPointerEnter={onObjectsWanted} onFocus={onObjectsWanted}>
               {v.tabs.objects}
             </TabsTrigger>
-            <TabsTrigger value="access" className="relative">
-              {v.tabs.access}
+            <TabsTrigger value="settings" className="relative">
+              {v.tabs.settings}
               {/* a system the agent cannot read: the owner learns it here, without moving anything */}
               {troubled.length > 0 && (
                 <span
@@ -267,7 +272,7 @@ export function AgentPage({
                 onAccess={(fn) => {
                   setFocus(fn);
                   setSelected(undefined);
-                  setTab("access");
+                  setTab("settings");
                 }}
               />
             )}
@@ -310,23 +315,9 @@ export function AgentPage({
               <Waiting failed={failed.versions} onRetry={onRetry} />
             )}
           </TabsContent>
-          <TabsContent value="access" className="pt-5">
-            <Connections
-              items={connections}
-              platform={platform}
-              onGrant={(c) => {
-                setConn(c);
-                setDialog("grant");
-              }}
-              onRevoke={(c) => {
-                setConn(c);
-                setDialog("revoke");
-              }}
-            />
-            <div className="mt-8">
-              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
-            </div>
-            {access && webhooks && webhooks.items.length > 0 && webhookActions && (
+          <TabsContent value="settings" className="pt-5">
+            {settings && settingsActions ? <Modes settings={settings} off={connections} actions={settingsActions} /> : <Waiting failed={failed.settings} onRetry={onRetry} />}
+            {settings && webhooks && webhooks.items.length > 0 && webhookActions && (
               <div className="mt-8">
                 <Webhooks
                   items={webhooks.items}
@@ -337,15 +328,18 @@ export function AgentPage({
                 />
               </div>
             )}
-            {access && integrations && integrations.length > 0 && (
+            {settings && integrations && integrations.length > 0 && (
               <div className="mt-8">
                 <Integrations items={integrations} actions={integrationActions} />
               </div>
             )}
+            <div className="mt-8">
+              {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
+            </div>
           </TabsContent>
         </Tabs>
       </div>
-      <AgentDialogs kind={dialog} agent={agent} connection={conn} run={runToStop} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
+      <AgentDialogs kind={dialog} agent={agent} run={runToStop} accounts={accounts} actions={actions} onClose={() => setDialog(null)} />
     </main>
   );
 }

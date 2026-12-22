@@ -108,7 +108,7 @@ export default function AgentsProto() {
             versions={kit.versions}
             platform={platform}
             onBack={() => setOpen(null)}
-            initial={{ node: q.get("node") ?? undefined, tab: (q.get("tab") as "overview" | "objects" | "access") ?? undefined, dialog: (q.get("dialog") as DialogKind) ?? undefined }}
+            initial={{ node: q.get("node") ?? undefined, tab: (q.get("tab") as "overview" | "objects" | "settings") ?? undefined, dialog: (q.get("dialog") as DialogKind) ?? undefined }}
           />
         ) : (
           <AgentsView agents={agents} waits={waits} platform={platform} failed={data === "failed"} onOpen={setOpen} />

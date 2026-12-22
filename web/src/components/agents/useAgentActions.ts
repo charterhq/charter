@@ -3,7 +3,7 @@ import { useToastStack } from "../arc/toast-stack/toast-stack";
 import type { AgentActions } from "./AgentParts";
 import { useT } from "@/i18n";
 import { refresh } from "@/lib/agents-store";
-import { grantLive, patchAgent, pauseAgent, resumeAgent, revokeLive, stopAgent, transferAgent } from "@/lib/api";
+import { patchAgent, pauseAgent, resumeAgent, stopAgent, transferAgent } from "@/lib/api";
 
 // useAgentActions are what the dialogs of one agent do, the same from its page, the menu of its card and
 // the palette: each answers with a toast and asks the agents again, so the cube shows the new state.
@@ -34,11 +34,6 @@ export function useAgentActions(name: string | undefined, people: { id: string; 
         await transferAgent(name, account);
         done(u.done.transferred(people.find((p) => p.id === account)?.username ?? account));
       },
-      grant: async (c) => {
-        await grantLive(name, c.name, c.pending?.version ?? c.version, c.reply_redirect ?? true);
-        done(u.done.granted(c.name));
-      },
-      revoke: async (c) => done(u.done.revoked(c.name, (await revokeLive(name, c.name)).cancelled_waits ?? 0)),
       settings: async (alias, color) => {
         await patchAgent(name, { alias, color });
         done(u.done.saved);

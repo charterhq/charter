@@ -4,7 +4,7 @@
 // interface speaks, by their start from 3 letters, endings of Russian words aside ("сломаны", "паузе").
 // Pure: node --test runs it as it is.
 
-export type AgentTab = "overview" | "objects" | "package" | "versions" | "access";
+export type AgentTab = "overview" | "objects" | "package" | "versions" | "settings";
 export type HintState = "broken" | "paused" | "waiting" | "working" | "stopped" | "idle";
 export type Period = "15m" | "1h" | "24h" | "7d" | "30d" | "90d";
 
@@ -18,7 +18,7 @@ const TAB_WORDS: [AgentTab, string[]][] = [
   ["objects", ["объекты", "объект", "objects", "object"]],
   ["package", ["пакет", "package", "файлы", "files"]],
   ["versions", ["версии", "версия", "versions", "version"]],
-  ["access", ["доступ", "доступы", "access"]],
+  ["settings", ["настройки", "доступ", "доступы", "settings", "access"]],
 ];
 
 const STATE_WORDS: [HintState, string[]][] = [
