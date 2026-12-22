@@ -213,5 +213,5 @@ func (noTools) List(context.Context) (driver.ToolList, error) { return driver.To
 // Call answers the model, not the run: with no tools but the built-in ones it has made the name up, and it
 // goes on without it.
 func (noTools) Call(_ context.Context, tool string, _ json.RawMessage) (json.RawMessage, error) {
-	return nil, &driver.ToolError{Text: "there is no tool " + tool + ": use only the tools you were given, and give the answer as text"}
+	return nil, &driver.ToolError{Text: "there is no tool " + tool + ": use only the tools you were given. What the answer holds – what to start or to offer among it – goes into the fields of the answer, not into a call"}
 }

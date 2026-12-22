@@ -73,6 +73,9 @@ type Envelope struct {
 	// an object that comes back to a state it was in is a new event. Without a place to answer in it
 	// writes nowhere: the answer stays in the run, people decide in the UI.
 	Webhook string `json:"webhook,omitempty"`
+	// StartedBy is the run whose answer started this one over their object (spec.starts): its card tells how
+	// this one ended.
+	StartedBy string `json:"started_by,omitempty"`
 	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
 	Intake *Intake `json:"-"`
 	// Denied is the refusal of an entitlement of a launch without a caller to answer (a schedule, a
@@ -167,6 +170,8 @@ type Scenario struct {
 	// Object is set on a scenario that works on an object: one a person starts over it (trigger type
 	// object, ObjectAction) or one of an event or a call whose object key names it (spec 017).
 	Object *ScenarioObject `json:"object,omitempty"`
+	// Starts are the scenarios over the object a conversation of this one may start (spec.starts).
+	Starts []Start `json:"starts,omitempty"`
 	// NoJournalBodies keeps the steps of its runs without bodies (spec.journal.bodies: false of the
 	// agent). Inverted so that versions stored before the field keep their bodies.
 	NoJournalBodies bool `json:"no_journal_bodies,omitempty"`

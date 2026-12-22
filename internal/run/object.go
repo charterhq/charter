@@ -240,6 +240,8 @@ type ObjectInput struct {
 	Base *DraftBase `json:"base,omitempty"`
 	// Files are the files of that agent with the changes made so far, for a scenario with @files.
 	Files []listedFile `json:"files,omitempty"`
+	// Actions are the scenarios over the object this conversation may start, for a scenario with spec.starts.
+	Actions []ActionView `json:"actions,omitempty"`
 }
 
 // DraftBase names the version a draft of a published agent changes.
@@ -463,14 +465,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	}
 	v.Views = renderViews(o, cc)
 	v.Base, _ = cc.base.(*DraftBase)
-	v.Actions = []ActionView{}
-	for _, a := range o.Spec.Actions {
-		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: cc.ran[a.Scenario], Running: cc.running[a.Scenario], Stale: cc.stale[a.Scenario]}
-		if !o.frozen() {
-			av.Problems = actionProblems(o, a, cc)
-		}
-		v.Actions = append(v.Actions, av)
-	}
+	v.Actions = actionViews(o, cc)
 	v.Transitions = slices.Clone(v.Transitions)
 	for i, t := range v.Transitions {
 		if t.From == o.Stage {
@@ -999,7 +994,7 @@ func (e *Engine) OpenConversation(ctx context.Context, objectID, title, by strin
 		text, _ = object.Opener("", object.NewOpenerData(name, o.Fields, o.State))
 	}
 	c := ConversationView{ID: uuid.New().String(), Title: title, OpenedBy: by, CreatedAt: e.now()}
-	if _, err := tx.Exec(ctx, `INSERT INTO conversations (id, object_id, title, opened_by, created_at) VALUES ($1, $2, $3, $4, $5)`,
+	if _, err := tx.Exec(ctx, `INSERT INTO conversations (id, object_id, title, title_auto, opened_by, created_at) VALUES ($1, $2, $3, $3 = '', $4, $5)`,
 		c.ID, o.ID, c.Title, by, c.CreatedAt); err != nil {
 		return ConversationView{}, MessageView{}, err
 	}
@@ -1053,7 +1048,7 @@ func (e *Engine) UpdateConversation(ctx context.Context, objectID, convID string
 		return ConversationView{}, err
 	}
 	if title != nil {
-		if _, err := tx.Exec(ctx, `UPDATE conversations SET title = $2 WHERE id = $1`, convID, *title); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE conversations SET title = $2, title_auto = false WHERE id = $1`, convID, *title); err != nil {
 			return ConversationView{}, err
 		}
 	}
@@ -1397,7 +1392,13 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 		}
 		files = inputFiles(set)
 	}
-	return &ObjectInput{Base: link.named(), Files: files, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
+	var actions []ActionView
+	if len(scn.Starts) > 0 {
+		if actions, err = e.startable(ctx, o, scn.Starts); err != nil {
+			return nil, err
+		}
+	}
+	return &ObjectInput{Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
 		Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
@@ -1424,49 +1425,51 @@ func baseRev(input json.RawMessage) int64 {
 }
 
 // checkStateOps applies the model's operations to the current state without saving: a problem makes
-// the output invalid, and the model gets one more try with it.
-func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
+// the output invalid, and the model gets one more try with it. after is the object as they leave it, nil
+// when they change nothing.
+func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow, problem string) {
 	ops, err := stateOps(r.Output)
 	if err != nil {
-		return err.Error()
+		return nil, err.Error()
 	}
 	if len(ops) == 0 {
-		return ""
+		return nil, ""
 	}
 	if p := writable(r, ops); p != "" {
-		return p
+		return nil, p
 	}
 	o, err := e.loadObject(ctx, e.pool, r.Env.Object.ID, false)
 	if err != nil {
-		return "object: " + err.Error()
+		return nil, "object: " + err.Error()
 	}
 	w, err := e.workOf(ctx, e.pool, o.ID)
 	if err != nil {
-		return "object: " + err.Error()
+		return nil, "object: " + err.Error()
 	}
 	if o.frozen() {
 		if touchesFiles(o.Fields, ops) {
-			return "state_ops: the draft was published or closed meanwhile: its files do not change at this stage"
+			return nil, "state_ops: the draft was published or closed meanwhile: its files do not change at this stage"
 		}
-		return "" // they will not be applied: nothing to check
+		return nil, "" // they will not be applied: nothing to check
 	}
 	if p, err := changedMeanwhile(ctx, e.pool, o, ops, baseRev(r.Input), r.ID); err != nil {
-		return "object: " + err.Error()
+		return nil, "object: " + err.Error()
 	} else if p != "" {
-		return p
+		return nil, p
 	}
 	res, problems := object.Apply(o.Fields, o.State, ops, nil, w.text)
 	if len(problems) > 0 {
-		return strings.Join(problems, "; ")
+		return nil, strings.Join(problems, "; ")
 	}
 	b, _ := json.Marshal(res.State)
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
-		return "state after state_ops: " + strings.Join(ps, "; ")
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount, &o); len(ps) > 0 {
-		return "state after state_ops: " + strings.Join(ps, "; ")
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
-	return ""
+	o.State = res.State
+	return &o, ""
 }
 
 // opFields are the fields the operations touch.

@@ -419,8 +419,14 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		}
 	}
 	if env.Conversation != nil {
-		if err := saveUserMessage(ctx, tx, agent, env, id); err != nil {
+		about, err := saveUserMessage(ctx, tx, agent, env, id)
+		if err != nil {
 			return "", false, err
+		}
+		if to, ok := streamOf(env); ok {
+			if err := nameConversation(ctx, tx, to, env.Conversation.ID, e.mask.In(ctx).String(about), true); err != nil {
+				return "", false, err
+			}
 		}
 	}
 	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
@@ -1168,6 +1174,10 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 		status, errText = "", ""
 	} else if err := closeAnswer(ctx, tx, follow, runID, status); err != nil {
 		return err
+	} else if en.StartedBy != "" {
+		if err := startEnded(ctx, tx, follow, en.StartedBy, runID.String(), status, errText); err != nil {
+			return err
+		}
 	}
 	return runEvent(ctx, tx, follow, runID, conv, scenario, state, status, errText)
 }

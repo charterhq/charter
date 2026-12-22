@@ -51,6 +51,19 @@ type ActionView struct {
 	Problems []string `json:"problems,omitempty"`
 }
 
+// actionViews are the scenarios over the object as the context of its checks has them.
+func actionViews(o objectRow, cc checkContext) []ActionView {
+	out := []ActionView{}
+	for _, a := range o.Spec.Actions {
+		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: cc.ran[a.Scenario], Running: cc.running[a.Scenario], Stale: cc.stale[a.Scenario]}
+		if !o.frozen() {
+			av.Problems = actionProblems(o, a, cc)
+		}
+		out = append(out, av)
+	}
+	return out
+}
+
 // stale says whether a field the scenario reads changed after rev by people or a conversation, not by a
 // run of a scenario over the object or of an event with its key.
 // A change of a field the scenario writes does not count: people answering its output – closing a
@@ -76,9 +89,23 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	id, err := e.startObjectRun(ctx, tx, objectID, scenario, &rev, who, initiatorOf(who), "")
+	if err != nil {
+		return "", err
+	}
+	return id, tx.Commit(ctx)
+}
+
+// startObjectRun is StartObjectRun in tx; without at the run starts on the state as tx leaves it. from is the
+// run whose answer starts it, "" for a person. A refusal writes nothing.
+func (e *Engine) startObjectRun(ctx context.Context, tx pgx.Tx, objectID, scenario string, at *int64, who audit.Actor, by Initiator, from string) (string, error) {
 	o, err := e.loadObject(ctx, tx, objectID, true)
 	if err != nil {
 		return "", err
+	}
+	rev := o.Rev
+	if at != nil {
+		rev = *at
 	}
 	if o.ArchivedAt != nil {
 		return "", ErrArchived
@@ -129,7 +156,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		return "", d
 	}
 	env := Envelope{Trigger: Trigger{Type: TriggerObject, Source: scenario}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: initiatorOf(who), ReceivedAt: e.now(), Payload: payload,
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: by, ReceivedAt: e.now(), Payload: payload, StartedBy: from,
 		Shadow: cv.Shadow()}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
@@ -155,7 +182,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {
 		return "", err
 	}
-	return id.String(), tx.Commit(ctx)
+	return id.String(), nil
 }
 
 // objectRunInput builds the input of a run started over an object: the object with the fields the

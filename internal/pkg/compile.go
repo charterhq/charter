@@ -111,6 +111,11 @@ func Compile(p *Package) (json.RawMessage, error) {
 		if o := s.Spec.Object; o != nil {
 			rs.Object = &run.ScenarioObject{Label: o.Label, Reads: o.Reads, Writes: o.Writes}
 		}
+		for _, to := range s.Spec.Starts {
+			if t := p.Scenarios[to]; t != nil && t.Spec.Object != nil {
+				rs.Starts = append(rs.Starts, run.Start{Scenario: to, Label: t.Spec.Object.Label, Description: t.Metadata.Description})
+			}
+		}
 		if a := s.Spec.Approval; a != nil && a.Required {
 			ra := &run.Approval{OnTimeout: a.OnTimeout, DistinctApprover: a.DistinctApprover}
 			if a.Timeout != "" {

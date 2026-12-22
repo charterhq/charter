@@ -95,6 +95,13 @@
             "checks": {"type": "string", "minLength": 1, "description": "A template over the object, like the checks of a transition: one line for each thing that keeps the scenario from starting."}
           }
         },
+        "starts": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {"type": "string", "minLength": 1},
+          "description": "Scenarios with a trigger of type object and without an action that a conversation about the object may start when the person asks for it. For a scenario started by a message."
+        },
         "level": {
           "enum": [
             1,

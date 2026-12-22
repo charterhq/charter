@@ -384,6 +384,7 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		Scenario string `json:"scenario"`
 		Rev      int64  `json:"rev"`
+		Answer   string `json:"answer"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -392,7 +393,13 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "scenario is required")
 		return
 	}
-	runID, err := s.Engine.StartObjectRun(r.Context(), id, req.Scenario, req.Rev, actor(r.Context()))
+	var runID string
+	var err error
+	if req.Answer != "" {
+		runID, err = s.Engine.StartOffered(r.Context(), id, req.Scenario, req.Answer, actor(r.Context()))
+	} else {
+		runID, err = s.Engine.StartObjectRun(r.Context(), id, req.Scenario, req.Rev, actor(r.Context()))
+	}
 	if err != nil {
 		s.objectErr(w, err)
 		return

@@ -33,6 +33,10 @@ Every case of `eval/cases/*.yml` goes through the core the way a live run goes: 
 
 A scenario names logical sources in `spec.triggers`; a team's connection (`connections/<team>.yml`) binds them to its events. A source the connection does not list does not launch the agent for that team. A trigger of type `run` is not bound: `{type: run, source: review}` starts the scenario when a run of `review` in the same connection ends with the status `ok`, with the same event and the same object, so one button may start a chain. The connection enables both scenarios; a run that failed starts nothing.
 
+`spec.starts` lists scenarios with a trigger of type `object` that a conversation about the object may start: `starts: [critique]` in the scenario a message starts. The model sees them in `object.actions` with their state and names what to start in a field the core adds to its output; it does so when the person asks or agrees. They start in the transaction that saves the `state_ops` of the answer, on behalf of the person, by the same rules as the button, and a card in the answer tells how each one ended. A scenario with an `action` cannot be there. In an evaluation nothing starts: the check `{starts: [critique]}` compares what would, `{starts: []}` – that nothing would; `input.object.actions` of the case stands in for the state.
+
+Fields of the output whose names begin with `_charter_` belong to the core. By them the model also names a conversation, and an object created without a title, when it is clear what they are about; a name people gave stays.
+
 ```yaml
 spec:
   scenarios: [triage]

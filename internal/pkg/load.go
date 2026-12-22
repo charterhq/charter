@@ -352,6 +352,22 @@ func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 		has := func(types ...string) bool {
 			return slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return slices.Contains(types, t.Type) })
 		}
+		if len(s.Spec.Starts) > 0 {
+			if !has("message") {
+				ps.add(file, "spec.starts is for a scenario a message starts")
+			}
+			if !run.ObjectRoot(s.OutputSchema) {
+				ps.add(file, "spec.starts needs an output that is an object: the model names there what to start")
+			}
+			for _, to := range s.Spec.Starts {
+				t := p.Scenarios[to]
+				if t == nil || !slices.ContainsFunc(t.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
+					ps.add(file, "spec.starts: %q is not a scenario of this agent with a trigger of type object", to)
+				} else if t.Spec.Action != "" {
+					ps.add(file, "spec.starts: %q has an action: people start it", to)
+				}
+			}
+		}
 		started := has("object")
 		switch o := s.Spec.Object; {
 		case started && o == nil:

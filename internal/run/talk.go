@@ -278,8 +278,8 @@ func (e *Engine) StartTalk(ctx context.Context, scope access.Scope, agent string
 	id := uuid.NewSHA1(talkSpace, []byte(strings.Join([]string{scope.Org().String(), who.Account.String(), agent, messageID}, "\x00")))
 	title := e.mask.In(ctx).String(titleOf(text))
 	runID, seq, dup, err = e.talkMessage(ctx, agent, id, place, who, messageID, text, func(ctx context.Context, tx pgx.Tx) error {
-		_, err := tx.Exec(ctx, `INSERT INTO conversations (id, agent, connection, account_id, title, opened_by)
-			VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT (id) DO NOTHING`, id, agent, place.Connection, who.Account, title, who.Name)
+		_, err := tx.Exec(ctx, `INSERT INTO conversations (id, agent, connection, account_id, title, title_auto, opened_by)
+			VALUES ($1, $2, $3, $4, $5, true, $6) ON CONFLICT (id) DO NOTHING`, id, agent, place.Connection, who.Account, title, who.Name)
 		return err
 	})
 	return id.String(), runID, seq, dup, err
@@ -487,7 +487,7 @@ func (e *Engine) UpdateTalk(ctx context.Context, account uuid.UUID, id string, t
 		title = &masked
 	}
 	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE conversations SET title = coalesce($2, title),
+		tag, err := tx.Exec(ctx, `UPDATE conversations SET title = coalesce($2, title), title_auto = title_auto AND $2::text IS NULL,
 			archived_at = CASE WHEN $3::bool IS NULL THEN archived_at WHEN $3 THEN coalesce(archived_at, now()) END
 			WHERE id = $1 AND object_id IS NULL`, id, title, archived)
 		if err != nil {

@@ -136,7 +136,7 @@ func TestObjectConversation(t *testing.T) {
 	}
 
 	evs := events(t, eng, obj.ID)
-	want := []string{"object", "conversation", "message", "message", "run:accepted", "message", "run:running", "state", "message", "run:done"}
+	want := []string{"object", "conversation", "message", "message", "run:accepted", "message", "conversation", "run:running", "state", "message", "run:done"}
 	if types := eventTypes(evs); !reflect.DeepEqual(types, want) {
 		t.Fatalf("events %v", types)
 	}

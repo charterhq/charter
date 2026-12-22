@@ -32,7 +32,7 @@ func TestBuilderExample(t *testing.T) {
 		t.Fatal(err)
 	}
 	model := &stub.Model{Outputs: []string{`{"reply":"Got it: the agent sorts incoming tickets. What starts it?","state_ops":[
-		{"op":"set","field":"work","value":"Sorts incoming support tickets by category; today a person does it by hand."}]}`}}
+		{"op":"set","field":"work","value":"Sorts incoming support tickets by category; today a person does it by hand."}],"_charter_start":[]}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := tenant.Background()
 

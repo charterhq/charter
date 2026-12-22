@@ -154,7 +154,8 @@ func TestConnectSurvivesRetry(t *testing.T) {
 	}
 }
 
-// A draft that makes no package yet has nothing to connect: the model hears it as a state, not as a failure.
+// A draft that makes no package yet has nothing to connect: the tool is not offered, so no model
+// calls it in vain.
 func TestConnectBeforePackage(t *testing.T) {
 	pool, ctx := newDB(t), tenant.Background()
 	p := publishPackage()
@@ -169,19 +170,15 @@ func TestConnectBeforePackage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for i, args := range []string{`{}`, `{"kind":"webhook","name":"support/tickets"}`} {
-		model.ToolCalls = append(model.ToolCalls, []stub.ToolCall{{Tool: run.ConnectTool, Args: args}})
-		model.Outputs = append(model.Outputs, `{"reply":"ok"}`)
-		id, _, _, err := eng.Say(ctx, obj.ID, opened.ID, uuid.NewString(), "alice", nil, "connect it", run.Attachments{Account: people["alice"]})
-		if err != nil {
-			t.Fatal(err)
-		}
-		if s := waitDone(t, pool, id); s != run.StatusOK {
-			t.Fatalf("%s %s", s, runError(t, pool, id))
-		}
-		got := model.ToolResults[i][0]
-		if !strings.Contains(got, `"connections":[]`) || !strings.Contains(got, "no package yet") || strings.Contains(got, "template") {
-			t.Errorf("%s: %s", args, got)
-		}
+	model.Outputs = []string{`{"reply":"ok"}`}
+	id, _, _, err := eng.Say(ctx, obj.ID, opened.ID, uuid.NewString(), "alice", nil, "connect it", run.Attachments{Account: people["alice"]})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := waitDone(t, pool, id); s != run.StatusOK {
+		t.Fatalf("%s %s", s, runError(t, pool, id))
+	}
+	if len(model.Defs) > 0 && slices.Contains(model.Defs[0], run.ConnectTool) {
+		t.Errorf("the tool is offered: %v", model.Defs[0])
 	}
 }

@@ -1,7 +1,9 @@
 package pkg
 
 import (
+	"encoding/json"
 	"slices"
+	"strings"
 
 	"github.com/charterhq/charter/internal/run"
 )
@@ -22,8 +24,8 @@ func checkOutcomes(p *Package, ps, warns *Problems) {
 	for name, s := range p.Scenarios {
 		file := "scenarios/" + name + "/scenario.yml"
 		ids := declared(a.Outcomes, s.Spec.Outcomes)
-		if schemaHasProperty(s.OutputSchema, run.OutcomeField) {
-			ps.add(file, "scenario %s: %s is reserved", name, run.OutcomeField)
+		if f := reservedField(s.OutputSchema); f != "" {
+			ps.add(file, "scenario %s: %s is reserved", name, f)
 		} else if len(ids) > 0 && !run.ObjectRoot(s.OutputSchema) {
 			warns.add(file, "scenario %s: the output is not an object, the model cannot name the result of a run", name)
 		}
@@ -50,6 +52,20 @@ func checkOutcomes(p *Package, ps, warns *Problems) {
 			ps.add("agent.yml", "transition %s→%s: unknown outcome %q", tr.From, tr.To, tr.Outcome)
 		}
 	}
+}
+
+// reservedField is a field of the output with the prefix of the core, empty when there is none.
+func reservedField(output json.RawMessage) string {
+	var s struct {
+		Properties map[string]json.RawMessage `json:"properties"`
+	}
+	_ = json.Unmarshal(output, &s)
+	for _, f := range sortedKeys(s.Properties) {
+		if strings.HasPrefix(f, run.ReservedPrefix) {
+			return f
+		}
+	}
+	return ""
 }
 
 // declared are the ids of the results a scenario declares: all of the agent's without a list of its

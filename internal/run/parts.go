@@ -128,9 +128,16 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := putPartTx(ctx, tx, r, p); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}
+
+func putPartTx(ctx context.Context, tx pgx.Tx, r runRow, p Part) error {
 	var raw []byte
 	var msgID, conv string
-	err = tx.QueryRow(ctx, `SELECT parts, message_id, conversation FROM conversation_messages
+	err := tx.QueryRow(ctx, `SELECT parts, message_id, conversation FROM conversation_messages
 		WHERE run_id = $1 AND role = 'agent' AND status = 'running' FOR UPDATE`, r.ID).Scan(&raw, &msgID, &conv)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // the answer is closed already, or there is none to write to
@@ -158,11 +165,8 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 		return err
 	}
 	to, _ := streamOf(r.Env)
-	if _, err := to.append(ctx, tx, "message.part",
-		map[string]any{"message_id": msgID, "conversation": conv, "run_id": r.ID.String(), "part": p}); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
+	_, err = to.append(ctx, tx, "message.part", map[string]any{"message_id": msgID, "conversation": conv, "run_id": r.ID.String(), "part": p})
+	return err
 }
 
 // askedAgain are the parts without an earlier call that asked for the same connection as p: an attempt that asks

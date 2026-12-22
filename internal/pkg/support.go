@@ -100,6 +100,7 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.object.reads", Executed, "the fields the input carries; a scenario of an event or a call gets the object its key names (X-Charter-Object-Key), with {object, event} for input"},
 	{"Scenario", "spec.object.writes", Executed, "the fields state_ops may change"},
 	{"Scenario", "spec.object.checks", Executed, "a template over the object: what keeps the scenario from starting, 409 not_ready"},
+	{"Scenario", "spec.starts", Executed, "scenarios over the object the model of a conversation starts on the word of the person, with its answer"},
 	{"Scenario", "spec.triggers.source", Executed, "bound by the connection"},
 	{"Scenario", "spec.triggers.filter", Described, "the source filters events"},
 	{"Scenario", "spec.triggers.schedule", Executed, ""},

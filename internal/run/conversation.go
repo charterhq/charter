@@ -51,7 +51,7 @@ type MessageInput struct {
 
 // saveUserMessage records the incoming message with the run that answers it. In a conversation about
 // an object it is also an event of the object, with the run accepted.
-func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope, runID uuid.UUID) error {
+func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope, runID uuid.UUID) (about string, err error) {
 	c := env.Conversation
 	m := MessageView{MessageID: c.MessageID, Conversation: c.ID, Role: "user", Author: c.Author, Text: c.Text,
 		RunID: runID.String(), Fields: []string{}}
@@ -59,36 +59,43 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 		INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, run_id, message_id)
 		VALUES ($1, $2, $3, 'user', $4, $5, $6, $7) RETURNING seq, created_at`,
 		agent, env.Connection, c.ID, c.Author, c.Text, runID, c.MessageID).Scan(&m.Seq, &m.At); err != nil {
-		return err
+		return "", err
 	}
 	if len(c.Files) > 0 || len(c.Links) > 0 || c.Quote != nil {
 		parts, err := bindFiles(ctx, tx, c, m.Seq)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if c.Quote != nil {
 			parts = append(parts, Part{Type: "quote", ID: c.Quote.RunID, Quote: c.Quote})
 		}
 		b, err := json.Marshal(parts)
 		if err != nil {
-			return err
+			return "", err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE conversation_messages SET parts = $2 WHERE seq = $1`, m.Seq, b); err != nil {
-			return err
+			return "", err
 		}
 		m.Parts = parts
 	}
 	to, ok := streamOf(env)
 	if !ok {
-		return nil
+		return "", nil
 	}
 	if _, err := to.append(ctx, tx, "message", m); err != nil {
-		return err
+		return "", err
 	}
 	if err := runEvent(ctx, tx, to, runID, c.ID, "", "accepted", "", ""); err != nil {
-		return err
+		return "", err
 	}
-	return openAnswer(ctx, tx, agent, env, runID)
+	if about = titleOf(c.Text); about == "" {
+		for _, p := range m.Parts {
+			if about = titleOf(p.Name + p.URL); about != "" {
+				break
+			}
+		}
+	}
+	return about, openAnswer(ctx, tx, agent, env, runID)
 }
 
 // conversationInput waits for earlier messages of the same conversation to be answered and builds

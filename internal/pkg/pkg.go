@@ -286,7 +286,9 @@ type ScenarioSpec struct {
 	Approval    *Approval `json:"approval,omitempty"`
 	// Object sets what a scenario started over an object (trigger type object) sees and may change.
 	Object *ScenarioObject `json:"object,omitempty"`
-	Checks *Checks         `json:"checks,omitempty"`
+	// Starts are the scenarios over the object a conversation of this one may start when the person asks.
+	Starts []string `json:"starts,omitempty"`
+	Checks *Checks  `json:"checks,omitempty"`
 	// ActionRender are fields of the action arguments a template draws from the result.
 	ActionRender []ActionRender `json:"action_render,omitempty"`
 	Idempotency  Idempotency    `json:"idempotency"`

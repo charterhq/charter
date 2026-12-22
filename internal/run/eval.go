@@ -58,6 +58,10 @@ type EvalResult struct {
 	Outcome *string `json:"outcome,omitempty"`
 	// Changed are the files the last output changes in the package of the case (EvalOptions.Base).
 	Changed []string `json:"changed,omitempty"`
+	// Starts are the scenarios over the object a live run would start with the last output.
+	Starts []string `json:"starts,omitempty"`
+	// Offers are the ones it would offer the person by a button.
+	Offers []string `json:"offers,omitempty"`
 	// Called are the tools the model called, by their package names.
 	Called []string     `json:"called,omitempty"`
 	Usage  driver.Usage `json:"usage"`
@@ -81,9 +85,10 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 	}
 	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
+	ask := asked{starts: scn.Starts} // names are of a conversation, a case has none
 	req := driver.StepRequest{
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
-		Instructions: "", Input: input, OutputSchema: outcomeSchema(scn),
+		Instructions: "", Input: input, OutputSchema: ask.schema(outcomeSchema(scn)),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
@@ -141,7 +146,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	if err != nil {
 		return res, err
 	}
-	req.Instructions = outcomeInstructions(scn, prompt)
+	req.Instructions = ask.instructions(outcomeInstructions(scn, prompt))
 	defer func() { res.Called = called.names() }()
 	for res.Attempts < maxAnswers {
 		res.Attempts++
@@ -150,10 +155,20 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			return res, err
 		}
 		res.Output, res.Outcome = takeOutcome(scn, out.Output)
+		var fields said
+		res.Output, fields = takeSaid(res.Output)
 		res.Usage = addUsage(res.Usage, out.Usage)
 		res.Problem = checkOutput(res.Output, scn.OutputSchema)
 		if res.Problem == "" && len(objectSchema) > 0 && scn.Memory == "object" {
 			res.Changed, res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output, opts.Base)
+		}
+		if res.Problem == "" {
+			if res.Starts, res.Problem = fields.starts(scn.Starts); res.Problem == "" {
+				if res.Offers, res.Problem = fields.offers(scn.Starts); res.Problem == "" {
+					ops, _ := stateOps(res.Output)
+					res.Problem = startProblem(append(slices.Clone(res.Starts), res.Offers...), inputActions(input, len(ops) > 0))
+				}
+			}
 		}
 		if res.Problem == "" && scn.Checks != nil {
 			sources := append(baseSources(input, prompt, nil), read.sources()...)

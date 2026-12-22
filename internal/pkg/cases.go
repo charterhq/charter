@@ -36,6 +36,8 @@ import (
 //	  - {action: false}                                whether the run would perform the action
 //	  - {outcome: resolved}                            the result the model named; null – none
 //	  - {changed: [persona.md]}                        the files the state_ops change in the package of base_dir, no more and no fewer
+//	  - {starts: [critique]}                           the scenarios over the object the output starts, no more and no fewer
+//	  - {offers: [critique]}                           the ones the output offers by a button, as starts
 //	base_dir: packages/mail-helper   a package next to cases/ that stands in for the published version the object is a
 //	                                 draft of: @files reads it, state_ops change it and the result has to load
 type Case struct {
@@ -74,8 +76,12 @@ type Check struct {
 	Changed []string `json:"changed,omitempty"`
 	// Called is a tool the model called in the case, by its package name (charter.request_connection).
 	Called string `json:"called,omitempty"`
+	// Starts are the scenarios over the object the answer starts (spec.starts), [] for none.
+	Starts []string `json:"starts,omitempty"`
+	// Offers are the ones it offers, [] for none.
+	Offers []string `json:"offers,omitempty"`
 
-	hasEquals, hasOutcome, hasChanged bool
+	hasEquals, hasOutcome, hasChanged, hasStarts, hasOffers bool
 }
 
 // UnmarshalJSON reads a plain string as a judge criterion.
@@ -98,6 +104,8 @@ func (c *Check) UnmarshalJSON(b []byte) error {
 	_, c.hasEquals = keys["equals"]
 	_, c.hasOutcome = keys["outcome"]
 	_, c.hasChanged = keys["changed"]
+	_, c.hasStarts = keys["starts"]
+	_, c.hasOffers = keys["offers"]
 	return nil
 }
 
@@ -123,6 +131,10 @@ func (c Check) String() string {
 		return "called " + c.Called
 	case c.hasChanged:
 		return fmt.Sprintf("changed %v", c.Changed)
+	case c.hasStarts:
+		return fmt.Sprintf("starts %v", c.Starts)
+	case c.hasOffers:
+		return fmt.Sprintf("offers %v", c.Offers)
 	case c.hasEquals:
 		return fmt.Sprintf("%s equals %s", c.Path, compact(c.Equals))
 	case c.Matches != "":
@@ -137,17 +149,17 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.Called != ""} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.hasStarts, c.hasOffers, c.Called != ""} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, called")
-	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && c.Called == "" && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, starts, offers, called")
+	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && !c.hasStarts && !c.hasOffers && c.Called == "" && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.Called != "") && c.Path != "":
+	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.hasStarts || c.hasOffers || c.Called != "") && c.Path != "":
 		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
@@ -309,7 +321,7 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		res = append(res, r)
 	}
 	for _, ch := range c.Checks {
-		if ch.Judge != "" || ch.hasChanged || ch.Called != "" {
+		if ch.Judge != "" || ch.hasChanged || ch.hasStarts || ch.hasOffers || ch.Called != "" {
 			continue
 		}
 		r := CheckResult{Check: ch.String()}
@@ -354,6 +366,27 @@ func (c Case) AssertChanged(changed []string) []CheckResult {
 		r := CheckResult{Check: ch.String(), Pass: slices.Equal(want, got)}
 		if !r.Pass {
 			r.Detail = fmt.Sprintf("changed %v", got)
+		}
+		res = append(res, r)
+	}
+	return res
+}
+
+// AssertStarts runs the checks of what the output starts over the object and what it offers.
+func (c Case) AssertStarts(starts, offers []string) []CheckResult {
+	var res []CheckResult
+	for _, ch := range c.Checks {
+		want, got, word := ch.Starts, starts, "starts"
+		switch {
+		case ch.hasOffers:
+			want, got, word = ch.Offers, offers, "offers"
+		case !ch.hasStarts:
+			continue
+		}
+		want, got = slices.Sorted(slices.Values(want)), slices.Sorted(slices.Values(got))
+		r := CheckResult{Check: ch.String(), Pass: slices.Equal(want, got)}
+		if !r.Pass {
+			r.Detail = fmt.Sprintf("%s %v", word, got)
 		}
 		res = append(res, r)
 	}

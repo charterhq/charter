@@ -91,6 +91,8 @@ type runRow struct {
 	BodiesFull bool
 	// OutcomeSaid is the result the model named in its last attempt; nil when it named none.
 	OutcomeSaid *string
+	// Said is what the model answered in the other fields of the core in its last attempt.
+	Said said
 	// Stopped says the platform stopped the run (event run.cancelled): who and why. A cancelled status
 	// without it is a rejected, expired or superseded approval, which tells nobody.
 	Stopped                  bool
@@ -124,7 +126,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		        FROM run_step_bodies b WHERE b.run_id = r.id),
 		       EXISTS (SELECT 1 FROM journal_events j WHERE j.run_id = r.id AND j.kind = 'run.warning'
 		               AND j.data ->> 'reason' = 'bodies_limit'),
-		       r.outcome_said,
+		       r.outcome_said, r.said,
 		       c.data IS NOT NULL, coalesce(c.data ->> 'by', ''), coalesce(c.data ->> 'reason', ''),
 		       coalesce((SELECT string_agg(DISTINCT f, ', ') FROM (
 		                 SELECT u.data ->> 'function' AS f FROM journal_events u
@@ -141,7 +143,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid,
+		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
 		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
 		return r, err
@@ -447,7 +449,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		}
 		return e.model(ctx, r, w)
 	case Validating:
-		return e.validate(ctx, r), nil
+		return e.validate(ctx, r)
 	case Checking:
 		switch {
 		case r.Env.Shadow:
@@ -648,10 +650,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		return outcome{}, err
 	}
 	r.Docs = docs
+	ask, err := e.askedOf(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
-		Instructions: outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params)), Input: r.Input,
-		OutputSchema: outcomeSchema(r.Scn),
+		Instructions: ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), Input: r.Input,
+		OutputSchema: ask.schema(outcomeSchema(r.Scn)),
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
 		ToolCallsSpent: r.Usage.ToolCalls, ModelCallsSpent: r.Usage.ModelCalls, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
@@ -666,11 +672,22 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		files = link != nil
 	}
 	connects := slices.Contains(r.Scn.Tools, BuiltinConnect)
+	if connects {
+		// a draft that makes no package yet has nothing to connect: offered the tool, a model calls it in vain
+		var broken *trialFailure
+		if _, _, _, err := e.connectionsOf(ctx, r); errors.As(err, &broken) {
+			connects = false
+		} else if err != nil {
+			return outcome{}, err
+		}
+	}
 	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects) {
 		scope := e.toolScope(r, driver.ViaLoop)
 		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax
 		var port driver.ScopedTools = noTools{}
-		if e.drv.Tools != nil {
+		// a scenario with built-in functions alone has no tool to resolve: a made-up name is told to the model,
+		// it does not end the run
+		if e.drv.Tools != nil && len(declaredTools(r.Scn.Tools)) > 0 {
 			port = e.drv.Tools.For(scope)
 		}
 		if files {
@@ -701,7 +718,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
 		req.Feedback = []string{r.Error[len(validationPrefix):]}
-		req.Rejected = withOutcome(r.Output, r.OutcomeSaid)
+		req.Rejected = withSaid(withOutcome(r.Output, r.OutcomeSaid), r.Said)
 	}
 	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
 		return outcome{}, err
@@ -734,8 +751,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			return err
 		}
 		// what the model said the result was is not the output: every attempt writes it, the record reads it
-		output, said := takeOutcome(r.Scn, res.Output)
-		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(output)), said)
+		output, named := takeOutcome(r.Scn, res.Output)
+		output, more := takeSaid(output)
+		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3, said = $4 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(output)), named, more)
 		return err
 	}}, nil
 }
@@ -748,11 +766,17 @@ const maxAnswers = 3
 // with what is wrong, up to maxAnswers.
 // With an object, the model's state_ops must fit its schema too, and they are saved here: a run with
 // an approval or one that is cancelled never reaches step 9, the state must not wait for it.
-func (e *Engine) validate(ctx context.Context, r runRow) outcome {
+func (e *Engine) validate(ctx context.Context, r runRow) (outcome, error) {
 	problem := checkOutput(r.Output, r.Scn.OutputSchema)
 	withObject := problem == "" && r.Scn.Memory == "object" && r.Env.Object.ID != ""
 	if withObject {
-		problem = e.checkStateOps(ctx, r)
+		var after *objectRow
+		if after, problem = e.checkStateOps(ctx, r); problem == "" && r.Env.Conversation != nil {
+			var err error
+			if problem, err = e.checkStarts(ctx, r, after); err != nil {
+				return outcome{}, err
+			}
+		}
 	}
 	if problem != "" && r.Usage.FinishReason == "length" {
 		problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", r.Usage.ReasoningTokens)
@@ -763,7 +787,7 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 		res, err := e.checkResult(ctx, r)
 		checked = func(ctx context.Context, tx pgx.Tx) error { return e.writeEvent(ctx, tx, res.event(r)) }
 		if err != nil {
-			return outcome{next: Recording, status: StatusFailed, errText: "checks of the result: " + err.Error(), apply: checked}
+			return outcome{next: Recording, status: StatusFailed, errText: "checks of the result: " + err.Error(), apply: checked}, nil
 		}
 		if len(res.Problems) > 0 {
 			problem = strings.Join(res.Problems, "\n- ")
@@ -781,15 +805,18 @@ func (e *Engine) validate(ctx context.Context, r runRow) outcome {
 					return err
 				}
 			}
+			if err := e.applySaid(ctx, tx, r); err != nil {
+				return err
+			}
 			_, err := tx.Exec(ctx, `UPDATE runs SET error = '' WHERE id = $1`, r.ID)
 			return err
-		}}
+		}}, nil
 	}
 	// every answer enters this stage once, whatever the attempts of the job
 	if r.StageEntry >= maxAnswers {
-		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}
+		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}, nil
 	}
-	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}
+	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}, nil
 }
 
 // checkOutput validates the output against the scenario output schema.
@@ -1215,7 +1242,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 			return err
 		}
 		_, err := tx.Exec(ctx, `
-			UPDATE runs SET finished_at = now(),
+			UPDATE runs SET finished_at = now(), said = NULL,
 			       steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind <> 'stage'),
 			       failed_steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND status IN ('failed', 'interrupted'))
 			WHERE id = $1`, r.ID)
