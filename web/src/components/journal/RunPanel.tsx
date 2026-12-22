@@ -7,7 +7,7 @@ import { Textarea } from "../arc/textarea/textarea";
 import { Approval } from "../blocks/Approval";
 import { api, ApiError, type Wait } from "@/lib/api";
 import { useT } from "@/i18n";
-import { openThread } from "@/lib/nav";
+import { openAgent, openThread } from "@/lib/nav";
 import { answerWait } from "@/lib/store";
 import { cn } from "@/lib/utils";
 import { cancelRun, STOPPABLE, journalNeighbors, journalRun, mergeEvents, mergeSteps, type JournalEvent, type JournalRun, type Neighbors, type OutcomeView, type RatingView, type RunDetail } from "@/lib/journal";
@@ -450,6 +450,18 @@ export function RunPanel({
             steps below do not jump when the next run lands */}
         <div className={cn("transition-opacity duration-150", dim && "pointer-events-none opacity-50")}>
           {detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
+          {/* a run nobody sent and whose answer went to nobody: without the word it looks like work done */}
+          {detail?.run.shadow && detail.run.state === "done" && detail.run.status === "ok" && !detail.run.talk && !detail.run.object_id && !detail.legacy && !detail.steps_truncated && !detail.steps.some((s) => s.kind === "delivery") && (
+            <div className="border-b px-4 py-3 text-[13px]">
+              <div className="mb-1 text-[11px] text-faint">{p.answer}</div>
+              <p>
+                {p.answerKept}{" "}
+                <button type="button" onClick={() => openAgent(r.agent, "settings")} className="font-medium underline-offset-2 hover:underline">
+                  {p.answerPlace}
+                </button>
+              </p>
+            </div>
+          )}
           {detail && detail.ratings.length > 0 && <RatingsBlock ratings={detail.ratings} />}
           {detail?.run.error && (
             <div className="border-b px-4 py-3 text-[13px]">

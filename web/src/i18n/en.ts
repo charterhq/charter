@@ -163,6 +163,9 @@ export const en = {
       select: "Select a step to see its detail",
       events: "Journal events",
       outcome: "Result",
+      answer: "Answer",
+      answerKept: "The answer is kept here alone: the agent is in shadow and has no channel for its answers.",
+      answerPlace: "Choose a channel",
       outcomeVia: (source: string) => `set by ${source}`,
       history: "History of the result",
       accepted: "accepted",
@@ -502,6 +505,10 @@ export const en = {
     journal: "Open the runs in the journal",
   },
   settings: {
+    toMe: "To my direct messages",
+    silentTitle: (name: string) => `Where should ${name} answer?`,
+    silentText: "It is in shadow: it changes nothing and answers aside. Without a channel nobody sees its answers but the journal.",
+    later: "Later",
     title: "Mode",
     intro: "In shadow the agent reads and answers aside, and changes nothing in other systems. Live, it acts for real.",
     editable: {
@@ -572,6 +579,7 @@ export const en = {
       other: "An administrator allows it.",
     } as Record<string, string>,
     error: {
+      no_direct: "The bot cannot write to you directly. Enter the id of a channel.",
       base_changed: "A new version came out meanwhile. Close and look again.",
       digest_mismatch: "Something changed since you looked. Close and look again.",
       source_git: "The agent is published from a repository: change it there, or the next publication takes your change away.",
@@ -617,6 +625,12 @@ export const en = {
     say: (name: string) => `“${name}” is done. What came out of it?`,
   },
   webhooks: {
+    unread: "First event came",
+    unreadText: "The connection works. The agent does not know yet where to find what it needs in this event: ask it in the chat of its draft to read the event.",
+    readNow: "The agent knows how to read these events now. Run the last one again.",
+    unreadEvent: "Came, not read yet",
+    notJsonHint: "Charter takes JSON alone. In the settings of your system choose a body with the data of the event; a test without a real record often sends an empty one.",
+    details: "Details",
     title: "Webhooks",
     intro: "Addresses other systems send events to. An event starts the agent.",
     connect: "Connect",

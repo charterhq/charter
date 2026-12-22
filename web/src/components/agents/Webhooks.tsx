@@ -49,6 +49,9 @@ export function webhookActionsOf(of: Of, again: () => void): WebhookActions {
   };
 }
 
+// An event came to a source that says nothing yet of how to read it: no failure, the next step of connecting.
+const unread = (w: WebhookItem) => w.state === "rejected" && !w.event && w.last_event?.reason !== "not_json";
+
 const keyOf = (w: { connection: string; source: string }) => `${w.connection}/${w.source}`;
 
 // Webhooks are the addresses other systems send events of an agent to (026): a row for each source with
@@ -109,7 +112,8 @@ export function Webhooks({
   );
 }
 
-function StateMark({ state }: { state: WebhookItem["state"] }) {
+function StateMark({ state, fresh }: { state: WebhookItem["state"]; fresh: boolean }) {
+  if (fresh) return <Check size={15} className="text-success" aria-hidden />;
   switch (state) {
     case "ok":
       return <Check size={15} className="text-success" aria-hidden />;
@@ -144,6 +148,7 @@ function Row({
   const u = useT().webhooks;
   const id = useId();
   const last = w.last_event;
+  const state = unread(w) ? u.unread : u.state[w.state];
   const line = !w.key
     ? u.idle
     : w.state === "unused"
@@ -159,21 +164,21 @@ function Row({
           <div className="truncate text-[14px] font-medium">{name}</div>
           {/* on a phone the state is under the name: next to it there is no room for both */}
           <p className="text-[12px] text-muted-foreground sm:truncate">
-            {w.key && <span className="sm:hidden">{u.state[w.state]}. </span>}
+            {w.key && <span className="sm:hidden">{state}. </span>}
             {line}
           </p>
         </div>
         {w.key ? (
           <button
             type="button"
-            aria-label={u.state[w.state]}
+            aria-label={state}
             aria-expanded={open}
             aria-controls={id}
             onClick={onToggle}
             className="-mr-2 flex h-9 shrink-0 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
           >
-            <StateMark state={w.state} />
-            <span className="hidden sm:inline">{u.state[w.state]}</span>
+            <StateMark state={w.state} fresh={unread(w)} />
+            <span className="hidden sm:inline">{state}</span>
             <ChevronDown size={14} className={cn("transition-transform", open && "rotate-180")} aria-hidden />
           </button>
         ) : (
@@ -240,6 +245,8 @@ function Details({
           {u.keyLine(u.mode[key.mode].label, key.set_by ?? "", formatDateTime(key.set_at))}
         </p>
       </div>
+      {unread(w) && <p className="text-[13px]">{u.unreadText}</p>}
+      {w.state === "rejected" && w.event && <p className="text-[13px]">{u.readNow}</p>}
       {(refused || w.dropped_at || w.warnings.length > 0) && (
         <ul className="space-y-1 text-[12px] text-warning">
           {refused && <li>{u.refused(formatDateTime(refused))}</li>}
@@ -250,7 +257,7 @@ function Details({
       {events && events.length > 0 && (
         <ul className="divide-y rounded-lg border bg-card">
           {events.map((ev) => (
-            <EventRow key={ev.id} ev={ev} live={live} onRun={onRun} replay={() => act(() => actions.replay(w, ev.id))} trials={() => actions.trials(w, ev.id)} />
+            <EventRow key={ev.id} ev={ev} live={live} fresh={!w.event} onRun={onRun} replay={() => act(() => actions.replay(w, ev.id))} trials={() => actions.trials(w, ev.id)} />
           ))}
         </ul>
       )}
@@ -292,12 +299,15 @@ function Sure({ label, sure, onSure, icon }: { label: string; sure: string; onSu
 
 function EventRow({
   ev,
+  fresh,
   live,
   replay,
   trials,
   onRun,
 }: {
   ev: WebhookEvent;
+  // the source does not say yet how to read an event
+  fresh: boolean;
   live: boolean;
   replay: () => Promise<void>;
   trials: () => Promise<TrialResult[]>;
@@ -312,6 +322,7 @@ function EventRow({
   };
   // of a field not found the core says "field: path why": the field goes into the words, the path under them
   const [field, rest] = ev.reason === "missing_field" ? [ev.detail?.split(": ")[0], ev.detail?.split(": ")[1]?.split(" ")[0]] : [undefined, ev.detail];
+  const early = fresh && ev.outcome === "rejected" && ev.reason !== "not_json";
   const why = field ? u.missingField(field) : ev.reason ? (u.reason[ev.reason] ?? ev.reason) : "";
   return (
     <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
@@ -319,12 +330,18 @@ function EventRow({
       <span className="order-3 min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
         <span className="flex flex-wrap items-baseline gap-x-2">
           {ev.object_key && <span className="font-medium">{ev.object_key}</span>}
-          <span className={ev.outcome === "rejected" || ev.outcome === "held" ? "text-warning" : "text-muted-foreground"}>
-            {u.outcome[ev.outcome]}
-            {why && `: ${why}`}
+          <span className={!early && (ev.outcome === "rejected" || ev.outcome === "held") ? "text-warning" : "text-muted-foreground"}>
+            {early ? u.unreadEvent : u.outcome[ev.outcome]}
+            {!early && why && `: ${why}`}
           </span>
         </span>
-        {rest && <span className="block break-words font-mono text-[12px] text-muted-foreground">{rest}</span>}
+        {ev.reason === "not_json" && <span className="block text-[12px] text-muted-foreground">{u.notJsonHint}</span>}
+        {rest && (
+          <details className="text-[12px] text-muted-foreground">
+            <summary className="cursor-pointer select-none">{u.details}</summary>
+            <span className="block break-words font-mono">{rest}</span>
+          </details>
+        )}
       </span>
       <span className="ml-auto flex h-8 shrink-0 items-center gap-1">
         {!!ev.trials?.length && (
@@ -340,6 +357,8 @@ function EventRow({
           ))}
         {ev.has_body &&
           ["rejected", "held", "trial", "sample"].includes(ev.outcome) &&
+          !early &&
+          ev.reason !== "not_json" &&
           (live ? (
             <Sure label={u.replay} sure={u.replaySure} onSure={again} icon={<Play size={13} />} />
           ) : (

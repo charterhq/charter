@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 export type SettingsActions = {
   preview: (base: string, changes: SettingChange[]) => Promise<SettingsPlan>;
   save: (base: string, changes: SettingChange[], digest: string) => Promise<{ version: string | null; problem: { code: string; message: string } | null }>;
-  sendCode: (channel: string) => Promise<void>;
+  sendCode: (channel: string) => Promise<string>;
   confirm: (channel: string, code: string) => Promise<void>;
 };
 
@@ -60,6 +60,50 @@ export function Modes({ settings, off, actions }: { settings: AgentSettings; off
   );
 }
 
+// ShadowPlace asks where the answers of an agent in shadow go, when nobody has said it: without a channel they
+// stay in the journal and the agent looks silent. It stands where the person is, and opens the same dialog.
+export function ShadowPlace({ settings, name, actions, onLater }: { settings: AgentSettings; name: string; actions: SettingsActions; onLater: () => void }) {
+  const u = useT().settings;
+  const [open, setOpen] = useState(false);
+  const c = silentIn(settings);
+  // kept while the dialog closes
+  const [last, setLast] = useState(c);
+  if (c && c !== last) setLast(c);
+  const [asked, setAsked] = useState<Asked>();
+  if (!last) return null;
+  return (
+    <>
+      {c && (
+        <section aria-label={u.silentTitle(name)} className="mx-auto mb-4 flex w-full max-w-[680px] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-3 shadow-[var(--elevation-raised)]">
+          <div className="min-w-0 flex-1 basis-64">
+            <h3 className="text-[14px] font-medium [overflow-wrap:anywhere]">{u.silentTitle(name)}</h3>
+            <p className="mt-0.5 text-[13px] text-muted-foreground">{u.silentText}</p>
+          </div>
+          <div className="flex shrink-0 gap-1.5">
+            <Button size="sm" variant="ghost" onClick={onLater}>
+              {u.later}
+            </Button>
+            <Button
+              size="sm"
+              onClick={() => {
+                setAsked({ kind: "channel", connection: c.name });
+                setOpen(true);
+              }}
+            >
+              {u.choose}
+            </Button>
+          </div>
+        </section>
+      )}
+      <ChangeDialog asked={asked} open={open} base={settings.version} current={last} actions={actions} onClose={() => setOpen(false)} />
+    </>
+  );
+}
+
+// silentIn is a connection in shadow that something but a person starts and whose answers nobody gets.
+export const silentIn = (s: AgentSettings) =>
+  s.connections.find((c) => c.effective !== "active" && c.effective !== "paused" && !c.shadow_channel && !!c.surface && ((c.surface.schedules?.length ?? 0) > 0 || !!c.surface.sources?.some((x) => !["web", "chat", "call"].includes(x.kind))));
+
 function Row({ c, latest, off, onAsk }: { c: SettingsConnection; latest: string; off?: Connection["off"]; onAsk: (kind: Asked["kind"]) => void }) {
   const t = useT();
   const u = t.settings;
@@ -97,7 +141,7 @@ function Row({ c, latest, off, onAsk }: { c: SettingsConnection; latest: string;
       {!paused && (
         <div className="mt-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
           <span>{u.place}</span>
-          {place ? <code className="max-w-full truncate font-mono text-[12px] text-foreground">{place.value}</code> : <span>{u.noPlace}</span>}
+          {place ? <code className="max-w-full truncate font-mono text-[12px] text-foreground">{place.value}</code> : <span className={live ? undefined : "text-warning"}>{u.noPlace}</span>}
           {place && !place.allowed && <span className="text-warning">{u.notAllowed}</span>}
           <button type="button" onClick={() => onAsk("channel")} className="h-8 rounded-md font-medium text-foreground underline-offset-2 hover:underline">
             {place ? u.change : u.choose}
@@ -157,6 +201,14 @@ function ChangeDialog({
     setPlan(p);
     setStep("plan");
   };
+  // the bot opens the direct messages and sends the code there: nobody has to look for the id of a channel
+  const direct = async () => {
+    const mine = turn.current;
+    const ch = await actions.sendCode("@me");
+    if (mine !== turn.current) return;
+    setChannel(ch);
+    setStep("code");
+  };
   useEffect(() => {
     turn.current++;
     if (!open || !asked) return;
@@ -198,6 +250,9 @@ function ChangeDialog({
               void doing(() => look(channel.trim()));
             }}
           >
+            <Button type="button" variant="secondary" disabled={busy} onClick={() => void doing(direct)}>
+              {u.toMe}
+            </Button>
             <Input label={u.channel} description={u.channelHint} autoComplete="off" value={channel} onChange={(e) => setChannel(e.target.value)} />
             <Failure text={error} />
             <Buttons busy={busy} label={u.next} disabled={!channel.trim() || channel.trim() === current?.shadow_channel?.value} onClose={onClose} />

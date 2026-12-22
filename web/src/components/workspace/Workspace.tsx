@@ -1,5 +1,7 @@
 import { Archive, ArrowUpRight, Copy, FlaskConical, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Wrench } from "lucide-react";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ShadowPlace } from "../agents/Modes";
+import { agentSettings, confirmPlace, previewSettings, saveSettings, sendPlaceCode, type SettingChange } from "@/lib/api";
 import { Cube } from "../agents/Cube";
 import { usePoll } from "../agents/poll";
 import type { AgentRow } from "../agents/types";
@@ -222,7 +224,7 @@ export default function Workspace() {
           <Talk
             key={isNew ? "new" : `${talking ?? d.id}:${d.room}`}
             room={room}
-            above={!isNew && (talking ? <Approvals d={d} /> : <Confirm d={d} />)}
+            above={!isNew && (talking ? <Approvals d={d} /> : <><Confirm d={d} />{own && live && d.stage > 0 && !wait && <AnswerPlace key={live.name} name={live.name} version={live.version} />}</>)}
             closed={closedNow}
             tools={mode}
             suggestions={isNew && !whyNot ? t.ws.starters.map((s) => ({ id: s, label: s })) : undefined}
@@ -272,6 +274,25 @@ export default function Workspace() {
       {shown && <Shade below="xl" onClick={() => setSide(false)} label={t.ws.closePanel} />}
     </div>
   );
+}
+
+// The answers of an agent just published go nowhere until somebody says where: asked in the thread it was made
+// in, where its owner is; put off, it waits on the tab of settings.
+const later = new Set<string>();
+function AnswerPlace({ name, version }: { name: string; version: string }) {
+  const [off, setOff] = useState(later.has(name));
+  const { data, refresh } = usePoll(() => agentSettings(name).catch(() => null), [name, version], { interval: 30_000, enabled: !off });
+  const actions = useMemo(
+    () => ({
+      preview: (base: string, changes: SettingChange[]) => previewSettings(name, base, changes),
+      save: (base: string, changes: SettingChange[], digest: string) => saveSettings(name, base, changes, digest).finally(() => (refresh(), void refreshAgents())),
+      sendCode: (ch: string) => sendPlaceCode(name, ch),
+      confirm: (ch: string, code: string) => confirmPlace(name, ch, code),
+    }),
+    [name, refresh],
+  );
+  if (off || !data) return null;
+  return <ShadowPlace settings={data} name={name} actions={actions} onLater={() => (later.add(name), setOff(true))} />;
 }
 
 // list puts the drafts, the published agents and those of others who let the person in into one list. A draft

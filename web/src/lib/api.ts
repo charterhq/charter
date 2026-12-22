@@ -669,6 +669,8 @@ export type SettingsConnection = {
   granted: boolean;
   shadow_channel: { value: string; allowed: boolean } | null;
   needs: SettingsNeed[];
+  // what the connection may do, as the version says: here only what starts it
+  surface?: { sources: { source: string; kind: string }[]; schedules: { scenario: string; cron: string }[] } | null;
 };
 export type SettingsNeed = { connection: string; kind: string; name: string; reason?: string; ask?: string };
 export type AgentSettings = {
@@ -693,7 +695,8 @@ export const agentSettings = (name: string) => api<AgentSettings>("GET", `${agen
 export const previewSettings = (name: string, base: string, changes: SettingChange[]) => api<SettingsPlan>("POST", `${agentPath(name)}/settings/preview`, { base, changes });
 export const saveSettings = (name: string, base: string, changes: SettingChange[], digest: string) =>
   api<{ version: string | null; problem: { code: string; message: string } | null }>("POST", `${agentPath(name)}/settings`, { base, changes, digest });
-export const sendPlaceCode = (name: string, channel: string) => api<unknown>("POST", `${agentPath(name)}/channels`, { channel }).then(() => undefined);
+// The channel the code went to: "@me" asks for the direct messages with the caller, whose id comes back.
+export const sendPlaceCode = (name: string, channel: string) => api<{ channel: string }>("POST", `${agentPath(name)}/channels`, { channel }).then((r) => r.channel);
 export const confirmPlace = (name: string, channel: string, code: string) => api<unknown>("POST", `${agentPath(name)}/channels/confirm`, { channel, code }).then(() => undefined);
 
 // Integrations of an agent (019): the systems its package reads, with the access the owner entered.
