@@ -903,7 +903,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	scope := e.toolScope(r, driver.ViaAction)
 	scope.Approved = d.ApprovedKind == approvedByPerson
 	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), scope, r.Scn.Action, d.Action)
-	res = e.mask.In(ctx).JSON(res)
+	res = openText(e.mask.In(ctx).JSON(res))
 	var te *driver.ToolError
 	var nc *driver.ErrNotConfigured
 	switch {

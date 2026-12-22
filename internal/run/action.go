@@ -98,6 +98,20 @@ func actionData(d draftRow, state, by string) json.RawMessage {
 	return b
 }
 
+// openText gives the object or the list an action answered with as text: an MCP server without
+// structured content sends its JSON as a string, and the templates, the reference and the artifacts of
+// the result read its fields. Any other text stays as it is.
+func openText(res json.RawMessage) json.RawMessage {
+	var text string
+	if json.Unmarshal(res, &text) != nil {
+		return res
+	}
+	if t := strings.TrimSpace(text); t != "" && (t[0] == '{' || t[0] == '[') && json.Valid([]byte(t)) {
+		return json.RawMessage(t)
+	}
+	return res
+}
+
 // outcome is the message after an act scenario: with an approval the answer was already shown with
 // the buttons, so people get the outcome (block done or rejected); without one, the answer itself
 // with .action filled in.
