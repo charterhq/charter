@@ -56,6 +56,7 @@ var routeTable = map[string]routeClass{
 	"POST /v1/conversations/{agent}/{connection}/{source}": classAccept,
 	"POST /v1/agents/{name}/scenarios/{scenario}/call":     classAccept,
 
+	"GET /v1/chat":                                   classOwn,
 	"GET /v1/agents":                                 classOwn,
 	"GET /v1/agents/{name}":                          classOwn,
 	"GET /v1/waits":                                  classOwn,

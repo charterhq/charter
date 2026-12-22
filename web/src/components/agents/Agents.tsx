@@ -114,7 +114,7 @@ export default function Agents() {
           onMenu={(a, kind) => openAgentDialog(a.name, kind)}
           onCreate={() => {
             setParams({ view: null, agent: null, q: null, state: null }, true);
-            void newAgent();
+            newAgent();
           }}
         />
       </div>

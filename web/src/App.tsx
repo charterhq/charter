@@ -1,4 +1,3 @@
-import { useEntitlement } from "@/lib/entitlements";
 import { LazyMotion, MotionConfig } from "motion/react";
 import { lazy, Suspense, useCallback, useEffect, useState } from "react";
 import { Button } from "./components/arc/button/button";
@@ -9,7 +8,7 @@ import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
 import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
-import { Activity, BarChart3, Boxes, Gauge, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, Wand2 } from "lucide-react";
+import { Activity, BarChart3, Boxes, Gauge, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { openProfile } from "./lib/profile-dialog";
 import { openDraft } from "./lib/nav";
@@ -21,14 +20,14 @@ import { replaceParams, useSearch } from "./lib/url";
 
 const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
 
-// The builder (the chat runtime and the canvas) and the palette load after the first screen.
-// The builder's code starts loading with the app, alongside the draft, so it is ready when the draft is.
+// The chat with agents and the palette load after the first screen.
+// The chat's code starts loading with the app, alongside the draft, so it is ready when the draft is.
 // It is drawn without Suspense: React holds a revealed boundary back for 300 ms, a pause on every reload.
-type BuilderView = typeof import("./components/Builder").default;
-let Builder: BuilderView | undefined;
-const builderCode = import("./components/Builder").then((m) => (Builder = m.default));
+type ChatView = typeof import("./components/workspace/Workspace").default;
+let Chat: ChatView | undefined;
+const chatCode = import("./components/workspace/Workspace").then((m) => (Chat = m.default));
 // The palette's code is asked as soon as the person is known, so the first ⌘K draws it at once (SC-002).
-// Drawn without Suspense, as the builder: a lazy component suspends once even when its code is in.
+// Drawn without Suspense, as the chat: a lazy component suspends once even when its code is in.
 type PaletteView = typeof import("./components/palette/Palette").default;
 let Palette: PaletteView | undefined;
 let paletteCode: Promise<unknown> | undefined;
@@ -36,7 +35,7 @@ const loadPalette = () => (paletteCode ??= import("./components/palette/Palette"
 // the dialogs of an agent asked from anywhere (the menu of a card, the palette), loaded when first asked
 const AgentDialogHost = lazy(() => import("./components/agents/AgentDialogHost"));
 // The journal's code loads in the background once the person is known to see it, and is drawn without
-// Suspense for the same reason as the builder.
+// Suspense for the same reason as the chat.
 type JournalView = typeof import("./components/journal/Journal").default;
 let Journal: JournalView | undefined;
 let journalCode: Promise<unknown> | undefined;
@@ -90,7 +89,7 @@ export default function App() {
     // the state of the journal belongs to the journal: it goes with it
     const next = new URLSearchParams();
     if (v !== "builder") next.set("view", v);
-    replaceParams((k) => k !== "draft" && k !== "kit", next, true);
+    replaceParams((k) => k !== "draft" && k !== "thread" && k !== "kit", next, true);
   }, [view]);
   const [palette, setPalette] = useState(false);
   const [dark, setDark] = useState(readTheme);
@@ -108,8 +107,9 @@ export default function App() {
   }, []);
   // a draft named in the address later (a wait or an object opened from another section) opens
   const askedDraft = search.get("draft");
-  useEffect(() => followAddress(askedDraft), [askedDraft]);
-  // Coming to the builder for another draft (a wait or an object opened from Agents) is an entry into
+  const askedThread = search.get("thread");
+  useEffect(() => followAddress(askedDraft, askedThread), [askedDraft, askedThread]);
+  // Coming to the chat for another draft (a wait or an object opened from Agents) is an entry into
   // the section: one loading screen until that draft is read, not the last draft for a moment.
   const [lastView, setLastView] = useState(view);
   const [arrived, setArrived] = useState(false);
@@ -117,7 +117,7 @@ export default function App() {
     setLastView(view);
     setArrived(view === "builder");
   }
-  const otherDraft = !!askedDraft && askedDraft !== d.id && d.status === "ready";
+  const otherDraft = !!askedDraft && askedDraft !== "new" && askedDraft !== d.id && d.status === "ready";
   if (arrived && !otherDraft) setArrived(false);
   const waitDraft = view === "builder" && arrived && otherDraft;
 
@@ -146,12 +146,12 @@ export default function App() {
   }, [d.me]);
   const waitModel = d.status !== "login" && !modelKnown;
 
-  // The first screen waits for the draft and the messages of its open conversation, so the builder
+  // The first screen waits for the draft and the messages of its open conversation, so the chat
   // appears whole instead of panel by panel. Later loads (another draft) draw as they come.
   const room = d.rooms.find((r) => r.id === d.room);
   const [settled, setSettled] = useState(false);
-  const [, builderLoaded] = useState(!!Builder);
-  useEffect(() => void builderCode.then(() => builderLoaded(true)), []);
+  const [, chatLoaded] = useState(!!Chat);
+  useEffect(() => void chatCode.then(() => chatLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
   const [, accountsLoaded] = useState(!!Accounts);
   const [, entitlementsLoaded] = useState(!!EntitlementsScreen);
@@ -167,10 +167,10 @@ export default function App() {
   useEffect(() => {
     if (d.admin) void loadEntitlementsScreen().then(() => entitlementsLoaded(true));
   }, [d.admin]);
-  if (!settled && d.status !== "loading" && !waitModel && (d.status !== "ready" || ((room?.loaded || !d.rooms.length) && Builder))) setSettled(true);
+  if (!settled && d.status !== "loading" && !waitModel && ((d.status !== "ready" && d.status !== "empty") || ((room?.loaded || !d.room) && Chat))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
   useEffect(() => {
-    if (d.status !== "ready" || settled) return;
+    if ((d.status !== "ready" && d.status !== "empty") || settled) return;
     const id = window.setTimeout(() => setSettled(true), 4000);
     return () => window.clearTimeout(id);
   }, [d.status, settled]);
@@ -237,7 +237,7 @@ export default function App() {
   const goTo = t.palette.groups.goTo;
   const cmd = t.palette.groups.commands;
   const commands: PaletteRow[] = [
-    { id: "go:builder", group: goTo, title: t.palette.builder, subtitle: t.palette.builderHint, icon: tile(<Wand2 />), run: () => setView("builder") },
+    { id: "go:builder", group: goTo, title: t.palette.builder, subtitle: t.palette.builderHint, icon: tile(<MessagesSquare />), run: () => setView("builder") },
     { id: "go:agents", group: goTo, title: t.palette.agents, icon: tile(<Boxes />), run: () => setView("agents") },
     { id: "go:journal", group: goTo, title: t.palette.journal, icon: tile(<Activity />), run: () => setView("journal") },
     { id: "go:analytics", group: goTo, title: t.palette.analytics, icon: tile(<BarChart3 />), run: () => setView("analytics") },
@@ -250,7 +250,7 @@ export default function App() {
       icon: tile(<Plus />),
       run: () => {
         setView("builder");
-        void newAgent();
+        newAgent();
       },
     },
     { id: "cmd:theme", group: cmd, title: dark ? t.palette.light : t.palette.dark, keywords: ["theme", "тема", "dark", "light", "темная", "светлая"], icon: tile(dark ? <Sun /> : <Moon />), stay: true, run: () => setDark(!dark) },
@@ -293,18 +293,16 @@ export default function App() {
         />
         {d.noOrg && d.status !== "login" ? (
           <NoOrganization />
-        ) : view === "builder" && d.status === "empty" ? (
-          <FirstAgent />
-        ) : view === "builder" && d.status !== "ready" ? (
+        ) : view === "builder" && d.status !== "ready" && d.status !== "empty" ? (
           <Gate draft />
         ) : (view === "builder" && !settled) || waitDraft ? (
           <Loading draft />
         ) : view === "builder" ? (
-          Builder ? <Builder /> : <Loading draft />
+          Chat ? <Chat /> : <Loading draft />
         ) : waitModel ? (
           <Loading />
         ) : d.status === "login" || (d.status === "error" && !d.me) ? (
-          // the other sections need the person too: the login or a core that did not answer, as in the builder
+          // the other sections need the person too: the login or a core that did not answer, as in the chat
           <Gate />
         ) : view === "agents" ? (
           Agents ? <Agents /> : <Loading />
@@ -356,41 +354,10 @@ function Notices() {
   return <ToastStack position="bottom-center" label={t.app.notices} strings={{ dismiss: t.app.dismiss, types: t.app.toastTypes }} />;
 }
 
-// Loading is the place of a screen not ready yet; the builder says it loads the draft.
+// Loading is the place of a screen not ready yet; the chat says it loads the threads.
 function Loading({ draft }: { draft?: boolean }) {
   const t = useT();
   return <Pending label={draft ? t.app.loadingDraft : t.app.loading} />;
-}
-
-// FirstAgent is the builder of a person without drafts: no chat and no canvas yet, one way forward.
-function FirstAgent() {
-  const t = useT();
-  const [busy, setBusy] = useState(false);
-  const create = useEntitlement("agents.create");
-  return (
-    <main className="grid flex-1 place-items-center p-4">
-      <div className="flex max-w-md flex-col items-center text-center">
-        <Boat size={64} bob />
-        <h1 className="mt-6 text-2xl font-semibold tracking-tight">{t.first.title}</h1>
-        <p className="mt-2 text-[15px] text-muted-foreground">{t.first.text}</p>
-        <Button
-          size="lg"
-          className="mt-6"
-          disabled={busy || !create.allowed}
-          onClick={() => {
-            setBusy(true);
-            void newAgent().finally(() => setBusy(false));
-          }}
-        >
-          <Plus size={18} />
-          {t.first.create}
-        </Button>
-        {/* the place of the reason is kept, so the screen does not move when the core changes its mind */}
-        <p className="mt-3 min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}
-          {!create.allowed && create.limit?.used != null && ` · ${t.entitlements.used(create.limit.used, create.limit.limit)}`}</p>
-      </div>
-    </main>
-  );
 }
 
 // Gate is the screen before the draft: loading, the login, or a core that did not answer.

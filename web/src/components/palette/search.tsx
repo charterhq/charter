@@ -3,8 +3,9 @@ import { useEffect, useState } from "react";
 import type { AgentRow } from "../agents/types";
 import type { PaletteRow } from "./Row";
 import { formatTime, type Messages as Dict } from "@/i18n";
-import { BUILDER, search, type Found, type FoundObject, type FoundRun } from "@/lib/api";
+import { search, type Found, type FoundObject, type FoundRun } from "@/lib/api";
 import { openAgent, openObject, openRun } from "@/lib/nav";
+import { draft } from "@/lib/store";
 
 // The search of the core in the palette (spec 018, US6 and US7): objects and runs, each kind its own
 // question, 150 ms after the last key, the older question dropped. Until the answer the lines of the
@@ -77,7 +78,7 @@ export function objectRows(objects: FoundObject[], agents: AgentRow[] | undefine
   });
 }
 
-export const notBuilder = (objects: FoundObject[]) => objects.filter((o) => o.agent !== BUILDER.agent);
+export const notBuilder = (objects: FoundObject[]) => objects.filter((o) => o.agent !== draft.get().builder?.agent);
 
 // runRows: the runs found, what matched beside the status
 export function runRows(runs: FoundRun[], agents: AgentRow[] | undefined, t: Dict, group?: string): PaletteRow[] {

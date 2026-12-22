@@ -1,4 +1,3 @@
-import { openOnly } from "./store";
 import { replaceParams } from "./url";
 
 // Where things open, for every place that leads to them: the section of agents, the palette, the menu
@@ -10,7 +9,7 @@ import { replaceParams } from "./url";
 function go(next: Record<string, string | undefined>) {
   const p = new URLSearchParams();
   for (const [k, v] of Object.entries(next)) if (v) p.set(k, v);
-  replaceParams((k) => k !== "kit" && k !== "draft", p, true);
+  replaceParams((k) => k !== "kit" && k !== "draft" && k !== "thread", p, true);
 }
 
 export type { AgentTab } from "./palette/parse";
@@ -36,10 +35,8 @@ export function openRun(id: string) {
   go({ view: "journal", run: id });
 }
 
-// openObject opens an object in the builder's view without starting a conversation in it: whoever
-// opens someone else's object to look does not leave a conversation behind.
+// openObject opens an object in the chat; looking at it leaves no conversation behind.
 export function openObject(id: string) {
-  openOnly(id);
   replaceParams((k) => k !== "kit", new URLSearchParams({ draft: id }), true);
 }
 
@@ -49,7 +46,7 @@ export function openWait(w: { object?: { id: string } | null; run_id?: string })
   else if (w.run_id) openRun(w.run_id);
 }
 
-// openDraft opens a draft of the person in the builder, as its menu does.
+// openDraft opens a draft of the person in the chat, as its list does.
 export function openDraft(id: string) {
   replaceParams((k) => k !== "kit", new URLSearchParams({ draft: id }), true);
 }

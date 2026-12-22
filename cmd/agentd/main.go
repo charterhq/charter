@@ -318,6 +318,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			JudgeClass: config.Env("CHARTER_EVAL_JUDGE_CLASS"), PlatformGroup: config.Env("CHARTER_PLATFORM_GROUP"),
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
 		apiSrv.Accesses = &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, Sync: live.Sync, CheckTimeout: accessCheckTimeout()}
+		if agent, conn, err := config.Builder(); err != nil {
+			return err
+		} else if agent != "" {
+			apiSrv.Builder = &api.Builder{Agent: agent, Connection: conn}
+		}
 		apiSrv.ScriptRules = scriptRules
 		if scriptSvc != nil {
 			apiSrv.Scripts = scriptSvc

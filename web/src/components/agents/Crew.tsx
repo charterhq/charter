@@ -72,11 +72,14 @@ export function Crew({
   live,
   waits = [],
   selected,
+  column = false,
   onNode,
   onJournal,
   onStopRun,
   onDecide,
 }: {
+  // one column on a wide screen too: the tree stands in a side panel, not on a page
+  column?: boolean;
   // the journal of the agent, of one scenario, of one run
   onJournal?: (scenario?: string, run?: string) => void;
   onStopRun?: (run: string) => void;
@@ -127,7 +130,7 @@ export function Crew({
       return { x, y, w: n.offsetWidth, h: n.offsetHeight };
     };
     const draw = () => {
-      const wide = el.offsetWidth >= 768;
+      const wide = !column && el.offsetWidth >= 768;
       const card = new Map<string, HTMLElement>();
       el.querySelectorAll<HTMLElement>("[data-crew-node]").forEach((n) => card.set(n.dataset.crewNode!, n));
       const level = el.querySelector<HTMLElement>("[data-crew-level]");
@@ -190,7 +193,7 @@ export function Crew({
     ro.observe(el);
     el.querySelectorAll("[data-crew-node]").forEach((n) => ro.observe(n));
     return () => ro.disconnect();
-  }, [topo, nodes, access]);
+  }, [topo, nodes, access, column]);
 
   // Events out of the difference of two polls: a new run of a scenario lights the line to it, a new last
   // call the line from it to the system; several events between two polls light once.
@@ -333,7 +336,7 @@ export function Crew({
         </svg>
 
         <div className="flex justify-center">
-          <div className="w-full md:w-72">
+          <div className={cn("w-full", !column && "md:w-72")}>
             <Popover open={!narrow && peek === ROOT} onOpenChange={(o) => !o && setPeek(undefined)}>
             <PopoverPrimitive.Anchor asChild>
             <div>
@@ -370,7 +373,7 @@ export function Crew({
           </div>
         </div>
 
-        <ul data-crew-level className="mt-14 grid gap-y-14 md:mt-20 md:flex md:flex-wrap md:justify-center md:gap-x-4">
+        <ul data-crew-level className={cn("grid", column ? "mt-8 gap-y-8" : "mt-14 gap-y-14 md:mt-20 md:flex md:flex-wrap md:justify-center md:gap-x-4")}>
           {scenarios.map((s, i) => {
             const cnt = counter(s.name);
             const l = live?.scenarios[s.name];
@@ -379,7 +382,7 @@ export function Crew({
             const systems = systemsOf(s, access.find((a) => a.scenario === s.name));
             const maxSteps = maxOf(s);
             return (
-              <li key={s.name} className="relative min-w-0 pl-11 md:max-w-[18rem] md:flex-[1_1_12rem] md:pl-0">
+              <li key={s.name} className={cn("relative min-w-0", column ? "pl-8" : "pl-11 md:max-w-[18rem] md:flex-[1_1_12rem] md:pl-0")}>
                 <Popover open={!narrow && peek === s.name} onOpenChange={(o) => !o && setPeek(undefined)}>
                 <PopoverPrimitive.Anchor asChild>
                 <div>
@@ -417,7 +420,7 @@ export function Crew({
                 </PopoverContent>
                 </Popover>
                 {systems.length > 0 && (
-                  <ul className="mt-12 space-y-2 pl-11">
+                  <ul className={cn("space-y-2", column ? "mt-4 pl-8" : "mt-12 pl-11")}>
                     {systems.map((sys) => {
                       const id = `${s.name}/${sys.name}`;
                       const on = running && live?.scenarios[s.name]?.call?.system === sys.name;

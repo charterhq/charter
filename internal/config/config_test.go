@@ -257,6 +257,23 @@ func TestRemoved(t *testing.T) {
 	}
 }
 
+func TestBuilder(t *testing.T) {
+	for _, c := range []struct{ env, agent, connection, err string }{
+		{"", "", "", ""},
+		{" builder/platform ", "builder", "platform", ""},
+		{"builder", "", "", "<agent>/<connection>"},
+		{"/platform", "", "", "<agent>/<connection>"},
+		{"builder/", "", "", "<agent>/<connection>"},
+		{"a/b/c", "", "", "<agent>/<connection>"},
+	} {
+		t.Setenv("CHARTER_BUILDER", c.env)
+		agent, conn, err := Builder()
+		if agent != c.agent || conn != c.connection || (err != nil) != (c.err != "") || err != nil && !strings.Contains(err.Error(), c.err) {
+			t.Errorf("%q: %q %q %v", c.env, agent, conn, err)
+		}
+	}
+}
+
 func TestStepTimeout(t *testing.T) {
 	for _, c := range []struct {
 		env  string

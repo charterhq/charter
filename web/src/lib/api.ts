@@ -3,12 +3,6 @@
 
 import { orgId, type Org } from "./org";
 
-// The builder is an ordinary agent with memory: object; the installation may name it differently.
-export const BUILDER = {
-  agent: (import.meta.env.VITE_BUILDER_AGENT as string | undefined) ?? "builder",
-  connection: (import.meta.env.VITE_BUILDER_CONNECTION as string | undefined) ?? "platform",
-};
-
 // The API sits next to the UI: /charter/ui/ → /charter/v1/, /ui/ → /v1/. The base of the document is
 // the root of the UI also at an address of an organization (…/ui/o/<slug>/, index.html).
 const BASE = new URL("../v1/", new URL(".", document.baseURI)).pathname.replace(/\/$/, "");
@@ -356,7 +350,13 @@ export type ObjectView = {
   archived_at?: string;
 };
 
-export type ObjectSummary = { id: string; title: string; stage: string; missing: number; updated_at: string };
+// The list of the chat (GET /v1/chat, spec 025). builder is the agent that writes agents, as the
+// installation names it; null – none, or this person may not talk to it. agent of a draft is the agent
+// whose current version was published from it.
+export type Builder = { agent: string; connection: string };
+export type ChatDraft = { id: string; title: string; stage: string; agent: string | null; updated_at: string };
+export type ChatTalk = { id: string; object: string; title: string; updated_at: string; running: boolean };
+export type ChatList = { builder: Builder | null; drafts: ChatDraft[]; conversations: ChatTalk[]; next: string | null };
 
 export type ObjectEvent = { seq: number; type: string; data: any };
 

@@ -1,0 +1,437 @@
+import {
+  AssistantRuntimeProvider,
+  AuiIf,
+  ComposerPrimitive,
+  MessagePrimitive,
+  ThreadPrimitive,
+  WebSpeechDictationAdapter,
+  useAui,
+  useAuiState,
+  useExternalStoreRuntime,
+  type ThreadMessageLike,
+} from "@assistant-ui/react";
+import { ArrowRight, ChevronDown, Mic, NotebookPen, Square, Wrench } from "lucide-react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { Dialog, DialogContent } from "../arc/dialog/dialog";
+import { AiComposer, type Suggestion } from "../blocks/AiComposer";
+import { AttachmentChip, ImageTile } from "../blocks/Attachment";
+import { Collapse } from "../blocks/Collapse";
+import { DropZone } from "../blocks/DropZone";
+import { Feedback } from "../blocks/Feedback";
+import { Shimmer } from "../blocks/Shimmer";
+import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
+import type { StepStatus } from "../blocks/status";
+import { locale, useT } from "@/i18n";
+import { fileUrl, type Message, type MessagePart } from "@/lib/api";
+import { useAttachments } from "@/lib/attachments";
+import { draft, fieldOf, focusField, label, rate, say, startThread, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { cn } from "@/lib/utils";
+
+// One thread, or the place of a new one: the messages from the core and the prompt box under them. A place
+// has no messages yet: its prompt box stands in the middle under the question, and what is sent there
+// makes the thread. Each part of an answer is drawn by its block; nothing is drawn the core did not report.
+
+// The record of brief writes a tool-call name of its own, so it renders like any other call.
+const BRIEF_WRITE = "brief.write";
+
+// An answer without parts, as an older core stored it: its text and the fields it wrote.
+function partsOf(m: Message): MessagePart[] {
+  if (m.parts?.length) return m.text && !m.parts.some((p) => p.type === "text") ? [...m.parts, { type: "text", text: m.text }] : m.parts;
+  if (m.status === "running") return [];
+  return [
+    { type: "text", text: m.text },
+    ...m.fields.map((f): MessagePart => ({ type: "tool-call", id: `${m.message_id ?? m.seq}:${f}`, tool: BRIEF_WRITE, state: "output-available", input: { field: f }, output: {} })),
+  ];
+}
+
+type Content = Exclude<ThreadMessageLike["content"], string>[number];
+
+function toContent(p: MessagePart): Content {
+  switch (p.type) {
+    case "text":
+    case "reasoning":
+      return { type: p.type, text: p.text };
+    case "tool-call": {
+      const failed = p.state === "output-error" || p.state === "output-denied";
+      const done = failed || p.state === "output-available";
+      return { type: "tool-call", toolCallId: p.id, toolName: p.tool, args: (p.input ?? {}) as never, result: done ? (failed ? (p.error ?? p.state) : (p.output ?? {})) : undefined, isError: failed || undefined };
+    }
+    case "source":
+      return { type: "source", sourceType: "url", id: p.id, url: p.url, title: p.title };
+    case "data":
+      return { type: "data", name: p.name, data: p.data };
+    case "file":
+    case "link":
+      return { type: "text", text: "" }; // a person's attachments, drawn by SentAttachments
+  }
+}
+
+const keyOf = (m: Message) => m.message_id || `seq-${m.seq}`;
+
+function convert(m: Message): ThreadMessageLike {
+  if (m.role !== "agent")
+    return { role: "user", content: [{ type: "text", text: m.text }], id: keyOf(m), createdAt: new Date(m.at), metadata: { custom: { parts: m.parts ?? [] } } };
+  return {
+    role: "assistant",
+    content: partsOf(m).map(toContent),
+    id: keyOf(m),
+    createdAt: new Date(m.at),
+    status: m.status === "running" ? { type: "running" } : m.status === "failed" ? { type: "incomplete", reason: "error" } : { type: "complete", reason: "stop" },
+    metadata: { custom: { seq: m.seq, rated: Boolean(m.run_id) && m.status !== "running", rating: m.rating } },
+  };
+}
+
+// The core opens a thread with a greeting of the package. A thread here starts with the words of the
+// person, so the greeting before them is not drawn; one that nobody answered yet is.
+const greets = (ms: Message[]) => ms[0]?.role === "agent" && !ms[0].run_id && !!ms[0].seq && ms[1]?.role === "user";
+
+const failedSilently = (m: Message) => m.role === "agent" && m.status === "failed" && !m.text && !m.parts?.some((p) => p.type === "text" && p.text);
+
+const NONE: Message[] = [];
+
+export function Talk({ room, who, start, above, suggestions, closed }: {
+  room?: Room;
+  // the line over the prompt box: who answers and what it changes
+  who: ReactNode;
+  // the question of a new thread
+  start: ReactNode;
+  // a decision that waits for people, between the messages and the prompt box
+  above?: ReactNode;
+  suggestions?: Suggestion[];
+  // why nothing can be sent here
+  closed?: string;
+}) {
+  const t = useT();
+  const d = useDraft();
+  const lang = locale(); // dictation listens in the language of the interface
+  const dictation = useMemo(
+    () => (WebSpeechDictationAdapter.isSupported() ? new WebSpeechDictationAdapter({ language: lang, interimResults: true }) : undefined),
+    [lang],
+  );
+  const att = useAttachments(d.id, room?.id ?? "");
+  const all = room?.messages ?? NONE;
+  // a thread opened on its greeting alone keeps it when the person answers
+  const [greeted] = useState(() => !greets(all) && all.length > 0);
+  const messages = useMemo(() => {
+    const shown = !greeted && greets(all) ? all.slice(1) : all;
+    // an answer that failed: the note of the stream says why; after a reload only the core's empty row is left
+    return shown.flatMap((m) => (!failedSilently(m) ? [m] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [{ ...m, text: t.chat.noAnswer }]));
+  }, [all, greeted, t]);
+  // a thread opens with its messages in place: only what comes later moves in
+  const [seen] = useState(() => new Set(all.map(keyOf)));
+  const runtime = useExternalStoreRuntime<Message>({
+    messages,
+    isRunning: !!room?.running,
+    isLoading: !!room && !room.loaded,
+    convertMessage: convert,
+    onNew: async () => {}, // the prompt box sends itself: the runtime knows text only
+    adapters: { dictation },
+  });
+  const box = (
+    <div className="mx-auto w-full max-w-[680px]">
+      <p className="mb-2 flex h-[22px] min-w-0 items-center gap-2 px-1 text-[13px] text-faint">{who}</p>
+      <Composer room={room} att={att} suggestions={suggestions} closed={closed} />
+    </div>
+  );
+  return (
+    <AssistantRuntimeProvider runtime={runtime}>
+      <DropZone onFiles={att.addFiles} onFolder={() => att.setNotice(t.attach.folder)} label={t.attach.drop} hint={t.attach.dropHint} disabled={!!closed} className="flex min-h-0 flex-1 flex-col">
+        {room ? (
+          <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
+            <ThreadPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges]">
+              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10">
+                <ThreadPrimitive.Messages>
+                  {({ message }) =>
+                    // an answer the run closed without saying anything: the failure note stands for it
+                    message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
+                      <MessagePrimitive.Root className={cn("flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
+                        <SentAttachments objectId={d.id} />
+                        {message.content.some((p) => p.type === "text" && p.text) && (
+                          <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-[14.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                            <MessagePrimitive.Parts />
+                          </div>
+                        )}
+                      </MessagePrimitive.Root>
+                    ) : (
+                      <MessagePrimitive.Root className={cn("min-w-0", !seen.has(message.id) && "ws-in")}>
+                        <AnswerParts run={room.run} />
+                        <AnswerRating roomId={room.id} />
+                      </MessagePrimitive.Root>
+                    )
+                  }
+                </ThreadPrimitive.Messages>
+              </div>
+            </ThreadPrimitive.Viewport>
+            <div className="shrink-0 overflow-x-hidden px-4 pb-5 [scrollbar-gutter:stable_both-edges]">
+              {above}
+              {box}
+            </div>
+          </ThreadPrimitive.Root>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4">
+            <div className="ws-in my-auto w-full max-w-[680px] pt-4 pb-[12vh]">
+              {start}
+              {above}
+              {box}
+            </div>
+          </div>
+        )}
+      </DropZone>
+    </AssistantRuntimeProvider>
+  );
+}
+
+// While the runtime waits for an answer that has no parts yet, the indicator slot says Thinking.
+const groupBy = (part: { type: string; toolName?: string }) =>
+  part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
+
+function AnswerParts({ run }: { run?: RoomRun }) {
+  const t = useT();
+  const d = useDraft();
+  // Failed calls by index, for the group header: the runtime's own tally does not count isError.
+  const parts = useAuiState((s) => s.message.parts);
+  const failed = (indices: readonly number[]) => indices.filter((i) => (parts[i] as { isError?: boolean } | undefined)?.isError).length;
+  return (
+    <MessagePrimitive.GroupedParts groupBy={groupBy} indicator="empty">
+      {({ part, children }) => {
+        switch (part.type) {
+          case "indicator":
+            return <Thinking run={run} />;
+          case "text":
+            return part.text ? <div className="text-[14.5px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere]">{part.text}</div> : <></>;
+          case "group-reasoning":
+            return <Thought running={part.status.type === "running"}>{children}</Thought>;
+          case "reasoning":
+            return <div className="whitespace-pre-wrap">{part.text}</div>;
+          case "group-brief":
+            return (
+              <div className="mt-3">
+                <ToolCallGroup defaultOpen={false} title={t.blocks.wroteBrief(part.indices.length)} icons={[<NotebookPen key="brief" size={11} />]}>
+                  {children}
+                </ToolCallGroup>
+              </div>
+            );
+          case "group-tool":
+            return (
+              <div className="mt-3">
+                <ToolCallGroup defaultOpen={false} title={t.blocks.usedTools(part.indices.length)} failed={failed(part.indices)} icons={[<Wrench key="tool" size={11} />]}>
+                  {children}
+                </ToolCallGroup>
+              </div>
+            );
+          case "tool-call": {
+            if (part.toolName === BRIEF_WRITE) {
+              const f = fieldOf(String((part.args as { field?: string }).field ?? ""));
+              return <ToolCall icon={<ArrowRight size={13} />} title={label(d, f)} status="done" onOpen={() => focusField(f)} openLabel={t.blocks.openField(label(d, f))} />;
+            }
+            return <ToolPart part={part} />;
+          }
+          default:
+            return <></>;
+        }
+      }}
+    </MessagePrimitive.GroupedParts>
+  );
+}
+
+// A call of a tool as the core reports it: the name, what it got and what came back, all of it.
+function ToolPart({ part }: { part: { toolName: string; args: unknown; result?: unknown; isError?: boolean; status: { type: string } } }) {
+  const status: StepStatus = part.isError ? "error" : part.result !== undefined ? "done" : part.status.type === "requires-action" ? "waiting" : "running";
+  const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
+  const args = (part.args ?? {}) as Record<string, unknown>;
+  return (
+    <ToolCall
+      icon={<Wrench size={13} />}
+      title={part.toolName}
+      status={status}
+      message={part.isError ? show(part.result) : undefined}
+      input={Object.fromEntries(Object.entries(args).map(([k, v]) => [k, show(v)]))}
+      inputText={show(args)}
+      output={!part.isError && part.result !== undefined ? <pre className="whitespace-pre-wrap [overflow-wrap:anywhere]">{show(part.result)}</pre> : undefined}
+      outputText={part.result !== undefined ? show(part.result) : undefined}
+    />
+  );
+}
+
+// The model's reasoning, folded like in other chats: "Thinking" with a light while it goes, then a
+// line that opens to the thoughts.
+function Thought({ running, children }: { running: boolean; children: ReactNode }) {
+  const t = useT();
+  const [open, setOpen] = useState(false);
+  const id = useId();
+  return (
+    <div className="mb-2">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+        <Shimmer active={running}>{running ? t.chat.thinking : t.chat.thoughts}</Shimmer>
+        <ChevronDown size={14} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
+      </button>
+      <Collapse id={id} open={open}>
+        <div className="mt-2 space-y-2 border-l pl-3.5 text-[13px] leading-relaxed text-muted-foreground">{children}</div>
+      </Collapse>
+    </div>
+  );
+}
+
+// Thinking stands for an answer that has no parts yet: a line with a light running over it, and after
+// a few seconds how long it has been.
+function Thinking({ run }: { run?: RoomRun }) {
+  const t = useT();
+  const [secs, setSecs] = useState(0);
+  useEffect(() => {
+    const start = Date.now();
+    const id = window.setInterval(() => setSecs(Math.floor((Date.now() - start) / 1000)), 1000);
+    return () => window.clearInterval(id);
+  }, []);
+  const waiting = run?.phase === "waiting";
+  return (
+    <div className="text-[14.5px]" role="status">
+      <Shimmer active={!waiting}>{waiting ? t.chat.waitingForPerson : t.chat.thinking}</Shimmer>
+      {secs >= 3 && <span className="ml-2 text-[13px] tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
+    </div>
+  );
+}
+
+const iconButton =
+  "grid size-8 shrink-0 place-items-center rounded-full text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40 disabled:hover:bg-transparent";
+
+// The prompt box is the composer block; the text lives in the assistant-ui composer, so dictation writes
+// into it. Stop comes when a person may stop a run of the builder.
+function Composer({ room, att, suggestions, closed }: { room?: Room; att: ReturnType<typeof useAttachments>; suggestions?: Suggestion[]; closed?: string }) {
+  const t = useT();
+  const aui = useAui();
+  const text = useAuiState((s) => s.composer.text);
+  const { starting, words, status } = useDraft();
+  const isNew = status === "empty";
+  const set = (v: string) => aui.composer().setText(v);
+  // words given elsewhere (the palette) wait in the box
+  useEffect(() => {
+    if (words === undefined) return;
+    set(words);
+    draft.set({ words: undefined });
+  }, [words]); // eslint-disable-line react-hooks/exhaustive-deps
+  const send = async (v: string) => {
+    if (!room) {
+      // the words and the files stay in place until the message went: a failed call is tried again from here
+      if (await startThread(v, att.items)) {
+        set("");
+        att.clear();
+      }
+      return;
+    }
+    const { sent, shown } = att.ready ? att.take() : { sent: [], shown: [] };
+    set("");
+    if (!(await say(room.id, v, sent, shown)) && !aui.composer().getState().text) set(v);
+  };
+  return (
+    <AiComposer
+      value={text}
+      onChange={set}
+      onSubmit={(v) => void send(v)}
+      label={t.chat.input}
+      placeholder={closed ?? (isNew ? t.ws.placeholder : t.chat.inputPlaceholder)}
+      disabled={!!closed || (!room && !!starting)}
+      running={!!room?.running}
+      onFiles={att.addFiles}
+      onLink={att.addLink}
+      accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
+      hasAttachments={att.ready}
+      blocked={att.blocked}
+      notice={att.notice}
+      suggestions={text ? undefined : suggestions}
+      attachments={
+        att.items.length > 0 &&
+        att.items.map((a) => (
+          <AttachmentChip
+            key={a.key}
+            kind={a.kind}
+            name={a.name}
+            size={a.kind === "link" ? undefined : a.size}
+            href={a.url}
+            preview={a.preview}
+            status={a.status}
+            progress={a.progress}
+            error={a.error}
+            onRemove={() => att.remove(a.key)}
+            onRetry={a.file ? () => att.retry(a.key) : undefined}
+          />
+        ))
+      }
+      trailing={
+        <>
+          <AuiIf condition={(s) => s.composer.dictation == null}>
+            <ComposerPrimitive.Dictate className={iconButton} aria-label={t.chat.dictate} title={t.chat.dictateHint}>
+              <Mic size={16} aria-hidden />
+            </ComposerPrimitive.Dictate>
+          </AuiIf>
+          <AuiIf condition={(s) => s.composer.dictation != null}>
+            <ComposerPrimitive.StopDictation className={cn(iconButton, "text-destructive")} title={t.chat.stopDictation} aria-label={t.chat.stopDictation}>
+              <Square size={13} className="animate-pulse fill-current" aria-hidden />
+            </ComposerPrimitive.StopDictation>
+          </AuiIf>
+        </>
+      }
+    />
+  );
+}
+
+// AnswerRating is the thumb up and down under an answer of the agent with its run, once it is written.
+function AnswerRating({ roomId }: { roomId: string }) {
+  const meta = useAuiState((s) => s.message.metadata.custom) as { seq?: number; rated?: boolean; rating?: "up" | "down" };
+  if (!meta.rated || !meta.seq) return null;
+  const seq = meta.seq;
+  return (
+    <div className="mt-2 -ml-1.5 flex gap-0.5">
+      <Feedback value={meta.rating} onChange={(v) => void rate(roomId, seq, v)} />
+    </div>
+  );
+}
+
+// The files and links of a sent message: pictures open large, other files download, links open in a
+// new tab. They stand above the text bubble, as in other chats.
+function SentAttachments({ objectId }: { objectId: string }) {
+  const t = useT();
+  const parts = useAuiState((s) => (s.message.metadata?.custom?.parts ?? []) as MessagePart[]);
+  const [open, setOpen] = useState<{ src: string; name: string }>();
+  if (!parts.length) return null;
+  const images = parts.filter((p) => p.type === "file" && p.media_type.startsWith("image/")) as Extract<MessagePart, { type: "file" }>[];
+  const others = parts.filter((p) => !(p.type === "file" && p.media_type.startsWith("image/")));
+  return (
+    <>
+      {images.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {images.map((p) => (
+            <ImageTile key={p.id} src={fileUrl(objectId, p.id)} name={p.name} onOpen={() => setOpen({ src: fileUrl(objectId, p.id), name: p.name })} />
+          ))}
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="flex flex-wrap justify-end gap-1.5">
+          {others.map((p) =>
+            p.type === "link" ? (
+              <AttachmentChip key={p.url} kind="link" name={hostOf(p.url)} href={p.url} />
+            ) : p.type === "file" ? (
+              <a key={p.id} href={fileUrl(objectId, p.id)} download={p.name} aria-label={t.attach.download(p.name)} className="min-w-0 rounded-xl">
+                <AttachmentChip kind={p.media_type === "application/pdf" ? "pdf" : "text"} name={p.name} size={p.size} />
+              </a>
+            ) : null,
+          )}
+        </div>
+      )}
+      <Dialog open={!!open} onOpenChange={(o) => !o && setOpen(undefined)}>
+        {open && (
+          <DialogContent title={open.name} closeLabel={t.attach.close} className="w-auto max-w-[min(92vw,1100px)]">
+            <img src={open.src} alt={open.name} className="block max-h-[78vh] max-w-full rounded-lg object-contain" />
+          </DialogContent>
+        )}
+      </Dialog>
+    </>
+  );
+}
+
+function hostOf(u: string) {
+  try {
+    return new URL(u).host.replace(/^www\./, "");
+  } catch {
+    return u;
+  }
+}

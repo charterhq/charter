@@ -86,6 +86,8 @@ export function isLink(text: string): boolean {
   }
 }
 
+// Without a room there is nowhere to send a file yet: it waits in the browser and goes with the first
+// message (startThread).
 export function useAttachments(objectId: string, roomId: string) {
   const [items, setItems] = useState<Attached[]>([]);
   const [notice, setNotice] = useState("");
@@ -100,6 +102,7 @@ export function useAttachments(objectId: string, roomId: string) {
 
   const start = useCallback(
     (key: string, file: File) => {
+      if (!roomId) return patch(key, { status: "ready", progress: 1 });
       const ctl = new AbortController();
       live.current.set(key, ctl);
       patch(key, { status: "uploading", progress: 0, error: undefined });
@@ -195,6 +198,12 @@ export function useAttachments(objectId: string, roomId: string) {
     return { sent, shown };
   }, []);
 
+  const clear = useCallback(() => {
+    for (const x of itemsRef.current) if (x.preview) URL.revokeObjectURL(x.preview);
+    setItems([]);
+    setNotice("");
+  }, []);
+
   // A room left with files still attached: uploads stop, the drafts expire on the core.
   useEffect(
     () => () => {
@@ -207,5 +216,5 @@ export function useAttachments(objectId: string, roomId: string) {
   const busy = items.some((x) => x.status === "uploading");
   const blocked = busy || items.some((x) => x.status === "error");
   const ready = items.some((x) => x.status === "ready");
-  return { items, notice, setNotice, addFiles, addLink, remove, retry, take, busy, blocked, ready };
+  return { items, notice, setNotice, addFiles, addLink, remove, retry, take, clear, busy, blocked, ready };
 }

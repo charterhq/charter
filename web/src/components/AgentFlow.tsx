@@ -159,7 +159,8 @@ function layout(w: number, nIn: number, nOut: number): Geometry {
 const reducedMotion = () =>
   document.documentElement.classList.contains("reduce-motion") || window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function AgentFlow({ d }: { d: Draft }) {
+// panel: the flow stands in the side panel, a phone wide on any screen, so the width of the window says nothing.
+export function AgentFlow({ d, panel = false }: { d: Draft; panel?: boolean }) {
   const t = useT();
   const fields = d.fields.filter((f) => !f.readonly_model && f.node !== "none");
   const by = (n: NonNullable<Field["node"]>) => fields.filter((f) => f.node === n);
@@ -194,7 +195,9 @@ export function AgentFlow({ d }: { d: Draft }) {
   // The chat pointed at a field ("Записал в бриф" → a field): its card opens.
   const focusN = d.focus?.n ?? 0;
   useEffect(() => {
-    if (focusN && d.focus) setOpen(d.focus.field);
+    if (!focusN || !d.focus) return;
+    setOpen(d.focus.field);
+    draft.set({ focus: undefined }); // taken: coming back to the flow does not open the card again
   }, [focusN]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!open) return;
@@ -309,8 +312,7 @@ export function AgentFlow({ d }: { d: Draft }) {
   // Not positioned on purpose: the card of a node anchors to the canvas frame, not to the scrolled content.
   return (
     <div className="min-h-full">
-      {/* The chips of actions sit at the top of the canvas; with them the flow starts lower. */}
-      <div className={cn("mx-auto w-full max-w-[880px] px-4 pb-10 sm:px-8", d.stage === 0 && d.actions.length ? "pt-16" : "pt-12")}>
+      <div className={cn("mx-auto w-full max-w-[880px] pb-10", panel ? "pt-1" : "pt-6 sm:px-4")}>
         <div ref={stage} className={cn("relative w-full", !flow && "hidden")} style={{ height: g?.h ?? 380 }}>
           {g && flow && (
             <div className="absolute inset-0 animate-[fade-in_.36s_var(--ease-standard)]">
@@ -396,7 +398,7 @@ export function AgentFlow({ d }: { d: Draft }) {
               <FlaskConical size={12} aria-hidden />
               {t.graph.check}
             </legend>
-            <div className="grid gap-2.5 sm:grid-cols-2">
+            <div className={cn("grid gap-2.5", !panel && "sm:grid-cols-2")}>
               {shelf.map((f) => (
                 <Chip key={f.name} d={d} f={f} active={open === f.name} onOpen={() => toggle(f.name)} />
               ))}
@@ -408,7 +410,7 @@ export function AgentFlow({ d }: { d: Draft }) {
         )}
       </div>
 
-      <Inspector d={d} name={open} onClose={() => setOpen(undefined)} />
+      <Inspector d={d} name={open} panel={panel} onClose={() => setOpen(undefined)} />
     </div>
   );
 }
@@ -567,7 +569,7 @@ function Limits({ d, f, box, compact, active, onOpen, onHover }: { d: Draft; f: 
 }
 
 // The card of a node: slides in over the canvas from the right, from the bottom on a phone.
-function Inspector({ d, name, onClose }: { d: Draft; name?: string; onClose: () => void }) {
+function Inspector({ d, name, panel, onClose }: { d: Draft; name?: string; panel: boolean; onClose: () => void }) {
   const t = useT();
   const [last, setLast] = useState(name);
   useEffect(() => {
@@ -580,9 +582,11 @@ function Inspector({ d, name, onClose }: { d: Draft; name?: string; onClose: () 
       aria-hidden={!name}
       inert={!name}
       className={cn(
-        "absolute z-20 flex flex-col border bg-popover shadow-floating transition-transform duration-200 ease-[var(--ease-enter)]",
-        "inset-x-2 bottom-2 max-h-[75%] rounded-xl sm:inset-x-auto sm:bottom-3 sm:right-3 sm:top-3 sm:max-h-none sm:w-[380px]",
-        name ? "translate-y-0 sm:translate-x-0" : "translate-y-[110%] sm:translate-x-[calc(100%+24px)] sm:translate-y-0",
+        "absolute z-20 flex flex-col border bg-popover shadow-floating transition-[transform,visibility] duration-200 ease-[var(--ease-enter)]",
+        "inset-x-2 bottom-2 max-h-[75%] rounded-xl",
+        !panel && "sm:inset-x-auto sm:bottom-3 sm:right-3 sm:top-3 sm:max-h-none sm:w-[380px]",
+        name ? "translate-y-0" : "invisible translate-y-[110%]",
+        !panel && (name ? "sm:translate-x-0" : "sm:translate-x-[calc(100%+24px)] sm:translate-y-0"),
       )}
     >
       {f && (

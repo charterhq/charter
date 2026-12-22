@@ -1,4 +1,6 @@
 import { useSyncExternalStore } from "react";
+import type { AgentRow } from "@/components/agents/types";
+import type { Attached } from "./attachments";
 import { loadEntitlements } from "./entitlements";
 import { forget, remember as rememberRecent } from "./palette/recent";
 import { onLang, t } from "@/i18n";
@@ -6,8 +8,9 @@ import { param, setParams } from "./url";
 import { orgId, setOrgs } from "./org";
 import {
   ApiError,
-  BUILDER,
+  agents as listAgents,
   api,
+  uploadFile,
   onEntitlementDenied,
   onSessionEnd,
   subscribe,
@@ -20,7 +23,10 @@ import {
   type MessagePart,
   type SentPart,
   type ObjectEvent,
-  type ObjectSummary,
+  type Builder,
+  type ChatDraft,
+  type ChatList,
+  type ChatTalk,
   type ObjectView,
   type Stage,
   type Artifact,
@@ -57,7 +63,7 @@ export type Room = {
 export type RoomRun = { id?: string; phase: "sending" | "accepted" | "running" | "waiting" | "done"; status?: string; error?: string };
 
 export type Draft = {
-  // empty: the person has no drafts yet, the first one starts from a button.
+  // empty: no draft is open, the place of a new agent. It is made with the first message, not before.
   status: "loading" | "ready" | "login" | "error" | "empty";
   error?: string;
   // Another draft is being read: the open one stays on screen, dimmed, until the next one is whole.
@@ -75,6 +81,8 @@ export type Draft = {
   admin?: boolean;
   noOrg?: boolean;
   id: string;
+  // the agent the object belongs to: the builder for a draft, another one for an object opened to answer
+  agent: string;
   name: string;
   attrs: Record<string, unknown>;
   members: Member[];
@@ -101,17 +109,24 @@ export type Draft = {
   lastFilled?: BriefField;
   // A request to show a field on the canvas; `n` grows so the same field can be asked twice.
   focus?: { field: BriefField; n: number };
-  // Below lg the chat and the agent are tabs: which one is open.
-  pane: "chat" | "agent";
-  // The person's other drafts, newest first: the menu of the draft name switches between them.
-  drafts: ObjectSummary[];
+  // The first message is on its way: the object and its thread are being made.
+  starting?: boolean;
+  // What the prompt box opens with: words given elsewhere (the palette) or a message that did not go.
+  words?: string;
+  // The list of the chat: the drafts of the person, newest first, the threads about them, and where the
+  // next page starts. builder: whom a new agent is made with; null – nobody here.
+  builder: Builder | null;
+  drafts: ChatDraft[];
+  talks: ChatTalk[];
+  next: string | null;
+  // The published agents the person sees.
+  agents: AgentRow[];
 };
-
-export const CANVAS = "canvas";
 
 const empty: Draft = {
   status: "loading",
   id: "",
+  agent: "",
   name: "",
   attrs: {},
   members: [],
@@ -131,9 +146,18 @@ const empty: Draft = {
   rooms: [],
   room: "",
   live: false,
-  pane: "chat",
+  builder: null,
   drafts: [],
+  talks: [],
+  next: null,
+  agents: [],
 };
+
+// fresh is an empty screen for the same person: nothing of the last draft stays but who they are and the list.
+const fresh = (): Draft => ({
+  ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg,
+  builder: state.builder, drafts: state.drafts, talks: state.talks, next: state.next, agents: state.agents,
+});
 
 let state: Draft = empty;
 const listeners = new Set<() => void>();
@@ -171,14 +195,14 @@ export function partTitles(d: Draft, f: BriefField): Record<string, string> {
   return Object.fromEntries(Object.entries(props).map(([k, v]: [string, any]) => [k, v?.title || k]));
 }
 
-// Chat → canvas: open the brief and point at the field.
+// Chat → panel: point at the field.
 export function focusField(field: BriefField) {
-  draft.set((d) => ({ focus: { field, n: (d.focus?.n ?? 0) + 1 }, pane: "agent" }));
+  draft.set((d) => ({ focus: { field, n: (d.focus?.n ?? 0) + 1 } }));
 }
 
-// Canvas → chat: open the room a value came from.
+// Panel → chat: open the room a value came from.
 export function showRoom(id: string) {
-  if (draft.get().rooms.some((r) => r.id === id)) void selectRoom(id).then(() => draft.set({ pane: "chat" }));
+  if (draft.get().rooms.some((r) => r.id === id)) void selectRoom(id);
 }
 
 // The default stages are ours, so they switch language with the interface; the package's stay as they are.
@@ -193,6 +217,7 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
   const known = new Map(state.rooms.map((r) => [r.id, r]));
   return {
     id: o.id,
+    agent: o.agent,
     name: o.title || t().store.newAgent,
     attrs: o.attrs,
     members: o.members,
@@ -227,47 +252,34 @@ const messagesOf = (object: string, room: string) =>
 // load reads the snapshot of an object and the messages of its open conversation, puts them on screen
 // in one step and follows its events from there. Until then the screen keeps what it shows (another
 // draft, dimmed); of two loads under way the later one wins.
+// asked names the thread to open; "" is the place of a new one, and nothing opens the one spoken in last.
 let loads = 0;
-// lookOnly is the object to open without starting a conversation in it (openOnly); taken by its load
-let lookOnly: string | undefined;
-export function openOnly(id: string) {
-  lookOnly = id;
-}
-async function load(id: string) {
+async function load(id: string, asked?: string) {
   const n = ++loads;
-  const look = lookOnly === id;
-  if (look) lookOnly = undefined;
   const o = await api<ObjectView>("GET", `/objects/${id}`);
   if (n !== loads) return;
   const same = o.id === state.id;
   const snap = fromSnapshot(o);
   const rooms = snap.rooms ?? [];
-  const room = same && rooms.some((r) => r.id === state.room) ? state.room : (rooms[0]?.id ?? "");
+  const has = (r?: string) => !!r && rooms.some((x) => x.id === r);
+  const last = state.talks.find((c) => c.object === o.id && has(c.id))?.id ?? rooms[0]?.id ?? "";
+  const room = asked === "" || (asked === undefined && same && state.room === "") ? "" : has(asked) ? asked! : same && has(state.room) ? state.room : last;
   const open = rooms.find((r) => r.id === room);
   let ready = rooms;
-  let notice: string | undefined;
-  // a draft without a conversation gets its first one before it is shown, so it appears with it – unless
-  // it is opened to look (openOnly): then it shows without one, a new one a button away
-  if (!rooms.length && !look) {
-    let failed: unknown;
-    const first = await api<{ conversation: Conversation; message: Message }>("POST", `/objects/${o.id}/conversations`, {}).catch((e) => void (failed = e));
-    if (n !== loads) return;
-    if (first) ready = [{ ...newRoom(first.conversation), loaded: true, messages: [first.message] }];
-    // the draft is shown without a conversation and says why; a new one is a button away
-    else notice = failed instanceof Error ? failed.message : String(failed);
-  }
-  const shownRoom = room || (ready[0]?.id ?? "");
   if (open && !open.loaded) {
     const messages = await messagesOf(o.id, room).catch(() => undefined);
     if (n !== loads) return;
-    if (messages) ready = rooms.map((r) => (r.id === room ? { ...r, loaded: true, messages: merge(messages, r.messages) } : r));
+    // an answer under way when the thread opens: its events before the snapshot are gone
+    const said = messages?.at(-1);
+    const running = said?.status === "running" || (said?.role === "user" && state.talks.some((c) => c.id === room && c.running));
+    if (messages) ready = rooms.map((r) => (r.id === room ? { ...r, loaded: true, running, messages: merge(messages, r.messages) } : r));
   }
   unsubscribe?.();
-  // another draft starts clean: nothing of the last one stays but the person and the layout
-  const base: Partial<Draft> = same ? {} : { ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: state.drafts, focus: undefined };
-  draft.set({ ...base, ...snap, rooms: ready, room: shownRoom, status: "ready", error: undefined, switching: false, ...(notice ? { notice } : {}) });
-  remember(o.id);
-  rememberRecent(state.me, { kind: o.agent === BUILDER.agent ? "draft" : "object", id: o.id, title: o.title, subtitle: o.agent === BUILDER.agent ? undefined : o.agent });
+  // another draft starts clean: nothing of the last one stays but the person and the list
+  draft.set({ ...(same ? {} : fresh()), ...snap, rooms: ready, room, status: "ready", error: undefined, switching: false });
+  remember(o.id, room);
+  const own = o.agent === state.builder?.agent;
+  rememberRecent(state.me, { kind: own ? "draft" : "object", id: o.id, title: o.title, subtitle: own ? undefined : o.agent });
   unsubscribe = subscribe(o.id, o.last_seq, {
     event: apply,
     reset: () => void load(o.id).catch(fail),
@@ -297,8 +309,8 @@ function fail(e: unknown) {
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
 }
 
-// boot opens the draft named in the address, else the newest one of the person, else shows the empty
-// screen: a draft is made by the person, not by opening the page. Calls
+// boot opens the draft and the thread named in the address, else the thread spoken in last, else the place
+// of a new agent: a draft is made by the person, not by opening the page. Calls
 // while one is under way share it: React runs effects twice in development, and two boots would create two drafts.
 let booting: Promise<void> | undefined;
 export function boot() {
@@ -324,11 +336,15 @@ async function start() {
       return;
     }
     await loadEntitlements();
-    const drafts = await refreshDrafts();
+    // the agents ask the journal too: the list does not wait for them longer than a moment
+    const named = refreshAgents();
+    await refreshChat();
+    await Promise.race([named, new Promise((r) => setTimeout(r, 1200))]);
     const asked = param(DRAFT_PARAM);
+    if (asked === NEW) return showNew();
     if (asked) {
       try {
-        await load(asked);
+        await load(asked, param(THREAD_PARAM) ?? undefined);
         return;
       } catch (e) {
         // a draft archived or not shared with this person: the newest one opens instead
@@ -337,45 +353,83 @@ async function start() {
         forget(state.me, "draft", asked);
       }
     }
-    if (drafts[0]) await load(drafts[0].id);
-    else showEmpty();
+    const last = state.talks[0];
+    if (last) await load(last.object, last.id);
+    else if (state.drafts[0]) await load(state.drafts[0].id);
+    else showNew();
   } catch (e) {
     fail(e);
   }
 }
 
-function showEmpty() {
+// showNew is the place of a new agent; words are what its prompt box opens with.
+export function showNew(words?: string) {
+  loads++; // a draft being read does not come over it
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: [], status: "empty" });
-  setParams({ [DRAFT_PARAM]: null });
+  draft.set({ ...fresh(), status: "empty", words });
+  setParams({ [DRAFT_PARAM]: NEW, [THREAD_PARAM]: null, agent: null });
 }
 
-// The open draft is kept in the address, so a reload or a shared link comes back to it.
+// The open draft and thread are kept in the address, so a reload or a shared link comes back to them.
 const DRAFT_PARAM = "draft";
-function remember(id: string) {
-  setParams({ [DRAFT_PARAM]: id });
+const THREAD_PARAM = "thread";
+const NEW = "new";
+function remember(id: string, room: string) {
+  setParams({ [DRAFT_PARAM]: id, [THREAD_PARAM]: room || null });
 }
 
-// refreshDrafts reads the list of the person's drafts again; the menu calls it when it opens.
-export async function refreshDrafts(): Promise<ObjectSummary[]> {
-  const { objects } = await api<{ objects: ObjectSummary[] }>(
-    "GET",
-    `/agents/${BUILDER.agent}/objects?connection=${BUILDER.connection}&mine=1&limit=20`,
-  );
-  draft.set({ drafts: objects });
-  return objects;
+// changed sets what a repeated read brought, only when it differs: a beat that brought nothing draws nothing.
+function changed(patch: Partial<Draft>) {
+  const differs = Object.entries(patch).some(([k, v]) => JSON.stringify(v) !== JSON.stringify(state[k as keyof Draft]));
+  if (differs) draft.set(patch);
 }
 
-async function createObject(): Promise<ObjectView> {
-  return api<ObjectView>("POST", `/agents/${BUILDER.agent}/objects`, { connection: BUILDER.connection, title: t().store.newAgent });
+// refreshChat reads the list again, as many drafts as are shown.
+export async function refreshChat() {
+  const list = await api<ChatList>("GET", `/chat?limit=${Math.min(200, Math.max(50, state.drafts.length))}`);
+  changed({ builder: list.builder, drafts: list.drafts, talks: list.conversations, next: list.next });
+}
+
+// moreChat adds the next page of drafts.
+export async function moreChat() {
+  if (!state.next) return;
+  const list = await api<ChatList>("GET", `/chat?before=${encodeURIComponent(state.next)}`);
+  draft.set((d) => {
+    const had = new Set(d.drafts.map((x) => x.id));
+    const more = list.drafts.filter((x) => !had.has(x.id));
+    return { drafts: [...d.drafts, ...more], talks: [...d.talks, ...list.conversations.filter((c) => !had.has(c.object))], next: list.next };
+  });
+}
+
+// refreshAgents reads the published agents; without an answer the list keeps the ones it has.
+export async function refreshAgents() {
+  try {
+    const { agents } = await listAgents();
+    changed({ agents });
+  } catch {
+    // the names and the cubes of the drafts stand without them
+  }
+}
+
+// openThread opens a thread of a draft; without one, the place of a new thread about it.
+export async function openThread(object: string, room?: string) {
+  setParams({ agent: null });
+  if (object !== state.id || state.status !== "ready") return openDraft(object, room ?? "");
+  loads++;
+  if (room) await selectRoom(room);
+  else {
+    selecting++;
+    draft.set({ room: "" });
+  }
+  if (state.id === object) remember(object, state.room);
 }
 
 // openDraft switches to another draft: its rooms, its brief, its stream. A draft that cannot be made
 // leaves the open one as it was and says why.
-export async function openDraft(id: string | (() => Promise<string>)) {
+export async function openDraft(id: string | (() => Promise<string>), room?: string) {
   // a draft on screen stays there, dimmed, while the next one is made and read
-  const shown = state.status === "ready";
+  const shown = state.status === "ready" || state.status === "empty";
   if (shown) draft.set({ switching: true });
   let target: string;
   try {
@@ -385,52 +439,92 @@ export async function openDraft(id: string | (() => Promise<string>)) {
     return;
   }
   try {
-    if (!shown) draft.set({ ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg, pane: state.pane, drafts: state.drafts });
-    await load(target);
-    void refreshDrafts().catch(() => undefined);
+    if (!shown) draft.set(fresh());
+    await load(target, room);
+    void refreshChat().catch(() => undefined);
   } catch (e) {
     // a draft that cannot be read leaves the open one as it was and says why
     if (shown && !(e instanceof ApiError && e.status === 401)) {
       draft.set({ switching: false, notice: e instanceof Error ? e.message : String(e) });
-      remember(state.id);
+      if (state.status === "ready") remember(state.id, state.room);
+      else setParams({ [DRAFT_PARAM]: NEW, [THREAD_PARAM]: null });
     } else fail(e);
   }
 }
 
 // The draft named in the address opens when the address changes (a wait or an object opened from
-// another section), the same way the draft menu opens one.
+// another section, Back), the same way the list opens one.
 let followed = false;
-export function followAddress(asked: string | null) {
-  if (!followed || !asked || state.status !== "ready" || asked === state.id) return;
-  void openDraft(asked);
+export function followAddress(asked: string | null, room: string | null) {
+  if (!followed || !asked || state.starting || (state.status !== "ready" && state.status !== "empty")) return;
+  if (asked === NEW) {
+    if (state.status === "ready") showNew();
+  } else if (asked !== state.id || state.status === "empty") void openDraft(asked, room ?? undefined);
+  else if (room && room !== state.room) void selectRoom(room);
 }
+
+const cut = (text: string, n: number) => (text.length > n ? text.slice(0, n).trimEnd() + "…" : text);
+const createObject = (b: Builder, title: string, from?: string) =>
+  api<ObjectView>("POST", `/agents/${b.agent}/objects`, { connection: b.connection, title, ...(from ? { from } : {}) });
 
 // newFromThis starts another draft as a copy of the open one; what is copied the package's schema says.
 export function newFromThis() {
-  const from = state.id;
-  return openDraft(async () => {
-    const o = await api<ObjectView>("POST", `/agents/${BUILDER.agent}/objects`, { connection: BUILDER.connection, title: state.name, from });
-    return o.id;
-  });
+  const [from, title, b] = [state.id, state.name, state.builder];
+  if (b) void openDraft(async () => (await createObject(b, title, from)).id, "");
 }
 
-// newAgent starts another draft.
-export function newAgent() {
-  return openDraft(async () => (await createObject()).id);
+// newAgent opens the place of a new agent.
+export const newAgent = () => showNew();
+
+// newAgentSaying starts another draft with text as the person's first message; when it does not go, the
+// text waits in the prompt box.
+export function newAgentSaying(text: string) {
+  showNew(text);
+  return startThread(text);
 }
 
-// newAgentSaying starts another draft and sends text to it as the person's first message. The text goes
-// only to the new draft: when it could not be made or has no conversation, nothing is sent (the draft
-// says why). True when the text went.
-export async function newAgentSaying(text: string): Promise<boolean> {
-  const prev = state.id;
-  await newAgent();
-  if (state.id === prev || state.status !== "ready" || !state.room) return false;
-  await say(state.room, text);
+// What the first message of a thread has made so far. It takes up to four calls – the object, the
+// thread, the files, the message – and one that failed is tried again from where it stopped: no second
+// draft, no file sent twice. target is the draft the thread is about, "" for a new agent.
+type Begun = { target: string; object?: string; room?: string; message: string; parts: Map<string, SentPart> };
+let begun: Begun | undefined;
+
+// startThread sends the first message of a thread; the screen moves to the thread once it went. False
+// when it did not: the notice says why, and the words stay where they were typed.
+export async function startThread(text: string, items: Attached[] = []): Promise<boolean> {
+  if (state.starting) return false;
+  const target = state.status === "ready" ? state.id : "";
+  if (begun?.target !== target) begun = { target, object: target || undefined, message: crypto.randomUUID(), parts: new Map() };
+  const b = begun!;
+  const title = text || items[0]?.name || t().store.newAgent;
+  draft.set({ starting: true });
+  try {
+    if (!b.object) {
+      if (!state.builder) throw new Error(t().ws.noBuilder);
+      b.object = (await createObject(state.builder, cut(title, 60))).id;
+    }
+    b.room ??= (await api<{ conversation: Conversation }>("POST", `/objects/${b.object}/conversations`, { title: cut(title, 38) })).conversation.id;
+    for (const a of items) {
+      if (b.parts.has(a.key)) continue;
+      if (a.kind === "link") b.parts.set(a.key, { type: "link", url: a.url! });
+      else if (a.file) b.parts.set(a.key, { type: "file", id: (await uploadFile(b.object, b.room, a.file, () => {}, new AbortController().signal)).id });
+    }
+    const parts = items.flatMap((a) => b.parts.get(a.key) ?? []);
+    await api("POST", `/objects/${b.object}/conversations/${b.room}/messages`, { message_id: b.message, text, ...(parts.length ? { parts } : {}) });
+  } catch (e) {
+    draft.set({ starting: false, notice: e instanceof Error ? e.message : String(e) });
+    return false;
+  }
+  begun = undefined;
+  await refreshChat().catch(() => undefined);
+  // whoever went elsewhere meanwhile stays there: the thread is in the list
+  const here = target ? state.id === target && !state.room : state.status === "empty";
+  if (here) await load(b.object, b.room).catch(fail);
+  draft.set({ starting: false });
   return true;
 }
 
-// archiveDraft sends the open draft to the archive and opens the next newest, or the empty screen.
+// archiveDraft sends the open draft to the archive and opens the next newest, or the place of a new one.
 export async function archiveDraft() {
   const id = state.id;
   try {
@@ -439,29 +533,22 @@ export async function archiveDraft() {
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
     return;
   }
-  const next = state.drafts.find((o) => o.id !== id)?.id;
-  draft.set((d) => ({ drafts: d.drafts.filter((o) => o.id !== id) }));
-  if (next) await openDraft(next);
-  else showEmpty();
+  draft.set((d) => ({ drafts: d.drafts.filter((o) => o.id !== id), talks: d.talks.filter((c) => c.object !== id) }));
+  if (state.drafts[0]) await openDraft(state.drafts[0].id);
+  else showNew();
 }
 
-// A new room opens with what the brief still lacks: the core writes the first message. A second
-// call while one is being opened gets the same room instead of another.
-let opening: Promise<void> | undefined;
-export function openRoom() {
-  opening ??= createRoom().finally(() => (opening = undefined));
-  return opening;
-}
-
-async function createRoom() {
-  const { conversation, message } = await api<{ conversation: Conversation; message: Message }>(
-    "POST",
-    `/objects/${state.id}/conversations`,
-    {},
-  );
-  upsertRoom(conversation, { loaded: true });
-  addMessage(message);
-  draft.set({ room: conversation.id });
+// archiveRoom takes the open thread off the list and opens the next one of the draft.
+export async function archiveRoom() {
+  const [object, room] = [state.id, state.room];
+  try {
+    await api("PATCH", `/objects/${object}/conversations/${room}`, { archived: true });
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    return;
+  }
+  draft.set((d) => ({ rooms: d.rooms.filter((r) => r.id !== room), talks: d.talks.filter((c) => c.id !== room) }));
+  if (state.id === object) await openThread(object, state.rooms[0]?.id);
 }
 
 // selectRoom switches to a room once its messages are here: until then the last room stays on screen.
@@ -473,6 +560,7 @@ export async function selectRoom(id: string) {
   const room = state.rooms.find((r) => r.id === id);
   if (!room || room.loaded) {
     draft.set({ room: id });
+    remember(object, id);
     return;
   }
   const messages = await messagesOf(object, id);
@@ -481,10 +569,11 @@ export async function selectRoom(id: string) {
     ...(n === selecting ? { room: id } : {}),
     rooms: d.rooms.map((r) => (r.id === id ? { ...r, loaded: true, messages: merge(messages, r.messages) } : r)),
   }));
+  if (n === selecting) remember(object, id);
 }
 
 // prefetchRooms reads the messages of the rooms not read yet, so a switch to one shows it at once; the
-// room menu calls it when it is pointed at.
+// list calls it when a draft is pointed at.
 const fetching = new Set<string>();
 export function prefetchRooms() {
   const object = state.id;
@@ -500,9 +589,9 @@ export function prefetchRooms() {
   }
 }
 
-// say sends a message; it shows at once and is replaced by the core's copy from the stream.
-// say sends a message with the files and links attached to it; shown are the parts the person saw.
-export async function say(roomId: string, text: string, sent: SentPart[] = [], shown: MessagePart[] = []) {
+// say sends a message with the files and links attached to it; shown are the parts the person saw. It is on
+// screen at once and the core's copy from the stream takes its place. False when it did not go.
+export async function say(roomId: string, text: string, sent: SentPart[] = [], shown: MessagePart[] = []): Promise<boolean> {
   const id = crypto.randomUUID();
   const mine: Message = { seq: 0, message_id: id, conversation: roomId, role: "user", author: state.me ?? "", text, fields: [], at: new Date().toISOString(), parts: shown };
   const room = state.rooms.find((r) => r.id === roomId);
@@ -515,9 +604,11 @@ export async function say(roomId: string, text: string, sent: SentPart[] = [], s
       updateRoom(roomId, () => ({ title }));
       void api("PATCH", `/objects/${state.id}/conversations/${roomId}`, { title }).catch(() => undefined);
     }
+    return true;
   } catch (e) {
     updateRoom(roomId, (r) => ({ messages: r.messages.filter((m) => m.message_id !== id), running: false, run: undefined }));
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    return false;
   }
 }
 
@@ -672,6 +763,10 @@ function apply(e: ObjectEvent) {
       break;
     case "stage":
       draft.set((s) => ({ stage: Math.max(0, s.stages.findIndex((x) => x.id === d.to)), moving: undefined }));
+      // a new stage may be a published agent: the list says so at once, and what the core derives changes too
+      void refreshChat().catch(() => undefined);
+      void refreshAgents();
+      refreshViews();
       break;
     case "message.part":
       // A part of an answer being written: a tool call, its result in place of the call, reasoning.

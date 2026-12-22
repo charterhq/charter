@@ -14,6 +14,7 @@ import (
 var latestReads = map[string]string{
 	"version.go": "ConnectionVersion itself and the connections it walks",
 	"grants.go":  "a grant is given on the latest version; the states read it to say what waits",
+	"chat.go":    "the list of the chat says which agent a draft became, it starts nothing",
 	"catalog.go": "the catalog of agents names the latest version of each, it starts nothing",
 	"batch.go":   "ConnectionVersion for many agents at once: the latest within the surface, else ConnectionVersion itself",
 }

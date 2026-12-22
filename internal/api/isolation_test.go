@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -29,6 +30,9 @@ var isolationPending = map[string]string{
 	"GET /v1/objects/{id}/files/{fid}":    "TestFilesOverHTTP",
 	"DELETE /v1/objects/{id}/files/{fid}": "TestFilesOverHTTP",
 }
+
+// personal are the lists of the caller alone: the platform too sees only what it has a role on.
+var personal = map[string]bool{"GET /v1/chat": true}
 
 // isolationCase is how the matrix calls a route: a path with john's agent b-demo or its run, and what
 // the owner gets. A list answers everyone 200; has says the answer shows john's data.
@@ -136,6 +140,7 @@ func isolationMatrix(t *testing.T) {
 	}
 	ob := "/v1/objects/" + objID
 	conv := ob + "/conversations/" + convID
+	e.s.Builder = &api.Builder{Agent: "b-obj", Connection: "platform"}
 	hasObj := func(body string) bool { return strings.Contains(body, objID) }
 	missing := uuid.NewString()
 	reason := map[string]string{"reason": "matrix"}
@@ -173,6 +178,7 @@ func isolationMatrix(t *testing.T) {
 		"GET /v1/agents/{agent}/objects":                                 {"GET", "/v1/agents/b-obj/objects?connection=platform", nil, 200, hasObj, true},
 		"POST /v1/agents/{agent}/objects":                                {"POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "from": objID}, 201, nil, true},
 		"GET /v1/objects/{id}":                                           {"GET", ob, nil, 200, nil, true},
+		"GET /v1/chat":                                                   {"GET", "/v1/chat", nil, 200, hasObj, true},
 		"GET /v1/search":                                                 {"GET", "/v1/search?kinds=objects&q=" + objID, nil, 200, hasObj, true},
 		"PATCH /v1/objects/{id}":                                         {"PATCH", ob, map[string]any{"title": "renamed"}, 200, nil, true},
 		"PATCH /v1/objects/{id}/state":                                   {"PATCH", ob + "/state", map[string]any{"fields": map[string]any{"work": map[string]any{"value": "w", "rev": 99}}}, 0, nil, true},
@@ -256,6 +262,12 @@ func isolationMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			code, body := call()
+			if personal[route] && who == "the platform" {
+				if code != http.StatusOK || c.has(body) {
+					t.Errorf("%s as %s: %d, shows john's list: %s", route, who, code, body)
+				}
+				continue
+			}
 			if c.owner == 0 && body == notFound || c.owner != 0 && code != c.owner || c.has != nil && !c.has(body) {
 				t.Errorf("%s as %s: %d %s", route, who, code, body)
 			}

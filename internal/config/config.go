@@ -145,6 +145,20 @@ func Platform() map[string]bool {
 	return out
 }
 
+// Builder reads CHARTER_BUILDER, "<agent>/<connection>": the agent that writes agents and the
+// connection people talk to it through. Empty means the installation has none.
+func Builder() (agent, connection string, err error) {
+	v := strings.TrimSpace(Env("CHARTER_BUILDER"))
+	if v == "" {
+		return "", "", nil
+	}
+	agent, connection, ok := strings.Cut(v, "/")
+	if !ok || agent == "" || connection == "" || strings.ContainsAny(connection, "/ ") || strings.Contains(agent, " ") {
+		return "", "", fmt.Errorf("CHARTER_BUILDER is <agent>/<connection>, got %q", v)
+	}
+	return agent, connection, nil
+}
+
 // Removed stops the start on a variable the core no longer reads: a setting that once gave rights
 // must not be silently ignored.
 func Removed() error {

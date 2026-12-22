@@ -67,6 +67,8 @@ type Server struct {
 	Platform map[string]bool
 	// PlatformGroup is the OIDC group of the platform team: its members have the platform role too.
 	PlatformGroup string
+	// Builder is the agent that writes agents, for the chat (CHARTER_BUILDER); nil – the chat has none.
+	Builder *Builder
 	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
 	Version       string
 	Status        func() driver.Status
@@ -171,6 +173,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/journal/histogram", s.journalHistogram)
 			r.Get("/v1/journal/facets", s.journalFacets)
 			r.Get("/v1/search", s.search)
+			r.Get("/v1/chat", s.chat)
 			r.Get("/v1/integrations/access", s.integrationAccess)
 			// accesses of owners to integrations of their agents (spec 019)
 			r.Get("/v1/agents/{name}/integrations", s.listIntegrations)
