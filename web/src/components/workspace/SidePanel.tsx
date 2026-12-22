@@ -11,6 +11,7 @@ import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
 import { Changes, MoveChanges } from "./Changes";
 import { Actions, holds, Move, next } from "./Decisions";
+import { Examples } from "./Examples";
 import { small } from "./Rail";
 import { useScheme } from "./scheme";
 import { useT } from "@/i18n";
@@ -20,7 +21,12 @@ import { cn } from "@/lib/utils";
 // The panel on the right: what the agent is made of. A draft shows its fields as the agent they describe,
 // the same fields as a list, and what the package renders from them; a published agent its tree.
 
-export type Tab = "scheme" | "changes" | "state" | "views";
+export type Tab = "scheme" | "changes" | "state" | "views" | "examples";
+export type AgentTab = "scheme" | "deeds" | "examples";
+
+// packed says whether the draft makes a package already: before that there is nothing to try.
+const packed = (d: Draft) =>
+  !!d.work || Object.entries(d.schema?.properties ?? {}).some(([f, p]) => (p as Record<string, unknown>)["x-charter-check"] === "package" && !!(d.brief[f] as unknown[] | undefined)?.length);
 
 type Frame = { wide: boolean; onWide: (w: boolean) => void; onClose: () => void };
 
@@ -54,6 +60,7 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
     ...(d.work ? [{ value: "changes" as const, label: t.ws.changes.tab }] : []),
     { value: "state", label: d.stages[0]?.artifacts?.[0]?.title || t.stages.state },
     ...(d.views.length ? [{ value: "views" as const, label: t.ws.views }] : []),
+    ...(packed(d) ? [{ value: "examples" as const, label: t.ws.examples.tab }] : []),
   ];
   const at = tabs.some((x) => x.value === tab) ? tab : "scheme";
   const owners = d.members.filter((m) => m.role === "owner").map((m) => m.person);
@@ -70,7 +77,7 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div key={at} className="h-full overflow-y-auto px-4 pt-4 pb-6 [scrollbar-width:none]">
           {d.stages.length > 1 && !d.work && <Stages d={d} />}
-          {d.stage === 0 && at !== "changes" && <Actions d={d} />}
+          {d.stage === 0 && at !== "changes" && at !== "examples" && <Actions d={d} />}
           {/* a published agent is drawn as it runs; what the draft changes is on the tab beside */}
           {at === "scheme" &&
             (d.work && row && live !== "failed" ? (
@@ -87,6 +94,7 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
             </div>
           )}
           {at === "views" && <Views d={d} wide={frame.wide} />}
+          {at === "examples" && <Examples of={{ object: d.id }} rev={d.rev} wide={frame.wide} />}
           {(team || owners.length > 0 || made.length > 0) && (
             <p className="mt-5 text-[12px] text-faint [overflow-wrap:anywhere]">
               {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", "))].filter(Boolean).join(" · ")}
@@ -192,26 +200,26 @@ function Views({ d, wide }: { d: Draft; wide: boolean }) {
   );
 }
 
-// The panel of a published agent: its tree, and in a talk what it did there. Someone else's agent shows the
+// The panel of a published agent: its tree, its cases to try it on, and in a talk what it did there. Someone else's agent shows the
 // deeds only: its tree is its owner's.
-export function AgentPanel({ row, agent, room, ...frame }: Frame & { row?: AgentRow; agent: { name: string; title: string; color?: string }; room?: Room }) {
+export function AgentPanel({ row, agent, room, tab, onTab, ...frame }: Frame & { row?: AgentRow; agent: { name: string; title: string; color?: string }; room?: Room; tab: AgentTab; onTab: (t: AgentTab) => void }) {
   const t = useT();
   const s = useScheme(row);
-  const [tab, setTab] = useState<"scheme" | "deeds">("scheme");
-  const at = row && (tab === "scheme" || !room) ? "scheme" : "deeds";
+  const at = !row ? "deeds" : tab === "deeds" && !room ? "scheme" : tab;
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-xl border bg-card">
       <Head cube={<Cube name={agent.name} color={agent.color} state={room?.running ? "working" : (row?.state ?? "idle")} size={22} />} title={agent.title} badge={row?.version} {...frame} />
-      {row && room && (
+      {row && (
         <div className="shrink-0 px-4 pt-4">
           <SegmentedControl
             fullWidth
             label={agent.title}
             value={at}
-            onValueChange={(v) => setTab(v as "scheme" | "deeds")}
+            onValueChange={(v) => onTab(v as AgentTab)}
             options={[
               { value: "scheme", label: t.ws.scheme },
-              { value: "deeds", label: t.ws.deeds },
+              ...(room ? [{ value: "deeds", label: t.ws.deeds }] : []),
+              { value: "examples", label: t.ws.examples.tab },
             ]}
           />
         </div>
@@ -219,6 +227,8 @@ export function AgentPanel({ row, agent, room, ...frame }: Frame & { row?: Agent
       <div className="min-h-0 flex-1 overflow-y-auto px-4 pt-4 pb-6 [scrollbar-width:none]">
         {at === "deeds" ? (
           <Deeds room={room} />
+        ) : at === "examples" ? (
+          <Examples of={{ agent: agent.name }} wide={frame.wide} />
         ) : s === "failed" ? (
           <p className="py-10 text-center text-[13px] text-faint">{t.ws.noScheme}</p>
         ) : (

@@ -50,9 +50,11 @@ const trialTimeout = 5 * time.Minute
 type TrialRequest struct {
 	Object, Version      uuid.UUID
 	Connection, Scenario string
-	Input                json.RawMessage
-	By                   uuid.UUID
-	Event                bool
+	// Case is the case of the evaluation set the input is of, "" – of none.
+	Case  string
+	Input json.RawMessage
+	By    uuid.UUID
+	Event bool
 }
 
 // Trial is a trial as people read it.
@@ -62,6 +64,7 @@ type Trial struct {
 	Version    *uuid.UUID      `json:"version_id,omitempty"`
 	Connection string          `json:"connection"`
 	Scenario   string          `json:"scenario"`
+	Case       string          `json:"case,omitempty"`
 	Input      json.RawMessage `json:"input"`
 	By         *uuid.UUID      `json:"by"`
 	State      string          `json:"state"`
@@ -139,8 +142,8 @@ func (e *Engine) StartTrial(ctx context.Context, tx pgx.Tx, r TrialRequest) (uui
 		input = e.mask.In(ctx).JSON(input)
 	}
 	id := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO trials (id, object_id, version_id, connection, scenario, input, by_account) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
-		id, orNull(r.Object), orNull(r.Version), r.Connection, r.Scenario, input, orNull(r.By)); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO trials (id, object_id, version_id, connection, scenario, input, by_account, case_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		id, orNull(r.Object), orNull(r.Version), r.Connection, r.Scenario, input, orNull(r.By), r.Case); err != nil {
 		return uuid.Nil, err
 	}
 	_, err = e.client.InsertTx(ctx, tx, trialArgs{Trial: id, Org: tenant.Org(ctx)}, nil)
@@ -159,9 +162,9 @@ func (e *Engine) GetTrial(ctx context.Context, id uuid.UUID) (Trial, error) {
 	t := Trial{ID: id}
 	var result []byte
 	var started *time.Time
-	err := e.pool.QueryRow(ctx, `SELECT object_id, version_id, connection, scenario, input, by_account, digest, state, reason, detail, answer, result,
+	err := e.pool.QueryRow(ctx, `SELECT object_id, version_id, connection, scenario, case_id, input, by_account, digest, state, reason, detail, answer, result,
 			created_at, started_at, finished_at FROM trials WHERE id = $1 AND org_id = charter_org()`, id).
-		Scan(&t.Object, &t.Version, &t.Connection, &t.Scenario, &t.Input, &t.By, &t.Digest, &t.State, &t.Reason, &t.Detail, &t.Answer, &result, &t.CreatedAt, &started, &t.FinishedAt)
+		Scan(&t.Object, &t.Version, &t.Connection, &t.Scenario, &t.Case, &t.Input, &t.By, &t.Digest, &t.State, &t.Reason, &t.Detail, &t.Answer, &result, &t.CreatedAt, &started, &t.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNoTrial
 	}

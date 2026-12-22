@@ -27,13 +27,17 @@ func (e *Engine) DraftPackage(ctx context.Context, id string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
-	files, err := draftFiles(o)
-	if err != nil {
-		return Draft{}, err
-	}
 	w, err := e.workOf(ctx, e.pool, o.ID)
 	if err != nil {
 		return Draft{}, err
+	}
+	var files []PublishFile
+	// the draft of a published agent that changes nothing yet is its base: the package of who writes agents
+	// may have no parameters for a publication of nothing
+	if w.link == nil || len(changesOf(o)) > 0 {
+		if files, err = draftFiles(o); err != nil {
+			return Draft{}, err
+		}
 	}
 	if files, err = w.whole(files); err != nil {
 		return Draft{}, err

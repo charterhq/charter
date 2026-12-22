@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, Copy, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Wrench } from "lucide-react";
+import { Archive, ArrowUpRight, Copy, FlaskConical, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cube } from "../agents/Cube";
 import { usePoll } from "../agents/poll";
@@ -10,7 +10,7 @@ import { Boat } from "../Mascot";
 import { Approvals, Confirm, holds, Move, next } from "./Decisions";
 import { ModeMenu, type Mode } from "./ModeMenu";
 import { Rail, small, type RailItem, type RailThread } from "./Rail";
-import { AgentPanel, DraftPanel, type Tab } from "./SidePanel";
+import { AgentPanel, DraftPanel, type AgentTab, type Tab } from "./SidePanel";
 import { Talk } from "./Talk";
 import { useT, type Messages } from "@/i18n";
 import { useEntitlement } from "@/lib/entitlements";
@@ -45,6 +45,7 @@ export default function Workspace() {
   const [side, setSide] = useState(() => kept.side && !under(1179));
   const [wide, setWide] = useState(kept.wide);
   const [tab, setTab] = useState<Tab>(kept.tab);
+  const [agentTab, setAgentTab] = useState<AgentTab>("scheme");
   const items = useMemo(() => list(d, t), [d.drafts, d.talks, d.agents, d.places, d.rooms, d.waits, d.room, d.talking, d.id, d.name, d.builder, t]); // eslint-disable-line react-hooks/exhaustive-deps
   const [open, setOpen] = useState(() => kept.open ?? new Set(d.id ? [d.id] : d.talking ? [] : items[0] ? [items[0].key] : []));
   useEffect(() => void Object.assign(kept, { rail: rail || under(767), side, wide, tab, open }), [rail, side, wide, tab, open]);
@@ -190,7 +191,10 @@ export default function Workspace() {
           )}
         </header>
         {published ? (
-          <Published key={published.name} row={published} canChange={!!d.builder} why={placeOf(d, published.name)?.talk.closed} />
+          <Published key={published.name} row={published} canChange={!!d.builder} why={placeOf(d, published.name)?.talk.closed} onTry={() => {
+            setAgentTab("examples");
+            setSide(true);
+          }} />
         ) : isNew && !d.builder ? (
           // nobody makes agents here: the published ones are in the list, and no question is asked in vain
           <div className="ws-in m-auto flex max-w-[460px] flex-col items-center px-4 pb-[12vh] text-center">
@@ -241,9 +245,9 @@ export default function Workspace() {
 
       <aside inert={!shown} className={cn("ws-side", side && wide ? "pl-2" : "min-[1180px]:pl-2")}>
         {talker ? (
-          <AgentPanel key={talker.name} row={d.agents.find((a) => a.name === talker.name)} agent={talker} room={room} wide={wide} onWide={fold} onClose={closeSide} />
+          <AgentPanel key={talker.name} row={d.agents.find((a) => a.name === talker.name)} agent={talker} room={room} tab={agentTab} onTab={setAgentTab} wide={wide} onWide={fold} onClose={closeSide} />
         ) : published ? (
-          <AgentPanel key={published.name} row={published} agent={{ name: published.name, title, color: published.color }} wide={wide} onWide={fold} onClose={closeSide} />
+          <AgentPanel key={published.name} row={published} agent={{ name: published.name, title, color: published.color }} tab={agentTab} onTab={setAgentTab} wide={wide} onWide={fold} onClose={closeSide} />
         ) : (
           !isNew && <DraftPanel d={d} row={live} badge={live?.version ?? d.stages[d.stage]?.title ?? t.ws.draft} tab={tab} onTab={setTab} wide={wide} onWide={fold} onClose={closeSide} />
         )}
@@ -400,7 +404,7 @@ function Offline() {
 
 // A published agent without a draft: what it is, the way to change it and to its page. Why it is not changed
 // here is said where it was asked.
-function Published({ row, canChange, why: closed }: { row: AgentRow; canChange: boolean; why?: string }) {
+function Published({ row, canChange, why: closed, onTry }: { row: AgentRow; canChange: boolean; why?: string; onTry: () => void }) {
   const t = useT();
   const [busy, setBusy] = useState(false);
   const [why, setWhy] = useState<string>();
@@ -427,6 +431,9 @@ function Published({ row, canChange, why: closed }: { row: AgentRow; canChange: 
               <Wrench size={14} aria-hidden /> {t.ws.change}
             </Button>
           )}
+          <Button variant={canChange ? "secondary" : undefined} onClick={onTry}>
+            <FlaskConical size={14} aria-hidden /> {t.ws.examples.try}
+          </Button>
           <Button variant="secondary" onClick={() => openAgentPage(row.name)}>
             {t.ws.page} <ArrowUpRight size={15} aria-hidden />
           </Button>

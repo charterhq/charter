@@ -613,6 +613,35 @@ export const replayWebhookEvent = (agent: string, w: WebhookItem, event: string)
   api<unknown>("POST", `${hookPath(agent, w)}/events/${event}/replay`, { request_id: crypto.randomUUID() }).then(() => undefined);
 export const clearWebhookEvents = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/events`);
 
+// The cases of an agent or of its draft, tried without any action (025, story 5).
+export type Example = {
+  scenario: string;
+  title?: string;
+  connection: string;
+  case: string;
+  input: unknown;
+  expects: { check: string; pass?: boolean; detail?: string }[];
+  // why it runs in agentctl eval only
+  unfit?: "stand" | "object";
+  last?: {
+    id: string;
+    state: "queued" | "running" | "done" | "failed";
+    reason?: string;
+    detail?: string;
+    answer?: string;
+    result?: { output?: unknown; problem?: string; action: boolean; action_args?: unknown };
+    // the draft has changed since
+    stale?: boolean;
+    // the action a run would go on to
+    tool?: string;
+  };
+};
+export type ExampleList = { can_try: boolean; items: Example[] };
+export const agentExamples = (name: string) => api<ExampleList>("GET", `/agents/${encodeURIComponent(name)}/examples`);
+export const draftExamples = (object: string) => api<ExampleList>("GET", `/objects/${object}/draft/examples`);
+export const tryAgent = (name: string, x: Example) => api<{ id: string }>("POST", `/agents/${encodeURIComponent(name)}/trials`, { scenario: x.scenario, case: x.case });
+export const tryDraft = (object: string, x: Example) => api<{ id: string }>("POST", `/objects/${object}/draft/trials`, { scenario: x.scenario, case: x.case });
+
 // Settings of an agent (026): how its connections run, and a change of the package shown before it is made.
 export type SettingsConnection = {
   name: string;
