@@ -47,7 +47,8 @@ type InvalidError struct{ Problems []string }
 
 func (e *InvalidError) Error() string { return "invalid: " + strings.Join(e.Problems, "; ") }
 
-// NotifyChannel is the PostgreSQL channel that wakes event streams: the payload is "<object id>:<seq>".
+// NotifyChannel is the PostgreSQL channel that wakes event streams: the payload is "<id of the object or
+// the talk>:<seq>".
 const NotifyChannel = "charter_objects"
 
 // FieldSource says where the current value of a state path came from.
@@ -137,6 +138,8 @@ type WaitView struct {
 	To        string   `json:"to,omitempty"`
 	Approvers []string `json:"approvers,omitempty"`
 	Initiator string   `json:"initiator,omitempty"`
+	// Distinct: whoever asked does not answer it.
+	Distinct bool `json:"distinct,omitempty"`
 	// Summary is what a built-in action will do, in words people check: for @publish the agent, the
 	// version and what it may call.
 	Summary *PublishSummary `json:"summary,omitempty"`
@@ -256,26 +259,9 @@ func (o objectRow) frozen() bool {
 	return len(o.Spec.Stages) > 0 && o.Stage != "" && o.Stage != o.Spec.Stages[0].ID
 }
 
-// appendEvent writes an event of the object in tx: the number is issued under the object row lock,
-// so the events of one object are numbered without gaps in commit order. Streams wake on commit.
+// appendEvent writes an event of the object in tx.
 func appendEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, typ string, data any) (int64, error) {
-	b, err := json.Marshal(data)
-	if err != nil {
-		return 0, err
-	}
-	var seq int64
-	if err := tx.QueryRow(ctx, `UPDATE objects SET last_seq = last_seq + 1, updated_at = now() WHERE id = $1 RETURNING last_seq`,
-		objectID).Scan(&seq); err != nil {
-		return 0, fmt.Errorf("event %s: %w", typ, err)
-	}
-	if _, err := tx.Exec(ctx, `INSERT INTO object_events (object_id, seq, type, data) VALUES ($1, $2, $3, $4)`,
-		objectID, seq, typ, b); err != nil {
-		return 0, err
-	}
-	if _, err := tx.Exec(ctx, `SELECT pg_notify($1, $2)`, NotifyChannel, fmt.Sprintf("%s:%d", objectID, seq)); err != nil {
-		return 0, err
-	}
-	return seq, nil
+	return objectStream(objectID).append(ctx, tx, typ, data)
 }
 
 // objectRow is an object with the schema of its agent's current version.
@@ -1099,6 +1085,10 @@ func (e *Engine) Messages(ctx context.Context, objectID, convID string, p Messag
 	if _, err := conversationOf(ctx, e.pool, o.ID, convID); err != nil {
 		return nil, err
 	}
+	return e.messagePage(ctx, o.Agent, o.Connection, convID, p)
+}
+
+func (e *Engine) messagePage(ctx context.Context, agent, connection, convID string, p MessagePage) ([]MessageView, error) {
 	if p.Limit <= 0 || p.Limit > 200 {
 		p.Limit = 50
 	}
@@ -1111,7 +1101,7 @@ func (e *Engine) Messages(ctx context.Context, objectID, convID string, p Messag
 		FROM conversation_messages
 		WHERE agent = $1 AND connection = $2 AND conversation = $3
 		  AND ($4 = 0 OR seq > $4) AND ($5 = 0 OR seq < $5)
-		ORDER BY seq `+order+` LIMIT $6`, o.Agent, o.Connection, convID, p.After, p.Before, p.Limit)
+		ORDER BY seq `+order+` LIMIT $6`, agent, connection, convID, p.After, p.Before, p.Limit)
 	if err != nil {
 		return nil, err
 	}
@@ -1241,21 +1231,26 @@ func (e *Engine) Events(ctx context.Context, objectID string, after int64, limit
 	if err != nil {
 		return nil, 0, ErrObjectNotFound
 	}
+	return e.events(ctx, objectStream(oid), after, limit)
+}
+
+func (e *Engine) events(ctx context.Context, s stream, after int64, limit int) ([]Event, int64, error) {
+	of, log, key := s.tables()
 	if limit <= 0 || limit > 1000 {
 		limit = 500
 	}
 	var oldest int64
 	// with no events kept, the next one is the oldest a stream can get
-	err = e.pool.QueryRow(ctx, `SELECT coalesce((SELECT min(seq) FROM object_events WHERE object_id = $1), last_seq + 1)
-		FROM objects WHERE id = $1`, oid).Scan(&oldest)
+	err := e.pool.QueryRow(ctx, `SELECT coalesce((SELECT min(seq) FROM `+log+` WHERE `+key+` = $1), last_seq + 1)
+		FROM `+of+` WHERE id = $1`, s.id).Scan(&oldest)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, 0, ErrObjectNotFound
 	}
 	if err != nil {
 		return nil, 0, err
 	}
-	rows, err := e.pool.Query(ctx, `SELECT seq, type, data, at FROM object_events WHERE object_id = $1 AND seq > $2
-		ORDER BY seq LIMIT $3`, oid, after, limit)
+	rows, err := e.pool.Query(ctx, `SELECT seq, type, data, at FROM `+log+` WHERE `+key+` = $1 AND seq > $2
+		ORDER BY seq LIMIT $3`, s.id, after, limit)
 	if err != nil {
 		return nil, 0, err
 	}
@@ -1310,6 +1305,10 @@ func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
 		return c, err
 	}
 	c.Events = tag.RowsAffected()
+	if tag, err = e.pool.Exec(ctx, `DELETE FROM conversation_events WHERE at < $1`, now.Add(-EventRetention)); err != nil {
+		return c, err
+	}
+	c.Events += tag.RowsAffected()
 	rows, err := e.pool.Query(ctx, `SELECT id::text, org_id FROM objects WHERE archived_at IS NULL AND updated_at < $1
 		AND NOT EXISTS (SELECT 1 FROM agent_drafts d WHERE d.object_id = objects.id)`, now.Add(-IdleArchive))
 	if err != nil {
@@ -1339,6 +1338,11 @@ func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
 		return c, err
 	}
 	c.Messages = tag.RowsAffected()
+	said, err := e.cleanupTalks(ctx, now.Add(-TalkRetention))
+	if err != nil {
+		return c, err
+	}
+	c.Messages += said
 	if tag, err = e.pool.Exec(ctx, `DELETE FROM sessions WHERE expires_at < $1`, now); err != nil {
 		return c, err
 	}
@@ -1519,9 +1523,9 @@ func runFields(ctx context.Context, tx pgx.Tx, objectID string, runID uuid.UUID)
 	return out, nil
 }
 
-// runEvent writes the state of a run about an object to the object's log, for "typing…" and its outcome.
+// runEvent writes the state of a run to the log of its object or its talk, for "typing…" and its outcome.
 // A run started over the object names its scenario instead of a conversation.
-func runEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, runID uuid.UUID, conversation, scenario, state, status, errText string) error {
+func runEvent(ctx context.Context, tx pgx.Tx, to stream, runID uuid.UUID, conversation, scenario, state, status, errText string) error {
 	data := map[string]any{"run_id": runID.String(), "state": state}
 	if conversation != "" {
 		data["conversation"] = conversation
@@ -1535,7 +1539,7 @@ func runEvent(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, runID uuid.UUI
 	if errText != "" {
 		data["error"] = strings.TrimPrefix(errText, validationPrefix)
 	}
-	_, err := appendEvent(ctx, tx, objectID, "run", data)
+	_, err := to.append(ctx, tx, "run", data)
 	return err
 }
 

@@ -32,8 +32,9 @@ func (e *Engine) Runs(ctx context.Context, scope access.Scope, agent, status str
 	var a access.Args
 	seen := access.RowSeen("r", a.Arg, scope)
 	ag, st := a.Arg(agent), a.Arg(status)
+	open := access.RunOpen("r", a.Arg, scope)
 	rows, err := e.pool.Query(ctx, `
-		SELECT r.id, r.agent, r.scenario, r.connection, r.state, r.status, r.object_key, r.error, r.received_at, r.finished_at
+		SELECT r.id, r.agent, r.scenario, r.connection, r.state, r.status, r.object_key, CASE WHEN `+open+` THEN r.error ELSE '' END, r.received_at, r.finished_at
 		FROM runs r WHERE `+seen+` AND (`+ag+` = '' OR r.agent = `+ag+`) AND (`+st+` = '' OR r.status = `+st+`)
 		ORDER BY r.received_at DESC LIMIT `+a.Arg(limit), a...)
 	if err != nil {
@@ -54,7 +55,7 @@ func (e *Engine) Runs(ctx context.Context, scope access.Scope, agent, status str
 
 // RunDoc is a run with its usage, stages and waits, as GET /v1/runs/{id} gives it. A run out of the
 // scope is ErrRunNotFound, the same as one that does not exist; a service token sees the runs it
-// handed in.
+// handed in. A run of a talk gives the envelope, the output and the error to the person of the talk only.
 func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (json.RawMessage, error) {
 	// usage is what the columns of the run sum up, in the shape of driver.Usage
 	var u driver.Usage
@@ -75,18 +76,20 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 		return nil, err
 	}
 	var doc json.RawMessage
+	b := access.Args{id, usage}
+	own := access.RunOwn("r", b.Arg, scope)
 	err = e.pool.QueryRow(ctx, `
 		SELECT jsonb_build_object(
 			'id', r.id, 'agent', r.agent, 'version', v.version, 'scenario', r.scenario, 'connection', r.connection,
-			'state', r.state, 'status', r.status, 'envelope', r.envelope, 'output', r.output, 'usage', $2::jsonb,
-			'error', r.error, 'received_at', r.received_at, 'started_at', r.started_at, 'finished_at', r.finished_at,
+			'state', r.state, 'status', r.status, 'envelope', CASE WHEN `+own+` THEN r.envelope END, 'output', CASE WHEN `+own+` THEN r.output END, 'usage', $2::jsonb,
+			'error', CASE WHEN `+own+` THEN r.error ELSE '' END, 'received_at', r.received_at, 'started_at', r.started_at, 'finished_at', r.finished_at,
 			'steps', coalesce((SELECT jsonb_agg(jsonb_build_object('state', s.state, 'attempt', s.attempt,
 				'outcome', s.outcome, 'started_at', s.started_at, 'finished_at', s.finished_at) ORDER BY s.seq)
 				FROM run_steps s WHERE s.run_id = r.id AND s.kind = 'stage' AND s.outcome IS NOT NULL), '[]'::jsonb),
 			'waits', coalesce((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'kind', w.kind, 'state', w.state,
 				'deadline', w.deadline, 'resolved_by', w.resolved_by)) FROM waits w WHERE w.run_id = r.id), '[]'::jsonb))
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
-		WHERE r.id = $1`, id, usage).Scan(&doc)
+		WHERE r.id = $1`, b...).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, ErrRunNotFound
 	}

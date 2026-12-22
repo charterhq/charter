@@ -6,9 +6,12 @@
 package run
 
 import (
+	"context"
 	"encoding/json"
 	"slices"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -56,8 +59,11 @@ type Envelope struct {
 	// Shadow: the connection is in shadow, the answer goes only to its shadow channel, if any.
 	Shadow bool `json:"shadow,omitempty"`
 	// Conversation is set for message triggers: the message and the conversation it belongs to.
-	Conversation *Conversation   `json:"conversation,omitempty"`
-	Payload      json.RawMessage `json:"payload"`
+	Conversation *Conversation `json:"conversation,omitempty"`
+	// Talk: the conversation is a talk of a person in the UI (spec 025). Its answers and its questions stay
+	// there: such a run writes to no channel, whatever the connection says. Only the core sets it.
+	Talk    bool            `json:"talk,omitempty"`
+	Payload json.RawMessage `json:"payload"`
 	// Trace is fixed at accept time; see package telemetry.
 	Trace telemetry.Trace `json:"trace"`
 	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
@@ -65,6 +71,8 @@ type Envelope struct {
 	// Denied is the refusal of an entitlement of a launch without a caller to answer (a schedule, a
 	// message): the run is kept and ends suspended at the filter, so the refusal is in the journal.
 	Denied *Refusal `json:"denied,omitempty"`
+	// open makes the talk of the message in the transaction that takes it.
+	open func(ctx context.Context, tx pgx.Tx) error
 }
 
 // Refusal is what an entitlement said no to.

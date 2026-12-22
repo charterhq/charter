@@ -175,6 +175,19 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/search", s.search)
 			r.Get("/v1/chat", s.chat)
 			r.With(s.orgActive).Post("/v1/agents/{name}/draft", s.openDraft)
+			// talks: the conversations of a person with agents in the UI (spec 025). An administrator reads
+			// those of others, and each such read goes to the audit; only the person writes there
+			r.With(s.orgActive).Post("/v1/agents/{name}/conversations", s.startTalk)
+			r.Group(func(r chi.Router) {
+				r.Use(s.talkSeen)
+				r.Get("/v1/conversations/{id}", s.getTalk)
+				r.Patch("/v1/conversations/{id}", s.updateTalk)
+				r.Get("/v1/conversations/{id}/messages", s.talkMessages)
+				r.With(s.orgActive).Post("/v1/conversations/{id}/messages", s.sayTalk)
+				r.Get("/v1/conversations/{id}/events", s.talkEvents)
+				r.Post("/v1/conversations/{id}/stop", s.stopTalk)
+				r.Put("/v1/conversations/{id}/messages/{seq}/rating", s.rateTalk)
+			})
 			r.Get("/v1/integrations/access", s.integrationAccess)
 			// accesses of owners to integrations of their agents (spec 019)
 			r.Get("/v1/agents/{name}/integrations", s.listIntegrations)
@@ -183,6 +196,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/accesses/{name}/{integration}/check", s.checkAccess)
 			r.Post("/v1/accesses/{name}/{integration}/consent", s.consentAccess)
 			r.Get("/v1/accesses/{name}/{integration}/preview", s.previewAccess)
+			r.Get("/v1/waits/{id}", s.getWait)
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
 			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)
@@ -697,28 +711,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// rights before the state: a wait of someone else's agent or object is not found, not closed
 	sc := s.scope(r.Context())
-	agent, object, err := s.Engine.WaitTarget(r.Context(), waitID)
-	if errors.Is(err, run.ErrWaitNotFound) {
-		writeNotFound(w)
-		return
-	}
-	if err != nil {
-		s.Log.Error("resolve wait", "wait", waitID, "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	// the platform and the owner of the agent answer any wait of it; others as a role on its object.
-	// The platform too asks whether it sees the agent: an agent of another organization is not its own.
-	anyWait := false
-	if err := s.agents().Visible(r.Context(), sc, agent); err == nil {
-		anyWait = true
-	} else if !errors.Is(err, registry.ErrNotFound) {
-		s.Log.Error("resolve wait", "wait", waitID, "err", err)
-		writeErr(w, http.StatusInternalServerError, "internal error")
-		return
-	}
-	if !anyWait && (object == nil || s.objectVisible(r.Context(), *object) != nil) {
-		writeNotFound(w)
+	_, anyWait, ok := s.waitSeen(w, r, waitID)
+	if !ok {
 		return
 	}
 	// a token of the core answers as a system: an access with approval: required waits for a person
@@ -742,6 +736,7 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	var err error
 	if who(r.Context()).Kind == KindPerson {
 		err = s.Engine.ResolveAsPerson(r.Context(), waitID, approver, req.Fingerprint, req.Decision == "approve", anyWait)
 	} else {

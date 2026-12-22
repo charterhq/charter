@@ -169,13 +169,15 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 	// its agents through runs_agent_idx, the cap shared between them, so the failed runs of the other
 	// agents are not read and thrown away
 	capN := qy.arg(searchErrors)
+	// an error may repeat what was said: that of a talk of another person is neither searched nor shown
+	open := access.RunOpen("r", qy.arg, s.scope)
 	var failed string
 	if s.scope.Admin() {
 		failed = `SELECT r.id, r.received_at, r.error FROM runs r WHERE r.error <> '' AND r.received_at > ` + since + `
 		AND ` + access.RowSeen("r", qy.arg, s.scope) + ` ORDER BY r.received_at DESC LIMIT ` + capN + `::int`
 	} else {
 		failed = `SELECT f.* FROM ` + agents + ` a, LATERAL (SELECT r.id, r.received_at, r.error FROM runs r
-			WHERE r.agent = a.name` + inOrg + ` AND r.received_at > ` + since + ` AND r.error <> ''
+			WHERE r.agent = a.name` + inOrg + ` AND r.received_at > ` + since + ` AND r.error <> '' AND ` + open + `
 			ORDER BY r.received_at DESC LIMIT ` + capN + `::int / greatest(1, (SELECT count(*) FROM ` + agents + ` c))) f`
 	}
 	sql := `WITH hits AS (
@@ -194,7 +196,7 @@ func (s *Scoped) searchRuns(ctx context.Context, tx pgx.Tx, q string) ([]SearchR
 		  (SELECT e.id, 4, 'error' FROM (` + failed + `) e
 		   WHERE e.error ILIKE ` + like + ` ORDER BY e.received_at DESC LIMIT ` + lim + `)),
 		best AS (SELECT DISTINCT ON (id) id, match FROM hits ORDER BY id, p)
-		SELECT r.id::text, r.agent, r.scenario, r.state, r.status, r.received_at, r.object_key, left(r.error, 200), b.match
+		SELECT r.id::text, r.agent, r.scenario, r.state, r.status, r.received_at, r.object_key, CASE WHEN ` + open + ` THEN left(r.error, 200) ELSE '' END, b.match
 		FROM best b JOIN runs r ON r.id = b.id
 		ORDER BY r.received_at DESC, r.id LIMIT ` + lim
 	rows, err := tx.Query(ctx, sql, qy.args...)

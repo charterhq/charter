@@ -23,8 +23,8 @@ var tableKind = map[string]string{
 	"run_outcomes": "org", "run_ratings": "org", "run_sources": "org", "run_instructions": "org", "objects": "org",
 	"object_events": "org", "object_fields": "org", "object_members": "org", "conversations": "org",
 	"conversation_files": "org", "conversation_messages": "org", "deliveries": "org", "idempotency": "org", "drafts": "org",
-	"agent_drafts": "org",
-	"waits":        "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
+	"agent_drafts": "org", "conversation_events": "org",
+	"waits": "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
 	"script_calls": "org", "script_fair": "org", "tool_access": "org", "api_token_agents": "org",
 	"integration_accesses": "org", "integration_access_requests": "org", "integration_canaries": "org",
 

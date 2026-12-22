@@ -36,7 +36,16 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var badFiles *run.FilesError
 	var refused *run.PublishError
 	var member *run.MemberError
+	var closed *run.TalkClosedError
 	switch {
+	case errors.As(err, &closed):
+		code := "no_talk"
+		if closed.Reason == run.TalkPaused || closed.Reason == run.TalkStopped {
+			code = "agent_held"
+		}
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": code, "reason": closed.Reason})
+	case errors.Is(err, run.ErrRunActing):
+		writeErrCode(w, http.StatusConflict, "run_acting", err.Error())
 	case errors.As(err, &member):
 		writeErrCode(w, http.StatusUnprocessableEntity, member.Code, member.Error())
 	case errors.As(err, &refused):
@@ -457,14 +466,7 @@ func (s *Server) updateConversation(w http.ResponseWriter, r *http.Request) {
 // listMessages: GET /v1/objects/{id}/conversations/{cid}/messages?before=&after=&limit=
 func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	q := r.URL.Query()
-	var p run.MessagePage
-	p.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
-	p.After, _ = strconv.ParseInt(q.Get("after"), 10, 64)
-	p.Limit, _ = strconv.Atoi(q.Get("limit"))
-	if who(r.Context()).Kind == KindPerson {
-		p.Person = caller(r.Context())
-	}
+	p := s.messagePage(r)
 	msgs, err := s.Engine.Messages(r.Context(), id, chi.URLParam(r, "cid"), p)
 	if err != nil {
 		s.objectErr(w, err)
@@ -473,35 +475,25 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
+func (s *Server) messagePage(r *http.Request) run.MessagePage {
+	q := r.URL.Query()
+	var p run.MessagePage
+	p.Before, _ = strconv.ParseInt(q.Get("before"), 10, 64)
+	p.After, _ = strconv.ParseInt(q.Get("after"), 10, 64)
+	p.Limit, _ = strconv.Atoi(q.Get("limit"))
+	if who(r.Context()).Kind == KindPerson {
+		p.Person = caller(r.Context())
+	}
+	return p
+}
+
 // rateMessage: PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating {"value": "up"|"down"|null}
 // → {"rating", "polarity"}. Only a person rates, one who may talk to the agent; a repeated rating
 // replaces the earlier one, null takes it back.
 func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
-	if who(r.Context()).Kind != KindPerson {
-		writeErrCode(w, http.StatusForbidden, "forbidden", "only a person rates an answer")
-		return
-	}
 	id := chi.URLParam(r, "id")
-	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
-	if err != nil {
-		writeNotFound(w)
-		return
-	}
-	var req struct {
-		Value *string `json:"value"`
-	}
-	if !readJSON(w, r, &req) {
-		return
-	}
-	value := ""
-	if req.Value != nil {
-		value = *req.Value
-		if value != run.RatingUp && value != run.RatingDown {
-			writeErrCode(w, http.StatusBadRequest, "bad_value", `value is "up", "down" or null`)
-			return
-		}
-	}
-	if !s.mayTalkOn(w, r, id) {
+	seq, value, ok := readRating(w, r)
+	if !ok || !s.mayTalkOn(w, r, id) {
 		return
 	}
 	rating, polarity, err := s.Engine.RateMessage(r.Context(), id, chi.URLParam(r, "cid"), seq, caller(r.Context()), value)
@@ -509,6 +501,37 @@ func (s *Server) rateMessage(w http.ResponseWriter, r *http.Request) {
 		s.objectErr(w, err)
 		return
 	}
+	writeRating(w, rating, polarity)
+}
+
+// readRating reads a rating of message {seq}: "" takes it back.
+func readRating(w http.ResponseWriter, r *http.Request) (seq int64, value string, ok bool) {
+	if who(r.Context()).Kind != KindPerson {
+		writeErrCode(w, http.StatusForbidden, "forbidden", "only a person rates an answer")
+		return 0, "", false
+	}
+	seq, err := strconv.ParseInt(chi.URLParam(r, "seq"), 10, 64)
+	if err != nil {
+		writeNotFound(w)
+		return 0, "", false
+	}
+	var req struct {
+		Value *string `json:"value"`
+	}
+	if !readJSON(w, r, &req) {
+		return 0, "", false
+	}
+	if req.Value != nil {
+		value = *req.Value
+		if value != run.RatingUp && value != run.RatingDown {
+			writeErrCode(w, http.StatusBadRequest, "bad_value", `value is "up", "down" or null`)
+			return 0, "", false
+		}
+	}
+	return seq, value, true
+}
+
+func writeRating(w http.ResponseWriter, rating string, polarity *string) {
 	var out struct {
 		Rating   *string `json:"rating"`
 		Polarity *string `json:"polarity"`

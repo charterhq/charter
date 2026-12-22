@@ -71,14 +71,14 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 		}
 		m.Parts = parts
 	}
-	if env.Object.ID == "" {
+	to, ok := streamOf(env)
+	if !ok {
 		return nil
 	}
-	oid := uuid.MustParse(env.Object.ID)
-	if _, err := appendEvent(ctx, tx, oid, "message", m); err != nil {
+	if _, err := to.append(ctx, tx, "message", m); err != nil {
 		return err
 	}
-	if err := runEvent(ctx, tx, oid, runID, c.ID, "", "accepted", "", ""); err != nil {
+	if err := runEvent(ctx, tx, to, runID, c.ID, "", "accepted", "", ""); err != nil {
 		return err
 	}
 	return openAnswer(ctx, tx, agent, env, runID)
@@ -198,10 +198,11 @@ func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string) err
 	if err != nil {
 		return err
 	}
-	if r.Env.Object.ID == "" {
+	to, ok := streamOf(r.Env)
+	if !ok {
 		return nil
 	}
-	_, err = appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message", m)
+	_, err = to.append(ctx, tx, "message", m)
 	return err
 }
 

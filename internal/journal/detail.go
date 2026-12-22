@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/access"
 )
 
 // sinceOverlap is how far back a poll with since looks again: a row written in a transaction that
@@ -28,6 +30,9 @@ type RunDetail struct {
 	Version         string  `json:"version"`
 	ObjectKey       string  `json:"object_key"`
 	StepCount       *int    `json:"step_count"`
+	// ContentClosed: the run is of a talk of another person: what was said, the errors and the data of
+	// the events are not given.
+	ContentClosed bool `json:"content_closed,omitempty"`
 }
 
 // Wait is the last wait of a run.
@@ -131,7 +136,7 @@ type Detail struct {
 
 // Detail reads a run. With since only steps and events changed after since − 15s come; the sums
 // still cover the whole run.
-func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detail, error) {
+func (j *Reader) detail(ctx context.Context, scope access.Scope, id string, since *time.Time) (Detail, error) {
 	d := Detail{OutcomeHistory: []OutcomeView{}, Ratings: []RatingView{}, Steps: []Step{}, Events: []Event{}}
 	err := j.read(ctx, func(tx pgx.Tx) error {
 		if err := tx.QueryRow(ctx, `SELECT now()`).Scan(&d.AsOf); err != nil {
@@ -143,13 +148,13 @@ func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detai
 			return err
 		}
 		q := &query{args: []any{id}}
-		cols := runColumns(q, stuck)
+		cols, open := runColumns(q, stuck), access.RunOpen("r", q.arg, scope)
 		run, err := scanRun(tx.QueryRow(ctx, `
 			SELECT `+cols+`, r.error, r.tokens_cached, r.tokens_reasoning, r.tool_calls, r.tool_errors, r.provider,
-			       r.finish_reason, v.version, r.object_key, r.steps, coalesce(v.package -> 'skills', '[]')
+			       r.finish_reason, v.version, r.object_key, r.steps, coalesce(v.package -> 'skills', '[]'), NOT `+open+`
 			FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id WHERE r.id = $1::uuid`, q.args...),
 			&r.Error, &r.TokensCached, &r.TokensReasoning, &r.ToolCalls, &r.ToolErrors, &r.Provider, &r.FinishReason,
-			&r.Version, &r.ObjectKey, &r.StepCount, &r.Skills)
+			&r.Version, &r.ObjectKey, &r.StepCount, &r.Skills, &r.ContentClosed)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNotFound
 		}
@@ -157,6 +162,9 @@ func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detai
 			return err
 		}
 		r.Run = run
+		if r.ContentClosed {
+			r.Error = ""
+		}
 		d.Legacy = r.StepCount == nil
 		if err := j.ratings(ctx, tx, id, &d); err != nil {
 			return err
@@ -195,6 +203,9 @@ func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detai
 				return err
 			}
 			s.Body = bodyState(has, stored)
+			if r.ContentClosed {
+				s.Body, s.Error = bodyState(false, false), ""
+			}
 			steps = append(steps, s)
 		}
 		rows.Close()
@@ -224,6 +235,9 @@ func (j *Reader) detail(ctx context.Context, id string, since *time.Time) (Detai
 			var e Event
 			if err := evs.Scan(&e.ID, &e.At, &e.Kind, &e.StepSeq, &e.Data); err != nil {
 				return err
+			}
+			if r.ContentClosed {
+				e.Data = json.RawMessage(`{}`)
 			}
 			d.Events = append(d.Events, e)
 		}

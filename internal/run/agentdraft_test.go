@@ -172,6 +172,7 @@ func TestAgentDraft(t *testing.T) {
 	files[i].Content += "\n" + was + "\n"
 	before := upload(t, pool, "alice", "", files)
 	model := &stub.Model{Outputs: []string{editOp(instructions, was, brief), editOp(instructions, "nowhere", "x"), editOp(instructions, "nowhere", "x"),
+		editOp(instructions, "nowhere", "x"),
 		editOp(instructions, brief, was+" now")}}
 	eng := startPublisherWith(t, pool, model)
 	ctx := tenant.Background()
@@ -208,7 +209,7 @@ func TestAgentDraft(t *testing.T) {
 	if status, why := say(t, pool, eng, id, conv.ID, "answer shorter"); status != run.StatusOK {
 		t.Fatalf("%s: %s", status, why)
 	}
-	// an edit that does not land says so to the model, twice, and changes nothing
+	// an edit that does not land says so to the model, for all its answers, and changes nothing
 	if status, why := say(t, pool, eng, id, conv.ID, "and this"); status != run.StatusInvalid || !strings.Contains(why, "not in the file") {
 		t.Fatalf("an edit past the text: %s %s", status, why)
 	}

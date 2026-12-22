@@ -20,15 +20,18 @@ type ChatDraft struct {
 	UpdatedAt time.Time `json:"updated_at"`
 }
 
-// ChatConversation is a conversation about a draft, without its messages.
+// ChatConversation is a conversation without its messages: about a draft, or a talk with an agent.
 type ChatConversation struct {
 	ID     string `json:"id"`
-	Object string `json:"object"`
+	Object string `json:"object,omitempty"`
+	Agent  string `json:"agent,omitempty"`
 	Title  string `json:"title"`
 	// UpdatedAt is when the last message came, or when the conversation was opened.
 	UpdatedAt time.Time `json:"updated_at"`
 	// Running says a run that answers it is under way.
 	Running bool `json:"running"`
+	// Waiting says a run of the talk waits for a person.
+	Waiting bool `json:"waiting,omitempty"`
 }
 
 // ChatFilter selects a page of drafts: the objects of Agent through Connection where Member has a role.

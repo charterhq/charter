@@ -13,8 +13,8 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 )
 
-// An agent's answer in a conversation about an object is written as it goes. The row appears with the
-// run (status running) and is an event of the object; tool calls and reasoning the model shares come as
+// An agent's answer in a conversation about an object and in a talk is written as it goes. The row appears
+// with the run (status running) and is an event of the stream; tool calls and reasoning the model shares come as
 // parts while the step works ("message.part"); the final text and the brief writes close it (done), or
 // the end of the run does (failed). People see what the agent does instead of a typing dot.
 //
@@ -61,13 +61,14 @@ func openAnswer(ctx context.Context, tx pgx.Tx, agent string, env Envelope, runI
 		agent, env.Connection, m.Conversation, runID, m.MessageID).Scan(&m.Seq, &m.At); err != nil {
 		return err
 	}
-	_, err := appendEvent(ctx, tx, uuid.MustParse(env.Object.ID), "message", m)
+	to, _ := streamOf(env)
+	_, err := to.append(ctx, tx, "message", m)
 	return err
 }
 
 // progress turns what a step reports into parts of the run's answer; nil when nobody watches.
 func (e *Engine) progress(ctx context.Context, r runRow) func(driver.StepEvent) {
-	if r.Env.Object.ID == "" || r.Env.Conversation == nil {
+	if _, ok := streamOf(r.Env); !ok || r.Env.Conversation == nil {
 		return nil
 	}
 	return func(ev driver.StepEvent) {
@@ -154,7 +155,8 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 	if _, err := tx.Exec(ctx, `UPDATE conversation_messages SET parts = $2 WHERE run_id = $1 AND role = 'agent'`, r.ID, b); err != nil {
 		return err
 	}
-	if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message.part",
+	to, _ := streamOf(r.Env)
+	if _, err := to.append(ctx, tx, "message.part",
 		map[string]any{"message_id": msgID, "conversation": conv, "run_id": r.ID.String(), "part": p}); err != nil {
 		return err
 	}
@@ -164,7 +166,8 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 // resetAnswer clears the parts of an earlier attempt before the model runs again, so a retried step
 // does not show its calls twice.
 func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
-	if r.Env.Object.ID == "" || r.Env.Conversation == nil {
+	to, ok := streamOf(r.Env)
+	if !ok || r.Env.Conversation == nil {
 		return nil
 	}
 	tx, err := e.pool.Begin(ctx)
@@ -181,7 +184,7 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 	if err != nil {
 		return err
 	}
-	if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "message", m); err != nil {
+	if _, err := to.append(ctx, tx, "message", m); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -189,20 +192,20 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 
 // closeAnswer ends an answer the run left running: done after a run that finished without answering,
 // failed after one that broke. It is part of the transaction that ends the run.
-func closeAnswer(ctx context.Context, tx pgx.Tx, objectID, runID uuid.UUID, status string) error {
-	to := "failed"
+func closeAnswer(ctx context.Context, tx pgx.Tx, to stream, runID uuid.UUID, status string) error {
+	end := "failed"
 	if status == StatusOK {
-		to = "done"
+		end = "done"
 	}
 	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET status = $2
-		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, to))
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, end))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
 	if err != nil {
 		return err
 	}
-	_, err = appendEvent(ctx, tx, objectID, "message", m)
+	_, err = to.append(ctx, tx, "message", m)
 	return err
 }
 

@@ -149,7 +149,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 	if err := writeAudit(ctx, tx, who, audit.ObjectRun, o.ID.String(), map[string]any{"scenario": scenario, "rev": rev, "run_id": id}); err != nil {
 		return "", err
 	}
-	if err := runEvent(ctx, tx, o.ID, id, "", scenario, "accepted", "", ""); err != nil {
+	if err := runEvent(ctx, tx, objectStream(o.ID), id, "", scenario, "accepted", "", ""); err != nil {
 		return "", err
 	}
 	if _, err := e.client.InsertTx(ctx, tx, stepArgs{RunID: id.String(), Org: org}, nil); err != nil {

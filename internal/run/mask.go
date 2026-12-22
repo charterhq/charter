@@ -24,7 +24,7 @@ func (e *Engine) maskEnvelope(ctx context.Context, env Envelope) Envelope {
 		return env
 	}
 	// Intake is not in JSON: who hands the run in is not text to mask, and a round trip would lose it.
-	out.Intake = env.Intake
+	out.Intake, out.open = env.Intake, env.open
 	return out
 }
 

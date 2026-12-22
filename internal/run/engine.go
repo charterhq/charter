@@ -369,6 +369,11 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	if err != nil {
 		return "", false, err
 	}
+	if env.open != nil {
+		if err := env.open(ctx, tx); err != nil {
+			return "", false, err
+		}
+	}
 
 	id := uuid.New()
 	org, err := insertRun(ctx, tx, newRun{ID: id, VersionID: versionID, Agent: agent, Scenario: scenario, Env: env,
@@ -382,7 +387,7 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		}
 	}
 	if oid := objectID(env); oid != nil && byKey {
-		if err := runEvent(ctx, tx, *oid, id, "", scenario, "accepted", "", ""); err != nil {
+		if err := runEvent(ctx, tx, objectStream(*oid), id, "", scenario, "accepted", "", ""); err != nil {
 			return "", false, err
 		}
 	}
@@ -535,6 +540,9 @@ func applyConnection(cv ConnVersion, agent, scenario string, env *Envelope) erro
 			env.Reply = &driver.Target{Channel: c.Channels["reply"]}
 		}
 	}
+	if env.Talk {
+		env.Reply = nil // what a person says in the UI is not told in the chat of the team
+	}
 	return nil
 }
 
@@ -655,6 +663,12 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 	}
 	delivery := m.MessageID
 	if obj.ID == "" {
+		// a conversation of the UI is not continued through a channel, whoever knows its id
+		if ours, err := e.uiConversation(ctx, m.Conversation); err != nil {
+			return "", false, err
+		} else if ours {
+			return "", false, ErrAgentNotFound
+		}
 		obj = Object{Key: m.Conversation}
 	} else {
 		delivery = m.Conversation + ":" + m.MessageID // a client's message ID is unique within its conversation
@@ -1084,14 +1098,14 @@ func insertRun(ctx context.Context, tx pgx.Tx, n newRun) (uuid.UUID, error) {
 	if err := tx.QueryRow(ctx, `
 		INSERT INTO runs (id, agent_version_id, agent, scenario, connection, envelope, object_key, idempotency_key,
 		                  state, received_at, object_id, trigger_type, shadow, accepted_token, accepted_account,
-		                  steps, state_changed_at, outcomes_declared, trace_id)
+		                  steps, state_changed_at, outcomes_declared, trace_id, conversation_id)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, 0, now(),
 		        coalesce((SELECT jsonb_array_length(package -> 'scenarios' -> $4::text -> 'outcomes') > 0
-		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false), $16)
+		                  FROM agent_versions WHERE id = $2 AND jsonb_typeof(package -> 'scenarios' -> $4::text -> 'outcomes') = 'array'), false), $16, $17)
 		RETURNING org_id`,
 		n.ID, n.VersionID, n.Agent, n.Scenario, n.Env.Connection, n.EnvJSON, n.Env.Object.Key, n.IdemKey,
 		Accepted, n.Env.ReceivedAt, n.ObjectID, n.Env.Trigger.Type, n.Env.Shadow, acceptedToken(n.Env.Intake), acceptedAccount(n.Env.Intake),
-		n.Env.Trace.TraceID).Scan(&org); err != nil {
+		n.Env.Trace.TraceID, talkID(n.Env)).Scan(&org); err != nil {
 		return uuid.Nil, err
 	}
 	_, err := tx.Exec(ctx, `
@@ -1112,21 +1126,27 @@ func objectID(env Envelope) *uuid.UUID {
 	return &id
 }
 
-// runStateEvent tells the object's stream that a run about it is working, waits for people or is done.
+// runStateEvent tells the stream of the object or the talk that a run of it is working, waits for people or is done.
 func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, to State) error {
 	state := map[State]string{Preparing: "running", Approving: "waiting", Done: "done"}[to]
 	if state == "" {
 		return nil
 	}
-	var obj *uuid.UUID
+	var obj, talk *uuid.UUID
 	var status, errText string
 	var env []byte
 	var runScenario string
-	if err := tx.QueryRow(ctx, `SELECT object_id, status, error, envelope, scenario FROM runs WHERE id = $1`, runID).
-		Scan(&obj, &status, &errText, &env, &runScenario); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT object_id, conversation_id, status, error, envelope, scenario FROM runs WHERE id = $1`, runID).
+		Scan(&obj, &talk, &status, &errText, &env, &runScenario); err != nil {
 		return err
 	}
-	if obj == nil {
+	var follow stream
+	switch {
+	case obj != nil:
+		follow = objectStream(*obj)
+	case talk != nil:
+		follow = stream{id: *talk, talk: true}
+	default:
 		return nil
 	}
 	conv, scenario := "", ""
@@ -1139,10 +1159,10 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 	}
 	if state != "done" {
 		status, errText = "", ""
-	} else if err := closeAnswer(ctx, tx, *obj, runID, status); err != nil {
+	} else if err := closeAnswer(ctx, tx, follow, runID, status); err != nil {
 		return err
 	}
-	return runEvent(ctx, tx, *obj, runID, conv, scenario, state, status, errText)
+	return runEvent(ctx, tx, follow, runID, conv, scenario, state, status, errText)
 }
 
 // minLevel drops records below a level.
@@ -1163,16 +1183,28 @@ func (m minLevel) WithGroup(n string) slog.Handler { return minLevel{h: m.h.With
 // ErrWaitNotFound means there is no such wait.
 var ErrWaitNotFound = errors.New("wait not found")
 
-// WaitTarget is the agent of the run a wait belongs to and the object the run is about, nil without
-// one: who may see the wait is decided by them, before its state.
-func (e *Engine) WaitTarget(ctx context.Context, waitID string) (agent string, object *string, err error) {
+// WaitOf is what a wait belongs to: who may see it is decided by them, before its state.
+type WaitOf struct {
+	Agent string
+	// Object is the object the run is about, nil without one; Author the person of its talk, uuid.Nil without.
+	Object *string
+	Author uuid.UUID
+}
+
+// WaitTarget is what wait waitID belongs to.
+func (e *Engine) WaitTarget(ctx context.Context, waitID string) (WaitOf, error) {
+	var w WaitOf
 	if _, err := uuid.Parse(waitID); err != nil {
-		return "", nil, ErrWaitNotFound
+		return w, ErrWaitNotFound
 	}
-	err = e.pool.QueryRow(ctx, `SELECT r.agent, r.object_id::text FROM waits w JOIN runs r ON r.id = w.run_id WHERE w.id = $1`,
-		waitID).Scan(&agent, &object)
+	var author *uuid.UUID
+	err := e.pool.QueryRow(ctx, `SELECT r.agent, r.object_id::text, c.account_id FROM waits w JOIN runs r ON r.id = w.run_id
+		LEFT JOIN conversations c ON c.id = r.conversation_id WHERE w.id = $1`, waitID).Scan(&w.Agent, &w.Object, &author)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", nil, ErrWaitNotFound
+		return w, ErrWaitNotFound
 	}
-	return agent, object, err
+	if author != nil {
+		w.Author = *author
+	}
+	return w, err
 }

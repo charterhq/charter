@@ -115,12 +115,33 @@ func (s *Scoped) Detail(ctx context.Context, id string, since *time.Time) (Detai
 	if err := s.visible(ctx, id); err != nil {
 		return Detail{}, err
 	}
-	return s.j.detail(ctx, id, since)
+	return s.j.detail(ctx, s.scope, id, since)
+}
+
+// ErrContentClosed means the run is of a talk of another person: the scope sees the run, not what was said.
+var ErrContentClosed = errors.New("the run answers in a conversation of another person: what was said there is not shown")
+
+// open is visible for a read of what was said in the run.
+func (s *Scoped) open(ctx context.Context, id string) error {
+	if err := s.visible(ctx, id); err != nil {
+		return err
+	}
+	return s.j.read(ctx, func(tx pgx.Tx) error {
+		a := access.Args{id}
+		var ok bool
+		if err := tx.QueryRow(ctx, `SELECT `+access.RunOpen("r", a.Arg, s.scope)+` FROM runs r WHERE r.id = $1::uuid`, a...).Scan(&ok); err != nil {
+			return err
+		}
+		if !ok {
+			return ErrContentClosed
+		}
+		return nil
+	})
 }
 
 // Body is the body of a step of a run the scope sees; the read goes to the audit.
 func (s *Scoped) Body(ctx context.Context, actor audit.Actor, id string, seq int64) (Body, error) {
-	if err := s.visible(ctx, id); err != nil {
+	if err := s.open(ctx, id); err != nil {
 		return Body{}, err
 	}
 	return s.j.body(ctx, actor, id, seq)
@@ -128,7 +149,7 @@ func (s *Scoped) Body(ctx context.Context, actor audit.Actor, id string, seq int
 
 // Context is what a model call of a run the scope sees saw; the read goes to the audit.
 func (s *Scoped) Context(ctx context.Context, actor audit.Actor, id string, seq int64) (CallContext, error) {
-	if err := s.visible(ctx, id); err != nil {
+	if err := s.open(ctx, id); err != nil {
 		return CallContext{}, err
 	}
 	return s.j.callContext(ctx, actor, id, seq)

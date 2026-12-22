@@ -291,13 +291,13 @@ func (e *Engine) supersedeTransitions(ctx context.Context, tx pgx.Tx, objectID u
 // waitClosedEvent tells the object's stream how the wait of a run ended, when the run leaves the
 // approval: approved, rejected, expired, superseded or cancelled, and by whom.
 func waitClosedEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
-	var obj *uuid.UUID
+	var obj, talk *uuid.UUID
 	var waitID, state, by, scenario string
 	err := tx.QueryRow(ctx, `
-		SELECT r.object_id, w.id::text, w.state, coalesce(w.resolved_by, ''), r.scenario
+		SELECT r.object_id, r.conversation_id, w.id::text, w.state, coalesce(w.resolved_by, ''), r.scenario
 		FROM waits w JOIN runs r ON r.id = w.run_id WHERE w.run_id = $1 ORDER BY w.created_at DESC LIMIT 1`, runID).
-		Scan(&obj, &waitID, &state, &by, &scenario)
-	if errors.Is(err, pgx.ErrNoRows) || err == nil && (obj == nil || !strings.HasPrefix(scenario, TransitionPrefix)) {
+		Scan(&obj, &talk, &waitID, &state, &by, &scenario)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && talk == nil && (obj == nil || !strings.HasPrefix(scenario, TransitionPrefix)) {
 		return nil
 	}
 	if err != nil {
@@ -307,7 +307,13 @@ func waitClosedEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
 	if by == "superseded" {
 		reason, by = "superseded", ""
 	}
-	_, err = appendEvent(ctx, tx, *obj, "wait.closed", map[string]any{"wait_id": waitID, "run_id": runID.String(),
+	var to stream
+	if talk != nil {
+		to = stream{id: *talk, talk: true}
+	} else {
+		to = objectStream(*obj)
+	}
+	_, err = to.append(ctx, tx, "wait.closed", map[string]any{"wait_id": waitID, "run_id": runID.String(),
 		"decision": reason, "by": by})
 	return err
 }

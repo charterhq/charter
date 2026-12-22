@@ -190,6 +190,10 @@ func (r runRow) target() driver.Target {
 	return driver.Target{}
 }
 
+// quiet says the run writes to no channel: neither its answer nor a question to people. The driver of a
+// channel may have a default place, so an empty target is not enough.
+func (r runRow) quiet() bool { return r.Env.Talk }
+
 // outcome of a step: where the run goes next and what to write with the transition.
 type outcome struct {
 	next    State
@@ -488,6 +492,9 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			text := answerText(m.Text, r.Output)
 			out.apply = func(ctx context.Context, tx pgx.Tx) error { return saveAgentMessage(ctx, tx, r, text) }
 		}
+		if r.quiet() {
+			return out, nil // people read the answer where they asked
+		}
 		if r.Env.Shadow && r.Env.Reply == nil {
 			return out, nil // shadow without a shadow channel: journal only
 		}
@@ -783,7 +790,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		} else if d != nil {
 			return outcome{next: Recording, status: StatusSuspended, errText: d.Error()}, nil
 		}
-		if r.Scn.Transition == nil {
+		if r.Scn.Transition == nil && !r.quiet() {
 			// people answer in a chat: without one nobody could, so no draft and no wait
 			m := driver.Message{Identities: r.Identities, Target: r.target()}
 			var nc *driver.ErrNotConfigured
@@ -850,11 +857,22 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 				return outcome{}, err
 			}
 		}
+		if r.quiet() {
+			to, _ := streamOf(r.Env)
+			if _, err := to.append(ctx, tx, "wait.opened", WaitView{ID: waitID.String(), RunID: r.ID.String(), Tool: r.Scn.Action,
+				Action: e.mask.In(ctx).JSON(args), Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID,
+				Distinct: r.Scn.Approval.DistinctApprover}); err != nil {
+				return outcome{}, err
+			}
+		}
 		if err := tx.Commit(ctx); err != nil {
 			return outcome{}, err
 		}
 	case err != nil:
 		return outcome{}, err
+	}
+	if r.quiet() {
+		return outcome{stay: true}, nil // people answer in the talk, no channel is asked
 	}
 	var action json.RawMessage
 	if err := e.pool.QueryRow(ctx, `SELECT action FROM drafts WHERE id = $1`, draftID).Scan(&action); err != nil {
@@ -1004,9 +1022,10 @@ type shadowActs interface {
 }
 
 // actsInShadow says whether the action of a run in shadow runs: its access has in_shadow, the scenario
-// asks no person, and the platform granted the connection its shadow – one without a grant never acts.
+// asks no person, and the platform granted the connection its shadow – one without a grant never acts. A
+// talk in shadow never does: it says so to the person.
 func (e *Engine) actsInShadow(ctx context.Context, r runRow) (bool, error) {
-	if r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
+	if r.quiet() || r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
 		return false, nil
 	}
 	p, ok := e.drv.Tools.(shadowActs)

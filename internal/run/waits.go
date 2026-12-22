@@ -11,26 +11,30 @@ import (
 
 // approverRole is the condition that the account in param has a role on the object of run r that may
 // answer its wait: a member with a role from the approvers of the scenario of version v, an owner by
-// default. One fragment for resolve and the list of waits (spec 012, FR-021): what the list shows is
+// default; the person of a talk is its owner. One fragment for resolve and the list of waits (spec 012, FR-021): what the list shows is
 // what an answer lets through.
 func approverRole(param string) string {
-	return `EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.account_id = ` + param + `
+	return `(EXISTS (SELECT 1 FROM object_members m WHERE m.object_id = r.object_id AND m.account_id = ` + param + `
 		               AND m.role IN (SELECT jsonb_array_elements_text(coalesce(
-		                   v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]'))))`
+		                   v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]'))))
+		       OR EXISTS (SELECT 1 FROM conversations tc WHERE tc.id = r.conversation_id AND tc.account_id = ` + param + `
+		               AND coalesce(v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]') ? 'owner'))`
 }
 
 // WaitRow is an open wait as the section "Agents" lists it (contracts/api.md, GET /v1/waits).
 type WaitRow struct {
-	ID        string      `json:"id"`
-	As        string      `json:"as"` // platform, owner or member: why the caller may answer it
-	Agent     WaitAgent   `json:"agent"`
-	Scenario  string      `json:"scenario"`
-	Kind      string      `json:"kind"` // transition or action
-	Label     string      `json:"label"`
-	Object    *WaitObject `json:"object"`
-	RunID     string      `json:"run_id,omitempty"`
-	Initiator string      `json:"initiator"`
-	Since     time.Time   `json:"since"`
+	ID       string      `json:"id"`
+	As       string      `json:"as"` // platform, owner, author (of a talk) or member: why the caller may answer it
+	Agent    WaitAgent   `json:"agent"`
+	Scenario string      `json:"scenario"`
+	Kind     string      `json:"kind"` // transition or action
+	Label    string      `json:"label"`
+	Object   *WaitObject `json:"object"`
+	// Talk is the talk of the caller the wait is in.
+	Talk      string    `json:"conversation,omitempty"`
+	RunID     string    `json:"run_id,omitempty"`
+	Initiator string    `json:"initiator"`
+	Since     time.Time `json:"since"`
 
 	version uuid.UUID
 }
@@ -81,7 +85,8 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 	rows, err := q.Query(ctx, `
 		SELECT w.id::text, w.created_at, r.id::text, r.agent, a.alias, a.color, r.scenario, r.agent_version_id, d.initiator,
 		       o.id::text, o.title, o.stage,
-		       CASE WHEN $1 THEN 'platform' WHEN a.owner_id = $2 THEN 'owner' ELSE 'member' END,
+		       CASE WHEN $1 THEN 'platform' WHEN a.owner_id = $2 THEN 'owner' WHEN r.conversation_id IS NOT NULL THEN 'author' ELSE 'member' END,
+		       coalesce((SELECT c.id::text FROM conversations c WHERE c.id = r.conversation_id AND c.account_id = $2), ''),
 		       count(*) OVER ()
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
@@ -106,7 +111,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		var w WaitRow
 		var objID, title, stage *string
 		err := row.Scan(&w.ID, &w.Since, &w.RunID, &w.Agent.Name, &w.Agent.Alias, &w.Agent.Color, &w.Scenario, &w.version, &w.Initiator,
-			&objID, &title, &stage, &w.As, &total)
+			&objID, &title, &stage, &w.As, &w.Talk, &total)
 		if objID != nil {
 			w.Object = &WaitObject{ID: *objID, Title: *title, Stage: *stage}
 		}
@@ -134,8 +139,8 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 			w.Kind = "transition"
 		}
 		w.Label = pkgs[w.version].ScenarioLabel(w.Scenario)
-		// a member of an object of someone else's agent sees its name only (FR-052)
-		if w.As == "member" {
+		// a member of an object or a person of a talk of someone else's agent sees its name only (FR-052)
+		if w.As == "member" || w.As == "author" {
 			w.RunID, w.Agent.Alias, w.Agent.Color = "", "", ""
 		}
 	}

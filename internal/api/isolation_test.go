@@ -217,6 +217,8 @@ func isolationMatrix(t *testing.T) {
 		"PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating": {"PUT", conv + "/messages/1/rating", map[string]any{"value": nil}, 0, nil, true},
 		"POST /v1/objects/{id}/conversations/{cid}/files":                {"POST", conv + "/files?name=a.txt", nil, 0, nil, true},
 		"DELETE /v1/objects/{id}":                                        {"DELETE", "/v1/objects/" + obj2["id"].(string), nil, 0, nil, true},
+		"POST /v1/agents/{name}/conversations":                           {"POST", "/v1/agents/b-demo/conversations", map[string]any{"message_id": "m", "text": "hi"}, 409, nil, false},
+		"GET /v1/waits/{id}":                                             {"GET", "/v1/waits/" + waitID, nil, 200, nil, false},
 		"POST /v1/waits/{id}/resolve":                                    {"POST", "/v1/waits/" + missing + "/resolve", map[string]any{"decision": "reject"}, 404, nil, false},
 	}
 	// every route of the classes own and agent has a row or a slice that brings it

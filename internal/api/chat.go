@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/google/uuid"
@@ -22,11 +23,14 @@ type chatView struct {
 	Builder       *Builder               `json:"builder"`
 	Drafts        []run.ChatDraft        `json:"drafts"`
 	Conversations []run.ChatConversation `json:"conversations"`
-	Next          *string                `json:"next"`
+	// Agents are those the caller owns or may talk to, each with the place of the talk. With the first page.
+	Agents []run.TalkAgent `json:"agents"`
+	Next   *string         `json:"next"`
 }
 
 // chat: GET /v1/chat?limit=&before= – the list of the chat with agents: the drafts of the caller and
-// the conversations about them, a page of drafts at a time.
+// the conversations about them, a page of drafts at a time; with the first page the agents the caller may
+// talk to and the talks with them.
 func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	f := run.ChatFilter{Limit: 50}
@@ -46,7 +50,7 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 		}
 		f.Before = &cur
 	}
-	out := chatView{Drafts: []run.ChatDraft{}, Conversations: []run.ChatConversation{}}
+	out := chatView{Drafts: []run.ChatDraft{}, Conversations: []run.ChatConversation{}, Agents: []run.TalkAgent{}}
 	b, err := s.builderOf(r)
 	if err != nil {
 		s.objectErr(w, err)
@@ -54,33 +58,49 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	out.Builder = b
 	f.Member = who(r.Context()).Account
-	if s.Builder == nil || f.Member == uuid.Nil {
+	if f.Member == uuid.Nil {
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
-	// the drafts a person has a role on stay theirs also when the builder no longer lets them in
+	talks := []run.ChatConversation{}
+	if f.Before == nil {
+		c, sc := who(r.Context()), s.scope(r.Context())
+		if out.Agents, err = s.Engine.TalkAgents(r.Context(), sc, c.Name, c.Groups); err != nil {
+			s.objectErr(w, err)
+			return
+		}
+		if talks, err = s.Engine.Talks(r.Context(), sc); err != nil {
+			s.objectErr(w, err)
+			return
+		}
+	}
+	if s.Builder != nil {
+		if err := s.chatDrafts(r, f, &out); err != nil {
+			s.objectErr(w, err)
+			return
+		}
+	}
+	out.Conversations = append(out.Conversations, talks...)
+	writeJSON(w, http.StatusOK, out)
+}
+
+// chatDrafts puts a page of the drafts of the caller into out with the conversations about them. The
+// drafts a person has a role on stay theirs also when the builder no longer lets them in.
+func (s *Server) chatDrafts(r *http.Request, f run.ChatFilter, out *chatView) error {
 	f.Agent, f.Connection = s.Builder.Agent, s.Builder.Connection
 	limit := f.Limit
 	f.Limit++ // one more says whether there is a next page
-	if out.Drafts, out.Conversations, err = s.Engine.ChatPage(r.Context(), s.scope(r.Context()), f); err != nil {
-		s.objectErr(w, err)
-		return
+	var err error
+	if out.Drafts, out.Conversations, err = s.Engine.ChatPage(r.Context(), s.scope(r.Context()), f); err != nil || len(out.Drafts) <= limit {
+		return err
 	}
-	if len(out.Drafts) > limit {
-		extra := out.Drafts[limit].ID
-		out.Drafts = out.Drafts[:limit]
-		talks := out.Conversations[:0]
-		for _, c := range out.Conversations {
-			if c.Object != extra {
-				talks = append(talks, c)
-			}
-		}
-		out.Conversations = talks
-		last := out.Drafts[limit-1]
-		next := encodeCursor(run.ObjectCursor{UpdatedAt: last.UpdatedAt, ID: last.ID})
-		out.Next = &next
-	}
-	writeJSON(w, http.StatusOK, out)
+	extra := out.Drafts[limit].ID
+	out.Drafts = out.Drafts[:limit]
+	out.Conversations = slices.DeleteFunc(out.Conversations, func(c run.ChatConversation) bool { return c.Object == extra })
+	last := out.Drafts[limit-1]
+	next := encodeCursor(run.ObjectCursor{UpdatedAt: last.UpdatedAt, ID: last.ID})
+	out.Next = &next
+	return nil
 }
 
 // builderOf is the builder of the installation when the caller may talk to it, nil otherwise: whoever

@@ -140,6 +140,12 @@ func (s *Server) hub() *hub {
 // else from ?after (the last_seq of the snapshot). When events the client needs are no longer kept,
 // the stream sends "reset" and ends: the client reads the snapshot again.
 func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
+	s.streamEvents(w, r, s.Engine.Events, s.objectVisible)
+}
+
+// streamEvents streams what read gives of {id} while visible says the caller may see it.
+func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request,
+	read func(ctx context.Context, id string, after int64, limit int) ([]run.Event, int64, error), visible func(ctx context.Context, id string) error) {
 	id := chi.URLParam(r, "id")
 	after, _ := strconv.ParseInt(r.URL.Query().Get("after"), 10, 64)
 	if v := r.Header.Get("Last-Event-ID"); v != "" {
@@ -168,10 +174,10 @@ func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
 	defer tick.Stop()
 	ctx := r.Context()
 	for {
-		evs, oldest, err := s.Engine.Events(ctx, id, after, 500)
+		evs, oldest, err := read(ctx, id, after, 500)
 		if err != nil {
 			if ctx.Err() == nil {
-				s.Log.Error("object events", "object", id, "err", err)
+				s.Log.Error("events", "of", id, "err", err)
 			}
 			return
 		}
@@ -202,7 +208,7 @@ func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
 		case <-wake:
 		case <-tick.C:
 			// the session or the role may have ended since the stream opened
-			if !s.stillVisible(r, id) {
+			if !s.stillVisible(r, id, visible) {
 				_, _ = fmt.Fprint(w, "event: end\ndata: {}\n\n")
 				_ = rc.Flush()
 				return
@@ -217,9 +223,9 @@ func (s *Server) objectEvents(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// stillVisible checks again that a stream's caller may see the object: a person's session is alive
-// (and its groups fresh), and the person still has a role on the object or is the platform.
-func (s *Server) stillVisible(r *http.Request, id string) bool {
+// stillVisible checks again that a stream's caller may see what it is of: a person's session is alive
+// (and its groups fresh), and visible still says yes.
+func (s *Server) stillVisible(r *http.Request, id string, visible func(ctx context.Context, id string) error) bool {
 	ctx := r.Context()
 	c := who(ctx)
 	if c.Kind == KindPerson {
@@ -233,5 +239,5 @@ func (s *Server) stillVisible(r *http.Request, id string) bool {
 		}
 		ctx = context.WithValue(ctx, ctxKey{}, c)
 	}
-	return s.objectVisible(ctx, id) == nil
+	return visible(ctx, id) == nil
 }

@@ -102,10 +102,12 @@ const (
 	DraftOpen   Action = "draft.open"
 	DraftRebase Action = "draft.rebase"
 
-	JournalBody    Action = "journal.body"
-	JournalContext Action = "journal.context"
-	ScriptsEval    Action = "scripts.eval"
-	EvalRun        Action = "eval.run"
+	// ConversationRead is an administrator reading the talk of another person with an agent.
+	ConversationRead Action = "conversation.read"
+	JournalBody      Action = "journal.body"
+	JournalContext   Action = "journal.context"
+	ScriptsEval      Action = "scripts.eval"
+	EvalRun          Action = "eval.run"
 )
 
 // Actions is every action of the log.
@@ -119,7 +121,7 @@ var Actions = []Action{
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, RunCancel,
 	DraftOpen, DraftRebase,
-	JournalBody, JournalContext, ScriptsEval, EvalRun,
+	ConversationRead, JournalBody, JournalContext, ScriptsEval, EvalRun,
 }
 
 // Actor is who acts. Name is how journals of runs and objects show it, as it was then; the audit log

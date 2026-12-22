@@ -172,6 +172,8 @@ func (s *Server) journalErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusBadRequest, "bad_limit", err.Error())
 	case errors.Is(err, journal.ErrNotFound), errors.Is(err, journal.ErrStepNotFound):
 		writeNotFound(w)
+	case errors.Is(err, journal.ErrContentClosed):
+		writeErrCode(w, http.StatusForbidden, "content_closed", err.Error())
 	case errors.Is(err, journal.ErrNotModelCall):
 		writeErrCode(w, http.StatusConflict, "not_model_call", err.Error())
 	case errors.Is(err, journal.ErrUnavailable):

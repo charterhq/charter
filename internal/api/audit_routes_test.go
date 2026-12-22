@@ -60,6 +60,12 @@ var routeAudit = map[string]any{
 	"POST /v1/objects/{id}/runs":        audit.ObjectRun,
 	"POST /v1/agents/{name}/draft":      audit.DraftOpen,
 
+	"POST /v1/agents/{name}/conversations":             "work, not administration: the run and its journal tell of it",
+	"PATCH /v1/conversations/{id}":                     "a person's own talk; an administrator reading it is audit.ConversationRead",
+	"POST /v1/conversations/{id}/messages":             "work, not administration: the run and its journal tell of it",
+	"POST /v1/conversations/{id}/stop":                 audit.RunCancel,
+	"PUT /v1/conversations/{id}/messages/{seq}/rating": "work, not administration: the journal of the run keeps the rating",
+
 	"POST /v1/objects/{id}/draft/rebase":  audit.DraftRebase,
 	"POST /v1/objects/{id}/draft/resolve": "work on an object: its stream of events keeps who decided what",
 	"POST /v1/objects/{id}/draft/reset":   "work on an object: its stream of events keeps who changed what",
