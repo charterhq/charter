@@ -70,7 +70,13 @@ func startPublisher(t *testing.T, pool *pgxpool.Pool) *run.Engine {
 
 func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *run.Engine {
 	t.Helper()
-	drv, _, _, _ := stub.Set(model)
+	eng, _ := startPublisherOn(t, pool, model)
+	return eng
+}
+
+func startPublisherOn(t *testing.T, pool *pgxpool.Pool, model *stub.Model) (*run.Engine, *stub.Channel) {
+	t.Helper()
+	drv, _, ch, _ := stub.Set(model)
 	cfg := testConfig()
 	cfg.Packages = &publish.Publisher{Pool: pool, URL: "https://charter.example.com/",
 		// the registry knows keyed-agent (access or a key by template); it cannot be read for broken-agent
@@ -95,7 +101,7 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 		defer cancel()
 		_ = eng.StopAndCancel(ctx)
 	})
-	return eng
+	return eng, ch
 }
 
 func draftWith(t *testing.T, eng *run.Engine, owner string, files []run.PublishFile) run.ObjectView {

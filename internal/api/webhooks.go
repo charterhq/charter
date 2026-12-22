@@ -110,7 +110,36 @@ func (s *Server) webhooks() *webhook.Store { return &webhook.Store{Pool: s.Pool,
 // webhookOf is the webhook a request names, of an agent the caller may change; false – answered.
 func (s *Server) webhookOf(w http.ResponseWriter, r *http.Request) (webhook.Target, bool) {
 	t := webhook.Target{Agent: chi.URLParam(r, "name"), Connection: chi.URLParam(r, "connection"), Source: chi.URLParam(r, "source")}
-	return t, s.ownAgent(w, r, t.Agent)
+	object := r.URL.Query().Get("object")
+	if object == "" {
+		return t, s.ownAgent(w, r, t.Agent)
+	}
+	var ok bool
+	t.Object, ok = s.ownDraft(w, r, object)
+	return t, ok
+}
+
+// ownDraft says whether an object is a draft of the caller: its creator or an administrator; false – answered.
+// The name of the agent in the address says nothing then: the draft may change it.
+func (s *Server) ownDraft(w http.ResponseWriter, r *http.Request, object string) (uuid.UUID, bool) {
+	id, err := uuid.Parse(object)
+	if err != nil {
+		writeNotFound(w)
+		return id, false
+	}
+	owner, err := s.Engine.DraftOwner(r.Context(), id)
+	switch {
+	case errors.Is(err, run.ErrObjectNotFound), errors.Is(err, run.ErrNoPublish):
+		writeNotFound(w)
+		return id, false
+	case err != nil:
+		s.webhookFailed(w, err)
+		return id, false
+	case !s.scope(r.Context()).Admin() && (owner == uuid.Nil || owner != who(r.Context()).Account):
+		writeNotFound(w)
+		return id, false
+	}
+	return id, true
 }
 
 // ownAgent says whether the agent is of the organization of the request and the caller sees it: its
@@ -140,13 +169,13 @@ func (s *Server) webhookURL(id uuid.UUID) string {
 
 // listWebhooks lists the webhooks of an agent with their states.
 //
-//	GET /v1/agents/{name}/webhooks
+//	GET /v1/agents/{name}/webhooks          of the draft of an object: ?object=<id>, here and below
 func (s *Server) listWebhooks(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
-	if !s.ownAgent(w, r, name) {
+	t, ok := s.webhookOf(w, r)
+	if !ok {
 		return
 	}
-	list, err := s.Engine.Webhooks(r.Context(), name)
+	list, err := s.Engine.Webhooks(r.Context(), t)
 	if err != nil {
 		s.webhookFailed(w, err)
 		return
@@ -319,7 +348,21 @@ func (s *Server) getWebhookEvent(w http.ResponseWriter, r *http.Request) {
 		run.WebhookEvent
 		Headers http.Header `json:"headers"`
 		Body    *string     `json:"body"`
+		// Results are the trials of the event, for the creator of the draft alone: they show what was read with
+		// their accesses.
+		Results []run.Trial `json:"results,omitempty"`
 	}{WebhookEvent: ev, Headers: h}
+	for _, id := range ev.Trials {
+		tr, err := s.Engine.TrialOf(r.Context(), id, who(r.Context()).Account)
+		if errors.Is(err, run.ErrNoTrial) {
+			continue // deleted by its age, or not the caller's
+		}
+		if err != nil {
+			s.webhookFailed(w, err)
+			return
+		}
+		res.Results = append(res.Results, tr)
+	}
 	if body != nil {
 		text := strings.ToValidUTF8(string(body), "\uFFFD")
 		res.Body = &text

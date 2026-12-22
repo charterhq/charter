@@ -71,7 +71,7 @@ func (p Package) ScenariosOf(connection string) []string {
 
 // PlaceConfirmed says whether the owner of the agent proved a channel by its code.
 func PlaceConfirmed(ctx context.Context, q Querier, agent, channel string) (bool, error) {
-	t, err := confirmedPlace(ctx, q, agent, channel)
+	t, err := confirmedPlace(ctx, q, Holder{Agent: agent}, channel)
 	return t != nil, err
 }
 

@@ -457,6 +457,26 @@ func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uu
 	return NameError(err)
 }
 
+// Compiled compiles the files for a trial (run.Packages): what a publication would store, without what only
+// a publication asks – a new number, the current base, the accesses entered.
+func (p *Publisher) Compiled(ctx context.Context, files []run.PublishFile, pub run.Publication, skills bool) (json.RawMessage, error) {
+	head, err := p.load(ctx, files, FetchNone, uuid.Nil, pub)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := registry.CheckName(ctx, p.Pool, head.Package.Agent.Metadata.Name, pub.Owner, false, p.ToolKeys); err != nil {
+		return nil, NameError(err)
+	}
+	if !skills {
+		return head.Stored, nil
+	}
+	l, err := p.load(ctx, files, FetchDry, pub.Owner, pub)
+	if err != nil {
+		return nil, err
+	}
+	return l.Stored, CheckFunctions(l.Stored, p.Scripts, p.installation(ctx).Registry.GeneratedPool() != nil)
+}
+
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
 	l, err := p.load(ctx, files, FetchDry, pub.Owner, pub)

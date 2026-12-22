@@ -71,6 +71,7 @@ func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err erro
 	stop := time.Now().Add(e.retainBudget)
 	for _, s := range []retainStep{
 		{days: e.webhookEventDays(), batch: e.retainWebhookEvents},
+		{days: e.webhookEventDays(), batch: e.retainTrials},
 		{days: 1, batch: e.retainActs},
 		{days: e.bodyRetentionDays, batch: e.retainBodies},
 		{days: e.bodyRetentionDays, batch: e.retainInstructions},
@@ -212,6 +213,17 @@ func (e *Engine) retainWebhookEvents(ctx context.Context, cutoff time.Time) (int
 	tag, err := e.pool.Exec(ctx, `
 		DELETE FROM webhook_events WHERE id IN (
 			SELECT id FROM webhook_events WHERE at < $1 ORDER BY at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
+}
+
+// retainTrials deletes trials as old as the events they go on: an input is what a system or a person sent.
+func (e *Engine) retainTrials(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM trials WHERE id IN (
+			SELECT id FROM trials WHERE created_at < $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
 	if err != nil {
 		return 0, false, err
 	}

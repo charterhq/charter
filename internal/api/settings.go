@@ -206,15 +206,27 @@ func (s *Server) settingsRefused(w http.ResponseWriter, err error) {
 	}
 }
 
+// holderOf is whose channel a request is about: the agent it names, or with ?object= the draft of one; false –
+// answered.
+func (s *Server) holderOf(w http.ResponseWriter, r *http.Request) (run.Holder, bool) {
+	name := chi.URLParam(r, "name")
+	object := r.URL.Query().Get("object")
+	if object == "" {
+		return run.Holder{Agent: name}, s.ownAgent(w, r, name)
+	}
+	id, ok := s.ownDraft(w, r, object)
+	return run.Holder{Object: id}, ok
+}
+
 // sendPlaceCode sends a code to a channel the owner wants the agent to write to.
 //
 //	POST /v1/agents/{name}/channels   {"channel": "..."}
 func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
+	h, ok := s.holderOf(w, r)
 	var req struct {
 		Channel string `json:"channel"`
 	}
-	if !s.ownAgent(w, r, name) || !readJSON(w, r, &req) {
+	if !ok || !readJSON(w, r, &req) {
 		return
 	}
 	req.Channel = strings.TrimSpace(req.Channel)
@@ -222,12 +234,12 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_channel", "channel is the id of a channel")
 		return
 	}
-	switch err := s.Engine.SendPlaceCode(r.Context(), name, req.Channel); {
+	switch err := s.Engine.SendPlaceCode(r.Context(), h, req.Channel); {
 	case errors.Is(err, run.ErrTooManyCodes):
 		w.Header().Set("Retry-After", "30")
 		writeErrCode(w, http.StatusTooManyRequests, "rate_limited", err.Error())
 	case errors.Is(err, run.ErrPlaceFailed):
-		s.Log.Warn("settings: code not delivered", "agent", name, "err", err)
+		s.Log.Warn("settings: code not delivered", "of", h.String(), "err", err)
 		writeErrCode(w, http.StatusConflict, "not_delivered", run.ErrPlaceFailed.Error()+": check the id and that the bot of the installation is there")
 	case err != nil:
 		s.settingsFailed(w, err)
@@ -240,15 +252,15 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 //
 //	POST /v1/agents/{name}/channels/confirm   {"channel": "...", "code": "123456"}
 func (s *Server) confirmPlace(w http.ResponseWriter, r *http.Request) {
-	name := chi.URLParam(r, "name")
+	h, ok := s.holderOf(w, r)
 	var req struct {
 		Channel string `json:"channel"`
 		Code    string `json:"code"`
 	}
-	if !s.ownAgent(w, r, name) || !readJSON(w, r, &req) {
+	if !ok || !readJSON(w, r, &req) {
 		return
 	}
-	switch err := s.Engine.ConfirmPlace(r.Context(), name, strings.TrimSpace(req.Channel), req.Code, actor(r.Context())); {
+	switch err := s.Engine.ConfirmPlace(r.Context(), h, strings.TrimSpace(req.Channel), req.Code, actor(r.Context())); {
 	case errors.Is(err, run.ErrBadCode):
 		writeErrCode(w, http.StatusConflict, "bad_code", err.Error())
 	case errors.Is(err, run.ErrCodeGone):

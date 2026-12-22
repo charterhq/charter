@@ -33,6 +33,14 @@ func (e *Engine) startAllowed(ctx context.Context, tx pgx.Tx, agent string) (*en
 	if err != nil {
 		return nil, err
 	}
+	return e.startAllowedAs(ctx, tx, s)
+}
+
+// startAllowedAs is startAllowed for a subject known: a trial of a draft has no agent yet.
+func (e *Engine) startAllowedAs(ctx context.Context, tx pgx.Tx, s entitlement.Subject) (*entitlement.Denied, error) {
+	if !e.points.Checks() && !e.points.Holds() {
+		return nil, nil
+	}
 	// an organization read only or stopped starts nothing new; the state is the first reason
 	if st := e.points.OrgState(ctx, s.Org); st.State != entitlement.Active {
 		return &entitlement.Denied{Entitlement: entitlement.RunsStart.String(), Reason: "org_state", Source: st.Source, State: st.State}, nil

@@ -24,8 +24,12 @@ type EvalOptions struct {
 	Catalog      string
 	// Scope is who runs the case: the catalog names the agents it sees and those of the service account.
 	Scope access.Scope
+	// area is what the catalog names in a trial, which has an owner and no caller; nil – what Scope sees.
+	area *catalogArea
 	// Version names the package in the calls of its scripts: eval:<digest of the package>.
 	Version string
+	// TrialOwner is driver.ToolScope.TrialOwner: the creator of the draft the evaluation goes on.
+	TrialOwner string
 	// OnScript hears every call of a package script the model makes: an evaluation has no journal, the
 	// caller keeps the trace (the audit).
 	OnScript func(ctx context.Context, f driver.ScriptFunction)
@@ -87,7 +91,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			version = "eval"
 		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax})
+			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}
@@ -113,7 +117,11 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.Input = input
 	}
 	runParams := evalParams(scn, conn, params)
-	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()})
+	area := catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()}
+	if opts.area != nil {
+		area = *opts.area
+	}
+	prompt, err := e.evalPrompt(ctx, scn, conn, params, opts.Catalog, area)
 	if err != nil {
 		return res, err
 	}

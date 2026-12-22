@@ -211,7 +211,7 @@ func (s *Service) limits(l driver.ScriptLimits) (out runnerproto.Limits, clamped
 
 // Call queues a call and waits for its end (tools.Scripts).
 func (s *Service) Call(ctx context.Context, sc driver.ToolScope, fn driver.ScriptFunction, args json.RawMessage, inputs []tools.ScriptInput) (tools.ScriptOutcome, error) {
-	return s.call(ctx, sc, fn, args, how{inputs: inputs})
+	return s.call(ctx, sc, fn, args, how{inputs: inputs, trialOwner: sc.TrialOwner})
 }
 
 // Trial calls a function of an integration of a draft a model wrote (spec 019, П6): the agent may not be

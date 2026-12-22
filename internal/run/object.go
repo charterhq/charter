@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/webhook"
 )
 
 // Errors of object calls; the API maps them to codes.
@@ -681,6 +682,11 @@ func (e *Engine) UpdateObjectAs(ctx context.Context, id string, u ObjectUpdate, 
 		if _, err := tx.Exec(ctx, `UPDATE objects SET archived_at = CASE WHEN $2 THEN coalesce(archived_at, now()) END WHERE id = $1`,
 			o.ID, *u.Archived); err != nil {
 			return ObjectView{}, err
+		}
+		if *u.Archived {
+			if err := webhook.RevokeDraft(ctx, tx, o.ID, who); err != nil {
+				return ObjectView{}, err
+			}
 		}
 		data["archived"] = *u.Archived
 	}

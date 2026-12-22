@@ -195,6 +195,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	river.AddWorker(workers, &scheduleWorker{e: e})
 	river.AddWorker(workers, &objectCleanupWorker{e: e})
 	river.AddWorker(workers, &webhookWorker{e: e})
+	river.AddWorker(workers, &trialWorker{e: e})
 	river.AddWorker(workers, &canaryTickWorker{e: e})
 	river.AddWorker(workers, &canaryWorker{e: e})
 

@@ -100,8 +100,8 @@ func (e *Engine) FindWebhook(ctx context.Context, id uuid.UUID) (context.Context
 	w := Webhook{ID: id}
 	var org uuid.UUID
 	err := e.pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `
-		SELECT org_id, agent, connection, source, key_mode, key_hash FROM webhooks WHERE id = $1 AND key_mode IS NOT NULL`, id).
-		Scan(&org, &w.Agent, &w.Connection, &w.Source, &w.Mode, &w.Hash)
+		SELECT org_id, coalesce(agent, ''), coalesce(object_id, '00000000-0000-0000-0000-000000000000'), connection, source, key_mode, key_hash FROM webhooks WHERE id = $1 AND key_mode IS NOT NULL`, id).
+		Scan(&org, &w.Agent, &w.Object, &w.Connection, &w.Source, &w.Mode, &w.Hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ctx, Webhook{}, ErrAgentNotFound
 	}

@@ -37,6 +37,8 @@ const (
 	// caused; so many of them in a row are held
 	loopWindow = 2 * time.Minute
 	loopMax    = 10
+	// webhookTrialMax is how many events of a webhook of a draft are tried a day: each spends the model
+	webhookTrialMax = 20
 
 	webhookDetailMax = 500
 )
@@ -48,6 +50,9 @@ const (
 	EventFiltered  = "filtered"
 	EventRejected  = "rejected"
 	EventHeld      = "held"
+	// of a draft: the event was tried, or kept for the one who writes the draft while it does not load
+	EventTrial  = "trial"
+	EventSample = "sample"
 )
 
 // Reasons of an event that started nothing.
@@ -73,16 +78,18 @@ var (
 	ErrBodyGone = errors.New("the body of the event is not kept any more")
 )
 
-// Webhook is an address that takes events of one source of an agent, as its key says.
+// Webhook is an address that takes events of one source of an agent, or of the draft Object of one, as its
+// key says.
 type Webhook struct {
 	ID                        uuid.UUID
 	Agent, Connection, Source string
+	Object                    uuid.UUID
 	Mode                      string
 	Hash                      []byte
 }
 
 func (w Webhook) target() webhook.Target {
-	return webhook.Target{Agent: w.Agent, Connection: w.Connection, Source: w.Source}
+	return webhook.Target{Agent: w.Agent, Object: w.Object, Connection: w.Connection, Source: w.Source}
 }
 
 // EventResult is what became of an event.
@@ -104,7 +111,13 @@ type taken struct {
 	requestID    *string
 	by           *uuid.UUID
 	countStarted bool
+	// trials are the scenarios of a draft the event is tried on, then what was started
+	scenarios []string
+	trials    []uuid.UUID
 }
+
+// goes says the event is to start something: runs, or trials of a draft.
+func (t *taken) goes() bool { return t.Outcome == EventAccepted || t.Outcome == EventTrial }
 
 func (t *taken) end(outcome, reason, detail string) {
 	t.Outcome, t.Reason = outcome, reason
@@ -146,9 +159,9 @@ func (e *Engine) TakeEvent(ctx context.Context, w Webhook, h http.Header, body [
 			_, err := tx.Exec(ctx, `UPDATE webhooks SET dropped_at = now() WHERE id = $1`, w.ID)
 			return err
 		}
-		if t.Outcome == EventAccepted && t.event.DeliveryID != "" {
+		if t.goes() && t.event.DeliveryID != "" {
 			var seen bool
-			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = $1 AND delivery_id = $2 AND outcome = 'accepted')`,
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM webhook_events WHERE webhook_id = $1 AND delivery_id = $2 AND outcome IN ('accepted', 'trial'))`,
 				w.ID, t.event.DeliveryID).Scan(&seen); err != nil {
 				return err
 			}
@@ -169,6 +182,9 @@ func (e *Engine) TakeEvent(ctx context.Context, w Webhook, h http.Header, body [
 			if chain >= loopMax {
 				t.end(EventHeld, ReasonLoop, "")
 			}
+		}
+		if err := e.tryEvent(ctx, tx, w, t); err != nil {
+			return err
 		}
 		return e.keepEvent(ctx, tx, w, t)
 	})
@@ -192,6 +208,9 @@ func (e *Engine) read(ctx context.Context, w Webhook, t *taken) error {
 			t.body = []byte(e.mask.In(ctx).String(string(t.body)))
 		}
 	}
+	if w.Object != uuid.Nil {
+		return e.readDraft(ctx, w, t)
+	}
 	cv, scenarios, ct, err := e.webhookRoute(ctx, w)
 	if err != nil {
 		return err
@@ -201,8 +220,82 @@ func (e *Engine) read(ctx context.Context, w Webhook, t *taken) error {
 		t.end(EventRejected, ReasonUnused, "")
 		return nil
 	}
+	if err := e.readFor(cv.Package, scenarios, ct, t); err != nil || t.Outcome != "" {
+		return err
+	}
+	reason, err := e.webhookHeld(ctx, w, cv)
+	if err != nil {
+		return err
+	}
+	if reason != "" {
+		t.end(EventHeld, reason, "")
+		return nil
+	}
+	t.end(EventAccepted, "", "")
+	return nil
+}
+
+// readDraft is read for the draft of an object, as its files are now.
+func (e *Engine) readDraft(ctx context.Context, w Webhook, t *taken) error {
+	t.keep = true
+	d, err := e.draftPackage(ctx, w.Object, false)
+	var broken *trialFailure
+	if errors.As(err, &broken) {
+		t.end(EventSample, "", broken.detail)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	scenarios, ct := eventRoute(d.Package, w.Connection, w.Source)
+	if len(scenarios) == 0 {
+		t.end(EventRejected, ReasonUnused, "")
+		return nil
+	}
+	if err := e.readFor(d.Package, scenarios, ct, t); err != nil || t.Outcome != "" {
+		return err
+	}
+	t.scenarios = scenarios
+	t.end(EventTrial, "", "")
+	return nil
+}
+
+// tryEvent starts the trials of an event of a draft, within the number a day takes. One a person runs again is
+// neither held by the number nor counted: they sit and wait for its answer.
+func (e *Engine) tryEvent(ctx context.Context, tx pgx.Tx, w Webhook, t *taken) error {
+	if t.Outcome != EventTrial {
+		return nil
+	}
+	var today int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM webhook_events WHERE webhook_id = $1 AND outcome = 'trial' AND request_id IS NULL AND at > now() - interval '1 day'`, w.ID).Scan(&today); err != nil {
+		return err
+	}
+	if today >= webhookTrialMax && t.requestID == nil {
+		t.end(EventHeld, ReasonLimit, "")
+		return nil
+	}
+	for _, name := range t.scenarios {
+		id, err := e.StartTrial(ctx, tx, TrialRequest{Object: w.Object, Connection: w.Connection, Scenario: name, Input: t.event.Input, Event: true})
+		var denied *entitlement.Denied
+		if errors.As(err, &denied) {
+			if len(t.trials) == 0 {
+				t.end(EventHeld, ReasonEntitled, denied.Error())
+			}
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		t.trials = append(t.trials, id)
+	}
+	return nil
+}
+
+// readFor maps the event and checks it against the scenarios it would start: t.Outcome is set when it starts
+// none.
+func (e *Engine) readFor(p Package, scenarios []string, ct ConnectionTrigger, t *taken) error {
 	// a package that keeps no bodies in the journal keeps none here
-	t.keep = !slices.ContainsFunc(scenarios, func(n string) bool { return cv.Package.Scenarios[n].NoJournalBodies })
+	t.keep = !slices.ContainsFunc(scenarios, func(n string) bool { return p.Scenarios[n].NoJournalBodies })
 	if err := e.mapEvent(t, ct); err != nil {
 		return err
 	}
@@ -210,7 +303,7 @@ func (e *Engine) read(ctx context.Context, w Webhook, t *taken) error {
 		return nil
 	}
 	for _, name := range scenarios {
-		scn := cv.Package.Scenarios[name]
+		scn := p.Scenarios[name]
 		if ByObjectKey(scn, Envelope{Trigger: Trigger{Type: "event"}}) {
 			// the core makes the input of such a scenario around the event and checks it in the run
 			if !usableObjectKey(t.event.ObjectKey) {
@@ -227,15 +320,6 @@ func (e *Engine) read(ctx context.Context, w Webhook, t *taken) error {
 			return nil
 		}
 	}
-	reason, err := e.webhookHeld(ctx, w, cv)
-	if err != nil {
-		return err
-	}
-	if reason != "" {
-		t.end(EventHeld, reason, "")
-		return nil
-	}
-	t.end(EventAccepted, "", "")
 	return nil
 }
 
@@ -249,18 +333,24 @@ func (e *Engine) webhookRoute(ctx context.Context, w Webhook) (ConnVersion, []st
 	if err != nil {
 		return cv, nil, ConnectionTrigger{}, err
 	}
-	c := cv.Package.Connections[w.Connection]
-	ct, bound := c.Triggers[w.Source]
+	out, ct := eventRoute(cv.Package, w.Connection, w.Source)
+	return cv, out, ct, nil
+}
+
+// eventRoute is the scenarios a source of a package starts by events taken as a system sends them.
+func eventRoute(p Package, connection, source string) ([]string, ConnectionTrigger) {
+	c := p.Connections[connection]
+	ct, bound := c.Triggers[source]
 	if !bound || !takesBody(ct) {
-		return cv, nil, ct, nil
+		return nil, ct
 	}
 	var out []string
 	for _, s := range c.Scenarios {
-		if slices.ContainsFunc(cv.Package.Scenarios[s].Triggers, func(t Trigger) bool { return t.Type == "event" && t.Source == w.Source }) {
+		if slices.ContainsFunc(p.Scenarios[s].Triggers, func(t Trigger) bool { return t.Type == "event" && t.Source == source }) {
 			out = append(out, s)
 		}
 	}
-	return cv, out, ct, nil
+	return out, ct
 }
 
 // takesBody says whether a source takes a body as a system sends it: another receiver is a format of a
@@ -336,10 +426,10 @@ func (e *Engine) keepEvent(ctx context.Context, tx pgx.Tx, w Webhook, t *taken) 
 		sender = strings.ToValidUTF8(sender[:200], "")
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO webhook_events
-			(id, webhook_id, outcome, reason, detail, object_key, delivery_id, sender, headers, body, body_bytes, input, processed_at, replay_of, request_id, by_account)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)`,
+			(id, webhook_id, outcome, reason, detail, object_key, delivery_id, sender, headers, body, body_bytes, input, processed_at, replay_of, request_id, by_account, trial_ids)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
 		t.ID, w.ID, t.Outcome, t.Reason, t.detail, t.event.ObjectKey, t.event.DeliveryID, sender, headers, body, len(t.body), input,
-		processed, t.replayOf, t.requestID, t.by); err != nil {
+		processed, t.replayOf, t.requestID, t.by, append([]uuid.UUID{}, t.trials...)); err != nil {
 		return err
 	}
 	if body != nil {
@@ -382,7 +472,7 @@ func (wk *webhookWorker) Work(ctx context.Context, job *river.Job[webhookArgs]) 
 	var delivery, object string
 	var input []byte
 	var at time.Time
-	err := e.pool.QueryRow(ctx, `SELECT w.id, w.agent, w.connection, w.source, ev.delivery_id, ev.object_key, ev.input, ev.at
+	err := e.pool.QueryRow(ctx, `SELECT w.id, coalesce(w.agent, ''), w.connection, w.source, ev.delivery_id, ev.object_key, ev.input, ev.at
 		FROM webhook_events ev JOIN webhooks w ON w.id = ev.webhook_id WHERE ev.id = $1 AND ev.processed_at IS NULL`, job.Args.Event).
 		Scan(&w.ID, &w.Agent, &w.Connection, &w.Source, &delivery, &object, &input, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -434,7 +524,7 @@ func (wk *webhookWorker) Work(ctx context.Context, job *river.Job[webhookArgs]) 
 // ReplayEvent runs a kept event again, by the version that works now: a person asked, so the limits
 // and the count of a loop do not hold it. The same request asked twice runs it once.
 func (e *Engine) ReplayEvent(ctx context.Context, target webhook.Target, event uuid.UUID, request string, by audit.Actor) (EventResult, error) {
-	w := Webhook{Agent: target.Agent, Connection: target.Connection, Source: target.Source}
+	w := Webhook{Agent: target.Agent, Object: target.Object, Connection: target.Connection, Source: target.Source}
 	t := &taken{replayOf: &event, requestID: &request}
 	if by.Account != uuid.Nil {
 		t.by = &by.Account
@@ -442,8 +532,7 @@ func (e *Engine) ReplayEvent(ctx context.Context, target webhook.Target, event u
 	var body []byte
 	var headers http.Header
 	err := e.pool.QueryRow(ctx, `SELECT w.id, ev.body, ev.headers FROM webhook_events ev JOIN webhooks w ON w.id = ev.webhook_id
-		WHERE ev.id = $1 AND w.agent = $2 AND w.connection = $3 AND w.source = $4 AND w.org_id = charter_org()`,
-		event, target.Agent, target.Connection, target.Source).Scan(&w.ID, &body, &headers)
+		WHERE `+webhook.Row+` AND ev.id = $5`, target.Args(event)...).Scan(&w.ID, &body, &headers)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return EventResult{}, ErrNoWebhookEvent
 	}
@@ -477,6 +566,9 @@ func (e *Engine) ReplayEvent(ctx context.Context, target webhook.Target, event u
 				w.Agent, t.event.ObjectKey); err != nil {
 				return err
 			}
+		}
+		if err := e.tryEvent(ctx, tx, w, t); err != nil {
+			return err
 		}
 		if err := e.keepEvent(ctx, tx, w, t); err != nil {
 			return err

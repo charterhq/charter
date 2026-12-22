@@ -66,16 +66,18 @@ type WebhookEvent struct {
 	ObjectKey string      `json:"object_key,omitempty"`
 	Sender    string      `json:"sender,omitempty"`
 	Runs      []uuid.UUID `json:"runs"`
+	// Trials are the trials of an event of a draft.
+	Trials    []uuid.UUID `json:"trials"`
 	BodyBytes int         `json:"body_bytes"`
 	HasBody   bool        `json:"has_body"`
 	ReplayOf  *uuid.UUID  `json:"replay_of,omitempty"`
 }
 
-const eventColumns = `ev.id, ev.at, ev.outcome, ev.reason, ev.detail, ev.object_key, ev.sender, ev.run_ids, ev.body_bytes, ev.body IS NOT NULL, ev.replay_of`
+const eventColumns = `ev.id, ev.at, ev.outcome, ev.reason, ev.detail, ev.object_key, ev.sender, ev.run_ids, ev.trial_ids, ev.body_bytes, ev.body IS NOT NULL, ev.replay_of`
 
 func scanEvent(row pgx.Row, more ...any) (WebhookEvent, error) {
 	var ev WebhookEvent
-	err := row.Scan(append([]any{&ev.ID, &ev.At, &ev.Outcome, &ev.Reason, &ev.Detail, &ev.ObjectKey, &ev.Sender, &ev.Runs, &ev.BodyBytes,
+	err := row.Scan(append([]any{&ev.ID, &ev.At, &ev.Outcome, &ev.Reason, &ev.Detail, &ev.ObjectKey, &ev.Sender, &ev.Runs, &ev.Trials, &ev.BodyBytes,
 		&ev.HasBody, &ev.ReplayOf}, more...)...)
 	return ev, err
 }
@@ -83,7 +85,7 @@ func scanEvent(row pgx.Row, more ...any) (WebhookEvent, error) {
 // TakesEvents says whether the latest or the working version of the agent has the source and takes its
 // body as it is sent.
 func (e *Engine) TakesEvents(ctx context.Context, t webhook.Target) (bool, error) {
-	all, err := e.Webhooks(ctx, t.Agent)
+	all, err := e.Webhooks(ctx, t)
 	return slices.ContainsFunc(all, func(w WebhookInfo) bool {
 		return w.Connection == t.Connection && w.Source == t.Source && w.State != WebhookUnused
 	}), err
@@ -91,25 +93,59 @@ func (e *Engine) TakesEvents(ctx context.Context, t webhook.Target) (bool, error
 
 // Webhooks lists the webhooks of an agent: the event sources of its working versions, and what has a
 // key and is used no more. The caller checks that the agent may be seen.
-func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, error) {
-	states, err := e.ConnectionStates(ctx, agent)
-	if err != nil {
-		return nil, err
+//
+// Of a draft (t.Object) they are the event sources of its package that the published agent it changes does not
+// have: those keep their own. While the draft makes no package only what has a key is listed. t names the
+// agent or the draft alone.
+func (e *Engine) Webhooks(ctx context.Context, t webhook.Target) ([]WebhookInfo, error) {
+	type conn struct {
+		name string
+		p    Package
 	}
-	out := []WebhookInfo{}
-	for _, st := range states {
-		cv, err := ConnectionVersion(ctx, e.pool, agent, st.Name)
+	var conns []conn
+	taken, broken := map[string]bool{}, false
+	agent := t.Agent
+	if t.Object != uuid.Nil {
+		d, err := e.draftPackage(ctx, t.Object, false)
+		var failure *trialFailure
+		if broken = errors.As(err, &failure); err != nil && !broken {
+			return nil, err
+		}
+		if agent = d.published; agent != "" {
+			of, err := e.Webhooks(ctx, webhook.Target{Agent: agent})
+			if err != nil {
+				return nil, err
+			}
+			for _, w := range of {
+				taken[w.Connection+"/"+w.Source] = w.State != WebhookUnused
+			}
+		}
+		for _, name := range sortedNames(d.Connections) {
+			conns = append(conns, conn{name, d.Package})
+		}
+	} else {
+		states, err := e.ConnectionStates(ctx, agent)
 		if err != nil {
 			return nil, err
 		}
-		c := cv.Package.Connections[st.Name]
+		for _, st := range states {
+			cv, err := ConnectionVersion(ctx, e.pool, agent, st.Name)
+			if err != nil {
+				return nil, err
+			}
+			conns = append(conns, conn{st.Name, cv.Package})
+		}
+	}
+	out := []WebhookInfo{}
+	for _, st := range conns {
+		c := st.p.Connections[st.name]
 		for _, src := range sortedNames(c.Triggers) {
 			ct := c.Triggers[src]
-			if !takesBody(ct) || !hasTrigger(cv.Package, c, "event", src) {
+			if !takesBody(ct) || !hasTrigger(st.p, c, "event", src) || taken[st.name+"/"+src] {
 				continue
 			}
-			w := WebhookInfo{Connection: st.Name, Source: src, State: WebhookNoKey, Event: ct.Event, Warnings: []string{}}
-			_, w.InputSchema = sourceOf(cv.Package, st.Name, src)
+			w := WebhookInfo{Connection: st.name, Source: src, State: WebhookNoKey, Event: ct.Event, Warnings: []string{}}
+			_, w.InputSchema = sourceOf(st.p, st.name, src)
 			if ct.Event != nil && len(ct.Event.DeliveryID) == 0 {
 				w.Warnings = append(w.Warnings, "no_delivery_id")
 			}
@@ -119,15 +155,17 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 			out = append(out, w)
 		}
 	}
+	of, object := t.Of()
 	rows, err := e.pool.Query(ctx, `
 		SELECT w.id, w.connection, w.source, w.key_mode, coalesce(a.username, ''), w.key_set_at, w.last_used_at, w.last_refused_at, w.dropped_at,
-		       (SELECT outcome FROM webhook_events ev WHERE ev.webhook_id = w.id AND ev.at >= w.key_set_at AND ev.outcome NOT IN ('duplicate', 'filtered')
+		       (SELECT outcome FROM webhook_events ev WHERE ev.webhook_id = w.id AND ev.at >= w.key_set_at AND ev.outcome NOT IN ('duplicate', 'filtered', 'sample')
 		        ORDER BY ev.at DESC, ev.id DESC LIMIT 1),
 		       w.transferred_at IS NOT NULL,
 		       (SELECT r.agent_version_id FROM webhook_events ev JOIN runs r ON r.id = ev.run_ids[1]
 		        WHERE ev.webhook_id = w.id AND ev.at >= w.key_set_at ORDER BY ev.at DESC, ev.id DESC LIMIT 1)
 		FROM webhooks w LEFT JOIN accounts a ON a.id = w.key_set_by
-		WHERE w.agent = $1 AND w.org_id = charter_org() ORDER BY w.connection, w.source`, agent)
+		WHERE w.agent IS NOT DISTINCT FROM $1::text AND w.object_id IS NOT DISTINCT FROM $2::uuid AND w.org_id = charter_org()
+		ORDER BY w.connection, w.source`, of, object)
 	if err != nil {
 		return nil, err
 	}
@@ -148,7 +186,11 @@ func (e *Engine) Webhooks(ctx context.Context, agent string) ([]WebhookInfo, err
 			if mode == nil {
 				continue
 			}
-			out = append(out, WebhookInfo{Connection: conn, Source: src, State: WebhookUnused, Warnings: []string{}})
+			state := WebhookUnused
+			if broken {
+				state = WebhookWaiting // which sources the draft has is not known now
+			}
+			out = append(out, WebhookInfo{Connection: conn, Source: src, State: state, Warnings: []string{}})
 			i = len(out) - 1
 		}
 		w := &out[i]
@@ -221,13 +263,13 @@ func sameJSON(a, b any) bool {
 	return errX == nil && errY == nil && bytes.Equal(x, y)
 }
 
-const ofTarget = `ev.webhook_id = (SELECT id FROM webhooks WHERE agent = $1 AND connection = $2 AND source = $3 AND org_id = charter_org())`
+const ofTarget = `ev.webhook_id = (SELECT w.id FROM webhooks w WHERE ` + webhook.Row + `)`
 
 // WebhookEvents lists the events of a webhook, the latest first, those before the event named.
 func (e *Engine) WebhookEvents(ctx context.Context, t webhook.Target, before uuid.UUID, limit int) ([]WebhookEvent, error) {
 	rows, err := e.pool.Query(ctx, `SELECT `+eventColumns+` FROM webhook_events ev WHERE `+ofTarget+`
-		AND ($4 = '00000000-0000-0000-0000-000000000000'::uuid OR (ev.at, ev.id) < (SELECT at, id FROM webhook_events WHERE id = $4))
-		ORDER BY ev.at DESC, ev.id DESC LIMIT $5`, t.Agent, t.Connection, t.Source, before, limit)
+		AND ($5 = '00000000-0000-0000-0000-000000000000'::uuid OR (ev.at, ev.id) < (SELECT at, id FROM webhook_events WHERE id = $5))
+		ORDER BY ev.at DESC, ev.id DESC LIMIT $6`, t.Args(before, limit)...)
 	if err != nil {
 		return nil, err
 	}
@@ -242,8 +284,8 @@ func (e *Engine) WebhookEvents(ctx context.Context, t webhook.Target, before uui
 func (e *Engine) WebhookEventBody(ctx context.Context, t webhook.Target, id uuid.UUID, by audit.Actor) (ev WebhookEvent, h http.Header, body []byte, err error) {
 	err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 		var err error
-		ev, err = scanEvent(tx.QueryRow(ctx, `SELECT `+eventColumns+`, ev.headers, ev.body FROM webhook_events ev WHERE `+ofTarget+` AND ev.id = $4`,
-			t.Agent, t.Connection, t.Source, id), &h, &body)
+		ev, err = scanEvent(tx.QueryRow(ctx, `SELECT `+eventColumns+`, ev.headers, ev.body FROM webhook_events ev WHERE `+ofTarget+` AND ev.id = $5`,
+			t.Args(id)...), &h, &body)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoWebhookEvent
 		}
@@ -260,7 +302,7 @@ func (e *Engine) WebhookEventBody(ctx context.Context, t webhook.Target, id uuid
 func (e *Engine) ClearWebhook(ctx context.Context, t webhook.Target, by audit.Actor) error {
 	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE webhook_events ev SET body = NULL, headers = NULL, detail = '' WHERE `+ofTarget+` AND ev.body IS NOT NULL`,
-			t.Agent, t.Connection, t.Source)
+			t.Args()...)
 		if err != nil {
 			return err
 		}

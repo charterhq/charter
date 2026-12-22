@@ -115,6 +115,18 @@ func TestAccessOfDraft(t *testing.T) {
 		t.Fatalf("bob sees the draft of alice: %d", code)
 	}
 
+	// so are the webhooks of the draft (spec 026): hers, and not there for bob
+	hooks := "/v1/agents/deal-digest/webhooks"
+	if code, out := rawCall(t, e, http.MethodGet, hooks+"?object="+obj, "alice", nil); code != http.StatusOK || !strings.Contains(out, `"items"`) {
+		t.Fatalf("the webhooks of the draft: %d %s", code, out)
+	}
+	for _, c := range [][2]string{{http.MethodGet, hooks}, {http.MethodPut, hooks + "/c/s/key"}, {http.MethodDelete, hooks + "/c/s/key"}, {http.MethodGet, hooks + "/c/s/events"},
+		{http.MethodDelete, hooks + "/c/s/events"}} {
+		if code, out := rawCall(t, e, c[0], c[1]+"?object="+obj, "bob", map[string]any{"mode": "header"}); code != http.StatusNotFound || !strings.Contains(out, "not_found") {
+			t.Errorf("bob, %s %s: %d %s", c[0], c[1], code, out)
+		}
+	}
+
 	put := func(token, path, object, digest string) (int, string) {
 		return rawCall(t, e, http.MethodPut, path, token, map[string]any{"url": sys + "/deals", "fields": map[string]string{"key": crmKey},
 			"ops_digest": digest, "object": object})

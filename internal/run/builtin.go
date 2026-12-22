@@ -194,6 +194,10 @@ type Packages interface {
 	// Prepare checks the files and what the registry holds now, without writing, and says what the
 	// publication will do.
 	Prepare(ctx context.Context, files []PublishFile, p Publication) (PublishSummary, error)
+	// Compiled is the package the files make, as a publication would store it, for a trial of a draft. The
+	// name is free or the owner's: a trial reads with the accesses of the agent it is named as.
+	// Without skills those of skill sources are left out, and no git is read: enough to read an event.
+	Compiled(ctx context.Context, files []PublishFile, p Publication, skills bool) (json.RawMessage, error)
 	// Publish writes the version in tx; the result is the answer of the action with its artifacts.
 	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, p Publication) (json.RawMessage, error)
 }
@@ -288,6 +292,9 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}
 		if err := e.linkPublished(ctx, tx, objectID, res, files, d.By); err != nil {
+			return err
+		}
+		if err := e.handWebhooks(ctx, tx, objectID, res); err != nil {
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(e.mask.In(ctx).JSON(res))); err != nil {

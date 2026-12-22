@@ -89,7 +89,7 @@ func ConnectionVersion(ctx context.Context, q Querier, agent, connection string)
 	}
 	out.Mode, out.Pending = Effective(pkg, connection, out.Grant)
 	if ch := pkg.Connections[connection].Channels["shadow"]; out.Mode == EffUngranted && ch != "" {
-		if out.Place, err = confirmedPlace(ctx, q, agent, ch); err != nil {
+		if out.Place, err = confirmedPlace(ctx, q, Holder{Agent: agent}, ch); err != nil {
 			return ConnVersion{}, err
 		}
 	}

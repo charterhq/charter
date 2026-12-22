@@ -64,6 +64,7 @@ var allowed = map[string][]string{
 		"internal/run/orgstate.go",  // a stopped organization is cut in its own context
 		"internal/run/schedule.go",  // the schedules of each organization are launched in it
 		"internal/run/webhook.go",   // a job of an event works in the organization of its webhook
+		"internal/run/trials.go",    // a job of a trial works in the organization of its draft or version
 		"internal/scripts/proxy.go", // the proxy of a call writes in the organization of the call
 		"internal/testdb/testdb.go",
 		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization or of -org

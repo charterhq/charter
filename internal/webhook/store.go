@@ -20,10 +20,37 @@ const Acting = `INSERT INTO agent_acts (agent, object_key)
 	SELECT agent, object_key FROM runs WHERE id = $1 AND object_key <> ''
 	ON CONFLICT (org_id, agent, object_key) DO UPDATE SET at = now()`
 
-// Target names a webhook of an agent by what its package calls it.
-type Target struct{ Agent, Connection, Source string }
+// Target names a webhook by what the package calls it: of an agent, or with Object of the draft of one that
+// is not published yet (Agent is then only a name in the address of the API).
+type Target struct {
+	Agent, Connection, Source string
+	Object                    uuid.UUID
+}
 
-func (t Target) String() string { return "webhook:" + t.Agent + "/" + t.Connection + "/" + t.Source }
+func (t Target) String() string {
+	of := t.Agent
+	if t.Object != uuid.Nil {
+		of = "draft:" + t.Object.String()
+	}
+	return "webhook:" + of + "/" + t.Connection + "/" + t.Source
+}
+
+// Row is the condition of the row of a target over webhooks AS w, with the arguments of Args as $1–$4.
+const Row = `w.agent IS NOT DISTINCT FROM $1::text AND w.object_id IS NOT DISTINCT FROM $2::uuid AND w.connection = $3 AND w.source = $4 AND w.org_id = charter_org()`
+
+// Of are the columns agent and object_id of the target: one of them is NULL.
+func (t Target) Of() (agent *string, object *uuid.UUID) {
+	if t.Object != uuid.Nil {
+		return nil, &t.Object
+	}
+	return &t.Agent, nil
+}
+
+// Args are the arguments of Row, then more.
+func (t Target) Args(more ...any) []any {
+	agent, object := t.Of()
+	return append([]any{agent, object, t.Connection, t.Source}, more...)
+}
 
 var (
 	// ErrStale means the key is not the one the person saw: somebody has changed it since.
@@ -50,13 +77,12 @@ func (s *Store) SetKey(ctx context.Context, t Target, mode, key string, replaces
 	}
 	var id uuid.UUID
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `INSERT INTO webhooks (id, agent, connection, source) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (agent, connection, source, org_id) DO NOTHING`, uuid.New(), t.Agent, t.Connection, t.Source); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO webhooks (agent, object_id, connection, source, id) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT DO NOTHING`, t.Args(uuid.New())...); err != nil {
 			return err
 		}
 		var set *time.Time
-		if err := tx.QueryRow(ctx, `SELECT id, key_set_at FROM webhooks WHERE agent = $1 AND connection = $2 AND source = $3 AND org_id = charter_org()
-			FOR UPDATE`, t.Agent, t.Connection, t.Source).Scan(&id, &set); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT w.id, w.key_set_at FROM webhooks w WHERE `+Row+` FOR UPDATE`, t.Args()...).Scan(&id, &set); err != nil {
 			return err
 		}
 		if (set == nil) != (replaces == nil) || set != nil && !set.Equal(*replaces) {
@@ -86,9 +112,8 @@ func (s *Store) SetKey(ctx context.Context, t Target, mode, key string, replaces
 func (s *Store) RevokeKey(ctx context.Context, t Target, by audit.Actor) error {
 	return pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		var id uuid.UUID
-		err := tx.QueryRow(ctx, `UPDATE webhooks SET key_mode = NULL, key_hash = NULL, key_set_by = NULL, key_set_at = NULL
-			WHERE agent = $1 AND connection = $2 AND source = $3 AND org_id = charter_org() AND key_mode IS NOT NULL RETURNING id`,
-			t.Agent, t.Connection, t.Source).Scan(&id)
+		err := tx.QueryRow(ctx, `UPDATE webhooks w SET key_mode = NULL, key_hash = NULL, key_set_by = NULL, key_set_at = NULL
+			WHERE `+Row+` AND w.key_mode IS NOT NULL RETURNING w.id`, t.Args()...).Scan(&id)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrNoKey
 		}
@@ -112,6 +137,37 @@ func (s *Store) keepSecret(ctx context.Context, tx pgx.Tx, id uuid.UUID, mode, k
 		return err
 	}
 	_, err := tx.Exec(ctx, `UPDATE integrations_state SET values_generation = values_generation + 1`)
+	return err
+}
+
+// RevokeDraft takes away the keys of the webhooks of a draft put into the archive: nobody looks at what
+// comes there any more.
+func RevokeDraft(ctx context.Context, tx pgx.Tx, object uuid.UUID, by audit.Actor) error {
+	rows, err := tx.Query(ctx, `UPDATE webhooks SET key_mode = NULL, key_hash = NULL, key_set_by = NULL, key_set_at = NULL
+		WHERE object_id = $1 AND org_id = charter_org() AND key_mode IS NOT NULL RETURNING id, connection, source`, object)
+	if err != nil {
+		return err
+	}
+	type gone struct {
+		id uuid.UUID
+		t  Target
+	}
+	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (gone, error) {
+		g := gone{t: Target{Object: object}}
+		return g, r.Scan(&g.id, &g.t.Connection, &g.t.Source)
+	})
+	if err != nil || len(all) == 0 {
+		return err
+	}
+	for _, g := range all {
+		if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name = $1`, SecretPrefix+g.id.String()); err != nil {
+			return err
+		}
+		if err := audit.Write(ctx, tx, by.Entry(audit.WebhookKeyRevoke, g.t.String(), nil)); err != nil {
+			return err
+		}
+	}
+	_, err = tx.Exec(ctx, `UPDATE integrations_state SET values_generation = values_generation + 1`)
 	return err
 }
 

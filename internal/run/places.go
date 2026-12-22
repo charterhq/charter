@@ -18,13 +18,46 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 )
 
+// Holder is who has the right to write to a channel: an agent, or with Object the draft of one.
+type Holder struct {
+	Agent  string
+	Object uuid.UUID
+}
+
+func (h Holder) of() (agent *string, object *uuid.UUID) {
+	if h.Object != uuid.Nil {
+		return nil, &h.Object
+	}
+	return &h.Agent, nil
+}
+
+func (h Holder) String() string {
+	if h.Object != uuid.Nil {
+		return "draft:" + h.Object.String()
+	}
+	return h.Agent
+}
+
+// ofHolder is the condition of the rows of a holder, with the two values of Holder.of as $1 and $2.
+const ofHolder = `agent IS NOT DISTINCT FROM $1::text AND object_id IS NOT DISTINCT FROM $2::uuid AND org_id = charter_org()`
+
+// lock takes the row of the holder first, as a publication does.
+func (h Holder) lock(ctx context.Context, tx pgx.Tx) error {
+	if h.Object == uuid.Nil {
+		return lockAgent(ctx, tx, h.Agent)
+	}
+	_, err := tx.Exec(ctx, `SELECT 1 FROM objects WHERE id = $1 FOR UPDATE`, h.Object)
+	return err
+}
+
 // confirmedPlace is the channel of an agent its owner proved by the code the core sent there; nil – not
 // proved. The right alone is kept here: which channel is written to is said by the package.
-func confirmedPlace(ctx context.Context, q Querier, agent, channel string) (*driver.Target, error) {
+func confirmedPlace(ctx context.Context, q Querier, h Holder, channel string) (*driver.Target, error) {
 	t := driver.Target{Channel: channel}
+	agent, object := h.of()
 	err := q.QueryRow(ctx, `SELECT system FROM connection_places
-		WHERE agent = $1 AND org_id = charter_org() AND channel = $2 AND confirmed_at IS NOT NULL
-		ORDER BY confirmed_at DESC LIMIT 1`, agent, channel).Scan(&t.System)
+		WHERE `+ofHolder+` AND channel = $3 AND confirmed_at IS NOT NULL
+		ORDER BY confirmed_at DESC LIMIT 1`, agent, object, channel).Scan(&t.System)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -56,8 +89,8 @@ var (
 
 // SendPlaceCode sends a code to a channel as the common bot of the installation: whoever reads it back
 // sees the channel. The answer never says whether the channel exists for others.
-func (e *Engine) SendPlaceCode(ctx context.Context, agent, channel string) error {
-	m := driver.Message{Agent: agent, Target: driver.Target{Channel: channel}}
+func (e *Engine) SendPlaceCode(ctx context.Context, h Holder, channel string) error {
+	m := driver.Message{Agent: h.Agent, Target: driver.Target{Channel: channel}}
 	c, err := e.channelFor(&m)
 	if err != nil {
 		return fmt.Errorf("%w: %w", ErrPlaceFailed, err)
@@ -72,12 +105,13 @@ func (e *Engine) SendPlaceCode(ctx context.Context, agent, channel string) error
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if err := lockAgent(ctx, tx, agent); err != nil {
+	if err := h.lock(ctx, tx); err != nil {
 		return err
 	}
+	agent, object := h.of()
 	var waiting int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM connection_places WHERE agent = $1 AND org_id = charter_org() AND expires_at > now()
-		AND NOT (system = $2 AND channel = $3)`, agent, m.Target.System, channel).Scan(&waiting); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM connection_places WHERE `+ofHolder+` AND expires_at > now()
+		AND NOT (system = $3 AND channel = $4)`, agent, object, m.Target.System, channel).Scan(&waiting); err != nil {
 		return err
 	}
 	if waiting >= placeCodesMax {
@@ -85,10 +119,10 @@ func (e *Engine) SendPlaceCode(ctx context.Context, agent, channel string) error
 	}
 	// a channel proved before stays proved while a new code waits
 	tag, err := tx.Exec(ctx, `
-		INSERT INTO connection_places (agent, system, channel, code_hash, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)
-		ON CONFLICT (org_id, agent, system, channel) DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
-		WHERE connection_places.expires_at IS NULL OR connection_places.expires_at < now() + $5::interval - interval '30 seconds'`,
-		agent, m.Target.System, channel, codeHash(agent, channel, code), PlaceCodeTTL.String())
+		INSERT INTO connection_places (agent, object_id, system, channel, code_hash, expires_at) VALUES ($1, $2, $3, $4, $5, now() + $6::interval)
+		ON CONFLICT ON CONSTRAINT connection_places_key DO UPDATE SET code_hash = excluded.code_hash, expires_at = excluded.expires_at, attempts = 0
+		WHERE connection_places.expires_at IS NULL OR connection_places.expires_at < now() + $6::interval - interval '30 seconds'`,
+		agent, object, m.Target.System, channel, codeHash(h, channel, code), PlaceCodeTTL.String())
 	if err != nil {
 		return err
 	}
@@ -98,7 +132,11 @@ func (e *Engine) SendPlaceCode(ctx context.Context, agent, channel string) error
 	if err := tx.Commit(ctx); err != nil {
 		return err
 	}
-	m.Text = fmt.Sprintf("Charter: code %s lets the agent %s write to this channel. It works for 10 minutes. If you did not ask for it, do nothing.", code, agent)
+	whose := "the agent " + h.Agent
+	if h.Object != uuid.Nil {
+		whose = "an agent that is being made"
+	}
+	m.Text = fmt.Sprintf("Charter: code %s lets %s write to this channel. It works for 10 minutes. If you did not ask for it, do nothing.", code, whose)
 	if _, err := c.Post(ctx, m); err != nil {
 		return fmt.Errorf("%w: %w", ErrPlaceFailed, err)
 	}
@@ -106,26 +144,27 @@ func (e *Engine) SendPlaceCode(ctx context.Context, agent, channel string) error
 }
 
 // ConfirmPlace takes the code back: the agent may write to the channel from now on.
-func (e *Engine) ConfirmPlace(ctx context.Context, agent, channel, code string, by audit.Actor) error {
+func (e *Engine) ConfirmPlace(ctx context.Context, h Holder, channel, code string, by audit.Actor) error {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	agent, object := h.of()
 	var system string
 	var hash []byte
 	err = tx.QueryRow(ctx, `SELECT system, code_hash FROM connection_places
-		WHERE agent = $1 AND org_id = charter_org() AND channel = $2 AND code_hash IS NOT NULL AND expires_at > now() AND attempts < $3
-		ORDER BY expires_at DESC LIMIT 1 FOR UPDATE`, agent, channel, placeCodeAttempts).Scan(&system, &hash)
+		WHERE `+ofHolder+` AND channel = $3 AND code_hash IS NOT NULL AND expires_at > now() AND attempts < $4
+		ORDER BY expires_at DESC LIMIT 1 FOR UPDATE`, agent, object, channel, placeCodeAttempts).Scan(&system, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrCodeGone
 	}
 	if err != nil {
 		return err
 	}
-	if subtle.ConstantTimeCompare(hash, codeHash(agent, channel, strings.TrimSpace(code))) != 1 {
+	if subtle.ConstantTimeCompare(hash, codeHash(h, channel, strings.TrimSpace(code))) != 1 {
 		if _, err := tx.Exec(ctx, `UPDATE connection_places SET attempts = attempts + 1
-			WHERE agent = $1 AND org_id = charter_org() AND system = $2 AND channel = $3`, agent, system, channel); err != nil {
+			WHERE `+ofHolder+` AND system = $3 AND channel = $4`, agent, object, system, channel); err != nil {
 			return err
 		}
 		if err := tx.Commit(ctx); err != nil {
@@ -137,17 +176,17 @@ func (e *Engine) ConfirmPlace(ctx context.Context, agent, channel, code string, 
 	if by.Account != uuid.Nil {
 		account = &by.Account
 	}
-	if _, err := tx.Exec(ctx, `UPDATE connection_places SET code_hash = NULL, expires_at = NULL, attempts = 0, confirmed_by = $4, confirmed_at = now()
-		WHERE agent = $1 AND org_id = charter_org() AND system = $2 AND channel = $3`, agent, system, channel, account); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE connection_places SET code_hash = NULL, expires_at = NULL, attempts = 0, confirmed_by = $5, confirmed_at = now()
+		WHERE `+ofHolder+` AND system = $3 AND channel = $4`, agent, object, system, channel, account); err != nil {
 		return err
 	}
-	if err := audit.Write(ctx, tx, by.Entry(audit.ChannelConfirm, agent, map[string]any{"system": system, "channel": channel})); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.ChannelConfirm, h.String(), map[string]any{"system": system, "channel": channel})); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
 }
 
-func codeHash(agent, channel, code string) []byte {
-	sum := sha256.Sum256([]byte(agent + "\x00" + channel + "\x00" + code))
+func codeHash(h Holder, channel, code string) []byte {
+	sum := sha256.Sum256([]byte(h.String() + "\x00" + channel + "\x00" + code))
 	return sum[:]
 }
