@@ -572,6 +572,48 @@ export const search = <K extends keyof Found>(kind: K, q: string, signal?: Abort
 // objectView reads one object (its snapshot) – for a look at it, not to open it.
 export const objectView = (id: string, signal?: AbortSignal) => api<ObjectView>("GET", `/objects/${encodeURIComponent(id)}`, undefined, { signal });
 
+// Webhooks of an agent (026): the addresses other systems send events to, with what came.
+export type WebhookMode = "header" | "signature" | "url";
+export type WebhookEvent = {
+  id: string;
+  at: string;
+  outcome: "accepted" | "duplicate" | "filtered" | "rejected" | "held";
+  reason?: string;
+  detail?: string;
+  object_key?: string;
+  sender?: string;
+  runs: string[];
+  body_bytes: number;
+  has_body: boolean;
+  replay_of?: string;
+};
+export type WebhookItem = {
+  connection: string;
+  source: string;
+  state: "no_key" | "waiting" | "ok" | "rejected" | "held" | "unused";
+  id: string | null;
+  url?: string;
+  key: { mode: WebhookMode; set_by?: string; set_at: string; last_used_at: string | null } | null;
+  last_refused_at: string | null;
+  dropped_at: string | null;
+  last_event: WebhookEvent | null;
+  event: { input: Record<string, unknown> } | null;
+  input_schema?: unknown;
+  warnings: string[];
+};
+// The key comes in this answer only.
+export type IssuedKey = { id: string; mode: WebhookMode; url: string; key?: string };
+const hookPath = (agent: string, w: { connection: string; source: string }) =>
+  `/agents/${encodeURIComponent(agent)}/webhooks/${encodeURIComponent(w.connection)}/${encodeURIComponent(w.source)}`;
+export const agentWebhooks = (name: string) => api<{ items: WebhookItem[]; modes: WebhookMode[] }>("GET", `/agents/${encodeURIComponent(name)}/webhooks`);
+export const putWebhookKey = (agent: string, w: WebhookItem, mode: WebhookMode, secret?: string) =>
+  api<IssuedKey>("PUT", `${hookPath(agent, w)}/key`, { mode, replaces: w.key?.set_at ?? null, secret });
+export const deleteWebhookKey = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/key`);
+export const webhookEvents = (agent: string, w: WebhookItem) => api<{ items: WebhookEvent[] }>("GET", `${hookPath(agent, w)}/events?limit=8`).then((r) => r.items);
+export const replayWebhookEvent = (agent: string, w: WebhookItem, event: string) =>
+  api<unknown>("POST", `${hookPath(agent, w)}/events/${event}/replay`, { request_id: crypto.randomUUID() }).then(() => undefined);
+export const clearWebhookEvents = (agent: string, w: WebhookItem) => api<void>("DELETE", `${hookPath(agent, w)}/events`);
+
 // Integrations of an agent (019): the systems its package reads, with the access the owner entered.
 export type IntegrationRight = { host: string; path: string; text: string; label?: string; change?: "added" | "removed" };
 export type IntegrationItem = {

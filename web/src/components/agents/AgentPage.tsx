@@ -12,7 +12,8 @@ import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import { Integrations, type IntegrationActions } from "./Integrations";
-import type { IntegrationItem } from "@/lib/api";
+import { Webhooks, type WebhookActions } from "./Webhooks";
+import type { IntegrationItem, WebhookItem, WebhookMode } from "@/lib/api";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -34,6 +35,8 @@ export function AgentPage({
   access,
   integrations,
   integrationActions,
+  webhooks,
+  webhookActions,
   connections = [],
   objects,
   accounts = [],
@@ -90,6 +93,9 @@ export function AgentPage({
   // the systems the package reads with the access of the owner (019); none – no section
   integrations?: IntegrationItem[];
   integrationActions?: IntegrationActions;
+  // the addresses systems send events to (026); none – no section
+  webhooks?: { items: WebhookItem[]; modes: WebhookMode[] };
+  webhookActions?: WebhookActions;
   connections?: Connection[];
   objects?: ObjectRow[];
   accounts?: { id: string; username: string; name: string }[];
@@ -320,6 +326,17 @@ export function AgentPage({
             <div className="mt-8">
               {access ? <AccessTab access={access} topo={topo} focus={focus} /> : <Waiting failed={failed.access} onRetry={onRetry} />}
             </div>
+            {access && webhooks && webhooks.items.length > 0 && webhookActions && (
+              <div className="mt-8">
+                <Webhooks
+                  items={webhooks.items}
+                  modes={webhooks.modes}
+                  live={(connections ?? []).filter((c) => c.effective === "active").map((c) => c.name)}
+                  actions={webhookActions}
+                  onRun={onJournal && ((run) => onJournal(undefined, run))}
+                />
+              </div>
+            )}
             {access && integrations && integrations.length > 0 && (
               <div className="mt-8">
                 <Integrations items={integrations} actions={integrationActions} />

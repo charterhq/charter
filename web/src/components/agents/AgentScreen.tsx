@@ -12,6 +12,12 @@ import {
   agentAccess,
   agentFlow,
   agentIntegrations,
+  agentWebhooks,
+  clearWebhookEvents,
+  deleteWebhookKey,
+  putWebhookKey,
+  replayWebhookEvent,
+  webhookEvents,
   agentObjects,
   agentPage,
   agentVersions,
@@ -26,6 +32,7 @@ import {
   type IntegrationItem,
 } from "@/lib/api";
 import type { IntegrationActions } from "./Integrations";
+import type { WebhookActions } from "./Webhooks";
 import { cancelRun } from "@/lib/journal";
 import { openJournal, openObject } from "@/lib/nav";
 import { remember } from "@/lib/palette/recent";
@@ -48,6 +55,7 @@ type Snap = {
   topo?: { digest: string; doc: Topology };
   access?: { digest: string; list: ScenarioAccess[] };
   integrations?: IntegrationItem[];
+  webhooks?: Awaited<ReturnType<typeof agentWebhooks>>;
   flow?: { digest: string; stats: FlowStats };
   objects: Record<string, ObjectRow[]>;
   versions?: VersionRow[];
@@ -173,6 +181,24 @@ export function AgentScreen({
       recheck: (i) => again(checkAccess(name, i)),
     };
   }, [name]);
+
+  // the webhooks are looked at while their tab is open: an event shows without a reload
+  const hooks = usePoll(() => agentWebhooks(name), [name, digest, retry], { enabled: tab === "access" });
+  const webhooks = hooks.data ?? snap.webhooks;
+  useEffect(() => {
+    if (hooks.data) snap.webhooks = hooks.data;
+  }, [snap, hooks.data]);
+  const refreshHooks = hooks.refresh;
+  const webhookActions: WebhookActions = useMemo(() => {
+    const again = <T,>(p: Promise<T>) => p.finally(refreshHooks);
+    return {
+      issue: (w, mode, secret) => again(putWebhookKey(name, w, mode, secret)),
+      revoke: (w) => again(deleteWebhookKey(name, w)),
+      events: (w) => webhookEvents(name, w),
+      replay: (w, id) => again(replayWebhookEvent(name, w, id)),
+      clear: (w) => again(clearWebhookEvents(name, w)),
+    };
+  }, [name, refreshHooks]);
 
   // the life of the object, asked when the tab of objects is pointed at or opened (wanted), once per
   // version: the week first, another period when the funnel asks it; the list of objects asked again
@@ -302,6 +328,8 @@ export function AgentScreen({
       access={access}
       integrations={integrations}
       integrationActions={integrationActions}
+      webhooks={webhooks}
+      webhookActions={webhookActions}
       live={live}
       waits={waitRows ?? []}
       platform={platform}
