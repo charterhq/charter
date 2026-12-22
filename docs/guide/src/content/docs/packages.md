@@ -45,12 +45,67 @@ spec:
 
 | Trigger type | How it reaches the core |
 |---|---|
-| `event` | `POST /v1/hooks/{agent}/{connection}/{source}` with a bearer token, body in the receiver format |
+| `event` | `POST /v1/hooks/{agent}/{connection}/{source}` with a bearer token, body in the receiver format; or a [webhook](#webhooks) of the agent with a key of its own |
 | `schedule` | the core: every minute the River leader launches occurrences due in the last 10 minutes, each once (`CHARTER_SCHEDULE_TZ` for crons without `CRON_TZ`, UTC by default) |
 | `call` | `POST /v1/agents/{agent}/scenarios/{scenario}/call?connection=&wait=` or `agentctl call` |
 | `message` | a channel driver: `POST /v1/conversations/{agent}/{connection}/{source}` with `conversation`, `message_id`, `author`, `text`, `reply`; or `agentctl say` |
 
 The answer goes to the thread the launch came from, else to `channels.reply`.
+
+## Webhooks
+
+A source with `receiver: raw` (or none) also takes events at an address of its own, `POST /v1/webhooks/{id}`, so a system can call it without a token of the installation. The owner of the agent or an administrator issues the key; it opens this webhook and nothing else. The address stays when the agent gets a new version or a new owner.
+
+| Mode | How the sender proves itself |
+|---|---|
+| `header` | the key in any header: as it is, as `Bearer <key>` or as the password of basic auth |
+| `signature` | HMAC-SHA256 of the body: `X-Hub-Signature` (or `-256`) with `sha256=<hex>`, or the headers of Standard Webhooks. Needs `CHARTER_SECRETS_KEY` |
+| `url` | the key in the address, `POST /v1/webhooks/{id}/{key}`, for a system that can do neither. A proxy in front of the core writes such an address to its log |
+
+Systems send bodies of their own shape. `event` says what the agent takes from one:
+
+```yaml
+triggers:
+  tickets:
+    receiver: raw
+    event:
+      when:                                     # any group, every condition of it; without when every event is taken
+        - all: [{path: $.kind, in: [ticket_created]}]
+        - all:
+            - {path: $.kind, in: [ticket_updated]}
+            - {path: "$.changes[?@.field == 'status']", exists: true}
+      input:                                    # the input of the run
+        key: {path: $.ticket.key}
+        status: {path: $.ticket.status.name}
+        assignee: {path: $.ticket.assignee.name, optional: true}
+        labels: {path: "$.ticket.labels[*].title", list: true, optional: true}
+      object_key: [{path: $.ticket.key}]        # what the event is about
+      delivery_id: [{header: X-Delivery-Id}]    # the same for a repeated delivery
+```
+
+Paths are JSONPath (RFC 9535) up to 256 characters, without `..`, a filter inside a filter, `$` inside a filter and lists of selectors. Conditions are `in`, `not_in` and `exists`. A path gives one value; `null` and an empty string count as no value. The parts of `object_key` and `delivery_id` are joined with `/`. The input is checked against `input_schema` of every scenario the source starts. Without `event` the body is the input, and the key of the object and the delivery come from `X-Charter-Object-Key` and `X-Charter-Delivery-Id`.
+
+Until the key is proven the answer is `404`, whatever is wrong. After that it is `200` with the `outcome`, because many systems turn a webhook off after a few errors:
+
+| `outcome` | What happened |
+|---|---|
+| `accepted` | runs start, one for each scenario of the source |
+| `duplicate` | this delivery was accepted before |
+| `filtered` | no group of `when` holds |
+| `rejected` | `not_json`, `missing_field`, `input_schema`, or `unused`: the version that works has no such source |
+| `held` | `paused`, `stopped`, `organization`, `entitlement`, `limit` (60 runs a minute), `loop` |
+
+`413` is a body over 1 MiB, `429` more than 600 events a minute, `503` an event the core could not write: send it again. `loop` stops an agent that causes its own events: ten events in a row about one object, each within 2 minutes after the agent changed something for it. The core sees this only with an `object_key`.
+
+A run of a webhook without a place to answer in writes to no channel: its answer stays in the run and an approval waits in the UI. The same input for the same object starts a new run, unlike `/v1/hooks`; only `delivery_id` tells a repeat.
+
+For the owner and administrators, under `/v1/agents/{name}/webhooks`:
+
+- `GET` lists the webhooks with their state: `no_key`, `waiting`, `ok`, `rejected`, `held`, `unused`.
+- `PUT .../{connection}/{source}/key` `{"mode", "replaces", "secret"}` issues a key and shows it once; the old one stops working at once. `replaces` is `set_at` of the key you saw or `null` (`409 stale` when it has changed). `secret` is for a signature whose secret the other system made. `DELETE` revokes the key.
+- `GET .../{connection}/{source}/events` lists what came, `GET .../events/{id}` shows a body, `POST .../events/{id}/replay` `{"request_id"}` runs an event again with the version that works now, `DELETE .../events` deletes the bodies.
+
+Events are kept for 14 days, or for `CHARTER_JOURNAL_BODY_RETENTION_DAYS` if that is less; bodies up to 256 KiB, the last 50 of a webhook. The key is cut out of what is kept.
 
 ## Conversations
 

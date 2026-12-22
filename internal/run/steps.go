@@ -190,9 +190,10 @@ func (r runRow) target() driver.Target {
 	return driver.Target{}
 }
 
-// quiet says the run writes to no channel: neither its answer nor a question to people. The driver of a
-// channel may have a default place, so an empty target is not enough.
-func (r runRow) quiet() bool { return r.Env.Talk }
+// quiet says the run writes to no channel, neither its answer nor a question to people: a talk, whose
+// people read it there, and an event of a webhook without a place to answer in. The driver of a channel
+// may have a default place, so an empty target is not enough.
+func (r runRow) quiet() bool { return r.Env.Talk || r.Env.Webhook != "" && r.Env.Reply == nil }
 
 // outcome of a step: where the run goes next and what to write with the transition.
 type outcome struct {
@@ -491,7 +492,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 		if r.Env.Conversation != nil {
 			text := answerText(m.Text, r.Output)
 			var deeds []Part
-			if r.quiet() {
+			if r.Env.Talk {
 				var err error
 				if deeds, err = e.actionPart(ctx, r); err != nil {
 					return outcome{}, err
@@ -864,7 +865,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 				return outcome{}, err
 			}
 		}
-		if r.quiet() {
+		if r.Env.Talk {
 			to, _ := streamOf(r.Env)
 			if _, err := to.append(ctx, tx, "wait.opened", WaitView{ID: waitID.String(), RunID: r.ID.String(), Tool: r.Scn.Action,
 				Action: e.mask.In(ctx).JSON(args), Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID,
@@ -879,7 +880,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		return outcome{}, err
 	}
 	if r.quiet() {
-		return outcome{stay: true}, nil // people answer in the talk, no channel is asked
+		return outcome{stay: true}, nil // people answer in the talk or among the waits, no channel is asked
 	}
 	var action json.RawMessage
 	if err := e.pool.QueryRow(ctx, `SELECT action FROM drafts WHERE id = $1`, draftID).Scan(&action); err != nil {
@@ -938,6 +939,9 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if tag.RowsAffected() == 0 {
 			return unknownOutcome("the previous attempt was interrupted"), nil
 		}
+	}
+	if err := e.acting(ctx, r); err != nil {
+		return outcome{}, err
 	}
 	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
 	scope := e.toolScope(r, driver.ViaAction)
@@ -1032,7 +1036,7 @@ type shadowActs interface {
 // asks no person, and the platform granted the connection its shadow – one without a grant never acts. A
 // talk in shadow never does: it says so to the person.
 func (e *Engine) actsInShadow(ctx context.Context, r runRow) (bool, error) {
-	if r.quiet() || r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
+	if r.Env.Talk || r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
 		return false, nil
 	}
 	p, ok := e.drv.Tools.(shadowActs)

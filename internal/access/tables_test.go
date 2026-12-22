@@ -27,6 +27,7 @@ var tableKind = map[string]string{
 	"waits": "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
 	"script_calls": "org", "script_fair": "org", "tool_access": "org", "api_token_agents": "org",
 	"integration_accesses": "org", "integration_access_requests": "org", "integration_canaries": "org",
+	"webhooks": "org", "webhook_events": "org", "agent_acts": "org",
 
 	"agents": "org-shared", "agent_versions": "org-shared", "agent_version_files": "org-shared", "switches": "org-shared",
 	"connection_live": "org-shared",

@@ -94,6 +94,23 @@ func (e *Engine) inWaitOrg(ctx context.Context, id string) (context.Context, err
 	return tenant.With(ctx, org), nil
 }
 
+// FindWebhook is the webhook of an address and ctx in its organization: an event comes without a
+// caller. A webhook that is not there or has no key is ErrAgentNotFound, one answer for both.
+func (e *Engine) FindWebhook(ctx context.Context, id uuid.UUID) (context.Context, Webhook, error) {
+	w := Webhook{ID: id}
+	var org uuid.UUID
+	err := e.pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `
+		SELECT org_id, agent, connection, source, key_mode, key_hash FROM webhooks WHERE id = $1 AND key_mode IS NOT NULL`, id).
+		Scan(&org, &w.Agent, &w.Connection, &w.Source, &w.Mode, &w.Hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return ctx, Webhook{}, ErrAgentNotFound
+	}
+	if err != nil {
+		return ctx, Webhook{}, err
+	}
+	return tenant.With(ctx, org), w, nil
+}
+
 // CheckIntake says whether in may hand runs to agent: the platform to any agent, an account to its
 // own, a service token to agents of the service account and to agents the platform listed for it.
 // Otherwise ErrAgentNotFound, before anything of the agent is read.

@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/webhook"
 )
 
 // Outcomes of a started call.
@@ -50,6 +52,7 @@ type PGStarted struct{ Pool *pgxpool.Pool }
 func (p PGStarted) Start(ctx context.Context, c StartedCall) (int64, error) {
 	var id int64
 	err := p.Pool.QueryRow(ctx, `
+		WITH acting AS (`+webhook.Acting+`)
 		INSERT INTO tool_calls_started (run_id, state, entry, attempt, server, server_function, function, args_fp, args)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
 		c.RunID, c.State, c.Entry, c.Attempt, c.Server, c.ServerFunction, c.Function, c.ArgsFP, c.Args).Scan(&id)

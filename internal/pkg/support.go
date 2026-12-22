@@ -141,7 +141,7 @@ var Fields = []FieldSupport{
 	{"Connection", "spec.agent.name", Executed, ""},
 	{"Connection", "spec.agent.versions", Described, "the connection ships in the package and binds its version"},
 	{"Connection", "spec.scenarios", Executed, ""},
-	{"Connection", "spec.triggers", Executed, "receiver, schedule, input, users, channels"},
+	{"Connection", "spec.triggers", Executed, "receiver, event, schedule, input, users, channels"},
 	{"Connection", "spec.channels", Executed, "reply and shadow"},
 	{"Connection", "spec.params", Executed, "checked against the scenario parameter schemas"},
 	{"Connection", "spec.knowledge.path", Executed, "the team's files under knowledge/ go into the model context after the agent's"},

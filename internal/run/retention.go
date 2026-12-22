@@ -70,6 +70,8 @@ func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err erro
 	ctx = tenant.System(ctx, tenant.Cleanup) // old records of every organization
 	stop := time.Now().Add(e.retainBudget)
 	for _, s := range []retainStep{
+		{days: e.webhookEventDays(), batch: e.retainWebhookEvents},
+		{days: 1, batch: e.retainActs},
 		{days: e.bodyRetentionDays, batch: e.retainBodies},
 		{days: e.bodyRetentionDays, batch: e.retainInstructions},
 		{days: e.retentionDays, batch: e.retainRuns},
@@ -195,4 +197,33 @@ func (e *Engine) retainRuns(ctx context.Context, cutoff time.Time) (int64, bool,
 	}
 	more := picked == retentionBatch || int64(len(ids)) < picked
 	return int64(len(ids)), more, tx.Commit(ctx)
+}
+
+// webhookEventDays is how long events of webhooks are kept: two weeks, or less when the installation
+// keeps bodies for less. It never is without an end: a body holds what other systems send.
+func (e *Engine) webhookEventDays() int {
+	if e.bodyRetentionDays > 0 {
+		return min(webhookKeepDays, e.bodyRetentionDays)
+	}
+	return webhookKeepDays
+}
+
+func (e *Engine) retainWebhookEvents(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM webhook_events WHERE id IN (
+			SELECT id FROM webhook_events WHERE at < $1 ORDER BY at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
+}
+
+func (e *Engine) retainActs(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	tag, err := e.pool.Exec(ctx, `
+		DELETE FROM agent_acts WHERE (org_id, agent, object_key) IN (
+			SELECT org_id, agent, object_key FROM agent_acts WHERE at < $1 ORDER BY at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
+	if err != nil {
+		return 0, false, err
+	}
+	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
 }

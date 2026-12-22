@@ -40,6 +40,13 @@ var routeAudit = map[string]any{
 	"POST /v1/accesses/{name}/{integration}/consent": audit.AccessConsented,
 	"POST /v1/integrations/apply":                    audit.IntegrationsApply,
 
+	"POST /v1/webhooks/{id}":                                                      "an event of a system: the journal of the webhook keeps it",
+	"POST /v1/webhooks/{id}/{key}":                                                "an event of a system: the journal of the webhook keeps it",
+	"PUT /v1/agents/{name}/webhooks/{connection}/{source}/key":                    audit.WebhookKeySet,
+	"DELETE /v1/agents/{name}/webhooks/{connection}/{source}/key":                 audit.WebhookKeyRevoke,
+	"DELETE /v1/agents/{name}/webhooks/{connection}/{source}/events":              audit.WebhookClear,
+	"POST /v1/agents/{name}/webhooks/{connection}/{source}/events/{event}/replay": audit.WebhookReplay,
+
 	"POST /v1/packages":                             audit.PackagePublish,
 	"DELETE /v1/skills/snapshots":                   audit.SkillsForget,
 	"POST /v1/eval":                                 audit.EvalRun,

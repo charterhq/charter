@@ -90,6 +90,9 @@ type Server struct {
 	Values *secret.Values
 	// Accesses keeps the accesses owners enter for integrations (spec 019); nil answers 501.
 	Accesses *accesses.Service
+	// PublicURL is the address of the core outside (CHARTER_PUBLIC_URL): the addresses of webhooks start
+	// with it.
+	PublicURL string
 	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
 	// object; zero – 15s.
 	Heartbeat time.Duration
@@ -120,6 +123,9 @@ func (s *Server) Handler() http.Handler {
 		prefix := "/v1/drivers/" + cb.Name()
 		r.Handle(prefix+"/*", http.StripPrefix(prefix, cb.Handler(s.Engine)))
 	}
+	// events of systems by the webhooks of agents: the key of a webhook stands for a caller
+	r.Post("/v1/webhooks/{id}", s.takeEvent)
+	r.Post("/v1/webhooks/{id}/{key}", s.takeEvent)
 	// the login page asks which logins there are, and what is missing when there are none
 	r.Get("/v1/auth/config", s.authConfig)
 	if s.OIDC != nil {
@@ -197,6 +203,16 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/accesses/{name}/{integration}/consent", s.consentAccess)
 			r.Get("/v1/accesses/{name}/{integration}/preview", s.previewAccess)
 			r.Get("/v1/waits/{id}", s.getWait)
+			// webhooks of agents (spec 026)
+			r.Get("/v1/agents/{name}/webhooks", s.listWebhooks)
+			r.Route("/v1/agents/{name}/webhooks/{connection}/{source}", func(r chi.Router) {
+				r.With(s.orgActive).Put("/key", s.putWebhookKey)
+				r.Delete("/key", s.deleteWebhookKey)
+				r.Get("/events", s.listWebhookEvents)
+				r.Delete("/events", s.clearWebhookEvents)
+				r.Get("/events/{event}", s.getWebhookEvent)
+				r.With(s.orgActive).Post("/events/{event}/replay", s.replayWebhookEvent)
+			})
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
 			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)

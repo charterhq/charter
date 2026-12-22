@@ -194,6 +194,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	river.AddWorker(workers, &deadlineWorker{e: e})
 	river.AddWorker(workers, &scheduleWorker{e: e})
 	river.AddWorker(workers, &objectCleanupWorker{e: e})
+	river.AddWorker(workers, &webhookWorker{e: e})
 	river.AddWorker(workers, &canaryTickWorker{e: e})
 	river.AddWorker(workers, &canaryWorker{e: e})
 
@@ -218,13 +219,12 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 			func() (river.JobArgs, *river.InsertOpts) { return dispatchArgs{}, nil },
 			&river.PeriodicJobOpts{RunOnStart: true}))
 	}
-	// retention runs at start too: a core that restarts more often than every 6 hours still cleans
-	if cfg.RetentionDays > 0 || cfg.BodyRetentionDays > 0 {
-		river.AddWorker(workers, &retentionWorker{e: e})
-		periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(retentionInterval),
-			func() (river.JobArgs, *river.InsertOpts) { return retentionArgs{}, nil },
-			&river.PeriodicJobOpts{RunOnStart: true}))
-	}
+	// retention runs at start too: a core that restarts more often than every 6 hours still cleans. It is
+	// always on: events of webhooks go after two weeks even where runs are kept for ever
+	river.AddWorker(workers, &retentionWorker{e: e})
+	periodic = append(periodic, river.NewPeriodicJob(river.PeriodicInterval(retentionInterval),
+		func() (river.JobArgs, *river.InsertOpts) { return retentionArgs{}, nil },
+		&river.PeriodicJobOpts{RunOnStart: true}))
 	// a stopped organization: what still asks the model is cut and its waits closed (spec 021)
 	if cfg.OrgStopInterval == 0 {
 		cfg.OrgStopInterval = OrgStopInterval
@@ -348,7 +348,7 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 	if d, err := e.startAllowed(ctx, tx, agent); err != nil {
 		return "", false, err
 	} else if d != nil {
-		if env.Intake != nil {
+		if env.Intake != nil || env.Webhook != "" {
 			return "", false, d
 		}
 		env.Denied = &Refusal{Entitlement: d.Entitlement, Reason: d.Reason}
@@ -717,7 +717,7 @@ func (e *Engine) CallSource(ctx context.Context, agent, connection, scenario str
 // idempotencyKey: connection, scenario, object and input fingerprint.
 // Messages are deduplicated by message ID only: the same words twice in a conversation are two turns.
 func idempotencyKey(agent, scenario string, env Envelope) string {
-	if env.Object.Key == "" || env.Conversation != nil {
+	if env.Object.Key == "" || env.Conversation != nil || env.Webhook != "" {
 		return ""
 	}
 	h := sha256.Sum256(env.Payload)

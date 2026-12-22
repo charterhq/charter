@@ -20,6 +20,7 @@ import (
 	"strings"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/eventmap"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -389,6 +390,9 @@ type ConnectionTrigger struct {
 	Receiver string `json:"receiver,omitempty"`
 	// Schedule overrides the cron of a schedule source.
 	Schedule string `json:"schedule,omitempty"`
+	// Event maps the body a system sends to a webhook of an event source to the input; nil – the body is
+	// the input.
+	Event *eventmap.Spec `json:"event,omitempty"`
 	// Input is the run input of a schedule source.
 	Input map[string]any `json:"input,omitempty"`
 	// Users may talk to the agent through a message source; with Groups empty too, anyone the channel lets in.

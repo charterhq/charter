@@ -29,7 +29,7 @@ func (e *Engine) startFollowing(ctx context.Context, r runRow) error {
 	sort.Strings(next)
 	for _, name := range next {
 		env := Envelope{DeliveryID: "run:" + r.ID.String() + ":" + name, Trigger: Trigger{Type: TriggerRun, Source: r.Scenario},
-			Connection: r.Connection, Object: Object{Key: r.Env.Object.Key}, Initiator: r.Env.Initiator, Reply: r.Env.Reply, Payload: r.Env.Payload}
+			Connection: r.Connection, Object: Object{Key: r.Env.Object.Key}, Initiator: r.Env.Initiator, Reply: r.Env.Reply, Payload: r.Env.Payload, Webhook: r.Env.Webhook}
 		_, _, err := e.Accept(ctx, r.Agent, name, env)
 		if errors.Is(err, ErrPaused) || errors.Is(err, ErrNotEnabled) || errors.Is(err, ErrNoConnection) {
 			e.log.Warn("the following scenario is not started", "run_id", r.ID.String(), "scenario", name, "err", err)

@@ -41,7 +41,8 @@
               "input": {"type": "object"},
               "users": {"type": "array", "items": {"type": "string", "minLength": 1}},
               "groups": {"type": "array", "items": {"type": "string", "minLength": 1}},
-              "channels": {"type": "array", "items": {"type": "string", "minLength": 1}}
+              "channels": {"type": "array", "items": {"type": "string", "minLength": 1}},
+              "event": {"$ref": "#/$defs/event"}
             }
           }
         },
@@ -62,6 +63,56 @@
         "budgets": {"type": "object"},
         "status": {"enum": ["shadow", "active", "paused"]}
       }
+    }
+  },
+  "$defs": {
+    "event": {
+      "description": "How the body a system sends becomes the input of a run: data, no code",
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["input"],
+      "properties": {
+        "when": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["all"],
+            "properties": {"all": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/condition"}}}
+          }
+        },
+        "input": {
+          "type": "object",
+          "minProperties": 1,
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["path"],
+            "properties": {"path": {"$ref": "#/$defs/path"}, "optional": {"type": "boolean"}, "list": {"type": "boolean"}}
+          }
+        },
+        "object_key": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/part"}},
+        "delivery_id": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/part"}}
+      }
+    },
+    "path": {"type": "string", "minLength": 1, "maxLength": 256},
+    "condition": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path"],
+      "properties": {
+        "path": {"$ref": "#/$defs/path"},
+        "in": {"$ref": "#/$defs/values"},
+        "not_in": {"$ref": "#/$defs/values"},
+        "exists": {"type": "boolean"}
+      }
+    },
+    "values": {"type": "array", "minItems": 1, "items": {"type": ["string", "number", "boolean"]}},
+    "part": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {"path": {"$ref": "#/$defs/path"}, "header": {"type": "string", "pattern": "^[A-Za-z0-9-]+$"}}
     }
   }
 }

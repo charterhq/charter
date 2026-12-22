@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/webhook"
 )
 
 var secretName = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
@@ -85,6 +86,10 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "a db secret name is [a-z0-9][a-z0-9-]*")
 		return
 	}
+	if strings.HasPrefix(name, webhook.SecretPrefix) {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+webhook.SecretPrefix+"* are the keys of webhooks: they change with the webhook")
+		return
+	}
 	if strings.HasPrefix(name, "acc-") {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names acc-* are the keys of accesses of owners: they change through /v1/accesses")
 		return
@@ -132,6 +137,10 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 //	DELETE /v1/secrets/{name}/value
 func (s *Server) deleteSecretValue(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
+	if strings.HasPrefix(name, webhook.SecretPrefix) {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+webhook.SecretPrefix+"* are the keys of webhooks: they change with the webhook")
+		return
+	}
 	if strings.HasPrefix(name, "acc-") {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names acc-* are the keys of accesses of owners: they change through /v1/accesses")
 		return

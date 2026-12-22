@@ -156,6 +156,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 				}
 			}
 			checkConnectionTriggers(file, &c, p.Scenarios, &ps)
+			checkEventMaps(file, &c, p.Scenarios, &ps, &p.Warnings)
 			if _, dup := p.Connections[c.Metadata.Name]; dup {
 				ps.add(file, "duplicate connection name %q", c.Metadata.Name)
 			}

@@ -156,7 +156,8 @@ func TestRetentionKeepsOpenWait(t *testing.T) {
 	}
 }
 
-// Scenario 2.2: without the setting, or with 0, nothing is deleted and no job is scheduled.
+// Scenario 2.2: without the setting, or with 0, no run is deleted. The job itself is always there: it
+// deletes the events of webhooks (TestWebhookEventsExpire).
 func TestRetentionOff(t *testing.T) {
 	pool := newDB(t)
 	id := finishedRuns(t, pool, 1)[0]
@@ -173,9 +174,6 @@ func TestRetentionOff(t *testing.T) {
 	_ = eng.StopAndCancel(tenant.Background())
 	if deleted, _, _ := eng.Retain(tenant.Background()); deleted != 0 || !exists(t, pool, id) {
 		t.Fatal("a run is deleted with retention off")
-	}
-	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE kind = $1`, "charter_retention"); n != 0 {
-		t.Fatalf("retention jobs %d", n)
 	}
 }
 

@@ -14,6 +14,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/eventmap"
 	"github.com/charterhq/charter/internal/telemetry"
 )
 
@@ -66,6 +67,10 @@ type Envelope struct {
 	Payload json.RawMessage `json:"payload"`
 	// Trace is fixed at accept time; see package telemetry.
 	Trace telemetry.Trace `json:"trace"`
+	// Webhook is the webhook the event came by (spec 026). Such a run is repeated by its delivery alone:
+	// an object that comes back to a state it was in is a new event. Without a place to answer in it
+	// writes nowhere: the answer stays in the run, people decide in the UI.
+	Webhook string `json:"webhook,omitempty"`
 	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
 	Intake *Intake `json:"-"`
 	// Denied is the refusal of an entitlement of a launch without a caller to answer (a schedule, a
@@ -325,6 +330,9 @@ type ConnectionTrigger struct {
 	Receiver string `json:"receiver,omitempty"`
 	// Schedule overrides the cron of a schedule source.
 	Schedule string `json:"schedule,omitempty"`
+	// Event maps the body a system sends to a webhook of an event source to the input; nil – the body is
+	// the input.
+	Event *eventmap.Spec `json:"event,omitempty"`
 	// Input is the run input of a schedule source.
 	Input json.RawMessage `json:"input,omitempty"`
 	// Users may talk to the agent through a message source; with Groups empty too, anyone the channel lets in.

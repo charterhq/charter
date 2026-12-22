@@ -91,6 +91,13 @@ const (
 	ConnectionLive   Action = "connection.live"
 	ConnectionRevoke Action = "connection.revoke"
 
+	WebhookKeySet    Action = "webhook.key.set"
+	WebhookKeyRevoke Action = "webhook.key.revoke"
+	// WebhookBody is a body of an event a person opened.
+	WebhookBody   Action = "webhook.body"
+	WebhookReplay Action = "webhook.replay"
+	WebhookClear  Action = "webhook.clear"
+
 	ObjectCreate     Action = "object.create"
 	ObjectUpdate     Action = "object.update"
 	ObjectMembers    Action = "object.members"
@@ -119,6 +126,7 @@ var Actions = []Action{
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
+	WebhookKeySet, WebhookKeyRevoke, WebhookBody, WebhookReplay, WebhookClear,
 	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, RunCancel,
 	DraftOpen, DraftRebase,
 	ConversationRead, JournalBody, JournalContext, ScriptsEval, EvalRun,
