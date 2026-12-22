@@ -124,7 +124,8 @@ func (e *Engine) connections(r runRow) func(ctx context.Context, kind, name stri
 		of, owner, stored, err := e.connectionsOf(ctx, r)
 		var broken *trialFailure
 		if errors.As(err, &broken) {
-			return nil, &driver.ToolError{Text: "the draft makes no package yet: " + broken.detail}
+			// a draft starts with no package: a state to work from, not a failure of the call
+			return map[string]any{"connections": []connection{}, "note": "The draft makes no package yet, so there is nothing to connect. Finish the design first."}, nil
 		}
 		if err != nil {
 			return nil, err

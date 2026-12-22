@@ -153,3 +153,35 @@ func TestConnectSurvivesRetry(t *testing.T) {
 		})
 	}
 }
+
+// A draft that makes no package yet has nothing to connect: the model hears it as a state, not as a failure.
+func TestConnectBeforePackage(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	p := publishPackage()
+	intake := p.Scenarios["intake"]
+	intake.Tools, intake.MaxToolCalls = []string{run.BuiltinConnect}, 5
+	p.Scenarios["intake"] = intake
+	applyPackage(t, pool, "1.0.0", p)
+	model := &stub.Model{}
+	eng := startPublisherWith(t, pool, model)
+	obj := draftWith(t, eng, "alice", nil)
+	opened, _, err := eng.OpenConversation(ctx, obj.ID, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, args := range []string{`{}`, `{"kind":"webhook","name":"support/tickets"}`} {
+		model.ToolCalls = append(model.ToolCalls, []stub.ToolCall{{Tool: run.ConnectTool, Args: args}})
+		model.Outputs = append(model.Outputs, `{"reply":"ok"}`)
+		id, _, _, err := eng.Say(ctx, obj.ID, opened.ID, uuid.NewString(), "alice", nil, "connect it", run.Attachments{Account: people["alice"]})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s := waitDone(t, pool, id); s != run.StatusOK {
+			t.Fatalf("%s %s", s, runError(t, pool, id))
+		}
+		got := model.ToolResults[i][0]
+		if !strings.Contains(got, `"connections":[]`) || !strings.Contains(got, "no package yet") || strings.Contains(got, "template") {
+			t.Errorf("%s: %s", args, got)
+		}
+	}
+}
