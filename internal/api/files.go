@@ -122,7 +122,8 @@ func (s *Server) deleteFile(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// messageParts checks the parts a person sends with a message: files by id, http(s) links.
+// messageParts checks the parts a person sends with a message: files by id, http(s) links, one answer of
+// the published agent by its talk and run.
 func messageParts(parts []sentPart) (run.Attachments, []string) {
 	var a run.Attachments
 	var problems []string
@@ -141,6 +142,12 @@ func messageParts(parts []sentPart) (run.Attachments, []string) {
 				continue
 			}
 			a.Links = append(a.Links, p.URL)
+		case "quote":
+			if a.Quote != nil || p.Conversation == "" || p.RunID == "" {
+				problems = append(problems, "parts["+strconv.Itoa(i)+"]: a message carries one quote, with its conversation and run_id")
+				continue
+			}
+			a.Quote = &run.QuoteRef{Conversation: p.Conversation, Run: p.RunID, Omit: p.Omit}
 		default:
 			problems = append(problems, "parts["+strconv.Itoa(i)+"]: unknown type "+strings.TrimSpace(p.Type))
 		}
@@ -155,4 +162,8 @@ type sentPart struct {
 	Type string `json:"type"`
 	ID   string `json:"id"`
 	URL  string `json:"url"`
+	// a quote: the talk and the run of the answer, and what of it stays out
+	Conversation string   `json:"conversation"`
+	RunID        string   `json:"run_id"`
+	Omit         []string `json:"omit"`
 }

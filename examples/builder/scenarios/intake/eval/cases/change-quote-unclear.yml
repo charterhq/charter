@@ -1,0 +1,22 @@
+id: change-quote-unclear
+base_dir: packages/release-notes
+input:
+  message:
+    text: "Not good."
+    quote:
+      agent: release-notes
+      run_id: 5a1c0f7e-0000-4000-8000-000000000002
+      question: "When did dark mode ship?"
+      answer: "Dark mode shipped in 5.0. It is a new look of the interface. Teams asked for it for a long time."
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+checks:
+  - {changed: []}
+  - "The reply asks what is wrong with the answer about dark mode or what the right answer is"

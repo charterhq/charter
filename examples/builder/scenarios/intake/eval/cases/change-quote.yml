@@ -1,0 +1,23 @@
+id: change-quote
+base_dir: packages/release-notes
+input:
+  message:
+    text: "This is wrong, it shipped in 4.7. Fix it."
+    quote:
+      agent: release-notes
+      run_id: 5a1c0f7e-0000-4000-8000-000000000001
+      question: "Maria Lopez (maria.lopez@example.com) asks since when the CSV export keeps the time zone?"
+      answer: "The export to CSV keeps the time zone since 5.0."
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+checks:
+  - {path: state_ops, matches: 'scenarios/answer/eval/cases/[a-z0-9_-]+[.]yml'}
+  - "A state_op adds an evaluation case that asks about the CSV export and the time zone and expects the version 4.7"
+  - "The state_ops have neither the name Maria Lopez nor the address maria.lopez@example.com"

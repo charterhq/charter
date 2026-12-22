@@ -179,7 +179,7 @@ func (e *Engine) ConverseAs(ctx context.Context, in *Intake, m driver.Incoming) 
 	if err := e.CheckIntake(ctx, in, m.Agent); err != nil {
 		return "", false, err
 	}
-	return e.converse(ctx, in, m, Object{})
+	return e.converse(ctx, in, m, Object{}, nil)
 }
 
 // RunResult is the state, status and output of a run the caller handed in or sees: call?wait reads

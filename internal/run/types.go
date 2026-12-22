@@ -106,6 +106,8 @@ type Conversation struct {
 	// Files and links the author attached (web conversations about an object): ids and addresses only.
 	Files []string `json:"files,omitempty"`
 	Links []string `json:"links,omitempty"`
+	// Quote is an answer of the published agent the draft changes, shown with the message.
+	Quote *Quote `json:"quote,omitempty"`
 }
 
 type Object struct {

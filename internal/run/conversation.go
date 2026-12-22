@@ -26,6 +26,8 @@ type Turn struct {
 	// Files and links of the message, with memory: object.
 	Files []FileRef `json:"files,omitempty"`
 	Links []string  `json:"links,omitempty"`
+	// Quote is the answer of a published agent the message showed.
+	Quote *Quote `json:"quote,omitempty"`
 	seq   int64
 }
 
@@ -37,6 +39,8 @@ type MessageInput struct {
 		Text   string    `json:"text"`
 		Files  []FileRef `json:"files,omitempty"`
 		Links  []string  `json:"links,omitempty"`
+		// Quote is an answer of the published agent the draft changes: what is wrong with it is in Text.
+		Quote *Quote `json:"quote,omitempty"`
 	} `json:"message"`
 	// History holds earlier messages of the conversation, oldest first; with memory: thread or object.
 	History []Turn `json:"history"`
@@ -57,10 +61,13 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 		agent, env.Connection, c.ID, c.Author, c.Text, runID, c.MessageID).Scan(&m.Seq, &m.At); err != nil {
 		return err
 	}
-	if len(c.Files) > 0 || len(c.Links) > 0 {
+	if len(c.Files) > 0 || len(c.Links) > 0 || c.Quote != nil {
 		parts, err := bindFiles(ctx, tx, c, m.Seq)
 		if err != nil {
 			return err
+		}
+		if c.Quote != nil {
+			parts = append(parts, Part{Type: "quote", ID: c.Quote.RunID, Quote: c.Quote})
 		}
 		b, err := json.Marshal(parts)
 		if err != nil {
@@ -110,6 +117,7 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 
 	in := MessageInput{Conversation: c.ID, History: []Turn{}}
 	in.Message.Author, in.Message.Text, in.Message.Links = c.Author, c.Text, c.Links
+	in.Message.Quote = c.Quote
 	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
 		obj, err := e.objectInput(ctx, r.Env.Object.ID, r.Scn)
 		if err != nil {
@@ -136,9 +144,9 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 				return nil, err
 			}
 			if t.Role == "user" {
-				t.Links = partLinks(parts)
+				t.Links, t.Quote = partLinks(parts), partQuote(parts)
 			}
-			if total += len(t.Text); total > historyChars {
+			if total += len(t.Text) + t.Quote.size(); total > historyChars {
 				break
 			}
 			in.History = append(in.History, t)

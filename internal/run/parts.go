@@ -23,7 +23,7 @@ import (
 
 // Part is one piece of an answer.
 type Part struct {
-	Type string `json:"type"` // text, reasoning, tool-call; file, link in a person's message
+	Type string `json:"type"` // text, reasoning, tool-call; file, link, quote in a person's message
 	ID   string `json:"id,omitempty"`
 	Text string `json:"text,omitempty"`
 	// Tool is the package name "ref.function" of a called tool.
@@ -39,6 +39,8 @@ type Part struct {
 	MediaType string `json:"media_type,omitempty"`
 	Size      int64  `json:"size,omitempty"`
 	URL       string `json:"url,omitempty"`
+	// Quote is an answer of a published agent the person shows (type quote, ID is its run).
+	Quote *Quote `json:"quote,omitempty"`
 }
 
 // partLimit caps the input and the output of a tool call in a part; the run trace keeps them whole.
@@ -88,34 +90,34 @@ func stepPart(ev driver.StepEvent) (Part, bool) {
 		return Part{Type: "reasoning", ID: ev.ID, Text: ev.Text}, ev.Text != ""
 	case driver.ToolCalled:
 		p := Part{Type: "tool-call", ID: ev.ID, Tool: ev.Tool, State: "input-available"}
-		p.Input, p.Truncated = capJSON(ev.Input)
+		p.Input, p.Truncated = capJSON(ev.Input, partLimit)
 		return p, true
 	case driver.ToolAnswered:
 		p := Part{Type: "tool-call", ID: ev.ID, Tool: ev.Tool, State: "output-available"}
 		if ev.Error != "" {
 			p.State, p.Error = "output-error", ev.Error
 		} else {
-			p.Output, p.Truncated = capJSON(ev.Output)
+			p.Output, p.Truncated = capJSON(ev.Output, partLimit)
 		}
 		return p, true
 	}
 	return Part{}, false
 }
 
-// capJSON keeps a value under partLimit; a longer one becomes the start of its text.
-func capJSON(v json.RawMessage) (json.RawMessage, bool) {
+// capJSON keeps a value under limit; a longer one becomes the start of its text.
+func capJSON(v json.RawMessage, limit int) (json.RawMessage, bool) {
 	if len(v) == 0 {
 		return nil, false
 	}
-	if len(v) <= partLimit && json.Valid(v) {
+	if len(v) <= limit && json.Valid(v) {
 		return v, false
 	}
 	s := string(v)
-	if len(s) > partLimit {
-		s = s[:partLimit]
+	if len(s) > limit {
+		s = s[:limit]
 	}
 	b, _ := json.Marshal(s)
-	return b, len(v) > partLimit
+	return b, len(v) > limit
 }
 
 // putPart adds a part to the running answer of a run, or replaces the part with the same id: a tool

@@ -10,7 +10,7 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowRight, ChevronDown, Mic, NotebookPen, Square, Wrench } from "lucide-react";
+import { ArrowRight, ChevronDown, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
@@ -18,13 +18,14 @@ import { AttachmentChip, ImageTile } from "../blocks/Attachment";
 import { Collapse } from "../blocks/Collapse";
 import { DropZone } from "../blocks/DropZone";
 import { Feedback } from "../blocks/Feedback";
+import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
-import { draft, fieldOf, focusField, label, rate, say, startThread, stopTalk, useDraft, type Room, type RoomRun } from "@/lib/store";
+import { draft, fieldOf, fixAnswer, focusField, label, omitQuote, placeOf, rate, say, startThread, stopTalk, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // One thread, or the place of a new one: the messages from the core and the prompt box under them. A place
@@ -62,6 +63,7 @@ function toContent(p: MessagePart): Content {
       return { type: "data", name: p.name, data: p.data };
     case "file":
     case "link":
+    case "quote":
       return { type: "text", text: "" }; // a person's attachments, drawn by SentAttachments
   }
 }
@@ -306,7 +308,9 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
   const t = useT();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
-  const { starting, words, status, talking } = useDraft();
+  const { starting, words, status, talking, quote: held, me, members } = useDraft();
+  const quote = room ? undefined : held;
+  const others = members.map((m) => m.person).filter((p) => p !== me);
   const isNew = status === "empty";
   const set = (v: string) => aui.composer().setText(v);
   // words given elsewhere (the palette) wait in the box
@@ -334,7 +338,7 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
       onChange={set}
       onSubmit={(v) => void send(v)}
       label={t.chat.input}
-      placeholder={closed ?? (isNew ? t.ws.placeholder : talking ? t.ws.placeholderWork : t.chat.inputPlaceholder)}
+      placeholder={closed ?? (isNew ? t.ws.placeholder : quote ? t.ws.fix.placeholder : talking ? t.ws.placeholderWork : t.chat.inputPlaceholder)}
       disabled={!!closed || (!room && !!starting)}
       // an answer that waits for a person is not in the way of the next message: it takes the place of the action
       running={!!room?.running && room.run?.phase !== "waiting"}
@@ -348,8 +352,19 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
       notice={att.notice}
       suggestions={text ? undefined : suggestions}
       attachments={
-        att.items.length > 0 &&
-        att.items.map((a) => (
+        (quote || att.items.length > 0) && <>
+        {quote && (
+          <Quote
+            title={t.ws.fix.title(placeOf(draft.get(), quote.agent)?.alias || quote.agent)}
+            question={quote.question}
+            answer={quote.answer}
+            calls={quote.calls}
+            onOmit={omitQuote}
+            onRemove={() => omitQuote()}
+            note={t.ws.fix.seen(others)}
+          />
+        )}
+        {att.items.map((a) => (
           <AttachmentChip
             key={a.key}
             kind={a.kind}
@@ -363,7 +378,8 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
             onRemove={() => att.remove(a.key)}
             onRetry={a.file ? () => att.retry(a.key) : undefined}
           />
-        ))
+        ))}
+        </>
       }
       trailing={
         <>
@@ -386,12 +402,28 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
 // AnswerRating is the thumb up and down under an answer of the agent with its run, once it is written.
 // A run that asked a person says two things: the thumbs stand under the last.
 function AnswerRating({ roomId, last }: { roomId: string; last: Set<number> }) {
-  const meta = useAuiState((s) => s.message.metadata.custom) as { seq?: number; rated?: boolean; rating?: "up" | "down" };
+  const t = useT();
+  const d = useDraft();
+  const [busy, setBusy] = useState(false);
+  const meta = useAuiState((s) => s.message.metadata.custom) as { seq?: number; run?: string; rated?: boolean; rating?: "up" | "down" };
   if (!meta.rated || !meta.seq || !last.has(meta.seq)) return null;
-  const seq = meta.seq;
+  const { seq, run } = meta;
+  // whoever may change the agent takes the answer to its draft
+  const fixes = !!run && !!d.talking && !!d.builder && !!placeOf(d, d.talking)?.own;
+  const fix = async () => {
+    setBusy(true);
+    const why = await fixAnswer(run!);
+    if (why) draft.set({ notice: t.ws.noChange[why] ?? t.ws.noChange.invalid });
+    setBusy(false);
+  };
   return (
-    <div className="mt-2 -ml-1.5 flex gap-0.5">
+    <div className="mt-2 -ml-1.5 flex items-center gap-0.5">
       <Feedback value={meta.rating} onChange={(v) => void rate(roomId, seq, v)} />
+      {fixes && (
+        <button type="button" disabled={busy} onClick={() => void fix()} title={t.ws.fix.hint} className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:pointer-events-none">
+          {busy ? <LoaderCircle size={14} aria-hidden className="animate-spin" /> : <Wrench size={14} aria-hidden />} {t.ws.fix.action}
+        </button>
+      )}
     </div>
   );
 }
@@ -404,9 +436,11 @@ function SentAttachments({ objectId }: { objectId: string }) {
   const [open, setOpen] = useState<{ src: string; name: string }>();
   if (!parts.length) return null;
   const images = parts.filter((p) => p.type === "file" && p.media_type.startsWith("image/")) as Extract<MessagePart, { type: "file" }>[];
-  const others = parts.filter((p) => !(p.type === "file" && p.media_type.startsWith("image/")));
+  const quote = parts.find((p) => p.type === "quote");
+  const others = parts.filter((p) => p.type !== "quote" && !(p.type === "file" && p.media_type.startsWith("image/")));
   return (
     <>
+      {quote && <Quote title={t.ws.fix.title(placeOf(draft.get(), quote.quote.agent)?.alias || quote.quote.agent)} {...quote.quote} />}
       {images.length > 0 && (
         <div className="flex flex-wrap justify-end gap-1.5">
           {images.map((p) => (

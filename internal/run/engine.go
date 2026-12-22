@@ -640,12 +640,12 @@ func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool,
 	if err != nil {
 		return "", false, err
 	}
-	return e.converse(ctx, nil, m, Object{})
+	return e.converse(ctx, nil, m, Object{}, nil)
 }
 
 // converse takes a message; obj is the business object a conversation is about, or nothing: then
-// the conversation is the object (a chat thread).
-func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object) (string, bool, error) {
+// the conversation is the object (a chat thread). quote is what the message shows with its text.
+func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object, quote *Quote) (string, bool, error) {
 	scenarios, ct, err := e.Route(ctx, m.Agent, m.Connection, "message", m.Source)
 	if err != nil {
 		return "", false, err
@@ -680,7 +680,7 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 		Connection:   m.Connection,
 		Object:       obj,
 		Initiator:    Initiator{Kind: "human", ID: m.Author},
-		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links},
+		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links, Quote: quote},
 		Payload:      payload,
 		Trace:        telemetry.New(""),
 		Intake:       in,

@@ -282,10 +282,14 @@ export type MessagePart =
   | { type: "data"; id?: string; name: string; data: unknown }
   // In a person's message: a file they attached and a link.
   | { type: "file"; id: string; name: string; media_type: string; size: number }
-  | { type: "link"; url: string };
+  | { type: "link"; url: string }
+  // An answer of the published agent the draft changes, as the core read it.
+  | { type: "quote"; id: string; quote: QuotedAnswer };
+
+export type QuotedAnswer = { agent: string; run_id: string; question?: string; answer?: string; calls?: { id: string; tool: string; input?: unknown; output?: unknown; error?: string }[] };
 
 // What a person sends along with the text of a message.
-export type SentPart = { type: "file"; id: string } | { type: "link"; url: string };
+export type SentPart = { type: "file"; id: string } | { type: "link"; url: string } | { type: "quote"; conversation: string; run_id: string; omit: string[] };
 
 export type UploadedFile = { id: string; name: string; kind: "image" | "text" | "pdf"; media_type: string; size: number };
 

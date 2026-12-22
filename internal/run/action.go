@@ -99,8 +99,8 @@ func (e *Engine) actionPart(ctx context.Context, r runRow) ([]Part, error) {
 		return nil, err
 	}
 	p := Part{Type: "tool-call", ID: "action-" + d.ID.String(), Tool: r.Scn.Action, State: "output-available"}
-	p.Input, _ = capJSON(d.Action)
-	p.Output, p.Truncated = capJSON(d.Result)
+	p.Input, _ = capJSON(d.Action, partLimit)
+	p.Output, p.Truncated = capJSON(d.Result, partLimit)
 	return []Part{p}, nil
 }
 

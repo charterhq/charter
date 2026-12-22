@@ -1060,6 +1060,14 @@ export const en = {
     reading: (p: string) => `This thread is of ${p}: you can only read it`,
     startWork: (a: string) => `What should ${a} do?`,
     placeholderWork: "Write to the agent",
+    // "fix this" under an answer of an agent: the answer goes to its draft
+    fix: {
+      action: "Fix this",
+      hint: "Show this answer to the builder and say what is wrong",
+      title: (a: string) => `Answer of ${a}`,
+      placeholder: "What is wrong with this answer? How should it be?",
+      seen: (people: string[]) => `${people.length ? `${people.join(", ")} and administrators` : "Administrators and whoever owns the agent later"} can read this in the draft. Take away what they should not see.`,
+    },
     aiNote: "Answers are written by AI and may be wrong",
     deeds: "Actions",
     noDeeds: "Nothing done yet",
@@ -1263,6 +1271,7 @@ export const en = {
     failed: (error: string) => `The view did not render: ${error}`,
   },
   blocks: {
+    quote: { question: "Question", answer: "Answer", omit: (what: string) => `Take away: ${what}`, remove: "Remove the answer" },
     approve: (tool: string) => `Do ${tool}?`,
     approveHint: "The agent does exactly this once you allow it",
     approveOther: "Someone else has to answer this",

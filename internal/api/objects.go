@@ -44,6 +44,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 			code = "agent_held"
 		}
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": code, "reason": closed.Reason})
+	case errors.Is(err, run.ErrQuote):
+		writeErrCode(w, http.StatusUnprocessableEntity, "no_quote", err.Error())
 	case errors.Is(err, run.ErrRunActing):
 		writeErrCode(w, http.StatusConflict, "run_acting", err.Error())
 	case errors.As(err, &member):
@@ -565,6 +567,9 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 	if len(problems) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the parts of the message are wrong", "code": "invalid", "problems": problems})
 		return
+	}
+	if att.Quote != nil {
+		att.Quote.Account = who(r.Context()).Account
 	}
 	runID, seq, dup, err := s.Engine.Say(r.Context(), id, chi.URLParam(r, "cid"), req.MessageID, caller(r.Context()), who(r.Context()).Groups, req.Text, att)
 	if err != nil {

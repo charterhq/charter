@@ -21,6 +21,7 @@ import {
   type Me,
   type Message,
   type MessagePart,
+  type QuotedAnswer,
   type SentPart,
   type ObjectEvent,
   agentDraft,
@@ -127,6 +128,9 @@ export type Draft = {
   starting?: boolean;
   // What the prompt box opens with: words given elsewhere (the palette) or a message that did not go.
   words?: string;
+  // An answer of the agent that goes with the first message of the next thread of its draft ("fix this"), and
+  // what of it the person took away.
+  quote?: QuotedAnswer & { conversation: string; omit: string[] };
   // The list of the chat: the drafts of the person, newest first, the threads about them, and where the
   // next page starts. builder: whom a new agent is made with; null – nobody here.
   builder: Builder | null;
@@ -178,6 +182,7 @@ const empty: Draft = {
   lastFilled: undefined,
   focus: undefined,
   words: undefined,
+  quote: undefined,
 };
 
 // fresh is an empty screen for the same person: nothing of the last draft stays but who they are and the list.
@@ -528,10 +533,12 @@ export async function openThread(object: string, room?: string) {
   setPlace({ agent: null });
   if (object !== state.id || state.status !== "ready") return openDraft(object, room ?? "");
   loads++;
-  if (room) await selectRoom(room);
-  else {
+  if (room) {
+    draft.set({ quote: undefined });
+    await selectRoom(room);
+  } else {
     selecting++;
-    draft.set({ room: "" });
+    draft.set({ room: "", quote: undefined });
   }
   if (state.id === object) remember(object, state.room);
 }
@@ -628,6 +635,8 @@ export async function startThread(text: string, items: Attached[] = []): Promise
       else if (a.file) b.parts.set(a.key, { type: "file", id: (await uploadFile(b.object, b.room, a.file, () => {}, new AbortController().signal)).id });
     }
     const parts = items.flatMap((a) => b.parts.get(a.key) ?? []);
+    const q = state.quote;
+    if (q && target) parts.push({ type: "quote", conversation: q.conversation, run_id: q.run_id, omit: q.omit });
     await api("POST", `/objects/${b.object}/conversations/${b.room}/messages`, { message_id: b.message, text, ...(parts.length ? { parts } : {}) });
   } catch (e) {
     draft.set({ starting: false, notice: e instanceof Error ? e.message : String(e) });
@@ -637,7 +646,10 @@ export async function startThread(text: string, items: Attached[] = []): Promise
   await refreshChat().catch(() => undefined);
   // whoever went elsewhere meanwhile stays there: the thread is in the list
   const here = target ? state.id === target && !state.room : state.status === "empty";
-  if (here) await load(b.object, b.room).catch(fail);
+  if (here) {
+    await load(b.object, b.room).catch(fail);
+    draft.set({ quote: undefined });
+  }
   draft.set({ starting: false });
   return true;
 }
@@ -782,6 +794,39 @@ export async function changeAgent(agent: string): Promise<string | undefined> {
     if (e instanceof ApiError) return e.code || "invalid";
     draft.set({ notice: e instanceof Error ? e.message : String(e) });
   }
+}
+
+// fixAnswer takes the answer of a run of the open talk to the draft of the agent: the place of a new thread
+// with the answer attached. The code of the refusal, as changeAgent.
+export async function fixAnswer(run: string): Promise<string | undefined> {
+  const { talking: agent, room: conversation, rooms } = state;
+  const said = rooms.find((r) => r.id === conversation)?.messages.filter((m) => m.run_id === run) ?? [];
+  if (!agent || !said.length) return;
+  const answers = said.filter((m) => m.role === "agent");
+  const calls = answers.flatMap((m) => (m.parts ?? []).flatMap((p) => (p.type === "tool-call" ? [{ id: p.id, tool: p.tool, input: p.input, output: p.output, error: p.error }] : [])));
+  const why = await changeAgent(agent);
+  if (why) return why;
+  if (state.status !== "ready" || state.talking || state.work?.agent !== agent) return; // the draft did not open: the notice says why
+  draft.set({
+    room: "",
+    quote: { agent, conversation, run_id: run, omit: [], question: said.find((m) => m.role === "user")?.text, answer: answers.map((m) => m.text).filter(Boolean).join("\n\n"), calls },
+  });
+}
+
+// omitQuote takes a piece of the quote away; without one, or with nothing left, the whole of it.
+export function omitQuote(piece?: string) {
+  draft.set((d) => {
+    const q = d.quote;
+    if (!q || !piece) return { quote: undefined };
+    const next = {
+      ...q,
+      omit: [...q.omit, piece],
+      question: piece === "question" ? undefined : q.question,
+      answer: piece === "answer" ? undefined : q.answer,
+      calls: q.calls?.filter((c) => c.id !== piece),
+    };
+    return { quote: next.question || next.answer || next.calls?.length ? next : undefined };
+  });
 }
 
 // These change the draft as a whole: the answer is the draft after it.
