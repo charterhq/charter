@@ -1,4 +1,4 @@
-import { Archive, ArrowUpRight, Copy, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil } from "lucide-react";
+import { Archive, ArrowUpRight, Copy, MessageSquarePlus, MoreHorizontal, PanelLeft, PanelRight, Pencil, Wrench } from "lucide-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Cube } from "../agents/Cube";
 import { usePoll } from "../agents/poll";
@@ -14,7 +14,7 @@ import { Talk } from "./Talk";
 import { useT, type Messages } from "@/i18n";
 import { useEntitlement } from "@/lib/entitlements";
 import { openAgent as openAgentPage } from "@/lib/nav";
-import { archiveDraft, archiveRoom, moreChat, newFromThis, openThread, refreshAgents, refreshChat, rename, showNew, useDraft, prefetchRooms, type Draft } from "@/lib/store";
+import { archiveDraft, archiveRoom, changeAgent, moreChat, newFromThis, openThread, refreshAgents, refreshChat, rename, showNew, useDraft, prefetchRooms, type Draft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
 import { cn } from "@/lib/utils";
 import "./workspace.css";
@@ -135,6 +135,19 @@ export default function Workspace() {
           {isNew ? <h1 className="px-1 text-[13px] font-medium">{d.builder ? t.ws.newAgent : t.ws.agents}</h1> : published ? <h1 className="min-w-0 truncate px-1 text-[13px] font-medium">{title}</h1> : <Title d={d} title={title} thread={room ? room.title || t.ws.untitled : t.ws.newThread} own={own} inRoom={!!room} canCreate={!whyNot} />}
           <span className="flex-1" />
           {!isNew && !published && !d.live && <Offline />}
+          {!isNew && !published && !side && !!d.work?.files.length && !wait && (
+            <button
+              type="button"
+              onClick={() => {
+                setTab("changes");
+                setSide(true);
+              }}
+              className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+            >
+              <Wrench size={13} aria-hidden />
+              <span className="tabular-nums">{t.ws.changes.count(d.work.files.length)}</span>
+            </button>
+          )}
           {!isNew && !published && !side && tr && !wait && !holds(d, t) && (
             <span className="hidden sm:block">
               <Move d={d} />
@@ -147,7 +160,7 @@ export default function Workspace() {
           )}
         </header>
         {published ? (
-          <Published row={published} />
+          <Published key={published.name} row={published} canChange={!!d.builder} />
         ) : isNew && !d.builder ? (
           // nobody makes agents here: the published ones are in the list, and no question is asked in vain
           <div className="ws-in m-auto flex max-w-[460px] flex-col items-center px-4 pb-[12vh] text-center">
@@ -167,7 +180,7 @@ export default function Workspace() {
                 <>
                   <Boat size={20} />
                   <b className="shrink-0 font-medium text-foreground">{t.chat.builder}</b>
-                  <span className="min-w-0 truncate">{d.stage > 0 ? t.ws.after : t.ws.building}</span>
+                  <span className="min-w-0 truncate">{d.work ? t.ws.changing(d.work.current) : d.stage > 0 ? t.ws.after : t.ws.building}</span>
                 </>
               ) : (
                 <>
@@ -179,7 +192,7 @@ export default function Workspace() {
             start={
               <div className="mb-6 flex flex-col items-center text-center">
                 {isNew ? <Boat size={56} bob /> : <Cube name={live?.name ?? d.id} color={live?.color} state="idle" size={64} />}
-                <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : own ? t.ws.startEdit(title) : title}</h2>
+                <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : own ? (d.work ? t.ws.startChange(title) : t.ws.startEdit(title)) : title}</h2>
                 {isNew && <p className="mt-1 min-h-5 text-[13.5px] text-faint">{t.ws.startNewHint}</p>}
               </div>
             }
@@ -323,20 +336,43 @@ function Offline() {
   );
 }
 
-// A published agent without a draft: what it is and the way to its page. Talking to it and changing it come
-// with the next slices of the spec, so there is no prompt box that would do nothing.
-function Published({ row }: { row: AgentRow }) {
+// A published agent without a draft: what it is, the way to change it and to its page. Why it is not changed
+// here is said where it was asked.
+function Published({ row, canChange }: { row: AgentRow; canChange: boolean }) {
   const t = useT();
+  const [busy, setBusy] = useState(false);
+  const [why, setWhy] = useState<string>();
   return (
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4">
-      <div key={row.name} className="ws-in my-auto flex w-full max-w-[520px] flex-col items-center pt-4 pb-[12vh] text-center">
+      <div className="ws-in my-auto flex w-full max-w-[520px] flex-col items-center pt-4 pb-[12vh] text-center">
         <Cube name={row.name} color={row.color} state={row.state} size={64} />
         <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{row.alias || row.name}</h2>
         {row.description && <p className="mt-2 text-[14px] text-muted-foreground [overflow-wrap:anywhere]">{row.description}</p>}
         <p className="mt-2 text-[13px] text-faint">{t.ws.published(row.version, row.owner.name)}</p>
-        <Button variant="secondary" className="mt-6" onClick={() => openAgentPage(row.name)}>
-          {t.ws.page} <ArrowUpRight size={15} aria-hidden />
-        </Button>
+        <div className="mt-6 flex flex-wrap justify-center gap-2">
+          {canChange && !why && (
+            <Button
+              loading={busy}
+              onClick={() => {
+                setBusy(true);
+                void changeAgent(row.name).then((code) => {
+                  setWhy(code);
+                  setBusy(false);
+                });
+              }}
+            >
+              <Wrench size={14} aria-hidden /> {t.ws.change}
+            </Button>
+          )}
+          <Button variant="secondary" onClick={() => openAgentPage(row.name)}>
+            {t.ws.page} <ArrowUpRight size={15} aria-hidden />
+          </Button>
+        </div>
+        {why && (
+          <p role="status" className="ws-in mt-5 rounded-xl border bg-surface/60 px-4 py-3 text-[13.5px] text-muted-foreground">
+            {t.ws.noChange[why] ?? t.ws.noChange.invalid}
+          </p>
+        )}
       </div>
     </div>
   );

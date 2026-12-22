@@ -23,6 +23,12 @@ import {
   type MessagePart,
   type SentPart,
   type ObjectEvent,
+  agentDraft,
+  openAgentDraft,
+  rebaseDraft,
+  resetDraft,
+  resolveDraft,
+  type AgentDraft,
   type Builder,
   type ChatDraft,
   type ChatList,
@@ -109,6 +115,8 @@ export type Draft = {
   lastFilled?: BriefField;
   // A request to show a field on the canvas; `n` grows so the same field can be asked twice.
   focus?: { field: BriefField; n: number };
+  // The draft of a published agent: what it changes; undefined – the object is the draft of none.
+  work?: AgentDraft;
   // The first message is on its way: the object and its thread are being made.
   starting?: boolean;
   // What the prompt box opens with: words given elsewhere (the palette) or a message that did not go.
@@ -258,8 +266,10 @@ async function load(id: string, asked?: string) {
   const n = ++loads;
   const o = await api<ObjectView>("GET", `/objects/${id}`);
   if (n !== loads) return;
+  const work = o.base ? await agentDraft(o.id).catch(() => undefined) : undefined;
+  if (n !== loads) return;
   const same = o.id === state.id;
-  const snap = fromSnapshot(o);
+  const snap: Partial<Draft> = { ...fromSnapshot(o), work };
   const rooms = snap.rooms ?? [];
   const has = (r?: string) => !!r && rooms.some((x) => x.id === r);
   const last = state.talks.find((c) => c.object === o.id && has(c.id))?.id ?? rooms[0]?.id ?? "";
@@ -621,10 +631,40 @@ export function refreshViews() {
   derivedTimer = setTimeout(() => {
     if (!state.id) return;
     api<ObjectView>("GET", `/objects/${state.id}`)
-      .then((o) => draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], actions: o.actions ?? [] }))
+      .then(async (o) => {
+        const work = o.base ? await agentDraft(o.id).catch(() => state.work) : undefined;
+        if (state.id === o.id) draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], actions: o.actions ?? [], work });
+      })
       .catch(() => undefined); // they keep their last value
   }, 300);
 }
+
+// changeAgent opens the draft of a published agent and the place of a new thread about it. The code of the
+// refusal when there is no draft: the screen says why where it was asked.
+export async function changeAgent(agent: string): Promise<string | undefined> {
+  try {
+    const d = await openAgentDraft(agent);
+    await refreshChat().catch(() => undefined);
+    await openThread(d.object_id);
+  } catch (e) {
+    if (e instanceof ApiError) return e.code || "invalid";
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
+}
+
+// These change the draft as a whole: the answer is the draft after it.
+async function changeWork(f: (object: string) => Promise<AgentDraft>) {
+  const id = state.id;
+  try {
+    const work = await f(id);
+    if (state.id === id) draft.set({ work });
+  } catch (e) {
+    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+  }
+}
+export const moveChanges = () => changeWork(rebaseDraft);
+export const takeSide = (path: string, take: "draft" | "base") => changeWork((id) => resolveDraft(id, path, take));
+export const forgetChanges = (path?: string) => changeWork((id) => resetDraft(id, path));
 
 // startAction starts a scenario of the package over the object, a review: its result comes in the stream.
 export async function startAction(scenario: string) {
@@ -766,6 +806,9 @@ function apply(e: ObjectEvent) {
       // a new stage may be a published agent: the list says so at once, and what the core derives changes too
       void refreshChat().catch(() => undefined);
       void refreshAgents();
+      refreshViews();
+      break;
+    case "draft":
       refreshViews();
       break;
     case "message.part":

@@ -8,7 +8,8 @@ import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Collapse } from "../blocks/Collapse";
 import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
-import { Actions, Move, next } from "./Decisions";
+import { Changes, MoveChanges } from "./Changes";
+import { Actions, holds, Move, next } from "./Decisions";
 import { small } from "./Rail";
 import { useScheme } from "./scheme";
 import { useT } from "@/i18n";
@@ -18,7 +19,7 @@ import { cn } from "@/lib/utils";
 // The panel on the right: what the agent is made of. A draft shows its fields as the agent they describe,
 // the same fields as a list, and what the package renders from them; a published agent its tree.
 
-export type Tab = "scheme" | "state" | "views";
+export type Tab = "scheme" | "changes" | "state" | "views";
 
 type Frame = { wide: boolean; onWide: (w: boolean) => void; onClose: () => void };
 
@@ -42,12 +43,14 @@ function Head({ cube, title, badge, wide, onWide, onClose }: Frame & { cube: Rea
 
 export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d: Draft; row?: AgentRow; badge: string; tab: Tab; onTab: (t: Tab) => void }) {
   const t = useT();
+  const live = useScheme(d.work ? row : undefined);
   // what the core derives from the state is read again when the state changes under an open view
   useEffect(() => {
     if (tab === "views") refreshViews();
   }, [d.rev, tab]);
   const tabs: { value: Tab; label: string }[] = [
     { value: "scheme", label: t.ws.scheme },
+    ...(d.work ? [{ value: "changes" as const, label: t.ws.changes.tab }] : []),
     { value: "state", label: d.stages[0]?.artifacts?.[0]?.title || t.stages.state },
     ...(d.views.length ? [{ value: "views" as const, label: t.ws.views }] : []),
   ];
@@ -65,9 +68,16 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
       {/* the frame the card of a field slides over; what scrolls is inside it */}
       <div className="relative min-h-0 flex-1 overflow-hidden">
         <div key={at} className="h-full overflow-y-auto px-4 pt-4 pb-6 [scrollbar-width:none]">
-          {d.stages.length > 1 && <Stages d={d} />}
-          {d.stage === 0 && <Actions d={d} />}
-          {at === "scheme" && <AgentFlow d={d} panel={!frame.wide} />}
+          {d.stages.length > 1 && !d.work && <Stages d={d} />}
+          {d.stage === 0 && at !== "changes" && <Actions d={d} />}
+          {/* a published agent is drawn as it runs; what the draft changes is on the tab beside */}
+          {at === "scheme" &&
+            (d.work && row && live !== "failed" ? (
+              live && <Crew key={`${live.topo.digest}:${frame.wide}`} agent={row} topo={live.topo} nodes={live.nodes} access={live.access} column={!frame.wide} />
+            ) : (
+              <AgentFlow d={d} panel={!frame.wide} />
+            ))}
+          {at === "changes" && d.work && <Changes d={d} work={d.work} wide={frame.wide} />}
           {at === "state" && (
             <div className={cn("grid gap-2.5", frame.wide && "mx-auto max-w-[720px]")}>
               {fields.map((f) => (
@@ -108,8 +118,18 @@ function Foot({ d }: { d: Draft }) {
   if (!tr && !d.stage) return null;
   const total = counted(d).length;
   const missing = d.missing.map((f) => label(d, f).toLowerCase()).join(", ");
+  const w = d.work;
+  if (w?.stale)
+    return (
+      <footer className="flex min-h-[53px] shrink-0 items-center gap-3 border-t px-4 py-2.5">
+        <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-muted-foreground">{t.ws.changes.stale(w.current)}</span>
+        <MoveChanges />
+      </footer>
+    );
   const text = wait
     ? t.ws.waits
+    : w && tr?.action === "@publish"
+      ? (holds(d, t) ?? `${w.base} → ${w.next_version}`)
     : d.stage > 0
       ? d.labels.frozen || t.canvas.frozen
       : missing

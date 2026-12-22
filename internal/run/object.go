@@ -170,11 +170,13 @@ type ObjectView struct {
 	Waits     []WaitView     `json:"waits"`
 	// Conversations are the open ones, newest first.
 	Conversations []ConversationView `json:"conversations"`
-	LastSeq       int64              `json:"last_seq"`
-	CreatedBy     string             `json:"created_by"`
-	CreatedAt     time.Time          `json:"created_at"`
-	UpdatedAt     time.Time          `json:"updated_at"`
-	ArchivedAt    *time.Time         `json:"archived_at,omitempty"`
+	// Base: the object is the draft of a published agent, on this version of it.
+	Base       *DraftBase `json:"base,omitempty"`
+	LastSeq    int64      `json:"last_seq"`
+	CreatedBy  string     `json:"created_by"`
+	CreatedAt  time.Time  `json:"created_at"`
+	UpdatedAt  time.Time  `json:"updated_at"`
+	ArchivedAt *time.Time `json:"archived_at,omitempty"`
 }
 
 // ViewText is a view rendered over the object as it is now; Error says why it did not render.
@@ -473,6 +475,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		return v, err
 	}
 	v.Views = renderViews(o, cc)
+	v.Base, _ = cc.base.(*DraftBase)
 	v.Actions = []ActionView{}
 	for _, a := range o.Spec.Actions {
 		av := ActionView{Scenario: a.Scenario, Label: a.Label, Ran: cc.ran[a.Scenario], Running: cc.running[a.Scenario], Stale: cc.stale[a.Scenario]}

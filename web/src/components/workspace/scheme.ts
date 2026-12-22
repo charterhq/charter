@@ -9,11 +9,11 @@ export type Scheme = { topo: Topology; access: ScenarioAccess[]; nodes?: Nodes }
 
 const read = new Map<string, Scheme>();
 
-export function useScheme(row: AgentRow): Scheme | "failed" | undefined {
-  const key = `${row.name}\u0000${row.digest ?? row.version}`;
+export function useScheme(row?: AgentRow): Scheme | "failed" | undefined {
+  const key = row ? `${row.name}\u0000${row.digest ?? row.version}` : "";
   const [got, setGot] = useState<{ key: string; scheme: Scheme | "failed" }>();
   useEffect(() => {
-    if (read.has(key)) return;
+    if (!row || read.has(key)) return;
     let live = true;
     Promise.all([topology(row.name), agentAccess(row.name), agentPage(row.name)]).then(
       ([topo, access, page]) => {
@@ -26,6 +26,6 @@ export function useScheme(row: AgentRow): Scheme | "failed" | undefined {
     return () => {
       live = false;
     };
-  }, [key, row.name]);
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return read.get(key) ?? (got?.key === key ? got.scheme : undefined);
 }

@@ -183,7 +183,7 @@ export type Member = { person: string; role: "owner" | "member" };
 export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[] };
 // A scenario people start over the object, a review say: ran is the revision its last successful run left (0 – never).
 // stale: a field it reads changed after that run.
-export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean };
+export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean; problems?: string[] };
 // The words the package uses for the object; empty ones fall back to the UI's neutral ones.
 export type ObjectLabels = { frozen?: string };
 // A read-only rendering of the object by a template of the package; a line ending in " #@<field>" leads to that field.
@@ -345,6 +345,8 @@ export type ObjectView = {
   waits: Wait[];
   members: Member[];
   conversations: Conversation[];
+  // the object is the draft of a published agent, on this version of it
+  base?: { agent: string; version: string };
   last_seq: number;
   created_by: string;
   archived_at?: string;
@@ -357,6 +359,28 @@ export type Builder = { agent: string; connection: string };
 export type ChatDraft = { id: string; title: string; stage: string; agent: string | null; updated_at: string };
 export type ChatTalk = { id: string; object: string; title: string; updated_at: string; running: boolean };
 export type ChatList = { builder: Builder | null; drafts: ChatDraft[]; conversations: ChatTalk[]; next: string | null };
+
+// The draft of a published agent (spec 025, S2): what it changes and what it stands on.
+export type DraftChange = { path: string; status: "A" | "M" | "D" };
+export type AgentDraft = {
+  object_id: string;
+  agent: string;
+  base: string;
+  current: string;
+  stale: boolean;
+  next_version: string;
+  files: DraftChange[];
+  conflicts: string[];
+  problems: string[];
+};
+export type DraftFile = { path: string; status?: string; binary?: boolean; base: string | null; draft: string | null };
+
+export const openAgentDraft = (agent: string) => api<AgentDraft>("POST", `/agents/${encodeURIComponent(agent)}/draft`);
+export const agentDraft = (object: string) => api<AgentDraft>("GET", `/objects/${object}/draft`);
+export const draftFile = (object: string, path: string) => api<DraftFile>("GET", `/objects/${object}/draft/files?path=${encodeURIComponent(path)}`);
+export const rebaseDraft = (object: string) => api<AgentDraft>("POST", `/objects/${object}/draft/rebase`);
+export const resolveDraft = (object: string, path: string, take: "draft" | "base") => api<AgentDraft>("POST", `/objects/${object}/draft/resolve`, { path, take });
+export const resetDraft = (object: string, path?: string) => api<AgentDraft>("POST", `/objects/${object}/draft/reset`, path ? { path } : {});
 
 export type ObjectEvent = { seq: number; type: string; data: any };
 

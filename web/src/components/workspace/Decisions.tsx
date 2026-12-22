@@ -40,6 +40,13 @@ export function Move({ d }: { d: Draft }) {
 export function holds(d: Draft, t: ReturnType<typeof useT>): string | undefined {
   const { tr } = next(d);
   if (!tr) return;
+  // the draft of a published agent: only what the core would refuse, said before it is asked
+  if (d.work && tr.action === "@publish") {
+    if (d.work.stale) return t.ws.changes.stale(d.work.current);
+    if (d.work.conflicts.length) return t.ws.changes.decide(d.work.conflicts.length);
+    if (!d.work.files.length) return t.ws.changes.none;
+    if (d.work.problems.length) return d.work.problems.join("\n");
+  }
   if (tr.requires === "complete" && d.missing.length) return t.canvas.confirmIncomplete;
   return tr.problems?.length ? tr.problems.join("\n") : undefined;
 }
@@ -48,10 +55,12 @@ export function holds(d: Draft, t: ReturnType<typeof useT>): string | undefined 
 // with whether it looked at the state as it is now. What they wrote comes back as fields and views.
 export function Actions({ d }: { d: Draft }) {
   const t = useT();
-  if (!d.actions.length) return null;
+  // over the draft of a published agent only the checks that make sense there
+  const actions = d.work ? d.actions.filter((a) => !a.problems?.length) : d.actions;
+  if (!actions.length) return null;
   return (
     <div className="mb-4 flex flex-wrap gap-1.5">
-      {d.actions.map((a) => {
+      {actions.map((a) => {
         const state = a.running ? t.canvas.actionRunning : !a.ran ? t.canvas.actionNever : a.stale ? t.canvas.actionStale : t.canvas.actionFresh;
         const fresh = !a.running && a.ran > 0 && !a.stale;
         return (
@@ -92,6 +101,7 @@ export function Confirm({ d }: { d: Draft }) {
   // a role by the approvers of the scenario; the platform answers any wait, and the core checks again
   const mine = d.members.some((m) => m.person === d.me && roles.includes(m.role)) || !!d.platform;
   const to = d.stages.find((s) => s.id === w?.to)?.title ?? w?.to ?? "";
+  const title = w?.summary ? t.canvas.publishTitle(w.summary.agent, w.summary.version) : t.canvas.confirmTitle(to);
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
     if (!w) return;
@@ -102,8 +112,8 @@ export function Confirm({ d }: { d: Draft }) {
   return (
     <Collapse open={!!wait}>
       {w && (
-        <div className="mx-auto mb-4 max-h-[52vh] w-full max-w-[680px] overflow-y-auto rounded-xl border bg-card px-4 py-4 shadow-[var(--elevation-raised)]" role="region" aria-label={t.canvas.confirmTitle(to)}>
-          <h3 className="text-[15px] font-semibold">{t.canvas.confirmTitle(to)}</h3>
+        <div className="mx-auto mb-4 max-h-[52vh] w-full max-w-[680px] overflow-y-auto rounded-xl border bg-card px-4 py-4 shadow-[var(--elevation-raised)]" role="region" aria-label={title}>
+          <h3 className="text-[15px] font-semibold [overflow-wrap:anywhere]">{title}</h3>
           <p className="mt-0.5 text-[13px] text-faint">
             {w.summary ? t.canvas.publishWhat : t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
           </p>
@@ -117,6 +127,11 @@ export function Confirm({ d }: { d: Draft }) {
               </div>
             ))}
           </dl>
+          {d.work && w.summary && (
+            <p className="mt-2 px-1 text-[12.5px] text-faint">
+              {t.ws.changes.publishes(d.work.files.length)}: <span className="font-mono text-[12px] text-muted-foreground">{d.work.files.map((f) => f.path).join(", ")}</span>
+            </p>
+          )}
           {w.summary?.integrations && <PublishIntegrations items={w.summary.integrations} />}
           <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
             {mine ? (
