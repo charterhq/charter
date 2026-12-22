@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -137,5 +138,40 @@ func TestBuilderExample(t *testing.T) {
 	}
 	if strings.Join(paths, ",") != "agent.yml,integrations/crm/integration.yml,scripts/list_deals.py" {
 		t.Fatalf("the draft: %v", paths)
+	}
+}
+
+// A draft is published with its integration and without one: most agents have none.
+func TestBuilderPublishParams(t *testing.T) {
+	text, err := os.ReadFile("../../examples/builder/object/publish-params.json.tmpl")
+	if err != nil {
+		t.Fatal(err)
+	}
+	file := func(path string) map[string]any { return map[string]any{"path": path, "content": "x"} }
+	for _, c := range []struct {
+		name  string
+		state map[string]any
+		want  string
+	}{
+		{"no integration", map[string]any{"package": []any{file("agent.yml")}}, "agent.yml"},
+		{"with one", map[string]any{"package": []any{file("agent.yml")}, "integration": []any{file("tools/a.py")}}, "agent.yml tools/a.py"},
+	} {
+		raw, err := object.Params("publish", string(text), object.ParamsData{State: c.state})
+		if err != nil {
+			t.Fatalf("%s: %v", c.name, err)
+		}
+		var got struct {
+			Files []struct{ Path string } `json:"files"`
+		}
+		if err := json.Unmarshal(raw, &got); err != nil {
+			t.Fatal(err)
+		}
+		var paths []string
+		for _, f := range got.Files {
+			paths = append(paths, f.Path)
+		}
+		if strings.Join(paths, " ") != c.want {
+			t.Errorf("%s: %v, want %s", c.name, paths, c.want)
+		}
 	}
 }
