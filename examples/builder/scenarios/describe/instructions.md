@@ -135,6 +135,8 @@ spec:
   status: shadow
 ```
 
+A source of the package written earlier may have an `event` map under `receiver: raw`: it was made in the conversation by a real event of the system. Keep it letter by letter when you write the connection again, with the names of the connection and of the source, for a system sends events to them already. Only when a field of `input.schema.json` is renamed or gone, change its line of the map, and say so in `reply`. Never write a map yourself: you have not seen an event.
+
 The connection is always `status: shadow`: answers go to the shadow channel and nothing is executed until people decide otherwise.
 
 ## Rules

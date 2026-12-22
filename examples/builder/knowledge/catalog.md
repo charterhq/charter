@@ -6,7 +6,7 @@ How Charter starts an agent and what it gives the agent. Anything a design needs
 
 | id | What it is | When it fits |
 |---|---|---|
-| `event` | a system sends a webhook to Charter the moment something happens; it may pass where to answer | the system where the event originates can send webhooks |
+| `event` | a system sends a webhook to Charter the moment something happens; the body stays as that system makes it, Charter takes the fields the agent needs out of it | the system where the event originates can send webhooks. The person connects it in this conversation once the package is built |
 | `event:alertmanager` | an Alertmanager webhook, read by its format driver | Prometheus alerts |
 | `message` | a person writes to the agent in a chat or in the Charter web UI; a thread is a conversation | an agent people talk to |
 | `schedule` | Charter starts the agent by cron | digests, regular checks |

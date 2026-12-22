@@ -7,6 +7,7 @@ Compare and look for departures:
 3. **Outcomes.** The decision field of `output.schema.json` is an `enum` with exactly the `value`s of `outcomes`, including the one of kind "unknown".
 4. **Cases.** Every case of the brief has an eval case; the `expected` decision of each matches the outcome that lists the case.
 5. **Launch and data.** The trigger of the scenario matches `inputs` and `trigger`; `data_classes` matches `data_class`; the connection is in `shadow`.
+   An `event` map in a connection says where the fields of the input are in the body of the system: it is no departure.
 6. **Limits.** `duties` and `not_duties` say what `limits` says, nothing more on its own.
 
 Priority:

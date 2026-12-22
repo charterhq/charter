@@ -7,7 +7,7 @@ spec:
   triggers:
     - {type: message, source: requests}
   level: 2
-  tools: ["@files"]
+  tools: ["@files", "@connect"]
   input_schema: input.schema.json
   output_schema: output.schema.json
   instructions: instructions.md
