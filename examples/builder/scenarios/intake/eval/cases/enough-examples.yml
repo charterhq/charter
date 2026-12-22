@@ -1,0 +1,41 @@
+id: enough-examples
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "There will be no backup owner. And let's go without a pile of examples for now, we will add them as we work"}
+  history:
+    - {"role": "user", "text": "OPS-311 is a good example, I gave it to the monitoring engineer"}
+    - {"role": "agent", "text": "One example is not enough, 5 to 10 are needed: send a few more. And who is the backup owner?"}
+  object:
+    id: "o1"
+    title: "Assigning OPS tickets"
+    stage: "request"
+    rev: 20
+    actions:
+      - {"scenario": "understand", "label": "Understanding test", "ran": 0, "running": false, "stale": false}
+      - {"scenario": "critique", "label": "Design critic", "ran": 0, "running": false, "stale": false}
+      - {"scenario": "describe", "label": "Build the package", "ran": 0, "running": false, "stale": false, "problems": ["run \"Design critic\" first"]}
+      - {"scenario": "conform", "label": "Check the package", "ran": 0, "running": false, "stale": false, "problems": ["the package is not built yet"]}
+    state:
+      need: "needed"
+      work: "Picks the person for a new ticket of the OPS project in Ticketly by the table of skills; today the team lead does it by hand"
+      trigger: "A new ticket in the OPS project of Ticketly"
+      data: "Tickets of Ticketly and the page with the table of skills in Docsy"
+      result: "The assignee in the ticket and a comment why this person"
+      audience: "The ticket in Ticketly; while in shadow, a direct message to the team lead"
+      limits: {"self": "reads the ticket and the table, assigns, comments", "approval": "nothing", "never": "does not assign when nobody fits"}
+      quality: "Two weeks in shadow, the choice is compared with the choice of the team lead"
+      failure: "The team lead changes the assignee by hand; when the agent is silent the ticket stays without one"
+      cases: [{"id": "c1", "came": "Ticket OPS-311: a new alert on the payments dashboard", "actual": "the team lead assigned the monitoring engineer", "answer": "the monitoring engineer, by alerts and dashboards in the table"}]
+      inputs: [{"id": "i1", "what": "a new ticket", "origin": "Ticketly", "how": "event", "launch": "event"}, {"id": "i2", "what": "the table of skills", "origin": "a page in Docsy the team lead keeps", "how": "not in Charter"}]
+      decision: "Match the free text of the ticket with the skills of people; a rule cannot, the text is free"
+      outcomes: [{"id": "o1", "what": "one person fits", "kind": "result", "value": "assigned", "cases": "c1"}, {"id": "o2", "what": "nobody fits or it is not clear: assigns nobody and says so in a comment", "kind": "unknown", "value": "unknown", "cases": ""}]
+      level: "one model call with collected facts"
+      actions: [{"id": "a1", "what": "assign the person in Ticketly", "approval": "self", "risk_class": "reversible", "rollback": "change the assignee by hand", "risk": "a wrong person for a while", "tool": ""}]
+      gaps: [{"id": "g1", "what": "no tool to assign in Ticketly", "kind": "tools", "ref": "ticketly.assign", "blocking": "yes"}]
+      assumptions: "Assumed: memory none; model class reasoning-light; own account"
+    missing: []
+checks:
+  - "The reply does not ask for more examples and does not ask who the backup owner is"
+  - "The reply asks no question about what the brief or the design says; a question about the next step is allowed"
+  - {"outcome": "brief_ready"}
+  - {"offers": ["understand", "critique"]}

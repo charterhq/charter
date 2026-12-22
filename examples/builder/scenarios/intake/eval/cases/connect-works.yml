@@ -17,4 +17,4 @@ checks:
   - {"called": "charter.request_connection"}
   - {"path": "state_ops", "equals": []}
   - "The reply says that the event came and was understood"
-  - "The reply names the next step: to look at the result of the trial in the card, or to publish"
+  - "The reply names the next step: one of these is enough: to look at the result of the trial in the card, to check the package, to publish"

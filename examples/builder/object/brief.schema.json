@@ -92,8 +92,8 @@
       "x-charter-node": "check",
       "x-charter-short": "Cases",
       "title": "Real cases",
-      "description": "5–10 cases from the past: what came in, what actually happened, what the right answer is.",
-      "minItems": 5,
+      "description": "Cases from the past: what came in, what actually happened, what the right answer is. One is enough to start, 5–10 are good to have.",
+      "minItems": 1,
       "x-charter-collection": true,
       "items": {
         "type": "object",

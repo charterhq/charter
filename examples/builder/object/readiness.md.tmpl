@@ -17,27 +17,29 @@
 - the model decision is not named #@decision
 {{- end}}
 {{- $unknown := false}}
-{{- range $s.outcomes}}{{if eq .kind "unknown"}}{{$unknown = true}}{{end}}{{if not .cases}}{{$ok = false}}
-- outcome {{.id}} has no case #@outcomes
+{{- range $s.outcomes}}{{if eq .kind "unknown"}}{{$unknown = true}}{{end}}{{if not .cases}}
+- to know: outcome {{.id}} has no case, it is not checked #@outcomes
 {{- end}}{{end}}
 {{- if not $unknown}}{{$ok = false}}
 - no "I don't know" outcome #@outcomes
 {{- end}}
-{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{$ok = false}}
+{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{if ne .to "platform"}}{{$ok = false}}
 - open gap: {{.text}} #@remarks
-{{- end}}{{end}}
+{{- else}}
+- to know, for those who run the installation: {{.text}} #@remarks
+{{- end}}{{end}}{{end}}
 {{- if not $s.questions}}{{range lines "work\ntrigger\ndata\nresult\naudience\nlimits\nquality\nfailure"}}{{if not (index $s .)}}{{$ok = false}}
 - the brief section {{.}} is empty and no open question says why #@{{.}}
 {{- end}}{{end}}{{end}}
 {{- if not .ran.understand}}{{$ok = false}}
 - the understanding test has not run #@understanding
-{{- else if .stale.understand}}{{$ok = false}}
-- the brief changed after the understanding test: run it again #@understanding
+{{- else if .stale.understand}}
+- to know: the brief changed after the understanding test #@understanding
 {{- end}}
 {{- if not .ran.critique}}{{$ok = false}}
 - the design critic has not run #@remarks
-{{- else if .stale.critique}}{{$ok = false}}
-- the design changed after the design critic: run it again #@remarks
+{{- else if .stale.critique}}
+- to know: the design changed after the design critic #@remarks
 {{- end}}
 {{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}{{$ok = false}}
 - model class {{.}} is not in this installation #@model_class
@@ -51,5 +53,5 @@
 - input {{$in.id}}: receiver {{$in.receiver}} of {{$in.launch}} is not in this installation #@inputs
 {{- end}}{{end}}{{end}}{{end}}{{end}}
 {{- if $ok}}
-Yes: the design is complete, the experts ran after the last edit, nothing is missing in this installation, no open gaps.
+Yes: the design is complete, the experts looked at it, nothing is missing in this installation, no open gaps to answer.
 {{- end}}

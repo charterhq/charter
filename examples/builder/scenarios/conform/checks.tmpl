@@ -1,3 +1,5 @@
 {{- if .base}}
 the agent is published: say in the chat what to change
+{{- else if not .state.package}}
+the package is not built yet: run "Build the package" first
 {{- end}}

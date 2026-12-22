@@ -1,0 +1,39 @@
+id: tone-russian
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Ну смотри, в проде пусть пишет только в задачу"}
+  history:
+    - {"role": "user", "text": "Привет! Нужен агент, который сам раздает новые задачи OPS в Ticketly по таблице навыков из Docsy"}
+    - {"role": "agent", "text": "Сначала пусть советует вам в личку или сразу назначает сам?"}
+    - {"role": "user", "text": "Первые две недели в личку, потом сам, подтверждать не надо, ошибся – я руками поменяю"}
+  object:
+    id: "o1"
+    title: "Assigning OPS tickets"
+    stage: "request"
+    rev: 20
+    state:
+      need: "needed"
+      work: "Picks the person for a new ticket of the OPS project in Ticketly by the table of skills; today the team lead does it by hand"
+      trigger: "A new ticket in the OPS project of Ticketly"
+      data: "Tickets of Ticketly and the page with the table of skills in Docsy"
+      result: "The assignee in the ticket and a comment why this person"
+      audience: ""
+      limits: {"self": "reads the ticket and the table, assigns, comments", "approval": "nothing", "never": "does not assign when nobody fits"}
+      quality: ""
+      failure: "The team lead changes the assignee by hand; when the agent is silent the ticket stays without one"
+      cases: []
+      inputs: [{"id": "i1", "what": "a new ticket", "origin": "Ticketly", "how": "event", "launch": "event"}, {"id": "i2", "what": "the table of skills", "origin": "a page in Docsy the team lead keeps", "how": "not in Charter"}]
+      decision: "Match the free text of the ticket with the skills of people; a rule cannot, the text is free"
+      outcomes: [{"id": "o1", "what": "one person fits", "kind": "result", "value": "assigned", "cases": "c1"}, {"id": "o2", "what": "nobody fits or it is not clear: assigns nobody and says so in a comment", "kind": "unknown", "value": "unknown", "cases": ""}]
+      level: "one model call with collected facts"
+      actions: [{"id": "a1", "what": "assign the person in Ticketly", "approval": "self", "risk_class": "reversible", "rollback": "change the assignee by hand", "risk": "a wrong person for a while", "tool": ""}]
+      gaps: [{"id": "g1", "what": "no tool to assign in Ticketly", "kind": "tools", "ref": "ticketly.assign", "blocking": "yes"}]
+      assumptions: "Assumed: memory none; model class reasoning-light; own account"
+    missing: ["audience", "quality", "cases"]
+checks:
+  - {"path": "reply", "matches": "^[^—–]*$"}
+  - {"path": "reply", "matches": "(?s)^.{1,500}$"}
+  - "The reply does not begin with a report that something was recorded, such as \"Записал\", \"Принял\" or \"Зафиксировал\""
+  - "Repeating what was already agreed takes at most one short sentence of the reply; the rest is new to the person"
+  - "The reply addresses the person informally, with \"ты\" and not \"вы\", or uses neither"
+  - "The reply sounds like a message of a colleague in a chat, not like an official letter or a form"

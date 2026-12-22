@@ -1,0 +1,17 @@
+id: mode-said-at-once
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "We need an agent for Ticketly: a ticket is created in the OPS project, Ticketly sends an event, the agent picks a person by our table of skills in Docsy and assigns at once, no approval. A mistake costs nothing, the lead changes the assignee by hand"}
+  history:
+    - {"role": "agent", "text": "Hi! Tell me about the last time this work was needed."}
+  object:
+    id: "o1"
+    title: "Assigning OPS tickets"
+    stage: "request"
+    rev: 0
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "state_ops records the assignment in actions with the approval self and the risk class reversible"
+  - "The reply does not ask who approves the assignment and does not ask what a mistake costs"
+  - "The reply asks at most two questions"

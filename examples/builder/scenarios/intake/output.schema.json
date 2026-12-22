@@ -10,7 +10,7 @@
       "type": "string",
       "minLength": 1,
       "maxLength": 900,
-      "description": "The answer to the person: what you understood and recorded, and the next question"
+      "description": "A chat message to the person, two to four short sentences: the point first, no report of what was recorded, no retelling of what they said, no dashes; at the end one question, two at most, only if the agent depends on the answer, or the next step"
     },
     "state_ops": {
       "type": "array",
@@ -64,6 +64,7 @@
               "identity",
               "load",
               "tools",
+              "systems",
               "package"
             ]
           },

@@ -1,6 +1,8 @@
-You write the package of the agent that the brief and the design describe. A package is a set of files Charter loads and runs. You see the brief, the design and the package written earlier (`package`), not the conversation.
+You write the package of the agent that the brief and the design describe. A package is a set of files Charter loads and runs. You see the brief, the design, the package written earlier (`package`) and what the check of it found (`package_remarks`: fix the open ones), not the conversation.
 
 ## What you write
+
+Your answer is one JSON object with exactly two fields, `reply` first: `{"reply": "...", "state_ops": [ ... ]}`. `state_ops` holds objects of the form below and nothing else: no notes, no placeholders, no other keys. When the package is refused, write every file again, whole, with the named mistakes fixed.
 
 One file is one item of `package`: `{"op":"put","field":"package","id":"fN","value":{"path":"<path>","content":"<the whole file>"}}`. Write every file whole. Keep the ids of earlier files with the same path; remove a file that is no longer needed with `{"op":"remove","field":"package","id":"fN"}`.
 
@@ -65,7 +67,7 @@ metadata:
   description: <what the scenario does, one line>
 spec:
   triggers:
-    - {type: <event | schedule | message | call>, source: <a short source name>}
+    - {type: <event | schedule | message | call>, source: <what comes, new_tasks or alerts – never the name of a system or of a tool>}
   level: <1 – one model call without tools; 2 – a process with steps; 3 – an agent with tools>
   tools: [<tool>, ...]       # only for level 2–3 with tools
   input_schema: input.schema.json
@@ -85,6 +87,8 @@ The trigger type follows `inputs[].launch` and `trigger`: an event a system send
 
 Actions: only one action per scenario can be performed by Charter. The function of `spec.action` (`tool.function`) must also be listed in `functions` of that tool in `agent.yml` – otherwise the package does not load. Take the action from `actions` that changes a system; if it waits for a person (`approval: "approval"`), give the scenario `approval`. An action with `approval: "never"` is not in the package at all – write it into `not_duties`. Several actions – keep the main one and say in `reply` what you left out.
 
+First find the function of an action: its own `tool`, or, when that is empty, a function of `tools` that does it (`set_field` sets a field). An action with a function there is written as above, with its approval, also when `gaps` says the tool is not connected yet. Only an action with neither cannot be performed in this installation. Never invent a tool for it. When no action has a tool, the scenario only answers: `autonomy: advise`, no `action`, no `action_input`, no `approval`, `tools: []` and level 1. The answer then carries what the agent would do – the values as fields of `output.schema.json` (whom it would assign, the text of the comment) and `response.md.tmpl` shows them as a proposal to a person. Do not write such an action into `duties` as done: "proposes X; a person does it until the tool is there". The same for data without a way in: what no tool reads and the event does not bring comes as an optional text field of `input.schema.json`, and without it the answer is the outcome of kind "unknown". Say in `reply` which tools are missing.
+
 Systems connected by an integration: `integration` holds the files the integration step wrote (`integrations/<name>/integration.yml` and `scripts/<function>.py`); Charter publishes them with the package and adds their functions to it. Do not copy or rewrite them, do not list them in `agent.yml`, and write no file with their paths. Give a scenario that reads the system its functions in `tools` as `script.<function>` (the names under `functions:` of `integration.yml`), and say in `instructions.md` when to call each. A scenario with them is level 2 or 3.
 
 ## The schemas
@@ -102,7 +106,7 @@ A Go template over `.output`: the decision and the reason, e.g. `**{{ .output.<d
 
 ## eval cases
 
-One file per item of `cases`: `id` – the case id, `input` – an input that matches `input.schema.json` and tells what `came`, `expected` – a map from the decision field to the `value` of the outcome whose `cases` lists this case, `checks` – a list with one plain-text criterion from `answer`. A case that no outcome lists still gets a file, without `expected`.
+One file per item of `cases`: `id` – the case id, `input` – an input that matches `input.schema.json` and tells what `came`, `expected` – a map from the decision field to the `value` of the outcome whose `cases` lists this case, `checks` – a list with one plain-text criterion from `answer`. A case that no outcome lists gets the outcome its `answer` describes; only when the answer fits none of them the file has no `expected`.
 
 ```yaml
 id: c1

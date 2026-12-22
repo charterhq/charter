@@ -1,6 +1,6 @@
 {
   "agent": "builder",
-  "version": "0.11.0",
+  "version": "0.13.0",
   "digest": "test-digest",
   "description": "designs an agent together with the person who needs it – a brief and a design of how it works",
   "fallback": "the person writes the brief and the design by hand in the object fields",
