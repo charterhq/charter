@@ -92,7 +92,8 @@ func evalCmd(args []string) int {
 		return 2
 	}
 
-	client := &http.Client{Timeout: 15 * time.Minute}
+	// the core bounds the model itself (CHARTER_STEP_TIMEOUT, up to 2h): a case that thinks for long is not cut here first
+	client := &http.Client{Timeout: 2 * time.Hour}
 	reports := make([]evalReport, len(todo))
 	sem := make(chan struct{}, max(*jobs, 1))
 	var wg sync.WaitGroup
