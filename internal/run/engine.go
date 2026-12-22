@@ -436,7 +436,7 @@ func usableObjectKey(key string) bool {
 // ByObjectKey says whether a run of the scenario from env works on the object the key of the event
 // names (spec 017): the scenario declares spec.object and an event or a call starts it.
 func ByObjectKey(scn Scenario, env Envelope) bool {
-	return scn.Object != nil && env.Conversation == nil && (env.Trigger.Type == "event" || env.Trigger.Type == "call")
+	return scn.Object != nil && env.Conversation == nil && (env.Trigger.Type == "event" || env.Trigger.Type == "call" || env.Trigger.Type == TriggerRun)
 }
 
 // CheckObjectKeys refuses a batch of launches before any of them is accepted when one of them goes to a

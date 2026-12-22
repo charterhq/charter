@@ -167,6 +167,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 	loadKnowledge(fsys, p, &ps)
 	loadObject(fsys, p, &ps)
 	checkRefKeys(p, &ps)
+	checkRunTriggers(p, &ps)
 	checkOutcomes(p, &ps, &p.Warnings)
 	checkParams(p, &ps)
 	checkSupport(p, &ps, &p.Warnings)
@@ -360,8 +361,8 @@ func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 		case has("message", "schedule"):
 			ps.add(file, "spec.object is not for a scenario a message or a schedule starts: they name no object")
 			continue
-		case !started && !has("event", "call"):
-			ps.add(file, "spec.object needs a trigger of type object, event or call")
+		case !started && !has("event", "call", "run"):
+			ps.add(file, "spec.object needs a trigger of type object, event, call or run")
 			continue
 		case started && o.Label == "":
 			ps.add(file, "a trigger of type object needs spec.object with its label")
@@ -830,5 +831,47 @@ func checkRefKeys(p *Package, ps *Problems) {
 	}
 	if has(p.ObjectSchema) {
 		ps.add("agent.yml", "spec.object.schema: x-charter-ref is for an argument of a function script only")
+	}
+}
+
+// checkRunTriggers: a trigger of type run names another scenario of the agent, a chain of them does not
+// come back to itself, and a connection does not bind it – the core starts it.
+func checkRunTriggers(p *Package, ps *Problems) {
+	after := map[string][]string{} // scenario -> the scenarios it starts after
+	for name, s := range p.Scenarios {
+		for _, t := range s.Spec.Triggers {
+			if t.Type != run.TriggerRun {
+				continue
+			}
+			if p.Scenarios[t.Source] == nil {
+				ps.add("scenarios/"+name+"/scenario.yml", "trigger %s: type run names a scenario of the agent in source", t.Source)
+				continue
+			}
+			after[name] = append(after[name], t.Source)
+		}
+	}
+	for name := range after {
+		seen, todo := map[string]bool{}, slices.Clone(after[name])
+		for len(todo) > 0 {
+			n := todo[0]
+			todo = todo[1:]
+			if n == name {
+				ps.add("scenarios/"+name+"/scenario.yml", "triggers of type run make a circle: %s starts after itself", name)
+				break
+			}
+			if !seen[n] {
+				seen[n] = true
+				todo = append(todo, after[n]...)
+			}
+		}
+	}
+	for _, c := range p.Connections {
+		for _, sn := range c.Spec.Scenarios {
+			for _, src := range after[sn] {
+				if !slices.Contains(c.Spec.Scenarios, src) {
+					ps.add(c.File, "scenario %s starts after %s, which this connection does not enable", sn, src)
+				}
+			}
+		}
 	}
 }

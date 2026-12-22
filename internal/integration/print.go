@@ -64,7 +64,11 @@ func PrintResult(w io.Writer, r *Result, dryRun bool) {
 	}
 	label = "access"
 	for _, a := range d.Access.Added {
-		fmt.Fprintf(tw, "%s\t+ %s %s.%s (via %s, approval %s)\n", label, a.Agent, a.Ref, a.Function, a.Via, a.Approval)
+		shadow := ""
+		if a.InShadow {
+			shadow = ", ACTS IN SHADOW"
+		}
+		fmt.Fprintf(tw, "%s\t+ %s %s.%s (via %s, approval %s%s)\n", label, a.Agent, a.Ref, a.Function, a.Via, a.Approval, shadow)
 		label = ""
 	}
 	for _, a := range d.Access.Removed {

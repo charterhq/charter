@@ -294,6 +294,9 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 		if approval != ApprovalRequired && approval != ApprovalAny {
 			add(p+".approval", "required or any")
 		}
+		if fa.InShadow && (via != ViaAction || approval != ApprovalAny) {
+			add(p+".in_shadow", "only with via: action and approval: any: a run in shadow asks nobody")
+		}
 		if len(fa.Functions) == 0 {
 			add(p+".functions", "name at least one function")
 		}
@@ -314,7 +317,7 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 				continue
 			}
 			vias[g] = via
-			d.Access = append(d.Access, Access{Agent: fa.Agent, Server: fa.Server, Ref: fa.Ref, Function: fn, Via: via, Approval: approval, Owner: OwnerFile})
+			d.Access = append(d.Access, Access{Agent: fa.Agent, Server: fa.Server, Ref: fa.Ref, Function: fn, Via: via, Approval: approval, InShadow: fa.InShadow, Owner: OwnerFile})
 		}
 	}
 

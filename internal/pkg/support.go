@@ -94,6 +94,7 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.triggers.type=message", Executed, "channel driver, conversation per thread"},
 	{"Scenario", "spec.triggers.type=call", Executed, ""},
 	{"Scenario", "spec.triggers.type=input_change", Unsupported, "no launch on a change of another run's output"},
+	{"Scenario", "spec.triggers.type=run", Executed, "starts when a run of the scenario named in source ends well, with its event and object"},
 	{"Scenario", "spec.triggers.type=object", Executed, "a person starts it over an object, POST /v1/objects/{id}/runs"},
 	{"Scenario", "spec.object.label", Executed, "the button of the scenario on the object; only with a trigger of type object"},
 	{"Scenario", "spec.object.reads", Executed, "the fields the input carries; a scenario of an event or a call gets the object its key names (X-Charter-Object-Key), with {object, event} for input"},

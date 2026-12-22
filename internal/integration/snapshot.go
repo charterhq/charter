@@ -169,7 +169,7 @@ func loadSecrets(ctx context.Context, q querier) ([]*Secret, error) {
 
 func loadAccess(ctx context.Context, q querier) ([]Access, error) {
 	rows, err := q.Query(ctx, `
-		SELECT agent, server, ref, function, via, approval, owner, granted_by, granted_at FROM tool_access
+		SELECT agent, server, ref, function, via, approval, owner, granted_by, granted_at, in_shadow FROM tool_access
 		WHERE org_id = charter_default_org() -- the file gives accesses to agents of the default organization
 		ORDER BY agent, server, ref, function`)
 	if err != nil {
@@ -179,7 +179,7 @@ func loadAccess(ctx context.Context, q querier) ([]Access, error) {
 	var out []Access
 	for rows.Next() {
 		var a Access
-		if err := rows.Scan(&a.Agent, &a.Server, &a.Ref, &a.Function, &a.Via, &a.Approval, &a.Owner, &a.GrantedBy, &a.GrantedAt); err != nil {
+		if err := rows.Scan(&a.Agent, &a.Server, &a.Ref, &a.Function, &a.Via, &a.Approval, &a.Owner, &a.GrantedBy, &a.GrantedAt, &a.InShadow); err != nil {
 			return nil, err
 		}
 		out = append(out, a)

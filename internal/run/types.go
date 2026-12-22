@@ -198,6 +198,10 @@ type ScenarioObject struct {
 	Writes []string `json:"writes,omitempty"`
 }
 
+// TriggerRun is the trigger of a scenario that starts when a run of another scenario of the agent ends
+// well; its source is that scenario.
+const TriggerRun = "run"
+
 // TriggerObject is the trigger of a run a person starts over an object; its source is the scenario.
 const TriggerObject = "object"
 

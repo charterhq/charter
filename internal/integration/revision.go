@@ -40,6 +40,7 @@ type revAccess struct {
 	Function string `json:"function"`
 	Via      string `json:"via"`
 	Approval string `json:"approval"`
+	InShadow bool   `json:"in_shadow,omitempty"` // left out when false: revisions of before stay
 }
 
 func serverRev(s *Server) revServer {
@@ -107,7 +108,7 @@ func Revision(source string, servers []*Server, secrets []*Secret, access []Acce
 	sorted := append([]Access{}, access...)
 	sort.Slice(sorted, func(i, j int) bool { return accessLess(sorted[i], sorted[j]) })
 	for _, a := range sorted {
-		doc.Access = append(doc.Access, revAccess{Agent: a.Agent, Server: a.Server, Ref: a.Ref, Function: a.Function, Via: a.Via, Approval: a.Approval})
+		doc.Access = append(doc.Access, revAccess{Agent: a.Agent, Server: a.Server, Ref: a.Ref, Function: a.Function, Via: a.Via, Approval: a.Approval, InShadow: a.InShadow})
 	}
 	b, _ := json.Marshal(doc) // maps marshal with sorted keys
 	sum := sha256.Sum256(b)

@@ -68,7 +68,8 @@
                   "message",
                   "call",
                   "input_change",
-                  "object"
+                  "object",
+                  "run"
                 ]
               },
               "source": {

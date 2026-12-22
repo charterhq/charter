@@ -31,7 +31,7 @@ Every case of `eval/cases/*.yml` goes through the core the way a live run goes: 
 
 ## Launches
 
-A scenario names logical sources in `spec.triggers`; a team's connection (`connections/<team>.yml`) binds them to its events. A source the connection does not list does not launch the agent for that team.
+A scenario names logical sources in `spec.triggers`; a team's connection (`connections/<team>.yml`) binds them to its events. A source the connection does not list does not launch the agent for that team. A trigger of type `run` is not bound: `{type: run, source: review}` starts the scenario when a run of `review` in the same connection ends with the status `ok`, with the same event and the same object, so one button may start a chain. The connection enables both scenarios; a run that failed starts nothing.
 
 ```yaml
 spec:
@@ -40,7 +40,7 @@ spec:
     alerts: {receiver: alertmanager}            # event source: webhook format, alertmanager or raw
     smoke: {schedule: "CRON_TZ=Europe/Moscow 0 9 * * *", input: {probe: true}}  # schedule source
   channels: {reply: <channel-id>, shadow: <channel-id>}
-  status: active                                # shadow: answers go to the shadow channel only, nothing is executed; paused: no launches
+  status: active                                # shadow: answers go to the shadow channel only, nothing is executed unless its access says in_shadow; paused: no launches
 ```
 
 | Trigger type | How it reaches the core |

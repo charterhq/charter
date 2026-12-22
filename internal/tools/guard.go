@@ -104,6 +104,8 @@ func (e *DeniedError) Is(target error) bool { return target == driver.ErrDenied 
 // path of a scope as the registry names it.
 func path(s driver.ToolScope) string {
 	switch {
+	case s.Via == driver.ViaAction && s.Shadow:
+		return integration.PathActionShadow
 	case s.Via == driver.ViaAction:
 		return integration.PathAction
 	case s.Via == driver.ViaEval:
@@ -216,6 +218,17 @@ func (g *Guard) key(ctx context.Context, snap *integration.Snapshot, s driver.To
 type KeyError struct{ Server, Reason string }
 
 func (e *KeyError) Error() string { return "no key for " + e.Server + ": " + e.Reason }
+
+// ActsInShadow says whether the access of an action lets it run while its connection is in shadow. It
+// writes nothing: an action held back in shadow is the usual case, not a refusal.
+func (g *Guard) ActsInShadow(ctx context.Context, s driver.ToolScope, tool string) bool {
+	if isScript(tool) || !s.Shadow || s.Via != driver.ViaAction || g.NotConfigured() != nil {
+		return false
+	}
+	ref, fn := integration.SplitTool(tool)
+	v := g.snapshot().Visible(keyOf(ctx, s), ref, fn, path(s))
+	return v.Reason == "" && v.Grant != nil && v.Grant.InShadow
+}
 
 // Check decides whether the tool may be called in the scope, without calling the server: the policy
 // and the key. A key that cannot be read is not sent, not a refusal.

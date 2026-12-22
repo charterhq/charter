@@ -700,7 +700,7 @@ func diff(d *Desired, servers []*Server, secrets []*Secret, access []Access, res
 	for _, a := range d.Access {
 		k := key{a.Agent, a.Server, a.Ref, a.Function}
 		keep[k] = true
-		if c, ok := have[k]; !ok || c.Via != a.Via || c.Approval != a.Approval {
+		if c, ok := have[k]; !ok || c.Via != a.Via || c.Approval != a.Approval || c.InShadow != a.InShadow {
 			dx.Access.Added = append(dx.Access.Added, a)
 		}
 	}
@@ -917,11 +917,11 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 	}
 	for _, a := range d.Access {
 		if _, err := tx.Exec(ctx, `
-			INSERT INTO tool_access (agent, server, ref, function, via, approval, owner, granted_by) VALUES ($1, $2, $3, $4, $5, $6, 'file', $7)
-			ON CONFLICT (agent, server, ref, function, org_id) DO UPDATE SET via = $5, approval = $6, owner = 'file',
-			    granted_by = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 THEN tool_access.granted_by ELSE $7 END,
-			    granted_at = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 THEN tool_access.granted_at ELSE now() END`,
-			a.Agent, a.Server, a.Ref, a.Function, a.Via, a.Approval, who.Name); err != nil {
+			INSERT INTO tool_access (agent, server, ref, function, via, approval, owner, granted_by, in_shadow) VALUES ($1, $2, $3, $4, $5, $6, 'file', $7, $8)
+			ON CONFLICT (agent, server, ref, function, org_id) DO UPDATE SET via = $5, approval = $6, owner = 'file', in_shadow = $8,
+			    granted_by = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 AND tool_access.in_shadow = $8 THEN tool_access.granted_by ELSE $7 END,
+			    granted_at = CASE WHEN tool_access.via = $5 AND tool_access.approval = $6 AND tool_access.in_shadow = $8 THEN tool_access.granted_at ELSE now() END`,
+			a.Agent, a.Server, a.Ref, a.Function, a.Via, a.Approval, who.Name, a.InShadow); err != nil {
 			return err
 		}
 	}

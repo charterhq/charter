@@ -157,12 +157,15 @@ type Secret struct {
 
 // Access lets an agent call a function with side effects of a ref through a server.
 type Access struct {
-	Agent     string    `json:"agent"`
-	Server    string    `json:"server"`
-	Ref       string    `json:"ref"`
-	Function  string    `json:"function"`
-	Via       string    `json:"via"`
-	Approval  string    `json:"approval"`
+	Agent    string `json:"agent"`
+	Server   string `json:"server"`
+	Ref      string `json:"ref"`
+	Function string `json:"function"`
+	Via      string `json:"via"`
+	Approval string `json:"approval"`
+	// InShadow lets the action of a scenario run while its connection is in shadow: the platform says so
+	// for a function whose arguments keep it to a sandbox. Only with via: action and approval: any.
+	InShadow  bool      `json:"in_shadow,omitempty"`
 	Owner     string    `json:"owner"`
 	GrantedBy string    `json:"granted_by,omitempty"`
 	GrantedAt time.Time `json:"granted_at,omitzero"`

@@ -142,6 +142,7 @@ type FileAccess struct {
 	Functions []string `yaml:"functions"`
 	Via       string   `yaml:"via"`
 	Approval  string   `yaml:"approval"`
+	InShadow  bool     `yaml:"in_shadow"`
 }
 
 // Refs is "*" (a gateway) or a list of refs.

@@ -438,7 +438,19 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 	case Checking:
 		switch {
 		case r.Env.Shadow:
-			return outcome{next: Responding}, nil // a connection in shadow never acts, people see the draft
+			// a connection in shadow does not act, people see the draft – unless the platform let this very
+			// action run in shadow
+			if ok, err := e.actsInShadow(ctx, r); err != nil {
+				return outcome{}, err
+			} else if !ok {
+				return outcome{next: Responding}, nil
+			}
+			if _, ok, err := e.actionArgs(r); err != nil {
+				return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
+			} else if !ok {
+				return outcome{next: Responding}, nil
+			}
+			return outcome{next: Executing}, nil
 		case r.Scn.Autonomy == "act" && r.Scn.Action != "":
 			if _, ok, err := e.actionArgs(r); err != nil {
 				return outcome{next: Recording, status: StatusFailed, errText: err.Error()}, nil
@@ -971,6 +983,28 @@ func (e *Engine) checkAction(ctx context.Context, r runRow) (outcome, bool, erro
 	return outcome{}, false, err
 }
 
+// shadowActs is the tools port that knows which actions the platform lets run in shadow.
+type shadowActs interface {
+	ActsInShadow(ctx context.Context, s driver.ToolScope, tool string) bool
+}
+
+// actsInShadow says whether the action of a run in shadow runs: its access has in_shadow, the scenario
+// asks no person, and the platform granted the connection its shadow – one without a grant never acts.
+func (e *Engine) actsInShadow(ctx context.Context, r runRow) (bool, error) {
+	if r.Scn.Autonomy != "act" || r.Scn.Action == "" || r.Scn.Approval != nil || r.Scn.Transition != nil || strings.HasPrefix(r.Scn.Action, "@") {
+		return false, nil
+	}
+	p, ok := e.drv.Tools.(shadowActs)
+	if !ok || !p.ActsInShadow(ctx, e.toolScope(r, driver.ViaAction), r.Scn.Action) {
+		return false, nil
+	}
+	cv, err := ConnectionVersion(ctx, e.pool, r.Agent, r.Connection)
+	if err != nil {
+		return false, err
+	}
+	return cv.Mode == EffShadow, nil
+}
+
 // startedCalls is the history of calls with side effects the tools port keeps for the model loop.
 type startedCalls interface {
 	Unknown(ctx context.Context, runID, state string) (*tools.StartedCall, error)
@@ -1053,6 +1087,11 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
 		status == StatusCancelled && r.Stopped {
 		notice = e.notifyFailure(ctx, r, status)
+	}
+	if status == StatusOK {
+		if err := e.startFollowing(ctx, r); err != nil {
+			return outcome{}, err
+		}
 	}
 	finished := e.now()
 	rec, err := json.Marshal(Record(r, status, finished))
