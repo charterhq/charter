@@ -202,6 +202,17 @@ func TestVisibility(t *testing.T) {
 		t.Fatalf("not declared: %v", err)
 	}
 
+	// in shadow the loop reads only, and the model is told why the rest is not there
+	shadow := loop
+	shadow.Attempt, shadow.Shadow = 2, true
+	if l, err = w.guard.List(ctx, shadow); err != nil || strings.Join(names(l), ",") != "grafana.search,jira.get_issue,jira.search" ||
+		!slices.Contains(l.Unavailable, driver.ToolNote{Tool: "jira.create_issue", Reason: tools.NoteShadow}) {
+		t.Fatalf("shadow sees %v, notes %v, err %v", names(l), l.Unavailable, err)
+	}
+	if _, err := w.guard.Call(ctx, shadow, "jira.create_issue", json.RawMessage(`{"s":"y"}`)); !errors.Is(err, driver.ErrDenied) || jira.Count("create_issue") != 1 {
+		t.Fatalf("a change in shadow: %v %v", err, jira.Calls())
+	}
+
 	// the action path: an access with approval: required passes Check when the scenario asks for an
 	// approval, Call only with a person's approval
 	act := driver.ToolScope{Agent: "ticket-triage", Scenario: "@transition/done", Via: driver.ViaAction, Declared: []string{"jira.transition_issue"}}

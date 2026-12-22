@@ -1005,7 +1005,7 @@ func (e *Engine) toolHistory(ctx context.Context, r runRow, req *driver.StepRequ
 // toolScope is the scope of the tools of a run in its current stage.
 func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 	s := driver.ToolScope{RunID: r.ID.String(), State: string(r.State), StageSeq: r.StageSeq, Entry: r.StageEntry,
-		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Initiator: r.Env.Initiator.ID,
+		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Shadow: r.Env.Shadow, Initiator: r.Env.Initiator.ID,
 		Version: r.Version, Functions: r.Scn.Functions, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
 	if via == driver.ViaAction {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil

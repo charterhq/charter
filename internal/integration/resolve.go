@@ -13,12 +13,16 @@ const (
 	PathLoop   = "loop"
 	PathAction = "action"
 	PathEval   = "eval"
+	// PathShadow is the loop of a run in shadow: what it would change is refused.
+	PathShadow = "shadow"
 )
 
 // Reasons a function is not visible.
 const (
-	ReasonNoAccess      = "no access"
-	ReasonNotDeclared   = "not declared"
+	ReasonNoAccess    = "no access"
+	ReasonNotDeclared = "not declared"
+	// ReasonShadow: the access is there, the run is in shadow and changes nothing.
+	ReasonShadow        = "shadow"
 	ReasonNotInAgents   = "not in agents"
 	ReasonApproval      = "approval required"
 	ReasonNameClash     = "name clash"
@@ -77,9 +81,11 @@ func (s *Snapshot) Visible(agent access.AgentKey, ref, function, path string) Vi
 	switch path {
 	case PathEval:
 		v.Reason = ReasonNoAccess // an evaluation reads only
-	case PathLoop:
+	case PathLoop, PathShadow:
 		if g.Via != ViaLoop {
 			v.Reason = ReasonNoAccess
+		} else if path == PathShadow {
+			v.Reason = ReasonShadow
 		}
 	}
 	if v.Reason == "" {

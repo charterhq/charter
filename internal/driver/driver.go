@@ -319,6 +319,8 @@ type ToolScope struct {
 	Approved bool
 	// ApprovalRequested: the scenario asks for an approval, the draft is yet to come.
 	ApprovalRequested bool
+	// Shadow: the run is in shadow, its functions change nothing: only the functions to read are called.
+	Shadow bool
 	// Initiator is the verified initiator of the run.
 	Initiator string
 	// Version is the version of the agent; in an evaluation, eval:<digest of the package>.

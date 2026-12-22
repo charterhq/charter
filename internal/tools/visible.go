@@ -18,10 +18,11 @@ const (
 	NoteFunctionGone      = "function gone"
 	NoteNoKey             = "no key"
 	NoteNameClash         = "name clash"
+	NoteShadow            = "the agent is in shadow, the call is not made"
 )
 
 // List returns what the scope may call and what it may not, with reasons. A declared tool the policy
-// hides is left out silently; one the step cannot use for a failure is named with its reason.
+// hides is left out silently; one the step cannot use for a failure or in shadow is named with its reason.
 func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, error) {
 	var out driver.ToolList
 	// a run the installation does not let call tools sees none: the model is not offered what it
@@ -100,18 +101,23 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 				if !ok || r != ref {
 					continue
 				}
-				if v := snap.Visible(keyOf(ctx, s), ref, f, path(s.Via)); v.Reason == "" {
+				if v := snap.Visible(keyOf(ctx, s), ref, f, path(s)); v.Reason == "" {
 					add(g.def(ctx, ref+"."+f, d))
 				} else if v.Reason == integration.ReasonAccessInvalid {
 					g.event(ctx, s, EventAccessInvalid, map[string]any{"function": ref + "." + f, "granted_server": v.GrantedServer, "server": srv.Name})
+				} else if v.Reason == integration.ReasonShadow {
+					note(ref+"."+f, NoteShadow)
 				}
 			}
 			continue
 		}
-		v := snap.Visible(keyOf(ctx, s), ref, fn, path(s.Via))
+		v := snap.Visible(keyOf(ctx, s), ref, fn, path(s))
 		if v.Reason != "" {
 			if v.Reason == integration.ReasonAccessInvalid {
 				g.event(ctx, s, EventAccessInvalid, map[string]any{"function": decl, "granted_server": v.GrantedServer, "server": srv.Name})
+			}
+			if v.Reason == integration.ReasonShadow {
+				note(decl, NoteShadow)
 			}
 			continue
 		}

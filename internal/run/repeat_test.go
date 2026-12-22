@@ -135,6 +135,42 @@ func TestRepeatAfterModelFailure(t *testing.T) {
 	}
 }
 
+// A run in shadow changes nothing: a function with side effects the model calls in its step by via: loop
+// is refused, the functions to read go through. The same agent live calls both.
+func TestShadowLoopChangesNothing(t *testing.T) {
+	t.Setenv("CHARTER_SECRET_JIRA", toolKey)
+	jira := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"create_issue"}, Keys: map[string]string{"s": toolKey}})
+	pool := newDB(t)
+	scn := advise
+	scn.Tools = []string{"jira.create_issue", "jira.get_issue"}
+	applyPackage(t, pool, "1.0.0", run.Package{Scenarios: map[string]run.Scenario{"triage": scn}, Connections: map[string]run.Connection{
+		"shadow": {Name: "shadow", Scenarios: []string{"triage"}, Status: run.ConnShadow, Channels: map[string]string{"shadow": "chan-shadow"}},
+		"live":   {Name: "live", Scenarios: []string{"triage"}, Status: run.ConnActive},
+	}})
+	g := guardOver(t, pool, jiraRegistry(jira.URL, "  - {agent: alert-triage, server: jira, ref: jira, functions: [create_issue], via: loop}\n"))
+	calls := []stub.ToolCall{{Tool: "jira.create_issue", Args: `{"s":"Disk full"}`}, {Tool: "jira.get_issue", Args: `{}`}}
+	eng, _ := engineWith(t, pool, &stub.Model{Outputs: []string{`{"verdict":"x"}`, `{"verdict":"x"}`}, ToolCalls: [][]stub.ToolCall{calls, calls}}, g)
+	shadowRun := ""
+	for i, conn := range []string{"shadow", "live"} {
+		env := envelope("d-"+conn, "fp-"+conn)
+		env.Connection = conn
+		id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if conn == "shadow" {
+			shadowRun = id
+		}
+		waitDone(t, pool, id)
+		if jira.Count("create_issue") != i || jira.Count("get_issue") != i+1 {
+			t.Fatalf("%s: create_issue %d, get_issue %d", conn, jira.Count("create_issue"), jira.Count("get_issue"))
+		}
+	}
+	if n := count(t, pool, `SELECT count(*) FROM journal_events WHERE kind = 'tool.denied' AND run_id = $1 AND data ->> 'reason' = 'shadow'`, shadowRun); n != 1 {
+		t.Fatalf("%d refusals in the journal say shadow", n)
+	}
+}
+
 // Story 1.6: the answer of create_issue is lost: the run fails at once, the server is called once, the
 // journal has tool.outcome_unknown.
 func TestOutcomeUnknownFailsRun(t *testing.T) {

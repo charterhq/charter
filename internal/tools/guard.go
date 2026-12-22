@@ -92,6 +92,9 @@ func (e *DeniedError) Error() string {
 	if e.Reason == integration.ReasonApproval {
 		return "the access needs a human approval: " + e.Tool
 	}
+	if e.Reason == integration.ReasonShadow {
+		return "the agent is in shadow, the call is not made: " + e.Tool
+	}
 	return e.Reason + ": " + e.Tool
 }
 
@@ -99,12 +102,14 @@ func (e *DeniedError) Error() string {
 func (e *DeniedError) Is(target error) bool { return target == driver.ErrDenied }
 
 // path of a scope as the registry names it.
-func path(v driver.CallPath) string {
-	switch v {
-	case driver.ViaAction:
+func path(s driver.ToolScope) string {
+	switch {
+	case s.Via == driver.ViaAction:
 		return integration.PathAction
-	case driver.ViaEval:
+	case s.Via == driver.ViaEval:
 		return integration.PathEval
+	case s.Shadow:
+		return integration.PathShadow
 	}
 	return integration.PathLoop
 }
@@ -165,7 +170,7 @@ func (g *Guard) decide(ctx context.Context, snap *integration.Snapshot, s driver
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": integration.ReasonNotDeclared})
 		return decision{}, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
 	}
-	v := snap.Visible(keyOf(ctx, s), ref, fn, path(s.Via))
+	v := snap.Visible(keyOf(ctx, s), ref, fn, path(s))
 	switch v.Reason {
 	case "":
 	case integration.ReasonNotConnected:
