@@ -360,7 +360,7 @@ export async function openTalk(agent?: string, room?: string) {
   unsubscribe?.();
   unsubscribe = undefined;
   draft.set({ ...fresh(), ...open, status: "ready" });
-  setParams({ [DRAFT_PARAM]: null, [THREAD_PARAM]: room ?? null, agent: room ? null : (agent ?? null) }, !room);
+  setPlace({ [DRAFT_PARAM]: null, [THREAD_PARAM]: room ?? null, agent: room ? null : (agent ?? null) }, !room);
   if (room)
     unsubscribe = subscribe(`/conversations/${room}`, after, {
       event: apply,
@@ -471,13 +471,21 @@ export function showNew(words?: string) {
   unsubscribe?.();
   unsubscribe = undefined;
   draft.set({ ...fresh(), status: "empty", words });
-  setParams({ [DRAFT_PARAM]: NEW, [THREAD_PARAM]: null, agent: null });
+  setPlace({ [DRAFT_PARAM]: NEW, [THREAD_PARAM]: null, agent: null });
 }
 
 // The open draft and thread are kept in the address, so a reload or a shared link comes back to them.
 const DRAFT_PARAM = "draft";
 const THREAD_PARAM = "thread";
 const NEW = "new";
+
+// setPlace writes what the chat shows into the address. "agent" is also a parameter of the other sections
+// (the page of an agent, a filter of the journal): the chat reads under them and leaves theirs alone.
+function setPlace({ agent, ...rest }: Record<string, string | null>, push = false) {
+  if (param("view")) setParams(rest);
+  else setParams(agent === undefined ? rest : { ...rest, agent }, push);
+}
+
 function remember(id: string, room: string) {
   setParams({ [DRAFT_PARAM]: id, [THREAD_PARAM]: room || null });
 }
@@ -517,7 +525,7 @@ export async function refreshAgents() {
 
 // openThread opens a thread of a draft; without one, the place of a new thread about it.
 export async function openThread(object: string, room?: string) {
-  setParams({ agent: null });
+  setPlace({ agent: null });
   if (object !== state.id || state.status !== "ready") return openDraft(object, room ?? "");
   loads++;
   if (room) await selectRoom(room);
