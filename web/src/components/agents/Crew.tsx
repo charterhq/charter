@@ -5,7 +5,7 @@ import { Popover, PopoverContent } from "../arc/popover/popover";
 import { Collapse } from "../blocks/Collapse";
 import { Shimmer } from "../blocks/Shimmer";
 import { Cube } from "./Cube";
-import { Peek } from "./Peek";
+import { Peek, stepBar } from "./Peek";
 import type { Nodes, ScenarioAccess, Topology, TopoScenario } from "./topo-data";
 import type { AgentRow, WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -269,7 +269,7 @@ export function Crew({
             ? {
                 doing: words(l?.doing),
                 step: l?.step ?? 1,
-                max: maxOf(s) || (l?.step ?? 1),
+                max: maxOf(s),
                 elapsed: l?.elapsed,
                 cost: l?.cost,
                 call: l?.call ? { system: l.call.system, what: l.call.function } : undefined,
@@ -301,7 +301,7 @@ export function Crew({
       runs={scenarios.flatMap((s, i) => {
         if (!((counter(s.name)?.running ?? 0) > 0)) return [];
         const l = live?.scenarios[s.name];
-        return [{ name: s.name, label: s.label || s.name, doing: words(l?.doing), step: l?.step ?? 1, max: maxOf(s) || (l?.step ?? 1), hue: hueVar(HUES[i % HUES.length]) }];
+        return [{ name: s.name, label: s.label || s.name, doing: words(l?.doing), step: l?.step ?? 1, max: maxOf(s), hue: hueVar(HUES[i % HUES.length]) }];
       })}
       onOpen={(name) => setPeek(name)}
       waits={waits.filter((w) => w.agent.name === agent.name)}
@@ -398,7 +398,7 @@ export function Crew({
                   sub={sub(s, t)}
                   status={statusOf(s)}
                   doing={(cnt?.stuck ?? 0) > 0 ? c.stuck(cnt!.stuck) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : running ? words(l?.doing) : (cnt?.waiting ?? 0) > 0 ? c.waitsYou(cnt!.waiting) : cnt?.last_run_at ? t.agentsView.lastRun(ago(cnt.last_run_at, t)) : c.never}
-                  bar={running && maxSteps ? { value: l?.step ?? 1, max: maxSteps, label: c.step(l?.step ?? 1, maxSteps) } : { value: 0, max: 1, label: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
+                  bar={running ? stepBar(l?.step ?? 1, maxSteps, c.step) : { value: 0, max: 1, label: c.day(cnt?.day_runs ?? 0, cnt?.day_failed ?? 0) }}
                   foot={running && l?.call ? <Handoff to={l.call.system} what={l.call.function} /> : undefined}
                 />
                 </div>

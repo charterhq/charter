@@ -11,6 +11,13 @@ import { cn } from "@/lib/utils";
 // behind "How it works". The same body sits in a popover under the card and in a sheet on a phone.
 
 // a run of one scenario, as the root lists them
+// max_steps is a ceiling, not a plan: a run usually ends far below it, so its share is no progress. The
+// limit and its bar show only when the run comes near it; the place of the bar stays, nothing jumps.
+export const nearLimit = (step: number, max: number) => max > 0 && step >= max * 0.8;
+const limitShare = (step: number, max: number) => (max > 0 ? Math.min(1, step / max) : 0);
+export const stepBar = (step: number, max: number, label: (n: number, max?: number) => string) =>
+  nearLimit(step, max) ? { value: step, max, label: label(step, max) } : { value: 0, max: 1, quiet: true, label: label(step) };
+
 export type PeekRow = { name: string; label: string; doing: string; step: number; max: number; hue: string };
 
 export type PeekRun = { doing: string; step: number; max: number; elapsed?: number; cost?: number; call?: { system: string; what?: string } };
@@ -70,10 +77,10 @@ export function Peek({
         <section className="grid gap-2 rounded-lg bg-muted/50 p-3">
           <div className="text-foreground">{run.doing}</div>
           <div className="flex items-center gap-2.5">
-            <span className="h-1 flex-1 overflow-hidden rounded-full bg-muted">
-              <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, run.step / run.max))})` }} />
+            <span className={cn("h-1 flex-1 overflow-hidden rounded-full bg-muted", !nearLimit(run.step, run.max) && "opacity-0")}>
+              <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${limitShare(run.step, run.max)})` }} />
             </span>
-            <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(run.step, run.max)}</span>
+            <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(run.step, nearLimit(run.step, run.max) ? run.max : undefined)}</span>
           </div>
           <dl className="grid grid-cols-2 gap-2 pt-1">
             <Fact k={p.elapsed} v={run.elapsed === undefined ? "—" : p.seconds(run.elapsed)} />
@@ -101,11 +108,11 @@ export function Peek({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate font-medium">{r.label}</span>
-                <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(r.step, r.max)}</span>
+                <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(r.step, nearLimit(r.step, r.max) ? r.max : undefined)}</span>
               </div>
               <div className="truncate text-muted-foreground">{r.doing}</div>
-              <span className="h-1 overflow-hidden rounded-full bg-muted">
-                <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, r.step / r.max))})` }} />
+              <span className={cn("h-1 overflow-hidden rounded-full bg-muted", !nearLimit(r.step, r.max) && "opacity-0")}>
+                <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${limitShare(r.step, r.max)})` }} />
               </span>
             </button>
           ))}
