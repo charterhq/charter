@@ -93,7 +93,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	p, stored, src := l.Package, l.Stored, l.Source
-	if err := publish.CheckFunctions(stored, s.ScriptRules, false, false); err != nil {
+	if err := publish.CheckFunctions(stored, s.ScriptRules, false); err != nil {
 		var pe *run.PublishError
 		if errors.As(err, &pe) {
 			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": pe.Msg, "code": pe.Code, "problems": pe.Problems})

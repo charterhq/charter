@@ -57,7 +57,7 @@ func Functions(stored []byte) []driver.ScriptFunction {
 // of runners, a limit above a ceiling, a call that does not fit in a step, or – published from an
 // object, so written by a model – a script of the package's own files: allowed only for a function of an
 // integration and only where a pool of generated code runs it (generated).
-func CheckFunctions(stored []byte, rules *ScriptRules, fromObject, generated bool) error {
+func CheckFunctions(stored []byte, rules *ScriptRules, generated bool) error {
 	fns := Functions(stored)
 	if len(fns) == 0 {
 		return nil
@@ -66,18 +66,20 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject, generated boo
 		return &run.PublishError{Code: "scripts_off", Msg: "the package has package scripts and this installation has no runner listener (CHARTER_RUNNER_LISTEN)"}
 	}
 	var problems []string
-	off := 0
+	off, refused := 0, false
 	for _, f := range fns {
 		switch {
-		case !fromObject || !f.FromPackage:
+		case !f.Generated():
 		case f.Integration == "":
+			refused = true
 			problems = append(problems, fmt.Sprintf("function %s: a package written in a conversation runs its own files only as a function of an integration", f.Name))
 		case !generated:
 			off++
 			problems = append(problems, fmt.Sprintf("function %s: this installation does not run code a model wrote (owners.generated_pool)", f.Name))
 		}
-		if fromObject && f.FromPackage && len(f.Refs) > 0 {
+		if f.Generated() && len(f.Refs) > 0 {
 			// what a run read would reach code a model wrote, and its requests could carry it out
+			refused = true
 			problems = append(problems, fmt.Sprintf("function %s: code a model wrote takes no reference (x-charter-ref)", f.Name))
 		}
 		for _, l := range []struct {
@@ -104,7 +106,7 @@ func CheckFunctions(stored []byte, rules *ScriptRules, fromObject, generated boo
 		switch {
 		case off == len(problems):
 			code = "generated_off"
-		case fromObject:
+		case refused:
 			code = "script_from_object"
 		}
 		return &run.PublishError{Code: code, Msg: "the package scripts cannot run as declared", Problems: problems}

@@ -118,8 +118,8 @@ func ownerOf(t *testing.T, pool *pgxpool.Pool, agent string) uuid.UUID {
 	return id
 }
 
-// Whose a name is: the owner publishes the next version from any draft of theirs; someone else's
-// draft is refused when the transition is asked for (name_taken, the owner not named); a draft
+// Whose a name is: the owner publishes the next version from the object the current one came from, not
+// from another of theirs (it would take away what it has not read); someone else's draft is refused when the transition is asked for (name_taken, the owner not named); a draft
 // without an account of its creator is confirmed by the platform only, publishes over any agent
 // without changing its owner, and a new agent of it belongs to who confirmed.
 func TestPublishOwner(t *testing.T) {
@@ -135,9 +135,9 @@ func TestPublishOwner(t *testing.T) {
 		t.Fatalf("status %s: %s", status, runError(t, pool, r1))
 	}
 
-	_, _, own := openPublish(t, eng, "alice", exampleFiles(t, "ticket-triage", withVersion("1.1.0")))
-	if own.Summary == nil || own.Summary.New {
-		t.Fatalf("a next version from another draft of the owner: %+v", own.Summary)
+	own := draftWith(t, eng, "alice", exampleFiles(t, "ticket-triage", withVersion("1.1.0")))
+	if _, err := eng.StartTransition(ctx, own.ID, "published", own.Rev, as("alice")); publishCode(err) != "base_changed" {
+		t.Fatalf("a next version from another object of the owner: %v", err)
 	}
 	other := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", withVersion("1.2.0")))
 	_, err := eng.StartTransition(ctx, other.ID, "published", other.Rev, as("bob"))
@@ -148,6 +148,9 @@ func TestPublishOwner(t *testing.T) {
 	// a draft from before accounts: no creator
 	old := draftWith(t, eng, "bob", exampleFiles(t, "ticket-triage", withVersion("1.3.0")))
 	if _, err := pool.Exec(ctx, `UPDATE objects SET created_account = NULL WHERE id = $1`, old.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE agent_versions SET source_object = $1 WHERE agent = 'ticket-triage'`, old.ID); err != nil {
 		t.Fatal(err)
 	}
 	runID, err := eng.StartTransition(ctx, old.ID, "published", old.Rev, as("bob"))

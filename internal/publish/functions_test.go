@@ -30,30 +30,29 @@ func TestCheckFunctions(t *testing.T) {
 	rules := &publish.ScriptRules{Listen: true, QueueWait: 30 * time.Second, StepTimeout: 10 * time.Minute,
 		Max: driver.ScriptLimits{TimeoutMS: 600_000, CPUMS: 600_000, MemoryBytes: 1 << 30, OutputBytes: 4 << 20}}
 	ok := driver.ScriptFunction{Name: "wordcount", Runtime: "python3", Limits: driver.ScriptLimits{TimeoutMS: 60_000}}
-	if err := publish.CheckFunctions(stored(t, ok), rules, false, false); err != nil {
+	if err := publish.CheckFunctions(stored(t, ok), rules, false); err != nil {
 		t.Fatalf("a fitting function: %v", err)
 	}
-	if err := publish.CheckFunctions(stored(t), nil, false, false); err != nil {
+	if err := publish.CheckFunctions(stored(t), nil, false); err != nil {
 		t.Fatalf("no functions, no listener: %v", err)
 	}
 	for _, tc := range []struct {
 		name       string
 		fn         driver.ScriptFunction
 		rules      *publish.ScriptRules
-		fromObject bool
 		generated  bool
 		code, want string
 	}{
-		{"no listener", ok, &publish.ScriptRules{}, false, false, "scripts_off", "CHARTER_RUNNER_LISTEN"},
-		{"above the ceiling", driver.ScriptFunction{Name: "big", Limits: driver.ScriptLimits{MemoryBytes: 2 << 30}}, rules, false, false, "invalid", "limits.memory"},
-		{"no room in a step", driver.ScriptFunction{Name: "slow", Limits: driver.ScriptLimits{TimeoutMS: 590_000}}, rules, false, false, "invalid", "do not fit in a step"},
-		{"own files from an object", driver.ScriptFunction{Name: "own", FromPackage: true, Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, true, "script_from_object", "only as a function of an integration"},
-		{"generated code, no pool for it", driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, false, "generated_off", "owners.generated_pool"},
-		{"generated code with a reference", driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Refs: []string{"cases"},
-			Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, true, "script_from_object", "takes no reference"},
+		{"no listener", ok, &publish.ScriptRules{}, false, "scripts_off", "CHARTER_RUNNER_LISTEN"},
+		{"above the ceiling", driver.ScriptFunction{Name: "big", Limits: driver.ScriptLimits{MemoryBytes: 2 << 30}}, rules, false, "invalid", "limits.memory"},
+		{"no room in a step", driver.ScriptFunction{Name: "slow", Limits: driver.ScriptLimits{TimeoutMS: 590_000}}, rules, false, "invalid", "do not fit in a step"},
+		{"own files from an object", driver.ScriptFunction{Name: "own", FromPackage: true, FromObject: true, Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, "script_from_object", "only as a function of an integration"},
+		{"generated code, no pool for it", driver.ScriptFunction{Name: "deals", FromPackage: true, FromObject: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, false, "generated_off", "owners.generated_pool"},
+		{"generated code with a reference", driver.ScriptFunction{Name: "deals", FromPackage: true, FromObject: true, Integration: "crm", Refs: []string{"cases"},
+			Limits: driver.ScriptLimits{TimeoutMS: 1000}}, rules, true, "script_from_object", "takes no reference"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			err := publish.CheckFunctions(stored(t, tc.fn), tc.rules, tc.fromObject, tc.generated)
+			err := publish.CheckFunctions(stored(t, tc.fn), tc.rules, tc.generated)
 			var pe *run.PublishError
 			if !errors.As(err, &pe) || pe.Code != tc.code || !strings.Contains(pe.Msg+strings.Join(pe.Problems, ";"), tc.want) {
 				t.Fatalf("got %v, want %s %q", err, tc.code, tc.want)
@@ -63,12 +62,12 @@ func TestCheckFunctions(t *testing.T) {
 	// a script of a skill source is fine from an object
 	src := ok
 	src.Skill, src.Commit = "count", "abc"
-	if err := publish.CheckFunctions(stored(t, src), rules, true, false); err != nil {
+	if err := publish.CheckFunctions(stored(t, src), rules, false); err != nil {
 		t.Fatalf("a skill source script from an object: %v", err)
 	}
 	// a function of an integration a model wrote, where a pool of generated code runs it
-	gen := driver.ScriptFunction{Name: "deals", FromPackage: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}
-	if err := publish.CheckFunctions(stored(t, gen), rules, true, true); err != nil {
+	gen := driver.ScriptFunction{Name: "deals", FromPackage: true, FromObject: true, Integration: "crm", Limits: driver.ScriptLimits{TimeoutMS: 1000}}
+	if err := publish.CheckFunctions(stored(t, gen), rules, true); err != nil {
 		t.Fatalf("generated code of an integration: %v", err)
 	}
 	if s := publish.FunctionSummaries(stored(t, src), agentkey.DefaultAgent("qa"), publish.Installation{}); len(s) != 1 || s[0].Name != "script.wordcount" || s[0].Commit != "abc" || s[0].OwnFiles ||

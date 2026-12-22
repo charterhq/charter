@@ -14,7 +14,8 @@ type ChatDraft struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
 	Stage string `json:"stage"`
-	// Agent is the agent whose current version was published from this object, when the caller sees it.
+	// Agent is the agent the object is the draft of, or whose current version was published from it, when
+	// the caller sees it.
 	Agent     *string   `json:"agent"`
 	UpdatedAt time.Time `json:"updated_at"`
 }
@@ -49,10 +50,12 @@ func (e *Engine) ChatPage(ctx context.Context, scope access.Scope, f ChatFilter)
 		where += " AND (o.updated_at, o.id::text) < (" + args.Arg(f.Before.UpdatedAt) + "::timestamptz, " + args.Arg(f.Before.ID) + ")"
 	}
 	// an agent is of the draft while its current version came from it: a later one from elsewhere takes it away
-	made := `(SELECT a.name FROM agent_versions v JOIN agents a ON a.name = v.agent AND a.org_id = v.org_id
-		WHERE v.source_object = o.id AND v.applied_at IS NOT NULL AND ` + access.AgentSeen("a", args.Arg, scope) + `
+	seen := access.AgentSeen("a", args.Arg, scope)
+	made := `coalesce((SELECT a.name FROM agent_drafts d JOIN agents a ON a.name = d.agent AND a.org_id = d.org_id
+		WHERE d.object_id = o.id AND ` + seen + `), (SELECT a.name FROM agent_versions v JOIN agents a ON a.name = v.agent AND a.org_id = v.org_id
+		WHERE v.source_object = o.id AND v.applied_at IS NOT NULL AND ` + seen + `
 		  AND NOT EXISTS (SELECT 1 FROM agent_versions n WHERE n.agent = v.agent AND n.org_id = v.org_id AND n.applied_at > v.applied_at)
-		ORDER BY v.applied_at DESC LIMIT 1)`
+		ORDER BY v.applied_at DESC LIMIT 1))`
 	rows, err := e.pool.Query(ctx, `SELECT o.id::text, o.title, o.stage, `+made+`, o.updated_at FROM objects o
 		WHERE `+where+` ORDER BY o.updated_at DESC, o.id::text DESC LIMIT `+args.Arg(f.Limit), args...)
 	if err != nil {

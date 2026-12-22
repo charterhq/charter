@@ -806,6 +806,8 @@ export const en = {
         "object.members": "Members of an object",
         "object.transition": "Transition started",
         "object.stage": "Stage moved",
+        "draft.open": "Draft of an agent opened",
+        "draft.rebase": "Draft moved to a newer version",
         "object.run": "Run on an object",
         "run.cancel": "Run stopped",
         "journal.body": "Step body read",

@@ -42,7 +42,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 		for _, tr := range o.Transitions {
 			if tr.Action == "" {
 				// a move people make: no scenario, nothing to confirm
-				st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
+				st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, On: tr.On, Requires: tr.Requires,
 					Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
 				continue
 			}

@@ -31,6 +31,13 @@ func (e *Engine) DraftPackage(ctx context.Context, id string) (Draft, error) {
 	if err != nil {
 		return Draft{}, err
 	}
+	w, err := e.workOf(ctx, e.pool, o.ID)
+	if err != nil {
+		return Draft{}, err
+	}
+	if files, err = w.whole(files); err != nil {
+		return Draft{}, err
+	}
 	return Draft{Files: files, Creator: o.CreatedAccount}, nil
 }
 

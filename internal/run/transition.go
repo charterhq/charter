@@ -211,11 +211,17 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 	}
 	if r.Scn.Action == ActionPublish {
 		// the registry may have changed since the command: people see the refusal, not a wait
-		files, ferr := publishFiles(params)
-		if ferr == nil && e.pkgs != nil {
-			_, ferr = e.pkgs.Prepare(ctx, files, Publication{ObjectAgent: r.Agent, ObjectID: o.ID, Owner: o.CreatedAccount})
-		} else if ferr == nil {
-			ferr = ErrPublishOff
+		ferr := ErrPublishOff
+		if e.pkgs != nil {
+			// what people confirm names the version it stands on
+			if params, ferr = e.withBase(ctx, o.ID, params); ferr == nil {
+				var files []PublishFile
+				var pub Publication
+				files, pub, ferr = e.confirmed(ctx, params, Publication{ObjectAgent: r.Agent, ObjectID: o.ID, Owner: o.CreatedAccount}, true)
+				if ferr == nil {
+					_, ferr = e.pkgs.Prepare(ctx, files, pub)
+				}
+			}
 		}
 		if out, refused := publishRefused(ferr); refused {
 			return out, nil

@@ -41,7 +41,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusUnprocessableEntity, member.Code, member.Error())
 	case errors.As(err, &refused):
 		status := http.StatusUnprocessableEntity
-		if refused.Code == "version_changed" {
+		switch refused.Code {
+		case "version_changed", "base_changed", "conflict", "no_changes", "source_git", "no_files", "builder_off":
 			status = http.StatusConflict
 		}
 		writeJSON(w, status, map[string]any{"error": refused.Error(), "code": refused.Code, "problems": refused.Problems})

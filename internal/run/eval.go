@@ -263,7 +263,7 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 	if in.Object.State == nil {
 		in.Object.State = map[string]any{}
 	}
-	res, problems := object.Apply(fields, in.Object.State, ops, nil)
+	res, problems := object.Apply(fields, in.Object.State, ops, nil, nil)
 	if len(problems) > 0 {
 		return strings.Join(problems, "; ")
 	}

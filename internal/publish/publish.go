@@ -11,6 +11,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement"
 	"io/fs"
 	"path"
+	"reflect"
 	"sort"
 	"strings"
 	"testing/fstest"
@@ -20,6 +21,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
@@ -139,11 +141,8 @@ func Files(files []run.PublishFile) (fs.FS, error) {
 	if len(files) == 0 {
 		return nil, &run.PublishError{Code: "invalid", Msg: "the package has no files"}
 	}
-	if len(files) > MaxFiles {
-		return nil, &run.PublishError{Code: "too_large", Msg: fmt.Sprintf("%d files, at most %d", len(files), MaxFiles)}
-	}
 	out := fstest.MapFS{}
-	total := 0
+	own, total := 0, 0
 	for _, f := range files {
 		name := path.Clean(strings.TrimPrefix(f.Path, "./"))
 		if !fs.ValidPath(name) || name == "." {
@@ -152,8 +151,16 @@ func Files(files []run.PublishFile) (fs.FS, error) {
 		if _, dup := out[name]; dup {
 			return nil, &run.PublishError{Code: "invalid", Msg: fmt.Sprintf("%s is there twice", name)}
 		}
-		total += len(f.Content)
+		if f.Deleted {
+			continue
+		}
+		if !f.Base { // what is the base's was published once already
+			own, total = own+1, total+len(f.Content)
+		}
 		out[name] = &fstest.MapFile{Data: []byte(f.Content), Mode: 0o644}
+	}
+	if own > MaxFiles {
+		return nil, &run.PublishError{Code: "too_large", Msg: fmt.Sprintf("%d files, at most %d", own, MaxFiles)}
 	}
 	if total > MaxBytes {
 		return nil, &run.PublishError{Code: "too_large", Msg: fmt.Sprintf("%d bytes, at most %d", total, MaxBytes)}
@@ -195,7 +202,7 @@ type ownedSkills interface {
 	For(owner uuid.UUID) *skills.Resolver
 }
 
-func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch, owner uuid.UUID) (Loaded, error) {
+func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fetch, owner uuid.UUID, pub run.Publication) (Loaded, error) {
 	fsys, err := Files(files)
 	if err != nil {
 		return Loaded{}, err
@@ -219,29 +226,91 @@ func (p *Publisher) load(ctx context.Context, files []run.PublishFile, fetch Fet
 		}
 		return Loaded{}, &run.PublishError{Code: "invalid", Msg: "the package has problems", Problems: ps}
 	}
-	if l.Stored, err = markFromObject(l.Stored); err != nil {
+	if l.Stored, err = p.markFromObject(ctx, l.Stored, pub); err != nil {
 		return Loaded{}, err
 	}
 	return l, nil
 }
 
 // markFromObject marks the functions of a version published from an object: a model wrote it, so the
-// package's own files are generated code (driver.ScriptFunction.Generated), whatever runs them later.
-func markFromObject(stored json.RawMessage) (json.RawMessage, error) {
+// package's own files are generated code (driver.ScriptFunction.Generated), whatever runs them later. A
+// function the draft of a published agent left whole as its base has it – the files, how it is started,
+// what it reads, its limits – keeps the mark it has there: nobody wrote it anew.
+func (p *Publisher) markFromObject(ctx context.Context, stored json.RawMessage, pub run.Publication) (json.RawMessage, error) {
 	var st pkg.Stored
 	if err := json.Unmarshal(stored, &st); err != nil {
+		return nil, err
+	}
+	kept, err := p.keptFunctions(ctx, st, pub)
+	if err != nil {
 		return nil, err
 	}
 	marked := false
 	for _, sc := range st.Scenarios {
 		for i := range sc.Functions {
-			sc.Functions[i].FromObject, marked = true, true
+			sc.Functions[i].FromObject, marked = !kept[sc.Name+"/"+sc.Functions[i].Name], true
 		}
 	}
 	if !marked {
 		return stored, nil
 	}
 	return json.Marshal(st)
+}
+
+// keptFunctions are the functions of a package, by scenario and name, that people wrote and the draft did
+// not touch: their description made of the files of the base by this core is the same, and the base does
+// not say a model wrote them.
+func (p *Publisher) keptFunctions(ctx context.Context, st pkg.Stored, pub run.Publication) (map[string]bool, error) {
+	out := map[string]bool{}
+	if pub.Base == uuid.Nil || p.Pool == nil {
+		return out, nil
+	}
+	var raw json.RawMessage
+	if err := p.Pool.QueryRow(ctx, `SELECT package FROM agent_versions WHERE id = $1`, pub.Base).Scan(&raw); err != nil {
+		return nil, err
+	}
+	var published pkg.Stored
+	if err := json.Unmarshal(raw, &published); err != nil {
+		return nil, err
+	}
+	fsys, err := Files(pub.BaseFiles)
+	if err != nil {
+		return out, nil // a base that does not load says nothing of its functions: all are taken for a model's
+	}
+	l, problems, err := FromFS(ctx, fsys, nil, nil, FetchNone)
+	if err != nil || problems != nil {
+		return out, nil
+	}
+	var base pkg.Stored
+	if err := json.Unmarshal(l.Stored, &base); err != nil {
+		return nil, err
+	}
+	for name, sc := range st.Scenarios {
+		for _, f := range sc.Functions {
+			was, ok := functionOf(base, name, f.Name)
+			mark, stored := functionOf(published, name, f.Name)
+			f.FromObject = false
+			out[name+"/"+f.Name] = ok && stored && !mark.FromObject && reflect.DeepEqual(jsonOf(was), jsonOf(f))
+		}
+	}
+	return out, nil
+}
+
+func functionOf(st pkg.Stored, scenario, name string) (driver.ScriptFunction, bool) {
+	for _, f := range st.Scenarios[scenario].Functions {
+		if f.Name == name {
+			return f, true
+		}
+	}
+	return driver.ScriptFunction{}, false
+}
+
+// jsonOf is a value as it is stored: what a compiled function is and what a read one is compare the same.
+func jsonOf(v any) any {
+	b, _ := json.Marshal(v)
+	var out any
+	_ = json.Unmarshal(b, &out)
+	return out
 }
 
 // NameError turns a refusal of registry.CheckName into a refusal of a publication; other errors
@@ -276,8 +345,11 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if err := registry.CheckApply(ctx, q, m.Name, m.Version, l.Source, l.Stored); err != nil {
 		return run.PublishSummary{}, registryErr(err)
 	}
+	if err := baseHolds(ctx, q, m.Name, name.Exists, pub); err != nil {
+		return run.PublishSummary{}, err
+	}
 	inst := p.installation(ctx)
-	if err := CheckFunctions(l.Stored, p.Scripts, true, inst.Registry.GeneratedPool() != nil); err != nil {
+	if err := CheckFunctions(l.Stored, p.Scripts, inst.Registry.GeneratedPool() != nil); err != nil {
 		return run.PublishSummary{}, err
 	}
 	integrationWarnings, err := CheckIntegrations(l.Stored, access.AgentOf(ctx, m.Name), pub.Owner, inst.Registry, true)
@@ -330,6 +402,37 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	return s, nil
 }
 
+// baseHolds says whether a publication from an object still stands on the current version of the agent:
+// a draft on its base, an object without a draft on the version it published itself. Otherwise someone
+// published meanwhile, and the files of the object would take their changes away without a word. In
+// Publish the row of the agent is locked, so the answer holds to the end of the transaction.
+func baseHolds(ctx context.Context, q pgx.Tx, name string, exists bool, pub run.Publication) error {
+	if pub.Base != uuid.Nil && name != pub.BaseAgent {
+		return &run.PublishError{Code: "other_agent", Msg: "the draft is of " + pub.BaseAgent + ", the package is named " + name}
+	}
+	if !exists {
+		return nil
+	}
+	var id uuid.UUID
+	var version string
+	var source *uuid.UUID
+	err := q.QueryRow(ctx, `SELECT id, version, source_object FROM agent_versions
+		WHERE agent = $1 AND org_id = charter_org() AND applied_at IS NOT NULL ORDER BY applied_at DESC LIMIT 1`, name).Scan(&id, &version, &source)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if pub.Base == id || pub.Base == uuid.Nil && source != nil && *source == pub.ObjectID {
+		return nil
+	}
+	if pub.Base == uuid.Nil {
+		return &run.PublishError{Code: "base_changed", Msg: "the current version of " + name + ", " + version + ", was not published from here: open a draft of the agent and make the change there"}
+	}
+	return &run.PublishError{Code: "base_changed", Msg: name + " " + version + " was published after this draft was opened: move the changes to it"}
+}
+
 func registryErr(err error) error {
 	switch {
 	case errors.Is(err, registry.ErrVersionChanged):
@@ -343,7 +446,7 @@ func registryErr(err error) error {
 // Check says whether the files load as a package and, for an owner, whether the name is free or the
 // owner's (the registry of integrations included); uuid.Nil reads no registry.
 func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uuid.UUID) error {
-	l, err := p.load(ctx, files, FetchNone, uuid.Nil)
+	l, err := p.load(ctx, files, FetchNone, uuid.Nil, run.Publication{})
 	if err != nil || owner == uuid.Nil {
 		return err
 	}
@@ -353,7 +456,7 @@ func (p *Publisher) Check(ctx context.Context, files []run.PublishFile, owner uu
 
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
-	l, err := p.load(ctx, files, FetchDry, pub.Owner)
+	l, err := p.load(ctx, files, FetchDry, pub.Owner, pub)
 	if err != nil {
 		return run.PublishSummary{}, err
 	}
@@ -370,7 +473,7 @@ func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub ru
 // pub.Owner (the service account without one).
 func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, pub run.Publication) (json.RawMessage, error) {
 	// the files are read without skills first: a name of someone else is refused before any git is read
-	head, err := p.load(ctx, files, FetchNone, uuid.Nil)
+	head, err := p.load(ctx, files, FetchNone, uuid.Nil, pub)
 	if err != nil {
 		return nil, err
 	}
@@ -381,7 +484,7 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
 		return nil, NameError(err)
 	}
-	l, err := p.load(ctx, files, FetchKeep, pub.Owner)
+	l, err := p.load(ctx, files, FetchKeep, pub.Owner, pub)
 	if err != nil {
 		return nil, err
 	}
@@ -407,7 +510,7 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	}
 	if err := audit.Write(ctx, tx, audit.Actor{Name: by, Kind: audit.KindAgent, Agent: pub.ObjectAgent, Run: pub.Run,
 		OnBehalf: pub.ByAccount, Source: pub.Source}.Entry(audit.PackagePublish, m.Name,
-		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform})); err != nil {
+		map[string]any{"version": m.Version, "object": objectID, "new": s.New, "owner": pub.Owner, "platform": pub.Platform, "base": baseOf(pub)})); err != nil {
 		return nil, err
 	}
 	url := ""
@@ -416,6 +519,14 @@ func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishF
 	}
 	return json.Marshal(map[string]any{"agent": m.Name, "version": m.Version, "version_id": id, "created": s.New,
 		"artifacts": []run.Artifact{{Kind: "package", Title: m.Name + " " + m.Version, System: "charter", Ref: m.Name + "@" + m.Version, URL: url}}})
+}
+
+// baseOf names the version a draft changed, for the audit; nil for a package written whole.
+func baseOf(pub run.Publication) any {
+	if pub.Base == uuid.Nil {
+		return nil
+	}
+	return pub.Base
 }
 
 func sortedKeys[V any](m map[string]V) []string {

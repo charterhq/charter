@@ -374,6 +374,7 @@ type ViewSpec struct {
 type TransitionView struct {
 	From      string   `json:"from"`
 	To        string   `json:"to"`
+	On        string   `json:"on,omitempty"`
 	Requires  string   `json:"requires,omitempty"`
 	Approvers []string `json:"approvers"`
 	Action    string   `json:"action"`

@@ -814,6 +814,8 @@ export const ru: Messages = {
         "object.members": "Участники объекта",
         "object.transition": "Начат переход",
         "object.stage": "Сменена стадия",
+        "draft.open": "Открыт черновик агента",
+        "draft.rebase": "Черновик перенесен на новую версию",
         "object.run": "Запуск по объекту",
         "run.cancel": "Прогон остановлен",
         "journal.body": "Прочитано тело шага",

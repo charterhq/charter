@@ -141,6 +141,25 @@ func isolationMatrix(t *testing.T) {
 	ob := "/v1/objects/" + objID
 	conv := ob + "/conversations/" + convID
 	e.s.Builder = &api.Builder{Agent: "b-obj", Connection: "platform"}
+	// the draft of john's agent b-demo (spec 025): an object of its own, carol has a role on it
+	code, obj3 := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "the draft"}, true)
+	if code != http.StatusCreated {
+		t.Fatalf("a third object: %d %v", code, obj3)
+	}
+	draftID := obj3["id"].(string)
+	if code, out := john.do(t, "PUT", "/v1/objects/"+draftID+"/members",
+		[]map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, true); code != http.StatusOK {
+		t.Fatalf("carol on the draft: %d %v", code, out)
+	}
+	for _, q := range []string{
+		`INSERT INTO agent_version_files (version_id, path, content, size, sha256) SELECT id, 'persona.md', 'x', 1, 'x' FROM agent_versions WHERE agent = 'b-demo' AND $1 <> ''`,
+		`INSERT INTO agent_drafts (agent, object_id, base_version_id) SELECT 'b-demo', $1::uuid, id FROM agent_versions WHERE agent = 'b-demo'`,
+	} {
+		if _, err := e.pool.Exec(ctx, q, draftID); err != nil {
+			t.Fatal(err)
+		}
+	}
+	dr := "/v1/objects/" + draftID + "/draft"
 	hasObj := func(body string) bool { return strings.Contains(body, objID) }
 	missing := uuid.NewString()
 	reason := map[string]string{"reason": "matrix"}
@@ -179,6 +198,12 @@ func isolationMatrix(t *testing.T) {
 		"POST /v1/agents/{agent}/objects":                                {"POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "from": objID}, 201, nil, true},
 		"GET /v1/objects/{id}":                                           {"GET", ob, nil, 200, nil, true},
 		"GET /v1/chat":                                                   {"GET", "/v1/chat", nil, 200, hasObj, true},
+		"POST /v1/agents/{name}/draft":                                   {"POST", "/v1/agents/b-demo/draft", nil, 200, nil, false},
+		"GET /v1/objects/{id}/draft":                                     {"GET", dr, nil, 200, nil, true},
+		"GET /v1/objects/{id}/draft/files":                               {"GET", dr + "/files?path=persona.md", nil, 200, nil, true},
+		"POST /v1/objects/{id}/draft/rebase":                             {"POST", dr + "/rebase", nil, 200, nil, true},
+		"POST /v1/objects/{id}/draft/resolve":                            {"POST", dr + "/resolve", map[string]any{"path": "persona.md", "take": "x"}, 400, nil, true},
+		"POST /v1/objects/{id}/draft/reset":                              {"POST", dr + "/reset", nil, 200, nil, true},
 		"GET /v1/search":                                                 {"GET", "/v1/search?kinds=objects&q=" + objID, nil, 200, hasObj, true},
 		"PATCH /v1/objects/{id}":                                         {"PATCH", ob, map[string]any{"title": "renamed"}, 200, nil, true},
 		"PATCH /v1/objects/{id}/state":                                   {"PATCH", ob + "/state", map[string]any{"fields": map[string]any{"work": map[string]any{"value": "w", "rev": 99}}}, 0, nil, true},
@@ -285,6 +310,9 @@ func isolationMatrix(t *testing.T) {
 	// two organizations, so the move works over every organization.
 	other := uuid.New()
 	sys := tenant.System(ctx, tenant.Installation)
+	if _, err := e.pool.Exec(sys, `DELETE FROM agent_drafts`); err != nil { // of two tables that move one after the other
+		t.Fatal(err)
+	}
 	for _, q := range []string{
 		`INSERT INTO organizations (id, name, slug) VALUES ($1, 'other', 'other')`,
 		`UPDATE agents SET org_id = $1 WHERE name IN ('b-demo', 'b-obj')`,   // versions, switches and grants follow

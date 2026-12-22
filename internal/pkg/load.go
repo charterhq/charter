@@ -448,6 +448,9 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 			ps.add("agent.yml", "%s: another transition already leads to %q", at, tr.To)
 		}
 		into[tr.To] = true
+		if tr.On != "" && (tr.On != "message" || tr.Action != "" || tr.Requires != "" || tr.Checks != "") {
+			ps.add("agent.yml", "%s: on is message, for a transition without action, requires and checks", at)
+		}
 		if tr.Requires != "" && tr.Requires != "complete" {
 			ps.add("agent.yml", "%s: requires %q is unknown (complete)", at, tr.Requires)
 		}

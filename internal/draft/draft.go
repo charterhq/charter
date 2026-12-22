@@ -139,7 +139,7 @@ func Changes(base, files []File) ([]File, error) {
 	}
 	out := map[string]File{}
 	for p, f := range now {
-		if was, had := b[p]; !had || !same(p, was.Content, f.Content) {
+		if was, had := b[p]; !had || !Same(p, was.Content, f.Content) {
 			out[p] = File{Path: p, Content: f.Content}
 		}
 	}
@@ -172,19 +172,19 @@ func Rebase(base, current, changes []File) (kept []File, conflicts []string, err
 	for _, f := range sorted(ch) {
 		was, hadB := b[f.Path]
 		now, hadC := c[f.Path]
-		if f.Deleted && !hadC || !f.Deleted && hadC && same(f.Path, now.Content, f.Content) {
+		if f.Deleted && !hadC || !f.Deleted && hadC && Same(f.Path, now.Content, f.Content) {
 			continue // current is there already
 		}
 		kept = append(kept, f)
-		if hadB != hadC || hadB && !same(f.Path, was.Content, now.Content) {
+		if hadB != hadC || hadB && !Same(f.Path, was.Content, now.Content) {
 			conflicts = append(conflicts, f.Path)
 		}
 	}
 	return kept, conflicts, nil
 }
 
-// same says whether two contents of a path are the same file but for the number of the version.
-func same(p, a, b string) bool {
+// Same says whether two contents of a path are the same file but for the number of the version.
+func Same(p, a, b string) bool {
 	if a == b || p != AgentFile {
 		return a == b
 	}

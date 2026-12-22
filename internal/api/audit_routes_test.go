@@ -58,6 +58,11 @@ var routeAudit = map[string]any{
 	"PUT /v1/objects/{id}/members":      audit.ObjectMembers,
 	"POST /v1/objects/{id}/transitions": audit.ObjectTransition,
 	"POST /v1/objects/{id}/runs":        audit.ObjectRun,
+	"POST /v1/agents/{name}/draft":      audit.DraftOpen,
+
+	"POST /v1/objects/{id}/draft/rebase":  audit.DraftRebase,
+	"POST /v1/objects/{id}/draft/resolve": "work on an object: its stream of events keeps who decided what",
+	"POST /v1/objects/{id}/draft/reset":   "work on an object: its stream of events keeps who changed what",
 
 	"POST /v1/launches/{source}":                                     "work, not administration: the run and its journal tell of it",
 	"POST /v1/hooks/{agent}/{connection}/{source}":                   "work, not administration: the run and its journal tell of it",

@@ -12,6 +12,8 @@
 //	                             input, subject, limits, output, check, note or none (see Nodes)
 //	x-charter-short: <label>     the label of the field where its title does not fit
 //	x-charter-check: package     a collection of {path, content} that must load as an agent package
+//	x-charter-files: changes     a collection of {path, content, deleted}: the files a draft changes over
+//	                             the version it was opened from; read whole by the core, edited by place
 //	x-charter-clone: skip        a new object made from this one does not take the field;
 //	x-charter-clone: {set: <v>}  it takes <v> instead
 package object
@@ -24,6 +26,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/schema"
 )
 
@@ -45,6 +48,8 @@ type Field struct {
 	Short string `json:"short,omitempty"`
 	// Check names a check of the value beyond the schema: "package" – the files load as an agent package.
 	Check string `json:"check,omitempty"`
+	// Files: a collection of the files a draft changes over its base; an item is named by its path.
+	Files bool `json:"files,omitempty"`
 	// Clone says what a new object made from this one takes: "skip" – nothing, "set" – CloneSet; empty – the value.
 	Clone    string          `json:"clone,omitempty"`
 	CloneSet json.RawMessage `json:"clone_set,omitempty"`
@@ -69,6 +74,7 @@ type propDoc struct {
 	Node        string          `json:"x-charter-node"`
 	Short       string          `json:"x-charter-short"`
 	Check       string          `json:"x-charter-check"`
+	Files       string          `json:"x-charter-files"`
 	Clone       json.RawMessage `json:"x-charter-clone"`
 	Items       json.RawMessage `json:"items"`
 }
@@ -101,7 +107,7 @@ func Fields(schemaJSON json.RawMessage) ([]Field, error) {
 		p := props[n]
 		t, _ := p.Type.(string)
 		out = append(out, Field{Name: n, Title: p.Title, Question: p.Description, Type: t, Required: required[n],
-			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node, Short: p.Short, Check: p.Check})
+			Collection: p.Collection, MinItems: p.MinItems, ReadonlyModel: p.Readonly == "model", Node: p.Node, Short: p.Short, Check: p.Check, Files: p.Files != ""})
 		out[len(out)-1].Clone, out[len(out)-1].CloneSet, _ = parseClone(p.Clone)
 	}
 	return out, nil
@@ -177,6 +183,9 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 		if p.Check != "" && (p.Check != CheckPackage || !f.Collection) {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-check must be package, on a collection", f.Name))
 		}
+		if p.Files != "" && (p.Files != "changes" || !f.Collection) {
+			ps = append(ps, fmt.Sprintf("field %s: x-charter-files must be changes, on a collection", f.Name))
+		}
 		if _, _, err := parseClone(p.Clone); err != nil {
 			ps = append(ps, fmt.Sprintf("field %s: %v", f.Name, err))
 		}
@@ -201,6 +210,13 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 		}
 		if _, ok := items.Properties["id"]; !ok {
 			ps = append(ps, fmt.Sprintf("field %s: collection items need an id property", f.Name))
+		}
+		if p.Files != "" {
+			for _, name := range []string{"path", "content", "deleted"} {
+				if _, ok := items.Properties[name]; !ok {
+					ps = append(ps, fmt.Sprintf("field %s: items of x-charter-files need a property %s", f.Name, name))
+				}
+			}
 		}
 	}
 	return ps
@@ -319,10 +335,13 @@ func Empty(v any) bool {
 
 // Op is one change of the state the model asks for.
 type Op struct {
-	Op    string          `json:"op"` // set, clear, put, remove
+	Op    string          `json:"op"` // set, clear, put, remove, edit
 	Field string          `json:"field"`
 	ID    string          `json:"id,omitempty"`
 	Value json.RawMessage `json:"value,omitempty"`
+	// Old and New are of edit: the one place of the file ID names, and what takes it.
+	Old string `json:"old,omitempty"`
+	New string `json:"new,omitempty"`
 }
 
 // Path is where an operation lands: the field, or the item of a collection.
@@ -343,8 +362,10 @@ type Result struct {
 
 // Apply applies the model's operations to a copy of the state. A problem means the output is
 // invalid: the model asked for something the schema does not allow. held says whether a path was
-// changed by people after the model read the state; such operations are skipped, people win.
-func Apply(fields []Field, state map[string]any, ops []Op, held func(path string) bool) (Result, []string) {
+// changed by people after the model read the state; such operations are skipped, people win. An edit is
+// made in the text as it is now, so it is never skipped: it lands or it is a problem. base gives the text
+// of a file of the version a draft was opened from, for an edit of a file not changed yet; nil – no base.
+func Apply(fields []Field, state map[string]any, ops []Op, held func(path string) bool, base func(path string) (string, bool)) (Result, []string) {
 	byName := map[string]Field{}
 	for _, f := range fields {
 		byName[f.Name] = f
@@ -400,12 +421,23 @@ func Apply(fields []Field, state map[string]any, ops []Op, held func(path string
 			} else if ok {
 				m["id"] = op.ID
 			}
+		case "edit":
+			if !f.Files {
+				problems = append(problems, fmt.Sprintf("%s: edit is for the files of a draft, %s is not one", where, op.Field))
+				continue
+			}
+			item, err := editFile(res.State[op.Field], op, base)
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("%s: %s: %v", where, op.ID, err))
+				continue
+			}
+			value, op.ID = item, fmt.Sprint(item["id"])
 		default:
-			problems = append(problems, fmt.Sprintf("%s: unknown op %q (set, clear, put, remove)", where, op.Op))
+			problems = append(problems, fmt.Sprintf("%s: unknown op %q (set, clear, put, remove, edit)", where, op.Op))
 			continue
 		}
 		path := op.Path()
-		if held != nil && (held(path) || op.ID != "" && held(op.Field)) {
+		if op.Op != "edit" && held != nil && (held(path) || op.ID != "" && held(op.Field)) {
 			res.Skipped = append(res.Skipped, path)
 			continue
 		}
@@ -414,7 +446,7 @@ func Apply(fields []Field, state map[string]any, ops []Op, held func(path string
 			res.State[op.Field] = value
 		case "clear":
 			delete(res.State, op.Field)
-		case "put":
+		case "put", "edit":
 			res.State[op.Field] = putItem(res.State[op.Field], op.ID, value)
 		case "remove":
 			res.State[op.Field] = removeItem(res.State[op.Field], op.ID)
@@ -425,6 +457,47 @@ func Apply(fields []Field, state map[string]any, ops []Op, held func(path string
 		}
 	}
 	return res, problems
+}
+
+// editFile is the item of a changed file after an edit: of the change the draft has already, else of the
+// file of the base.
+func editFile(list any, op Op, base func(path string) (string, bool)) (map[string]any, error) {
+	if op.ID == "" {
+		return nil, errors.New("edit needs the path of the file as id")
+	}
+	items, _ := list.([]any)
+	for _, it := range items {
+		m, ok := it.(map[string]any)
+		if !ok || fmt.Sprint(m["id"]) != op.ID && fmt.Sprint(m["path"]) != op.ID {
+			continue
+		}
+		if gone, _ := m["deleted"].(bool); gone {
+			return nil, errors.New("the draft deletes the file")
+		}
+		text, _ := m["content"].(string)
+		text, err := draft.Edit(text, op.Old, op.New)
+		if err != nil {
+			return nil, err
+		}
+		out := map[string]any{}
+		for k, v := range m {
+			out[k] = v
+		}
+		out["content"] = text
+		return out, nil
+	}
+	if base == nil {
+		return nil, errors.New("no such file")
+	}
+	text, ok := base(op.ID)
+	if !ok {
+		return nil, errors.New("no such file, or it is not a text")
+	}
+	text, err := draft.Edit(text, op.Old, op.New)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"id": op.ID, "path": op.ID, "content": text}, nil
 }
 
 func putItem(list any, id string, item any) []any {

@@ -98,6 +98,9 @@ const (
 	ObjectStage      Action = "object.stage"
 	ObjectRun        Action = "object.run"
 	RunCancel        Action = "run.cancel"
+	// DraftOpen and DraftRebase are of the draft of a published agent: opened, moved to a newer version.
+	DraftOpen   Action = "draft.open"
+	DraftRebase Action = "draft.rebase"
 
 	JournalBody    Action = "journal.body"
 	JournalContext Action = "journal.context"
@@ -115,6 +118,7 @@ var Actions = []Action{
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, RunCancel,
+	DraftOpen, DraftRebase,
 	JournalBody, JournalContext, ScriptsEval, EvalRun,
 }
 

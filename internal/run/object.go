@@ -354,7 +354,6 @@ func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, 
 // CreateObject starts a business object of an agent with memory: object. The creator becomes its owner
 // by account; the account is who started the object (the owner of an agent published from it).
 func (e *Engine) CreateObject(ctx context.Context, agent, connection, title string, attrs map[string]any, who audit.Actor) (ObjectView, error) {
-	by := who.Name
 	title, attrs = e.mask.In(ctx).String(title), e.maskMap(ctx, attrs)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
@@ -365,19 +364,37 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 	if err != nil {
 		return ObjectView{}, err
 	}
+	id, err := e.newObjectWith(ctx, tx, cv, agent, connection, title, attrs, who)
+	if err != nil {
+		return ObjectView{}, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return ObjectView{}, err
+	}
+	return e.GetObject(ctx, id.String())
+}
+
+// newObject is newObjectWith without attributes.
+func (e *Engine) newObject(ctx context.Context, tx pgx.Tx, cv ConnVersion, agent, connection, title string, who audit.Actor) (uuid.UUID, error) {
+	return e.newObjectWith(ctx, tx, cv, agent, connection, title, nil, who)
+}
+
+// newObjectWith writes a new object of an agent and its owner in tx.
+func (e *Engine) newObjectWith(ctx context.Context, tx pgx.Tx, cv ConnVersion, agent, connection, title string, attrs map[string]any, who audit.Actor) (uuid.UUID, error) {
+	by := who.Name
 	versionID, pkg := cv.VersionID, cv.Package
 	if pkg.Object == nil {
-		return ObjectView{}, fmt.Errorf("%s: %w", agent, ErrNoObjectSpec)
+		return uuid.Nil, fmt.Errorf("%s: %w", agent, ErrNoObjectSpec)
 	}
 	if _, ok := pkg.Connections[connection]; !ok {
-		return ObjectView{}, fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
+		return uuid.Nil, fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
 	}
 	if attrs == nil {
 		attrs = map[string]any{}
 	}
 	attrsJSON, err := json.Marshal(attrs)
 	if err != nil {
-		return ObjectView{}, err
+		return uuid.Nil, err
 	}
 	stage := ""
 	if len(pkg.Object.Stages) > 0 {
@@ -388,22 +405,19 @@ func (e *Engine) CreateObject(ctx context.Context, agent, connection, title stri
 		INSERT INTO objects (id, agent, connection, key, title, attrs, agent_version_id, stage, created_by, created_account)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
 		id, agent, connection, id.String(), title, attrsJSON, versionID, stage, by, nullAccount(who.Account)); err != nil {
-		return ObjectView{}, err
+		return uuid.Nil, err
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO object_members (object_id, person, role, added_by, account_id) VALUES ($1, $2, 'owner', $2, $3)`,
 		id, by, nullAccount(who.Account)); err != nil {
-		return ObjectView{}, err
+		return uuid.Nil, err
 	}
 	if _, err := appendEvent(ctx, tx, id, "object", map[string]any{"title": title, "attrs": attrs, "created_by": by}); err != nil {
-		return ObjectView{}, err
+		return uuid.Nil, err
 	}
 	if err := writeAudit(ctx, tx, who, audit.ObjectCreate, id.String(), map[string]any{"agent": agent, "connection": connection}); err != nil {
-		return ObjectView{}, err
+		return uuid.Nil, err
 	}
-	if err := tx.Commit(ctx); err != nil {
-		return ObjectView{}, err
-	}
-	return e.GetObject(ctx, id.String())
+	return id, nil
 }
 
 func writeAudit(ctx context.Context, tx pgx.Tx, by audit.Actor, action audit.Action, target string, details any) error {
@@ -621,6 +635,13 @@ func (e *Engine) UpdateObjectAs(ctx context.Context, id string, u ObjectUpdate, 
 		return ObjectView{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if u.Archived != nil && *u.Archived {
+		// an archived draft is not the draft of its agent any more; the link goes before the object is
+		// locked, as every path takes them (agents, agent_drafts, objects)
+		if _, err := tx.Exec(ctx, `DELETE FROM agent_drafts WHERE object_id::text = $1`, id); err != nil {
+			return ObjectView{}, err
+		}
+	}
 	o, err := e.loadObject(ctx, tx, id, true)
 	if err != nil {
 		return ObjectView{}, err
@@ -766,8 +787,18 @@ func (e *Engine) saveState(ctx context.Context, tx pgx.Tx, o objectRow, state ma
 	if ps := e.fieldChecks(ctx, o.Fields, state, changed, o.CreatedAccount, &o); len(ps) > 0 {
 		return &InvalidError{Problems: ps}
 	}
+	return e.writeState(ctx, tx, o, state, changed, src, skipped)
+}
+
+// writeState stores a state that is right already: saveState past its checks.
+func (e *Engine) writeState(ctx context.Context, tx pgx.Tx, o objectRow, state map[string]any, changed []string,
+	src FieldSource, skipped []string) error {
 	if len(changed) == 0 && len(skipped) == 0 {
 		return nil
+	}
+	b, err := json.Marshal(state)
+	if err != nil {
+		return err
 	}
 	rev := o.Rev
 	if len(changed) > 0 {
@@ -864,6 +895,11 @@ func (e *Engine) SetMembers(ctx context.Context, id string, members []Member, wh
 	o, err := e.loadObject(ctx, tx, id, true)
 	if err != nil {
 		return ObjectView{}, err
+	}
+	if link, err := linkOf(ctx, tx, o.ID); err != nil {
+		return ObjectView{}, err
+	} else if link != nil {
+		return ObjectView{}, &InvalidError{Problems: []string{"the draft of a published agent is seen by who may change the agent: hand the agent over instead"}}
 	}
 	for i := range members {
 		if err := nameMember(ctx, tx, &members[i]); err != nil {
@@ -1165,6 +1201,9 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 	if source == "" {
 		return "", 0, false, fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoWebSource)
 	}
+	if err := e.reopen(ctx, o, author); err != nil {
+		return "", 0, false, err
+	}
 	id, dup, err := e.converse(ctx, nil, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
 		Conversation: c.ID, MessageID: messageID, Author: author, Groups: groups, Text: text,
 		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()})
@@ -1251,7 +1290,8 @@ func (e *Engine) CleanupObjects(ctx context.Context) (Cleanup, error) {
 		return c, err
 	}
 	c.Events = tag.RowsAffected()
-	rows, err := e.pool.Query(ctx, `SELECT id::text, org_id FROM objects WHERE archived_at IS NULL AND updated_at < $1`, now.Add(-IdleArchive))
+	rows, err := e.pool.Query(ctx, `SELECT id::text, org_id FROM objects WHERE archived_at IS NULL AND updated_at < $1
+		AND NOT EXISTS (SELECT 1 FROM agent_drafts d WHERE d.object_id = objects.id)`, now.Add(-IdleArchive))
 	if err != nil {
 		return c, err
 	}
@@ -1341,10 +1381,22 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) string {
 	if err != nil {
 		return "object: " + err.Error()
 	}
+	w, err := e.workOf(ctx, e.pool, o.ID)
+	if err != nil {
+		return "object: " + err.Error()
+	}
 	if o.frozen() {
+		if touchesFiles(o.Fields, ops) {
+			return "state_ops: the draft was published or closed meanwhile: its files do not change at this stage"
+		}
 		return "" // they will not be applied: nothing to check
 	}
-	res, problems := object.Apply(o.Fields, o.State, ops, nil)
+	if p, err := changedMeanwhile(ctx, e.pool, o, ops, baseRev(r.Input), r.ID); err != nil {
+		return "object: " + err.Error()
+	} else if p != "" {
+		return p
+	}
+	res, problems := object.Apply(o.Fields, o.State, ops, nil, w.text)
 	if len(problems) > 0 {
 		return strings.Join(problems, "; ")
 	}
@@ -1397,7 +1449,11 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 		held[p] = true
 	}
 	rows.Close()
-	res, problems := object.Apply(o.Fields, o.State, ops, func(p string) bool { return held[p] })
+	w, err := e.workOf(ctx, tx, o.ID)
+	if err != nil {
+		return err
+	}
+	res, problems := object.Apply(o.Fields, o.State, ops, func(p string) bool { return held[p] }, w.text)
 	if len(problems) > 0 {
 		return &InvalidError{Problems: problems} // checked at step 5; the state changed shape meanwhile
 	}

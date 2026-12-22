@@ -197,32 +197,12 @@ func TestPublish(t *testing.T) {
 		t.Fatalf("audit rows %d", audits)
 	}
 
-	// the next version from another draft of the owner; the platform may confirm it too
+	// another object of the owner does not publish over it: it would take away what it has not read
 	obj2 := draftWith(t, eng, "alice", exampleFiles(t, "ticket-triage", func(p, c string) string {
 		return strings.Replace(c, "version: 1.0.0", "version: 1.1.0", 1)
 	}))
-	run2, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, as("alice"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	opened2 := waitEvent(t, eng, obj2.ID, "wait.opened")
-	var w2 run.WaitView
-	_ = json.Unmarshal(opened2.Data, &w2)
-	if w2.Summary == nil || w2.Summary.New {
-		t.Fatalf("a next version: %+v", w2.Summary)
-	}
-	if err := eng.CheckPublish(ctx, w2.ID, people["carol"], true, true); err != nil {
-		t.Fatalf("the platform: %v", err)
-	}
-	if err := eng.ResolveAsOwner(ctx, w2.ID, as("alice"), w2.Fingerprint, true, false); err != nil {
-		t.Fatal(err)
-	}
-	if status := waitDone(t, pool, run2); status != run.StatusOK {
-		t.Fatalf("status %s: %s", status, runError(t, pool, run2))
-	}
-	_ = pool.QueryRow(ctx, `SELECT o.username FROM agents a JOIN accounts o ON o.id = a.owner_id WHERE a.name = 'ticket-triage'`).Scan(&owner)
-	if owner != "alice" {
-		t.Fatalf("the next version must keep the owner of the agent: %s", owner)
+	if _, err := eng.StartTransition(ctx, obj2.ID, "published", obj2.Rev, as("alice")); publishCode(err) != "base_changed" {
+		t.Fatalf("a version from another object: %v", err)
 	}
 }
 

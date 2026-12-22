@@ -110,7 +110,7 @@ func TestApply(t *testing.T) {
 		{"op":"clear","field":"trigger"},
 		{"op":"put","field":"cases","id":"b","value":{"came":"y"}},
 		{"op":"put","field":"cases","id":"a","value":{"came":"x2"}}
-	]`), nil)
+	]`), nil, nil)
 	if len(ps) != 0 {
 		t.Fatal(ps)
 	}
@@ -125,7 +125,7 @@ func TestApply(t *testing.T) {
 		t.Fatal("input state changed")
 	}
 
-	res, _ = Apply(fields(t), res.State, ops(t, `[{"op":"remove","field":"cases","id":"a"}]`), nil)
+	res, _ = Apply(fields(t), res.State, ops(t, `[{"op":"remove","field":"cases","id":"a"}]`), nil, nil)
 	if items := res.State["cases"].([]any); len(items) != 1 {
 		t.Fatalf("after remove %v", items)
 	}
@@ -140,7 +140,7 @@ func TestApplyProblems(t *testing.T) {
 		{"op":"put","field":"work","id":"a","value":{}},
 		{"op":"put","field":"cases","value":{}},
 		{"op":"merge","field":"work"}
-	]`), nil)
+	]`), nil, nil)
 	if len(ps) != 7 {
 		t.Fatalf("problems %v", ps)
 	}
@@ -153,10 +153,58 @@ func TestApplyPeopleWin(t *testing.T) {
 		{"op":"set","field":"work","value":"by model"},
 		{"op":"put","field":"cases","id":"a","value":{"came":"x"}},
 		{"op":"set","field":"trigger","value":"t"}
-	]`), held)
+	]`), held, nil)
 	if len(ps) != 0 || res.State["work"] != "by person" || res.State["cases"] != nil ||
 		!reflect.DeepEqual(res.Skipped, []string{"work", "cases/a"}) || !reflect.DeepEqual(res.Changed, []string{"trigger"}) {
 		t.Fatalf("res %+v %v", res, ps)
+	}
+}
+
+// An edit is made in the change the draft has, else in the file of the base; it lands in one place or it is
+// a problem, and people's later changes do not make it skipped.
+func TestApplyEdit(t *testing.T) {
+	const files = `{"type":"object","properties":{"work":{"type":"string"},"package":{"type":"array","x-charter-collection":true,"x-charter-files":"changes",
+		"items":{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"},"deleted":{"type":"boolean"}}}}}}`
+	if ps := CheckSchema(json.RawMessage(files)); len(ps) != 0 {
+		t.Fatal(ps)
+	}
+	if ps := CheckSchema(json.RawMessage(strings.Replace(files, `"path":{"type":"string"},`, "", 1))); len(ps) != 1 || !strings.Contains(ps[0], "property path") {
+		t.Fatalf("files without a path: %v", ps)
+	}
+	fs, err := Fields(json.RawMessage(files))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := func(p string) (string, bool) {
+		if p == "persona.md" {
+			return "Be kind. Be brief.", true
+		}
+		return "", false
+	}
+	st, _ := Decode([]byte(`{"package":[{"id":"f1","path":"agent.yml","content":"a: 1"},{"id":"gone.md","path":"gone.md","deleted":true}]}`))
+	res, ps := Apply(fs, st, ops(t, `[
+		{"op":"edit","field":"package","id":"persona.md","old":"brief","new":"short"},
+		{"op":"edit","field":"package","id":"persona.md","old":"Be short","new":"Stay short"},
+		{"op":"edit","field":"package","id":"agent.yml","old":"1","new":"2"}
+	]`), func(string) bool { return true }, base)
+	if len(ps) != 0 || len(res.Skipped) != 0 || !reflect.DeepEqual(res.Changed, []string{"package/persona.md", "package/f1"}) {
+		t.Fatalf("%v %+v", ps, res)
+	}
+	got, _ := json.Marshal(res.State["package"])
+	want := `[{"content":"a: 2","id":"f1","path":"agent.yml"},{"deleted":true,"id":"gone.md","path":"gone.md"},{"content":"Be kind. Stay short.","id":"persona.md","path":"persona.md"}]`
+	if string(got) != want {
+		t.Fatalf("%s", got)
+	}
+	_, ps = Apply(fs, st, ops(t, `[
+		{"op":"edit","field":"package","id":"persona.md","old":"Be","new":"x"},
+		{"op":"edit","field":"package","id":"persona.md","old":"none","new":"x"},
+		{"op":"edit","field":"package","id":"gone.md","old":"a","new":"x"},
+		{"op":"edit","field":"package","id":"nope.md","old":"a","new":"x"},
+		{"op":"edit","field":"package","old":"a","new":"x"},
+		{"op":"edit","field":"work","id":"w","old":"a","new":"x"}
+	]`), nil, base)
+	if len(ps) != 6 {
+		t.Fatalf("problems %v", ps)
 	}
 }
 

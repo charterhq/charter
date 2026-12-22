@@ -156,6 +156,9 @@ type View struct {
 type Transition struct {
 	From string `json:"from"`
 	To   string `json:"to"`
+	// On: message – a message of a person at stage From makes the move, before the agent reads it; only
+	// for a transition without an action.
+	On string `json:"on,omitempty"`
 	// Requires: complete – the state is complete by its schema.
 	Requires  string   `json:"requires,omitempty"`
 	Approvers []string `json:"approvers,omitempty"`

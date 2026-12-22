@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/object"
 )
 
@@ -24,14 +25,14 @@ import (
 // version, its artifact and the stage of the object are written in one transaction.
 
 // PublishFile is one file of a package published from an object.
-type PublishFile struct {
-	Path    string `json:"path"`
-	Content string `json:"content"`
-}
+type PublishFile = draft.File
 
 // PublishParams are the parameters of @publish: the files of the package.
 type PublishParams struct {
 	Files []PublishFile `json:"files"`
+	// Base is the version the files change, for the draft of a published agent; the core writes it, so
+	// what people confirm says what it stands on. Empty – the files are the whole package.
+	Base string `json:"base,omitempty"`
 }
 
 // PublishSummary is what a publication will do, for the people who confirm it.
@@ -142,7 +143,8 @@ type PublishTool struct {
 
 // PublishError is a refusal of a publication with a code clients tell apart: invalid, too_large,
 // version_changed, schema_changed, active_connection, identity_taken, self_target, tool_key, name_taken,
-// not_publisher.
+// not_publisher, base_changed, conflict, no_changes, other_agent; of opening a draft: source_git, no_files,
+// builder_off.
 type PublishError struct {
 	Code     string
 	Msg      string
@@ -167,6 +169,11 @@ type Publication struct {
 	Owner uuid.UUID
 	// Platform publishes over any agent.
 	Platform bool
+	// Base is the version the files were made on and BaseFiles its files, when the object is the draft of
+	// BaseAgent: the version is written only while it is still the current one.
+	Base      uuid.UUID
+	BaseAgent string
+	BaseFiles []PublishFile
 	// By is who confirmed, for the version and the audit.
 	By        string
 	ByAccount uuid.UUID
@@ -212,11 +219,11 @@ func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr Transi
 	if err != nil {
 		return &PublishError{Code: "invalid", Msg: "transition parameters: " + err.Error()}
 	}
-	files, err := publishFiles(params)
+	files, pub, err := e.confirmed(ctx, params, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount}, false)
 	if err != nil {
 		return err
 	}
-	_, err = e.pkgs.Prepare(ctx, files, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount})
+	_, err = e.pkgs.Prepare(ctx, files, pub)
 	return err
 }
 
@@ -244,14 +251,15 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 	if !ok {
 		return outcome{next: Recording, status: StatusFailed, errText: "@publish runs only after people confirm it"}, nil
 	}
-	files, err := publishFiles(d.Action)
-	if err != nil {
-		out, _ := publishRefused(err)
-		return out, nil
-	}
 	objectID := uuid.MustParse(r.Env.Object.ID)
 	pub, err := e.publication(ctx, r.Agent, objectID, &d)
 	if err != nil {
+		return outcome{}, err
+	}
+	files, pub, err := e.confirmed(ctx, d.Action, pub, true)
+	if out, refused := publishRefused(err); refused {
+		return out, nil
+	} else if err != nil {
 		return outcome{}, err
 	}
 	pub.Run, pub.Source = r.ID, runSource(r)
@@ -277,6 +285,9 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err != nil {
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}
+		if err := e.linkPublished(ctx, tx, objectID, res, files, d.By); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(e.mask.In(ctx).JSON(res))); err != nil {
 			return err
 		}
@@ -298,11 +309,11 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 	if r.Scn.Action != ActionPublish || e.pkgs == nil {
 		return nil, nil
 	}
-	files, err := publishFiles(args)
+	pub, err := e.publication(ctx, r.Agent, uuid.MustParse(r.Env.Object.ID), nil)
 	if err != nil {
 		return nil, err
 	}
-	pub, err := e.publication(ctx, r.Agent, uuid.MustParse(r.Env.Object.ID), nil)
+	files, pub, err := e.confirmed(ctx, args, pub, true)
 	if err != nil {
 		return nil, err
 	}
@@ -363,13 +374,13 @@ func (e *Engine) CheckPublish(ctx context.Context, waitID string, account uuid.U
 	if w.created == nil && !platform {
 		return &PublishError{Code: "not_publisher", Msg: "the draft has no account of its creator: the platform confirms its publication"}
 	}
-	files, err := publishFiles(w.action)
-	if err != nil {
-		return err
-	}
 	p := Publication{ObjectAgent: w.agent, ObjectID: w.object, Owner: account, Platform: platform}
 	if w.created != nil {
 		p.Owner = *w.created
+	}
+	files, p, err := e.confirmed(ctx, w.action, p, true)
+	if err != nil {
+		return err
 	}
 	_, err = e.pkgs.Prepare(ctx, files, p)
 	return err
@@ -426,17 +437,24 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 	}
 	// the draft of a publication on the new state, and whether the change moved it: a field the template
 	// joins to the package (an integration in its own field) changes the package too
-	var draft []PublishFile
+	var whole []PublishFile
 	moved := false
 	if o != nil {
 		next := *o
 		next.State = state
 		if d, err := draftFiles(next); err == nil {
-			draft = d
 			before, _ := draftFiles(*o)
 			a, _ := json.Marshal(before)
 			b, _ := json.Marshal(d)
 			moved = string(a) != string(b)
+			// the draft of a published agent is checked whole: its changes over the files of the base
+			w, err := e.workOf(ctx, e.pool, o.ID)
+			if err == nil {
+				whole, err = w.whole(d)
+			}
+			if err != nil {
+				return []string{"the draft: " + err.Error()}
+			}
 		}
 	}
 	var ps []string
@@ -450,8 +468,8 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 		if len(files) == 0 {
 			continue // an emptied package is no package to check
 		}
-		if len(draft) > 0 {
-			files = draft
+		if len(whole) > 0 {
+			files = whole
 		}
 		if err := e.pkgs.Check(ctx, files, owner); err != nil {
 			ps = append(ps, f.Name+": "+err.Error())
