@@ -993,7 +993,8 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 	}
 	// run_steps first, then runs: the same order as a late write of a call
 	// one statement closes what is open and opens the next stage (not after done): the closed rows
-	// and the new one are of different stages, and entry counts the closed ones
+	// and the new one are of different stages, and entry counts the closed ones. The query reads closed to
+	// its end: EXISTS would take one row, and the next stage would open before the rest is closed
 	var closed bool
 	err := tx.QueryRow(ctx, `
 		WITH closed AS (
@@ -1008,7 +1009,7 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 			SELECT $1, $3, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
 			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $3 AND $3 <> 'done'
 			HAVING $3 <> 'done')
-		SELECT EXISTS (SELECT 1 FROM closed)`, runID, stage, string(to), stageErr).Scan(&closed)
+		SELECT count(*) > 0 FROM closed`, runID, stage, string(to), stageErr).Scan(&closed)
 	if err != nil {
 		return err
 	}

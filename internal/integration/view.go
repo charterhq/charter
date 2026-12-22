@@ -198,8 +198,8 @@ func (v *AccessView) ForOwner() *AccessView {
 	out := *v
 	out.Scenarios = make([]ScenarioAccess, len(v.Scenarios))
 	for i, s := range v.Scenarios {
-		s.Missing = slicesClone(s.Missing)
-		s.Read = slicesClone(s.Read)
+		s.Missing = slices.Clone(s.Missing)
+		s.Read = slices.Clone(s.Read)
 		for k := range s.Missing {
 			s.Missing[k].Server, s.Missing[k].Hint = "", ""
 		}
@@ -208,8 +208,6 @@ func (v *AccessView) ForOwner() *AccessView {
 	out.FallbackKey = []FallbackKeyView{}
 	return &out
 }
-
-func slicesClone[T any](s []T) []T { return append([]T(nil), s...) }
 
 // AccessView is what an agent declares, sees and misses: GET /v1/integrations/access.
 type AccessView struct {

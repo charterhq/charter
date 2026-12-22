@@ -113,6 +113,32 @@ func TestCancelModelStep(t *testing.T) {
 	}
 }
 
+// A stop closes every open step, whichever the base gives first: the call of the model before its stage.
+func TestCancelClosesStepsInAnyOrder(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Block: true}
+	eng, _, _ := cancelEngine(t, pool, model, testConfig())
+	ctx := tenant.Background()
+	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("c1", "fp-c1"))
+	waitFor(t, "model call", func() bool { return model.CallCount() == 1 })
+	for _, q := range []string{
+		`INSERT INTO run_steps (seq, run_id, state, attempt, entry, kind, parent_seq, status, started_at, finished_at) OVERRIDING SYSTEM VALUE
+		 SELECT -1, run_id, state, attempt, entry, 'model_call', seq, 'running', now(), NULL FROM run_steps WHERE run_id = $1 AND status = 'running'`,
+		`UPDATE run_steps SET updated_at = now() WHERE run_id = $1 AND kind = 'stage' AND status = 'running'`, // its row goes after the call, as its seq does
+	} {
+		if _, err := pool.Exec(ctx, q, id); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := eng.Cancel(ctx, uuid.MustParse(id), "platform-lead", "stop"); err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, id); status != run.StatusCancelled {
+		t.Fatalf("status %q", status)
+	}
+}
+
 // A stop of a run that waits for approval closes the wait: an answer to it finds it closed and nothing
 // is done. A rejected approval stays as before: cancelled without a notice.
 func TestCancelApproval(t *testing.T) {

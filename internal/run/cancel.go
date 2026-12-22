@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/charterhq/charter/internal/audit"
 )
@@ -60,10 +61,11 @@ func (e *Engine) Cancel(ctx context.Context, id uuid.UUID, by, reason string) (C
 
 // CancelAs is Cancel with the account of who stops the run, for the audit.
 func (e *Engine) CancelAs(ctx context.Context, id uuid.UUID, who audit.Actor, reason string) (CancelResult, error) {
-	for range 3 {
+	for range 5 {
 		res, err := e.cancelOnce(ctx, id, who, reason)
-		if errors.Is(err, errStale) {
-			continue // the run moved meanwhile: look again
+		var pe *pgconn.PgError
+		if errors.Is(err, errStale) || errors.As(err, &pe) && (pe.Code == "40P01" || pe.ConstraintName == "run_steps_one_running_idx") {
+			continue // the run moved, or its worker opened a stage or held the same rows meanwhile: look again
 		}
 		return res, err
 	}
