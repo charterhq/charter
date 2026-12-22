@@ -1179,13 +1179,21 @@ func (e *Engine) ownRatings(ctx context.Context, msgs []MessageView, person stri
 // Attachments of a message: ids of the author's draft files, http(s) links, and an answer of the
 // published agent the object is the draft of.
 type Attachments struct {
+	// Account is of the person who sends them, when the core knows it: a name alone is not one.
+	Account      uuid.UUID
 	Files, Links []string
 	Quote        *QuoteRef
 }
 
+func accountText(id uuid.UUID) string {
+	if id == uuid.Nil {
+		return ""
+	}
+	return id.String()
+}
+
 // Say takes a person's message in a conversation about an object and starts the run that answers it.
 // A repeated message_id in the same conversation returns the run of the first one.
-
 func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author string, groups []string, text string, att Attachments) (runID string, seq int64, dup bool, err error) {
 	o, err := e.loadObject(ctx, e.pool, objectID, false)
 	if err != nil {
@@ -1230,7 +1238,7 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 		return "", 0, false, err
 	}
 	id, dup, err := e.converse(ctx, nil, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
-		Conversation: c.ID, MessageID: messageID, Author: author, Groups: groups, Text: text,
+		Conversation: c.ID, MessageID: messageID, Author: author, Account: accountText(att.Account), Groups: groups, Text: text,
 		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()}, quote)
 	if err != nil {
 		return "", 0, false, err

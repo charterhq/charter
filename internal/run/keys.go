@@ -19,10 +19,10 @@ var (
 )
 
 // takesKeys says whether messages to the version are hidden from keys: an agent that writes integrations
-// (a scenario declares @trial) is where an owner would paste one.
+// (a scenario declares @trial) or asks for connections (@connect) is where an owner would paste one.
 func takesKeys(p Package) bool {
 	for _, s := range p.Scenarios {
-		if slices.Contains(s.Tools, BuiltinTrial) {
+		if slices.Contains(s.Tools, BuiltinTrial) || slices.Contains(s.Tools, BuiltinConnect) {
 			return true
 		}
 	}

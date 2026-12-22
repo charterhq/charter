@@ -477,6 +477,30 @@ func (p *Publisher) Compiled(ctx context.Context, files []run.PublishFile, pub r
 	return l.Stored, CheckFunctions(l.Stored, p.Scripts, p.installation(ctx).Registry.GeneratedPool() != nil)
 }
 
+// Accesses are the states of the accesses of owner to the integrations of a package (run.Packages).
+func (p *Publisher) Accesses(ctx context.Context, agent string, owner uuid.UUID, stored json.RawMessage) (map[string]string, error) {
+	var st pkg.Stored
+	if err := json.Unmarshal(stored, &st); err != nil {
+		return nil, err
+	}
+	snap, out := p.installation(ctx).Registry, map[string]string{}
+	for _, in := range st.Agent.Spec.Integrations {
+		a := snap.IntegrationAccessOf(access.AgentOf(ctx, agent), in.Name)
+		auth, _ := json.Marshal(in.Auth)
+		switch {
+		case a == nil || owner == uuid.Nil || a.Owner != owner.String() || !integration.SameAuth(a.Auth, auth):
+			out[in.Name] = "no_access"
+		case a.State != "ok":
+			out[in.Name] = "refused"
+		case a.OpsDigest != pkg.OpsDigest(in):
+			out[in.Name] = "needs_consent"
+		default:
+			out[in.Name] = "ok"
+		}
+	}
+	return out, nil
+}
+
 // Prepare checks the files against the registry without writing and says what publishing them does.
 func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub run.Publication) (run.PublishSummary, error) {
 	l, err := p.load(ctx, files, FetchDry, pub.Owner, pub)

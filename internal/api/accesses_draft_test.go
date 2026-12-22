@@ -154,6 +154,14 @@ func TestAccessOfDraft(t *testing.T) {
 
 	// bob drafts an agent of the same name: the access of alice holds it
 	bobObj := draftObject(t, e, "bob", draftFiles(t, nil))
+	for method, path := range map[string]string{http.MethodDelete: base, http.MethodPost: base + "/check"} {
+		if code, out := rawCall(t, e, method, path+"?object="+bobObj, "bob", nil); code != http.StatusNotFound {
+			t.Fatalf("bob, %s of the access of alice: %d %s", method, code, out)
+		}
+	}
+	if code, out := rawCall(t, e, http.MethodPost, base+"/check?object="+obj, "alice", nil); code != http.StatusOK {
+		t.Fatalf("alice checks hers: %d %s", code, out)
+	}
 	if code, out := put("bob", base, bobObj, digest); code != http.StatusForbidden {
 		t.Fatalf("bob takes the name alice holds: %d %s", code, out)
 	}

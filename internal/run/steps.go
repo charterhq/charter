@@ -665,7 +665,8 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		}
 		files = link != nil
 	}
-	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files) {
+	connects := slices.Contains(r.Scn.Tools, BuiltinConnect)
+	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects) {
 		scope := e.toolScope(r, driver.ViaLoop)
 		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax
 		var port driver.ScopedTools = noTools{}
@@ -677,6 +678,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		}
 		if e.trials != nil && r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinTrial) {
 			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}
+		}
+		if connects {
+			port = connectPort{ScopedTools: port, ask: e.connections(r), scope: scope, mask: e.mask.JSON}
 		}
 		req.ToolPort = port
 		// a new attempt knows what earlier ones read, without calling again

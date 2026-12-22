@@ -148,7 +148,7 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 		}
 		parts[i] = p
 	} else {
-		parts = append(parts, p)
+		parts = append(askedAgain(parts, p), p)
 	}
 	b, err := json.Marshal(parts)
 	if err != nil {
@@ -165,6 +165,23 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 	return tx.Commit(ctx)
 }
 
+// askedAgain are the parts without an earlier call that asked for the same connection as p: an attempt that asks
+// again does not leave two cards.
+func askedAgain(parts []Part, p Part) []Part {
+	of := func(p Part) (kind, name string) {
+		var in struct{ Kind, Name string }
+		if p.Tool == ConnectTool {
+			_ = json.Unmarshal(p.Input, &in)
+		}
+		return in.Kind, in.Name
+	}
+	kind, name := of(p)
+	if name == "" {
+		return parts
+	}
+	return slices.DeleteFunc(parts, func(x Part) bool { k, n := of(x); return k == kind && n == name })
+}
+
 // resetAnswer clears the parts of an earlier attempt before the model runs again, so a retried step
 // does not show its calls twice.
 func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
@@ -177,9 +194,12 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET parts = '[]'
+	// a connection the model asked for stays: people see its card, and the next attempt, which knows what the
+	// call answered, does not make it again
+	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET parts = coalesce((SELECT jsonb_agg(p ORDER BY n)
+			FROM jsonb_array_elements(parts) WITH ORDINALITY AS x(p, n) WHERE p ->> 'tool' = $2 AND p ->> 'state' = 'output-available'), '[]')
 		WHERE run_id = $1 AND role = 'agent' AND status = 'running' AND parts <> '[]'
-		RETURNING `+messageColumns, r.ID))
+		RETURNING `+messageColumns, r.ID, ConnectTool))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

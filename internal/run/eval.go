@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -36,6 +37,8 @@ type EvalOptions struct {
 	// Trial is what the built-in @trial answers in the case; without it a scenario with @trial is evaluated
 	// without the trial.
 	Trial json.RawMessage
+	// Connect is what the built-in @connect answers in the case, as Trial.
+	Connect json.RawMessage
 	// Base are the files of the published version the object of the case is a draft of: @files reads them,
 	// state_ops change them. Without them a scenario with @files is evaluated without it.
 	Base []PublishFile
@@ -54,8 +57,10 @@ type EvalResult struct {
 	// only when it ends ok and the result is one of the scenario's.
 	Outcome *string `json:"outcome,omitempty"`
 	// Changed are the files the last output changes in the package of the case (EvalOptions.Base).
-	Changed []string     `json:"changed,omitempty"`
-	Usage   driver.Usage `json:"usage"`
+	Changed []string `json:"changed,omitempty"`
+	// Called are the tools the model called, by their package names.
+	Called []string     `json:"called,omitempty"`
+	Usage  driver.Usage `json:"usage"`
 }
 
 // Evaluate runs the model part of a scenario over an input, the way a live run does it: the input is
@@ -67,9 +72,8 @@ type EvalResult struct {
 // With the state schema of the agent's object, the state_ops of the output are applied to the state of
 // the input and checked as a live run checks them: an operation the schema refuses fails the case.
 func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn *Connection, params map[string]any, input json.RawMessage,
-	opts EvalOptions) (EvalResult, error) {
+	opts EvalOptions) (res EvalResult, err error) {
 	objectSchema := opts.ObjectSchema
-	var res EvalResult
 	if len(scn.InputSchema) > 0 {
 		if problems := schema.Check(scn.InputSchema, input); len(problems) > 0 {
 			res.Problem = "input does not match input_schema: " + strings.Join(problems, "; ")
@@ -116,6 +120,18 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 		req.Input = input
 	}
+	if len(opts.Connect) > 0 && slices.Contains(scn.Tools, BuiltinConnect) {
+		if req.ToolPort == nil {
+			req.ToolPort = noTools{}
+		}
+		req.ToolPort = connectPort{ScopedTools: req.ToolPort, ask: fixedConnect(opts.Connect), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
+		req.Tools = append(slices.Clone(req.Tools), BuiltinConnect)
+	}
+	called := &calledPort{}
+	if req.ToolPort != nil {
+		called.ScopedTools = req.ToolPort
+		req.ToolPort = called
+	}
 	runParams := evalParams(scn, conn, params)
 	area := catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()}
 	if opts.area != nil {
@@ -126,6 +142,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		return res, err
 	}
 	req.Instructions = outcomeInstructions(scn, prompt)
+	defer func() { res.Called = called.names() }()
 	for res.Attempts < maxAnswers {
 		res.Attempts++
 		out, err := e.drv.Model.Run(ctx, req)
@@ -374,6 +391,28 @@ func (c caseFiles) ReadFiles(context.Context, string) (FileSet, error) {
 	}
 	out.Changes, err = draft.Diff(c.base, changes)
 	return out, err
+}
+
+// calledPort remembers which tools the model called, for the checks of a case.
+type calledPort struct {
+	driver.ScopedTools
+	mu    sync.Mutex
+	tools []string
+}
+
+func (p *calledPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	p.mu.Lock()
+	if !slices.Contains(p.tools, tool) {
+		p.tools = append(p.tools, tool)
+	}
+	p.mu.Unlock()
+	return p.ScopedTools.Call(ctx, tool, args)
+}
+
+func (p *calledPort) names() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return slices.Clone(p.tools)
 }
 
 // scriptPort tells of every call of a package script of an evaluation before it is made.

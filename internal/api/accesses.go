@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/publish"
@@ -233,7 +234,11 @@ func (s *Server) putAccess(w http.ResponseWriter, r *http.Request) {
 //	DELETE /v1/accesses/{name}/{integration}
 func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
-	if _, _, _, ok := s.accessTarget(w, r, name); !ok {
+	if object := r.URL.Query().Get("object"); object != "" {
+		if _, ok := s.heldByDraft(w, r, object); !ok {
+			return
+		}
+	} else if _, _, _, ok := s.accessTarget(w, r, name); !ok {
 		return
 	}
 	if err := s.Accesses.Delete(r.Context(), actor(r.Context()), name, chi.URLParam(r, "integration")); err != nil {
@@ -243,11 +248,31 @@ func (s *Server) deleteAccess(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
+// heldByDraft is the target of an access its draft has entered; false – answered. A draft may be named as the
+// agent of someone else, whose access is not its to check or to take away.
+func (s *Server) heldByDraft(w http.ResponseWriter, r *http.Request, object string) (accesses.Target, bool) {
+	t, ok := s.draftOf(w, r, object)
+	if !ok {
+		return t, false
+	}
+	a := s.Live.Snapshot().IntegrationAccessOf(access.AgentOf(r.Context(), t.Agent), t.Integration.Name)
+	if a == nil || a.Owner != t.Owner.String() {
+		writeNotFound(w)
+		return t, false
+	}
+	return t, true
+}
+
 // checkAccess checks the key of an access again.
 //
-//	POST /v1/accesses/{name}/{integration}/check
+//	POST /v1/accesses/{name}/{integration}/check   of a draft: ?object=<id>, as of DELETE
 func (s *Server) checkAccess(w http.ResponseWriter, r *http.Request) {
-	t, ok := s.accessOf(w, r)
+	t, ok := accesses.Target{}, false
+	if object := r.URL.Query().Get("object"); object != "" {
+		t, ok = s.heldByDraft(w, r, object)
+	} else {
+		t, ok = s.accessOf(w, r)
+	}
 	if !ok {
 		return
 	}

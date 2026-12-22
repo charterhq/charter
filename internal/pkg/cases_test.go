@@ -126,3 +126,17 @@ checks:
 		}
 	}
 }
+
+// A check may ask for a tool the model has to call.
+func TestCaseCalled(t *testing.T) {
+	var c pkg.Case
+	if err := json.Unmarshal([]byte(`{"id": "a", "checks": [{"called": "charter.files"}]}`), &c); err != nil {
+		t.Fatal(err)
+	}
+	if r := c.AssertCalled([]string{"charter.files"}); len(r) != 1 || !r[0].Pass || len(c.Assert(json.RawMessage(`{}`), false, nil)) != 0 {
+		t.Errorf("called: %+v", r)
+	}
+	if r := c.AssertCalled(nil); len(r) != 1 || r[0].Pass {
+		t.Errorf("not called: %+v", r)
+	}
+}

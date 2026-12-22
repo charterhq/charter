@@ -48,6 +48,8 @@ type Case struct {
 	// Trial is what the built-in @trial answers in the case (internal/trial.Result): an evaluation has no
 	// object and calls no system.
 	Trial json.RawMessage `json:"trial,omitempty"`
+	// Connect is what the built-in @connect answers in the case, as Trial.
+	Connect json.RawMessage `json:"connect,omitempty"`
 	// BaseDir is a package that stands in for the version the object of the case is a draft of; Base its files.
 	BaseDir  string         `json:"base_dir,omitempty"`
 	Base     []draft.File   `json:"-"`
@@ -70,6 +72,8 @@ type Check struct {
 	Outcome  *string `json:"outcome,omitempty"`
 	// Changed are the paths the case changes in the package of base_dir.
 	Changed []string `json:"changed,omitempty"`
+	// Called is a tool the model called in the case, by its package name (charter.request_connection).
+	Called string `json:"called,omitempty"`
 
 	hasEquals, hasOutcome, hasChanged bool
 }
@@ -115,6 +119,8 @@ func (c Check) String() string {
 		return fmt.Sprintf("action %v", *c.Action)
 	case c.hasOutcome:
 		return "outcome " + describeOutcome(c.Outcome)
+	case c.Called != "":
+		return "called " + c.Called
 	case c.hasChanged:
 		return fmt.Sprintf("changed %v", c.Changed)
 	case c.hasEquals:
@@ -131,17 +137,17 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.Called != ""} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed")
-	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, called")
+	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && c.Called == "" && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case (c.Action != nil || c.hasOutcome || c.hasChanged) && c.Path != "":
+	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.Called != "") && c.Path != "":
 		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
@@ -206,6 +212,9 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 		}
 		if len(c.Trial) > 0 && (!json.Valid(c.Trial) || c.Trial[0] != '{') {
 			ps.add(file, "trial is the answer of @trial: an object")
+		}
+		if len(c.Connect) > 0 && (!json.Valid(c.Connect) || c.Connect[0] != '{') {
+			ps.add(file, "connect is the answer of @connect: an object")
 		}
 		if c.BaseDir != "" {
 			if c.Base, err = baseFiles(fsys, path.Join(evalDir, c.BaseDir)); err != nil {
@@ -300,7 +309,7 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		res = append(res, r)
 	}
 	for _, ch := range c.Checks {
-		if ch.Judge != "" || ch.hasChanged {
+		if ch.Judge != "" || ch.hasChanged || ch.Called != "" {
 			continue
 		}
 		r := CheckResult{Check: ch.String()}
@@ -345,6 +354,22 @@ func (c Case) AssertChanged(changed []string) []CheckResult {
 		r := CheckResult{Check: ch.String(), Pass: slices.Equal(want, got)}
 		if !r.Pass {
 			r.Detail = fmt.Sprintf("changed %v", got)
+		}
+		res = append(res, r)
+	}
+	return res
+}
+
+// AssertCalled runs the checks of the tools the model called.
+func (c Case) AssertCalled(called []string) []CheckResult {
+	var res []CheckResult
+	for _, ch := range c.Checks {
+		if ch.Called == "" {
+			continue
+		}
+		r := CheckResult{Check: ch.String(), Pass: slices.Contains(called, ch.Called)}
+		if !r.Pass {
+			r.Detail = fmt.Sprintf("called %v", called)
 		}
 		res = append(res, r)
 	}

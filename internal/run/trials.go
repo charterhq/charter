@@ -404,6 +404,7 @@ func (e *Engine) trialPackage(ctx context.Context, id uuid.UUID, r TrialRequest)
 type draftPackage struct {
 	trialPackage
 	files   []PublishFile
+	stored  json.RawMessage
 	creator uuid.UUID
 	// published is the agent the draft changes, "" – one that is not published.
 	published string
@@ -448,6 +449,7 @@ func (e *Engine) draftPackage(ctx context.Context, object uuid.UUID, skills bool
 	if err != nil {
 		return out, bad(err)
 	}
+	out.stored = stored
 	if err := json.Unmarshal(stored, &out.Package); err != nil {
 		return out, err
 	}

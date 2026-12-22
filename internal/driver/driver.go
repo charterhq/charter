@@ -509,6 +509,8 @@ type Incoming struct {
 	Conversation string
 	MessageID    string
 	Author       string
+	// Account is the account of the author when the core knows it (people of the UI).
+	Account string `json:"-"`
 	// Groups are the author's OIDC groups when the core knows them (people of the UI).
 	Groups []string `json:"-"`
 	Text   string

@@ -267,7 +267,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
 		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: pub, Catalog: catalogBase(drv)})
+			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {
 			return err
 		}

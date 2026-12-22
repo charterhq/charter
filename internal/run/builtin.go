@@ -198,6 +198,9 @@ type Packages interface {
 	// name is free or the owner's: a trial reads with the accesses of the agent it is named as.
 	// Without skills those of skill sources are left out, and no git is read: enough to read an event.
 	Compiled(ctx context.Context, files []PublishFile, p Publication, skills bool) (json.RawMessage, error)
+	// Accesses are the states of the accesses to the integrations of a compiled package, by integration:
+	// no_access, needs_consent, refused, ok.
+	Accesses(ctx context.Context, agent string, owner uuid.UUID, stored json.RawMessage) (map[string]string, error)
 	// Publish writes the version in tx; the result is the answer of the action with its artifacts.
 	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, p Publication) (json.RawMessage, error)
 }

@@ -20,7 +20,7 @@ const BuiltinTrial = "@trial"
 const TrialTool = "charter.trial"
 
 // Builtins are the built-in functions a scenario may declare among its tools.
-var Builtins = []string{BuiltinTrial, BuiltinFiles}
+var Builtins = []string{BuiltinTrial, BuiltinFiles, BuiltinConnect}
 
 // Trials tries the read functions of the draft of an object (internal/trial): the answer is what the
 // model may learn of the calls – outcomes, statuses, the shape of the answers without values.

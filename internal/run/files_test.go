@@ -58,7 +58,9 @@ func TestFilesPort(t *testing.T) {
 			t.Errorf("%s: %v", bad, err)
 		}
 	}
-	if _, err := p.Call(ctx, "jira.get_issue", nil); !errors.Is(err, driver.ErrNotConnected) {
+	// one the model made up: it is told so, the run goes on
+	var te *driver.ToolError
+	if _, err := p.Call(ctx, "jira.get_issue", nil); !errors.As(err, &te) {
 		t.Errorf("another tool: %v", err)
 	}
 }

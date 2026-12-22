@@ -69,6 +69,8 @@ type Config struct {
 	RetentionBudget time.Duration
 	// Masker masks the secrets of the installation in errors of steps and runs and in journal events.
 	Masker *secret.Set
+	// PublicURL is the address of the core for people (CHARTER_PUBLIC_URL), for links to its UI; "" – no links.
+	PublicURL string
 	// Packages publishes packages made of an object's files (@publish); nil switches the action off.
 	Packages Packages
 	// Catalog is what the catalog of the installation takes from its settings.
@@ -112,6 +114,7 @@ type Engine struct {
 	mask       *secret.Set
 	sourcesMax int
 	pkgs       Packages
+	publicURL  string
 	trials     Trials
 	catalog    CatalogBase
 
@@ -183,7 +186,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	}
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
-		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
+		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
 		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes
@@ -679,7 +682,7 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 		Trigger:      Trigger{Type: "message", Source: m.Source},
 		Connection:   m.Connection,
 		Object:       obj,
-		Initiator:    Initiator{Kind: "human", ID: m.Author},
+		Initiator:    Initiator{Kind: "human", ID: m.Author, Account: m.Account},
 		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links, Quote: quote},
 		Payload:      payload,
 		Trace:        telemetry.New(""),

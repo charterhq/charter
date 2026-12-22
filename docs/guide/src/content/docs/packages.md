@@ -27,7 +27,7 @@ A scenario may check its result after the schema (`checks: {template: checks.tmp
 CHARTER_URL=... CHARTER_TOKEN=... go run ./cmd/agentctl eval examples/ticket-triage
 ```
 
-Every case of `eval/cases/*.yml` goes through the core the way a live run goes: input schema, the model step with the scenario tools, output schema and checks with up to two corrections. Nothing is published or recorded, no action runs, nobody gets an answer, and the action function is not offered to the model. `expected` fields and typed checks (`path` with `equals`, `matches`, `contains`, `exists`; `action`; `outcome` – the result the model named, `null` for none) are checked by code; a check written as plain text is a criterion for the judge model (`CHARTER_EVAL_JUDGE_CLASS`, the scenario model class by default). Evaluation calls the model and costs money, so it takes a platform token, runs only an agent of the caller or a new name, and goes to the audit (`eval.run`).
+Every case of `eval/cases/*.yml` goes through the core the way a live run goes: input schema, the model step with the scenario tools, output schema and checks with up to two corrections. Nothing is published or recorded, no action runs, nobody gets an answer, and the action function is not offered to the model. `expected` fields and typed checks (`path` with `equals`, `matches`, `contains`, `exists`; `action`; `outcome` – the result the model named, `null` for none; `called` – a tool the model called) are checked by code; a check written as plain text is a criterion for the judge model (`CHARTER_EVAL_JUDGE_CLASS`, the scenario model class by default). Evaluation calls the model and costs money, so it takes a platform token, runs only an agent of the caller or a new name, and goes to the audit (`eval.run`).
 
 ## Launches
 
@@ -106,6 +106,14 @@ For the owner and administrators, under `/v1/agents/{name}/webhooks`:
 - `GET .../{connection}/{source}/events` lists what came, `GET .../events/{id}` shows a body, `POST .../events/{id}/replay` `{"request_id"}` runs an event again with the version that works now, `DELETE .../events` deletes the bodies.
 
 Events are kept for 14 days, or for `CHARTER_JOURNAL_BODY_RETENTION_DAYS` if that is less; bodies up to 256 KiB, the last 50 of a webhook. The key is cut out of what is kept.
+
+### Before the first publication
+
+The draft of an agent that is not published yet has webhooks too, those of the event sources its package declares (`?object=<id>` in the routes above). An event is tried on the draft: the scenario runs as an evaluation does, with functions to read only, so nothing is changed outside. The outcome is `trial`; an event that comes while the draft makes no package is kept as `sample` and can be run again later. A webhook of a draft tries 20 events a day, and those a person runs again are not counted. The trials read with the accesses of the creator of the draft, so only the creator sees their results; when the creator has proved the shadow channel of the connection (`POST /v1/agents/{name}/channels?object=<id>`), each result is posted there. A publication hands the webhooks and the channels to the agent: the addresses and the keys stay. A draft put into the archive loses its keys.
+
+### Ask for a connection in the conversation
+
+A scenario that declares the built-in `@connect` offers the model `charter.request_connection`. With `kind` (`webhook` or `access`) and `name` the person gets a card with the form of the core in the thread, for a webhook or for the access to an integration the package declares; without arguments the model gets the states of all of them. The key goes from the form to the core, and the model learns only the state and how the last events were read. When the person who writes is the owner of the connection, the model also gets the latest event with its long values cut, and that read is in the audit log. An agent that works on an object with a draft asks for the connections of the draft, any other agent for its own. A key pasted into the conversation of such an agent is hidden from the model. In a case of an evaluation the tool answers with `connect` of the case.
 
 ## Conversations
 
