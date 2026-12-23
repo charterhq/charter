@@ -100,6 +100,57 @@ func (s *Snapshot) SystemConnectionOf(agent access.AgentKey, system string) *Sys
 	return s.SystemConnections[accessKeyOf(agent.Norm(), system)]
 }
 
+// BySystem says whether a function goes by the connection of its owner and not by a server of the file: the
+// agent has one, a revoked one too, or nothing else serves the function and the installation knows the system.
+func (s *Snapshot) BySystem(agent access.AgentKey, ref, function string) bool {
+	if s.SystemConnectionOf(agent, ref) != nil {
+		return true
+	}
+	if s.SystemOf(agent, ref) == nil {
+		return false
+	}
+	srv, ok := s.Resolve(ref)
+	if !ok || !srv.Admits(agent) {
+		return true
+	}
+	if function == "*" || srv.IsRead(ref, function) {
+		return false
+	}
+	_, granted := s.Grant(agent, ref, function)
+	return !granted
+}
+
+// SystemReason says why an agent may not use a function of a system by its connection; "" – it may. Whose
+// the connection is the guard asks at the call.
+func (s *Snapshot) SystemReason(agent access.AgentKey, ref, function string) string {
+	c, y := s.SystemConnectionOf(agent, ref), s.SystemOf(agent, ref)
+	if y == nil {
+		return ReasonForbidden
+	}
+	if ok, _ := y.Allowed(function); !ok {
+		return ReasonForbidden
+	}
+	switch {
+	case c == nil:
+		return ReasonNotConnectedSystem
+	case c.State == ConnectionRevoked:
+		return ReasonRevoked
+	case c.State == ConnectionRefused:
+		return ReasonKeyRefused
+	}
+	a, ok := c.Functions[function]
+	if !ok || a.Effect != y.Functions[function].Effect {
+		return ReasonNeedsConsent
+	}
+	if d, ok := c.Seen[function]; ok && d != a.Digest {
+		return ReasonFunctionChanged
+	}
+	if a.Effect == EffectChange {
+		return ReasonLoopChange
+	}
+	return ""
+}
+
 // secretFields are the secret fields of the system as the file names them now.
 func (y *System) secretFields() []string {
 	var out []string

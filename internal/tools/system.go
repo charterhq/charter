@@ -37,27 +37,6 @@ type Budget interface{ Take(id string) bool }
 // server of the system.
 const idleClient = 5 * time.Minute
 
-// bySystem says whether a function goes by the connection of its owner and not by a server of the file: the
-// agent has one, a revoked one too, or nothing else serves the function and the installation knows the system.
-func (g *Guard) bySystem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) bool {
-	k := keyOf(ctx, s)
-	if snap.SystemConnectionOf(k, ref) != nil {
-		return true
-	}
-	if snap.SystemOf(k, ref) == nil {
-		return false
-	}
-	srv, ok := snap.Resolve(ref)
-	if !ok || !srv.Admits(k) {
-		return true
-	}
-	if fn == "*" || srv.IsRead(ref, fn) {
-		return false
-	}
-	_, granted := snap.Grant(k, ref, fn)
-	return !granted
-}
-
 // systemProblem says why a function of a connection may not be called now; "" – it may. Its words go to the
 // model: what is missing and who can help, never an address or a key.
 func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) (*integration.System, *integration.SystemConnection, string, string) {
@@ -66,17 +45,18 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 	if sys == nil {
 		return nil, c, integration.ReasonForbidden, "the installation does not open the system " + ref + " to this agent"
 	}
-	if ok, why := sys.Allowed(fn); !ok {
+	reason := snap.SystemReason(k, ref, fn)
+	switch reason {
+	case integration.ReasonForbidden:
+		_, why := sys.Allowed(fn)
 		if why != "" {
 			why = ": " + why
 		}
-		return sys, c, integration.ReasonForbidden, ref + "." + fn + " is closed in this installation" + why
-	}
-	if c == nil {
-		return sys, nil, integration.ReasonNotConnectedSystem, "nobody connected " + sys.Title + " yet: the owner of the agent gives a key"
-	}
-	if c.State == integration.ConnectionRevoked {
-		return sys, c, integration.ReasonRevoked, "the connection to " + sys.Title + " was taken back: the owner of the agent connects it again"
+		return sys, c, reason, ref + "." + fn + " is closed in this installation" + why
+	case integration.ReasonNotConnectedSystem:
+		return sys, nil, reason, "nobody connected " + sys.Title + " yet: the owner of the agent gives a key"
+	case integration.ReasonRevoked:
+		return sys, c, reason, "the connection to " + sys.Title + " was taken back: the owner of the agent connects it again"
 	}
 	owner, err := g.ownerOf(ctx, s)
 	if err != nil {
@@ -85,21 +65,18 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 	if owner != c.Owner {
 		return sys, c, integration.ReasonOtherOwner, sys.Title + " was connected by another owner: the owner of the agent connects it again"
 	}
-	if c.State == integration.ConnectionRefused {
-		return sys, c, integration.ReasonKeyRefused, sys.Title + " refuses the key: the owner of the agent gives a new one"
+	switch reason {
+	case "":
+		return sys, c, "", ""
+	case integration.ReasonKeyRefused:
+		return sys, c, reason, sys.Title + " refuses the key: the owner of the agent gives a new one"
+	case integration.ReasonNeedsConsent:
+		return sys, c, reason, "the owner of the agent has not agreed to " + ref + "." + fn + " yet"
+	case integration.ReasonFunctionChanged:
+		return sys, c, reason, ref + "." + fn + " is not what the owner of the agent agreed to any more: they look at it again"
 	}
-	a, ok := c.Functions[fn]
-	if !ok || a.Effect != sys.Functions[fn].Effect {
-		return sys, c, integration.ReasonNeedsConsent, "the owner of the agent has not agreed to " + ref + "." + fn + " yet"
-	}
-	if d, ok := c.Seen[fn]; ok && d != a.Digest {
-		return sys, c, integration.ReasonFunctionChanged, ref + "." + fn + " is not what the owner of the agent agreed to any more: they look at it again"
-	}
-	if sys.Functions[fn].Effect == integration.EffectChange {
-		// a change goes only as the action of a scenario, never in the middle of the thoughts of a model
-		return sys, c, integration.ReasonLoopChange, ref + "." + fn + " changes the system: it is not called here"
-	}
-	return sys, c, "", ""
+	// a change goes only as the action of a scenario, never in the middle of the thoughts of a model
+	return sys, c, reason, ref + "." + fn + " changes the system: it is not called here"
 }
 
 func (g *Guard) ownerOf(ctx context.Context, s driver.ToolScope) (string, error) {

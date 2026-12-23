@@ -45,3 +45,17 @@ func TestDomain(t *testing.T) {
 		}
 	}
 }
+
+// A refusal inside a document is told by its words, not as the document.
+func TestSaid(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"result":"{\"success\": false, \"error\": \"Invalid token\"}"}`: "Invalid token",
+		`"{\"message\":\"401 Unauthorized\"}"`:                            "401 Unauthorized",
+		"Token expired":                                                   "Token expired",
+		`[1]`:                                                             "[1]",
+	} {
+		if got := said(in); got != want {
+			t.Errorf("%s: %q, want %q", in, got, want)
+		}
+	}
+}

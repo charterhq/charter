@@ -480,14 +480,14 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	var u driver.Unauthorized
 	switch {
 	case errors.As(err, &te):
-		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key: %s", y.Title, clean(te.Text))
+		return proof{}, notAccepted(y, clean(said(te.Text)))
 	case errors.As(err, &u) && u.Unauthorized():
-		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key", y.Title)
+		return proof{}, notAccepted(y, "")
 	case err != nil:
 		return proof{}, s.unproved(y, err)
 	}
 	if _, ok := integration.Find(res, y.Check.Path); !ok {
-		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key: %s", y.Title, clean(string(res)))
+		return proof{}, notAccepted(y, clean(said(string(res))))
 	}
 	var p proof
 	if p.defs, err = b.List(ctx, ""); err != nil {
@@ -506,6 +506,26 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 		}
 	}
 	return p, nil
+}
+
+func notAccepted(y *integration.System, detail string) *Error {
+	e := refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key", y.Title)
+	e.Detail = detail
+	return e
+}
+
+// said is the words of an answer that is a document with an error in it; else the answer as it is.
+func said(text string) string {
+	m, ok := integration.AnswerOf(json.RawMessage(text)).(map[string]any)
+	if !ok {
+		return text
+	}
+	for _, k := range []string{"error", "message", "detail"} {
+		if v, ok := m[k].(string); ok && v != "" {
+			return v
+		}
+	}
+	return text
 }
 
 func (s *Systems) unproved(y *integration.System, _ error) error {

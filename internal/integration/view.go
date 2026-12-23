@@ -238,6 +238,8 @@ type MissingAccess struct {
 	Server   string `json:"server,omitempty"`
 	Reason   string `json:"reason"`
 	Hint     string `json:"hint,omitempty"`
+	// System says that the function goes by the connection of the owner to a system.
+	System bool `json:"system,omitempty"`
 }
 
 // GrantView is an access of the agent, valid while the ref still leads to its server.
@@ -355,6 +357,19 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 			continue
 		}
 		inTools := slices.Contains(s.Tools, t)
+		if snap.BySystem(key, ref, fn) {
+			// by the connection of the owner: no line of the file gives it
+			y := snap.SystemOf(key, ref)
+			if y != nil && y.Functions[fn].Effect == EffectRead {
+				sa.Read = append(sa.Read, t)
+			}
+			if reason := snap.SystemReason(key, ref, fn); reason != "" {
+				sa.Missing = append(sa.Missing, MissingAccess{Function: t, Reason: reason, System: true})
+			} else if inTools {
+				sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
+			}
+			continue
+		}
 		loop, act := snap.Visible(key, ref, fn, PathLoop), snap.Visible(key, ref, fn, PathAction)
 		if inTools && loop.Reason == "" {
 			sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)

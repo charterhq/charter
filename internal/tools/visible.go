@@ -73,7 +73,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 	}
 	for _, decl := range others {
 		ref, fn := integration.SplitTool(decl)
-		if g.bySystem(ctx, snap, s, ref, fn) {
+		if snap.BySystem(keyOf(ctx, s), ref, fn) {
 			defs, notes := g.listSystem(ctx, snap, s, ref, fn)
 			for _, d := range defs {
 				add(d)

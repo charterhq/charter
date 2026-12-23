@@ -191,6 +191,9 @@ func TestAgentSystem(t *testing.T) {
 			t.Errorf("%s: %d %+v", name, code, v)
 		}
 	}
+	if _, _, raw := e.do(t, "PUT", at, "alice", key("wrong-key-MARK-012345678")); strings.Contains(raw, `"detail"`) {
+		t.Errorf("a server that says 401 has no words of its own: %s", raw)
+	}
 	e.srv.SetMode("off")
 	if code, v, _ := e.do(t, "PUT", at, "alice", key(annaKey)); code != http.StatusBadGateway || v.Code != "check_failed" {
 		t.Errorf("a silent server: %d %+v", code, v)

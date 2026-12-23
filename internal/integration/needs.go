@@ -37,7 +37,11 @@ func (s *Snapshot) LiveNeeds(key access.AgentKey, scenarios []PublishedScenario)
 		sa := scenarioAccess(s, key, sc)
 		for _, m := range sa.Missing {
 			if !slices.Contains(sa.Read, m.Function) {
-				add(LiveNeed{Kind: NeedFunction, Function: m.Function, Reason: m.Reason, Ask: m.Hint})
+				ask := m.Hint
+				if m.System {
+					ask = systemAsk(m.Reason)
+				}
+				add(LiveNeed{Kind: NeedFunction, Function: m.Function, Reason: m.Reason, Ask: ask})
 			}
 		}
 		for _, a := range sa.ActsWithoutApproval {
@@ -48,7 +52,7 @@ func (s *Snapshot) LiveNeeds(key access.AgentKey, scenarios []PublishedScenario)
 		}
 		for _, t := range sa.Declared {
 			ref, fn := SplitTool(t)
-			if fn != "*" {
+			if fn != "*" || s.BySystem(key, ref, fn) {
 				continue
 			}
 			if v := s.Visible(key, ref, fn, PathLoop); v.Reason == ReasonNotConnected || v.Reason == ReasonNotInAgents {
@@ -57,4 +61,15 @@ func (s *Snapshot) LiveNeeds(key access.AgentKey, scenarios []PublishedScenario)
 		}
 	}
 	return out
+}
+
+// systemAsk is what lets a change of a system go: it is the business of the owner or not there yet.
+func systemAsk(reason string) string {
+	switch reason {
+	case ReasonForbidden:
+		return "the installation does not allow this function of the system"
+	case ReasonLoopChange:
+		return "changes by a connection of the owner are not carried out yet"
+	}
+	return "the owner of the agent connects the system with their key and agrees to the function"
 }

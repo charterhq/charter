@@ -33,6 +33,8 @@ type Error struct {
 	Status int
 	Code   string
 	Msg    string
+	// Detail is what the system itself answered, without the key.
+	Detail string
 }
 
 func (e *Error) Error() string { return e.Msg }
