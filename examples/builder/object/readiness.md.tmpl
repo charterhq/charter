@@ -44,7 +44,9 @@
 {{- end}}{{end}}
 {{- with $s.data_class}}{{if not (has $.catalog.data_classes .)}}{{$ok = false}}
 - data class {{.}} is not in this installation #@data_class
-{{- end}}{{end}}
+{{- end}}{{else}}{{$ok = false}}
+- the data class is not picked #@data_class
+{{- end}}
 {{- range $s.inputs}}{{$in := .}}{{with .launch}}{{if not (has $.catalog.launch_types .)}}{{$ok = false}}
 - input {{$in.id}}: launch {{.}} is not in this installation #@inputs
 {{- else if $in.receiver}}{{range $.catalog.launch}}{{if and (eq .type $in.launch) .receivers (not (has .receivers $in.receiver))}}{{$ok = false}}

@@ -248,7 +248,7 @@ func TestBuilderReviewStops(t *testing.T) {
 		t.Fatal(problems)
 	}
 	state := func(remark map[string]any) map[string]any {
-		s := map[string]any{"need": "needed", "decision": "d", "questions": "q", "inputs": []any{map[string]any{"id": "i1", "origin": "o"}},
+		s := map[string]any{"need": "needed", "decision": "d", "data_class": "internal", "questions": "q", "inputs": []any{map[string]any{"id": "i1", "origin": "o"}},
 			"outcomes": []any{map[string]any{"id": "o1", "kind": "unknown"}}}
 		if remark != nil {
 			s["remarks"] = []any{remark}
@@ -284,6 +284,18 @@ func TestBuilderReviewStops(t *testing.T) {
 		}
 		if notes, err := object.RenderView("notes", p.TransitionNotes["published"], d); err != nil || strings.TrimSpace(notes) != c.note {
 			t.Errorf("%s: note %q, want %q: %v", name, strings.TrimSpace(notes), c.note, err)
+		}
+	}
+	// the class of the data is asked by code: a model overlooks it, and the package would take "internal" in silence
+	for _, name := range []string{"critique", "describe"} {
+		for _, class := range []string{"", "personal"} {
+			st := state(nil)
+			st["data_class"] = class
+			d := object.ParamsData{State: st, Ran: map[string]int64{"critique": 1}, Stale: map[string]bool{}, Catalog: map[string]any{"data_classes": []any{"personal"}}}
+			got, err := object.RenderView(name, p.Scenarios[name].ObjectChecks, d)
+			if err != nil || strings.Contains(got, "the data class is not picked") != (class == "") {
+				t.Errorf("%s with class %q: %q %v", name, class, strings.TrimSpace(got), err)
+			}
 		}
 	}
 }
