@@ -602,6 +602,9 @@ type EvalLink struct {
 	Incomplete bool     `json:"incomplete,omitempty"`
 }
 
+// file is the id of the copy of an address of a case, by its place among them.
+func (l EvalLink) file(i int) string { return fmt.Sprintf("link-%d", i+1) }
+
 // LinkStates are the states an address of a case may have.
 var LinkStates = []string{LinkRead, LinkPartial, LinkList, LinkNoKey, LinkRefused, LinkNotOpened, LinkUnsupported, LinkNotGiven, LinkNotText, LinkNoPerson}
 
@@ -614,7 +617,7 @@ func fixedLinks(links []EvalLink) linkRead {
 				it := linkItem{URL: key, State: l.State, Reason: l.Reason, Title: l.Title, Version: l.Version}
 				if l.State == LinkRead || l.State == LinkPartial {
 					it.Text, it.Hidden = hideKeys(l.Text)
-					it.File = fmt.Sprintf("link-%d", i+1)
+					it.File = l.file(i)
 				}
 				if l.State == LinkList {
 					it.Text, it.Files, it.ItemURL, it.Incomplete = strings.Join(l.Items, "\n"), len(l.Items), l.ItemURL, l.Incomplete

@@ -1483,6 +1483,7 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 	} else if p != "" {
 		return nil, p
 	}
+	asked := ops
 	ops, problems, err := takeFiles(ctx, o.Fields, ops, sentTexts(e.pool, o.ID))
 	if err != nil {
 		return nil, "object: " + err.Error()
@@ -1491,6 +1492,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 		return nil, strings.Join(problems, "; ")
 	}
 	res, problems := object.Apply(o.Fields, o.State, ops, nil, w.text)
+	if len(problems) == 0 {
+		problems = falseSources(o.Fields, o.State, res.State, asked, w.text)
+	}
 	if len(problems) > 0 {
 		return nil, strings.Join(problems, "; ")
 	}

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -35,10 +36,12 @@ type fromText struct {
 	name string
 	date time.Time
 	text string
+	// link is where the text was read, for one read by an address.
+	link *linkSource
 }
 
 // errFromFile: the file is not one a put may take. The model reads the text.
-var errFromFile = errors.New("no such file in this conversation: take the id of a file of message.files or history")
+var errFromFile = errors.New("no such file in this conversation: take the id of a file of message.files, history, object.attached or object.links")
 
 // fromFiles gives the text of a file by its id, or errFromFile.
 type fromFiles func(ctx context.Context, id string) (fromText, error)
@@ -53,9 +56,9 @@ func sentTexts(q Querier, objectID uuid.UUID) fromFiles {
 		var f fromText
 		var kind, pdf string
 		var data []byte
-		err = q.QueryRow(ctx, `SELECT name, kind, created_at, CASE WHEN kind = 'text' THEN data ELSE '' END, coalesce(text, '')
+		err = q.QueryRow(ctx, `SELECT name, kind, created_at, CASE WHEN kind = 'text' THEN data ELSE '' END, coalesce(text, ''), source
 			FROM conversation_files WHERE id = $1 AND object_id = $2 AND message_seq IS NOT NULL AND source -> 'list' IS NULL`, fid, objectID).
-			Scan(&f.name, &kind, &f.date, &data, &pdf)
+			Scan(&f.name, &kind, &f.date, &data, &pdf, &f.link)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return f, errFromFile
 		}
@@ -133,9 +136,76 @@ func takeFile(ctx context.Context, fields []object.Field, op object.Op, read fro
 	return value, "", err
 }
 
-// sourceLine says where the text of a knowledge file came from.
+// sourceLine says where the text of a knowledge file came from: one read by an address names it and its version, so
+// whoever looks at the agent later sees what to compare with.
 func sourceLine(f fromText) string {
-	return fmt.Sprintf("Source: %s, %s", f.name, f.date.UTC().Format(time.DateOnly))
+	parts := []string{f.name}
+	if l := f.link; l != nil {
+		if parts = []string{oneLine(l.Title), l.URL}; parts[0] == "" {
+			parts = parts[1:]
+		}
+		if l.Version != "" {
+			parts = append(parts, "version "+oneLine(l.Version))
+		}
+		if l.Partial {
+			parts = append(parts, "only the beginning")
+		}
+	}
+	return "Source: " + strings.Join(append(parts, f.date.UTC().Format(time.DateOnly)), ", ")
+}
+
+func oneLine(s string) string { return strings.Join(strings.Fields(s), " ") }
+
+// sourced is the first line of a copy the core made.
+var sourced = regexp.MustCompile(`^Source: .+, \d{4}-\d{2}-\d{2}$`)
+
+// falseSources are the knowledge files that say in their first line that they are a copy of something and are not:
+// the text under the line was changed or written by the model. asked are the operations as the model gave them, text
+// gives a file of the base by its path.
+func falseSources(fields []object.Field, before, after map[string]any, asked []object.Op, text func(string) (string, bool)) []string {
+	copied := map[string]bool{}
+	for _, op := range asked {
+		var item struct{ Path string }
+		if op.From != nil && json.Unmarshal(op.Value, &item) == nil {
+			if p, err := draft.Clean(item.Path); err == nil {
+				copied[p] = true
+			}
+		}
+	}
+	contents := func(state map[string]any, field string) map[string]string {
+		out := map[string]string{}
+		list, _ := state[field].([]any)
+		for _, it := range list {
+			m, _ := it.(map[string]any)
+			p, _ := m["path"].(string)
+			if c, ok := m["content"].(string); ok {
+				out[p] = c
+			}
+		}
+		return out
+	}
+	var ps []string
+	for _, f := range fields {
+		if !f.Files {
+			continue
+		}
+		was := contents(before, f.Name)
+		now := contents(after, f.Name)
+		for _, p := range slices.Sorted(maps.Keys(now)) {
+			line, _, _ := strings.Cut(now[p], "\n")
+			if !strings.HasPrefix(p, fromDir) || copied[p] || !sourced.MatchString(strings.TrimSuffix(line, "\r")) {
+				continue
+			}
+			old, ok := was[p]
+			if !ok && text != nil {
+				old, ok = text(p)
+			}
+			if !ok || old != now[p] {
+				ps = append(ps, fmt.Sprintf("%s: its first line says that it is a copy (%s), and the text under it is changed: put the file anew with from, or take that line away together with the change", p, line))
+			}
+		}
+	}
+	return ps
 }
 
 // cutText is the piece of a text from the line first to the line last, both in it; without them from the

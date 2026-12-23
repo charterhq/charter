@@ -344,14 +344,19 @@ func (e *Engine) evalStateOps(ctx context.Context, scn Scenario, objectSchema, i
 		in.Object.State = map[string]any{}
 	}
 	attached := caseAttachments(input, opts.Files)
-	ops, problems, err := takeFiles(ctx, fields, ops, caseTexts(attached))
+	asked := ops
+	ops, problems, err := takeFiles(ctx, fields, ops, caseTexts(attached, opts.Links))
 	if err != nil {
 		return nil, err.Error()
 	}
 	if len(problems) > 0 {
 		return nil, strings.Join(problems, "; ")
 	}
-	res, problems := object.Apply(fields, in.Object.State, ops, nil, draftWork{link: &agentLink{}, base: base}.text)
+	work := draftWork{link: &agentLink{}, base: base}
+	res, problems := object.Apply(fields, in.Object.State, ops, nil, work.text)
+	if len(problems) == 0 {
+		problems = falseSources(fields, in.Object.State, res.State, asked, work.text)
+	}
 	if len(problems) > 0 {
 		return nil, strings.Join(problems, "; ")
 	}
@@ -510,12 +515,18 @@ func caseAttachments(input json.RawMessage, texts map[string]string) []driver.At
 	return out
 }
 
-// caseTexts gives a put the files of a case.
-func caseTexts(files []driver.Attachment) fromFiles {
+// caseTexts gives a put the files of a case and what its addresses gave.
+func caseTexts(files []driver.Attachment, links []EvalLink) fromFiles {
 	return func(_ context.Context, id string) (fromText, error) {
 		for _, f := range files {
 			if f.ID == id {
 				return fromText{name: f.Name, date: time.Now(), text: f.Text}, nil
+			}
+		}
+		for i, l := range links {
+			if (l.State == LinkRead || l.State == LinkPartial) && l.file(i) == id {
+				key, _ := linkKey(l.URL)
+				return fromText{name: l.Title, date: time.Now(), text: l.Text, link: &linkSource{URL: key, Title: l.Title, Version: l.Version, Partial: l.State == LinkPartial}}, nil
 			}
 		}
 		return fromText{}, errFromFile

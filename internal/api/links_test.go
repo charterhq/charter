@@ -31,6 +31,10 @@ import (
 	"github.com/charterhq/charter/internal/tools"
 )
 
+// linkSchema is a brief with the files of the agent it makes.
+const linkSchema = `{"type":"object","properties":{"work":{"type":"string"},"trigger":{"type":"string"},"package":{"type":"array","x-charter-collection":true,"x-charter-files":"changes",
+	"items":{"type":"object","properties":{"id":{"type":"string"},"path":{"type":"string"},"content":{"type":"string"},"deleted":{"type":"boolean"}}}}}}`
+
 const pageMark = "PAGEMARK the duty changes on Monday"
 
 // linkEnv is an installation with a wiki, whose links the agent builder reads, and the agent nosy that is not let to.
@@ -71,7 +75,7 @@ func newLinkEnv(t *testing.T, page string) *linkEnv {
 		Scenarios: map[string]run.Scenario{"intake": {Name: "intake", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object", MaxToolCalls: 5,
 			Tools: []string{run.BuiltinLinks}, OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
 			Triggers: []run.Trigger{{Type: "message", Source: "requests"}}}},
-		Object: &run.ObjectSpec{Schema: briefSchema, Stages: []run.Stage{{ID: "request", Title: "Request"}}},
+		Object: &run.ObjectSpec{Schema: linkSchema, Stages: []run.Stage{{ID: "request", Title: "Request"}}},
 		Connections: map[string]run.Connection{"platform": {Name: "platform", Scenarios: []string{"intake"}, Status: run.ConnActive,
 			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb}}}},
 	}
@@ -451,6 +455,79 @@ func TestReadLinkParts(t *testing.T) {
 	}
 	if !strings.HasPrefix(long, got) || len(got) > 200_000 || len(got) < 199_990 || !slices.Contains(parts, 0) || e.wiki.Count("get_page") != 1 {
 		t.Errorf("parts %v, %d bytes, %d calls", parts, len(got), e.wiki.Count("get_page"))
+	}
+}
+
+// A text read by an address goes into the knowledge word for word, and its first line says where it was read and in
+// which version; a list of files is no knowledge.
+func TestReadLinkKnowledge(t *testing.T) {
+	text := "# Duty\r\n\r\nline  with spaces \t\nlast"
+	b, _ := json.Marshal(map[string]any{"text": text, "title": "Duty\nrules", "version": 7})
+	e := newLinkEnv(t, string(b))
+	if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", "alice", key(annaKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	e.tree = func(map[string]any) (json.RawMessage, error) {
+		return json.RawMessage(`{"items":[{"id":"x","type":"blob","path":"a"}]}`), nil
+	}
+	a, raw := e.say(t, "builder", "alice", page1+" https://wiki.example.com/team/pack", ask(page1, "https://wiki.example.com/team/pack"))
+	if len(a.Items) != 2 {
+		t.Fatal(raw)
+	}
+	put := func(file string) string {
+		e.model.Outputs = append(e.model.Outputs, `{"reply":"ok","state_ops":[{"op":"put","field":"package","id":"knowledge/duty.md","value":{"path":"knowledge/duty.md"},"from":{"file":"`+file+`"}}]}`)
+		code, out := call(t, e.env, "POST", "/v1/objects/"+e.object["builder"]+"/conversations/"+e.conv["builder"]+"/messages", "alice", map[string]any{"message_id": uuid.NewString(), "text": "keep it"})
+		if code >= 300 {
+			t.Fatalf("%d %v", code, out)
+		}
+		s := waitStatus(t, e.env, out["run_id"].(string))
+		if s != run.StatusOK {
+			var why string
+			_ = e.pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, out["run_id"]).Scan(&why)
+			t.Logf("%s: %s", s, why)
+		}
+		return s
+	}
+	if s := put(a.Items[1].File); s == run.StatusOK {
+		t.Error("a list of files went into the knowledge")
+	}
+	e.model.Outputs = e.model.Outputs[:0]
+	for range e.model.CallCount() {
+		e.model.Outputs = append(e.model.Outputs, "{}")
+	}
+	if s := put(a.Items[0].File); s != run.StatusOK {
+		t.Fatalf("put: %s", s)
+	}
+	var got string
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT p ->> 'content' FROM objects o, jsonb_array_elements(o.state -> 'package') p WHERE o.id = $1 AND p ->> 'path' = 'knowledge/duty.md'`, e.object["builder"]).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "Source: Duty rules, " + page1 + ", version 7, " + time.Now().UTC().Format(time.DateOnly) + "\n\n" + text; got != want {
+		t.Errorf("the knowledge:\n%q\n%q", got, want)
+	}
+	// under the line that says where a text was read it is that text: a change by hand takes the line away
+	op := func(ops string) string {
+		e.model.Outputs = e.model.Outputs[:0]
+		for range e.model.CallCount() + 3 { // an answer that is refused is given again
+			e.model.Outputs = append(e.model.Outputs, `{"reply":"ok","state_ops":[`+ops+`]}`)
+		}
+		code, out := call(t, e.env, "POST", "/v1/objects/"+e.object["builder"]+"/conversations/"+e.conv["builder"]+"/messages", "alice", map[string]any{"message_id": uuid.NewString(), "text": "change it"})
+		if code >= 300 {
+			t.Fatalf("%d %v", code, out)
+		}
+		return waitStatus(t, e.env, out["run_id"].(string))
+	}
+	const change = `{"op":"edit","field":"package","id":"knowledge/duty.md","old":"last","new":"first"}`
+	line, _, _ := strings.Cut(got, "\n")
+	gone, _ := json.Marshal(map[string]string{"op": "edit", "field": "package", "id": "knowledge/duty.md", "old": line + "\n\n", "new": ""})
+	if s := op(change); s != run.StatusInvalid {
+		t.Errorf("a copy changed by hand: %s", s)
+	}
+	if s := op(`{"op":"put","field":"package","id":"knowledge/new.md","value":{"path":"knowledge/new.md","content":"Source: Duty, ` + page1 + `, version 9, 2026-01-01\n\nmade up"}}`); s != run.StatusInvalid {
+		t.Errorf("a made-up source: %s", s)
+	}
+	if s := op(change + "," + string(gone)); s != run.StatusOK {
+		t.Errorf("a change without the line: %s", s)
 	}
 }
 
