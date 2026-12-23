@@ -1073,7 +1073,12 @@ function apply(e: ObjectEvent) {
           conversation: d.conversation,
           role: "agent",
           author: "",
-          text: t().store.answerFailed(d.status, d.error ?? ""),
+          text: t().chat.noAnswer,
+          // what went wrong is written for whoever makes the agent, not for the one who asked: it is behind a button
+          parts: [
+            { type: "text", text: t().chat.noAnswer },
+            { type: "data", name: "failure", data: { status: d.status, error: d.error } },
+          ],
           fields: [],
           at: new Date().toISOString(),
           message_id: `failed-${d.run_id}`,

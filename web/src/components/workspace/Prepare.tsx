@@ -30,10 +30,17 @@ export const needed = (d: Draft) => {
   return !!w && (w.running || !!w.tr.problems?.length);
 };
 
+// early says there is nothing to prepare yet: the first step cannot start on what the draft has.
+const early = (d: Draft) => {
+  const w = wayOf(d);
+  const first = w?.tr.prepare?.steps[0]?.scenario;
+  return !!w && !w.running && !!d.actions.find((a) => a.scenario === first)?.problems?.length;
+};
+
 // PrepareButton starts it; while it goes the button shows that and nothing can be pressed twice.
 export function PrepareButton({ d }: { d: Draft }) {
   const w = wayOf(d);
-  if (!w) return null;
+  if (!w || early(d)) return null;
   const busy = w.running || d.preparing === w.tr.to;
   return (
     <Button size="sm" disabled={busy || (w.tr.requires === "complete" && !!d.missing.length)} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
@@ -74,7 +81,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
   const open = !!w && (w.running || !!end);
   const [notes, setNotes] = useState(false);
   const listId = useId();
-  const trials = useTrials(d.id, end === "ready", w?.p?.id ?? "");
+  const trials = useTrials(d.id, end === "ready", `${w?.p?.id}:${d.rev}`);
   const steps = w?.tr.prepare?.steps ?? [];
   const p = w?.p;
   const at = steps.findIndex((s) => s.scenario === p?.step);
@@ -196,7 +203,7 @@ export function PrepareRow({ d, id, error, label, onStart }: { d: Draft; id?: st
           <h4 className="truncate text-[14px] font-medium">{name}</h4>
           <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{state}</p>
         </div>
-        {offered && onStart && needed(d) && !w!.running && (
+        {offered && onStart && needed(d) && !w!.running && !early(d) && (
           <Button
             size="sm"
             disabled={pressed}

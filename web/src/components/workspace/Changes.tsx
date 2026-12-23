@@ -7,6 +7,7 @@ import { draftFile, type AgentDraft, type DraftChange, type DraftFile } from "@/
 import { diffLines } from "@/lib/diff";
 import { forgetChanges, moveChanges, takeSide, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { Trials, useTrials } from "./Trials";
 
 // What the draft changes in the published agent, file by file: the lines of each, what to do when a newer
 // version changed the same file, and the way back. The core says what differs, not the model.
@@ -19,6 +20,8 @@ export function Changes({ d, work, wide }: { d: Draft; work: AgentDraft; wide: b
   useEffect(() => {
     if (only) setOpen(only);
   }, [only]);
+  const tries = work.files.length > 0 && !work.problems.length && !work.conflicts.length && !d.stage;
+  const trials = useTrials(d.id, tries, String(d.rev));
   if (!work.files.length)
     return (
       <div className="flex flex-col items-center px-6 py-12 text-center">
@@ -55,6 +58,9 @@ export function Changes({ d, work, wide }: { d: Draft; work: AgentDraft; wide: b
           />
         ))}
       </ul>
+      {tries && trials.data?.can_try && (
+        <Trials object={d.id} data={trials.data} load={() => void trials.load()} real className={cn("mt-3 overflow-hidden rounded-xl border pb-1.5", wide && "mx-auto max-w-[880px]")} />
+      )}
     </>
   );
 }

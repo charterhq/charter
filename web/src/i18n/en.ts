@@ -690,7 +690,13 @@ export const en = {
     would: "would act",
     nothing: "would do nothing",
     wouldCall: (tool: string) => `Would call ${tool} with:`,
-    held: (why: string) => `Not everything was tried: ${why}`,
+    before: "See what it answers with these changes on what came already. Nothing is changed anywhere.",
+    again: "Try on what came",
+    held: {
+      limit: "Not everything was tried: the limit of runs is reached. Try later.",
+      package: "It cannot be tried yet: the files do not make a whole agent.",
+      error: "It could not be tried. Try again.",
+    },
     give: "Try an example of your own",
     what: "What to try",
     text: "What comes to the agent",
@@ -1637,7 +1643,6 @@ export const en = {
     newAgent: "New agent",
     sessionEnded: "The session ended, sign in again",
     fieldConflict: (field: string) => `"${field}" was changed meanwhile – showing the new value`,
-    answerFailed: (status: string, error: string) => `Couldn't answer (${status})${error ? `: ${error}` : ""}. Try rephrasing.`,
   },
   // The stage shown while a package names none.
   stages: {

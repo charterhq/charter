@@ -269,7 +269,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
             return <ToolPart part={part} />;
           }
           case "data":
-            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : <></>;
+            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : part.name === "failure" ? <Failure {...(part.data as { status: string; error?: string })} /> : <></>;
           default:
             return <></>;
         }
@@ -295,6 +295,16 @@ function Unsaved({ problem }: { problem: string }) {
         </details>
       )}
     </div>
+  );
+}
+
+// Failure is why an answer did not come, in the words of the core: folded, it is of no use to most people.
+function Failure({ status, error }: { status: string; error?: string }) {
+  return (
+    <details className="mt-1.5 text-[13px] text-muted-foreground">
+      <summary className="w-fit cursor-pointer hover:text-foreground">{useT().unsaved.details}</summary>
+      <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[12px] [overflow-wrap:anywhere]">{error ? `${status}: ${error}` : status}</p>
+    </details>
   );
 }
 

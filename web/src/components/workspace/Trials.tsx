@@ -1,5 +1,5 @@
 import { ChevronDown, CircleAlert, LoaderCircle, Minus, Play } from "lucide-react";
-import { useCallback, useEffect, useId, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { Button } from "../arc/button/button";
 import { Collapse } from "../blocks/Collapse";
 import { formatDateTime, useT } from "@/i18n";
@@ -15,7 +15,11 @@ const goes = (t: InputTrial) => t.state === "queued" || t.state === "running";
 // comes meanwhile.
 export function useTrials(object: string, on: boolean, key: string) {
   const [data, setData] = useState<InputTrials>();
-  const load = useCallback(() => draftTrials(object).then(setData, () => undefined), [object]);
+  const last = useRef(0);
+  const load = useCallback(() => {
+    const n = ++last.current; // an answer that comes after a later one is dropped
+    return draftTrials(object).then((x) => void (n === last.current && setData(x)), () => undefined);
+  }, [object]);
   useEffect(() => {
     if (on) void load();
   }, [on, load, key]);
@@ -28,20 +32,44 @@ export function useTrials(object: string, on: boolean, key: string) {
   return { data, load };
 }
 
-export function Trials({ object, data, load, held }: { object: string; data: InputTrials; load: () => void; held?: string }) {
+// held is why the preparation did not start some of them; real: nothing starts them by itself, a person does.
+export function Trials({ object, data, load, held, real, className = "border-t" }: { object: string; data: InputTrials; load: () => void; held?: string; real?: boolean; className?: string }) {
   const t = useT().trials;
   const fresh = data.items.filter((x) => !x.stale || goes(x));
   const [give, setGive] = useState(false);
+  const [asked, setAsked] = useState<{ held: string; none: boolean }>();
+  const [busy, setBusy] = useState(false);
   if (!data.can_try) return null;
+  const why = asked ? asked.held : held;
+  const none = !fresh.length && !why && (asked ? asked.none : !real && !data.items.length);
+  const again = !fresh.some(goes) && !none && (!!why || !fresh.length);
+  const start = async () => {
+    setBusy(true);
+    try {
+      const r = await tryOnInput(object, { real: true });
+      setAsked({ held: r.held, none: !r.ids?.length });
+      load();
+    } catch {
+      setAsked({ held: "error", none: false });
+    }
+    setBusy(false);
+  };
   return (
-    <div className="border-t">
-      <h5 className="px-4 pb-1 pt-2.5 text-[13px] text-muted-foreground">{fresh.length ? t.title : t.none}</h5>
+    <div className={className}>
+      <h5 className="px-4 pb-1 pt-2.5 text-[13px] text-muted-foreground">{fresh.length ? t.title : none ? t.none : t.before}</h5>
       <ul className="max-h-[26vh] overflow-y-auto">
         {fresh.map((x) => (
           <Row key={x.id} x={x} />
         ))}
       </ul>
-      {held && <p className="px-4 py-1.5 text-[12.5px] text-muted-foreground">{t.held(held)}</p>}
+      {why && <p className="px-4 py-1.5 text-[12.5px] text-muted-foreground">{t.held[why as keyof typeof t.held] ?? t.held.error}</p>}
+      {again && (
+        <div className="px-4 py-1.5">
+          <Button size="sm" variant="secondary" loading={busy} disabled={busy} onClick={() => void start()}>
+            {t.again}
+          </Button>
+        </div>
+      )}
       {data.takes.length > 0 && (
         <div className="px-4 pb-3 pt-1.5">
           <button type="button" aria-expanded={give} onClick={() => setGive(!give)} className="text-[13px] underline-offset-2 hover:underline">

@@ -198,7 +198,7 @@ export type Preparation = {
   problems?: string[];
   // the trials on real inputs it started, and why there are fewer than inputs
   trials?: { total: number; done: number; failed: number };
-  trials_held?: string;
+  trials_held?: "limit" | "package" | "error";
   // the revision of the object it speaks of
   rev: number;
   by: string;
