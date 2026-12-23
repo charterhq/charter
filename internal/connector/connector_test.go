@@ -99,6 +99,7 @@ func TestOutcomes(t *testing.T) {
 		srv, got := fake(t, tc.status, `{"errorMessages":["no such person"],"errors":{}}`)
 		b := back(t, srv, map[string]integration.SystemFunction{"assign": assign})
 		_, err := b.Call(driver.AtMostOnce(context.Background()), "", "assign", json.RawMessage(`{"key":"OPS-1","who":"jane"}`))
+		srv.Close() // waits for the server: a cut connection comes back before what came is safe to read
 		var u driver.Unauthorized
 		if (err == nil) != tc.done || errors.Is(err, driver.ErrRefused) != tc.refused || errors.Is(err, driver.ErrNotSent) || errors.As(err, &u) && u.Unauthorized() != tc.u || len(*got) != 1 {
 			t.Errorf("%s: %v, %d requests", name, err, len(*got))
