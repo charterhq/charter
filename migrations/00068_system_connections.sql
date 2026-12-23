@@ -12,6 +12,7 @@ CREATE TABLE system_connections (
     owner_account uuid NOT NULL REFERENCES accounts (id),
     address       text NOT NULL DEFAULT '',      -- one of the addresses the platform names, '' without any
     fields        jsonb NOT NULL DEFAULT '{}',   -- the fields that are no secret
+    secrets       text[] NOT NULL DEFAULT '{}',  -- the names of those that are: their values are read by them
     key_rev       int NOT NULL DEFAULT 1,        -- +1 with every key: a session of an old key is closed
     acts_as       text NOT NULL DEFAULT '',      -- whose key it is, when the system tells
     -- revoked: the key and the agreement are gone, and the agent does not go back to an access of the file

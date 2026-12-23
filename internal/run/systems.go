@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/webhook"
 )
 
@@ -28,6 +29,8 @@ type SystemUse struct {
 	// Origins are, by the function a scenario acts with, where the key of its events comes from (KeyOrigin): what a
 	// change without asking may be about.
 	Origins map[string][]string
+	// Own are the systems the package describes itself.
+	Own integration.OwnSystems
 }
 
 // SystemState is a connection as a model sees it: states, never a key, an address of a server or an account.
@@ -104,8 +107,9 @@ func (e *Engine) SystemOwner(ctx context.Context, t webhook.Target) (SystemUse, 
 
 func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawMessage) ([]SystemUse, error) {
 	var p struct {
-		Scenarios   map[string]Scenario   `json:"scenarios"`
-		Connections map[string]Connection `json:"connections"`
+		Scenarios   map[string]Scenario    `json:"scenarios"`
+		Connections map[string]Connection  `json:"connections"`
+		Systems     integration.OwnSystems `json:"systems"`
 	}
 	if err := json.Unmarshal(stored, &p); err != nil {
 		return nil, err
@@ -124,6 +128,12 @@ func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawM
 		}
 	}
 	out := []SystemUse{}
+	use.Own = p.Systems
+	for _, n := range sortedNames(p.Systems) {
+		if !slices.ContainsFunc(open, func(y *integration.System) bool { return y.Name == n }) {
+			open = append(open, p.Systems[n])
+		}
+	}
 	for _, y := range open {
 		if fns := declared[y.Name]; len(fns) > 0 {
 			sort.Strings(fns)

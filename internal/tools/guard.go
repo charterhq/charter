@@ -233,7 +233,7 @@ func (g *Guard) ActsInShadow(ctx context.Context, s driver.ToolScope, tool strin
 		return false
 	}
 	ref, fn := integration.SplitTool(tool)
-	if g.snapshot().BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
+	if g.snapshotOf(s).BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
 		return false // a change of a connection waits for the live mode
 	}
 	v := g.snapshot().Visible(keyOf(ctx, s), ref, fn, path(s))
@@ -253,7 +253,7 @@ func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) erro
 	if nc := g.NotConfigured(); nc != nil {
 		return nc
 	}
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	if ref, fn := integration.SplitTool(tool); snap.BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
 		_, _, err := g.decideSystem(ctx, snap, s, tool)
 		return err
@@ -279,7 +279,7 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	if nc := g.NotConfigured(); nc != nil {
 		return nil, nc
 	}
-	if ref, fn := integration.SplitTool(tool); g.snapshot().BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
+	if ref, fn := integration.SplitTool(tool); g.snapshotOf(s).BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
 		return g.callSystem(ctx, s, tool, args)
 	} else if s.BeforeSend != nil {
 		// decided as a change by the connection of the owner, and there is none any more: no other key takes its place
@@ -292,7 +292,7 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 			return nil, fmt.Errorf("%w: registry not confirmed, try later", driver.ErrNotSent)
 		}
 	}
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	d, err := g.decide(ctx, snap, s, tool, true)
 	if err != nil {
 		return nil, err

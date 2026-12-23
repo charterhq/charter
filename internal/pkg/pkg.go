@@ -21,6 +21,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/eventmap"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -35,6 +36,8 @@ type Package struct {
 	Connections map[string]*Connection
 	// IntegrationFiles are the files of the integrations that lie in their own folders, by name.
 	IntegrationFiles map[string]string
+	// Systems are the systems the package describes itself (systems/<name>.yml): the core sends their requests.
+	Systems integration.OwnSystems
 	// Warnings are required fields this core does not enforce; they do not stop the package.
 	Warnings Problems
 	// Knowledge are the knowledge files of the package (knowledge/...) by path.

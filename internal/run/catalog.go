@@ -42,7 +42,10 @@ type Catalog struct {
 	Tools []string `json:"tools"`
 	// Systems are what an owner connects an agent to with a key of their own.
 	Systems []CatalogSystem `json:"systems"`
-	Agents  []CatalogAgent  `json:"agents"`
+	// OwnRead and OwnChange: a package may describe a system that is not here and read it, and change it.
+	OwnRead   bool           `json:"own_read"`
+	OwnChange bool           `json:"own_change"`
+	Agents    []CatalogAgent `json:"agents"`
 	// Flat lists for has in templates.
 	LaunchTypes []string `json:"launch_types"`
 	AgentNames  []string `json:"agent_names"`
@@ -214,6 +217,11 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 		return c, err
 	}
 	c.Systems = CatalogSystems(systems)
+	var may integration.Owners
+	if err := e.pool.QueryRow(ctx, `SELECT coalesce(owners, '{}') FROM integrations_state`).Scan(&may); err != nil {
+		return c, err
+	}
+	c.OwnRead, c.OwnChange = may.Enabled, may.Enabled && may.Changes
 	owners := area.owners
 	if owners == nil {
 		owners = []uuid.UUID{}
@@ -283,6 +291,15 @@ func catalogText(c Catalog) string {
 	fmt.Fprintf(&s, "- models: %s\n- data: %s\n", classes, strings.Join(c.DataClasses, ", "))
 	fmt.Fprintf(&s, "\n## Tools\n\n%s\n", orNone(c.Tools))
 	systemsText(&s, c.Systems)
+	s.WriteString("\n## Systems that are not here\n\n")
+	switch {
+	case c.OwnRead && c.OwnChange:
+		s.WriteString("An agent may read and change a system by the requests its package describes, when the system takes a key. Each change there waits for a person, always.\n")
+	case c.OwnRead:
+		s.WriteString("An agent may read a system its package describes, when the system takes a key. Changes there are closed in this installation.\n")
+	default:
+		s.WriteString("Closed in this installation: an agent works only with the tools and the systems above.\n")
+	}
 	s.WriteString("\n## Agents already working\n\n")
 	if len(c.Agents) == 0 {
 		s.WriteString("none\n")

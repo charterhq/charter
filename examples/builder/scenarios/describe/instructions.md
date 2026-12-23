@@ -97,6 +97,8 @@ Data without a way in – what no tool reads and the trigger does not bring – 
 
 Systems connected by an integration: `integration` holds the files the integration step wrote (`integrations/<name>/integration.yml` and `scripts/<function>.py`); Charter publishes them with the package and adds their functions to it. Do not copy or rewrite them, do not list them in `agent.yml`, and write no file with their paths. Give a scenario that reads the system its functions in `tools` as `script.<function>` (the names under `functions:` of `integration.yml`), and say in `instructions.md` when to call each. A scenario with them is level 2 or 3.
 
+A system by requests: `integration` may hold `systems/<name>.yml` – a system with functions that read and that change. Do not copy it. It is used as a system of the catalog is: `agent.yml` names it under `tools` as `{ref: <name>, functions: [...]}`, a scenario has the functions that read among its `tools` as `<name>.<function>`, the function that changes is its `spec.action`, `action_input` has exactly the arguments of its `input_schema`. A change there always waits for a person: `approval: {required: true}`, whatever the design says.
+
 ## The schemas
 
 - `input.schema.json` – what comes in, from `inputs` and `collects`: the fields the trigger delivers (an id, a text, a link), `"required"` for the ones that are always there.

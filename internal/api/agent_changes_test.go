@@ -23,6 +23,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/connector"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/eventmap"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -726,4 +727,107 @@ func testResolver(t *testing.T, names map[string]string) *net.Resolver {
 	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 		return (&net.Dialer{}).DialContext(ctx, "udp", pc.LocalAddr().String())
 	}}
+}
+
+// A system nobody but the package knows: the owner connects it in the same card, the agent reads and changes it, each
+// change by their word, whatever the package says. Another request under the same name stops until they look again.
+func TestOwnSystemChange(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	ctx := tenant.Background()
+	var mu sync.Mutex
+	var got []string
+	trackly := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		if r.Header.Get("X-Api-Key") != annaKey {
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		if r.Method != http.MethodGet {
+			mu.Lock()
+			got = append(got, r.Method+" "+r.URL.Path+" "+string(b))
+			mu.Unlock()
+		}
+		_, _ = io.WriteString(w, `{"id":"me"}`)
+	}))
+	defer trackly.Close()
+	*e.direct = func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
+		return connector.New(y, trackly.URL, h, trackly.Client())
+	}
+	e.systems.Resolver = testResolver(t, map[string]string{"trackly.example.com": "93.184.216.34"})
+	const doc = `title: Trackly
+auth: {fields: [{name: key, secret: true}], headers: [{name: X-Api-Key, value: "{key}"}]}
+check: {function: me, expect: "$.id"}
+functions:
+  me: {title: Whose key it is, effect: read, input_schema: {type: object, properties: {}}, request: {method: GET, path: /v2/me}}
+  set_owner: {title: Set the owner, effect: change, undo: true, target: issue_key, input_schema: {type: object, required: [issue_key], properties: {issue_key: {type: string}}}, request: {method: PATCH, path: "/v2/deals/{issue_key}", body: {seen: true}}}
+`
+	publish := func(version, body string) {
+		t.Helper()
+		y, bad := integration.ParseOwnSystem("trackly", []byte(body))
+		if len(bad) > 0 {
+			t.Fatal(bad)
+		}
+		p := run.Package{Scenarios: map[string]run.Scenario{"sort": {Name: "sort", Level: 3, ModelClass: "c", Autonomy: "act", Action: "trackly.set_owner", Triggers: []run.Trigger{{Type: "event", Source: "tickets"}}}},
+			Connections: map[string]run.Connection{"main": {Name: "main", Scenarios: []string{"sort"}, Status: run.ConnActive, Triggers: map[string]run.ConnectionTrigger{"tickets": {Receiver: "raw",
+				Event: &eventmap.Spec{Input: map[string]eventmap.Field{"issue_key": {Path: "$.issue.key"}}, ObjectKey: []eventmap.Part{{Path: "$.issue.key"}}}}}}},
+			Systems: integration.OwnSystems{"trackly": y}}
+		b, _ := json.Marshal(p)
+		if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "sorter", Team: "t", OwnerID: e.alice}, version, "sha", b); err != nil {
+			t.Fatal(err)
+		}
+	}
+	owners := func(v string) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `UPDATE integrations_state SET owners = $1, generation = generation + 1`, v); err != nil {
+			t.Fatal(err)
+		}
+		if err := e.live.Sync(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	publish("2.0.0", doc)
+	const own = "sorter/systems/trackly"
+	owners(`{"enabled":true}`)
+	if code, v, raw := e.do(t, "GET", own, "alice", nil); code != 200 || v.of("set_owner") != "forbidden:" || !strings.Contains(raw, `"own_address":true`) {
+		t.Fatalf("changes the installation did not open: %d %s", code, raw)
+	}
+	owners(`{"enabled":true,"changes":true}`)
+	code, v, raw := e.do(t, "PUT", own, "alice", map[string]any{"address": "https://trackly.example.com", "fields": map[string]string{"key": annaKey}})
+	if code != 200 || v.of("set_owner") != "needs_consent:" {
+		t.Fatalf("enter: %d %s", code, raw)
+	}
+	if code, x, _ := e.do(t, "POST", own+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"set_owner": map[string]any{"mode": "auto"}}}); code != 422 || x.Code != "auto_forbidden" {
+		t.Errorf("a system of a package goes by itself: %d %+v", code, x)
+	}
+	if code, _, raw := e.do(t, "POST", own+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"set_owner": map[string]any{}}}); code != 200 {
+		t.Fatalf("agree: %d %s", code, raw)
+	}
+	id := e.event(t, "OPS-1", origin)
+	w, fp := e.wait(t, id)
+	if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if st, text := e.done(t, id); st != "ok" || len(got) != 1 || got[0] != `PATCH /v2/deals/OPS-1 {"seen":true}` {
+		t.Fatalf("%s %s %v", st, text, got)
+	}
+	// the installation takes the right back between the word of the owner and the request
+	id = e.event(t, "OPS-1", origin)
+	w, fp = e.wait(t, id)
+	owners(`{"enabled":true}`)
+	if code, _ := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+		t.Fatal(code)
+	}
+	if st, _ := e.done(t, id); st == "ok" || len(got) != 1 {
+		t.Errorf("closed: %s %v", st, got)
+	}
+	owners(`{"enabled":true,"changes":true}`)
+	// the next version sends something else under the same name
+	publish("3.0.0", strings.Replace(doc, "PATCH", "DELETE", 1))
+	id = e.event(t, "OPS-1", origin)
+	if st, text := e.done(t, id); st == "ok" || !strings.Contains(text, "not what the owner") && !strings.Contains(text, "has not agreed") {
+		t.Errorf("another request goes by the old word: %s %s", st, text)
+	}
+	if len(got) != 1 {
+		t.Errorf("requests: %v", got)
+	}
 }

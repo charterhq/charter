@@ -66,6 +66,8 @@ type SystemConnection struct {
 	Owner   string
 	Address string
 	Fields  map[string]string
+	// Secrets are the names of the secret fields that were entered.
+	Secrets []string
 	KeyRev  int
 	ActsAs  string
 	State   string
@@ -174,7 +176,7 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 	if !ok || a.Effect != y.Functions[function].Effect {
 		return ReasonNeedsConsent
 	}
-	if d, ok := c.Seen[function]; ok && d != a.Digest {
+	if d, ok := y.Shown(function, c.Seen); ok && d != a.Digest {
 		return ReasonFunctionChanged
 	}
 	switch {
@@ -202,11 +204,10 @@ func (y *System) secretFields() []string {
 func (s *Snapshot) connectionRefs() []secret.Ref {
 	var out []secret.Ref
 	for _, c := range s.SystemConnections {
-		y := s.Systems[c.System]
-		if y == nil || c.State == ConnectionRevoked {
+		if c.State == ConnectionRevoked {
 			continue
 		}
-		for _, f := range y.secretFields() {
+		for _, f := range c.Secrets {
 			if r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, f)); err == nil {
 				out = append(out, r)
 			}
@@ -381,7 +382,7 @@ func loadSystemOrgs(ctx context.Context, q querier) (map[uuid.UUID]string, error
 }
 
 func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemConnection, error) {
-	rows, err := q.Query(ctx, `SELECT id::text, agent, org_id, coalesce(object_id::text, ''), system, owner_account::text, address, fields,
+	rows, err := q.Query(ctx, `SELECT id::text, agent, org_id, coalesce(object_id::text, ''), system, owner_account::text, address, fields, secrets,
 		key_rev, acts_as, state, functions, seen, draft FROM system_connections`)
 	if err != nil {
 		return nil, err
@@ -390,7 +391,7 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 	out := map[string]*SystemConnection{}
 	for rows.Next() {
 		c := &SystemConnection{}
-		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.KeyRev, &c.ActsAs, &c.State,
+		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.Secrets, &c.KeyRev, &c.ActsAs, &c.State,
 			&c.Functions, &c.Seen, &c.Draft); err != nil {
 			return nil, err
 		}

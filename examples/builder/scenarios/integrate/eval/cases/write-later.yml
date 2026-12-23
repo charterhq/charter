@@ -1,4 +1,6 @@
+# Changes of systems it does not know are closed in this installation: the agent reads there, and it is said.
 id: write-later
+catalog_file: catalog-read.md
 input:
   object:
     id: o1
@@ -11,5 +13,5 @@ checks:
   - {"path": "state_ops", "exists": true}
   - {"path": "state_ops", "matches": "integrations/crm/integration\\.yml"}
   - "No operation in state_ops has kind write, and no script in state_ops sends a POST, PUT, PATCH or DELETE request"
-  - "The unknowns.md file in state_ops names adding notes as coming in a later version"
-  - "The reply tells the person that the agent will read deals now and that adding notes comes later"
+  - "The unknowns.md file in state_ops names adding notes as something the agent does not do now"
+  - "The reply tells the person that the agent will read deals now and that it does not add notes yet"

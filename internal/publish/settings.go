@@ -528,7 +528,7 @@ func (p *Publisher) needs(ctx context.Context, q run.Querier, agent, conn string
 	}
 	enabled := slices.DeleteFunc(published.Scenarios, func(x integration.PublishedScenario) bool { return !slices.Contains(scenarios, x.Name) })
 	if snap := p.installation(ctx).Registry; snap != nil {
-		for _, n := range snap.LiveNeeds(access.AgentOf(ctx, agent), enabled) {
+		for _, n := range snap.With(published.Systems).LiveNeeds(access.AgentOf(ctx, agent), enabled) {
 			add(n.Kind, n.Function, n.Reason, n.Ask)
 		}
 	}

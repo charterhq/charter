@@ -78,6 +78,7 @@ type FileOwners struct {
 	Ports           []int    `yaml:"ports"`
 	AllowHTTP       bool     `yaml:"allow_http"`
 	GeneratedPool   string   `yaml:"generated_pool"`
+	Changes         bool     `yaml:"changes"`
 }
 
 // FileSkillSource is a skill source of the file: a git repository read over HTTP(S).

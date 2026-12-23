@@ -94,9 +94,18 @@ func TestCatalogSystems(t *testing.T) {
 	if c, err = eng.Catalog(ctx, access.ForAdmin(uuid.Nil)); err != nil || len(c.Systems) != 1 || len(c.Systems[0].Functions) != 4 {
 		t.Fatalf("catalog: %+v %v", c.Systems, err)
 	}
+	if text := run.CatalogText(c); !strings.Contains(text, "Closed in this installation: an agent works only") {
+		t.Errorf("systems of packages are not told closed:\n%s", text)
+	}
+	if _, err := pool.Exec(ctx, `UPDATE integrations_state SET owners = '{"enabled":true,"changes":true}'`); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = eng.Catalog(ctx, access.ForAdmin(uuid.Nil)); err != nil || !c.OwnRead || !c.OwnChange {
+		t.Fatalf("%+v %v", c, err)
+	}
 	b, _ := json.Marshal(c)
 	text := run.CatalogText(c)
-	for _, want := range []string{"### `tracker` – Tracker", "`tracker.get_issue` – Read an issue: reads", "`tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so",
+	for _, want := range []string{"Each change there waits for a person, always", "### `tracker` – Tracker", "`tracker.get_issue` – Read an issue: reads", "`tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so",
 		"`tracker.close_issue` – Close an issue: changes; always waits for a person", "`tracker.delete_issue` – Delete an issue: closed in this installation: people delete issues", "only a key is missing",
 		"  - `assignee` – the login of the person\n  - `issue_key` – the key of the issue\n"} {
 		if !strings.Contains(text, want) {

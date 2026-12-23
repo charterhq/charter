@@ -15,6 +15,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
 	"github.com/charterhq/charter/internal/tenant"
@@ -74,6 +75,8 @@ type runRow struct {
 	ReceivedAt time.Time
 	StartedAt  *time.Time
 	Scn        Scenario
+	// Systems are the systems the package of the version describes itself.
+	Systems    integration.OwnSystems
 	Identities map[string]string
 	// Params and Docs are what the run knows beyond its input: the scenario parameters for its
 	// connection and the knowledge files of the agent and the connection.
@@ -103,7 +106,7 @@ type runRow struct {
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	var r runRow
-	var env, scn, ids, conn []byte
+	var env, scn, ids, conn, own []byte
 	// the subject of the run's actions is read only when the points ask or events go out: the open
 	// build without subscribers spends no join on a step
 	subject, subjectJoin := `r.org_id, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
@@ -119,7 +122,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.cost_unknown, r.model, r.provider, r.finish_reason, r.error,
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
-		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb),
+		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb), v.package -> 'systems',
 		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0),
 		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage'),
 		       (SELECT coalesce(sum(octet_length(coalesce(b.input, '')) + octet_length(coalesce(b.output, ''))), 0)
@@ -142,7 +145,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
-		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn,
+		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own,
 		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
 		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
@@ -168,6 +171,11 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	}
 	if err := json.Unmarshal(scn, &r.Scn); err != nil {
 		return r, fmt.Errorf("decode scenario: %w", err)
+	}
+	if own != nil {
+		if err := json.Unmarshal(own, &r.Systems); err != nil {
+			return r, fmt.Errorf("decode systems: %w", err)
+		}
 	}
 	var c *Connection
 	if err := json.Unmarshal(conn, &c); err != nil {
@@ -1180,7 +1188,7 @@ func (e *Engine) toolHistory(ctx context.Context, r runRow, req *driver.StepRequ
 func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 	s := driver.ToolScope{RunID: r.ID.String(), State: string(r.State), StageSeq: r.StageSeq, Entry: r.StageEntry,
 		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Shadow: r.Env.Shadow, Initiator: r.Env.Initiator.ID,
-		Version: r.Version, Functions: r.Scn.Functions, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
+		Version: r.Version, Functions: r.Scn.Functions, Systems: r.Systems, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
 	if via == driver.ViaAction {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
 		if r.Env.KeySource != "" && r.Env.Trigger.Type == "event" && r.Env.Conversation == nil {

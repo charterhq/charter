@@ -290,7 +290,7 @@ func AgentAccess(ctx context.Context, q querier, agent string, now time.Time) (*
 	out := &AccessView{Agent: agent, Version: version, Scenarios: []ScenarioAccess{}, Grants: []GrantView{},
 		FallbackKey: []FallbackKeyView{}, Denials7d: []DenialView{}}
 	for _, s := range a.Scenarios {
-		out.Scenarios = append(out.Scenarios, scenarioAccess(snap, access.AgentOf(ctx, agent), s))
+		out.Scenarios = append(out.Scenarios, scenarioAccess(snap.With(a.Systems), access.AgentOf(ctx, agent), s))
 	}
 	for _, g := range snap.Access {
 		if g.Agent != agent || !access.AgentOf(ctx, agent).Default() {

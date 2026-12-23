@@ -188,8 +188,9 @@ func (s *Systems) synced(ctx context.Context) {
 }
 
 // system is the system of the target, open to the organization, or a refusal.
-func (s *Systems) system(ctx context.Context, name string) (*integration.System, error) {
-	y := s.Live().SystemOf(access.AgentOf(ctx, ""), name)
+func (s *Systems) system(ctx context.Context, t SystemTarget) (*integration.System, error) {
+	name := t.System
+	y := s.Live().With(t.Own).SystemOf(access.AgentOf(ctx, ""), name)
 	if y == nil {
 		return nil, refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s for this organization", name)
 	}
@@ -250,7 +251,7 @@ func (s *Systems) Kept(ctx context.Context, t SystemTarget, used []string) ([]Sy
 
 // Item is the connection of the target as its owner sees it, without a call to the system.
 func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) {
-	y, err := s.system(ctx, t.System)
+	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -292,7 +293,7 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 		} else if mine {
 			if a, ok := c.agreed(t)[n]; ok && a.Effect == f.Effect {
 				v.State, v.Mode, v.Recipient = "ok", a.Mode, a.Recipient
-				if d, ok := c.seen[n]; ok && d != a.Digest {
+				if d, ok := y.Shown(n, c.seen); ok && d != a.Digest {
 					v.State = StateChanged
 				}
 				if a.Mode == integration.ModeAuto && f.Recipient == nil && !slices.Equal(a.Origins, t.Origins[n]) {
@@ -344,7 +345,8 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 	var fns []fn
 	for _, n := range asked(y, t) {
 		if ok, _ := y.Allowed(n); ok {
-			fns = append(fns, fn{n, seen[n], y.Functions[n].Effect, y.AutoAllowed(n), t.Origins[n]})
+			d, _ := y.Shown(n, seen)
+			fns = append(fns, fn{n, d, y.Functions[n].Effect, y.AutoAllowed(n), t.Origins[n]})
 		}
 	}
 	b, _ := json.Marshal([]any{address, keyRev, fns})
@@ -355,7 +357,7 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 // Enter takes the key of the owner: it is proved by a call and only then kept, with what the server shows of
 // the functions. A key the system does not take changes nothing. The owner agrees to the functions after it.
 func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, address string, values map[string]string) (SystemItem, error) {
-	y, err := s.system(ctx, t.System)
+	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -408,13 +410,18 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	}
 	fields, _ := json.Marshal(plain)
 	seen, _ := json.Marshal(proved.digests)
+	names := make([]string, 0, len(secrets))
+	for n := range secrets {
+		names = append(names, n)
+	}
+	sort.Strings(names)
 	var id string
 	switch {
 	case prev != nil:
 		id = prev.id
 		_, err = tx.Exec(ctx, `UPDATE system_connections SET owner_account = $2, address = $3, fields = $4, acts_as = $5, state = 'ok', check_reason = '',
-			checked_at = now(), seen = $6, seen_at = now(), set_by = $7, set_at = now(), key_rev = key_rev + 1 WHERE id = $1`,
-			id, t.Owner, address, fields, proved.actsAs, seen, byAccount)
+			checked_at = now(), seen = $6, seen_at = now(), set_by = $7, set_at = now(), key_rev = key_rev + 1, secrets = $8 WHERE id = $1`,
+			id, t.Owner, address, fields, proved.actsAs, seen, byAccount, names)
 	default:
 		var object *uuid.UUID
 		agent := t.Agent
@@ -422,9 +429,9 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 			object, agent = &t.Object, ""
 		}
 		err = tx.QueryRow(ctx, `
-			INSERT INTO system_connections (agent, object_id, system, owner_account, address, fields, acts_as, state, checked_at, seen, seen_at, set_by)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, 'ok', now(), $8, now(), $9) RETURNING id::text`,
-			agent, object, y.Name, t.Owner, address, fields, proved.actsAs, seen, byAccount).Scan(&id)
+			INSERT INTO system_connections (agent, object_id, system, owner_account, address, fields, acts_as, state, checked_at, seen, seen_at, set_by, secrets)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'ok', now(), $8, now(), $9, $10) RETURNING id::text`,
+			agent, object, y.Name, t.Owner, address, fields, proved.actsAs, seen, byAccount, names).Scan(&id)
 	}
 	if err != nil {
 		return SystemItem{}, err
@@ -689,7 +696,7 @@ func (s *Systems) values(ctx context.Context, y *integration.System, t SystemTar
 
 // Recheck proves the kept key again and learns what the server shows now.
 func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (SystemItem, error) {
-	y, err := s.system(ctx, t.System)
+	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -726,7 +733,7 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 // what they were shown; the server is asked again, and an agreement is never to something they did not see.
 // Functions left out are not agreed to.
 func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, digest string, choices map[string]Choice) (SystemItem, error) {
-	y, err := s.system(ctx, t.System)
+	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}

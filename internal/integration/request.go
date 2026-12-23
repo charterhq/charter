@@ -249,6 +249,16 @@ func functionDigest(name string, f SystemFunction, input json.RawMessage) string
 	return FunctionDigest(name+" "+string(r), f.Effect, input)
 }
 
+// Shown is the digest of a function as it is now: of one the core sends the request of, by its description; of one of a
+// server, what the server showed last. ok is false when nobody has seen it.
+func (s *System) Shown(name string, seen map[string]string) (digest string, ok bool) {
+	if f := s.Functions[name]; f.Request != nil {
+		return functionDigest(name, f, f.Schema), true
+	}
+	digest, ok = seen[name]
+	return digest, ok
+}
+
 // DigestOf is the digest of a function of the system by the schema its server shows.
 func (s *System) DigestOf(name string, input json.RawMessage) string {
 	return functionDigest(name, s.Functions[name], input)

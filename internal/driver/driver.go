@@ -340,6 +340,8 @@ type ToolScope struct {
 	TrialOwner string
 	// TrialObject is that draft: it has connections to systems of its own; "" – those of the agent.
 	TrialObject string
+	// Systems are the systems the version of the package describes itself.
+	Systems ScopeSystems
 	// Target is the key of the object of the event the run started by, TargetSource where that key came from
 	// (tools.ActionNeed); "" – the caller named it or there is no event.
 	Target, TargetSource string
@@ -355,6 +357,9 @@ type ToolScope struct {
 	// a run keeps (CHARTER_RUN_SOURCES_MAX_BYTES).
 	ReadsMax int
 }
+
+// ScopeSystems are systems of a package as the tools port knows them (integration.OwnSystems).
+type ScopeSystems interface{ ScopeSystems() }
 
 // ScriptFunction is a package script the model calls as a function script.<Name>: what a runner needs
 // to run it, copied into the version when it is published.

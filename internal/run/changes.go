@@ -253,17 +253,12 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		} else if lost {
 			return changed("the connection is no longer live")
 		}
-		var spec []byte
-		err := tx.QueryRow(ctx, `SELECT spec FROM integration_systems WHERE name = $1 FOR SHARE`, ch.System).Scan(&spec)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return changed("the installation has no system " + ch.System + " any more")
-		}
+		y, err := e.systemNow(ctx, tx, r, ch.System)
 		if err != nil {
 			return err
 		}
-		var y integration.System
-		if err := json.Unmarshal(spec, &y); err != nil {
-			return err
+		if y == nil {
+			return changed("the installation has no system " + ch.System + " any more")
 		}
 		if ok, _ := y.Allowed(ch.Function); !ok || !y.OpenTo(slug) || y.Functions[ch.Function].Effect != integration.EffectChange {
 			return changed("the installation closed the function")
@@ -335,6 +330,32 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		return fmt.Errorf("%w: the change is not marked: %w", driver.ErrNotSent, err)
 	}
 	return err
+}
+
+// systemNow is the system of a change as it is described now: of the installation, its row locked, or of the package
+// of the run, within what the installation lets owners do. nil – there is none.
+func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string) (*integration.System, error) {
+	var spec []byte
+	err := tx.QueryRow(ctx, `SELECT spec FROM integration_systems WHERE name = $1 FOR SHARE`, name).Scan(&spec)
+	if err == nil {
+		var y integration.System
+		return &y, json.Unmarshal(spec, &y)
+	}
+	if !errors.Is(err, pgx.ErrNoRows) || r.Systems[name] == nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		return nil, err
+	}
+	var owners []byte
+	if err := tx.QueryRow(ctx, `SELECT coalesce(owners, '{}') FROM integrations_state`).Scan(&owners); err != nil {
+		return nil, err
+	}
+	snap := &integration.Snapshot{}
+	if err := json.Unmarshal(owners, &snap.Owners); err != nil {
+		return nil, err
+	}
+	return snap.With(r.Systems).Systems[name], nil
 }
 
 // unmark takes back the mark of a change that never left.

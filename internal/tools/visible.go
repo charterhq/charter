@@ -49,7 +49,7 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 	if nc := g.NotConfigured(); nc != nil {
 		return driver.ToolList{}, nc
 	}
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	type listed struct {
 		defs []driver.ToolDef
 		err  error

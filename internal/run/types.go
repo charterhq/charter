@@ -15,6 +15,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/eventmap"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/telemetry"
 )
 
@@ -273,6 +274,8 @@ type Package struct {
 	// Skills are the skills of the version, for people reading its runs; their text is in the
 	// instructions of the scenarios.
 	Skills []SkillInfo `json:"skills,omitempty"`
+	// Systems are what the package describes itself.
+	Systems integration.OwnSystems `json:"systems,omitempty"`
 	// Object is the business object of an agent with memory: object.
 	Object *ObjectSpec `json:"object,omitempty"`
 	// Connections are the teams that use the agent. A package without connections is from before

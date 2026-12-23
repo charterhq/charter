@@ -35,7 +35,7 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 		return nil, nil
 	}
 	ref, fn := integration.SplitTool(tool)
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	if !snap.BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
 		return nil, nil
 	}
@@ -96,7 +96,7 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 		g.cfg.Log.Warn("integrations registry not confirmed before a change of a system", "run_id", s.RunID, "err", err)
 		return nil, later("the connection cannot be checked now")
 	}
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	n, err := g.ActionNeed(ctx, s, tool, args)
 	if err != nil {
 		return nil, err

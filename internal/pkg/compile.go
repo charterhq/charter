@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -21,11 +22,13 @@ type Stored struct {
 	Object *run.ObjectSpec `json:"object,omitempty"`
 	// Skills are the skills of the version; their text is in the instructions of the scenarios.
 	Skills []run.SkillInfo `json:"skills,omitempty"`
+	// Systems are what the package describes itself, by name.
+	Systems integration.OwnSystems `json:"systems,omitempty"`
 }
 
 // Compile turns a validated package into the stored form.
 func Compile(p *Package) (json.RawMessage, error) {
-	st := Stored{Agent: p.Agent, Persona: p.Persona, Scenarios: map[string]run.Scenario{}, Skills: SkillInfos(p.SkillFiles)}
+	st := Stored{Agent: p.Agent, Persona: p.Persona, Scenarios: map[string]run.Scenario{}, Skills: SkillInfos(p.SkillFiles), Systems: p.Systems}
 	skills := skillsSection(p.SkillFiles)
 	if o := p.Agent.Spec.Object; o != nil {
 		st.Object = &run.ObjectSpec{Schema: string(p.ObjectSchema), Opener: p.ObjectOpener, Labels: o.Labels}

@@ -39,6 +39,12 @@ type Budget interface{ Take(id string) bool }
 // server of the system.
 const idleClient = 5 * time.Minute
 
+// snapshotOf is the registry as the scope sees it: with the systems the package of its version describes.
+func (g *Guard) snapshotOf(s driver.ToolScope) *integration.Snapshot {
+	own, _ := s.Systems.(integration.OwnSystems)
+	return g.snapshot().With(own)
+}
+
 // systemProblem says why a function of a connection may not be called now; "" – it may. Its words go to the
 // model: what is missing and who can help, never an address or a key.
 func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) (*integration.System, *integration.SystemConnection, string, string) {
@@ -191,7 +197,7 @@ func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string,
 		g.cfg.Log.Warn("integrations registry not confirmed before a call of a system", "run_id", s.RunID, "err", err)
 		return nil, &driver.ToolError{Text: "the connection cannot be checked now, try later"}
 	}
-	snap := g.snapshot()
+	snap := g.snapshotOf(s)
 	sys, c, err := g.decideSystem(ctx, snap, s, tool)
 	if err != nil {
 		return nil, soft(err)

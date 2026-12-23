@@ -46,6 +46,8 @@ type systemEnv struct {
 	live       *integration.Live
 	alice, bob uuid.UUID
 	ch         *stub.Channel
+	// direct dials a system the core reaches itself.
+	direct *tools.SystemFactory
 }
 
 func newSystemEnv(t *testing.T, more string) systemEnv {
@@ -69,7 +71,8 @@ func newSystemEnvWith(t *testing.T, more, status string, model *stub.Model, back
 			t.Fatal(err)
 		}
 	}
-	e := systemEnv{alice: alice, bob: bob}
+	e := systemEnv{alice: alice, bob: bob, direct: new(tools.SystemFactory)}
+	direct := e.direct
 	schema := map[string]any{"type": "object", "properties": map[string]any{"issue_key": map[string]any{"type": "string"}}}
 	e.srv = testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami", "get_channel"}, Mutating: []string{"assign_issue", "delete_issue", "post_message"}, Header: "X-Tracker-Token",
 		Keys:    map[string]string{"anna": annaKey, "boris": borisKey},
@@ -109,7 +112,10 @@ systems:
 	if e.live, err = integration.NewLive(ctx, pool, store, nil); err != nil {
 		t.Fatal(err)
 	}
-	dial := func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
+	dial := func(y *integration.System, address string, h map[string]string) (tools.Backend, error) {
+		if y.URL == "" {
+			return (*direct)(y, address, h)
+		}
 		b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
 		if err != nil || back == nil {
 			return b, err

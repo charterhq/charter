@@ -15,6 +15,8 @@ type PublishedAgent struct {
 	Name      string
 	Version   string
 	Scenarios []PublishedScenario
+	// Systems are what the package describes itself.
+	Systems OwnSystems
 }
 
 // PublishedScenario is what a scenario declares: tools for the model, an action, and whether the
@@ -66,11 +68,12 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 				Integration string `json:"integration"`
 			} `json:"functions"`
 		} `json:"scenarios"`
+		Systems OwnSystems `json:"systems"`
 	}
 	if err := json.Unmarshal(pkg, &p); err != nil {
 		return PublishedAgent{}, err
 	}
-	a := PublishedAgent{Name: name, Version: version}
+	a := PublishedAgent{Name: name, Version: version, Systems: p.Systems}
 	for n, s := range p.Scenarios {
 		ps := PublishedScenario{Name: n, Tools: s.Tools, Action: s.Action, Autonomy: s.Autonomy,
 			Approval: len(s.Approval) > 0 && string(s.Approval) != "null"}

@@ -307,6 +307,8 @@ type Owners struct {
 	Ports           []int    `json:"ports,omitempty"`
 	AllowHTTP       bool     `json:"allow_http,omitempty"`
 	GeneratedPool   string   `json:"generated_pool,omitempty"`
+	// Changes: agents may change systems their packages describe themselves, each time by the word of the owner.
+	Changes bool `json:"changes,omitempty"`
 }
 
 // HostAllowed says whether owners may enter an access to the host: deny wins over allow, an empty

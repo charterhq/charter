@@ -352,7 +352,7 @@ func (e *Engine) try(ctx context.Context, id uuid.UUID, r TrialRequest) (EvalRes
 			return res, "", place, err
 		}
 	}
-	opts := EvalOptions{ObjectSchema: schema, Version: "trial:" + id.String(), area: &catalogArea{org: tenant.Org(ctx), owners: []uuid.UUID{owner}}}
+	opts := EvalOptions{ObjectSchema: schema, Version: "trial:" + id.String(), area: &catalogArea{org: tenant.Org(ctx), owners: []uuid.UUID{owner}}, Systems: p.Systems}
 	if r.Object != uuid.Nil {
 		opts.TrialOwner, opts.TrialObject = owner.String(), r.Object.String()
 	}

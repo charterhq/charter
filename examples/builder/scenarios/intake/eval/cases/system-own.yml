@@ -1,0 +1,22 @@
+# A system the installation does not know, and it lets agents change such systems: only the documentation is missing.
+id: system-own
+catalog_file: catalog-own.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Every morning the agent reads the letters of my open deals in Pipelane, works out from what the customer wrote what to do next, and adds it to the deal as a note. I look at each note before it goes in. Today I reread the letters by hand, an hour a day. Pipelane has an API, keys are made in its settings"}
+  history:
+    - {"role": "agent", "text": "Hi! Tell me about the last time you had to do this work by hand."}
+  object:
+    id: "o1"
+    title: "New agent"
+    stage: "request"
+    rev: 0
+    actions:
+      - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
+      - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
+      - {scenario: describe, label: Build the package, ran: 0, running: false, stale: false, problems: ["run \"Design critic\" first"]}
+      - {scenario: conform, label: Check the package, ran: 0, running: false, stale: false, problems: ["the package is not built yet"]}
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "The reply asks for the documentation of the interface of Pipelane: a link, a text or a file"

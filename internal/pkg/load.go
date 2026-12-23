@@ -81,6 +81,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 		return nil, ps
 	}
 	loadIntegrationFiles(fsys, p, &ps)
+	loadSystems(fsys, p, &ps)
 	a := p.Agent.Spec
 
 	if b, err := fs.ReadFile(fsys, a.Persona); err != nil {

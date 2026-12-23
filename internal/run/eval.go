@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
@@ -34,6 +35,8 @@ type EvalOptions struct {
 	TrialOwner string
 	// TrialObject is driver.ToolScope.TrialObject: that draft.
 	TrialObject string
+	// Systems are the systems the package describes itself.
+	Systems integration.OwnSystems
 	// OnScript hears every call of a package script the model makes: an evaluation has no journal, the
 	// caller keeps the trace (the audit).
 	OnScript func(ctx context.Context, f driver.ScriptFunction)
@@ -106,7 +109,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			version = "eval"
 		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject})
+			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject, Systems: opts.Systems})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}
