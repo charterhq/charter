@@ -1,0 +1,97 @@
+/* The scene of a lesson. One accent – the wire, the reach of the agent; amber only while a person is waited for. */
+.learn { --wire: var(--tone-sky); }
+.learn-head { min-height: 132px; padding-top: 12px; }
+
+.learn-scene {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 430px) minmax(0, 430px);
+  justify-content: space-between;
+  align-items: start;
+  min-height: 560px;
+  margin: 20px 0 24px;
+}
+.learn-wires { position: absolute; inset: 0; overflow: visible; pointer-events: none; }
+.learn-wire-base { fill: none; stroke: var(--border-strong); stroke-width: 1.5; stroke-dasharray: 2 6; stroke-linecap: round; transition: opacity 400ms ease 250ms; }
+.learn-wire { fill: none; stroke: var(--wire); stroke-width: 2.5; stroke-linecap: round; stroke-dasharray: 1 1; stroke-dashoffset: 1; opacity: 0; }
+.learn-plug { fill: var(--wire); stroke: var(--background); stroke-width: 2.5; opacity: 0; }
+
+/* the talk */
+.learn-talk { position: relative; z-index: 2; display: flex; flex-direction: column; align-items: flex-start; }
+.learn-cube { width: 164px; height: 164px; margin: -10px 0 0 -14px; }
+/* the key is carried over the locks */
+.learn-scene[data-step="2"] .learn-talk { z-index: 5; }
+.learn-slot { position: relative; width: 100%; min-height: 280px; padding-top: 18px; }
+.learn-bubble { max-width: 340px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; background: var(--card); font-size: 15px; line-height: 1.45; text-align: left; }
+.learn-bubble-mine { border-color: transparent; border-radius: 14px 14px 4px 14px; background: var(--primary); color: var(--primary-foreground); }
+
+/* the systems */
+.learn-systems { position: relative; z-index: 1; display: grid; gap: 16px; padding-top: 18px; }
+.learn-system { position: relative; border: 1px solid var(--border); border-radius: 12px; background: var(--card); box-shadow: var(--elevation-panel); transition: opacity 400ms ease; }
+.learn-system[data-far] { opacity: 0.45; }
+.learn-system-body { display: block; width: 100%; padding: 14px 16px 14px 30px; border-radius: inherit; text-align: left; }
+button.learn-system-body { cursor: pointer; }
+.learn-ticket { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); font-size: 13px; transition: box-shadow 200ms ease; }
+.learn-ticket[data-hot] { box-shadow: 0 0 0 1.5px var(--wire); }
+/* the list of actions unfolds from the entrance that brought it */
+.learn-fns { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 480ms cubic-bezier(0.23, 1, 0.32, 1), opacity 300ms ease; }
+.learn-fns[data-open] { grid-template-rows: 1fr; opacity: 1; }
+.learn-fns > span { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 1px; min-height: 0; overflow: hidden; }
+.learn-fn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted-foreground); font-size: 12.5px; transition: background 200ms ease, color 200ms ease, border-color 200ms ease; }
+.learn-fns > span::before { content: ""; flex: 0 0 100%; height: 4px; }
+.learn-fn[data-hot] { border-color: var(--wire); background: color-mix(in oklab, var(--wire), transparent 82%); color: var(--foreground); }
+
+/* the entrance: of its own shape at first, the same round one after MCP */
+.learn-socket { position: absolute; top: 14px; left: -17px; z-index: 2; width: 34px; height: 34px; transform-style: preserve-3d; transition: transform 520ms cubic-bezier(0.23, 1, 0.32, 1); }
+.learn-socket > span { position: absolute; inset: 0; display: grid; place-items: center; border: 1px solid var(--border-strong); border-radius: 9px; background: var(--card); backface-visibility: hidden; }
+.learn-socket svg { fill: var(--background); stroke: var(--faint); stroke-width: 1.4; stroke-linejoin: round; }
+.learn-socket[data-mcp] { transform: rotateY(180deg); }
+.learn-socket > .learn-socket-new { transform: rotateY(180deg); border-color: color-mix(in oklab, var(--wire), var(--border-strong) 40%); }
+.learn-socket-new::after { content: ""; width: 14px; height: 14px; border: 2px solid var(--wire); border-radius: 50%; background: var(--background); }
+
+/* the lock on the wire */
+.learn-lock-at { position: absolute; z-index: 3; width: 0; height: 0; }
+.learn-lock { position: absolute; left: -17px; top: -17px; display: grid; place-items: center; width: 34px; height: 34px; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--popover); color: var(--muted-foreground); opacity: 0; scale: 0.9; transition: opacity 250ms ease, scale 350ms cubic-bezier(0.23, 1, 0.32, 1), background 250ms ease, color 250ms ease, border-color 250ms ease; }
+.learn-lock[data-shown] { opacity: 1; scale: 1; }
+.learn-lock[data-open] { border-color: var(--wire); background: color-mix(in oklab, var(--wire), var(--background) 78%); color: var(--wire); }
+.learn-lock[data-gate] { border-color: var(--warning); background: color-mix(in oklab, var(--warning), var(--background) 78%); color: var(--warning); scale: 1.18; }
+.learn-lock[data-want] { border-color: var(--wire); color: var(--foreground); }
+.learn-lock[data-wrong] { animation: learn-no 400ms ease; }
+@keyframes learn-no { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
+
+.learn-key { position: relative; z-index: 6; display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 16px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 500; cursor: grab; touch-action: none; }
+
+.learn-capsule-at { position: absolute; top: 0; left: 0; z-index: 4; }
+.learn-capsule { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--wire); color: var(--background); font-size: 13px; font-weight: 500; white-space: nowrap; box-shadow: var(--elevation-raised); }
+.learn-capsule[data-kind="answer"] { background: var(--foreground); }
+
+.learn-touch:focus-visible, .learn-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
+@media (hover: hover) { button.learn-system-body:hover:not(:disabled) { background: var(--accent); } }
+
+/* what to do now */
+.learn-todo { position: absolute; left: 50%; bottom: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; translate: -50% 0; transition: opacity 250ms ease; }
+.learn-todo i { width: 7px; height: 7px; border-radius: 50%; background: var(--wire); }
+.learn-todo[data-hidden] { opacity: 0; }
+
+.learn-dot { display: grid; place-items: center; width: 28px; height: 40px; }
+.learn-dot i { width: 18px; height: 4px; border-radius: 2px; background: var(--border-strong); transition: background 250ms ease; }
+.learn-dot i[data-on="true"] { background: var(--muted-foreground); }
+.learn-dot i[data-now="true"] { background: var(--wire); }
+
+.learn-landing { max-width: 760px; width: 100%; padding: 28px 0 40px; }
+
+@media (max-width: 807px) {
+  .learn-head { min-height: 176px; }
+  .learn-scene { grid-template-columns: minmax(0, 1fr); align-content: start; gap: 4px; min-height: 0; padding-bottom: 40px; }
+  .learn-talk { flex-direction: row; gap: 12px; padding-left: 20px; }
+  .learn-cube { flex: none; width: 84px; height: 84px; margin: 0; }
+  .learn-lock { left: -14px; top: -14px; width: 28px; height: 28px; }
+  .learn-slot { flex: 1; min-width: 0; min-height: 168px; padding-top: 8px; }
+  .learn-systems { gap: 44px; padding: 34px 0 0 52px; }
+  .learn-system-body { padding: 12px 12px 12px 26px; }
+  .learn-ticket { flex-wrap: wrap; }
+  .learn-who { flex: 0 0 100%; text-align: right; }
+  .learn-scene[data-gate] .learn-systems { padding-top: 88px; }
+  .learn-todo { top: -34px; bottom: auto; left: 0; translate: none; }
+  .learn-dot { width: 22px; }
+}

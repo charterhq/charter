@@ -1,0 +1,45 @@
+{
+  "title": "How an agent differs from a chat",
+  "lead": "A plain chat writes what to do. An agent does it: calls tools, looks at the result and stops where the decision is yours.",
+  "cover": "Agent",
+  "summary": "A plain chat returns a text and leaves the actions to a person. An agent acts itself: it picks a tool, looks at the result and decides what to do next, within the limits you set.",
+  "chapters": [
+    {
+      "title": "One task",
+      "text": "A customer writes to support: I can't sign in to my account. This one task shows the difference between a chat and an agent."
+    },
+    {
+      "title": "A plain chat writes what to do",
+      "text": "A chat gets a question and returns a text. The advice may be exact: open the ticket, check the account, look at the sign-in attempts, write to the customer."
+    },
+    {
+      "title": "Checking the systems is up to you",
+      "text": "A plain chat has no access to your systems. A person does every item of the list and carries what they found back to the chat if they need more advice."
+    },
+    {
+      "title": "An agent is given the task itself",
+      "text": "An agent gets a goal, tools and limits. The goal: the customer can sign in again. The tools: the same four systems. The limit: change access only when allowed."
+    },
+    {
+      "title": "A step, its result, the next step",
+      "text": "The model picks an action, a system does it, and the answer comes back to the model, which decides what to do next. This loop is what sets an agent apart from a single answer."
+    },
+    {
+      "title": "The result steers the work",
+      "text": "The account is locked after five wrong passwords. So the agent checks whether somebody was guessing the password, and only then offers to unlock it."
+    },
+    {
+      "title": "Before a change it waits for you",
+      "text": "Unlocking changes the customer's access. By its limit the agent stops, shows what it is about to do and waits for a decision."
+    },
+    {
+      "title": "The steps stay in the journal",
+      "text": "The customer is in, and the journal shows what the agent opened, what it learned and who allowed the change. The work can be checked by these records."
+    },
+    {
+      "title": "What an agent is",
+      "text": "An agent is a model with a goal, tools and limits. If one answer solves the task, a chat is enough. An agent is for work of several steps in different systems, where each step depends on the one before."
+    }
+  ],
+  "links": []
+}

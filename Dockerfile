@@ -5,6 +5,7 @@ ARG NPM_REGISTRY=https://registry.npmjs.org/
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund --registry="${NPM_REGISTRY}"
 COPY web/ ./
+COPY learn/ ../learn/
 RUN mkdir -p ../internal/webui/dist && npm run build
 
 FROM golang:1.27 AS build

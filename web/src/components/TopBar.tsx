@@ -1,4 +1,4 @@
-import { Moon, Sun, TriangleAlert } from "lucide-react";
+import { Moon, Search, Sun, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
 import { Boat } from "./Mascot";
 import { UserMenu, type Prefs } from "./UserMenu";
@@ -10,15 +10,15 @@ import { cn } from "@/lib/utils";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export type View = "builder" | "agents" | "journal" | "analytics" | "settings" | "accounts";
+export type View = "builder" | "agents" | "journal" | "analytics" | "learn" | "settings" | "accounts";
 
-const NAV: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
+const NAV: View[] = ["builder", "agents", "journal", "analytics", "learn", "settings", "accounts"];
 // what only the platform sees
 const PLATFORM_VIEWS: View[] = ["accounts"];
 const navLabel = (t: Messages, v: View) => t.nav[v];
 
-// Below sm the sections do not fit next to the logo and move into the avatar menu.
-const narrowQuery = typeof window !== "undefined" ? window.matchMedia("(max-width: 639px)") : null;
+// Below lg the sections do not fit between the logo and the search and move into the avatar menu.
+const narrowQuery = typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)") : null;
 const useNarrow = () =>
   useSyncExternalStore(
     (f) => {
@@ -73,9 +73,9 @@ export function TopBar(
         </div>
         {props.signedIn && <OrgSwitcher />}
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
-        {props.signedIn && <span className="min-w-0 truncate text-[15px] font-semibold sm:hidden">{navLabel(t, props.view)}</span>}
+        {props.signedIn && <span className="min-w-0 truncate text-[15px] font-semibold lg:hidden">{navLabel(t, props.view)}</span>}
         {props.signedIn && (
-          <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 sm:ml-2 sm:flex">
+          <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 lg:ml-2 lg:flex">
             {pill && (
               <span
                 aria-hidden
@@ -104,9 +104,11 @@ export function TopBar(
         {props.signedIn && (
           <button
             onClick={props.onPalette}
-            className="ml-auto hidden min-w-56 items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] text-faint hover:border-border-strong sm:flex"
+            className="ml-auto hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] text-faint hover:border-border-strong sm:flex sm:max-lg:min-w-56 xl:min-w-56"
+            aria-label={t.nav.search}
           >
-            {t.nav.search}
+            <Search size={14} aria-hidden className="lg:max-xl:block hidden" />
+            <span className="lg:max-xl:hidden">{t.nav.search}</span>
             <kbd className="ml-auto rounded border border-border-strong px-1.5 font-mono text-[12px] text-muted-foreground">
               {isMac ? "⌘K" : "Ctrl\u00a0K"}
             </kbd>

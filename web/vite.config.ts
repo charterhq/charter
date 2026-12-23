@@ -33,6 +33,8 @@ export default defineConfig({
   resolve: { alias: { "@": fileURLToPath(new URL("./src", import.meta.url)) } },
   build: { outDir, emptyOutDir: true },
   server: {
+    // the lessons lie beside web/
+    fs: { allow: [".."] },
     // In development the API goes to a local agentd.
     proxy: { "/v1": process.env.CHARTER_DEV_API ?? "http://localhost:8080" },
   },

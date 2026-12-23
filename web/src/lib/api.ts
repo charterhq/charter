@@ -64,6 +64,8 @@ export type Me = {
   organizations: Org[];
   organization: { id: string; name: string; slug?: string; role: string | null } | null;
   role: "admin" | "member" | null;
+  // where the films of the lessons are; empty – they are off
+  learn_media?: string;
 };
 
 // AccountRow is an account in the list of the platform (GET /v1/accounts): idle_days is null for the

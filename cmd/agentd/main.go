@@ -361,7 +361,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		defer journalPool.Close()
-		apiSrv := &api.Server{PublicURL: config.Env("CHARTER_PUBLIC_URL"), Points: points, Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
+		learn, err := config.LearnMedia()
+		if err != nil {
+			return err
+		}
+		apiSrv := &api.Server{PublicURL: config.Env("CHARTER_PUBLIC_URL"), LearnMedia: learn, Points: points, Pool: pool, Engine: eng, Tokens: tokens, Values: values, Skills: &skills.Resolver{Pool: pool, Store: vault},
 			Journal: journal.New(journalPool, journal.Options{RescueAfter: eng.RescueAfter(), RetentionDays: retention,
 				Masker: masker, MaxBody: jcfg.MaxBody}),
 			Platform: config.Platform(), Formats: drv.Formats, Callbacks: callbacks,

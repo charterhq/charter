@@ -83,6 +83,8 @@ export type Draft = {
   me?: string;
   // the full name and the email the provider gives, if any
   meName?: string;
+  // where the films of the lessons are (GET /v1/me); empty – they are off
+  learnMedia?: string;
   meEmail?: string;
   // the platform team sees the journal of every run
   platform?: boolean;
@@ -191,7 +193,7 @@ const empty: Draft = {
 
 // fresh is an empty screen for the same person: nothing of the last draft stays but who they are and the list.
 const fresh = (): Draft => ({
-  ...empty, me: state.me, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg,
+  ...empty, me: state.me, learnMedia: state.learnMedia, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg,
   builder: state.builder, drafts: state.drafts, talks: state.talks, next: state.next, agents: state.agents, places: state.places,
 });
 
@@ -430,7 +432,7 @@ async function start() {
     setOrgs(me.organizations ?? [], me.organization?.id);
     const current = me.organizations?.find((o) => o.id === orgId());
     const noOrg = me.kind === "person" && !current;
-    draft.set({ me: me.person, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform,
+    draft.set({ me: me.person, learnMedia: me.learn_media, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform,
       admin: current ? current.role === "admin" : me.role === "admin", noOrg });
     if (noOrg) {
       draft.set({ status: "empty" });

@@ -8,7 +8,7 @@ import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
 import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
-import { Activity, BarChart3, Boxes, Gauge, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
+import { Activity, BarChart3, Boxes, Gauge, GraduationCap, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { openProfile } from "./lib/profile-dialog";
 import { openDraft } from "./lib/nav";
@@ -18,7 +18,7 @@ import { boot, draft, followAddress, newAgent, newAgentSaying, useDraft } from "
 import { useAgentDialog } from "./lib/agent-dialog";
 import { replaceParams, useSearch } from "./lib/url";
 
-const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "settings", "accounts"];
+const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "learn", "settings", "accounts"];
 
 // The chat with agents and the palette load after the first screen.
 // The chat's code starts loading with the app, alongside the draft, so it is ready when the draft is.
@@ -39,6 +39,10 @@ const AgentDialogHost = lazy(() => import("./components/agents/AgentDialogHost")
 type JournalView = typeof import("./components/journal/Journal").default;
 let Journal: JournalView | undefined;
 let journalCode: Promise<unknown> | undefined;
+type LearnView = typeof import("./components/learn/Learn").default;
+let Learn: LearnView | undefined;
+let learnCode: Promise<unknown> | undefined;
+const loadLearn = () => (learnCode ??= import("./components/learn/Learn").then((m) => (Learn = m.default)));
 const loadJournal = () => (journalCode ??= import("./components/journal/Journal").then((m) => (Journal = m.default)));
 // The accounts are the platform's too, loaded the same way.
 type AccountsView = typeof import("./components/Installation").default;
@@ -154,12 +158,14 @@ export default function App() {
   const [, chatLoaded] = useState(!!Chat);
   useEffect(() => void chatCode.then(() => chatLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
+  const [, learnLoaded] = useState(!!Learn);
   const [, accountsLoaded] = useState(!!Accounts);
   const [, entitlementsLoaded] = useState(!!EntitlementsScreen);
   const [, agentsLoaded] = useState(!!Agents);
   // the journal is every account's: the runs of its agents; the accounts are the platform's
   useEffect(() => {
     if (d.me) void loadJournal().then(() => journalLoaded(true));
+    if (d.me) void loadLearn().then(() => learnLoaded(true));
     if (d.me) void loadAgents().then(() => agentsLoaded(true));
   }, [d.me]);
   useEffect(() => {
@@ -242,6 +248,7 @@ export default function App() {
     { id: "go:agents", group: goTo, title: t.palette.agents, icon: tile(<Boxes />), run: () => setView("agents") },
     { id: "go:journal", group: goTo, title: t.palette.journal, icon: tile(<Activity />), run: () => setView("journal") },
     { id: "go:analytics", group: goTo, title: t.palette.analytics, icon: tile(<BarChart3 />), run: () => setView("analytics") },
+    { id: "go:learn", group: goTo, title: t.palette.learn, icon: tile(<GraduationCap />), run: () => setView("learn") },
     { id: "go:settings", group: goTo, title: t.palette.settings, icon: tile(<Settings />), run: () => setView("settings") },
     ...(d.platform ? [{ id: "go:accounts", group: goTo, title: t.palette.accounts, icon: tile(<Users />), run: () => setView("accounts") }] : []),
     {
@@ -309,6 +316,8 @@ export default function App() {
           Agents ? <Agents /> : <Loading />
         ) : view === "journal" ? (
           Journal ? <Journal /> : <Loading />
+        ) : view === "learn" ? (
+          Learn ? <Learn /> : <Loading />
         ) : view === "accounts" && d.platform ? (
           Accounts ? <Accounts /> : <Loading />
         ) : view === "settings" && d.admin ? (

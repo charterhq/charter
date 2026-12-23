@@ -1,0 +1,47 @@
+{
+  "title": "MCP in a minute",
+  "lead": "How an agent gets access to your systems and who is in charge of it.",
+  "cover": "MCP",
+  "summary": "MCP is an open standard for connecting agents to other systems. Every system describes its actions in the same format, and you decide which of them the agent may use.",
+  "chapters": [
+    {
+      "title": "An agent can't see your systems",
+      "text": "Ask an agent which issues have no assignee and it can't answer. A model knows what it was trained on and what is in the conversation, and the list of issues is in the tracker."
+    },
+    {
+      "title": "Every system has its own entrance",
+      "text": "You could connect it directly, but every system would need its own way in: mail has one set of rules, the tracker another. Ten systems, ten different connections."
+    },
+    {
+      "title": "MCP makes the entrance the same",
+      "text": "A small program, an MCP server, stands in front of a system. It speaks the system's own language on one side and a common one on the other. The agent has to learn it only once."
+    },
+    {
+      "title": "Behind it is a list of actions",
+      "text": "The server tells what it can do: find issues, assign an issue, read a message. The agent picks from that list. What isn't on it can't be done through this entrance."
+    },
+    {
+      "title": "You give the key",
+      "text": "You open only the systems the job needs. Charter keeps the key: neither the agent nor the model ever sees it. Take the key back and the access closes at once."
+    },
+    {
+      "title": "It can look for itself",
+      "text": "The agent now answers the same question from the tracker: it picks \"Find issues\", gets the list and names OPS-311."
+    },
+    {
+      "title": "To change something, it asks",
+      "text": "Assigning an issue is a change. The agent stops and shows exactly what it is about to do. Allow it and it's done, deny it and nothing changes."
+    },
+    {
+      "title": "How it looks in Charter",
+      "text": "In the settings of an agent it is one card: which system is connected, what the agent reads there and what it changes. \"Asks\" next to an action means the last word is yours."
+    }
+  ],
+  "practice": "Go the same way by hand: add MCP, open the lock and allow the action.",
+  "links": [
+    {
+      "label": "How MCP works, for developers",
+      "href": "https://modelcontextprotocol.io/docs/getting-started/intro"
+    }
+  ]
+}

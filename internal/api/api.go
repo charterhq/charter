@@ -99,6 +99,8 @@ type Server struct {
 	// PublicURL is the address of the core outside (CHARTER_PUBLIC_URL): the addresses of webhooks start
 	// with it.
 	PublicURL string
+	// LearnMedia is where the films of the lessons are (CHARTER_LEARN_MEDIA); empty – they are off.
+	LearnMedia string
 	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
 	// object; zero – 15s.
 	Heartbeat time.Duration
@@ -894,7 +896,7 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
 		"platform": operator, "operator": operator, "organizations": orgs,
-		"organization": org, "role": nilIfEmpty(role)})
+		"organization": org, "role": nilIfEmpty(role), "learn_media": s.LearnMedia})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {
