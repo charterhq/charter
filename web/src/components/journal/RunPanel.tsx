@@ -38,6 +38,8 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   switch (e.kind) {
     case "tool.denied":
       return tl.denied(d("function"), tl.reason[d("reason")] ?? d("reason"));
+    case "tool.change_sent":
+      return tl.change(d("function"), d("target") || d("recipient"), d("outcome"), d("approved_by") === "auto" ? "" : d("approved_by"), d("on_behalf"));
     case "tool.server_unavailable":
       return tl.serverUnavailable(d("server"), d("reason"));
     case "tool.function_gone":
@@ -285,7 +287,8 @@ function OpenWait({ id, own, text }: { id: string; own: boolean; text: string })
   const [done, setDone] = useState(false);
   useEffect(() => {
     let live = true;
-    if (own) void api<Wait>("GET", `/waits/${id}`).then((w) => live && setWait(w)).catch(() => undefined);
+    // a wait over an object is answered there, but for a change with the key of the owner: it is asked in its run
+    void api<Wait>("GET", `/waits/${id}`).then((w) => live && (own || w.change) && setWait(w)).catch(() => undefined);
     return () => {
       live = false;
     };

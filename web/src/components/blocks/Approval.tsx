@@ -9,7 +9,10 @@ import { cn } from "@/lib/utils";
 export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?: string; onAnswer: (approve: boolean) => Promise<void>; className?: string }) {
   const t = useT();
   const [busy, setBusy] = useState<"yes" | "no">();
-  const title = t.blocks.approve(wait.tool ?? "");
+  const c = wait.change;
+  const title = c ? t.blocks.approveChange(c.function_title, c.title) : t.blocks.approve(wait.tool ?? "");
+  // what the core itself says of a change stands apart from the arguments the agent wrote
+  const facts = c ? ([[t.blocks.changeTarget, c.target], [t.blocks.changeTo, c.recipient_title ?? c.recipient], [t.blocks.changeAs, c.acts_as ?? t.blocks.changeOwnKey], [t.blocks.changeWhere, c.address.replace(/^https?:\/\//, "")]] as const).filter(([, v]) => v) : [];
   const answer = (yes: boolean) => {
     setBusy(yes ? "yes" : "no");
     void onAnswer(yes).finally(() => setBusy(undefined));
@@ -19,9 +22,20 @@ export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?:
       <div className="px-4 pt-3.5">
         <h3 className="text-[14px] font-semibold [overflow-wrap:anywhere]">{title}</h3>
         <p className="mt-0.5 text-[12.5px] text-faint">
-          {t.blocks.approveHint} · {t.canvas.confirmUntil(formatDateTime(wait.deadline))}
+          {c ? t.blocks.changeHint : t.blocks.approveHint} · {t.canvas.confirmUntil(formatDateTime(wait.deadline))}
         </p>
       </div>
+      {facts.length > 0 && (
+        <dl className="mx-4 mt-3 space-y-1 px-3.5 text-[13px]">
+          {facts.map(([k, v]) => (
+            <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:gap-3">
+              <dt className="truncate text-muted-foreground">{k}</dt>
+              <dd className="font-medium [overflow-wrap:anywhere]">{v}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      {c && <p className="mx-4 mt-3 px-3.5 text-[12px] text-faint">{t.blocks.changeArgs}</p>}
       <dl className="mx-4 mt-3 max-h-[34vh] space-y-1.5 overflow-y-auto rounded-lg border bg-surface/60 px-3.5 py-3 text-[13px]">
         {Object.entries(wait.action ?? {}).map(([k, v]) => (
           // a phone has no room for two columns: the name goes above its value

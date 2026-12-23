@@ -29,10 +29,10 @@ Charter reaches these systems already. The owner of the agent connects one with 
 
 ### `tracker` – Tracker
 
-- `tracker.add_comment` – Comment an issue: changes; waits for a person, or acts on its own when the owner says so
+- `tracker.add_comment` – Comment an issue: changes; waits for a person, or acts on its own when the owner says so in the card, and then only on what the event of the run is about
   - `body` – the text
   - `issue_key` – the key of the issue
-- `tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so
+- `tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so in the card, and then only on what the event of the run is about
   - `assignee` – the login of the person
   - `issue_key` – the key of the issue
 - `tracker.close_issue` – Close an issue: changes; always waits for a person

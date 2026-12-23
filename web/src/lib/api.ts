@@ -206,6 +206,8 @@ export type Wait = {
   distinct?: boolean;
   // what a built-in action will do, in words people check: for @publish the agent and what it may call
   summary?: PublishSummary;
+  // a change of a system with the key of the owner of the agent: only they answer it
+  change?: { title: string; function_title: string; acts_as?: string; address: string; target?: string; recipient?: string; recipient_title?: string };
 };
 // PublishSummary is what publishing a package from the object does in this installation.
 export type PublishSummary = {
@@ -744,6 +746,12 @@ export type SystemFunction = {
   reason?: string;
   mode?: "approval" | "auto";
   auto_allowed: boolean;
+  auto_reason?: string;
+  // it is a message: without asking it goes only to whom the owner names
+  needs_recipient?: boolean;
+  recipient?: { arg: string; value: string; title: string };
+  // where the target of a change without asking comes from
+  origins?: string[];
 };
 export type SystemItem = {
   kind: "system";
@@ -758,14 +766,19 @@ export type SystemItem = {
   shared_with_live?: boolean;
   digest?: string;
   checked_at?: string;
+  // why people stopped the system here; absent – it works
+  stopped?: string;
+  // the latest version asks for nothing there, the key is still kept
+  unused?: boolean;
   functions: SystemFunction[];
 };
 const systemPath = (of: Of, name: string, tail = "") => `/agents/${encodeURIComponent(of.agent)}/systems/${encodeURIComponent(name)}${tail}${ofQuery(of)}`;
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);
 export const agentSystem = (of: Of, name: string) => api<SystemItem>("GET", systemPath(of, name));
 export const putSystem = (of: Of, name: string, body: { address: string; fields: Record<string, string> }) => api<SystemItem>("PUT", systemPath(of, name), body);
-export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, { mode?: string }> }) =>
+export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, SystemChoice> }) =>
   api<SystemItem>("POST", systemPath(of, name, "/consent"), body);
+export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string };
 export const checkSystem = (of: Of, name: string) => api<SystemItem>("POST", systemPath(of, name, "/check"));
 export const deleteSystem = (of: Of, name: string) => api<void>("DELETE", systemPath(of, name));
 export const consentAccess = (agent: string, integration: string, ops_digest: string, object?: string) =>

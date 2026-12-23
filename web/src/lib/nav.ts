@@ -51,8 +51,9 @@ export function openTalk(agent: string) {
 }
 
 // openWait leads to where a wait is answered: its object, the talk of the person, or the run in the journal.
-export function openWait(w: { object?: { id: string } | null; conversation?: string; run_id?: string }) {
-  if (w.object) openObject(w.object.id);
+export function openWait(w: { object?: { id: string } | null; conversation?: string; run_id?: string; system?: string }) {
+  if (w.system && w.run_id && !w.conversation) openRun(w.run_id);
+  else if (w.object) openObject(w.object.id);
   else if (w.conversation) openThread(w.conversation);
   else if (w.run_id) openRun(w.run_id);
 }

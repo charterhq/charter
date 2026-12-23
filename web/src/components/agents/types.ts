@@ -38,6 +38,8 @@ export type WaitRow = {
   // the talk of the person the wait is in
   conversation?: string;
   run_id?: string;
+  // the system the action changes with the key of the owner: answered in its run
+  system?: string;
   initiator: string;
   since: string;
 };

@@ -1,3 +1,4 @@
+import { Approval } from "./blocks/Approval";
 import { LazyMotion, domMax } from "motion/react";
 import { Bell, Bold, Italic, Pencil, Trash2, Underline } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -92,7 +93,9 @@ const noop = async () => ({}) as never;
 const trackerFns = (state: SystemItem["functions"][number]["state"]): SystemItem["functions"] => [
   { name: "get_issue", title: "Read an issue", effect: "read", undo: false, state, auto_allowed: false },
   { name: "search_issues", title: "Search issues", effect: "read", undo: false, state, auto_allowed: false },
-  { name: "assign_issue", title: "Assign an issue", effect: "change", undo: true, state, auto_allowed: true },
+  { name: "assign_issue", title: "Assign an issue", effect: "change", undo: true, state, auto_allowed: true, mode: state === "ok" ? "auto" : undefined, origins: ["main/tickets: $.issue.key"] },
+  { name: "post_message", title: "Write to a channel", effect: "change", undo: false, state, auto_allowed: true, needs_recipient: true, mode: state === "ok" ? "auto" : undefined, recipient: state === "ok" ? { arg: "channel_id", value: "c1", title: "Duty" } : undefined },
+  { name: "close_issue", title: "Close an issue", effect: "change", undo: false, state, auto_allowed: false, mode: state === "ok" ? "approval" : undefined },
   { name: "delete_issue", title: "Delete an issue", effect: "change", undo: false, state: "forbidden", reason: "only people delete issues", auto_allowed: false },
 ];
 const connected = (name: string, title: string, over: Partial<SystemItem>): SystemItem => ({
@@ -117,6 +120,7 @@ function ConnectKit() {
     connected("wiki", "Wiki", { acts_as: "charter-bot", functions: trackerFns("ok").slice(0, 2) }),
     connected("repo", "Repository", { functions: trackerFns("ok").map((f, i) => (i === 1 ? { ...f, state: "changed" } : f)) }),
     connected("chat", "Chat", { state: "refused", functions: trackerFns("ok").slice(0, 1) }),
+    connected("mail", "Mail", { stopped: "moving to another server", functions: trackerFns("ok").slice(0, 1) }),
     connected("desk", "Help desk", { state: "revoked", address: undefined, functions: trackerFns("needs_consent").slice(0, 1) }),
   ];
   const next = async (it: SystemItem) => {
@@ -132,10 +136,15 @@ function ConnectKit() {
             if (fields.key === "wrong-key") throw new ApiError(422, "not_accepted", "");
             return next({ ...first, state: "ok", acts_as: "charter-bot", address, digest: "sha256:y" });
           },
-          agree: async (it) => next({ ...it, functions: trackerFns("ok") }),
+          agree: async (it, choices) => next({ ...it, functions: trackerFns("ok").map((f) => ({ ...f, mode: choices[f.name]?.mode, recipient: choices[f.name]?.recipient ? { arg: "channel_id", value: choices[f.name].recipient!, title: "Duty" } : undefined })) }),
           recheck: async () => items[1],
           disconnect: async () => {},
         }}
+      />
+      <Approval
+        className="mt-6"
+        wait={{ id: "w1", run_id: "r1", fingerprint: "f", deadline: "2026-12-24T09:15:00Z", tool: "tracker.assign_issue", action: { issue_key: "OPS-311", assignee: "jane.doe", why: "Alerts and dashboards are hers by the table of the team" }, change: { title: "Tracker", function_title: "Assign an issue", acts_as: "charter-bot", address: "https://tracker.example.com", target: "OPS-311" } }}
+        onAnswer={async () => {}}
       />
     </main>
   );

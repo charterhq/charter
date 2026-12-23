@@ -4,15 +4,16 @@ import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystems, agreeSystem, ApiError, checkSystem, deleteSystem, putSystem, type Of, type SystemFunction, type SystemItem } from "@/lib/api";
+import { agentSystems, agreeSystem, ApiError, checkSystem, deleteSystem, putSystem, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
 // by its code.
 export type SystemActions = {
   enter: (name: string, address: string, fields: Record<string, string>) => Promise<SystemItem>;
-  agree: (it: SystemItem) => Promise<SystemItem>;
+  agree: (it: SystemItem, choices: Record<string, SystemChoice>) => Promise<SystemItem>;
   recheck: (name: string) => Promise<SystemItem>;
   disconnect: (name: string) => Promise<void>;
 };
@@ -21,7 +22,8 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
   const again = <T,>(p: Promise<T>) => p.finally(after);
   return {
     enter: (name, address, fields) => again(putSystem(of, name, { address, fields })),
-    agree: (it) => again(agreeSystem(of, it.name, { digest: it.digest ?? "", functions: Object.fromEntries(it.functions.filter((f) => f.state !== "forbidden").map((f) => [f.name, f.mode ? { mode: f.mode } : {}])) })),
+    agree: (it, choices) =>
+      again(agreeSystem(of, it.name, { digest: it.digest ?? "", functions: Object.fromEntries(it.functions.filter((f) => f.state !== "forbidden").map((f) => [f.name, choices[f.name] ?? {}])) })),
     recheck: (name) => again(checkSystem(of, name)),
     disconnect: (name) => again(deleteSystem(of, name)),
   };
@@ -29,16 +31,17 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
 
 export const systemsOf = (of: Of) => agentSystems(of).then((r) => r.items);
 
-export type SystemState = "ok" | "no_access" | "revoked" | "refused" | "needs_consent" | "changed";
+export type SystemState = "ok" | "stopped" | "no_access" | "revoked" | "refused" | "needs_consent" | "changed";
 
 // stateOf is one word for the whole connection: a key alone is not enough, the functions are agreed to as well.
 export function stateOf(it: SystemItem): SystemState {
+  if (it.stopped !== undefined) return "stopped";
   if (it.state !== "ok") return it.state;
   if (it.functions.some((f) => f.state === "changed")) return "changed";
   return it.functions.some((f) => f.state === "needs_consent") ? "needs_consent" : "ok";
 }
 
-const tone: Record<SystemState, BadgeTone> = { ok: "success", no_access: "neutral", revoked: "neutral", refused: "danger", needs_consent: "warning", changed: "warning" };
+const tone: Record<SystemState, BadgeTone> = { ok: "success", stopped: "danger", no_access: "neutral", revoked: "neutral", refused: "danger", needs_consent: "warning", changed: "warning" };
 const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s === "refused";
 
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
@@ -83,6 +86,8 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
                   {u.state[state]}
                 </Badge>
               </div>
+              {it.stopped !== undefined && <p className="text-[13px]">{u.stopped(it.stopped)}</p>}
+              {it.unused && <p className="text-[13px] text-muted-foreground">{u.unused}</p>}
               <Functions items={it.functions} />
               {!keyless(state) && (
                 <p className="text-[12px] text-muted-foreground">
@@ -93,12 +98,17 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
               {said?.text && <p className={cn("text-[12px]", said.good ? "text-success" : "text-destructive")}>{said.text}</p>}
               {actions && (
                 <div className="flex flex-wrap gap-2 pt-0.5">
-                  {state !== "ok" && (
+                  {state === "ok" && it.functions.some((f) => f.effect === "change" && f.state === "ok") && (
+                    <Button size="sm" variant="secondary" onClick={() => setOpen(it.name)}>
+                      {u.modes}
+                    </Button>
+                  )}
+                  {state !== "ok" && state !== "stopped" && !it.unused && (
                     <Button size="sm" onClick={() => setOpen(it.name)}>
                       <KeyRound size={14} /> {state === "refused" || state === "revoked" ? u.reconnect : state === "no_access" ? u.connect : u.review}
                     </Button>
                   )}
-                  {!keyless(state) && (
+                  {!keyless(state) && state !== "stopped" && !it.unused && (
                     <Button size="sm" variant="secondary" disabled={busy === it.name} onClick={act(it.name, () => actions.recheck(it.name), u.works)}>
                       {u.recheck}
                     </Button>
@@ -151,13 +161,15 @@ export function Functions({ items }: { items: SystemFunction[] }) {
                   {fns.map((f) => (
                     <li key={f.name} className="[overflow-wrap:anywhere]">
                       {f.title}
+                      {f.effect === "change" && f.state === "ok" && f.mode && (
+                        <span className="text-muted-foreground"> · {f.mode === "auto" ? (f.recipient ? u.autoTo(f.recipient.title) : u.auto) : u.asks}</span>
+                      )}
                       {f.state === "needs_consent" && <Mark text={u.isNew} />}
                       {f.state === "changed" && <Mark text={u.isChanged} />}
                       {f.state === "forbidden" && f.reason && <span className="text-muted-foreground">: {u.why[f.reason] ?? f.reason}</span>}
                     </li>
                   ))}
                 </ul>
-                {label === u.changes && <p className="mt-0.5 text-[12px] text-muted-foreground">{u.changesLater}</p>}
               </dd>
             </div>
           ),
@@ -180,7 +192,19 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
   // the answer of the core after a step: the list behind the dialog may lag
   const [now, setNow] = useState<SystemItem>();
   const it = now && now.name === item?.name ? now : item;
+  // how each change goes: what is chosen here, else what was agreed; a new one is asked about
+  const [chosen, setChosen] = useState<Record<string, SystemChoice>>({});
+  const changes = (it?.functions ?? []).filter((f) => f.effect === "change" && f.state !== "forbidden");
+  const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? f.mode : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
+  const choices = Object.fromEntries(
+    changes.map((f) => {
+      const c = choiceOf(f);
+      return [f.name, c.mode === "auto" && f.needs_recipient ? { mode: c.mode, recipient: c.recipient?.trim() } : { mode: c.mode }];
+    }),
+  );
+  const named = changes.every((f) => choices[f.name].mode !== "auto" || !f.needs_recipient || !!choices[f.name].recipient);
   const close = () => {
+    setChosen({});
     setAddress(undefined);
     setValues({});
     setError(undefined);
@@ -212,8 +236,8 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
-              if (busy || (asksKey && !filled)) return;
-              void step(() => (asksKey ? actions.enter(it.name, where, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))) : actions.agree(it)));
+              if (busy || (asksKey ? !filled : !named)) return;
+              void step(() => (asksKey ? actions.enter(it.name, where, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))) : actions.agree(it, choices)));
             }}
           >
             {!asksKey && (
@@ -225,6 +249,39 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
             <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
               <Functions items={it.functions} />
             </div>
+            {!asksKey &&
+              changes.map((f) => {
+                const c = choiceOf(f);
+                return (
+                  <div key={f.name} className="space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <span className="min-w-0 text-[13px] font-medium [overflow-wrap:anywhere]">{f.title}</span>
+                      {f.auto_allowed ? (
+                        <SegmentedControl
+                          label={u.modeOf(f.title)}
+                          value={c.mode ?? "approval"}
+                          onValueChange={(mode) => setChosen((v) => ({ ...v, [f.name]: { ...v[f.name], mode: mode as "approval" | "auto" } }))}
+                          options={[
+                            { value: "approval", label: u.modeAsk },
+                            { value: "auto", label: u.modeAuto },
+                          ]}
+                        />
+                      ) : (
+                        <span className="text-[13px] text-muted-foreground">{u.alwaysAsks}</span>
+                      )}
+                    </div>
+                    {c.mode === "auto" && f.needs_recipient && (
+                      <Input
+                        label={u.recipient}
+                        description={u.recipientHint}
+                        value={c.recipient ?? ""}
+                        onChange={(e) => setChosen((v) => ({ ...v, [f.name]: { mode: "auto", recipient: e.target.value } }))}
+                      />
+                    )}
+                    <p className="text-[12px] text-muted-foreground">{f.auto_reason === "no_target" ? u.noTarget : c.mode !== "auto" ? u.askNote : f.needs_recipient ? u.autoNoteTo : u.autoNote}</p>
+                  </div>
+                );
+              })}
             {asksKey && (
               <>
                 {it.hint?.trim() && (
@@ -276,7 +333,7 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
                   {u.cancel}
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={busy || (asksKey && !filled)}>
+              <Button type="submit" disabled={busy || (asksKey ? !filled : !named)}>
                 {asksKey ? (
                   <>
                     <KeyRound size={14} /> {busy ? u.checking : u.check}
