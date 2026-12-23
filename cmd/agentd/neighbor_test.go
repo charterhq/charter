@@ -68,7 +68,18 @@ func TestNeighbor(t *testing.T) {
 	// this one has migrated: the earlier core starts on the schema it does not know
 	bin := buildCore(t)
 	now := startCore(t, bin, env...)
-	old := startCoreAt(t, "/healthz", earlier, env...)
+	startOld := func() *coreProcess {
+		t.Helper()
+		c := startCoreAt(t, "/healthz", earlier, env...)
+		// /healthz answers before a core takes requests; a release without /readyz has no 503 there
+		for deadline := time.Now().Add(30 * time.Second); c.answers("/readyz") == http.StatusServiceUnavailable; time.Sleep(50 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("the earlier core does not get ready:\n%s", c.text())
+			}
+		}
+		return c
+	}
+	old := startOld()
 	for i := range 20 {
 		send([]*coreProcess{now, old}[i%2])
 	}
@@ -160,7 +171,6 @@ func TestNeighbor(t *testing.T) {
 			c = again()
 		}
 	}
-	startOld := func() *coreProcess { return startCoreAt(t, "/healthz", earlier, env...) }
 	if old.ready() { // 0.33.0 knows no /readyz and cuts its steps when it stops
 		old = leaves(old, startOld)
 	}
