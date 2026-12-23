@@ -33,6 +33,7 @@ spec:
           level: must
           text: Code first, the model only where a rule cannot be written.
           check: The design says for every decision of the model why a rule cannot make it, and takes the lowest level that does the work (one model call, then a process with steps, then an agent with tools); a higher level says why the lower one is not enough. When the steps are known in advance or a formula gives the answer, it is not an agent.
+          default: "The way of working the design picked stays while the agent is in shadow; what it does there shows whether less is enough."
         - id: unknown
           level: must
           text: The agent may say "I don't know".

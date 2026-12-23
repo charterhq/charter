@@ -23,7 +23,7 @@
 {{- if not $unknown}}{{$ok = false}}
 - no "I don't know" outcome #@outcomes
 {{- end}}
-{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{if and .assume (ne .about "actions") (ne .about "data_class")}}
+{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{if and .assume (ne .about "actions") (ne .about "data_class") (ne .about "need")}}
 - taken until you say otherwise: {{.assume}} #@remarks
 {{- else if ne .to "platform"}}{{$ok = false}}
 - open gap: {{.text}} #@remarks

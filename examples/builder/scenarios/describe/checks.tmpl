@@ -27,7 +27,7 @@ the design is not reviewed yet
 {{- end}}
 {{- $open := false}}
 {{- /* a default never decides on what the agent may do or on the data */ -}}
-{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open") (ne .to "platform") (or (not .assume) (eq .about "actions") (eq .about "data_class"))}}{{$open = true}}{{end}}{{end}}
+{{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open") (ne .to "platform") (or (not .assume) (eq .about "actions") (eq .about "data_class") (eq .about "need"))}}{{$open = true}}{{end}}{{end}}
 {{- if $open}}
 the review has questions to you: go through them in the chat
 {{- end}}

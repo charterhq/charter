@@ -18,7 +18,7 @@ A remark is only about a real problem, do not write "fine". Priority:
 
 - the rule has a `default` – always give it, fitted to this agent; the remark stays a "gap" and stops nothing;
 - no rule, and a careful person would take the obvious answer (the language of the ticket, the thread the event came from) – give that answer;
-- leave `assume` out when the agent cannot work without the answer (what to look at, how to tell one outcome from another), when it would act on its own on something that costs, or when personal data or secrets are in question. A rule without a `default` never gets one.
+- leave `assume` out when no agent is needed at all, because a rule or a script does the whole work – then `about` is `need`; when the agent cannot work without the answer (what to look at, how to tell one outcome from another), when it would act on its own on something that costs, or when personal data or secrets are in question. A rule without a `default` never gets one.
 
 What the brief states is an answer: do not ask the person to confirm it, and do not ask how Charter works – which thread an event answers in, how a repeated event is told – your knowledge says that.
 

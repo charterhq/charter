@@ -272,6 +272,7 @@ func TestBuilderReviewStops(t *testing.T) {
 		"a default":                 {remark(map[string]any{"assume": "the author owns it"}), false, "taken until you say otherwise: the author owns it"},
 		"a default on an action":    {remark(map[string]any{"assume": "it acts by itself", "about": "actions"}), true, "taken until you say otherwise: it acts by itself"},
 		"a default on the data":     {remark(map[string]any{"assume": "internal", "about": "data_class"}), true, "taken until you say otherwise: internal"},
+		"a default on the need":     {remark(map[string]any{"assume": "stays an agent", "about": "need"}), true, "taken until you say otherwise: stays an agent"},
 		"for those who run Charter": {remark(map[string]any{"to": "platform"}), false, ""},
 		"answered":                  {remark(map[string]any{"status": "closed", "assume": "x"}), false, ""},
 		"a doubt":                   {remark(map[string]any{"priority": "doubt"}), false, ""},
