@@ -286,6 +286,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/v1/objects/{id}/draft/resolve", s.resolveDraft)
 				r.Post("/v1/objects/{id}/draft/reset", s.resetDraft)
 				r.Get("/v1/objects/{id}/draft/examples", s.listExamples)
+				r.Get("/v1/objects/{id}/draft/trials", s.listTrials)
 				r.With(s.orgActive).Post("/v1/objects/{id}/draft/trials", s.tryExample)
 				r.Post("/v1/objects/{id}/transitions", s.startTransition)
 				r.Post("/v1/objects/{id}/runs", s.startObjectRun)

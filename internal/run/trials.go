@@ -148,10 +148,7 @@ func (e *Engine) StartTrial(ctx context.Context, tx pgx.Tx, r TrialRequest) (uui
 	if denied != nil {
 		return uuid.Nil, denied
 	}
-	input := r.Input
-	if e.mask != nil {
-		input = e.mask.In(ctx).JSON(input)
-	}
+	input := e.keptInput(ctx, r.Input)
 	switch {
 	case r.Origin != "":
 	case r.Event:

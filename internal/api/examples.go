@@ -209,14 +209,16 @@ func expects(c pkg.Case, res *run.EvalResult) []expectation {
 	return out
 }
 
-// tryExample: POST /v1/agents/{name}/trials, POST /v1/objects/{id}/draft/trials {"scenario", "case"} → 202 {"id"}.
+// tryExample: POST /v1/agents/{name}/trials, POST /v1/objects/{id}/draft/trials {"scenario", "case"} → 202 {"id"}; for a
+// draft also {"scenario", "text" | "input"} and {"real": true} → 202 {"ids", "held"} (tryInput).
 // Only the one whose accesses it reads with: 403 not_owner. A trial of the case under way is that trial.
 func (s *Server) tryExample(w http.ResponseWriter, r *http.Request) {
-	var req struct {
-		Scenario string `json:"scenario"`
-		Case     string `json:"case"`
-	}
+	var req tryRequest
 	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Case == "" && (req.Real || req.Text != "" || len(req.Input) > 0) {
+		s.tryInput(w, r, req)
 		return
 	}
 	x, p, ok := s.examplesOf(w, r)

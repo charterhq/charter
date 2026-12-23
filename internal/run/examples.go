@@ -92,9 +92,9 @@ func (e *Engine) TryCase(ctx context.Context, r TrialRequest) (id uuid.UUID, err
 		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1, 0))`, "trial:"+of.String()+":"+r.Scenario+":"+r.Case); err != nil {
 			return err
 		}
-		err := tx.QueryRow(ctx, `SELECT id FROM trials WHERE org_id = charter_org() AND coalesce(object_id, version_id) = $1 AND scenario = $2 AND case_id = $3
+		err := tx.QueryRow(ctx, `SELECT id FROM trials WHERE org_id = charter_org() AND coalesce(object_id, version_id) = $1 AND scenario = $2 AND case_id = $3 AND input_digest = $6
 			AND by_account = $4 AND (state = 'queued' OR state = 'running' AND started_at > $5) LIMIT 1`,
-			of, r.Scenario, r.Case, r.By, e.now().Add(-trialTimeout)).Scan(&id)
+			of, r.Scenario, r.Case, r.By, e.now().Add(-trialTimeout), inputDigest(e.keptInput(ctx, r.Input))).Scan(&id)
 		if !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}

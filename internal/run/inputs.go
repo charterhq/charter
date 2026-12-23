@@ -45,6 +45,14 @@ type realInput struct {
 	unread string
 }
 
+// keptInput is an input as a trial keeps it: without what the installation masks.
+func (e *Engine) keptInput(ctx context.Context, input json.RawMessage) json.RawMessage {
+	if e.mask == nil {
+		return input
+	}
+	return e.mask.In(ctx).JSON(input)
+}
+
 func inputDigest(input json.RawMessage) string {
 	var v any
 	if json.Unmarshal(input, &v) == nil {
@@ -189,9 +197,7 @@ func (e *Engine) TryInputs(ctx context.Context, tx pgx.Tx, object uuid.UUID, ori
 
 // tryInput starts a trial of one input, or gives the one of it on the same files.
 func (e *Engine) tryInput(ctx context.Context, tx pgx.Tx, object uuid.UUID, d draftPackage, in realInput, origin, prepare string) (uuid.UUID, error) {
-	if e.mask != nil {
-		in.input = e.mask.In(ctx).JSON(in.input) // as it is kept: a kept one is tried again too
-	}
+	in.input = e.keptInput(ctx, in.input)
 	files, digest := filesDigest(d.files), inputDigest(in.input)
 	var id uuid.UUID
 	err := tx.QueryRow(ctx, `SELECT id FROM trials WHERE object_id = $1 AND connection = $2 AND scenario = $3 AND input_digest = $4 AND digest = $5
@@ -256,4 +262,68 @@ func (e *Engine) trialsDone(ctx context.Context, q Querier, ids []uuid.UUID) (*T
 	return out, q.QueryRow(ctx, `SELECT count(*), count(*) FILTER (WHERE state = 'done'),
 		count(*) FILTER (WHERE state = 'failed' OR state = 'running' AND started_at < $2) FROM trials WHERE id = ANY($1)`,
 		ids, e.now().Add(-trialTimeout-time.Minute)).Scan(&out.Total, &out.Done, &out.Failed)
+}
+
+// draftTrialsMax is how many inputs of a draft are shown with what came of them.
+const draftTrialsMax = 10
+
+// InputTrial is the latest trial of a real input. Key is what its event is about.
+type InputTrial struct {
+	Trial
+	Key string
+}
+
+// DraftTrials are the latest trials of the real inputs of a draft, the input that came last first. They show what
+// was read with the accesses of the creator: the caller gives them to nobody else.
+func (e *Engine) DraftTrials(ctx context.Context, object uuid.UUID) ([]InputTrial, error) {
+	rows, err := e.pool.Query(ctx, `SELECT id, key FROM (
+			SELECT DISTINCT ON (t.connection, t.scenario, CASE WHEN coalesce(ev.object_key, '') <> '' THEN 'key:' || ev.object_key ELSE t.input_digest END)
+				t.id, coalesce(ev.object_key, '') AS key, coalesce(t.input_at, t.created_at) AS at
+			FROM trials t LEFT JOIN webhook_events ev ON ev.id = t.event_id
+			WHERE t.object_id = $1 AND t.org_id = charter_org() AND t.origin IN ('event', 'prepare', 'asked')
+			ORDER BY t.connection, t.scenario, CASE WHEN coalesce(ev.object_key, '') <> '' THEN 'key:' || ev.object_key ELSE t.input_digest END, t.created_at DESC) l
+		ORDER BY at DESC, id LIMIT $2`, object, draftTrialsMax)
+	if err != nil {
+		return nil, err
+	}
+	type found struct {
+		id  uuid.UUID
+		key string
+	}
+	list, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (f found, err error) { return f, r.Scan(&f.id, &f.key) })
+	if err != nil {
+		return nil, err
+	}
+	out := []InputTrial{}
+	for _, f := range list {
+		t, err := e.GetTrial(ctx, f.id)
+		if errors.Is(err, ErrNoTrial) {
+			continue // its time was up meanwhile
+		}
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, InputTrial{Trial: t, Key: f.key})
+	}
+	return out, nil
+}
+
+// TryDraft is TryInputs on the word of the person who made the draft, for one that is not prepared: the draft of
+// a published agent.
+func (e *Engine) TryDraft(ctx context.Context, object, by uuid.UUID) (ids []uuid.UUID, held string, err error) {
+	err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		var creator uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT coalesce(created_account, '00000000-0000-0000-0000-000000000000') FROM objects WHERE id = $1 AND org_id = charter_org()`,
+			object).Scan(&creator); errors.Is(err, pgx.ErrNoRows) {
+			return ErrObjectNotFound
+		} else if err != nil {
+			return err
+		}
+		if by == uuid.Nil || creator != by {
+			return ErrTrialNotOwner
+		}
+		ids, held, err = e.TryInputs(ctx, tx, object, OriginPrepare, "")
+		return err
+	})
+	return ids, held, err
 }

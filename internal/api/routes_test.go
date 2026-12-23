@@ -94,6 +94,7 @@ var routeTable = map[string]routeClass{
 	"GET /v1/trials/{id}":                              classOwn,
 	"GET /v1/objects/{id}/draft/examples":              classObject,
 	"POST /v1/objects/{id}/draft/trials":               classObject,
+	"GET /v1/objects/{id}/draft/trials":                classObject,
 	"POST /v1/agents/{name}/transfer":                  classAdmin,
 	"PUT /v1/agents/{name}/connections/{c}/live":       classAdmin,
 	"DELETE /v1/agents/{name}/connections/{c}/live":    classAdmin,
