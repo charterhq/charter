@@ -2,4 +2,7 @@
 {{- range .state.package_remarks}}{{if and (ne .priority "gap") (eq .status "open")}}
 {{.text}}
 {{- end}}{{end}}
+{{- range .state.remarks}}{{if and .assume (eq .status "open")}}
+taken until you say otherwise: {{.assume}}
+{{- end}}{{end}}
 {{- end}}

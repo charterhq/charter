@@ -24,6 +24,10 @@ spec:
           level: {enum: [must, should]}
           text: {type: string, minLength: 1}
           check: {type: string, minLength: 1}
+          default:
+            type: string
+            minLength: 1
+            description: What holds while the person has said nothing. A remark on such a rule is told and stops nothing; without it the person has to decide.
       default:
         - id: code_first
           level: must
@@ -33,6 +37,7 @@ spec:
           level: must
           text: The agent may say "I don't know".
           check: The outcomes include "I don't know" or "cannot check", and the design says what the agent does then. Whoever waits for the agent gets an answer also when it fails.
+          default: "It answers \"I don't know\" where it was asked and says what was missing; when it fails, the same place says that a person has to look."
         - id: actions
           level: must
           text: An action that changes a system has a risk class and a way to undo it; a risky one waits for a person.
@@ -41,39 +46,47 @@ spec:
           level: must
           text: The work goes on without the agent.
           check: The brief (field failure) names who does the work and how when the agent is wrong, silent, gives an invalid answer or is switched off. An "I don't know" outcome is not a fallback – it does not say what happens when the agent is silent or off.
+          default: "Whoever does the work now goes on doing it by hand."
         - id: data
           level: must
           text: The data are named and classed, access is minimal.
-          check: The brief names the systems and data the agent reads; the design picks a data class. Personal data or trade secrets that may appear are recorded in gaps (kind data) until the installation decides on them. The agent writes to a system under its own account with the least rights it needs.
+          check: The brief names the systems and data the agent reads; the design picks a data class. What the brief says about the data is taken as said, "no personal data" is an answer and not a question. Personal data or trade secrets that may appear are recorded in gaps (kind data) until the installation decides on them. The agent writes to a system under its own account with the least rights it needs.
         - id: owner
           level: must
           text: The agent has an owner and a backup.
           check: The owner is the author of the request unless the brief names another; the brief names a backup owner and how quality is measured – by the same measures as the work of a person in that place.
+          default: "The author of the request owns the agent, a backup is named later; quality is the share of answers a person leaves as they are."
         - id: cases
           level: must
           text: The agent is checked on real cases.
           check: The brief has at least five real cases with the expected answer, at least one of them with "I don't know" as the right answer.
+          default: "It starts in shadow with the cases there are, the rest come from its work there."
         - id: shadow_exit
           level: must
           text: The criterion for leaving shadow mode is set before shadow mode.
           check: The brief says when the agent leaves shadow mode – how long or after how many reviewed runs, and a quality threshold – or agrees to the default thresholds of the installation.
+          default: "The default thresholds of the installation: at least 7 days and 20 reviewed runs, 70% of the answers as a person would give, no mistake that sends somebody the wrong way."
         - id: repeat
           level: should
           text: A repeated event does not do the work twice.
           check: The design says what happens when the same event comes again – a retry, a duplicate webhook, an edited message.
+          default: "The same event is worked on once; a changed one is worked on again."
         - id: noise
           level: should
           text: A burst of events gives one summary, not a burst of answers.
           check: The design says what the agent does when many events come at once.
+          default: "Each event gets its own answer until a burst gets in the way."
         - id: load
           level: should
           text: Load, answer time and budget are known.
           check: The design names how many runs a day to expect and how fast an answer is needed.
+          default: "As many runs as there are events, an answer within a few minutes."
         - id: scope
           level: should
           text: One job, few tools.
           check: The agent does one job and calls no more than 8 tool functions.
   autonomy: advise
+  checks: {template: result.checks.tmpl}
   outcomes: []
   response: {template: response.md.tmpl}
   idempotency: {key: [object, scenario, input.hash], on_repeat: update}

@@ -239,3 +239,50 @@ func TestBuilderNextStage(t *testing.T) {
 		}
 	}
 }
+
+// The review stops the preparation only with what the person alone can decide: a default told on the card stops
+// nothing, but no default decides what the agent may do or which data it reads.
+func TestBuilderReviewStops(t *testing.T) {
+	p, problems := pkg.Load(os.DirFS("../../examples/builder"))
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	state := func(remark map[string]any) map[string]any {
+		s := map[string]any{"need": "needed", "decision": "d", "questions": "q", "inputs": []any{map[string]any{"id": "i1", "origin": "o"}},
+			"outcomes": []any{map[string]any{"id": "o1", "kind": "unknown"}}}
+		if remark != nil {
+			s["remarks"] = []any{remark}
+		}
+		return s
+	}
+	remark := func(over map[string]any) map[string]any {
+		r := map[string]any{"id": "r1", "priority": "gap", "status": "open", "to": "person", "about": "quality", "text": "t"}
+		for k, v := range over {
+			r[k] = v
+		}
+		return r
+	}
+	for name, c := range map[string]struct {
+		remark map[string]any
+		stops  bool
+		note   string
+	}{
+		"no remarks":                {nil, false, ""},
+		"only the person knows":     {remark(nil), true, ""},
+		"a default":                 {remark(map[string]any{"assume": "the author owns it"}), false, "taken until you say otherwise: the author owns it"},
+		"a default on an action":    {remark(map[string]any{"assume": "it acts by itself", "about": "actions"}), true, "taken until you say otherwise: it acts by itself"},
+		"a default on the data":     {remark(map[string]any{"assume": "internal", "about": "data_class"}), true, "taken until you say otherwise: internal"},
+		"for those who run Charter": {remark(map[string]any{"to": "platform"}), false, ""},
+		"answered":                  {remark(map[string]any{"status": "closed", "assume": "x"}), false, ""},
+		"a doubt":                   {remark(map[string]any{"priority": "doubt"}), false, ""},
+	} {
+		d := object.ParamsData{State: state(c.remark), Ran: map[string]int64{"critique": 1}, Stale: map[string]bool{}, Catalog: map[string]any{}}
+		got, err := object.RenderView("describe", p.Scenarios["describe"].ObjectChecks, d)
+		if err != nil || strings.Contains(got, "the review has questions to you") != c.stops {
+			t.Errorf("%s: %q, stops %v: %v", name, strings.TrimSpace(got), c.stops, err)
+		}
+		if notes, err := object.RenderView("notes", p.TransitionNotes["published"], d); err != nil || strings.TrimSpace(notes) != c.note {
+			t.Errorf("%s: note %q, want %q: %v", name, strings.TrimSpace(notes), c.note, err)
+		}
+	}
+}

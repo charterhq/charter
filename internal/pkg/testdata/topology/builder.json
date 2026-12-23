@@ -121,6 +121,11 @@
           ]
         },
         {
+          "step": "checking",
+          "by": "core",
+          "checks": true
+        },
+        {
           "step": "responding",
           "by": "core",
           "reply": true

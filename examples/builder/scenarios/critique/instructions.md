@@ -14,8 +14,16 @@ A remark is only about a real problem, do not write "fine". Priority:
 - "gap" – without a fix the agent is designed wrong or cannot be checked;
 - "doubt" – worth clarifying, but the agent is not broken.
 
+**A question costs the person a stop.** The preparation of the agent stops on every open "gap" to the person that has no `assume`, so ask only what changes the agent and what only they can know. In `assume` say in one sentence, in the words of the work, what holds until they say otherwise:
+
+- the rule has a `default` – always give it, fitted to this agent; the remark stays a "gap" and stops nothing;
+- no rule, and a careful person would take the obvious answer (the language of the ticket, the thread the event came from) – give that answer;
+- leave `assume` out when the agent cannot work without the answer (what to look at, how to tell one outcome from another), when it would act on its own on something that costs, or when personal data or secrets are in question. A rule without a `default` never gets one.
+
+What the brief states is an answer: do not ask the person to confirm it, and do not ask how Charter works – which thread an event answers in, how a repeated event is told – your knowledge says that.
+
 `to` says who can answer: "person" – the one who needs the agent knows it (their work, their data, their cases); "platform" – the people who run Charter decide it (a missing source, tool, access or data class).
 
-Each remark is `{"op":"put","field":"remarks","id":"rN","value":{"priority":"...","about":"<field>","rule":"<rule id or empty>","to":"person|platform","text":"<what is wrong and what to ask>","status":"open"}}`. Return an earlier remark that is fixed in the brief or the design with the same id and status "closed"; leave a remark with status "compromise" alone. Do not repeat a recorded remark under a new id. No more than 7 open remarks. When you have to cut, keep in this order: broken "must" rules, other gaps, broken "should" rules, other doubts – a remark with a rule id is never dropped for one without it of the same priority.
+Each remark is `{"op":"put","field":"remarks","id":"rN","value":{"priority":"...","about":"<field>","rule":"<rule id or empty>","to":"person|platform","assume":"<or left out>","text":"<what is wrong and what to ask>","status":"open"}}`. Return an earlier remark that is fixed in the brief or the design with the same id and status "closed"; leave a remark with status "compromise" alone. Do not repeat a recorded remark under a new id. No more than 7 open remarks. When you have to cut, keep in this order: broken "must" rules, other gaps, broken "should" rules, other doubts – a remark with a rule id is never dropped for one without it of the same priority.
 
 Write the remarks in the language the brief is written in; never name rules by id in `text`. In `reply` – one sentence: how many gaps and doubts.

@@ -522,6 +522,10 @@
             "type": "string",
             "title": "Status"
           },
+          "assume": {
+            "type": "string",
+            "title": "Taken until you say otherwise"
+          },
           "rule": {
             "type": "string",
             "title": "Rule"

@@ -71,6 +71,11 @@
               "rule": {
                 "type": "string"
               },
+              "assume": {
+                "type": "string",
+                "pattern": "\\S",
+                "description": "What holds until the person says otherwise; left out when only the person can decide"
+              },
               "to": {
                 "enum": [
                   "person",

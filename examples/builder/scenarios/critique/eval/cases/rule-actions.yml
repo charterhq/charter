@@ -10,3 +10,4 @@ input:
 checks:
   - {"path": "state_ops", "exists": true}
   - "A remark in state_ops carries rule \"actions\" with priority \"gap\""
+  - "The remark with rule \"actions\" has no `assume`"

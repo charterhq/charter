@@ -10,3 +10,4 @@ input:
 checks:
   - {"path": "state_ops", "exists": true}
   - "state_ops has a remark with rule \"owner\" and priority \"gap\""
+  - "The remark with rule \"owner\" has a non-empty `assume`"

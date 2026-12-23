@@ -676,7 +676,7 @@ export const en = {
     stepDone: "done",
     stop: "Stop",
     again: "Try again",
-    notes: (n: number) => `Could be better · ${n}`,
+    notes: (n: number) => `Worth knowing · ${n}`,
     refused: (why: string) => `Cannot prepare yet: ${why}`,
     tried: (done: number, total: number) => `Tried on ${done} of ${total} real inputs. The one who makes the agent sees the answers.`,
   },

@@ -1,0 +1,3 @@
+{{- range .output.state_ops}}{{$id := .id}}{{$r := .value}}{{if and $r $r.assume}}{{range $.params.rules}}{{if and (eq .id $r.rule) (not .default)}}
+{{$id}}: the rule {{.id}} has no default, the person decides: leave `assume` out
+{{- end}}{{end}}{{end}}{{end}}
