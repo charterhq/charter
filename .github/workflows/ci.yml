@@ -44,6 +44,35 @@ jobs:
             go run ./cmd/agentd migrate
           CHARTER_DATABASE_URL=$APP go run ./cmd/agentd migrate
       - run: go run ./cmd/agentctl validate examples/builder
+  neighbor:
+    # an earlier release works with the database of this one, while one replaces the other and after a way back
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        what: [tests, together, runners]
+        release: [previous, oldest]
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: charter
+          POSTGRES_PASSWORD: charter
+          POSTGRES_DB: charter
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U charter" --health-interval 2s --health-retries 30
+    env:
+      CHARTER_TEST_DATABASE_URL: postgres://charter:charter@localhost:5432/charter?sslmode=disable
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # the tags and their trees
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: .github/neighbor.sh ${{ matrix.what }} ${{ matrix.release }}
   ee:
     # the commercial build (spec 021): it builds and passes its tests; the default build links none of
     # it and no third-party copyleft module is linked with it

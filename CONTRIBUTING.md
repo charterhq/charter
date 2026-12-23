@@ -29,6 +29,19 @@ Without `CHARTER_TEST_DATABASE_URL` the tests that need the database are skipped
 4. A new dependency must have a permissive license (MIT, BSD, Apache-2.0, ISC and the like). GPL-family licenses are not accepted, they would block dual licensing. Code copied from another project goes into [THIRD_PARTY.md](THIRD_PARTY.md) with its source and license.
 5. Fill in the PR template. A maintainer reviews it, and CI must be green before merge.
 
+## Changes of the database
+
+While an installation is updated, the core of the release before works next to the new one on the schema of the new one, and people go back to it when something is wrong. So:
+
+- **Add in any release, remove later.** A new table, a column with a default or one that may be `NULL` can come at any time. First a release stops using the old one; the migration that removes it comes two weeks after that release at the earliest. A rename is an addition and a removal.
+- **The migration that removes raises the oldest supported schema** to the number of the last migration of the release that stopped using what is removed: in `core_schema.oldest`, with an `UPDATE` in the migration, and in `migrations.Oldest`. If that release has no migration of its own, give it an empty one: releases are told apart by migrations. A core that knows less then refuses to start (`schema_too_new`), and the migration refuses to run while such a core is at work (`core_too_old`).
+- **An update of River that brings migrations of its queue** raises it too, to a migration of the same change: `TestQueueSchema` reminds of it.
+- **A migration waits 10 seconds for a lock**, steps back and tries again, 10 times: the core at work goes on in between. So a migration changes one busy table per transaction and may be run again from its start. An index on a table with data is built in a Go migration with `concurrently`, which has no such bound.
+- **A new kind of job goes to a new queue**, which the core of the release before does not listen to.
+- **A new state of a run** is first read by a release and written two weeks after it.
+
+CI checks the release before and the oldest supported one: their tests on the new schema, their core next to the new one, their runner with the new core and the other way round. To run it yourself (needs `psql` and the tags of git): `.github/neighbor.sh tests previous`, `together` and `runners`. A test that says nothing about a later schema goes to `.github/neighbor-skip.txt` with the reason; any other failure means that the migration has to change.
+
 ## AI-assisted contributions
 
 Using AI tools is fine. You are responsible for every line you submit: understand it, test it, and say in the PR description if a substantial part was generated.

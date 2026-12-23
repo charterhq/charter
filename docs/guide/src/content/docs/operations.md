@@ -73,6 +73,13 @@ Two cores take twice the connections to PostgreSQL: up to 35 each, 100 is the de
 
 **Back to the release before**: start its image, the database needs no restore. Let the newer core end its work first.
 
+**Releases that do not fit together** do not start, and the database stays as it is. The log and the exit of `agentd` say which case it is:
+
+- `core_too_old`: the new release removes what a core at work still uses. The message names the cores. Update them to a release in between first, or stop them; a core that died without a word counts as gone after a minute.
+- `schema_too_new`: a later release has removed what this one needs. Start a later one; the way back to this one is a restore of the database.
+
+A migration that finds a table in use steps back after 10 seconds and tries again, 10 times, so the core at work goes on meanwhile.
+
 ## Drivers
 
 The model driver takes one of two families of settings, never both:
