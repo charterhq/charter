@@ -25,7 +25,8 @@ var sqlExceptions = map[string]string{
 	"api.go:auth":           "the owner of a bearer token is read to build the caller, before there is a scope",
 	"api.go:serviceAccount": "the service account is read once, before there is a scope",
 	"api.go:tokenCaller":    "who a bearer token is and its organization are read before there is a scope",
-	"api.go:Handler":        "the health check pings the database and reads nothing",
+	"api.go:ready":          "the readiness check pings the database and reads nothing",
+	"status.go:status":      "the cores of the installation, for the platform's status: they belong to no organization",
 	"status.go:tenancy":     "the role of the core and the number of organizations, for the platform's status (spec 022)",
 	// building a store hands it the pool; the store takes the scope on every call
 	"accounts.go:accounts":      "builds the store of accounts",

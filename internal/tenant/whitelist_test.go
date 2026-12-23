@@ -41,6 +41,7 @@ var allowed = map[string][]string{
 		"internal/run/schedule.go",       // Work: the agents of each organization
 		"internal/run/steps.go",          // Work: the outbox of the journal
 		"internal/scripts/listener.go",   // Work: a runner takes calls of every organization
+		"internal/replica/replica.go",    // Installation: the rows of the cores
 		"internal/scripts/service.go",    // Cleanup, Installation: old calls, the status of runners
 		"cmd/journalgen/main.go",         // Login, Installation: accounts of the measures, the organization of -org
 		"cmd/agentd/main.go",             // Installation: the organization of --org
@@ -49,7 +50,7 @@ var allowed = map[string][]string{
 	"Keep": {},
 	"Infra": {
 		"internal/db/db.go",           // Ping at open, the checks and grants of migrations
-		"internal/api/api.go",         // /healthz pings the pool
+		"internal/api/api.go",         // /readyz pings the pool
 		"internal/api/events.go",      // LISTEN of the events of objects
 		"internal/scripts/service.go", // LISTEN of the calls of scripts
 		"internal/account/members.go", // the role of the core in the database, for not_pool_ready
@@ -60,6 +61,7 @@ var allowed = map[string][]string{
 		"internal/run/intake.go",    // a message works in the organization of its agent
 		"internal/run/steps.go",     // a job of a step or a wait works in the organization of its run
 		"internal/run/canary.go",    // a job of canaries works in the organization of the agent
+		"internal/run/drain.go",     // a core that stops asks after each run in its organization
 		"internal/run/engine.go",    // a message of a listener works in the organization it names
 		"internal/run/object.go",    // an idle object is archived in its organization
 		"internal/run/orgstate.go",  // a stopped organization is cut in its own context

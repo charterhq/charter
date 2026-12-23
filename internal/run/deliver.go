@@ -47,6 +47,10 @@ func (e *Engine) deliver(ctx context.Context, r runRow, w *stepWriter, m driver.
 		if _, ok := posted[i]; ok {
 			continue // went out in an earlier attempt
 		}
+		if driver.HandingOver(ctx) {
+			w.end(ctx, kindDelivery, "delivery", sys, stepInterrupted, driver.ErrHandover.Error(), time.Time{}, "")
+			return driver.ErrHandover // the other core posts the rest under the same message
+		}
 		msg.Target = m.Target
 		if i > 0 {
 			msg.Data = nil
@@ -54,10 +58,13 @@ func (e *Engine) deliver(ctx context.Context, r runRow, w *stepWriter, m driver.
 		}
 		id, name := fmt.Sprintf("message-%d", i), messageName(i, len(msgs), len(parts))
 		w.startUnder(ctx, "delivery", kindMessage, id, name, time.Time{}, answerText(msg.Text, msg.Data))
-		ref, err := c.Post(ctx, msg)
+		// a message is posted and remembered whole: cut between the two, it would be posted twice
+		pctx, sent := driver.Finish(ctx, handoverGrace)
+		ref, err := c.Post(pctx, msg)
 		if err == nil {
 			err = e.rememberMessage(ctx, r, i, sys, ref.ID)
 		}
+		sent()
 		if err != nil {
 			w.end(ctx, kindMessage, id, name, stepFailed, err.Error(), time.Time{}, "")
 			w.end(ctx, kindDelivery, "delivery", sys, stepFailed, err.Error(), time.Time{}, "")

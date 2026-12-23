@@ -97,6 +97,8 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		conn = &c
 	}
 
+	s.evals.Add(1) // a core that stops waits for it as for a step
+	defer s.evals.Add(-1)
 	started := time.Now()
 	var objectSchema json.RawMessage
 	if st.Object != nil {

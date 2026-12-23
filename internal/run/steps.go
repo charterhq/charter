@@ -83,9 +83,14 @@ type runRow struct {
 	Params map[string]any
 	Docs   []Doc
 	// StageSeq, StageAttempt and StageEntry are the open row of the stage in run_steps; zero without one.
-	StageSeq     int64
-	StageAttempt int
-	StageEntry   int
+	// StageAttempt counts in the journal; StageJob is the attempt of the queue that opened the row and JobAttempt
+	// the one of now: a step handed over keeps its number in the queue.
+	StageSeq             int64
+	StageAttempt         int
+	StageJob, JobAttempt int
+	StageEntry           int
+	// HandedModel and HandedTools are the calls of attempts handed over: they do not count in the limits of the run.
+	HandedModel, HandedTools int
 	// SubSteps is how many steps under the stages the run has recorded: its limit is 10 000.
 	SubSteps int
 	// BodyBytes is the size of the bodies of steps the run has kept: its limit is MaxRunBodies.
@@ -123,7 +128,8 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb), v.package -> 'systems',
-		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.entry, 0),
+		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.job_attempt, st.attempt, 0), coalesce(st.entry, 0),
+		       r.handed_model_calls, r.handed_tool_calls,
 		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage'),
 		       (SELECT coalesce(sum(octet_length(coalesce(b.input, '')) + octet_length(coalesce(b.output, ''))), 0)
 		        FROM run_step_bodies b WHERE b.run_id = r.id),
@@ -138,7 +144,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		                 SELECT t.function FROM tool_calls_started t WHERE t.run_id = r.id AND t.outcome IS NULL) x), ''),
 		       `+subject+`
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id `+subjectJoin+`
-		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.entry FROM run_steps s
+		LEFT JOIN LATERAL (SELECT s.seq, s.attempt, s.job_attempt, s.entry FROM run_steps s
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j
 		                   WHERE j.run_id = r.id AND j.kind = 'run.cancelled' ORDER BY j.id LIMIT 1) c ON true
@@ -146,7 +152,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
 		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own,
-		&r.StageSeq, &r.StageAttempt, &r.StageEntry, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
+		&r.StageSeq, &r.StageAttempt, &r.StageJob, &r.StageEntry, &r.HandedModel, &r.HandedTools, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
 		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
 		return r, err
@@ -243,19 +249,36 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	if r.State == Done {
 		return nil
 	}
-	if r.StageSeq == 0 || r.StageAttempt != job.Attempt {
+	r.JobAttempt = job.Attempt
+	if own, err := e.ownStage(ctx, r); err != nil {
+		return err
+	} else if !own {
 		if err := e.openStage(ctx, &r, job.Attempt); err != nil {
 			return err
 		}
 	}
+	ctx, cut := context.WithCancelCause(ctx)
+	defer cut(nil)
+	defer e.begun.track(r, cut)()
+	if !r.State.acts() { // those that act know where they may be cut
+		var done context.CancelFunc
+		ctx, done = driver.Finish(ctx, handoverGrace)
+		defer done()
+	}
 	started := e.now()
 	sw := e.newStepWriter(r)
 	out, stepErr := e.step(ctx, r, sw)
-	sw.drain(ctx) // the ends of the last steps, before anything settles the stage
+	dctx, drained := driver.Finish(ctx, stepWriteTimeout)
+	sw.drain(dctx) // the ends of the last steps, before anything settles the stage
+	drained()
 	var snooze *river.JobSnoozeError
 	if errors.As(stepErr, &snooze) {
 		sw.warnUnflushed()
 		return stepErr // waiting its turn is not a failed attempt
+	}
+	if stepErr != nil && driver.HandingOver(ctx) {
+		e.closeStage(ctx, r, sw, stepErr) // a row left open has begun, so nobody takes it for theirs
+		return river.JobSnooze(0)
 	}
 	if stepErr != nil {
 		timeout := r.State == Modeling && isTimeout(ctx, stepErr) // the rule of a model timeout, not of a slow channel
@@ -315,10 +338,28 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	return tx.Commit(ctx)
 }
 
+// acts says a stage does something outside the database: asks the model, calls an action, posts an answer.
+func (s State) acts() bool { return s == Modeling || s == Executing || s == Responding }
+
+// ownStage says whether the open row of the stage is of this attempt: opened by the transition into the stage or by
+// an attempt that only waited its turn. In a stage that acts the row is taken once: what a core that died, or gave
+// the step away, did under it has to look like the past to whoever comes next.
+func (e *Engine) ownStage(ctx context.Context, r runRow) (bool, error) {
+	if r.StageSeq == 0 || r.StageJob != r.JobAttempt {
+		return false, nil
+	}
+	if !r.State.acts() {
+		return true, nil
+	}
+	tag, err := e.pool.Exec(ctx, `UPDATE run_steps SET begun = true WHERE run_id = $1 AND seq = $2 AND status = 'running' AND NOT begun`, r.ID, r.StageSeq)
+	return tag.RowsAffected() > 0, err
+}
+
 // openStage starts the row of the stage for this attempt: the first attempt of a stage has it from
 // the transition into it; a repeated attempt, or an attempt after a crashed process, gets a new row of
-// the same entry, and whatever the crashed attempt left open is interrupted.
-func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
+// the same entry, and whatever the crashed attempt left open is interrupted. The row counts attempts by itself: the
+// number of the queue comes again after a handover, and a call made under the same number would not be seen.
+func (e *Engine) openStage(ctx context.Context, r *runRow, job int) error {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -329,23 +370,29 @@ func (e *Engine) openStage(ctx context.Context, r *runRow, attempt int) error {
 		WHERE run_id = $1 AND status = 'running'`, r.ID); err != nil {
 		return err
 	}
-	entry := r.StageEntry
 	err = tx.QueryRow(ctx, `
-		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
-		SELECT $1, $2, $3, CASE WHEN $4 > 0 THEN $4 ELSE coalesce(max(entry), 1) END, 'running', now(), NULL
-		FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2
-		RETURNING seq, entry`, r.ID, r.State, attempt, entry).Scan(&r.StageSeq, &r.StageEntry)
+		WITH e AS (SELECT CASE WHEN $4 > 0 THEN $4 ELSE coalesce(max(entry), 1) END AS entry
+		           FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2)
+		INSERT INTO run_steps (run_id, state, attempt, job_attempt, begun, entry, status, started_at, finished_at)
+		SELECT $1, $2, (SELECT coalesce(max(s.attempt), 0) + 1 FROM run_steps s
+		                WHERE s.run_id = $1 AND s.kind = 'stage' AND s.state = $2 AND s.entry = e.entry), $3, $5, e.entry, 'running', now(), NULL
+		FROM e RETURNING seq, entry, attempt`, r.ID, r.State, job, r.StageEntry, r.State.acts()).Scan(&r.StageSeq, &r.StageEntry, &r.StageAttempt)
 	if err != nil {
 		return err
 	}
-	r.StageAttempt = attempt
+	r.StageJob = job
 	return tx.Commit(ctx)
 }
 
 // closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
 // attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s, and
 // touches only its own stage and the steps under it: a stopped run may have opened the next stage already.
+// A stage cut to be handed over says so, and what it did outside is there for whoever takes the step.
 func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
+	handed, text := driver.HandingOver(ctx), stepErr.Error()
+	if handed {
+		text = driver.ErrHandover.Error()
+	}
 	status := stepFailed
 	if ctx.Err() != nil {
 		status = stepInterrupted
@@ -358,8 +405,14 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 			if err := e.reconcile(wctx, tx, r, w, se.usage, se.err); err != nil {
 				return err
 			}
+			if handed {
+				if _, err := tx.Exec(wctx, `UPDATE runs SET handed_model_calls = handed_model_calls + $2, handed_tool_calls = handed_tool_calls + $3 WHERE id = $1`,
+					r.ID, se.usage.ModelCalls, se.usage.ToolCalls); err != nil {
+					return err
+				}
+			}
 		}
-		if _, err := tx.Exec(wctx, `
+		tag, err := tx.Exec(wctx, `
 			UPDATE run_steps
 			SET status = CASE WHEN seq = $2 THEN $3 ELSE 'interrupted' END,
 			    error = CASE WHEN seq = $2 THEN $4 ELSE error END,
@@ -369,8 +422,19 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 					SELECT seq FROM run_steps WHERE run_id = $1 AND seq = $2
 					UNION ALL
 					SELECT s.seq FROM run_steps s JOIN tree t ON s.parent_seq = t.seq WHERE s.run_id = $1)
-				SELECT seq FROM tree)`, r.ID, r.StageSeq, status, e.mask.In(ctx).String(stepErr.Error())); err != nil {
+				SELECT seq FROM tree)`, r.ID, r.StageSeq, status, e.mask.In(ctx).String(text))
+		if err != nil {
 			return err
+		}
+		if handed && tag.RowsAffected() > 0 {
+			// 0 is an earlier attempt for every release: one before job_attempt counts by the queue alone
+			if _, err := tx.Exec(wctx, `UPDATE tool_calls_started SET attempt = 0 WHERE run_id = $1 AND state = $2 AND entry = $3`, r.ID, r.State, r.StageEntry); err != nil {
+				return err
+			}
+			if err := e.writeEvent(wctx, tx, journalEvent{Kind: eventHandedOver, RunID: &r.ID, StepSeq: &r.StageSeq, Agent: r.Agent, Scenario: r.Scenario,
+				Data: map[string]string{"reason": "drain", "state": string(r.State)}}); err != nil {
+				return err
+			}
 		}
 		return w.flush(wctx, tx)
 	})
@@ -674,7 +738,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		Instructions: ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), Input: r.Input,
 		OutputSchema: ask.schema(outcomeSchema(r.Scn)),
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
-		ToolCallsSpent: r.Usage.ToolCalls, ModelCallsSpent: r.Usage.ModelCalls, Traceparent: r.Env.Trace.Traceparent(),
+		ToolCallsSpent: r.Usage.ToolCalls - r.HandedTools, ModelCallsSpent: r.Usage.ModelCalls - r.HandedModel, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
 	files := r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinFiles)
@@ -1010,6 +1074,12 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
 		return notConfigured(r.State, nc), nil // tools went away while people approved: nothing is called
 	}
+	if driver.HandingOver(ctx) {
+		return outcome{}, driver.ErrHandover
+	}
+	// from the mark to the outcome the action is not cut by a core that stops: half of it is an unknown outcome
+	ctx, finished := driver.Finish(ctx, 0)
+	defer finished()
 	// with an approval the action runs with the approved draft, exactly; without one, with the output
 	d, hasDraft, err := e.loadDraft(ctx, r.ID)
 	if err != nil {
@@ -1064,7 +1134,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
-		if errors.Is(err, driver.ErrKeyRefused) && r.StageAttempt >= 2 {
+		if errors.Is(err, driver.ErrKeyRefused) && r.JobAttempt >= 2 {
 			// the key was read again before this attempt and the server refused it again: people fix it
 			return outcome{next: Recording, status: StatusFailed, errText: "not sent: " + driver.ErrKeyRefused.Error()}, nil
 		}

@@ -43,9 +43,15 @@ services:
     ports:
       - "127.0.0.1:18080:8080"
     networks: [default, runners]
+    # ready: takes requests. A core that is leaving is not
     healthcheck:
-      test: ["CMD", "/usr/local/bin/agentctl", "version"]
-      interval: 30s
+      test: ["CMD", "/usr/local/bin/agentctl", "ready"]
+      interval: 5s
+      timeout: 5s
+      start_period: 2m
+    # a core told to stop ends the steps it has begun: CHARTER_STEP_TIMEOUT (10m), the longest call of a system (2m)
+    # and a minute. The core writes the number it needs in its log at start; with less it is killed in the middle
+    stop_grace_period: 13m
   # Runner of package scripts (profile scripts). agentd needs CHARTER_RUNNER_LISTEN=:8090 and
   # CHARTER_RUNNER_TOKENS_FILE=/run/secrets/runner_tokens ("pool:token"); the runner gets its token in
   # the environment only – a file would be readable by the scripts it runs.
@@ -54,6 +60,7 @@ services:
     image: ${CHARTER_RUNNER_IMAGE:-ghcr.io/charterhq/charter-runner:latest}
     profiles: [scripts]
     restart: always
+    stop_grace_period: 11m # it ends the script it runs
     user: "64198:64198"
     read_only: true
     cap_drop: [ALL]

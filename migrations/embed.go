@@ -12,3 +12,17 @@ var FS embed.FS
 
 // Go are the migrations written in Go: their number is in the file name and in goose.NewGoMigration.
 var Go = []*goose.Migration{backfill, indexes, outcomesIndex, toolEvents, connectionLive, searchIndexesMigration, runsOrg, orgEverywhere, objectKeyConnection}
+
+// Last is the number of the last migration this build knows.
+func Last() int64 {
+	files, _ := FS.ReadDir(".")
+	var last int64
+	for _, f := range files {
+		n, _ := goose.NumericComponent(f.Name())
+		last = max(last, n)
+	}
+	for _, m := range Go {
+		last = max(last, m.Version)
+	}
+	return last
+}

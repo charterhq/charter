@@ -995,3 +995,72 @@ func TestIsolationTakenBack(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// A core that stops and has no time left makes the change of an owner whole or not at all: on its way it ends with
+// its outcome known, not marked yet it does not go, and whoever takes the step finds nothing in doubt.
+func TestChangeWhileTheCoreStops(t *testing.T) {
+	leave := func(e *changeEnv) <-chan error {
+		ended := make(chan error, 1)
+		soft, expire := context.WithCancel(context.Background())
+		expire()
+		go func() {
+			ctx, cancel := context.WithTimeout(tenant.Background(), 30*time.Second)
+			defer cancel()
+			ended <- e.s.Engine.Drain(ctx, soft)
+		}()
+		time.Sleep(300 * time.Millisecond)
+		return ended
+	}
+	left := func(t *testing.T, ended <-chan error) {
+		t.Helper()
+		select {
+		case err := <-ended:
+			if err != nil {
+				t.Fatal(err)
+			}
+		case <-time.After(30 * time.Second):
+			t.Fatal("the core does not stop")
+		}
+	}
+	const job = `SELECT state::text || ' ' || attempt FROM river_job WHERE kind = 'charter_run_step' AND args ->> 'run_id' = $1 ORDER BY id DESC LIMIT 1`
+
+	t.Run("on its way", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		e.connect(t, "auto")
+		ends := make(chan (<-chan error), 1)
+		e.calls(func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error) {
+			ends <- leave(e)
+			if ctx.Err() != nil {
+				t.Errorf("the change was cut: %v", context.Cause(ctx))
+			}
+			return b.Call(ctx, "", fn, args)
+		})
+		id := e.event(t, "OPS-1", origin)
+		left(t, <-ends)
+		if got := e.outcome(t, id); !strings.HasPrefix(got, "done:") || e.sent() != 1 {
+			t.Fatalf("outcome %q, sent %d", got, e.sent())
+		}
+		if state := e.one(t, `SELECT state FROM runs WHERE id = $1`, id); state != "responding" && state != "recording" && state != "done" {
+			t.Fatalf("the run stays at %q", state)
+		}
+	})
+	t.Run("before the mark", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		e.connect(t, "auto")
+		ends := make(chan (<-chan error), 1)
+		e.h.mu.Lock()
+		e.h.armed, e.h.listed = true, func() { ends <- leave(e) }
+		e.h.mu.Unlock()
+		id := e.event(t, "OPS-1", origin)
+		left(t, <-ends)
+		if n := e.one(t, `SELECT count(*)::text FROM tool_changes WHERE run_id = $1`, id); n != "0" || e.sent() != 0 {
+			t.Fatalf("%s marks, sent %d", n, e.sent())
+		}
+		if n := e.one(t, `SELECT count(*)::text FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL`, id); n != "0" {
+			t.Fatal("the draft is marked as called")
+		}
+		if got := e.one(t, job, id); got != "available 0" {
+			t.Fatalf("the step is %q", got)
+		}
+	})
+}

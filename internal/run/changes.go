@@ -161,6 +161,10 @@ func (e *Engine) executeChange(ctx context.Context, r runRow, w *stepWriter) (ou
 	if err := e.acting(ctx, r); err != nil {
 		return outcome{}, true, err
 	}
+	// once marked, the change is not cut by a core that stops; before the mark it is not begun
+	step := ctx
+	ctx, finished := driver.Finish(ctx, 0)
+	defer finished()
 	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
 	end := func(out outcome) (outcome, bool, error) {
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
@@ -170,6 +174,9 @@ func (e *Engine) executeChange(ctx context.Context, r runRow, w *stepWriter) (ou
 	scope := e.toolScope(r, driver.ViaAction)
 	scope.Approved = approved
 	scope.BeforeSend = func(ctx context.Context, raw json.RawMessage) error {
+		if driver.HandingOver(step) {
+			return fmt.Errorf("%w: %w", driver.ErrNotSent, driver.ErrHandover)
+		}
 		var ch integration.Change
 		if err := json.Unmarshal(raw, &ch); err != nil {
 			return err

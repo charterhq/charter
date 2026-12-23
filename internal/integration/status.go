@@ -38,7 +38,7 @@ func ReplicaID() string {
 	if host == "" {
 		host = "agentd"
 	}
-	b := make([]byte, 2)
+	b := make([]byte, 4)
 	_, _ = rand.Read(b)
 	return host + "-" + hex.EncodeToString(b)
 }

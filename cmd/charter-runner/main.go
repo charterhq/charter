@@ -68,6 +68,7 @@ func run() error {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	context.AfterFunc(ctx, stop) // the call it does is finished; a second signal ends the runner at once
 	c := &runner.Client{URL: url, Token: token, Insecure: os.Getenv("CHARTER_RUNNER_INSECURE") == "1",
 		CAFile: os.Getenv("CHARTER_RUNNER_CA"), Version: version, Egress: egress, Config: cfg, Log: log}
 	if err := c.Serve(ctx); err != nil && ctx.Err() == nil {

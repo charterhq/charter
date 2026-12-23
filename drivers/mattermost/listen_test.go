@@ -120,7 +120,7 @@ func (i *fakeInbox) Listeners(context.Context) ([]driver.Listener, error) {
 
 func (i *fakeInbox) Converse(_ context.Context, m driver.Incoming) (string, bool, error) {
 	if m.Author == "stranger" {
-		return "", false, driver.ErrForbidden
+		return "", m.MessageID == "p8b", driver.ErrForbidden // another core heard p8b first and told them
 	}
 	i.mu.Lock()
 	i.got = append(i.got, m)
@@ -194,7 +194,8 @@ func TestReceive(t *testing.T) {
 	if m := inbox.last(); m.Connection != "qa" {
 		t.Fatalf("routing: %+v", m)
 	}
-	// a stranger gets the refusal in the thread
+	// a stranger gets the refusal in the thread, from one core
+	f.events <- posted("O", wsPost{ID: "p8b", UserID: "u-stranger", ChannelID: "c1", Message: "@sre-manager пусти"})
 	f.events <- posted("O", wsPost{ID: "p8", UserID: "u-stranger", ChannelID: "c1", Message: "@sre-manager дай доступ"})
 	waitUntil(t, "refusal", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return len(f.posts) == 1 })
 	f.mu.Lock()
@@ -297,6 +298,27 @@ func TestTypingUntilAnswer(t *testing.T) {
 	if f.typing > n+1 {
 		t.Fatalf("typing must stop after the answer: %d -> %d", n, f.typing)
 	}
+}
+
+// The answer another core posts ends "typing" of the core that took the message.
+func TestTypingEndsWithTheAnswerOfAnotherCore(t *testing.T) {
+	f := &fakeMM{events: make(chan string, 4), drop: make(chan struct{})}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"},
+		RefreshInterval: time.Hour, TypingInterval: 30 * time.Millisecond})
+	ctx, cancel := context.WithCancel(tenant.Background())
+	defer cancel()
+	go func() { _ = c.Receive(ctx, &fakeInbox{}) }()
+	typed := func() int { f.mu.Lock(); defer f.mu.Unlock(); return f.typing }
+	f.events <- posted("O", wsPost{ID: "p1", UserID: "u-alice", ChannelID: "c1", Message: "@sre-manager думай"})
+	waitUntil(t, "typing repeats", func() bool { return typed() >= 3 })
+	f.events <- posted("O", wsPost{ID: "p2", UserID: "bot-id", ChannelID: "c1", RootID: "p1", Message: "готово"})
+	waitUntil(t, "typing ends", func() bool {
+		n := typed()
+		time.Sleep(150 * time.Millisecond)
+		return typed() == n
+	})
 }
 
 // The direct messages with a person are opened by their login, as the common bot.

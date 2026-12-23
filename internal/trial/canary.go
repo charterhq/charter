@@ -77,6 +77,9 @@ func (r *Runner) Canary(ctx context.Context, agent, name string) error {
 	}
 	in := st.Agent.Spec.Integrations[i]
 	problems, refused, unknown := r.canaries(ctx, agent, version, in, publish.Functions(stored), base)
+	if ctx.Err() != nil {
+		return ctx.Err() // cut halfway, it says nothing of the system: the canaries run at their next time
+	}
 	return r.record(ctx, agent, name, problems, refused, unknown, fails, broken)
 }
 

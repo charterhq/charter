@@ -321,6 +321,7 @@ export const ru: Messages = {
           `${fn} читал ${endpoint}: ${n} запросов${denied ? `, отклонено ${denied}` : ""}${statuses ? `, система ответила ${statuses}` : ""}`,
         scriptClamped: (fn: string, limit: string) => `${fn}: лимит ${limit} выше потолка установки, действует потолок`,
       },
+      handedOver: "Charter обновлялся: шаг передан другой копии и продолжен там",
       bodiesLimit: "Тела прогона достигли лимита: следующие шаги записаны без них",
       threadCut: (n: number) => `В ответе ${n} частей: в тред ушли первые 48, остальное – в результате прогона`,
       checks: {

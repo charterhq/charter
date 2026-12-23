@@ -42,6 +42,37 @@ The "Agents" tab is the console of the agents a person sees: an owner their own 
 - The owner proves a channel with a code the common bot of the installation sends there (`POST /v1/agents/{name}/channels`, then `/channels/confirm`). A connection without a grant answers in a proved shadow channel, as the common bot and never as an account of the agent. A transfer of the agent forgets the proved channels.
 - The same version applied again changes no mode. An older version applied again over one made in Settings does not become current, and the core says so in a warning; anywhere else it does, which is how a version is rolled back.
 
+## Updates
+
+A core can be replaced at any time, with agents at work. Told to stop (`SIGTERM`), it takes no more work from the queue and ends the steps it has begun; whatever comes meanwhile goes to the queue, for whichever core is there. When `CHARTER_DRAIN_TIMEOUT` is over, or on a second signal, a step not finished goes to another core at once: the model is asked again, a change already made in another system is not made again, and a change or a message on its way is waited for. The run loses no attempt; its journal has the event `run.handed_over`.
+
+| Setting | Default | What |
+|---|---|---|
+| `CHARTER_DRAIN_TIMEOUT` | `CHARTER_STEP_TIMEOUT` | how long the core waits for the work it has begun |
+| `CHARTER_DRAIN_NOTICE` | `0s` | the least time from the signal to the end of HTTP, for a proxy to see that the core is leaving |
+
+**Give the core that time.** Docker kills a container 10 seconds after the signal, Kubernetes after 30, unless told otherwise. A core killed in the middle of a step leaves it for the time limit of a step plus 5 minutes. Set `stop_grace_period` (Compose) or `terminationGracePeriodSeconds` (Kubernetes) to the notice, the timeout, the longest `call_timeout` of your servers and systems and a minute: the core logs the number as `stop_grace_period_at_least` when it starts.
+
+- `GET /readyz` is 200 while requests may come to this core, else 503 with `starting`, `draining` or `database_unavailable`. `agentctl ready` asks it from inside the container.
+- `GET /healthz` is 200 while the process lives. It says nothing of the database: a core without its database is not healed by a restart.
+- `GET /v1/status` and `agentctl status` list the cores: version, state, work begun, until when a leaving core waits, and `lost` for one silent for a minute.
+
+**With a proxy** (recommended) the new core starts next to the old one and takes new work at once. Any proxy that watches `/readyz` will do. With Compose:
+
+```sh
+cd deploy/compose
+docker compose -f charter.yml -f proxy.yml up -d       # HAProxy in front of the core
+CHARTER_IMAGE=<new image> ./update.sh                  # the new core, then the old one leaves
+```
+
+In Kubernetes it is a Deployment with `maxUnavailable: 0`, `readinessProbe` on `/readyz`, `livenessProbe` on `/healthz`, `terminationGracePeriodSeconds` and `CHARTER_DRAIN_NOTICE: 10s`.
+
+**Without a proxy** `docker compose up -d` stops the old core first. Nothing is cut and messages are taken, but new work waits until the old core has ended its own, at most the time limit of a step; then the UI is away for a few seconds. A schedule missed by more than 10 minutes is skipped. Watch a single core by `/healthz`: by `/readyz` a proxy would hide it for the whole time it finishes.
+
+Two cores take twice the connections to PostgreSQL: up to 35 each, 100 is the default of the server.
+
+**Back to the release before**: start its image, the database needs no restore. Let the newer core end its work first.
+
 ## Drivers
 
 The model driver takes one of two families of settings, never both:
@@ -58,7 +89,7 @@ A missing driver is not replaced by a stub: without a model every run fails, wit
 
 `CHARTER_JOURNAL_RETENTION_DAYS` deletes finished runs without an object and a conversation older than that many days, with their steps, bodies, drafts, waits, deliveries, idempotency keys, artifacts and journal records: in batches at start and every 6 hours, skipping runs in work and records not yet shipped to ClickHouse. Unset or `0` keeps the runs. With it the job also deletes journal events older than that, of any run, a live run of an object too. The same job deletes bodies of steps after `CHARTER_JOURNAL_BODY_RETENTION_DAYS` (30 by default), so it runs on every installation unless both are `0`. A delivery repeated after its run is deleted starts a new run.
 
-`CHARTER_STEP_TIMEOUT` (a Go duration from `1m` to `2h`, `10m` by default) is how long one step of a run may take: the worker job and, a minute less, a tool call (`call_timeout` of a server). A step stuck past it plus 5 minutes is picked up again. Raise it for agents whose model step reads and thinks for long, e.g. `30m` for a review of a large document.
+`CHARTER_STEP_TIMEOUT` (a Go duration from `1m` to `2h`, `10m` by default) is how long one step of a run may take: the worker job and, a minute less, a tool call (`call_timeout` of a server). A step of a core that died is picked up again after that time plus 5 minutes. Raise it for agents whose model step reads and thinks for long, e.g. `30m` for a review of a large document.
 
 The model is always called with a stream (`stream: true`); `CHARTER_MODEL_IDLE_TIMEOUT` (`10s` to `30m`, `120s` by default) is how long the stream may go without a part before the call is cut. A model timeout – the gateway timed out, the stream broke or went silent – repeats the step once, then fails the run with the cause; other errors of a step are repeated up to 5 attempts. A provider that answers `stream: true` with 400 fails every run. A call that ends without usage has an unknown cost.
 

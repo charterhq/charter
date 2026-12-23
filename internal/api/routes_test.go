@@ -31,6 +31,7 @@ const (
 // isolation matrix, which is built from this table.
 var routeTable = map[string]routeClass{
 	"GET /healthz": classPublic,
+	"GET /readyz":  classPublic,
 	"GET /ui":      classPublic,
 	"* /ui/*":      classPublic,
 

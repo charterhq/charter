@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -63,6 +64,9 @@ const usage = `usage:
   agentctl tokens agents <name> [--add <agent>] [--remove <agent>]
                                                      agents a service token hands runs to besides those
                                                      of the service account (the platform only)
+  agentctl status                                    the installation: its cores, drivers and runners (the platform only)
+  agentctl ready [url]                               whether a core takes requests, for the check of a container: the
+                                                     core of this machine (CHARTER_LISTEN) without a url
   agentctl version
 
 API commands use CHARTER_URL and CHARTER_TOKEN.`
@@ -93,6 +97,10 @@ func run(args []string) int {
 	case "version":
 		fmt.Println("agentctl", version)
 		return 0
+	case "status":
+		return apiCall("GET", "/v1/status", nil)
+	case "ready":
+		return readyCmd(args[1:])
 	case "eval":
 		return evalCmd(args[1:])
 	case "integrations":
@@ -229,6 +237,40 @@ func run(args []string) int {
 	}
 	fmt.Fprintln(os.Stderr, usage)
 	return 2
+}
+
+// readyCmd asks GET /readyz of the core at the url of args, else at the port this machine listens on.
+func readyCmd(args []string) int {
+	base := ""
+	if len(args) > 0 {
+		base = strings.TrimRight(args[0], "/")
+	} else {
+		listen := os.Getenv("CHARTER_LISTEN")
+		if listen == "" {
+			listen = ":8080"
+		}
+		host, port, err := net.SplitHostPort(listen)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "CHARTER_LISTEN:", err)
+			return 2
+		}
+		if ip := net.ParseIP(host); host == "" || ip != nil && ip.IsUnspecified() {
+			host = "127.0.0.1"
+		}
+		base = "http://" + net.JoinHostPort(host, port)
+	}
+	resp, err := (&http.Client{Timeout: 3 * time.Second}).Get(base + "/readyz")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		return 1
+	}
+	defer func() { _ = resp.Body.Close() }()
+	why, _ := io.ReadAll(io.LimitReader(resp.Body, 200))
+	fmt.Println(strings.TrimSpace(string(why)))
+	if resp.StatusCode != http.StatusOK {
+		return 1
+	}
+	return 0
 }
 
 func validate(dir string, asJSON bool) int {

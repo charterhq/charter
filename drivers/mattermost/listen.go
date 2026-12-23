@@ -231,7 +231,14 @@ func (b *bot) handle(ctx context.Context, data []byte) {
 		return
 	}
 	var p wsPost
-	if json.Unmarshal([]byte(ev.Data.Post), &p) != nil || p.UserID == b.me.ID || p.Type != "" {
+	if json.Unmarshal([]byte(ev.Data.Post), &p) != nil {
+		return
+	}
+	if p.UserID == b.me.ID {
+		b.c.stopTyping(driver.Target{Channel: p.ChannelID, Thread: p.RootID}) // the answer may come from another core
+		return
+	}
+	if p.Type != "" {
 		return
 	}
 	dm := ev.Data.ChannelType == "D"
@@ -266,6 +273,7 @@ func (b *bot) handle(ctx context.Context, data []byte) {
 		Reply: driver.Target{System: b.c.cfg.System, Channel: p.ChannelID, Thread: thread},
 	})
 	switch {
+	case errors.Is(err, driver.ErrForbidden) && dup: // another core tells them
 	case errors.Is(err, driver.ErrForbidden):
 		if _, perr := b.c.createAs(ctx, b.token, post{ChannelID: p.ChannelID, RootID: thread,
 			Message: "@" + author.Username + " " + b.c.cfg.Refusal}); perr != nil {

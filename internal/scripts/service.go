@@ -68,6 +68,9 @@ type Service struct {
 	mu      sync.Mutex
 	waiters map[string][]chan struct{} // by call id: done or cancel
 	newCall chan struct{}              // closed and replaced on every new call
+
+	resting chan struct{}  // closed when this core gives runners no more calls
+	calls   sync.WaitGroup // the calls its runners do now
 }
 
 // New returns the service; Start runs its listener of notifications and its cleaning.
@@ -76,7 +79,37 @@ func New(pool *pgxpool.Pool, cfg config.Scripts, live func() *integration.Snapsh
 		log = slog.New(slog.DiscardHandler)
 	}
 	return &Service{pool: pool, cfg: cfg, live: live, log: log, Core: uuid.NewString(),
-		waiters: map[string][]chan struct{}{}, newCall: make(chan struct{})}
+		waiters: map[string][]chan struct{}{}, newCall: make(chan struct{}), resting: make(chan struct{})}
+}
+
+// Rest gives runners no more calls and waits for those they do, until ctx ends: a call may be of another core, the
+// queue is one for all. Runners then find a core that stays.
+func (s *Service) Rest(ctx context.Context) {
+	s.mu.Lock()
+	close(s.resting)
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		s.calls.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-ctx.Done():
+	}
+}
+
+// begin counts a call a runner is about to take; false – this core rests.
+func (s *Service) begin() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	select {
+	case <-s.resting:
+		return false
+	default:
+		s.calls.Add(1)
+		return true
+	}
 }
 
 // MaxArgs bounds the arguments of a call.

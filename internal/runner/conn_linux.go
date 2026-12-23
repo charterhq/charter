@@ -109,8 +109,9 @@ func (c *Client) once(ctx context.Context, hc *http.Client) (served bool, err er
 	defer func() { _ = conn.CloseNow() }()
 	conn.SetReadLimit(runnerproto.MaxStartFrame + 64<<10)
 
-	// a connection lives longer than any call: reads use their own context, a cancelled read closes it
-	cctx, cancel := context.WithCancelCause(ctx)
+	// a connection lives longer than any call: reads use their own context, a cancelled read closes it. A runner told
+	// to stop ends the call it has taken
+	cctx, cancel := context.WithCancelCause(context.WithoutCancel(ctx))
 	defer cancel(nil)
 	frames := make(chan runnerproto.Frame, 8)
 	go func() {
@@ -165,6 +166,8 @@ func (c *Client) once(ctx context.Context, hc *http.Client) (served bool, err er
 			return false, fmt.Errorf("want start, got %s", f.T)
 		}
 		start = f
+	case <-ctx.Done():
+		return false, ctx.Err()
 	case <-cctx.Done():
 		return false, context.Cause(cctx)
 	}

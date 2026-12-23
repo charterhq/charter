@@ -1,0 +1,19 @@
+# A proxy in front of the core, so that a new core starts before the old one stops: requests go to a core that says it
+# is ready, new work is taken at once, and the old core ends what it has begun.
+#   docker compose -f charter.yml -f proxy.yml up -d
+#   CHARTER_IMAGE=<new image> ./update.sh
+# Any proxy that watches GET /readyz does the same; the core does not depend on this one. Compose 2.24 or newer.
+services:
+  agentd:
+    ports: !reset []
+    stop_grace_period: 14m # the notice comes on top
+    environment:
+      # longer than the proxy takes to see that the core is leaving: 2 checks of 2s
+      CHARTER_DRAIN_NOTICE: 6s
+  proxy:
+    image: haproxy:3.2-alpine
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:18080:8080"
+    volumes:
+      - ./haproxy.cfg:/usr/local/etc/haproxy/haproxy.cfg:ro

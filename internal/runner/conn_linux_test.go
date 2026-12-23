@@ -79,6 +79,33 @@ func TestClientServesACall(t *testing.T) {
 	}
 }
 
+// A runner told to stop ends the call it has taken, and takes no other.
+func TestClientEndsItsCall(t *testing.T) {
+	c := inContainer(t)
+	start := runnerproto.Frame{T: runnerproto.TStart, Call: "c1", Runtime: "python3", Entry: "main.py",
+		Files: []runnerproto.File{{Path: "main.py", Data: "import time\ntime.sleep(1)\nprint('done')\n"}}, Stdin: []byte(`{}`), Limits: &testLimits}
+	url, got := fakeCore(t, "pool-token-0123456789", start)
+	ctx, cancel := context.WithCancel(tenant.Background())
+	cl := &Client{URL: url, Token: "pool-token-0123456789", Insecure: true, Version: "test", Egress: runnerproto.EgressClosed, Config: *c}
+	served := make(chan struct{})
+	go func() { _ = cl.Serve(ctx); close(served) }()
+	time.Sleep(500 * time.Millisecond)
+	cancel()
+	select {
+	case fr := <-got:
+		if fr[1].T != runnerproto.TExit || fr[1].Code != 0 || strings.TrimSpace(string(fr[1].Stdout)) != "done" {
+			t.Fatalf("exit: %+v", fr[1])
+		}
+	case <-time.After(20 * time.Second):
+		t.Fatal("the call was cut")
+	}
+	select {
+	case <-served:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the runner does not stop")
+	}
+}
+
 func TestClientRefusesPlainWS(t *testing.T) {
 	cl := &Client{URL: "ws://core:8090" + runnerproto.Path, Token: "x"}
 	if err := cl.Serve(tenant.Background()); err == nil || !strings.Contains(err.Error(), "wss") {

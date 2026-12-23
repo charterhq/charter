@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -30,6 +31,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
@@ -104,21 +106,45 @@ type Server struct {
 	hubOnce sync.Once
 	events  *hub
 
+	// Leaving says why the core takes no requests though it still answers them; nil or "" – it takes them.
+	Leaving func() string
+	evals   atomic.Int64
+
 	serviceMu  sync.Mutex
 	service    uuid.UUID
 	serviceOrg uuid.UUID
+}
+
+// Evals is how many evaluations are going on: they ask the model in the request itself.
+func (s *Server) Evals() int { return int(s.evals.Load()) }
+
+// readyTimeout bounds the look at the database for GET /readyz.
+const readyTimeout = 2 * time.Second
+
+// ready: GET /readyz – 200 when requests may come to this core, else 503 with the reason in one word.
+func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
+	if s.Leaving != nil {
+		if why := s.Leaving(); why != "" {
+			http.Error(w, why, http.StatusServiceUnavailable)
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(tenant.Infra(r.Context()), readyTimeout)
+	defer cancel()
+	if err := s.Pool.Ping(ctx); err != nil {
+		http.Error(w, replica.DatabaseUnavailable, http.StatusServiceUnavailable)
+		return
+	}
+	_, _ = w.Write([]byte("ok"))
 }
 
 // Handler returns the router.
 func (s *Server) Handler() http.Handler {
 	r := chi.NewRouter()
 	r.Get("/healthz", func(w http.ResponseWriter, r *http.Request) {
-		if err := s.Pool.Ping(tenant.Infra(r.Context())); err != nil {
-			http.Error(w, "database unavailable", http.StatusServiceUnavailable)
-			return
-		}
-		_, _ = w.Write([]byte("ok"))
+		_, _ = w.Write([]byte("ok")) // the process lives; whether it takes requests is /readyz
 	})
+	r.Get("/readyz", s.ready)
 	// The web UI is static and public; what it shows comes from the API behind the same auth as everyone else.
 	r.Get("/ui", func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, "ui/", http.StatusMovedPermanently) })
 	r.Handle("/ui/*", webui.Handler("/ui"))

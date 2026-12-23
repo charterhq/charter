@@ -89,10 +89,14 @@ type orgStopWorker struct {
 }
 
 func (w *orgStopWorker) Work(ctx context.Context, _ *river.Job[orgStopArgs]) error {
-	if !w.e.points.Holds() {
+	return w.e.cutStoppedOrgs(ctx)
+}
+
+func (e *Engine) cutStoppedOrgs(ctx context.Context) error {
+	if !e.points.Holds() {
 		return nil
 	}
-	rows, err := w.e.pool.Query(tenant.System(ctx, tenant.Work), `SELECT id FROM organizations`)
+	rows, err := e.pool.Query(tenant.System(ctx, tenant.Work), `SELECT id FROM organizations`)
 	if err != nil {
 		return err
 	}
@@ -101,14 +105,14 @@ func (w *orgStopWorker) Work(ctx context.Context, _ *river.Job[orgStopArgs]) err
 		return err
 	}
 	for _, org := range orgs {
-		st := w.e.points.OrgState(ctx, org)
+		st := e.points.OrgState(ctx, org)
 		if st.State != entitlement.Stopped {
 			continue
 		}
-		if n, err := w.e.StopOrg(ctx, org, st.Reason); err != nil {
-			w.e.log.Warn("stopped organization: runs not cut", "org", org, "err", err)
+		if n, err := e.StopOrg(ctx, org, st.Reason); err != nil {
+			e.log.Warn("stopped organization: runs not cut", "org", org, "err", err)
 		} else if n > 0 {
-			w.e.log.Info("stopped organization: runs and waits ended", "org", org, "n", n)
+			e.log.Info("stopped organization: runs and waits ended", "org", org, "n", n)
 		}
 	}
 	return nil

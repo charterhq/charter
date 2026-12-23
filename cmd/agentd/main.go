@@ -6,12 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
-	"os/signal"
 	"sort"
 	"strings"
-	"syscall"
 	"time"
 	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
 
@@ -33,6 +32,7 @@ import (
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/scripts"
 	"github.com/charterhq/charter/internal/secret"
@@ -41,6 +41,7 @@ import (
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 	"github.com/charterhq/charter/internal/trial"
+	"github.com/charterhq/charter/migrations"
 )
 
 var version = "dev"
@@ -76,8 +77,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	if url == "" {
 		return errors.New("CHARTER_DATABASE_URL is not set")
 	}
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
+	// ctx is the life of the process. Until the core works, and for every other command, a signal ends it at once
+	sigs, unwatch := watchSignals()
+	defer unwatch()
+	ctx, end := context.WithCancel(context.Background())
+	defer end()
+	endless := context.AfterFunc(sigs.first, end)
 
 	// the workers and the API share the pool; package scripts listen on one more connection
 	pool, err := db.Open(ctx, url, run.DefaultWorkers+6)
@@ -170,6 +175,28 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 				log.Warn("CHARTER_PLATFORM names no API token: a person gets the platform role with agentctl accounts platform", "name", n)
 			}
 		}
+		step, err := config.StepTimeout()
+		if err != nil {
+			return err
+		}
+		drain, notice, err := config.Drain(step)
+		if err != nil {
+			return err
+		}
+		// the port opens before the migrations: whoever watches the core sees that it lives and is not ready
+		listen := config.Env("CHARTER_LISTEN")
+		if listen == "" {
+			listen = ":8080"
+		}
+		ln, err := net.Listen("tcp", listen)
+		if err != nil {
+			return err
+		}
+		gate := &replica.Gate{}
+		srv := &http.Server{Handler: gate, ReadHeaderTimeout: 10 * time.Second}
+		defer func() { _ = srv.Close() }()
+		errc := make(chan error, 1)
+		go func() { errc <- srv.Serve(ln) }()
 		if err := migrate(ctx, pool, url); err != nil {
 			return err
 		}
@@ -194,7 +221,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
-		calls := budget.New(pool, uuid.NewString(), accessRate(), log)
+		id := integration.ReplicaID() // one name of this core wherever it writes one
+		calls := budget.New(pool, id, accessRate(), log)
 		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners })
 		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync}
 		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log,
@@ -208,6 +236,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		var scriptSvc *scripts.Service
 		if scriptCfg.Listen != "" {
 			scriptSvc = scripts.New(pool, scriptCfg, live.Snapshot, log)
+			scriptSvc.Core = id
 			// the proxy of endpoints puts their keys and refuses a URL that carries a secret
 			scriptSvc.Keys, scriptSvc.Masker = vault, masker
 			scriptSvc.Budget = calls
@@ -247,10 +276,6 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
-		step, err := config.StepTimeout()
-		if err != nil {
-			return err
-		}
 		sourcesMax, err := config.RunSourcesMaxBytes()
 		if err != nil {
 			return err
@@ -277,7 +302,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		readsLinks := func(agent string) bool { return live.Snapshot().ReadsLinks(agent, builder) }
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
 		pub.ReadsLinks = readsLinks
-		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		eng, err := run.New(pool, drv, run.Config{ID: id, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {
@@ -297,6 +322,9 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		eng.SetSystems(systems)
 		eng.SetLinks(systems, readsLinks)
 		guard.SetEvents(eng)
+		if !endless() {
+			return nil // told to stop before it began
+		}
 		if err := eng.Start(ctx); err != nil {
 			return err
 		}
@@ -304,7 +332,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		go calls.Run(ctx)
 		go guard.Sweep(ctx)
 		go vault.Run(ctx, nil)
-		checks := &integration.Checks{Live: live, Store: vault, Pool: pool, Check: checkServer, Replica: integration.ReplicaID(),
+		checks := &integration.Checks{Live: live, Store: vault, Pool: pool, Check: checkServer, Replica: id,
 			Mask: masker.String, Log: log}
 		go checks.Run(ctx)
 		// Channel drivers that receive messages listen as the agents' bots; drivers with callbacks
@@ -321,10 +349,6 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			if cb, ok := ch.(driver.Callbacks); ok {
 				callbacks = append(callbacks, cb)
 			}
-		}
-		listen := config.Env("CHARTER_LISTEN")
-		if listen == "" {
-			listen = ":8080"
 		}
 		journalPool, err := db.OpenJournal(ctx, url)
 		if err != nil {
@@ -367,24 +391,58 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		} else {
 			log.Warn("browser login is off: set CHARTER_PUBLIC_URL")
 		}
-		srv := &http.Server{
-			Addr:              listen,
-			Handler:           apiSrv.Handler(),
-			ReadHeaderTimeout: 10 * time.Second,
-		}
+		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: pool, Log: log,
+			Running: func() int { return eng.Running() + apiSrv.Evals() }}
+		apiSrv.Leaving = core.Why
+		beat, silence := context.WithCancel(ctx)
+		defer silence()
+		go core.Run(beat)
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
-		errc := make(chan error, 1)
-		go func() { errc <- srv.ListenAndServe() }()
-		log.Info("agentd started", "listen", listen)
+		gate.Open(apiSrv.Handler())
+		log.Info("agentd started", "listen", listen, "core", id, "drain_timeout", drain.String(),
+			"stop_grace_period_at_least", (notice + drain + lastCall(live.Snapshot())).String())
 		select {
-		case <-ctx.Done():
+		case <-sigs.first.Done():
 		case err := <-errc:
 			return err
 		}
-		shutdown, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		_ = srv.Shutdown(shutdown)
-		return eng.Stop(shutdown)
+
+		// The core leaves: it takes no more work, ends what it has begun, and gives the rest away when the time is
+		// over or another signal says so. Until then it answers as before: a message goes to the queue, for whichever
+		// core is there.
+		until := time.Now().Add(drain)
+		log.Info("agentd stops", "running", eng.Running()+apiSrv.Evals(), "until", until)
+		core.Drain(ctx, until)
+		told := time.After(notice)
+		soft, expire := context.WithDeadline(context.Background(), until)
+		defer expire()
+		defer context.AfterFunc(sigs.second, expire)()
+		// a call that has left is waited for after that, and nothing holds the process longer
+		hard, cut := context.WithCancel(ctx)
+		defer cut()
+		grace := lastCall(live.Snapshot())
+		context.AfterFunc(soft, func() { time.AfterFunc(grace, cut) })
+		stopped := eng.Drain(hard, soft)
+		if scriptSvc != nil {
+			scriptSvc.Rest(hard)
+		}
+		for apiSrv.Evals() > 0 && soft.Err() == nil {
+			select {
+			case <-soft.Done():
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		select {
+		case <-told:
+		case <-sigs.second.Done():
+		}
+		sctx, done := context.WithTimeout(context.Background(), 10*time.Second)
+		defer done()
+		_ = srv.Shutdown(sctx)
+		silence()
+		core.Leave()
+		log.Info("agentd stopped", "err", stopped)
+		return stopped
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

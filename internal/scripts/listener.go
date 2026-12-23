@@ -64,6 +64,12 @@ func (s *Service) connect(w http.ResponseWriter, r *http.Request) {
 		refuse(w, http.StatusUpgradeRequired, "upgrade_required")
 		return
 	}
+	select {
+	case <-s.resting:
+		refuse(w, http.StatusServiceUnavailable, "stopping")
+		return
+	default:
+	}
 	c, err := websocket.Accept(w, r, nil)
 	if err != nil {
 		return
@@ -134,16 +140,23 @@ func (s *Service) serve(parent context.Context, c *websocket.Conn, pool string) 
 			_ = c.Close(websocket.StatusPolicyViolation, "the pool is gone")
 			return nil
 		}
-		id, err := s.claim(db, pool, hello)
-		if err != nil && !errors.Is(err, errNoCall) {
-			return err
+		if !s.begin() {
+			_ = c.Close(websocket.StatusGoingAway, "the core stops")
+			return nil
 		}
+		id, err := s.claim(db, pool, hello)
 		if err == nil {
+			defer s.calls.Done()
 			return s.run(rc, id, hello.Instance)
+		}
+		s.calls.Done()
+		if !errors.Is(err, errNoCall) {
+			return err
 		}
 		select {
 		case <-ctx.Done():
 			return context.Cause(ctx)
+		case <-s.resting:
 		case <-s.callSignal():
 		case <-time.After(poll):
 		}

@@ -73,6 +73,7 @@ func (e *Engine) Retain(ctx context.Context) (deleted int64, done bool, err erro
 		{days: e.webhookEventDays(), batch: e.retainWebhookEvents},
 		{days: e.webhookEventDays(), batch: e.retainTrials},
 		{days: 1, batch: e.retainActs},
+		{days: 1, batch: e.retainCores},
 		{days: e.bodyRetentionDays, batch: e.retainBodies},
 		{days: e.bodyRetentionDays, batch: e.retainInstructions},
 		{days: e.retentionDays, batch: e.retainRuns},
@@ -238,4 +239,14 @@ func (e *Engine) retainActs(ctx context.Context, cutoff time.Time) (int64, bool,
 		return 0, false, err
 	}
 	return tag.RowsAffected(), tag.RowsAffected() == retainBodiesBatch, nil
+}
+
+// retainCores forgets the cores not seen for a day and who answered the refused messages of a chat by then.
+func (e *Engine) retainCores(ctx context.Context, cutoff time.Time) (int64, bool, error) {
+	cores, err := e.pool.Exec(ctx, `DELETE FROM core_replicas WHERE seen_at < $1`, cutoff)
+	if err != nil {
+		return 0, false, err
+	}
+	told, err := e.pool.Exec(ctx, `DELETE FROM chat_refusals WHERE at < $1`, cutoff)
+	return cores.RowsAffected() + told.RowsAffected(), false, err
 }

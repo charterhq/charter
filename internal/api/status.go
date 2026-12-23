@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/tenant"
 )
 
@@ -63,6 +64,13 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 			out["scripts"] = st
 		} else {
 			s.Log.Warn("status of scripts", "err", err)
+		}
+	}
+	if s.Pool != nil {
+		if cores, err := replica.List(r.Context(), s.Pool); err == nil {
+			out["cores"] = cores
+		} else {
+			s.Log.Warn("cores of the installation", "err", err)
 		}
 	}
 	if t, err := s.tenancy(r.Context()); err != nil {

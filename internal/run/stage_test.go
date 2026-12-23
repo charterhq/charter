@@ -266,7 +266,7 @@ func TestStageRowsAfterUpgradeAndCrash(t *testing.T) {
 	crashed, _, _ := idle.Accept(ctx, "alert-triage", "triage", envelope("d2", "fp2"))
 	exec(t, pool, `DELETE FROM run_steps WHERE run_id = $1`, inFlight)
 	// the attempt of another process: its stage and a call still open
-	exec(t, pool, `UPDATE run_steps SET attempt = 0 WHERE run_id = $1`, crashed)
+	exec(t, pool, `UPDATE run_steps SET attempt = 0, job_attempt = 0 WHERE run_id = $1`, crashed)
 	exec(t, pool, `INSERT INTO run_steps (run_id, state, attempt, kind, parent_seq, status, started_at, finished_at)
 		SELECT run_id, state, 0, 'model_call', seq, 'running', now(), NULL FROM run_steps WHERE run_id = $1`, crashed)
 	// one open stage per run

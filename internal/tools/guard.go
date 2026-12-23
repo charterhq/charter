@@ -322,6 +322,15 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 		return nil, fmt.Errorf("%w: %s", driver.ErrNotSent, g.mask(ctx, err.Error()))
 	}
 	serverName := d.srv.ServerName(d.ref, d.fn)
+	if d.mutating {
+		if driver.HandingOver(ctx) {
+			return nil, fmt.Errorf("%w: %w", driver.ErrNotSent, driver.ErrHandover)
+		}
+		// from its mark to its outcome a call with side effects is not cut by a core that stops
+		var finished context.CancelFunc
+		ctx, finished = driver.Finish(ctx, 0)
+		defer finished()
+	}
 	var started int64
 	guarded := d.mutating && s.Via == driver.ViaLoop && s.RunID != "" && g.cfg.Started != nil
 	if guarded {

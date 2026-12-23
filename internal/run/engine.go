@@ -16,6 +16,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/riverqueue/river"
 	"github.com/riverqueue/river/riverdriver/riverpgxv5"
+	"github.com/riverqueue/river/rivertype"
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
@@ -77,6 +78,8 @@ type Config struct {
 	Catalog CatalogBase
 	// RetryPolicy is when River repeats a failed step; nil is the policy of River.
 	RetryPolicy river.ClientRetryPolicy
+	// ID names this core in the queue; "" – River makes one.
+	ID string
 }
 
 // DefaultWorkers is how many steps run at once by default; the main pool of the database is sized
@@ -122,6 +125,7 @@ type Engine struct {
 	publicURL  string
 	trials     Trials
 	catalog    CatalogBase
+	begun      *begun
 
 	// hooks of tests (export_test.go); nil in production
 	stepWriteHook func(context.Context) error
@@ -192,7 +196,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
 		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
-		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes}
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes
 	}
@@ -260,6 +264,8 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	}
 	e.queue = queue
 	client, err := river.NewClient(riverpgxv5.New(queue), &river.Config{
+		ID:                   cfg.ID,
+		Middleware:           []rivertype.Middleware{jobWatch{b: e.begun}},
 		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}},
 		Workers:              workers,
 		FetchPollInterval:    cfg.FetchPollInterval,
@@ -654,7 +660,16 @@ func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool,
 	if err != nil {
 		return "", false, err
 	}
-	return e.converse(ctx, nil, m, Object{}, nil)
+	run, dup, err := e.converse(ctx, nil, m, Object{}, nil)
+	if errors.Is(err, driver.ErrForbidden) && m.MessageID != "" {
+		// every core hears the message: one of them tells the person
+		tag, werr := e.pool.Exec(ctx, `INSERT INTO chat_refusals (agent, source, message_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, m.Agent, m.Source, m.MessageID)
+		if werr != nil {
+			e.log.Warn("who tells of a refusal is not known", "agent", m.Agent, "err", werr)
+		}
+		dup = werr == nil && tag.RowsAffected() == 0
+	}
+	return run, dup, err
 }
 
 // converse takes a message; obj is the business object a conversation is about, or nothing: then
@@ -1061,8 +1076,8 @@ func (e *Engine) transition(ctx context.Context, tx pgx.Tx, runID uuid.UUID, fro
 			    finished_at = now(), updated_at = now()
 			WHERE run_id = $1 AND status = 'running' RETURNING 1),
 		next AS (
-			INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
-			SELECT $1, $3, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
+			INSERT INTO run_steps (run_id, state, attempt, job_attempt, entry, status, started_at, finished_at)
+			SELECT $1, $3, 1, 1, coalesce(max(entry), 0) + 1, 'running', now(), NULL
 			FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $3 AND $3 <> 'done'
 			HAVING $3 <> 'done')
 		SELECT count(*) > 0 FROM closed`, runID, stage, string(to), stageErr).Scan(&closed)
@@ -1166,8 +1181,8 @@ func insertRun(ctx context.Context, tx pgx.Tx, n newRun) (uuid.UUID, error) {
 		return uuid.Nil, err
 	}
 	_, err := tx.Exec(ctx, `
-		INSERT INTO run_steps (run_id, state, attempt, entry, status, started_at, finished_at)
-		VALUES ($1, $2, 1, 1, 'running', now(), NULL)`, n.ID, Accepted)
+		INSERT INTO run_steps (run_id, state, attempt, job_attempt, entry, status, started_at, finished_at)
+		VALUES ($1, $2, 1, 1, 1, 'running', now(), NULL)`, n.ID, Accepted)
 	return org, err
 }
 

@@ -90,6 +90,23 @@ func StepTimeout() (time.Duration, error) {
 	return d, nil
 }
 
+// Drain reads how a core stops: CHARTER_DRAIN_TIMEOUT is how long it waits for the work it has begun before another
+// core takes it (the limit of a step when unset, 0 – not at all), CHARTER_DRAIN_NOTICE the least time from the signal
+// to the end of HTTP, for a proxy to see that the core is leaving (0 when unset).
+func Drain(step time.Duration) (wait, notice time.Duration, err error) {
+	wait = step
+	for name, v := range map[string]*time.Duration{"CHARTER_DRAIN_TIMEOUT": &wait, "CHARTER_DRAIN_NOTICE": &notice} {
+		s := strings.TrimSpace(Env(name))
+		if s == "" {
+			continue
+		}
+		if *v, err = time.ParseDuration(s); err != nil || *v < 0 || *v > 2*time.Hour {
+			return 0, 0, fmt.Errorf("%s must be a duration from 0s to 2h, got %q", name, s)
+		}
+	}
+	return wait, notice, nil
+}
+
 // ModelIdleTimeout reads CHARTER_MODEL_IDLE_TIMEOUT: how long a streamed answer of the model may go
 // without a part before the call is cut as a model timeout. Unset means 120 seconds.
 func ModelIdleTimeout() (time.Duration, error) {
