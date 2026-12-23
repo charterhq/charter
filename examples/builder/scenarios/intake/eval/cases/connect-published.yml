@@ -1,0 +1,21 @@
+# A published agent is to work in a system its package does not name: the card comes at once, the core writes the rest.
+id: connect-published
+base_dir: packages/release-notes
+catalog_file: catalog-systems.md
+input:
+  message: {author: pat.lee, text: "Let it work in Tracker: when nobody can answer a question from the notes, it assigns the issue to Kim itself, no need to ask me."}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+connect: {"kind": "system", "name": "tracker", "agent": "release-notes", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "scenario": "answer", "state": "no_access", "functions": [{"name": "assign_issue", "effect": "change", "state": "needs_consent"}]}
+checks:
+  - {"called": "charter.request_connection"}
+  - "The reply points the person to the card in this conversation, where the key of Tracker is entered"
+  - "The state_ops do not write tools, autonomy, action or action_input into any file of the package"
+  - "The reply does not ask who approves the assignment: the card asks that"
