@@ -75,6 +75,9 @@ const (
 const (
 	PrepareChanged     = "changed"
 	PrepareInterrupted = "interrupted"
+	// PrepareInvalid: what the step wrote did not pass the checks, and none of it was kept.
+	PrepareInvalid = "invalid"
+	PrepareError   = "error"
 )
 
 // Preparation is how the preparation of a transition goes or ended.
@@ -89,8 +92,10 @@ type Preparation struct {
 	// Repaired: the one repair is spent; Restored: it made nothing better and was taken back.
 	Repaired bool `json:"repaired,omitempty"`
 	Restored bool `json:"restored,omitempty"`
-	// Reason is changed, interrupted, or what a step failed with; Problems are what holds the transition.
+	// Reason is changed, interrupted, invalid or error; Detail is what a step failed with, for who looks closer;
+	// Problems are what holds the transition.
 	Reason   string   `json:"reason,omitempty"`
+	Detail   string   `json:"detail,omitempty"`
 	Problems []string `json:"problems,omitempty"`
 	// Rev is the revision of the object when it was written: past it the outcome is about an older state.
 	Rev int64     `json:"rev"`
@@ -259,7 +264,7 @@ func (e *Engine) leadOn(ctx context.Context, tx pgx.Tx, o objectRow, tr Transiti
 		}
 	} else if slices.Contains(p.Done, step) {
 		// it ran and is to run again: something it reads never comes to rest
-		p.State, p.Reason, p.Repairing = PrepareFailed, fmt.Sprintf("%s does not settle", step), false
+		p.State, p.Reason, p.Detail, p.Repairing = PrepareFailed, PrepareError, fmt.Sprintf("%s does not settle", step), false
 		return false, nil
 	} else {
 		p.Repairing = false
@@ -361,8 +366,10 @@ func (e *Engine) stepEnded(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, r
 	switch {
 	case status == StatusCancelled:
 		p.State = PrepareStopped
+	case status == StatusInvalid:
+		p.State, p.Reason, p.Detail = PrepareFailed, PrepareInvalid, strings.TrimPrefix(errText, validationPrefix)
 	case status != StatusOK:
-		p.State, p.Reason = PrepareFailed, errText
+		p.State, p.Reason, p.Detail = PrepareFailed, PrepareError, errText
 	case !ok:
 		p.State, p.Reason = PrepareStopped, PrepareChanged // the package of the object is another now
 	default:
@@ -375,7 +382,7 @@ func (e *Engine) stepEnded(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, r
 		case errors.As(err, &notReady):
 			p.State, p.Problems = PrepareBlocked, notReady.Problems
 		case startRefused(err):
-			p.State, p.Reason = PrepareFailed, err.Error()
+			p.State, p.Reason, p.Detail = PrepareFailed, PrepareError, err.Error()
 		case err != nil:
 			return err
 		}

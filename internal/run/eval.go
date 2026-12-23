@@ -203,7 +203,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if res.Usage.FinishReason == "length" {
 			res.Problem += fmt.Sprintf(" (model stopped at the output limit; reasoning tokens so far: %d)", res.Usage.ReasoningTokens)
 		}
-		req.Feedback = []string{res.Problem}
+		req.Feedback = feedback(res.Problem, res.Output)
 		req.Rejected = out.Output
 		req.Sources = readSources(read.rows())
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
@@ -344,6 +344,9 @@ func (e *Engine) evalStateOps(ctx context.Context, scn Scenario, objectSchema, i
 		in.Object.State = map[string]any{}
 	}
 	attached := caseAttachments(input, opts.Files)
+	if len(base) == 0 {
+		ops = sameFiles(fields, in.Object.State, ops)
+	}
 	asked := ops
 	ops, problems, err := takeFiles(ctx, fields, ops, caseTexts(attached, opts.Links))
 	if err != nil {
@@ -362,6 +365,9 @@ func (e *Engine) evalStateOps(ctx context.Context, scn Scenario, objectSchema, i
 	}
 	b, _ := json.Marshal(res.State)
 	if ps := object.CheckForm(objectSchema, b); len(ps) > 0 {
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	if ps := twice(fields, res.State); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	if len(base) > 0 {

@@ -1561,6 +1561,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 		}
 		return nil, "" // they will not be applied: nothing to check
 	}
+	if w.link == nil {
+		ops = sameFiles(o.Fields, o.State, ops)
+	}
 	if p, err := changedMeanwhile(ctx, e.pool, o, ops, baseRev(r.Input), r.ID); err != nil {
 		return nil, "object: " + err.Error()
 	} else if p != "" {
@@ -1583,6 +1586,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 	}
 	b, _ := json.Marshal(res.State)
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	if ps := twice(o.Fields, res.State); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
 	if p := e.writesSystems(ctx, r, o, w, res.State); p != "" {
@@ -1640,6 +1646,9 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 	w, err := e.workOf(ctx, tx, o.ID)
 	if err != nil {
 		return err
+	}
+	if w.link == nil {
+		ops = sameFiles(o.Fields, o.State, ops)
 	}
 	ops, problems, err := takeFiles(ctx, o.Fields, ops, sentTexts(tx, o.ID))
 	if err != nil {

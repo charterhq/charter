@@ -75,6 +75,70 @@ func sentTexts(q Querier, objectID uuid.UUID) fromFiles {
 	}
 }
 
+// sameFiles gives a put of a new item with the path of a file that is there the id of that file: the answer
+// replaces it, and two items of one path are no package. Only a text the model has seen is replaced: a long
+// knowledge file comes to it without one. An answer that names the item itself says what becomes of it.
+func sameFiles(fields []object.Field, state map[string]any, ops []object.Op) []object.Op {
+	out := slices.Clone(ops)
+	for i, op := range out {
+		if op.Op != "put" || op.From != nil || !touchesFiles(fields, []object.Op{op}) {
+			continue
+		}
+		var next struct{ Path string }
+		if json.Unmarshal(op.Value, &next) != nil {
+			continue
+		}
+		name, err := draft.Clean(next.Path)
+		if err != nil {
+			continue
+		}
+		list, _ := state[op.Field].([]any)
+		id := ""
+		for _, it := range list {
+			m, _ := it.(map[string]any)
+			p, _ := m["path"].(string)
+			text, _ := m["content"].(string)
+			if m["id"] == op.ID {
+				id = ""
+				break // not a new item
+			}
+			if clean, err := draft.Clean(p); err == nil && clean == name && (len(text) <= longKnowledge || !strings.HasPrefix(clean, fromDir)) {
+				id, _ = m["id"].(string)
+			}
+		}
+		if id != "" && !slices.ContainsFunc(out, func(x object.Op) bool { return x.Field == op.Field && x.ID == id }) {
+			out[i].ID = id
+		}
+	}
+	return out
+}
+
+// twice says which items of a field with files have one path.
+func twice(fields []object.Field, state map[string]any) (out []string) {
+	for _, f := range fields {
+		if !f.Files {
+			continue
+		}
+		ids := map[string]string{}
+		list, _ := state[f.Name].([]any)
+		for _, it := range list {
+			m, _ := it.(map[string]any)
+			p, _ := m["path"].(string)
+			id, _ := m["id"].(string)
+			name, err := draft.Clean(p)
+			if err != nil {
+				continue
+			}
+			if was, ok := ids[name]; ok {
+				out = append(out, fmt.Sprintf("%s: %s is there twice, as %s and as %s: change the one that was there by its id", f.Name, name, was, id))
+				continue
+			}
+			ids[name] = id
+		}
+	}
+	return out
+}
+
 // takeFiles puts the text of the named files into the operations that take one. A problem is for the
 // model; an error is of the database.
 func takeFiles(ctx context.Context, fields []object.Field, ops []object.Op, read fromFiles) (out []object.Op, problems []string, err error) {

@@ -224,3 +224,21 @@ func TestBuilderExampleIsValid(t *testing.T) {
 		t.Fatalf("object stages %+v transitions %+v", st.Object.Stages, st.Object.Transitions)
 	}
 }
+
+// A refusal says how to put it right: a text without quotes that YAML read as something else. A name of a system
+// for the source of events is told in the same reading, also while agent.yml itself does not fit.
+func TestRefusalTellsWhatToDo(t *testing.T) {
+	m := example(t)
+	replace(m, "agent.yml", "  goals:\n", "  goals:\n    - false\n    - answers sooner: in a minute\n")
+	replace(m, "scenarios/classify/scenario.yml", "source: tickets", "source: jira")
+	_, problems := pkg.Load(m)
+	if problems == nil {
+		t.Fatal("no problems")
+	}
+	for _, want := range []string{"/spec/goals/0: got boolean, want string (put the text in double quotes)",
+		"/spec/goals/1: got object, want string (put the text in double quotes)", `trigger source "jira" is a tool name`} {
+		if !strings.Contains(problems.Error(), want) {
+			t.Errorf("no %q in:\n%v", want, problems)
+		}
+	}
+}

@@ -274,7 +274,7 @@ func TestPrepareStops(t *testing.T) {
 func TestPrepareFails(t *testing.T) {
 	eng, view, _, _ := prepareBench(t, &stub.Model{Outputs: []string{says("trigger", "built")}, Errors: []error{nil, driver.ErrRejected}})
 	v := prepare(t, eng, view)
-	if p := v.Preparation; p.State != run.PrepareFailed || p.Step != "check" || p.Repaired || p.Reason == "" {
+	if p := v.Preparation; p.State != run.PrepareFailed || p.Step != "check" || p.Repaired || p.Reason != run.PrepareError || p.Detail == "" {
 		t.Fatalf("%+v", p)
 	}
 	edit(t, eng, v, "work", "")
@@ -554,5 +554,23 @@ func TestPrepareStopsBetweenAttempts(t *testing.T) {
 	}
 	if status := waitDone(t, pool, p.RunID); status != run.StatusCancelled {
 		t.Fatalf("the stopped run is %s", status)
+	}
+}
+
+// An answer that never passes the checks ends the preparation as invalid: the draft is as it was, what was wrong
+// is told apart from the reason, and the next command begins anew.
+func TestPrepareInvalidStep(t *testing.T) {
+	bad := `{"reply":"x","state_ops":[{"op":"set","field":"notes","value":"not mine to write"}]}`
+	eng, view, _, _ := prepareBench(t, &stub.Model{Outputs: []string{bad, bad, bad, says("trigger", "built"), says("notes", "fine")}})
+	before := view()
+	v := prepare(t, eng, view)
+	if p := v.Preparation; p.State != run.PrepareFailed || p.Reason != run.PrepareInvalid || !strings.HasPrefix(p.Detail, "this scenario may change only") || p.Repaired {
+		t.Fatalf("%+v", p)
+	}
+	if v.Rev != before.Rev || v.State["trigger"] != before.State["trigger"] {
+		t.Fatalf("the draft changed: %v", v.State)
+	}
+	if v = prepare(t, eng, view); v.Preparation.State != run.PrepareReady {
+		t.Fatalf("%+v", v.Preparation)
 	}
 }

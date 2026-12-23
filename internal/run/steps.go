@@ -825,7 +825,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		return outcome{}, err
 	}
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
-		req.Feedback = []string{r.Error[len(validationPrefix):]}
+		req.Feedback = feedback(r.Error[len(validationPrefix):], r.Output)
 		req.Rejected = withSaid(withOutcome(r.Output, r.OutcomeSaid), r.Said)
 	}
 	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
@@ -864,6 +864,16 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3, said = $4 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(output)), named, more)
 		return err
 	}}, nil
+}
+
+// feedback is what the model is told of an answer that was refused. Its changes are not kept, and a model that
+// sends only what it corrected would lose the rest of them.
+func feedback(problem string, output json.RawMessage) []string {
+	out := []string{problem}
+	if ops, err := stateOps(output); err == nil && len(ops) > 0 {
+		out = append(out, "nothing of that answer was saved: send all of its state_ops again, the right ones too")
+	}
+	return out
 }
 
 // maxAnswers is how many answers a run may give before it is invalid: the first and two corrected ones.

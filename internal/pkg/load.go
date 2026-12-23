@@ -733,7 +733,7 @@ func readDoc(fsys fs.FS, file, kind string, out any, ps *Problems) bool {
 		var ve *jsonschema.ValidationError
 		if errors.As(err, &ve) {
 			for _, line := range schema.Leaves(ve) {
-				ps.add(file, "%s", line)
+				ps.add(file, "%s%s", line, quoteHint(line))
 			}
 		} else {
 			ps.add(file, "%v", err)
@@ -745,6 +745,20 @@ func readDoc(fsys fs.FS, file, kind string, out any, ps *Problems) bool {
 		return false
 	}
 	return true
+}
+
+// quoteHint says how a text in YAML became something else: false, 2 and an empty value are no texts without
+// quotes, and a colon with a space makes a map of one.
+func quoteHint(line string) string {
+	if !strings.HasSuffix(line, ", want string") {
+		return ""
+	}
+	for _, got := range []string{"boolean", "number", "null", "object"} {
+		if strings.HasSuffix(line, "got "+got+", want string") {
+			return " (put the text in double quotes)"
+		}
+	}
+	return ""
 }
 
 // readSchema reads a JSON Schema file of a scenario and checks that it compiles.
