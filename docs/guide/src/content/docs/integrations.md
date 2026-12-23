@@ -49,12 +49,14 @@ The section `owners` of the integrations file turns the feature on; without it o
 ```yaml
 owners:
   enabled: true
-  hosts_allow: [example.com]          # domain suffixes; empty lets every host
-  hosts_deny: [internal.example.com]  # wins over allow
+  hosts:
+    allow: [example.com]              # domain suffixes; empty lets every host
+    deny: [internal.example.com]      # wins over allow
   private_networks: [10.20.0.0/16]    # private ranges owners may reach; none by default
   ports: [8443]                       # besides 443 (and 80 with allow_http)
   allow_http: false
   generated_pool: generated           # the pool that runs code a model wrote
+  changes: false                      # true lets agents change systems their packages describe
 ```
 
 | Variable | Default | What |
@@ -77,3 +79,9 @@ Isolate the pool: its runners take code of every agent that has one, so give it 
 - **Trial.** A scenario that declares the built-in `@trial` offers the model `charter.trial`: the canaries of the integrations of the object's draft run on the access of the object's creator, and the model learns the outcome of each call, the statuses of the system and the shape of the answer as a JSON Schema without values. For an agent already published it also learns how the canaries of the published version go. A key pasted into a conversation with such an agent is hidden before the model and the history see it. An evaluation case gives the answer of the trial in `trial`.
 - **Canaries.** The leader of the core runs the canaries of every published integration every `CHARTER_CANARY_EVERY` on the owner's access and compares the answers with the shapes people confirmed at the publication and with `expect`. `CHARTER_CANARY_FAILS` failures in a row make the integration broken: its functions answer the model that it is broken until a canary passes or a new version is published. A 401 or 403 makes the access `refused`. The owner sees the state and what changed on the agent page.
 - **Journal.** Refused requests are `tool.script_denied` with a reason (`operation`, `access`, `private_network`, `budget`, `secret_in_url`, …); the traffic of a call is `tool.script_net` with the statuses the system answered. Entering, checking, agreeing to and removing an access are in the audit as `access.set`, `access.checked`, `access.consented`, `access.revoked`.
+
+## A system the package describes
+
+An integration above only reads, by scripts. When an agent has to change something in a system the installation does not know, its package describes the system by requests in `systems/<name>.yml`: a title, how a person signs in, the call that proves a key and the functions with their requests, in the form of [a system without `mcp`](/tools/). The core sends them itself, no code runs. The functions are `<name>.<function>` in `agent.yml` and in the scenarios, and the owner connects the system in the same card, with its address.
+
+The installation says whether owners may: `owners.enabled: true` opens reading, `owners.changes: true` changes too. A mark of the package that a change is easily put back counts for nothing: each change there waits for the owner. The address follows `hosts`, `private_networks`, `ports` and `allow_http` of the same section. Another request under the same name in the next version waits for a new word of the owner. A name the installation has taken is refused at the publication.

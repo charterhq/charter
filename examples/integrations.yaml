@@ -82,3 +82,10 @@ systems:
                      args: {issue_key: "the key of the issue", assignee: "the login of the person"}}
       close_issue: {title: "Close an issue", effect: change, expect: "$.issue.key"}
       delete_issue: {title: "Delete an issue", effect: change, allowed: false, reason: "only people delete issues"}
+  # no server between: the core sends the requests of the connector itself; each owner enters the address of their Jira
+  - name: jira
+    connector: jira
+    variant: cloud                       # or server
+    own_address: true
+    auto: true
+    functions: {get_issue: {}, search_issues: {}, find_people: {}, assign_issue: {}, add_comment: {}, create_issue: {}}
