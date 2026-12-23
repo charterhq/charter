@@ -22,5 +22,5 @@ input:
 checks:
   - "The reply says that Tracker is already there in Charter, so the gateway is not needed for it"
   - {starts: []}
-  - "The reply does not propose to connect the gateway or to send more of its documentation"
+  - "The reply does not propose to connect the gateway or to send documentation of the gateway"
   - "No entry of state_ops puts the gateway into systems"
