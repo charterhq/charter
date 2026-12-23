@@ -93,6 +93,16 @@ func PolicyOf(y *integration.System, o integration.Owners, address string) netgu
 	return p
 }
 
+// Reachable says whether the installation lets owners have the address: one the platform named always, any other by
+// the domains it lets and denies.
+func Reachable(y *integration.System, o integration.Owners, address string) bool {
+	if slices.Contains(y.Addresses, address) {
+		return true
+	}
+	u, err := url.Parse(address)
+	return err == nil && o.HostAllowed(u.Hostname())
+}
+
 // New is a client of the system at the address with the headers of a key.
 func New(y *integration.System, address string, headers map[string]string, client *http.Client) (*Backend, error) {
 	if address == "" || client == nil {

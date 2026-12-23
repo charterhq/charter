@@ -380,6 +380,9 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 			}
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, code, "%s", text)
 		}
+		if !connector.Reachable(y, s.Live().Owners, address) {
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "address_denied", "this installation does not let agents work at this address")
+		}
 	}
 	secrets, plain, err := systemFields(y, values)
 	if err != nil {

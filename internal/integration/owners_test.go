@@ -44,6 +44,7 @@ func TestOwners(t *testing.T) {
   private_networks: [10.20.0.0/16]
   ports: [8443, 443]
   generated_pool: generated
+  changes: true
 `
 	res, e = apply(t, pool, ownersFile(good), platform, integration.Options{})
 	if e != nil || res.Revision == without {
@@ -54,7 +55,7 @@ func TestOwners(t *testing.T) {
 		t.Fatal(err)
 	}
 	o := snap.Owners
-	if !o.Enabled || o.GeneratedPool != "generated" || !slices.Equal(o.Ports, []int{8443}) ||
+	if !o.Enabled || !o.Changes || o.GeneratedPool != "generated" || !slices.Equal(o.Ports, []int{8443}) ||
 		!slices.Equal(o.PrivateNetworks, []string{"10.20.0.0/16"}) || !slices.Equal(o.HostsDeny, []string{"corp.example.com"}) {
 		t.Fatalf("owners: %+v", o)
 	}

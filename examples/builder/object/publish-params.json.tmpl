@@ -1,1 +1,1 @@
-{"files": [{{$n := 0}}{{range .state.package}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}{{range index .state "integration"}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}]}
+{"files": [{{$n := 0}}{{range index .state "package"}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}{{range index .state "integration"}}{{if $n}}, {{end}}{{$n = 1}}{"path": {{json .path}}, "content": {{json .content}}}{{end}}]}

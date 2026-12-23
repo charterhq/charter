@@ -475,7 +475,11 @@ func backends(srv *integration.Server, header integration.HeaderFunc) (tools.Bac
 func systemBackend(owners func() integration.Owners) tools.SystemFactory {
 	return func(y *integration.System, address string, headers map[string]string) (tools.Backend, error) {
 		if y.URL == "" {
-			return connector.New(y, address, headers, connector.PolicyOf(y, owners(), address).Client(0, nil))
+			o := owners()
+			if !connector.Reachable(y, o, address) {
+				return nil, errors.New("the installation does not let owners have this address")
+			}
+			return connector.New(y, address, headers, connector.PolicyOf(y, o, address).Client(0, nil))
 		}
 		return mcpSystem(y, headers)
 	}

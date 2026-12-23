@@ -145,6 +145,9 @@ func TestAddress(t *testing.T) {
 	if p := connector.PolicyOf(y, integration.Owners{}, "https://tracker.corp.example.com:8443"); !p.PortAllowed("https", 8443) || len(p.PrivateNetworks) == 0 {
 		t.Error("an address of the platform is not reached")
 	}
+	if o := (integration.Owners{HostsDeny: []string{"corp.example.com"}}); !connector.Reachable(y, o, y.Addresses[0]) || connector.Reachable(y, o, "https://x.corp.example.com") || !connector.Reachable(y, o, "https://ok.example.com") {
+		t.Error("the domains of the installation")
+	}
 	if p := connector.PolicyOf(y, integration.Owners{}, "https://evil.example.com"); p.PortAllowed("https", 8443) || len(p.PrivateNetworks) != 0 {
 		t.Error("an address of an owner is reached as one of the platform")
 	}

@@ -524,7 +524,7 @@ func validateOwners(f *File, d *Desired, add func(path, format string, args ...a
 	if fo == nil {
 		return
 	}
-	o := &Owners{Enabled: fo.Enabled, AllowHTTP: fo.AllowHTTP, GeneratedPool: fo.GeneratedPool}
+	o := &Owners{Enabled: fo.Enabled, AllowHTTP: fo.AllowHTTP, GeneratedPool: fo.GeneratedPool, Changes: fo.Changes}
 	for name, list := range map[string][]string{"allow": fo.Hosts.Allow, "deny": fo.Hosts.Deny} {
 		for i, h := range list {
 			h = strings.ToLower(strings.TrimPrefix(h, "*."))
@@ -555,6 +555,9 @@ func validateOwners(f *File, d *Desired, add func(path, format string, args ...a
 	}
 	if o.GeneratedPool != "" && !slices.ContainsFunc(d.Pools, func(p *Pool) bool { return p.Name == o.GeneratedPool }) {
 		add("owners.generated_pool", "no pool %s in scripts.pools", o.GeneratedPool)
+	}
+	if o.Changes && !o.Enabled {
+		add("owners.changes", "only with enabled: true")
 	}
 	sort.Strings(o.HostsAllow)
 	sort.Strings(o.HostsDeny)
