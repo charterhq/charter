@@ -39,8 +39,11 @@ type Agreed struct {
 	// Mode of a change: approval or auto.
 	Mode      string           `json:"mode,omitempty"`
 	Recipient *AgreedRecipient `json:"recipient,omitempty"`
-	By        string           `json:"by"`
-	At        time.Time        `json:"at"`
+	// Origins are where the target of a change without asking may come from: the webhooks of the agent and the
+	// paths of their bodies the owner was shown.
+	Origins []string  `json:"origins,omitempty"`
+	By      string    `json:"by"`
+	At      time.Time `json:"at"`
 }
 
 // AgreedRecipient is who the agent may write to: the exact value of the argument and its name for people.
@@ -147,13 +150,16 @@ func (s *Snapshot) BySystem(agent access.AgentKey, object, ref, function string)
 
 // SystemReason says why an agent may not use a function of a system by its connection on a path; "" – it may.
 // Whose the connection is the guard asks at the call.
-func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function string) string {
+func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, path string) string {
 	c, y := s.SystemConnectionOf(agent, object, ref), s.SystemOf(agent, ref)
 	if y == nil {
 		return ReasonForbidden
 	}
 	if ok, _ := y.Allowed(function); !ok {
 		return ReasonForbidden
+	}
+	if _, stopped := s.Stopped(ref, agent.Norm().Org); stopped {
+		return ReasonStopped
 	}
 	switch {
 	case c == nil:
@@ -170,8 +176,11 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function str
 	if d, ok := c.Seen[function]; ok && d != a.Digest {
 		return ReasonFunctionChanged
 	}
-	if a.Effect == EffectChange {
+	switch {
+	case a.Effect == EffectChange && path != PathAction:
 		return ReasonLoopChange
+	case a.Effect == EffectRead && path == PathAction:
+		return ReasonNotAChange
 	}
 	return ""
 }

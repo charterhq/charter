@@ -229,5 +229,11 @@ func (s *Server) deleteAgentSystem(w http.ResponseWriter, r *http.Request) {
 		s.accessErr(w, err)
 		return
 	}
+	if u.Object == uuid.Nil {
+		// nobody is asked about a change that cannot go any more; one approved meanwhile is refused when it leaves
+		if _, err := s.Engine.CancelSystemWaits(r.Context(), u.Agent, u.System, caller(r.Context())); err != nil {
+			s.Log.Warn("the waits of a connection taken back stay open", "agent", u.Agent, "system", u.System, "err", err)
+		}
+	}
 	w.WriteHeader(http.StatusNoContent)
 }

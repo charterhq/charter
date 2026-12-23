@@ -16,6 +16,8 @@ const (
 	EventOutcomeUnknown    = "tool.outcome_unknown"
 	EventTimeout           = "tool.timeout"
 	EventSecretMissing     = "tool.secret_missing"
+	// EventChangeSent is a change of a system that left the core, with what became of it.
+	EventChangeSent = "tool.change_sent"
 )
 
 // Events writes tool events; the run engine implements it over its writer of journal_events.

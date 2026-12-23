@@ -422,7 +422,7 @@ func (e *Engine) Talk(ctx context.Context, account uuid.UUID, id string) (TalkVi
 }
 
 const (
-	waitColumns = `w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, d.initiator, d.summary,
+	waitColumns = `w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, d.initiator, d.summary, d.bound,
 	coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', ''),
 	coalesce(v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '[]'),
 	coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false)`
@@ -431,7 +431,7 @@ const (
 
 func scanWait(row pgx.CollectableRow) (WaitView, error) {
 	var w WaitView
-	err := row.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &w.Initiator, &w.Summary, &w.Tool, &w.Approvers, &w.Distinct)
+	err := row.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &w.Initiator, &w.Summary, &w.Change, &w.Tool, &w.Approvers, &w.Distinct)
 	return w, err
 }
 
@@ -451,7 +451,7 @@ func (e *Engine) OpenWait(ctx context.Context, id string) (WaitView, error) {
 // MayAnswer says whether account has a role that answers the wait: on its object, or as the person of its talk.
 func (e *Engine) MayAnswer(ctx context.Context, id string, account uuid.UUID) (bool, error) {
 	var ok bool
-	err := e.pool.QueryRow(ctx, `SELECT `+approverRole("$2")+` FROM `+waitTables+` WHERE w.id = $1`, id, nullAccount(account)).Scan(&ok)
+	err := e.pool.QueryRow(ctx, `SELECT `+mayAnswer("$2", approverRole("$2"))+` FROM `+waitTables+` WHERE w.id = $1`, id, nullAccount(account)).Scan(&ok)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, ErrWaitNotFound
 	}

@@ -39,10 +39,22 @@ func TestSystemsInAccess(t *testing.T) {
 	if sa = scenarioAccess(snap, key, read); len(sa.Missing) != 0 || len(sa.Visible[PathLoop]) != 1 {
 		t.Errorf("connected and agreed: %+v", sa)
 	}
-	n := snap.LiveNeeds(key, []PublishedScenario{read, act})
-	if len(n) != 1 || n[0].Function != "tracker.assign_issue" || n[0].Reason != ReasonLoopChange {
-		t.Errorf("a change of a system is not carried out yet: %+v", n)
+	if n := snap.LiveNeeds(key, []PublishedScenario{read, act}); len(n) != 0 {
+		t.Errorf("a change the owner agreed to needs nobody else: %+v", n)
 	}
+	loop := PublishedScenario{Name: "loop", Tools: []string{"tracker.assign_issue"}}
+	if n := snap.LiveNeeds(key, []PublishedScenario{loop}); len(n) != 1 || n[0].Reason != ReasonLoopChange {
+		t.Errorf("a change among the tools of a model: %+v", n)
+	}
+	snap.SystemStops = map[string][]Stop{"tracker": {{Org: uuid.New()}}}
+	if n := snap.LiveNeeds(key, []PublishedScenario{act}); len(n) != 0 {
+		t.Errorf("stopped in another organization: %+v", n)
+	}
+	snap.SystemStops["tracker"][0].Org = org
+	if n := snap.LiveNeeds(key, []PublishedScenario{act}); len(n) != 1 || n[0].Reason != ReasonStopped {
+		t.Errorf("stopped here: %+v", n)
+	}
+	snap.SystemStops = nil
 
 	c.Seen = map[string]string{"get_issue": "other"}
 	if sa = scenarioAccess(snap, key, read); len(sa.Missing) != 1 || sa.Missing[0].Reason != ReasonFunctionChanged {

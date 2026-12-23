@@ -1,0 +1,418 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+// Outcomes of a change of a system (tool_changes.outcome); "" – about to go, nobody knows yet.
+const (
+	ChangeDone    = "done"
+	ChangeUnknown = "unknown"
+	ChangeNotSent = "not_sent"
+)
+
+var (
+	// errMarked: another attempt has marked the change already: what became of it is not known here.
+	errMarked = errors.New("the change was marked by another attempt")
+	// errChangedSince: what was approved, or let go without asking, is not what would go now.
+	errChangedSince = errors.New("changed since it was decided")
+)
+
+// changeNeed is the need of the action of a run that goes by a connection of the owner; nil – it goes the
+// way it went before connections.
+type changeNeed tools.ActionNeed
+
+func (n *changeNeed) access() *string {
+	if n == nil {
+		return nil
+	}
+	return &n.Change.Access
+}
+
+func (n *changeNeed) bound() []byte {
+	if n == nil {
+		return nil
+	}
+	b, _ := json.Marshal(n.Change)
+	return b
+}
+
+func (n *changeNeed) change() *integration.Change {
+	if n == nil {
+		return nil
+	}
+	return &n.Change
+}
+
+// systemActions is the tools port that knows the actions that go by a connection of an owner.
+type systemActions interface {
+	ActionNeed(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (*tools.ActionNeed, error)
+}
+
+// actionNeed asks what the action of a run needs, by the arguments of its answer; stop – the run ends with out.
+func (e *Engine) actionNeed(ctx context.Context, r runRow) (need *changeNeed, out outcome, stop bool, err error) {
+	args, ok, err := e.actionArgs(r)
+	if err != nil || !ok {
+		return nil, outcome{}, false, nil // said where the arguments are used
+	}
+	return e.needOf(ctx, r, args)
+}
+
+func (e *Engine) needOf(ctx context.Context, r runRow, args json.RawMessage) (*changeNeed, outcome, bool, error) {
+	p, ok := e.drv.Tools.(systemActions)
+	if !ok || r.Scn.Action == "" || strings.HasPrefix(r.Scn.Action, "@") {
+		return nil, outcome{}, false, nil
+	}
+	n, err := p.ActionNeed(ctx, e.toolScope(r, driver.ViaAction), r.Scn.Action, args)
+	switch {
+	case errors.Is(err, driver.ErrDenied):
+		return nil, notDone(err), true, nil
+	case err != nil:
+		return nil, outcome{}, false, err
+	}
+	return (*changeNeed)(n), outcome{}, false, nil
+}
+
+func notDone(err error) outcome {
+	return outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}
+}
+
+// approval is how the action of the run is approved: what the package says, else the defaults of a change the
+// owner wants to see.
+func (r runRow) approval() Approval {
+	if r.Scn.Approval != nil {
+		return *r.Scn.Approval
+	}
+	return Approval{}
+}
+
+// executeChange carries out the action of a run that goes by a connection of the owner; done is false for any
+// other. The change leaves at most once: beforeSend marks it in the transaction that checks the rights of that
+// moment, and whoever finds the mark does not call.
+func (e *Engine) executeChange(ctx context.Context, r runRow, w *stepWriter) (out outcome, done bool, err error) {
+	if r.Scn.Action == "" || strings.HasPrefix(r.Scn.Action, "@") {
+		return outcome{}, false, nil
+	}
+	if _, ok := e.drv.Tools.(systemActions); !ok {
+		return outcome{}, false, nil
+	}
+	d, has, err := e.loadDraft(ctx, r.ID)
+	if err != nil {
+		return outcome{}, false, err
+	}
+	// the mark comes before everything: an agent stopped after its change left has made it all the same
+	if has && d.Access != nil && d.CalledAt != nil {
+		return e.unknownChange(ctx, r, d, "the previous attempt was interrupted"), true, nil
+	}
+	if out, off, err := e.suspended(ctx, r, " before the action", true); err != nil || off {
+		return out, true, err
+	}
+	args := d.Action
+	if !has {
+		var ok bool
+		if args, ok, err = e.actionArgs(r); err != nil || !ok {
+			return outcome{}, false, nil
+		}
+	}
+	need, out, stop, err := e.needOf(ctx, r, args)
+	if stop || err != nil {
+		return out, true, err
+	}
+	approved := d.ApprovedKind == approvedByPerson
+	switch {
+	case need == nil && (!has || d.Access == nil):
+		return outcome{}, false, nil
+	case need == nil:
+		return notDone(fmt.Errorf("%w: the connection is not there any more", errChangedSince)), true, nil
+	case has && d.ApprovedKind != "" && d.Access == nil:
+		// approved while it went another way: that word was not about the key of the owner
+		return notDone(fmt.Errorf("%w: it goes by the connection of the owner now", errChangedSince)), true, nil
+	case approved && !need.Change.SameAs(d.Bound):
+		return notDone(fmt.Errorf("%w: the key, the address, the function or who gets it is another", errChangedSince)), true, nil
+	case !approved && (need.Person || r.Scn.Approval != nil):
+		return notDone(fmt.Errorf("%w: a person has to look at it first", errChangedSince)), true, nil
+	}
+	if !has {
+		fp, err := Fingerprint(args)
+		if err != nil {
+			return outcome{}, true, err
+		}
+		// one id for every attempt of the run: two of them at once make one draft and one change
+		d = draftRow{ID: uuid.NewSHA1(r.ID, []byte("change")), Action: args, Access: need.access(), Bound: need.Change, Fingerprint: fp}
+		if _, err := e.pool.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, access_id, bound) VALUES ($1, $2, $3, $4, $5, $6, $7)
+			ON CONFLICT (id) DO NOTHING`, d.ID, r.ID, []byte(e.mask.In(ctx).JSON(args)), fp, r.Env.Initiator.ID, need.access(), need.bound()); err != nil {
+			return outcome{}, true, err
+		}
+	}
+	if err := e.acting(ctx, r); err != nil {
+		return outcome{}, true, err
+	}
+	w.start(ctx, kindAction, "action", r.Scn.Action, time.Time{}, string(d.Action))
+	end := func(out outcome) (outcome, bool, error) {
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
+		return out, true, nil
+	}
+	marked := false
+	scope := e.toolScope(r, driver.ViaAction)
+	scope.Approved = approved
+	scope.BeforeSend = func(ctx context.Context, raw json.RawMessage) error {
+		var ch integration.Change
+		if err := json.Unmarshal(raw, &ch); err != nil {
+			return err
+		}
+		err := e.beforeSend(ctx, r, d, ch, approved)
+		marked = err == nil
+		return err
+	}
+	res, err := e.drv.Tools.Call(driver.AtMostOnce(ctx), scope, r.Scn.Action, args)
+	res = openText(e.mask.In(ctx).JSON(res))
+	switch {
+	case errors.Is(err, errMarked):
+		return end(e.unknownChange(ctx, r, d, "another attempt was sending it"))
+	case err != nil && !marked:
+		// nothing left: a refusal is final, anything else is tried again
+		if errors.Is(err, driver.ErrDenied) || errors.Is(err, driver.ErrNotConnected) || errors.Is(err, errChangedSince) {
+			return end(notDone(err))
+		}
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
+		return outcome{}, true, err
+	case errors.Is(err, driver.ErrNotSent):
+		// only this attempt takes its own mark away
+		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
+		if uerr := e.unmark(ctx, d); uerr != nil {
+			return outcome{}, true, uerr
+		}
+		return outcome{}, true, err
+	case err != nil:
+		return end(e.unknownChange(ctx, r, d, strings.TrimPrefix(fromError(err, driver.ErrOutcomeUnknown), driver.ErrOutcomeUnknown.Error()+": ")))
+	case !marked:
+		e.log.Error("a change of a system was made without a mark", "run_id", r.ID, "action", r.Scn.Action)
+		return end(e.unknownChange(ctx, r, d, "it was not marked before it went"))
+	}
+	w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{}, string(res))
+	e.changeEvent(ctx, r, need.Change, d, ChangeDone)
+	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1`, d.ID, ChangeDone); err != nil {
+			return err
+		}
+		return e.keepAction(ctx, tx, r, d, res)
+	}}, true, nil
+}
+
+// beforeSend is the last word before a change leaves: under one set of locks it looks at the rights of now, marks
+// the draft and writes what is about to happen. Whoever stops the agent or the system, takes the connection back,
+// gives the agent away or enters another key takes one of these locks: they come before the change or after it.
+func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integration.Change, approved bool) error {
+	// the resolver of organizations may go to the network: not under locks
+	if off, err := e.held(ctx, e.pool, r.Agent, r.Connection, true); err != nil {
+		return fmt.Errorf("%w: %w", driver.ErrNotSent, err)
+	} else if off != "" {
+		return fmt.Errorf("%w: agent switched off: %s", errChangedSince, off)
+	}
+	changed := func(what string) error { return fmt.Errorf("%w: %s", errChangedSince, what) }
+	err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		var org uuid.UUID
+		var state, slug string
+		if err := tx.QueryRow(ctx, `SELECT id, state, slug FROM organizations WHERE id = charter_org() FOR SHARE`).Scan(&org, &state, &slug); err != nil {
+			return err
+		}
+		if state == "stopped" {
+			return changed("the organization is stopped")
+		}
+		var owner uuid.UUID
+		if err := tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = $2 FOR SHARE`, r.Agent, org).Scan(&owner); err != nil {
+			return err
+		}
+		if off, err := switchedOff(ctx, tx, r.Agent, r.Connection, true); err != nil {
+			return err
+		} else if off != "" {
+			return changed("agent switched off: " + off)
+		}
+		if r.Env.Shadow {
+			return changed("the run is in shadow")
+		}
+		if lost, err := grantLost(ctx, tx, r.Agent, r.Connection, false); err != nil {
+			return err
+		} else if lost {
+			return changed("the connection is no longer live")
+		}
+		var spec []byte
+		err := tx.QueryRow(ctx, `SELECT spec FROM integration_systems WHERE name = $1 FOR SHARE`, ch.System).Scan(&spec)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return changed("the installation has no system " + ch.System + " any more")
+		}
+		if err != nil {
+			return err
+		}
+		var y integration.System
+		if err := json.Unmarshal(spec, &y); err != nil {
+			return err
+		}
+		if ok, _ := y.Allowed(ch.Function); !ok || !y.OpenTo(slug) || y.Functions[ch.Function].Effect != integration.EffectChange {
+			return changed("the installation closed the function")
+		}
+		var stopped bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_stops WHERE system = $1 AND (org IS NULL OR org = $2))`, ch.System, org).Scan(&stopped); err != nil {
+			return err
+		}
+		if stopped {
+			return changed(y.Title + " is stopped")
+		}
+		var holder uuid.UUID
+		var address, connState string
+		var rev int
+		var a *integration.Agreed
+		err = tx.QueryRow(ctx, `SELECT owner_account, address, state, key_rev, functions -> $2 FROM system_connections WHERE id = $1 AND agent = $3 FOR SHARE`,
+			ch.Access, ch.Function, r.Agent).Scan(&holder, &address, &connState, &rev, &a)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return changed("the connection is not there any more")
+		}
+		if err != nil {
+			return err
+		}
+		switch {
+		case connState != integration.ConnectionOK:
+			return changed("the connection does not work any more")
+		case holder != owner:
+			return changed("the agent has another owner")
+		case approved && (d.ApprovedAccount == nil || *d.ApprovedAccount != owner):
+			return changed("who approved it is not the owner any more")
+		case rev != ch.KeyRev || address != ch.Address:
+			return changed("the key or the address is another")
+		case a == nil || a.Effect != integration.EffectChange || a.Digest != ch.Digest:
+			return changed("the owner agreed to something else")
+		case a.Recipient != nil && a.Recipient.Value != ch.Recipient:
+			return changed("the owner named someone else to write to")
+		case !approved && (a.Mode != integration.ModeAuto || !y.AutoAllowed(ch.Function)):
+			return changed("a person has to look at it first")
+		}
+		tag, err := tx.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return errMarked
+		}
+		behalf := ch.ActsAs
+		if behalf == "" {
+			if err := tx.QueryRow(ctx, `SELECT 'the key of ' || username FROM accounts WHERE id = $1`, owner).Scan(&behalf); err != nil {
+				return err
+			}
+		}
+		mode, by := integration.ModeAuto, ""
+		var account *uuid.UUID
+		if approved {
+			mode, by, account = integration.ModeApproval, d.By, d.ApprovedAccount
+		}
+		tag, err = tx.Exec(ctx, `
+			INSERT INTO tool_changes (draft_id, run_id, agent, access_id, system, function, target, recipient, on_behalf, mode, approved_by, approved_account, fingerprint)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)
+			ON CONFLICT (draft_id) DO UPDATE SET at = now(), outcome = '', finished_at = NULL WHERE tool_changes.outcome = '`+ChangeNotSent+`'`,
+			d.ID, r.ID, r.Agent, ch.Access, ch.System, ch.Function, ch.Target, ch.Recipient, behalf, mode, by, account, d.Fingerprint)
+		if err == nil && tag.RowsAffected() == 0 {
+			err = errMarked
+		}
+		return err
+	})
+	if err != nil && !errors.Is(err, errMarked) && !errors.Is(err, errChangedSince) {
+		return fmt.Errorf("%w: the change is not marked: %w", driver.ErrNotSent, err)
+	}
+	return err
+}
+
+// unmark takes back the mark of a change that never left.
+func (e *Engine) unmark(ctx context.Context, d draftRow) error {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
+	defer cancel()
+	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1`, d.ID, ChangeNotSent); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID)
+		return err
+	})
+}
+
+// unknownChange ends a run whose change may have been made: it is not repeated, people look into the system.
+func (e *Engine) unknownChange(ctx context.Context, r runRow, d draftRow, why string) outcome {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
+	defer cancel()
+	if _, err := e.pool.Exec(wctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1 AND outcome = ''`, d.ID, ChangeUnknown); err != nil {
+		e.log.Warn("the outcome of a change not kept", "run_id", r.ID, "err", err)
+	}
+	e.changeEvent(ctx, r, d.Bound, d, ChangeUnknown)
+	return unknownOutcome(why)
+}
+
+// changeEvent writes to the journal what became of a change: the system, what was changed, in whose name and by
+// whose word.
+func (e *Engine) changeEvent(ctx context.Context, r runRow, ch integration.Change, d draftRow, outcome string) {
+	data := map[string]any{"function": ch.System + "." + ch.Function, "server": ch.System, "outcome": outcome, "approved_by": "auto"}
+	if d.ApprovedKind == approvedByPerson {
+		data["approved_by"] = d.By
+	}
+	for k, v := range map[string]string{"target": ch.Target, "recipient": ch.Recipient, "on_behalf": ch.ActsAs} {
+		if v != "" {
+			data[k] = v
+		}
+	}
+	if err := e.ToolEvent(ctx, tools.Event{Kind: tools.EventChangeSent, RunID: r.ID.String(), StageSeq: r.StageSeq, Agent: r.Agent, Scenario: r.Scenario, Data: data}); err != nil {
+		e.log.Warn("the event of a change not written", "run_id", r.ID, "err", err)
+	}
+}
+
+// tellOwner writes that a change waits for the owner where the run answers, else to the shadow channel of the
+// connection: a link, because only Charter knows who answers. told is false for a wait of any other action. A
+// message that did not go holds nothing up: the wait is in the UI.
+func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told bool, err error) {
+	var raw []byte
+	if err := e.pool.QueryRow(ctx, `SELECT bound FROM drafts WHERE id = $1`, draft).Scan(&raw); err != nil || raw == nil {
+		return false, err
+	}
+	var ch integration.Change
+	if err := json.Unmarshal(raw, &ch); err != nil {
+		return false, err
+	}
+	if r.Env.Talk || r.Scn.Transition != nil || len(e.drv.Channels) == 0 {
+		return true, nil
+	}
+	to := r.Env.Reply
+	if to == nil {
+		if cv, err := ConnectionVersion(ctx, e.pool, r.Agent, r.Connection); err == nil {
+			place := cv.Package.Connections[r.Connection].Channels["shadow"]
+			if place != "" && cv.Grant != nil && cv.Grant.Surface.ShadowChannel == place {
+				to = &driver.Target{Channel: place}
+			}
+		}
+	}
+	if to == nil {
+		return true, nil
+	}
+	what := ch.FunctionTitle
+	for _, v := range []string{ch.Title, ch.Target, ch.RecipientTitle} {
+		if v != "" {
+			what += " · " + v
+		}
+	}
+	text := fmt.Sprintf("**%s**: %s?", r.Agent, what)
+	if e.publicURL != "" {
+		text += " " + strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + r.ID.String()
+	}
+	if _, err := e.post(ctx, driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
+		Target: *to, Text: text}); err != nil {
+		e.log.Warn("the owner is not told in the channel that a change waits", "run_id", r.ID, "err", err)
+	}
+	return true, nil
+}

@@ -21,6 +21,14 @@ func approverRole(param string) string {
 		               AND coalesce(v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '["owner"]') ? 'owner'))`
 }
 
+// mayAnswer is the condition that the account in param may answer the wait of draft d of run r: other when the
+// action is not a change by a connection of the owner; such a change goes with the key of the owner of the agent,
+// and nobody else says yes to it, not the platform either.
+func mayAnswer(param, other string) string {
+	return `(CASE WHEN d.access_id IS NULL THEN ` + other + ` ELSE EXISTS (SELECT 1 FROM agents ao
+		WHERE ao.name = r.agent AND ao.org_id = r.org_id AND ao.owner_id = ` + param + `) END)`
+}
+
 // WaitRow is an open wait as the section "Agents" lists it (contracts/api.md, GET /v1/waits).
 type WaitRow struct {
 	ID       string      `json:"id"`
@@ -31,7 +39,9 @@ type WaitRow struct {
 	Label    string      `json:"label"`
 	Object   *WaitObject `json:"object"`
 	// Talk is the talk of the caller the wait is in.
-	Talk      string    `json:"conversation,omitempty"`
+	Talk string `json:"conversation,omitempty"`
+	// System is the title of the system the action changes with the key of the owner: it is answered in its run.
+	System    string    `json:"system,omitempty"`
 	RunID     string    `json:"run_id,omitempty"`
 	Initiator string    `json:"initiator"`
 	Since     time.Time `json:"since"`
@@ -87,7 +97,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		       o.id::text, o.title, o.stage,
 		       CASE WHEN $1 THEN 'platform' WHEN a.owner_id = $2 THEN 'owner' WHEN r.conversation_id IS NOT NULL THEN 'author' ELSE 'member' END,
 		       coalesce((SELECT c.id::text FROM conversations c WHERE c.id = r.conversation_id AND c.account_id = $2), ''),
-		       count(*) OVER ()
+		       coalesce(d.bound ->> 'title', ''), count(*) OVER ()
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
 		JOIN runs r ON r.id = w.run_id
@@ -95,7 +105,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		JOIN agents a ON a.name = r.agent
 		LEFT JOIN objects o ON o.id = r.object_id
 		WHERE w.state = 'open' AND w.kind = 'approval' AND ($3 = '' OR r.agent = $3) AND a.org_id = $7::uuid
-		  AND ($1 OR a.owner_id = $2 OR `+approverRole("$2")+`)
+		  AND `+mayAnswer("$2", "($1 OR a.owner_id = $2 OR "+approverRole("$2")+")")+`
 		  AND NOT (coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false)
 		           AND CASE WHEN $2::uuid IS NOT NULL AND coalesce(r.envelope -> 'initiator' ->> 'account', '') <> ''
 		                    THEN r.envelope -> 'initiator' ->> 'account' = $2::text
@@ -111,7 +121,7 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		var w WaitRow
 		var objID, title, stage *string
 		err := row.Scan(&w.ID, &w.Since, &w.RunID, &w.Agent.Name, &w.Agent.Alias, &w.Agent.Color, &w.Scenario, &w.version, &w.Initiator,
-			&objID, &title, &stage, &w.As, &w.Talk, &total)
+			&objID, &title, &stage, &w.As, &w.Talk, &w.System, &total)
 		if objID != nil {
 			w.Object = &WaitObject{ID: *objID, Title: *title, Stage: *stage}
 		}

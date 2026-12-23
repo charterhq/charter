@@ -202,6 +202,8 @@ type Snapshot struct {
 	Systems           map[string]*System
 	SystemOrgs        map[uuid.UUID]string
 	SystemConnections map[string]*SystemConnection
+	// SystemStops are the systems people stopped, by name.
+	SystemStops map[string][]Stop
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string

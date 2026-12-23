@@ -363,10 +363,14 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 			if y != nil && y.Functions[fn].Effect == EffectRead {
 				sa.Read = append(sa.Read, t)
 			}
-			if reason := snap.SystemReason(key, "", ref, fn); reason != "" {
+			path := PathLoop
+			if acts && t == s.Action {
+				path = PathAction
+			}
+			if reason := snap.SystemReason(key, "", ref, fn, path); reason != "" {
 				sa.Missing = append(sa.Missing, MissingAccess{Function: t, Reason: reason, System: true})
-			} else if inTools {
-				sa.Visible[PathLoop] = append(sa.Visible[PathLoop], t)
+			} else {
+				sa.Visible[path] = append(sa.Visible[path], t)
 			}
 			continue
 		}

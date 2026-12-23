@@ -73,6 +73,9 @@ type Envelope struct {
 	// an object that comes back to a state it was in is a new event. Without a place to answer in it
 	// writes nowhere: the answer stays in the run, people decide in the UI.
 	Webhook string `json:"webhook,omitempty"`
+	// KeySource is where Object.Key came from (KeyOrigin): only the core sets it, for an event of a webhook whose
+	// map takes the key from the body. A run another run starts has none.
+	KeySource string `json:"key_source,omitempty"`
 	// StartedBy is the run whose answer started this one over their object (spec.starts): its card tells how
 	// this one ended.
 	StartedBy string `json:"started_by,omitempty"`

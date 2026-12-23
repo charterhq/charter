@@ -203,6 +203,8 @@ func (s *Server) Handler() http.Handler {
 			})
 			r.Get("/v1/integrations/access", s.integrationAccess)
 			r.Get("/v1/systems", s.listSystems)
+			r.Post("/v1/systems/{name}/stop", s.stopSystem(true))
+			r.Post("/v1/systems/{name}/resume", s.stopSystem(false))
 			// accesses of owners to integrations of their agents (spec 019)
 			r.Get("/v1/agents/{name}/integrations", s.listIntegrations)
 			r.Put("/v1/accesses/{name}/{integration}", s.putAccess)

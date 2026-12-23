@@ -163,6 +163,8 @@ type System struct {
 	// ActsAs reads whose key it is; nil – the system does not tell.
 	ActsAs    *SystemCall               `json:"acts_as,omitempty"`
 	Functions map[string]SystemFunction `json:"functions"`
+	// Stopped is why people stopped the system for the organization that asks (SystemsOf); nil – it works.
+	Stopped *string `json:"-"`
 }
 
 // SystemAuth is what the owner enters and the headers the core puts it in.
@@ -629,6 +631,26 @@ func loadSystems(ctx context.Context, q querier, where string) ([]*System, error
 
 // SystemsOf are the systems open to the organization of ctx.
 func SystemsOf(ctx context.Context, q querier) ([]*System, error) {
-	return loadSystems(ctx, q, `WHERE s.orgs IS NULL OR EXISTS (
+	out, err := loadSystems(ctx, q, `WHERE s.orgs IS NULL OR EXISTS (
 		SELECT 1 FROM organizations o WHERE o.id = charter_org() AND o.slug = ANY(s.orgs))`)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (system) system, reason FROM system_stops WHERE org IS NULL OR org = charter_org() ORDER BY system, org NULLS FIRST`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var name, why string
+		if err := rows.Scan(&name, &why); err != nil {
+			return nil, err
+		}
+		for _, y := range out {
+			if y.Name == name {
+				y.Stopped = &why
+			}
+		}
+	}
+	return out, rows.Err()
 }

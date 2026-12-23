@@ -448,9 +448,12 @@ func breakdown(snap *Snapshot, agents []PublishedAgent, res *Result) {
 				continue
 			}
 			if k := access.DefaultAgent(a.Name); snap.BySystem(k, "", ref, fn) {
-				if snap.SystemReason(k, "", ref, fn) == "" {
+				switch "" {
+				case snap.SystemReason(k, "", ref, fn, PathLoop):
 					rep.Visible[PathLoop] = append(rep.Visible[PathLoop], t)
-				} else {
+				case snap.SystemReason(k, "", ref, fn, PathAction):
+					rep.Visible[PathAction] = append(rep.Visible[PathAction], t)
+				default:
 					rep.Missing = append(rep.Missing, t)
 				}
 				continue

@@ -41,6 +41,14 @@ const (
 	ReasonLoopChange         = "loop_change"
 	ReasonOtherOwner         = "other_owner"
 	ReasonRateLimited        = "rate_limited"
+	ReasonStopped            = "stopped"
+	ReasonNoTarget           = "no_target"
+	// ReasonNotAChange: a function that only reads is no action.
+	ReasonNotAChange = "not_a_change"
+	// ReasonRecipient: a message to someone else than the owner of the agent named.
+	ReasonRecipient = "recipient"
+	// ReasonChanged: what people approved is not what would go now.
+	ReasonChanged = "changed_since_approval"
 	// ReasonNoPool: a package script of an agent no pool of runners takes calls of.
 	ReasonNoPool = "no pool"
 )

@@ -25,6 +25,9 @@ type SystemUse struct {
 	System string
 	// Functions are those declared, by name; "*" is every function to read.
 	Functions []string
+	// Origins are, by the function a scenario acts with, where the key of its events comes from (KeyOrigin): what a
+	// change without asking may be about.
+	Origins map[string][]string
 }
 
 // SystemState is a connection as a model sees it: states, never a key, an address of a server or an account.
@@ -40,6 +43,10 @@ type SystemFunctionState struct {
 	Effect string `json:"effect"`
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
+	// Mode of a change: approval – a person says yes to each, auto – it goes by itself; AutoAllowed – the owner may
+	// choose the second in the card now.
+	Mode        string `json:"mode,omitempty"`
+	AutoAllowed bool   `json:"auto_allowed,omitempty"`
 }
 
 // SystemConnections tells the states of connections to systems; internal/accesses implements it.
@@ -97,7 +104,8 @@ func (e *Engine) SystemOwner(ctx context.Context, t webhook.Target) (SystemUse, 
 
 func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawMessage) ([]SystemUse, error) {
 	var p struct {
-		Scenarios map[string]Scenario `json:"scenarios"`
+		Scenarios   map[string]Scenario   `json:"scenarios"`
+		Connections map[string]Connection `json:"connections"`
 	}
 	if err := json.Unmarshal(stored, &p); err != nil {
 		return nil, err
@@ -120,11 +128,38 @@ func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawM
 		if fns := declared[y.Name]; len(fns) > 0 {
 			sort.Strings(fns)
 			u := use
-			u.System, u.Functions = y.Name, fns
+			u.System, u.Functions, u.Origins = y.Name, fns, origins(p.Scenarios, p.Connections, y.Name)
 			out = append(out, u)
 		}
 	}
 	return out, nil
+}
+
+// origins are where the keys of the events come from that start the scenarios acting with functions of a system.
+func origins(scenarios map[string]Scenario, connections map[string]Connection, system string) map[string][]string {
+	out := map[string][]string{}
+	for _, name := range sortedNames(connections) {
+		c := connections[name]
+		for _, s := range c.Scenarios {
+			ref, fn, _ := strings.Cut(scenarios[s].Action, ".")
+			if ref != system || fn == "" {
+				continue
+			}
+			for _, t := range scenarios[s].Triggers {
+				ct, bound := c.Triggers[t.Source]
+				if t.Type != "event" || !bound || !takesBody(ct) || ct.Event == nil {
+					continue
+				}
+				if o := KeyOrigin(name, t.Source, ct.Event.KeySource()); o != "" && !slices.Contains(out[fn], o) {
+					out[fn] = append(out[fn], o)
+				}
+			}
+		}
+	}
+	for _, l := range out {
+		sort.Strings(l)
+	}
+	return out
 }
 
 // IsBadDraft says whether an error is a draft that makes no package yet.

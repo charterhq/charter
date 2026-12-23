@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -19,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/eventmap"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -43,16 +45,24 @@ type systemEnv struct {
 	guard      *tools.Guard
 	live       *integration.Live
 	alice, bob uuid.UUID
+	ch         *stub.Channel
 }
 
 func newSystemEnv(t *testing.T, more string) systemEnv {
+	t.Helper()
+	return newSystemEnvWith(t, more, run.ConnShadow, nil, nil)
+}
+
+// newSystemEnvWith runs the engine over the guard when there is a model; back wraps the clients of the server.
+func newSystemEnvWith(t *testing.T, more, status string, model *stub.Model, back func(tools.Backend) tools.Backend) systemEnv {
 	t.Helper()
 	pool := testdb.New(t)
 	ctx := tenant.Background()
 	alice, bob := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice"), testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
 	p := run.Package{Scenarios: map[string]run.Scenario{"sort": {Name: "sort", Level: 3, ModelClass: "c", Autonomy: "act", Action: "tracker.assign_issue",
 		Tools: []string{"tracker.get_issue"}, Triggers: []run.Trigger{{Type: "event", Source: "tickets"}}}},
-		Connections: map[string]run.Connection{"main": {Name: "main", Scenarios: []string{"sort"}, Status: run.ConnShadow, Triggers: map[string]run.ConnectionTrigger{"tickets": {Receiver: "raw"}}}}}
+		Connections: map[string]run.Connection{"main": {Name: "main", Scenarios: []string{"sort"}, Status: status, Triggers: map[string]run.ConnectionTrigger{"tickets": {Receiver: "raw",
+			Event: &eventmap.Spec{Input: map[string]eventmap.Field{"issue_key": {Path: "$.issue.key"}}, ObjectKey: []eventmap.Part{{Path: "$.issue.key"}}}}}}}}
 	b, _ := json.Marshal(p)
 	for name, owner := range map[string]uuid.UUID{"sorter": alice, "helper": bob} {
 		if _, err := registry.Apply(ctx, pool, registry.Agent{Name: name, Team: "t", OwnerID: owner}, "1.0.0", "sha", b); err != nil {
@@ -61,10 +71,10 @@ func newSystemEnv(t *testing.T, more string) systemEnv {
 	}
 	e := systemEnv{alice: alice, bob: bob}
 	schema := map[string]any{"type": "object", "properties": map[string]any{"issue_key": map[string]any{"type": "string"}}}
-	e.srv = testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami"}, Mutating: []string{"assign_issue", "delete_issue"}, Header: "X-Tracker-Token",
+	e.srv = testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami", "get_channel"}, Mutating: []string{"assign_issue", "delete_issue", "post_message"}, Header: "X-Tracker-Token",
 		Keys:    map[string]string{"anna": annaKey, "boris": borisKey},
 		Schemas: map[string]map[string]any{"get_issue": schema, "assign_issue": schema},
-		Answers: map[string]string{"list_projects": `[{"key":"OPS"}]`, "whoami": `{"login":"{key}"}`, "get_issue": `{"summary":"seen by {key}"}`}})
+		Answers: map[string]string{"list_projects": `[{"key":"OPS"}]`, "whoami": `{"login":"{key}"}`, "get_issue": `{"summary":"seen by {key}"}`, "assign_issue": `{"key":"OPS-1"}`, "get_channel": `{"display_name":"Duty"}`}})
 	file := `apiVersion: charter.dev/v1
 kind: Integrations
 metadata: {id: prod}
@@ -84,6 +94,8 @@ systems:
       whoami: {title: "Whose key it is", effect: read}
       get_issue: {title: "Read an issue", effect: read}
       assign_issue: {title: "Assign an issue", effect: change, undo: true, target: issue_key, expect: "$.key"}
+      get_channel: {title: "Read a channel", effect: read}
+      post_message: {title: "Write a message", effect: change, expect: "$.id", recipient: {arg: channel_id, lookup: {function: get_channel, arg: channel_id, path: "$.display_name"}}}
 `
 	if _, err := integration.Apply(ctx, pool, []byte(file), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{}); err != nil {
 		t.Fatal(err)
@@ -98,17 +110,36 @@ systems:
 		t.Fatal(err)
 	}
 	dial := func(y *integration.System, h map[string]string) (tools.Backend, error) {
-		return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
+		b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
+		if err != nil || back == nil {
+			return b, err
+		}
+		return back(b), nil
 	}
 	e.systems = &accesses.Systems{Pool: pool, Values: values, Store: store, Live: e.live.Snapshot, Dial: dial, Sync: e.live.Sync,
 		Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }}
 	e.guard = tools.New(tools.Config{Live: e.live, Store: store, Masker: masker, Systems: dial, Connections: e.systems})
-	drv, _, _, _ := stub.Set(&stub.Model{})
-	eng, err := run.New(pool, drv, run.Config{ScheduleInterval: -1})
+	if model == nil {
+		model = &stub.Model{}
+	}
+	drv, _, ch, _ := stub.Set(model)
+	drv.Tools, e.ch = e.guard, ch
+	eng, err := run.New(pool, drv, run.Config{ScheduleInterval: -1, PublicURL: "https://charter.example.com", RetryPolicy: soonRetry{},
+		FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, OrgStopInterval: -1})
 	if err != nil {
 		t.Fatal(err)
 	}
 	eng.SetSystems(e.systems)
+	if back != nil {
+		if err := eng.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() {
+			ctx, cancel := context.WithTimeout(tenant.Background(), 5*time.Second)
+			defer cancel()
+			_ = eng.StopAndCancel(ctx)
+		})
+	}
 	var h http.Handler
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { h.ServeHTTP(w, r) }))
 	s := &api.Server{Pool: pool, Engine: eng, Tokens: map[string]string{"cli-token": "lead"}, Platform: map[string]bool{"lead": true}, Values: values, Log: slog.Default(),
@@ -284,6 +315,7 @@ func TestAgentSystemDraftAndTransfer(t *testing.T) {
 	}
 	draft := live
 	draft.Object, draft.Live, draft.Functions = uuid.New(), true, []string{"assign_issue", "get_issue"}
+	draft.Origins = map[string][]string{"assign_issue": {"main/tickets: $.issue.key"}}
 	if it, err = e.systems.Item(ctx, draft); err != nil || it.Summary() != "needs_consent" || !it.SharedWithLive {
 		t.Fatalf("draft: %+v %v", it, err)
 	}

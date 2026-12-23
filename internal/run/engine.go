@@ -768,6 +768,14 @@ func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, ap
 		if builtin == ActionPublish {
 			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
 		}
+		var system bool
+		if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.id = $1 AND d.access_id IS NOT NULL)`,
+			waitID).Scan(&system); err != nil {
+			return err
+		}
+		if system {
+			return &PublishError{Code: "chat_refused", Msg: "a change with the key of the owner is confirmed by them in the interface: a chat does not tell who pressed"}
+		}
 	}
 	return e.resolve(ctx, waitID, Approver{Name: by}, fingerprint, approve, false, approvedByPerson)
 }
@@ -816,25 +824,30 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 
 	var runID uuid.UUID
 	var agent, connection, draftFP, initiator, initiatorAccount string
-	var distinct, isOwner bool
+	var distinct, isOwner, system, holds bool
 	// a person answers as a role on the object: the approvers of the scenario, an owner by default
 	err = tx.QueryRow(ctx, `
 		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
 		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
-		       `+approverRole("$2")+`
+		       `+approverRole("$2")+`, d.access_id IS NOT NULL, `+mayAnswer("$2", "true")+`
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
 		JOIN runs r ON r.id = w.run_id
 		JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE w.id = $1 AND w.state = 'open'
-		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner)
+		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner, &system, &holds)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrWaitClosed
 	}
 	if err != nil {
 		return err
 	}
-	if owner && !isOwner {
+	if system {
+		// the key is of the owner of the agent: a person logged in as them answers, nobody for them
+		if !holds || kind != approvedByPerson || account == uuid.Nil {
+			return ErrNotApprover
+		}
+	} else if owner && !isOwner {
 		return ErrNotApprover
 	}
 	if approve && fingerprint != draftFP {
@@ -948,6 +961,22 @@ func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) 
 	return e.cancelWaits(ctx, []string{agent}, connection, by, "agent switched off while waiting for approval")
 }
 
+// CancelSystemWaits closes the open waits of the changes an agent would make in a system by the connection its
+// owner took back.
+func (e *Engine) CancelSystemWaits(ctx context.Context, agent, system, by string) (int, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
+		WHERE w.state = 'open' AND r.agent = $1 AND d.access_id IS NOT NULL AND d.bound ->> 'system' = $2`, agent, system)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	return e.closeWaits(ctx, ids, by, "the owner took the connection to "+system+" back")
+}
+
 // cancelWaits is CancelWaits for a set of agents in one query; why is the reason in the journal.
 func (e *Engine) cancelWaits(ctx context.Context, agents []string, connection, by, why string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
@@ -960,6 +989,10 @@ func (e *Engine) cancelWaits(ctx context.Context, agents []string, connection, b
 	if err != nil {
 		return 0, err
 	}
+	return e.closeWaits(ctx, ids, by, why)
+}
+
+func (e *Engine) closeWaits(ctx context.Context, ids []string, by, why string) (int, error) {
 	n := 0
 	for _, id := range ids {
 		closed, err := e.cancelOne(ctx, id, by, why)

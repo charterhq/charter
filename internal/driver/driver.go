@@ -340,6 +340,12 @@ type ToolScope struct {
 	TrialOwner string
 	// TrialObject is that draft: it has connections to systems of its own; "" – those of the agent.
 	TrialObject string
+	// Target is the key of the object of the event the run started by, TargetSource where that key came from
+	// (tools.ActionNeed); "" – the caller named it or there is no event.
+	Target, TargetSource string
+	// BeforeSend is the last word before a change of a system by a connection leaves: it checks the rights of
+	// now and marks the call in one transaction. A change without it is refused.
+	BeforeSend func(ctx context.Context, change json.RawMessage) error
 	// Reads keeps the answers of the run; nil – nothing is kept (an action, a check before a run).
 	Reads Reads
 	// Refs: the model of the run is offered a function script with a reference argument; the answers are

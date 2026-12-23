@@ -15,6 +15,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/webhook"
@@ -144,6 +145,8 @@ type WaitView struct {
 	// Summary is what a built-in action will do, in words people check: for @publish the agent, the
 	// version and what it may call.
 	Summary *PublishSummary `json:"summary,omitempty"`
+	// Change is what a change of a system by the connection of the owner does: only the owner of the agent answers it.
+	Change *integration.Change `json:"change,omitempty"`
 }
 
 // ObjectView is the snapshot of an object people and the UI see.
@@ -517,13 +520,13 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		}, o.ID); err != nil {
 		return v, err
 	}
-	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, r.scenario, d.initiator, d.summary
+	if v.Waits, err = collect(ctx, tx, `SELECT w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, r.scenario, d.initiator, d.summary, d.bound
 		FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
 		WHERE r.object_id = $1 AND w.state = 'open' ORDER BY w.created_at`,
 		func(r pgx.Rows) (WaitView, error) {
 			var w WaitView
 			var scenario string
-			err := r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &scenario, &w.Initiator, &w.Summary)
+			err := r.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &scenario, &w.Initiator, &w.Summary, &w.Change)
 			if to, ok := strings.CutPrefix(scenario, TransitionPrefix); ok {
 				for _, t := range o.Spec.Transitions {
 					if t.To == to {

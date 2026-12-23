@@ -70,6 +70,19 @@ type Part struct {
 	Header string `json:"header,omitempty"`
 }
 
+// KeySource says where the key of the object comes from: the paths of its parts, "" when the map names none or a
+// part is a header, which whoever sends the event writes as they like.
+func (s Spec) KeySource() string {
+	var paths []string
+	for _, p := range s.ObjectKey {
+		if p.Path == "" {
+			return ""
+		}
+		paths = append(paths, p.Path)
+	}
+	return strings.Join(paths, " ")
+}
+
 // Event is what a map makes of a body.
 type Event struct {
 	// Wanted is false when no group of conditions holds; nothing else is set then.

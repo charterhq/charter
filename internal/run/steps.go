@@ -481,6 +481,13 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			if r.Scn.Approval != nil {
 				return outcome{next: Approving}, nil
 			}
+			// a change by the connection of the owner waits for them when they said so or the core cannot tell that
+			// it is of the event, whatever the package says
+			if need, out, stop, err := e.actionNeed(ctx, r); stop || err != nil {
+				return out, err
+			} else if need != nil && need.Person {
+				return outcome{next: Approving}, nil
+			}
 			return outcome{next: Executing}, nil
 		case r.Scn.Approval != nil:
 			return outcome{next: Approving}, nil
@@ -863,7 +870,12 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		} else if d != nil {
 			return outcome{next: Recording, status: StatusSuspended, errText: d.Error()}, nil
 		}
-		if r.Scn.Transition == nil && !r.quiet() {
+		need, out, stop, err := e.actionNeed(ctx, r)
+		if stop || err != nil {
+			return out, err
+		}
+		approval := r.approval()
+		if r.Scn.Transition == nil && !r.quiet() && need == nil {
 			// people answer in a chat: without one nobody could, so no draft and no wait
 			m := driver.Message{Identities: r.Identities, Target: r.target()}
 			var nc *driver.ErrNotConfigured
@@ -885,11 +897,11 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		} else if err != nil {
 			return outcome{}, err
 		}
-		timeout := time.Duration(r.Scn.Approval.Timeout)
+		timeout := time.Duration(approval.Timeout)
 		if timeout == 0 {
 			timeout = defaultApprovalTimeout
 		}
-		onTimeout := r.Scn.Approval.OnTimeout
+		onTimeout := approval.OnTimeout
 		if onTimeout == "" {
 			onTimeout = "cancel"
 		}
@@ -899,8 +911,8 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			return outcome{}, err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
-		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary) VALUES ($1, $2, $3, $4, $5, $6)`,
-			draftID, r.ID, []byte(e.mask.In(ctx).JSON(args)), fp, r.Env.Initiator.ID, summary); err != nil {
+		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary, access_id, bound) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+			draftID, r.ID, []byte(e.mask.In(ctx).JSON(args)), fp, r.Env.Initiator.ID, summary, need.access(), need.bound()); err != nil {
 			return outcome{}, err
 		}
 		if r.Env.Conversation != nil {
@@ -925,7 +937,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			// people see exactly what they confirm: the action and its parameters, with the fingerprint
 			if _, err := appendEvent(ctx, tx, uuid.MustParse(r.Env.Object.ID), "wait.opened", WaitView{
 				ID: waitID.String(), RunID: r.ID.String(), From: tr.From, To: tr.To, Tool: r.Scn.Action, Action: args,
-				Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID, Summary: summary,
+				Fingerprint: fp, Deadline: deadline, Approvers: approval.Approvers, Initiator: r.Env.Initiator.ID, Summary: summary, Change: need.change(),
 			}); err != nil {
 				return outcome{}, err
 			}
@@ -933,8 +945,8 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		if r.Env.Talk {
 			to, _ := streamOf(r.Env)
 			if _, err := to.append(ctx, tx, "wait.opened", WaitView{ID: waitID.String(), RunID: r.ID.String(), Tool: r.Scn.Action,
-				Action: e.mask.In(ctx).JSON(args), Fingerprint: fp, Deadline: deadline, Approvers: r.Scn.Approval.Approvers, Initiator: r.Env.Initiator.ID,
-				Distinct: r.Scn.Approval.DistinctApprover}); err != nil {
+				Action: e.mask.In(ctx).JSON(args), Fingerprint: fp, Deadline: deadline, Approvers: approval.Approvers, Initiator: r.Env.Initiator.ID,
+				Distinct: approval.DistinctApprover, Change: need.change()}); err != nil {
 				return outcome{}, err
 			}
 		}
@@ -943,6 +955,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		}
 	case err != nil:
 		return outcome{}, err
+	}
+	if told, err := e.tellOwner(ctx, r, draftID); told || err != nil {
+		return outcome{stay: err == nil}, err // the owner answers in the UI: a chat gets the link
 	}
 	if r.quiet() {
 		return outcome{stay: true}, nil // people answer in the talk or among the waits, no channel is asked
@@ -968,6 +983,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 // it starts; a repeated step that finds the mark does not call again: the outcome is unknown and
 // goes to people. Only a call the driver reports as not sent is repeated.
 func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	if out, done, err := e.executeChange(ctx, r, w); done || err != nil {
+		return out, err
+	}
 	if out, off, err := e.suspended(ctx, r, " before the action", true); err != nil || off {
 		return out, err
 	}
@@ -1045,6 +1063,11 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, out.errText, time.Time{}, out.errText)
 		return out, nil
 	}
+	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error { return e.keepAction(ctx, tx, r, d, res) }}, nil
+}
+
+// keepAction writes what an action that is done answered with, and what follows from it.
+func (e *Engine) keepAction(ctx context.Context, tx pgx.Tx, r runRow, d draftRow, res json.RawMessage) error {
 	var ref struct {
 		Ref string `json:"ref"`
 	}
@@ -1052,22 +1075,20 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	if ref.Ref == "" {
 		ref.Ref, _ = Fingerprint(res)
 	}
-	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2 WHERE id = $1`, d.ID, []byte(res)); err != nil {
-			return err
-		}
-		// the result stands once the action is done, whatever happens to the answer after it
-		if err := actionOutcome(ctx, tx, r); err != nil {
-			return err
-		}
-		if r.Scn.Transition != nil {
-			return finishTransition(ctx, tx, r, res, d.approver(r))
-		}
-		_, err := tx.Exec(ctx, `
-			INSERT INTO artifacts (id, run_id, agent, object_key, system, ref) VALUES ($1, $2, $3, $4, $5, $6)
-			ON CONFLICT DO NOTHING`, uuid.New(), r.ID, r.Agent, r.ObjectKey, "tool:"+r.Scn.Action, ref.Ref)
+	if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2 WHERE id = $1`, d.ID, []byte(res)); err != nil {
 		return err
-	}}, nil
+	}
+	// the result stands once the action is done, whatever happens to the answer after it
+	if err := actionOutcome(ctx, tx, r); err != nil {
+		return err
+	}
+	if r.Scn.Transition != nil {
+		return finishTransition(ctx, tx, r, res, d.approver(r))
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO artifacts (id, run_id, agent, object_key, system, ref) VALUES ($1, $2, $3, $4, $5, $6)
+		ON CONFLICT DO NOTHING`, uuid.New(), r.ID, r.Agent, r.ObjectKey, "tool:"+r.Scn.Action, ref.Ref)
+	return err
 }
 
 // checkAction asks the tools port whether the action of the run may be called, before a draft: a
@@ -1162,6 +1183,9 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 		Version: r.Version, Functions: r.Scn.Functions, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
 	if via == driver.ViaAction {
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
+		if r.Env.KeySource != "" && r.Env.Trigger.Type == "event" && r.Env.Conversation == nil {
+			s.Target, s.TargetSource = r.Env.Object.Key, r.Env.KeySource
+		}
 	} else {
 		s.Declared = declaredTools(r.Scn.Tools)
 		if !r.Env.Shadow {

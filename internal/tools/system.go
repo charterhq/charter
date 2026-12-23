@@ -47,7 +47,7 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 	if sys == nil {
 		return nil, c, integration.ReasonForbidden, "the installation does not open the system " + ref + " to this agent"
 	}
-	reason := snap.SystemReason(k, s.TrialObject, ref, fn)
+	reason := snap.SystemReason(k, s.TrialObject, ref, fn, path(s))
 	switch reason {
 	case integration.ReasonForbidden:
 		_, why := sys.Allowed(fn)
@@ -55,6 +55,12 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 			why = ": " + why
 		}
 		return sys, c, reason, ref + "." + fn + " is closed in this installation" + why
+	case integration.ReasonStopped:
+		why, _ := snap.Stopped(ref, k.Norm().Org)
+		if why != "" {
+			why = ": " + why
+		}
+		return sys, c, reason, sys.Title + " is stopped" + why
 	case integration.ReasonNotConnectedSystem:
 		return sys, nil, reason, "nobody connected " + sys.Title + " yet: the owner of the agent gives a key"
 	case integration.ReasonRevoked:
@@ -76,6 +82,9 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 		return sys, c, reason, "the owner of the agent has not agreed to " + ref + "." + fn + " yet"
 	case integration.ReasonFunctionChanged:
 		return sys, c, reason, ref + "." + fn + " is not what the owner of the agent agreed to any more: they look at it again"
+	}
+	if reason == integration.ReasonNotAChange {
+		return sys, c, reason, ref + "." + fn + " only reads: it is no action"
 	}
 	// a change goes only as the action of a scenario, never in the middle of the thoughts of a model
 	return sys, c, reason, ref + "." + fn + " changes the system: it is not called here"
@@ -165,11 +174,14 @@ func (g *Guard) listSystem(ctx context.Context, snap *integration.Snapshot, s dr
 }
 
 // callSystem calls a function of a system with the key of the connection. A refusal in a model loop is an
-// answer the model goes on from; for an action it is final.
+// answer the model goes on from.
 func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	if s.Via == driver.ViaAction {
+		return g.changeSystem(ctx, s, tool, args)
+	}
 	soft := func(err error) error {
 		var se *SystemError
-		if errors.As(err, &se) && s.Via != driver.ViaAction {
+		if errors.As(err, &se) {
 			return &driver.ToolError{Text: se.Text}
 		}
 		return err
@@ -197,7 +209,7 @@ func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string,
 	defer release()
 	cctx, cancel := context.WithTimeout(ctx, sys.CallTimeout)
 	defer cancel()
-	if err := g.compare(cctx, sys, c, cl, fn); err != nil {
+	if err := g.compare(cctx, sys, c, cl, fn, false); err != nil {
 		var se *SystemError
 		if errors.As(err, &se) {
 			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": se.Reason})
@@ -386,11 +398,12 @@ func (g *Guard) Sweep(ctx context.Context) {
 	}
 }
 
-// compare looks whether the function on the server is still the one the owner agreed to, once in list_ttl.
-func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integration.SystemConnection, cl *systemClient, fn string) error {
+// compare looks whether the function on the server is still the one the owner agreed to, once in list_ttl; fresh
+// asks the server now.
+func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integration.SystemConnection, cl *systemClient, fn string, fresh bool) error {
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
-	if cl.digests == nil || g.now().Sub(cl.listed) > sys.ListTTL {
+	if fresh || cl.digests == nil || g.now().Sub(cl.listed) > sys.ListTTL {
 		defs, err := cl.b.List(ctx, "")
 		if err != nil {
 			return err

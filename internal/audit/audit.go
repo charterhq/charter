@@ -77,6 +77,10 @@ const (
 	AccessConsented Action = "access.consented"
 	AccessRevoked   Action = "access.revoked"
 
+	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
+	SystemStop   Action = "system.stopped"
+	SystemResume Action = "system.resumed"
+
 	// PackagePublish is a version published by the API or by an agent's @publish; PackageApply by
 	// agentd apply.
 	PackagePublish    Action = "package.publish"
@@ -128,7 +132,7 @@ var Actions = []Action{
 	AccountPlatform, OrganizationCreate, OrganizationState, OrganizationMember, EntitlementOverride,
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
-	AccessSet, AccessChecked, AccessConsented, AccessRevoked,
+	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ChannelConfirm, OrganizationSettings,

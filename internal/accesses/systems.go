@@ -51,15 +51,18 @@ const (
 	StateNeedsConsent = "needs_consent"
 	StateChanged      = "changed"
 	StateForbidden    = "forbidden"
+	StateStopped      = "stopped"
 )
 
 // SystemItem is a connection as its owner sees it: what is asked for and what is agreed. It names the system
 // and never the server behind it.
 type SystemItem struct {
-	Kind      string                    `json:"kind"`
-	Name      string                    `json:"name"`
-	Title     string                    `json:"title"`
-	State     string                    `json:"state"`
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	State string `json:"state"`
+	// Stopped is why people stopped the system here: nothing goes there, whatever the state says.
+	Stopped   *string                   `json:"stopped,omitempty"`
 	ActsAs    string                    `json:"acts_as,omitempty"`
 	Address   string                    `json:"address,omitempty"`
 	Addresses []string                  `json:"addresses"`
@@ -77,21 +80,28 @@ type SystemItem struct {
 
 // SystemFunction is a function the package asks for.
 type SystemFunction struct {
-	Name           string                       `json:"name"`
-	Title          string                       `json:"title"`
-	Effect         string                       `json:"effect"`
-	Undo           bool                         `json:"undo"`
-	State          string                       `json:"state"`
-	Reason         string                       `json:"reason,omitempty"`
-	Mode           string                       `json:"mode,omitempty"`
-	AutoAllowed    bool                         `json:"auto_allowed"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Effect      string `json:"effect"`
+	Undo        bool   `json:"undo"`
+	State       string `json:"state"`
+	Reason      string `json:"reason,omitempty"`
+	Mode        string `json:"mode,omitempty"`
+	AutoAllowed bool   `json:"auto_allowed"`
+	// AutoReason is why a change the installation lets go without asking is asked about all the same: no_target –
+	// no event of the agent says what it is about.
+	AutoReason     string                       `json:"auto_reason,omitempty"`
 	NeedsRecipient bool                         `json:"needs_recipient,omitempty"`
 	Recipient      *integration.AgreedRecipient `json:"recipient,omitempty"`
+	// Origins are where the target of a change without asking comes from; none – every change is asked about.
+	Origins []string `json:"origins,omitempty"`
 }
 
 // Choice is how the owner lets the agent make a change.
 type Choice struct {
 	Mode string `json:"mode"`
+	// Recipient is the only one who gets the messages of the function; a mode without asking needs one.
+	Recipient string `json:"recipient"`
 }
 
 // connectionRow is a connection as the base has it.
@@ -241,7 +251,11 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 	if err != nil {
 		return SystemItem{}, err
 	}
-	return s.item(y, t, c), nil
+	it := s.item(y, t, c)
+	if why, stopped := s.Live().Stopped(t.System, access.AgentOf(ctx, "").Norm().Org); stopped {
+		it.Stopped = &why
+	}
+	return it, nil
 }
 
 func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
@@ -261,7 +275,11 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 	}
 	for _, n := range asked(y, t) {
 		f := y.Functions[n]
-		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n), NeedsRecipient: f.Recipient != nil}
+		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n) && (f.Recipient != nil || len(t.Origins[n]) > 0), NeedsRecipient: f.Recipient != nil,
+			Origins: t.Origins[n]}
+		if !v.AutoAllowed && y.AutoAllowed(n) {
+			v.AutoReason = integration.ReasonNoTarget
+		}
 		if ok, why := y.Allowed(n); !ok {
 			v.State, v.Reason = StateForbidden, why
 		} else if mine {
@@ -269,6 +287,9 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 				v.State, v.Mode, v.Recipient = "ok", a.Mode, a.Recipient
 				if d, ok := c.seen[n]; ok && d != a.Digest {
 					v.State = StateChanged
+				}
+				if a.Mode == integration.ModeAuto && f.Recipient == nil && !slices.Equal(a.Origins, t.Origins[n]) {
+					v.State = StateNeedsConsent // the events the target comes from are others: until the owner looks, a person is asked
 				}
 			}
 		}
@@ -291,6 +312,9 @@ func (c *connectionRow) agreed(t SystemTarget) map[string]integration.Agreed {
 
 // Summary is one word for the whole connection: what a model and a badge go by.
 func (it SystemItem) Summary() string {
+	if it.Stopped != nil {
+		return StateStopped
+	}
 	if it.State != integration.ConnectionOK {
 		return it.State
 	}
@@ -308,11 +332,12 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 	type fn struct {
 		Name, Digest, Effect string
 		Auto                 bool
+		Origins              []string
 	}
 	var fns []fn
 	for _, n := range asked(y, t) {
 		if ok, _ := y.Allowed(n); ok {
-			fns = append(fns, fn{n, seen[n], y.Functions[n].Effect, y.AutoAllowed(n)})
+			fns = append(fns, fn{n, seen[n], y.Functions[n].Effect, y.AutoAllowed(n), t.Origins[n]})
 		}
 	}
 	b, _ := json.Marshal([]any{address, keyRev, fns})
@@ -571,6 +596,40 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	return p, nil
 }
 
+// recipient reads the name of who gets the messages: the owner sees whom they named and not an id. A value the
+// system does not know is refused.
+func (s *Systems) recipient(ctx context.Context, y *integration.System, address string, values map[string]string, r integration.Recipient, value string) (string, error) {
+	if r.Lookup == nil {
+		return value, nil
+	}
+	headers, err := y.Headers(address, values)
+	if err != nil {
+		return "", refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
+	}
+	b, err := s.Dial(y, headers)
+	if err != nil {
+		return "", s.unproved(y, err)
+	}
+	defer func() { _ = b.Close() }()
+	ctx, done := context.WithTimeout(ctx, checkTimeout)
+	defer done()
+	args, _ := json.Marshal(map[string]string{r.LookupArg: value})
+	res, err := b.Call(ctx, "", r.Lookup.Function, args)
+	var te *driver.ToolError
+	if err != nil && !errors.As(err, &te) {
+		return "", s.unproved(y, err)
+	}
+	name, ok := integration.Find(res, r.Lookup.Path)
+	title, _ := name.(string)
+	if err != nil || !ok || len(title) > 200 {
+		return "", refuse(http.StatusUnprocessableEntity, "recipient_invalid", "%s knows nobody by %q", y.Title, value)
+	}
+	if title == "" {
+		title = value // a direct message has no name of its own
+	}
+	return title, nil
+}
+
 func notAccepted(y *integration.System, detail string) *Error {
 	e := refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key", y.Title)
 	e.Detail = detail
@@ -662,8 +721,12 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "invalid", "%s: the mode of a change is approval or auto", n)
 		case ch.Mode == integration.ModeAuto && !y.AutoAllowed(n):
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "auto_forbidden", "%s always waits for a person in this installation", f.Title)
-		case ch.Mode == integration.ModeAuto && f.Recipient != nil:
+		case ch.Mode == integration.ModeAuto && f.Recipient != nil && ch.Recipient == "":
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "recipient_required", "%s: name who gets the message first", f.Title)
+		case ch.Mode == integration.ModeAuto && f.Recipient == nil && len(t.Origins[n]) == 0:
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "no_target", "%s: no event of the agent says what it is about, so every change waits for a person", f.Title)
+		case ch.Recipient != "" && (f.Recipient == nil || len(ch.Recipient) > 200):
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "recipient_invalid", "%s: that is nobody a message goes to", f.Title)
 		}
 		if ok, _ := y.Allowed(n); !ok {
 			return SystemItem{}, refuse(http.StatusForbidden, "function_forbidden", "%s.%s is closed in this installation", t.System, n)
@@ -672,6 +735,14 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 	c, values, err := s.values(ctx, y, t)
 	if err != nil {
 		return SystemItem{}, err
+	}
+	names := map[string]string{}
+	for n, ch := range choices {
+		if ch.Recipient != "" {
+			if names[n], err = s.recipient(ctx, y, c.Address, values, *y.Functions[n].Recipient, ch.Recipient); err != nil {
+				return SystemItem{}, err
+			}
+		}
 	}
 	p, err := s.prove(ctx, y, c.Address, values)
 	if err != nil {
@@ -698,6 +769,12 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 			if a.Mode = ch.Mode; a.Mode == "" {
 				a.Mode = integration.ModeApproval
 			}
+			if ch.Recipient != "" {
+				a.Recipient = &integration.AgreedRecipient{Arg: y.Functions[n].Recipient.Arg, Value: ch.Recipient, Title: names[n]}
+			}
+			if a.Mode == integration.ModeAuto && a.Recipient == nil {
+				a.Origins = t.Origins[n]
+			}
 		}
 		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: d.InputSchema}
 	}
@@ -719,6 +796,9 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 			before[n] = o.Effect + ":" + o.Mode
 		}
 		after[n] = a.Effect + ":" + a.Mode
+		if a.Recipient != nil {
+			after[n] += ":" + a.Recipient.Value
+		}
 	}
 	seen, _ := json.Marshal(p.digests)
 	doc := draftAgreement{Functions: agreed, Schemas: schemas}
@@ -772,6 +852,55 @@ func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) er
 	return s.commit(ctx, tx, by, audit.AccessRevoked, t, nil)
 }
 
+// Stop stops a system, or starts it again: for one organization, or everywhere with org uuid.Nil. Nothing is taken
+// from its connections. A change that has left is not taken back; none leaves after it.
+func (s *Systems) Stop(ctx context.Context, by audit.Actor, name string, org uuid.UUID, reason string, stop bool) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+		return err
+	}
+	var one int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM integration_systems WHERE name = $1 FOR UPDATE`, name).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s", name)
+	}
+	if err != nil {
+		return err
+	}
+	var of *uuid.UUID
+	if org != uuid.Nil {
+		of = &org
+	}
+	action, sql, args := audit.SystemResume, `DELETE FROM system_stops WHERE system = $1 AND org IS NOT DISTINCT FROM $2`, []any{name, of}
+	if stop {
+		action, sql = audit.SystemStop, `INSERT INTO system_stops (system, org, reason, stopped_by) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (system, org) DO UPDATE SET reason = $3, stopped_by = $4, stopped_at = now()`
+		args = append(args, reason, by.Name)
+	}
+	tag, err := tx.Exec(ctx, sql, args...)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return refuse(http.StatusConflict, "not_stopped", "%s is not stopped there", name)
+	}
+	if err := audit.Write(ctx, tx, by.Entry(action, "system:"+name, map[string]any{"everywhere": of == nil, "reason": reason})); err != nil {
+		return err
+	}
+	if err := bump(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.synced(ctx)
+	return nil
+}
+
 // State is the connection as a model sees it (run.SystemConnections).
 func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, error) {
 	it, err := s.Item(ctx, t)
@@ -780,7 +909,7 @@ func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, e
 	}
 	out := run.SystemState{State: it.Summary(), ActsAs: it.ActsAs}
 	for _, f := range it.Functions {
-		out.Functions = append(out.Functions, run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason})
+		out.Functions = append(out.Functions, run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason, Mode: f.Mode, AutoAllowed: f.AutoAllowed})
 	}
 	return out, nil
 }

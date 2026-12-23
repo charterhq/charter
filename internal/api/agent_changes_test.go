@@ -1,0 +1,584 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/riverqueue/river/rivertype"
+
+	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/accesses"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+// soonRetry repeats a failed step at once.
+type soonRetry struct{}
+
+func (soonRetry) NextRetry(*rivertype.JobRow) time.Time {
+	return time.Now().Add(50 * time.Millisecond)
+}
+
+// between is a client of a server that does something after the function was compared and before the change
+// is marked, once: what a person may do at the worst moment.
+type between struct {
+	mu     sync.Mutex
+	armed  bool
+	listed func()
+	call   func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error)
+}
+
+type hooked struct {
+	tools.Backend
+	h *between
+}
+
+func (b hooked) List(ctx context.Context, agent string) ([]driver.ToolDef, error) {
+	defs, err := b.Backend.List(ctx, agent)
+	b.h.mu.Lock()
+	armed := b.h.armed
+	b.h.armed = false
+	b.h.mu.Unlock()
+	if armed {
+		b.h.listed()
+	}
+	return defs, err
+}
+
+func (b hooked) Call(ctx context.Context, agent, fn string, args json.RawMessage) (json.RawMessage, error) {
+	b.h.mu.Lock()
+	f := b.h.call
+	b.h.mu.Unlock()
+	if f != nil && fn == "assign_issue" {
+		return f(ctx, b.Backend, fn, args)
+	}
+	return b.Backend.Call(ctx, agent, fn, args)
+}
+
+type changeEnv struct {
+	systemEnv
+	h *between
+}
+
+func newChangeEnv(t *testing.T, status string, target string) *changeEnv {
+	t.Helper()
+	h := &between{}
+	var outputs []string
+	for range 5 {
+		outputs = append(outputs, fmt.Sprintf(`{"issue_key":%q}`, target))
+	}
+	return &changeEnv{newSystemEnvWith(t, "    isolated_keys: true\n", status, &stub.Model{Outputs: outputs}, func(b tools.Backend) tools.Backend { return hooked{b, h} }), h}
+}
+
+const at = "sorter/systems/tracker"
+
+// connect enters the key of alice and agrees to the change in a mode.
+func (e *changeEnv) connect(t *testing.T, mode string) {
+	t.Helper()
+	code, v, raw := e.do(t, "PUT", at, "alice", key(annaKey))
+	if code != 200 {
+		t.Fatalf("enter: %d %s", code, raw)
+	}
+	if code, _, raw = e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": mode}}}); code != 200 {
+		t.Fatalf("agree: %d %s", code, raw)
+	}
+}
+
+const origin = "main/tickets: $.issue.key"
+
+// event starts a run by an event about an issue; source is where its key came from, "" when the caller named it.
+func (e *changeEnv) event(t *testing.T, issue, source string) string {
+	t.Helper()
+	id, _, err := e.s.Engine.Accept(tenant.Background(), "sorter", "sort", run.Envelope{DeliveryID: uuid.NewString(), Trigger: run.Trigger{Type: "event", Source: "tickets"}, Connection: "main",
+		Object: run.Object{Key: issue}, Initiator: run.Initiator{Kind: "system", ID: "webhook"}, Payload: json.RawMessage(`{"issue_key":"` + issue + `"}`), Webhook: uuid.NewString(), KeySource: source})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return id
+}
+
+func (e *changeEnv) one(t *testing.T, sql string, args ...any) string {
+	t.Helper()
+	var s string
+	_ = e.pool.QueryRow(tenant.Background(), sql, args...).Scan(&s)
+	return s
+}
+
+func soon(t *testing.T, what string, f func() bool) {
+	t.Helper()
+	for end := time.Now().Add(20 * time.Second); time.Now().Before(end); time.Sleep(20 * time.Millisecond) {
+		if f() {
+			return
+		}
+	}
+	t.Fatalf("never: %s", what)
+}
+
+// done waits for the end of a run: its status and error.
+func (e *changeEnv) done(t *testing.T, id string) (status, text string) {
+	t.Helper()
+	soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, id) == "done" })
+	return e.one(t, `SELECT status FROM runs WHERE id = $1`, id), e.one(t, `SELECT coalesce(error, '') FROM runs WHERE id = $1`, id)
+}
+
+// wait is the open wait of a run and the fingerprint its answer names.
+func (e *changeEnv) wait(t *testing.T, id string) (string, string) {
+	t.Helper()
+	var w string
+	soon(t, "the wait", func() bool {
+		w = e.one(t, `SELECT id::text FROM waits WHERE run_id = $1 AND state = 'open'`, id)
+		return w != ""
+	})
+	return w, e.one(t, `SELECT d.fingerprint FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.id = $1`, w)
+}
+
+func (e *changeEnv) answer(t *testing.T, who, wait, fp, decision string) (int, string) {
+	t.Helper()
+	return rawCall(t, e.env, "POST", "/v1/waits/"+wait+"/resolve", who, map[string]string{"decision": decision, "fingerprint": fp})
+}
+
+func (e *changeEnv) sent() int { return e.srv.Count("assign_issue") }
+
+func (e *changeEnv) outcome(t *testing.T, id string) string {
+	return e.one(t, `SELECT outcome || ':' || mode || ':' || target || ':' || approved_by FROM tool_changes WHERE run_id = $1`, id)
+}
+
+// The owner sees every change and says yes: one request goes, with their key. Nobody says it for them.
+func TestChangeAsked(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "approval")
+	id := e.event(t, "OPS-1", origin)
+	w, fp := e.wait(t, id)
+	// the wait tells what goes, by the words of the installation
+	code, raw := rawCall(t, e.env, "GET", "/v1/waits/"+w, "alice", nil)
+	if code != 200 || !strings.Contains(raw, `"function_title":"Assign an issue"`) || !strings.Contains(raw, `"target":"OPS-1"`) || !strings.Contains(raw, `"acts_as":"anna"`) {
+		t.Errorf("the wait: %d %s", code, raw)
+	}
+	// the platform, a stranger, a token of the owner, a button of a chat
+	carol := testdb.Account(t, e.pool, "https://idp.example", "sub-carol", "carol")
+	e.people["carol"] = testdb.Session(t, e.pool, carol)
+	if _, err := e.pool.Exec(tenant.Background(), `UPDATE accounts SET username = username WHERE id = $1`, carol); err != nil {
+		t.Fatal(err)
+	}
+	for _, who := range []string{"cli-token", "bob", "carol"} {
+		if code, raw := e.answer(t, who, w, fp, "approve"); code < 400 {
+			t.Errorf("%s approves with the key of alice: %d %s", who, code, raw)
+		}
+	}
+	if err := e.s.Engine.Resolve(tenant.Background(), w, "alice", fp, true); err == nil || !strings.Contains(err.Error(), "in the interface") {
+		t.Errorf("a button of a chat: %v", err)
+	}
+	if err := e.s.Engine.ResolveAsToken(tenant.Background(), w, run.Approver{Name: "alice", Account: e.alice}, fp, true, true); err == nil {
+		t.Error("a token of the owner approves")
+	}
+	// what the list shows is what an answer lets through
+	for who, want := range map[string]string{"alice": w, "cli-token": "", "bob": ""} {
+		if code, raw := rawCall(t, e.env, "GET", "/v1/waits", who, nil); code != 200 || strings.Contains(raw, w) != (want != "") {
+			t.Errorf("the waits of %s: %d %s", who, code, raw)
+		}
+	}
+	if e.sent() != 0 {
+		t.Fatal("a change went before the word of the owner")
+	}
+	if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+		t.Fatalf("alice: %d %s", code, raw)
+	}
+	if st, text := e.done(t, id); st != "ok" || e.sent() != 1 {
+		t.Fatalf("%s %s, %d requests", st, text, e.sent())
+	}
+	if o := e.outcome(t, id); o != "done:approval:OPS-1:alice" {
+		t.Errorf("the change kept: %s", o)
+	}
+	ev := e.one(t, `SELECT data::text FROM journal_events WHERE run_id = $1 AND kind = 'tool.change_sent'`, id)
+	if !strings.Contains(ev, `"outcome": "done"`) || !strings.Contains(ev, `"on_behalf": "anna"`) || !strings.Contains(ev, `"approved_by": "alice"`) {
+		t.Errorf("the journal: %s", ev)
+	}
+	// a no
+	id = e.event(t, "OPS-1", origin)
+	w, fp = e.wait(t, id)
+	if code, _ := e.answer(t, "alice", w, fp, "reject"); code != 200 {
+		t.Fatal(code)
+	}
+	if st, _ := e.done(t, id); st != "cancelled" || e.sent() != 1 {
+		t.Errorf("rejected: %s, %d requests", st, e.sent())
+	}
+	// the connection taken back: nobody is asked any more
+	id = e.event(t, "OPS-1", origin)
+	w, _ = e.wait(t, id)
+	if code, _, _ := e.do(t, "DELETE", at, "alice", nil); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if st, _ := e.done(t, id); st == "ok" || e.one(t, `SELECT state FROM waits WHERE id = $1`, w) == "open" {
+		t.Errorf("a wait outlives the connection: %s", st)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM tool_changes`); n != "1" {
+		t.Errorf("%s changes kept, want 1", n)
+	}
+}
+
+// Without asking goes only a change of what the event is about, by a key the system itself wrote. In shadow
+// nothing goes at all.
+func TestChangeAuto(t *testing.T) {
+	for name, tc := range map[string]struct {
+		status, target, issue, source, mode string
+		goes, asks                          bool
+	}{
+		"the issue of the event":      {run.ConnActive, "OPS-1", "OPS-1", origin, "auto", true, false},
+		"another issue":               {run.ConnActive, "OPS-2", "OPS-1", origin, "auto", false, true},
+		"a key of the caller":         {run.ConnActive, "OPS-1", "OPS-1", "", "auto", false, true},
+		"a key of another source":     {run.ConnActive, "OPS-1", "OPS-1", "main/other: $.issue.key", "auto", false, true},
+		"a map that took other field": {run.ConnActive, "OPS-1", "OPS-1", "main/tickets: $.comment.key", "auto", false, true},
+		"asked":                       {run.ConnActive, "OPS-1", "OPS-1", origin, "approval", false, true},
+		"shadow":                      {run.ConnShadow, "OPS-1", "OPS-1", origin, "auto", false, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newChangeEnv(t, tc.status, tc.target)
+			e.connect(t, tc.mode)
+			id := e.event(t, tc.issue, tc.source)
+			if tc.asks {
+				e.wait(t, id)
+			} else if st, text := e.done(t, id); st != "ok" {
+				t.Fatalf("%s: %s", st, text)
+			}
+			if want := map[bool]int{true: 1}[tc.goes]; e.sent() != want {
+				t.Errorf("%d requests, want %d", e.sent(), want)
+			}
+			if tc.goes && e.outcome(t, id) != "done:auto:OPS-1:" {
+				t.Errorf("kept: %s", e.outcome(t, id))
+			}
+		})
+	}
+}
+
+// What happens after the function was compared and before the change is marked stops it: nothing goes.
+func TestChangeStoppedAtTheLastMoment(t *testing.T) {
+	ctx := tenant.Background()
+	by := audit.Actor{Name: "ops"}
+	for name, f := range map[string]func(t *testing.T, e *changeEnv){
+		"revoked": func(t *testing.T, e *changeEnv) { e.do(t, "DELETE", at, "alice", nil) },
+		"transferred": func(t *testing.T, e *changeEnv) {
+			if err := (&registry.Store{Pool: e.pool}).Transfer(ctx, "sorter", e.bob, by); err != nil {
+				t.Error(err)
+			}
+		},
+		"agent stopped": func(t *testing.T, e *changeEnv) {
+			if code, raw := rawCall(t, e.env, "POST", "/v1/agents/sorter/stop", "alice", map[string]string{"reason": "wait"}); code >= 300 {
+				t.Errorf("stop: %d %s", code, raw)
+			}
+		},
+		"system stopped": func(t *testing.T, e *changeEnv) {
+			if code, raw := rawCall(t, e.env, "POST", "/v1/systems/tracker/stop", "cli-token", map[string]any{"reason": "wait", "everywhere": true}); code != 204 {
+				t.Errorf("stop: %d %s", code, raw)
+			}
+		},
+		"organization stopped": func(t *testing.T, e *changeEnv) {
+			if _, err := e.pool.Exec(tenant.System(ctx, tenant.Installation), `UPDATE organizations SET state = 'stopped', state_reason = 'x'`); err != nil {
+				t.Error(err)
+			}
+		},
+		"live turned off": func(t *testing.T, e *changeEnv) {
+			if _, err := e.s.Engine.TurnOff(ctx, "sorter", "main", by); err != nil {
+				t.Error(err)
+			}
+		},
+		"another mode": func(t *testing.T, e *changeEnv) {
+			if _, err := e.pool.Exec(ctx, `UPDATE system_connections SET functions = jsonb_set(functions, '{assign_issue,mode}', '"approval"')`); err != nil {
+				t.Error(err)
+			}
+		},
+		"function closed": func(t *testing.T, e *changeEnv) {
+			if _, err := e.pool.Exec(ctx, `UPDATE integration_systems SET spec = jsonb_set(spec, '{functions,assign_issue,closed}', 'true')`); err != nil {
+				t.Error(err)
+			}
+		},
+		"another key": func(t *testing.T, e *changeEnv) { e.do(t, "PUT", at, "alice", key(borisKey)) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newChangeEnv(t, run.ConnActive, "OPS-1")
+			e.connect(t, "auto")
+			e.h.listed = func() { f(t, e) }
+			e.h.mu.Lock()
+			e.h.armed = true
+			e.h.mu.Unlock()
+			id := e.event(t, "OPS-1", origin)
+			if st, text := e.done(t, id); st == "ok" || e.sent() != 0 {
+				t.Errorf("%s %s, %d requests", st, text, e.sent())
+			}
+			if n := e.one(t, `SELECT count(*)::text FROM tool_changes`); n != "0" {
+				t.Errorf("%s changes kept of one that never went", n)
+			}
+		})
+	}
+	t.Run("somebody else enters a key", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		e.connect(t, "auto")
+		e.h.listed = func() {
+			if code, _, raw := e.do(t, "PUT", "helper/systems/tracker", "bob", key(borisKey)); code != 200 {
+				t.Errorf("bob: %d %s", code, raw)
+			}
+		}
+		e.h.mu.Lock()
+		e.h.armed = true
+		e.h.mu.Unlock()
+		if st, text := e.done(t, e.event(t, "OPS-1", origin)); st != "ok" || e.sent() != 1 {
+			t.Errorf("%s %s, %d requests", st, text, e.sent())
+		}
+	})
+}
+
+// What was approved is what goes: a new key after the word of the owner asks for a new word.
+func TestChangeAfterApproval(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "approval")
+	id := e.event(t, "OPS-1", origin)
+	w, fp := e.wait(t, id)
+	if code, _, _ := e.do(t, "PUT", at, "alice", key(borisKey)); code != 200 {
+		t.Fatal(code)
+	}
+	if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if st, text := e.done(t, id); st != "failed" || !strings.Contains(text, "changed since") || e.sent() != 0 {
+		t.Errorf("%s %s, %d requests", st, text, e.sent())
+	}
+	// the owner lets it go without asking meanwhile: what they approved goes
+	id = e.event(t, "OPS-1", origin)
+	w, fp = e.wait(t, id)
+	_, v, _ := e.do(t, "GET", at, "alice", nil)
+	if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": both}); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _ := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+		t.Fatal(code)
+	}
+	if st, text := e.done(t, id); st != "ok" || e.sent() != 1 {
+		t.Errorf("%s %s, %d requests", st, text, e.sent())
+	}
+}
+
+// After the mark a change is never repeated: whatever the server says but the answer the installation expects,
+// its outcome is not known.
+func TestChangeOutcomeUnknown(t *testing.T) {
+	// off, 401 and the rest are for the call alone: the list before it is answered
+	for name, tc := range map[string]struct {
+		call func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error)
+		sent int
+	}{
+		"the answer is lost": {func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error) {
+			_, _ = b.Call(ctx, "", fn, args)
+			return nil, context.DeadlineExceeded
+		}, 1},
+		"done, and an error": {func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error) {
+			_, _ = b.Call(ctx, "", fn, args)
+			return nil, &driver.ToolError{Text: "no right to assign, key " + annaKey}
+		}, 1},
+		"an answer without what is expected": {func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error) {
+			_, _ = b.Call(ctx, "", fn, args)
+			return json.RawMessage(`"{\"success\":false,\"error\":\"no right\"}"`), nil
+		}, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newChangeEnv(t, run.ConnActive, "OPS-1")
+			e.calls(tc.call)
+			e.connect(t, "auto")
+			id := e.event(t, "OPS-1", origin)
+			st, text := e.done(t, id)
+			if st != "failed" || !strings.Contains(text, "outcome unknown") || strings.Contains(text, "MARK") || e.sent() != tc.sent {
+				t.Errorf("%s %s, %d requests", st, text, e.sent())
+			}
+			if o := e.outcome(t, id); !strings.HasPrefix(o, "unknown:") {
+				t.Errorf("kept: %s", o)
+			}
+		})
+	}
+	// two attempts of one step: the second finds the mark of the first and does not touch it
+	t.Run("another attempt sends it", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		e.connect(t, "auto")
+		e.h.listed = func() {
+			if _, err := e.pool.Exec(tenant.Background(), `UPDATE drafts SET called_at = now()`); err != nil {
+				t.Error(err)
+			}
+		}
+		e.h.mu.Lock()
+		e.h.armed = true
+		e.h.mu.Unlock()
+		id := e.event(t, "OPS-1", origin)
+		if st, text := e.done(t, id); st != "failed" || !strings.Contains(text, "outcome unknown") || e.sent() != 0 {
+			t.Errorf("%s %s, %d requests", st, text, e.sent())
+		}
+		if n := e.one(t, `SELECT count(*)::text FROM drafts WHERE called_at IS NOT NULL`); n != "1" {
+			t.Errorf("the mark of the other attempt is gone")
+		}
+	})
+	t.Run("no connection, then there is one", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		n := 0
+		e.calls(func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error) {
+			if n++; n == 1 {
+				return nil, driver.ErrNotSent
+			}
+			return b.Call(ctx, "", fn, args)
+		})
+		e.connect(t, "auto")
+		id := e.event(t, "OPS-1", origin)
+		if st, text := e.done(t, id); st != "ok" || e.sent() != 1 || n != 2 {
+			t.Errorf("%s %s, %d requests, %d tries", st, text, e.sent(), n)
+		}
+		if o := e.outcome(t, id); !strings.HasPrefix(o, "done:") {
+			t.Errorf("kept: %s", o)
+		}
+	})
+	// the process died after the mark; then the agent was stopped: it is not "stopped before the action"
+	t.Run("a mark of a dead process", func(t *testing.T) {
+		e := newChangeEnv(t, run.ConnActive, "OPS-1")
+		e.connect(t, "approval")
+		id := e.event(t, "OPS-1", origin)
+		w, fp := e.wait(t, id)
+		if _, err := e.pool.Exec(tenant.Background(), `UPDATE drafts SET called_at = now() WHERE run_id = $1`, id); err != nil {
+			t.Fatal(err)
+		}
+		if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+			t.Fatalf("%d %s", code, raw)
+		}
+		if st, text := e.done(t, id); st != "failed" || !strings.Contains(text, "outcome unknown") || e.sent() != 0 {
+			t.Errorf("%s %s, %d requests", st, text, e.sent())
+		}
+	})
+}
+
+// calls replaces the call of the change; everything else goes to the server.
+func (e *changeEnv) calls(f func(ctx context.Context, b tools.Backend, fn string, args json.RawMessage) (json.RawMessage, error)) {
+	e.h.mu.Lock()
+	defer e.h.mu.Unlock()
+	e.h.call = f
+}
+
+// A system people stopped works for nobody there until it is started; its connections stay.
+func TestSystemStop(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	_, v, _ := e.do(t, "PUT", at, "alice", key(annaKey))
+	if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": both}); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	stop := func(who, what string, everywhere bool) int {
+		code, _ := rawCall(t, e.env, "POST", "/v1/systems/tracker/"+what, who, map[string]any{"reason": "moving", "everywhere": everywhere})
+		return code
+	}
+	if c := stop("alice", "stop", false); c != http.StatusForbidden {
+		t.Errorf("an owner stops a system: %d", c)
+	}
+	if c := stop("cli-token", "stop", false); c != http.StatusNoContent {
+		t.Fatalf("stop: %d", c)
+	}
+	if _, err := e.read("sorter", e.alice); err == nil || !strings.Contains(err.Error(), "is stopped: moving") {
+		t.Errorf("a read of a stopped system: %v", err)
+	}
+	if _, raw := rawCall(t, e.env, "GET", "/v1/systems", "alice", nil); !strings.Contains(raw, `"stopped":true`) {
+		t.Errorf("the catalog does not say it: %s", raw)
+	}
+	if code, _, raw := e.do(t, "GET", at, "alice", nil); code != 200 || !strings.Contains(raw, `"stopped":"moving"`) {
+		t.Errorf("the owner is not told: %s", raw)
+	}
+	if c := stop("cli-token", "resume", true); c != http.StatusConflict {
+		t.Errorf("resume of what is not stopped everywhere: %d", c)
+	}
+	if c := stop("cli-token", "resume", false); c != http.StatusNoContent {
+		t.Fatalf("resume: %d", c)
+	}
+	if _, err := e.read("sorter", e.alice); err != nil {
+		t.Errorf("after it was started: %v", err)
+	}
+	if n := e.pool.QueryRow(tenant.Background(), `SELECT count(*) FROM audit_log WHERE action IN ('system.stopped', 'system.resumed')`); n != nil {
+		var c int
+		if err := n.Scan(&c); err != nil || c != 2 {
+			t.Errorf("%d records of audit %v", c, err)
+		}
+	}
+}
+
+// A message goes without asking only to whom the owner named: they see the name the system gives.
+func TestChangeRecipient(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	ctx := tenant.Background()
+	by := audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}
+	tg := accesses.SystemTarget{Agent: "sorter", Owner: e.alice, System: "tracker", Functions: []string{"post_message"}}
+	it, err := e.systems.Enter(ctx, by, e.alice, tg, "", map[string]string{"key": annaKey})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.systems.Agree(ctx, by, tg, it.Digest, map[string]accesses.Choice{"post_message": {Mode: "auto"}}); err == nil || !strings.Contains(err.Error(), "name who gets") {
+		t.Fatalf("to anybody without asking: %v", err)
+	}
+	if it, err = e.systems.Agree(ctx, by, tg, it.Digest, map[string]accesses.Choice{"post_message": {Mode: "auto", Recipient: "c-duty"}}); err != nil || it.Functions[0].Recipient == nil || it.Functions[0].Recipient.Title != "Duty" {
+		t.Fatalf("the name of the channel: %+v %v", it, err)
+	}
+	need := func(to string) (*tools.ActionNeed, error) {
+		return e.guard.ActionNeed(ctx, driver.ToolScope{Agent: "sorter", Owner: e.alice, Via: driver.ViaAction, Declared: []string{"tracker.post_message"}}, "tracker.post_message",
+			json.RawMessage(`{"channel_id":"`+to+`","text":"hi"}`))
+	}
+	if n, err := need("c-duty"); err != nil || n.Person || n.Change.RecipientTitle != "Duty" {
+		t.Errorf("to whom the owner named: %+v %v", n, err)
+	}
+	if _, err := need("c-other"); err == nil || !strings.Contains(err.Error(), "write to Duty only") {
+		t.Errorf("to somebody else: %v", err)
+	}
+	if it, err = e.systems.Item(ctx, tg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = e.systems.Agree(ctx, by, tg, it.Digest, map[string]accesses.Choice{"post_message": {}}); err != nil {
+		t.Fatal(err)
+	}
+	if n, err := need("c-other"); err != nil || !n.Person || n.Change.Recipient != "c-other" {
+		t.Errorf("to anybody, asked: %+v %v", n, err)
+	}
+}
+
+// An event of a webhook: the key its map took from the body is a target, one of a header is not, and an event sent
+// by /v1/hooks names nothing.
+func TestChangeByWebhook(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "auto")
+	code, raw := rawCall(t, e.env, "PUT", "/v1/agents/sorter/webhooks/main/tickets/key", "alice", map[string]any{"mode": "header", "replaces": nil})
+	var k struct{ URL, Header, Value, Key string }
+	if _ = json.Unmarshal([]byte(raw), &k); code >= 300 || k.URL == "" {
+		t.Fatalf("%d %s", code, raw)
+	}
+	req, _ := http.NewRequest("POST", e.srv0()+k.URL[strings.Index(k.URL, "/v1/"):], strings.NewReader(`{"issue":{"key":"OPS-1"}}`))
+	if k.Header != "" {
+		req.Header.Set(k.Header, k.Value)
+	} else {
+		req.Header.Set("Authorization", "Bearer "+k.Key)
+	}
+	res, err := http.DefaultClient.Do(req)
+	if err != nil || res.StatusCode >= 300 {
+		t.Fatalf("%v %v", res, err)
+	}
+	_ = res.Body.Close()
+	soon(t, "the change", func() bool { return e.sent() == 1 })
+	req, _ = http.NewRequest("POST", e.srv0()+"/v1/hooks/sorter/main/tickets", strings.NewReader(`{"issue_key":"OPS-1"}`))
+	req.Header.Set("Authorization", "Bearer cli-token")
+	req.Header.Set("X-Charter-Object-Key", "OPS-1")
+	if res, err = http.DefaultClient.Do(req); err != nil || res.StatusCode >= 300 {
+		t.Fatalf("%v %v", res, err)
+	}
+	_ = res.Body.Close()
+	soon(t, "the wait", func() bool { return e.one(t, `SELECT count(*)::text FROM waits WHERE state = 'open'`) == "1" })
+	if e.sent() != 1 {
+		t.Errorf("%d requests", e.sent())
+	}
+}
+
+func (e *changeEnv) srv0() string { return e.env.srv.URL }

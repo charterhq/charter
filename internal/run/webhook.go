@@ -102,12 +102,14 @@ type EventResult struct {
 // taken is an event on its way into the journal of a webhook.
 type taken struct {
 	EventResult
-	detail       string
-	event        eventmap.Event
-	headers      http.Header
-	body         []byte
-	keep         bool // the body
-	replayOf     *uuid.UUID
+	detail   string
+	event    eventmap.Event
+	headers  http.Header
+	body     []byte
+	keep     bool // the body
+	replayOf *uuid.UUID
+	// keySource is where the key of the object came from (KeyOrigin); "" when a header named it.
+	keySource    string
 	requestID    *string
 	by           *uuid.UUID
 	countStarted bool
@@ -371,6 +373,7 @@ func (e *Engine) mapEvent(t *taken, ct ConnectionTrigger) error {
 		return err // the package was checked when it was published
 	}
 	t.event, err = m.Apply(t.body, t.headers)
+	t.keySource = ct.Event.KeySource()
 	var missing *eventmap.MissingError
 	switch {
 	case errors.Is(err, eventmap.ErrNotJSON):
@@ -426,10 +429,10 @@ func (e *Engine) keepEvent(ctx context.Context, tx pgx.Tx, w Webhook, t *taken) 
 		sender = strings.ToValidUTF8(sender[:200], "")
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO webhook_events
-			(id, webhook_id, outcome, reason, detail, object_key, delivery_id, sender, headers, body, body_bytes, input, processed_at, replay_of, request_id, by_account, trial_ids)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+			(id, webhook_id, outcome, reason, detail, object_key, delivery_id, sender, headers, body, body_bytes, input, processed_at, replay_of, request_id, by_account, trial_ids, key_source)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)`,
 		t.ID, w.ID, t.Outcome, t.Reason, t.detail, t.event.ObjectKey, t.event.DeliveryID, sender, headers, body, len(t.body), input,
-		processed, t.replayOf, t.requestID, t.by, append([]uuid.UUID{}, t.trials...)); err != nil {
+		processed, t.replayOf, t.requestID, t.by, append([]uuid.UUID{}, t.trials...), t.keySource); err != nil {
 		return err
 	}
 	if body != nil {
@@ -451,6 +454,15 @@ func (e *Engine) keepEvent(ctx context.Context, tx pgx.Tx, w Webhook, t *taken) 
 	return err
 }
 
+// KeyOrigin names where the key of the object of an event came from: the webhook and the paths of its body. An
+// owner lets an agent change without asking only what such a key names. "" – the caller named the key.
+func KeyOrigin(connection, source, paths string) string {
+	if paths == "" {
+		return ""
+	}
+	return connection + "/" + source + ": " + paths
+}
+
 type webhookArgs struct {
 	Event uuid.UUID `json:"event"`
 	Org   uuid.UUID `json:"org"`
@@ -469,12 +481,12 @@ func (wk *webhookWorker) Work(ctx context.Context, job *river.Job[webhookArgs]) 
 	e := wk.e
 	ctx = tenant.With(ctx, tenant.JobOrg(job.Args.Org))
 	var w Webhook
-	var delivery, object string
+	var delivery, object, keySource string
 	var input []byte
 	var at time.Time
-	err := e.pool.QueryRow(ctx, `SELECT w.id, coalesce(w.agent, ''), w.connection, w.source, ev.delivery_id, ev.object_key, ev.input, ev.at
+	err := e.pool.QueryRow(ctx, `SELECT w.id, coalesce(w.agent, ''), w.connection, w.source, ev.delivery_id, ev.object_key, ev.key_source, ev.input, ev.at
 		FROM webhook_events ev JOIN webhooks w ON w.id = ev.webhook_id WHERE ev.id = $1 AND ev.processed_at IS NULL`, job.Args.Event).
-		Scan(&w.ID, &w.Agent, &w.Connection, &w.Source, &delivery, &object, &input, &at)
+		Scan(&w.ID, &w.Agent, &w.Connection, &w.Source, &delivery, &object, &keySource, &input, &at)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil // done, or gone with its agent
 	}
@@ -496,7 +508,8 @@ func (wk *webhookWorker) Work(ctx context.Context, job *river.Job[webhookArgs]) 
 	for _, name := range scenarios {
 		id, _, err := e.Accept(ctx, w.Agent, name, Envelope{DeliveryID: "wh/" + w.ID.String() + "/" + name + "/" + delivery,
 			Trigger: Trigger{Type: "event", Source: w.Source}, Connection: w.Connection, Object: Object{Key: object},
-			Initiator: Initiator{Kind: "system", ID: "webhook"}, ReceivedAt: at, Payload: input, Webhook: w.ID.String()})
+			Initiator: Initiator{Kind: "system", ID: "webhook"}, ReceivedAt: at, Payload: input, Webhook: w.ID.String(),
+			KeySource: KeyOrigin(w.Connection, w.Source, keySource)})
 		var denied *entitlement.Denied
 		switch {
 		case err == nil:

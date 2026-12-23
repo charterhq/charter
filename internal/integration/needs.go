@@ -69,7 +69,11 @@ func systemAsk(reason string) string {
 	case ReasonForbidden:
 		return "the installation does not allow this function of the system"
 	case ReasonLoopChange:
-		return "changes by a connection of the owner are not carried out yet"
+		return "a change of the system is the action of a scenario, not one of its tools"
+	case ReasonNotAChange:
+		return "the function only reads: it is a tool of the scenario, not its action"
+	case ReasonStopped:
+		return "the system is stopped: whoever stopped it starts it again"
 	}
 	return "the owner of the agent connects the system with their key and agrees to the function"
 }

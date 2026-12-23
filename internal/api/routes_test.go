@@ -117,8 +117,10 @@ var routeTable = map[string]routeClass{
 	"GET /v1/journal/histogram":                     classOwn,
 	"GET /v1/journal/facets":                        classOwn,
 
-	"GET /v1/integrations/access": classAgent,
-	"GET /v1/systems":             classOwn,
+	"GET /v1/integrations/access":    classAgent,
+	"GET /v1/systems":                classOwn,
+	"POST /v1/systems/{name}/stop":   classOwn,
+	"POST /v1/systems/{name}/resume": classOwn,
 
 	"GET /v1/agents/{name}/systems":                   classAgent,
 	"GET /v1/agents/{name}/systems/{system}":          classAgent,

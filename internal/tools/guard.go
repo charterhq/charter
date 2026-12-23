@@ -281,6 +281,9 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	}
 	if ref, fn := integration.SplitTool(tool); g.snapshot().BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
 		return g.callSystem(ctx, s, tool, args)
+	} else if s.BeforeSend != nil {
+		// decided as a change by the connection of the owner, and there is none any more: no other key takes its place
+		return nil, &SystemError{Tool: tool, Reason: integration.ReasonChanged, Text: "the connection to " + ref + " is not there any more"}
 	}
 	if s.Via == driver.ViaAction {
 		// an action runs on the registry of now: a revoked access must not slip through a stale snapshot

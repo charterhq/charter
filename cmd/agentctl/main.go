@@ -50,6 +50,9 @@ const usage = `usage:
                                                      launch a scenario with a call trigger, wait up to 5m for the output
   agentctl integrations apply <file> [--dry-run] [--prune] [--takeover] [--unbind] [--revision r] [--expect r] [--json]
                                                      apply an integrations file: all objects or none
+  agentctl systems stop|resume <name> [--everywhere] [reason...]
+                                                     stop a system for the agents of the organization, or of the
+                                                     whole installation (the platform only), and start it again
   agentctl secrets set <name>                        store a db secret, the value is read from stdin
   agentctl secrets delete <name>                     delete the value of a db secret
   agentctl secrets rekey                             re-encrypt db secrets with the current master key
@@ -94,6 +97,19 @@ func run(args []string) int {
 		return evalCmd(args[1:])
 	case "integrations":
 		return integrationsCmd(args[1:], os.Stdout, os.Stderr)
+	case "systems":
+		if len(args) < 3 || args[1] != "stop" && args[1] != "resume" {
+			break
+		}
+		everywhere, why := false, []string{}
+		for _, a := range args[3:] {
+			if a == "--everywhere" {
+				everywhere = true
+			} else {
+				why = append(why, a)
+			}
+		}
+		return apiCall("POST", "/v1/systems/"+url.PathEscape(args[2])+"/"+args[1], map[string]any{"reason": strings.Join(why, " "), "everywhere": everywhere})
 	case "accounts":
 		return accountsCmd(args[1:], os.Stdout, os.Stderr)
 	case "tokens":

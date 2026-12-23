@@ -50,9 +50,12 @@ type Catalog struct {
 
 // CatalogSystem is a system of the installation open to the organization, with the functions an agent may use there.
 type CatalogSystem struct {
-	Name      string            `json:"name"`
-	Title     string            `json:"title"`
-	Functions []CatalogFunction `json:"functions"`
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	// Stopped: people stopped the system here for now, for StoppedReason; nothing works there until they start it.
+	Stopped       bool              `json:"stopped,omitempty"`
+	StoppedReason string            `json:"stopped_reason,omitempty"`
+	Functions     []CatalogFunction `json:"functions"`
 }
 
 // CatalogFunction is a function of a system. A package names it <system>.<name>.
@@ -83,6 +86,9 @@ func CatalogSystems(systems []*integration.System) []CatalogSystem {
 	out := make([]CatalogSystem, 0, len(systems))
 	for _, s := range systems {
 		c := CatalogSystem{Name: s.Name, Title: s.Title, Functions: make([]CatalogFunction, 0, len(s.Functions))}
+		if s.Stopped != nil {
+			c.Stopped, c.StoppedReason = true, *s.Stopped
+		}
 		for _, n := range s.FunctionNames() {
 			f := s.Functions[n]
 			ok, why := s.Allowed(n)
@@ -299,6 +305,9 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 		"`<system>.<function>`. A function listed here is not a gap: only a key is missing.\n")
 	for _, y := range systems {
 		fmt.Fprintf(s, "\n### `%s` – %s\n\n", y.Name, y.Title)
+		if y.Stopped {
+			fmt.Fprintf(s, "Stopped for now by the people who run Charter: %s. Nothing works there until they start it again.\n\n", orDash(y.StoppedReason))
+		}
 		for _, f := range y.Functions {
 			fmt.Fprintf(s, "- `%s.%s` – %s: ", y.Name, f.Name, f.Title)
 			switch {
@@ -309,9 +318,9 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 			case f.Effect == integration.EffectRead:
 				s.WriteString("reads\n")
 			case f.Auto && f.Recipient:
-				s.WriteString("changes; waits for a person, or acts on its own to a recipient the owner names\n")
+				s.WriteString("changes; waits for a person, or acts on its own to one recipient the owner names in the card\n")
 			case f.Auto:
-				s.WriteString("changes; waits for a person, or acts on its own when the owner says so\n")
+				s.WriteString("changes; waits for a person, or acts on its own when the owner says so in the card, and then only on what the event of the run is about\n")
 			default:
 				s.WriteString("changes; always waits for a person\n")
 			}
@@ -327,6 +336,13 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 			}
 		}
 	}
+}
+
+func orDash(s string) string {
+	if s == "" {
+		return "no reason is given"
+	}
+	return s
 }
 
 func orNone(xs []string) string {
