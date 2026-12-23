@@ -65,7 +65,7 @@ func (c *Core) Drain(ctx context.Context, until time.Time) {
 	c.mu.Lock()
 	c.until = until
 	c.mu.Unlock()
-	c.write(ctx)
+	go c.write(ctx) // the core stops taking work now, however slow the database is
 }
 
 // Why is why the core takes no requests; "" – it takes them.

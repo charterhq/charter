@@ -232,7 +232,18 @@ type stepWorker struct {
 	e *Engine
 }
 
+// Work does a step. Cut because the core stops, wherever it was, it goes back to the queue and costs no attempt: on
+// the last one an error would leave the run without a job for ever.
 func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
+	err := w.work(ctx, job)
+	var gone *rivertype.JobCancelError
+	if err != nil && driver.HandingOver(ctx) && !errors.As(err, &gone) {
+		return river.JobSnooze(0)
+	}
+	return err
+}
+
+func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 	e := w.e
 	id, err := uuid.Parse(job.Args.RunID)
 	if err != nil {
@@ -278,7 +289,7 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 	}
 	if stepErr != nil && driver.HandingOver(ctx) {
 		e.closeStage(ctx, r, sw, stepErr) // a row left open has begun, so nobody takes it for theirs
-		return river.JobSnooze(0)
+		return stepErr
 	}
 	if stepErr != nil {
 		timeout := r.State == Modeling && isTimeout(ctx, stepErr) // the rule of a model timeout, not of a slow channel
@@ -305,6 +316,9 @@ func (w *stepWorker) Work(ctx context.Context, job *river.Job[stepArgs]) error {
 		sw.warnUnflushed()
 		return nil
 	}
+	// the step is done: what it came to is written, also when the time of the core is over at this moment
+	ctx, written := driver.Finish(ctx, finalWriteTimeout)
+	defer written()
 	if ctx.Err() != nil {
 		// the step limit ended the job's context: the outcome is still written, or River would repeat
 		var cancel context.CancelFunc
@@ -387,7 +401,7 @@ func (e *Engine) openStage(ctx context.Context, r *runRow, job int) error {
 // closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
 // attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s, and
 // touches only its own stage and the steps under it: a stopped run may have opened the next stage already.
-// A stage cut to be handed over says so, and what it did outside is there for whoever takes the step.
+// A stage cut to be handed over says so.
 func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
 	handed, text := driver.HandingOver(ctx), stepErr.Error()
 	if handed {
@@ -427,10 +441,6 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 			return err
 		}
 		if handed && tag.RowsAffected() > 0 {
-			// 0 is an earlier attempt for every release: one before job_attempt counts by the queue alone
-			if _, err := tx.Exec(wctx, `UPDATE tool_calls_started SET attempt = 0 WHERE run_id = $1 AND state = $2 AND entry = $3`, r.ID, r.State, r.StageEntry); err != nil {
-				return err
-			}
 			if err := e.writeEvent(wctx, tx, journalEvent{Kind: eventHandedOver, RunID: &r.ID, StepSeq: &r.StageSeq, Agent: r.Agent, Scenario: r.Scenario,
 				Data: map[string]string{"reason": "drain", "state": string(r.State)}}); err != nil {
 				return err

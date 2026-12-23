@@ -42,9 +42,10 @@ func watchSignals() (signals, func()) {
 // finishMargin is what is left after the longest call to write its outcome and close what is open.
 const finishMargin = time.Minute
 
-// lastCall is how long a call that has left the core may still take after everything else was given away.
-func lastCall(snap *integration.Snapshot) time.Duration {
-	longest := integration.DefaultCallTimeout // of a system a package describes
+// lastCall is how long a call that has left the core may still take after everything else was given away; script is
+// the limit of a script, 0 where runners do not come: a script may be of another core.
+func lastCall(snap *integration.Snapshot, script time.Duration) time.Duration {
+	longest := max(script, integration.DefaultCallTimeout) // of a system a package describes
 	for _, s := range snap.Servers {
 		longest = max(longest, s.CallTimeout)
 	}

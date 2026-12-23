@@ -25,18 +25,12 @@ CREATE TABLE chat_refusals (
 
 -- attempt counts the attempts of a stage in the journal; job_attempt is the number of the queue that opened the
 -- row. A step handed over keeps its number in the queue and gets a new one here. NULL: an earlier release opened it.
-ALTER TABLE run_steps ADD COLUMN job_attempt int;
 -- An attempt that asks the model, acts or answers has begun under this row: whoever comes next opens another one,
 -- also when the queue gives the step again under the same number.
-ALTER TABLE run_steps ADD COLUMN begun boolean NOT NULL DEFAULT false;
-
--- Calls of attempts that were handed over: paid for, but not taken from what the run may still ask.
-ALTER TABLE runs ADD COLUMN handed_model_calls int NOT NULL DEFAULT 0;
-ALTER TABLE runs ADD COLUMN handed_tool_calls int NOT NULL DEFAULT 0;
+ALTER TABLE run_steps ADD COLUMN job_attempt int,
+    ADD COLUMN begun boolean NOT NULL DEFAULT false;
 
 -- +goose Down
-ALTER TABLE runs DROP COLUMN handed_tool_calls;
-ALTER TABLE runs DROP COLUMN handed_model_calls;
 ALTER TABLE run_steps DROP COLUMN begun;
 ALTER TABLE run_steps DROP COLUMN job_attempt;
 DROP TABLE chat_refusals;

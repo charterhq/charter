@@ -328,9 +328,11 @@ func TestSignals(t *testing.T) {
 			t.Fatalf("does not end in %s:\n%s", within, c.text())
 		}
 	}
-	idle := startCore(t, bin, coreEnv(pool, model.URL)...)
-	_ = idle.cmd.Process.Signal(syscall.SIGTERM)
-	ends(idle, 5*time.Second)
+	for _, env := range [][]string{nil, {"CHARTER_RUNNER_LISTEN=127.0.0.1:0", "CHARTER_RUNNER_TOKENS=default:a-token-of-the-runners"}} {
+		idle := startCore(t, bin, append(coreEnv(pool, model.URL), env...)...)
+		_ = idle.cmd.Process.Signal(syscall.SIGTERM)
+		ends(idle, 5*time.Second)
+	}
 
 	busy := startCore(t, bin, coreEnv(pool, model.URL)...)
 	p := proxy{up: busy}

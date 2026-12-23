@@ -90,6 +90,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		return err
 	}
 	defer pool.Close()
+	defer end() // before the pool closes: it waits for the loops that hold its connections
 
 	// the resolver of entitlements: a name no package of this build provides stops the start
 	var resolver entitlement.Resolver
@@ -391,6 +392,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		} else {
 			log.Warn("browser login is off: set CHARTER_PUBLIC_URL")
 		}
+		var script time.Duration
+		if scriptSvc != nil {
+			script = scriptCfg.Max.Timeout
+		}
 		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: pool, Log: log,
 			Running: func() int { return eng.Running() + apiSrv.Evals() }}
 		apiSrv.Leaving = core.Why
@@ -400,7 +405,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
 		gate.Open(apiSrv.Handler())
 		log.Info("agentd started", "listen", listen, "core", id, "drain_timeout", drain.String(),
-			"stop_grace_period_at_least", (notice + drain + lastCall(live.Snapshot())).String())
+			"stop_grace_period_at_least", (notice + drain + lastCall(live.Snapshot(), script)).String())
 		select {
 		case <-sigs.first.Done():
 		case err := <-errc:
@@ -420,8 +425,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		// a call that has left is waited for after that, and nothing holds the process longer
 		hard, cut := context.WithCancel(ctx)
 		defer cut()
-		grace := lastCall(live.Snapshot())
+		grace := lastCall(live.Snapshot(), script)
 		context.AfterFunc(soft, func() { time.AfterFunc(grace, cut) })
+		if scriptSvc != nil {
+			// runners take no more calls when the time is over: one taken at the end would hold the core or be cut
+			defer context.AfterFunc(soft, func() { scriptSvc.Rest(hard) })()
+		}
 		stopped := eng.Drain(hard, soft)
 		if scriptSvc != nil {
 			scriptSvc.Rest(hard)
@@ -441,6 +450,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		_ = srv.Shutdown(sctx)
 		silence()
 		core.Leave()
+		end()
 		log.Info("agentd stopped", "err", stopped)
 		return stopped
 	default:

@@ -39,6 +39,9 @@ func TestCore(t *testing.T) {
 		t.Fatalf("cores %+v, why %q", l, c.Why())
 	}
 	c.Drain(ctx, time.Now().Add(time.Hour))
+	for i := 0; i < 100 && list()[0].State != "draining"; i++ {
+		time.Sleep(20 * time.Millisecond)
+	}
 	if l = list(); l[0].State != "draining" || l[0].DrainUntil == nil || c.Why() != replica.Draining {
 		t.Fatalf("cores %+v, why %q", l, c.Why())
 	}

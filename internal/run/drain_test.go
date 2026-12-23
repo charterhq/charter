@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
 )
 
@@ -251,6 +252,40 @@ func TestHandoverLeavesTheActionWhole(t *testing.T) {
 	}
 }
 
+// Cut before the step began – while the run was read – the job goes back as well, on its last attempt too.
+func TestHandoverBeforeTheStep(t *testing.T) {
+	pool, owner := testdb.NewOwned(t)
+	applyAgent(t, pool, advise)
+	ctx := tenant.Background()
+	drv, _, _, _ := stub.Set(&stub.Model{})
+	idle, err := run.New(pool, drv, testConfig())
+	if err != nil {
+		t.Fatal(err)
+	}
+	id, _, _ := idle.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
+	exec(t, pool, `UPDATE river_job SET attempt = max_attempts - 1 WHERE kind = 'charter_run_step'`)
+	tx, err := owner.Begin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := tx.Exec(ctx, `LOCK TABLE agent_versions IN ACCESS EXCLUSIVE MODE`); err != nil {
+		t.Fatal(err)
+	}
+	eng := engineOf(t, pool, drv)
+	waitFor(t, "the step stands", func() bool {
+		return count(t, pool, `SELECT count(*) FROM river_job WHERE args ->> 'run_id' = $1 AND kind = 'charter_run_step' AND state = 'running'`, id) == 1
+	})
+	drained(t, drain(eng, true))
+	_ = tx.Rollback(ctx)
+	if n := count(t, pool, `SELECT count(*) FROM river_job WHERE args ->> 'run_id' = $1 AND state = 'available' AND attempt = max_attempts - 1`, id); n != 1 {
+		t.Fatal("the run has no job any more")
+	}
+	startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	if status := waitDone(t, pool, id); status != run.StatusOK {
+		t.Fatalf("status %q", status)
+	}
+}
+
 // A message is posted and remembered whole: the other core does not post it again.
 func TestHandoverPostsOnce(t *testing.T) {
 	pool := newDB(t)
@@ -323,6 +358,10 @@ func changeOnce(t *testing.T, attempt int) {
 	_ = two.StopAndCancel(ctx)
 	if n := count(t, pool, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND status = 'running' AND state = 'model' AND attempt = 2`, id); n != 1 {
 		t.Fatalf("%d open stages left by the core that died", n)
+	}
+	// the number of the queue comes again: for a release that knows no other the calls must not look like its own
+	if n := count(t, pool, `SELECT count(*) FROM tool_calls_started WHERE run_id = $1 AND attempt >= 0`, id); n != 0 {
+		t.Fatalf("%d calls an earlier release takes for its own", n)
 	}
 	exec(t, pool, `UPDATE river_job SET state = 'available', scheduled_at = now(), finalized_at = NULL, attempt = $2 WHERE kind = 'charter_run_step' AND args ->> 'run_id' = $1 AND state <> 'completed'`, id, attempt)
 

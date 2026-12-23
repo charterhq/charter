@@ -46,7 +46,9 @@ type StartedStore interface {
 	Of(ctx context.Context, runID, state string) ([]StartedCall, error)
 }
 
-// PGStarted is the started-call store in Postgres (tool_calls_started).
+// PGStarted is the started-call store in Postgres (tool_calls_started). It keeps the attempt negative: a release
+// before the journal counted attempts by itself compares the column with the number of the queue, which comes again
+// after a handover, and would take a call already made for one of its own attempt. No number of it is negative.
 type PGStarted struct{ Pool *pgxpool.Pool }
 
 func (p PGStarted) Start(ctx context.Context, c StartedCall) (int64, error) {
@@ -55,7 +57,7 @@ func (p PGStarted) Start(ctx context.Context, c StartedCall) (int64, error) {
 		WITH acting AS (`+webhook.Acting+`)
 		INSERT INTO tool_calls_started (run_id, state, entry, attempt, server, server_function, function, args_fp, args)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		c.RunID, c.State, c.Entry, c.Attempt, c.Server, c.ServerFunction, c.Function, c.ArgsFP, c.Args).Scan(&id)
+		c.RunID, c.State, c.Entry, -c.Attempt, c.Server, c.ServerFunction, c.Function, c.ArgsFP, c.Args).Scan(&id)
 	return id, err
 }
 
@@ -70,7 +72,7 @@ func (p PGStarted) Earlier(ctx context.Context, c StartedCall) (*StartedCall, er
 		SELECT id, coalesce(result, '') FROM tool_calls_started
 		WHERE run_id = $1 AND state = $2 AND server = $3 AND server_function = $4 AND args_fp = $5 AND outcome = 'done'
 		  AND NOT (entry = $6 AND attempt = $7)
-		ORDER BY id LIMIT 1`, c.RunID, c.State, c.Server, c.ServerFunction, c.ArgsFP, c.Entry, c.Attempt).Scan(&out.ID, &out.Result)
+		ORDER BY id LIMIT 1`, c.RunID, c.State, c.Server, c.ServerFunction, c.ArgsFP, c.Entry, -c.Attempt).Scan(&out.ID, &out.Result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -91,6 +93,7 @@ func (p PGStarted) Of(ctx context.Context, runID, state string) ([]StartedCall, 
 		if err := rows.Scan(&c.ID, &c.Entry, &c.Attempt, &c.Server, &c.ServerFunction, &c.Function, &c.ArgsFP, &c.Args, &c.Outcome, &c.Result); err != nil {
 			return nil, err
 		}
+		c.Attempt = max(c.Attempt, -c.Attempt)
 		out = append(out, c)
 	}
 	return out, rows.Err()

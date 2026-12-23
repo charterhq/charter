@@ -62,7 +62,7 @@ A core can be replaced at any time, with agents at work. Told to stop (`SIGTERM`
 ```sh
 cd deploy/compose
 docker compose -f charter.yml -f proxy.yml up -d       # HAProxy in front of the core
-CHARTER_IMAGE=<new image> ./update.sh                  # the new core, then the old one leaves
+CHARTER_IMAGE=<new image> ./update.sh                  # the new core, then the old one leaves; --force after new settings
 ```
 
 In Kubernetes it is a Deployment with `maxUnavailable: 0`, `readinessProbe` on `/readyz`, `livenessProbe` on `/healthz`, `terminationGracePeriodSeconds` and `CHARTER_DRAIN_NOTICE: 10s`.
