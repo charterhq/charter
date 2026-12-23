@@ -92,7 +92,7 @@ The full guide is at [docs.charterhq.io](https://docs.charterhq.io).
 | [Agent packages](https://docs.charterhq.io/packages/) | validation, parameters, knowledge, skills, tests, triggers, conversations |
 | [Objects](https://docs.charterhq.io/objects/) | long-lived work items with stages, approvals and publication |
 | [Journal](https://docs.charterhq.io/journal/) | runs, steps, results and ratings |
-| [Tools, secrets and scripts](https://docs.charterhq.io/tools/) | MCP servers, access rules, Vault, sandboxed scripts |
+| [Tools and systems](https://docs.charterhq.io/tools/) | Connecting systems, what an agent may do, secrets, sandboxed scripts |
 | [Integrations an owner connects](https://docs.charterhq.io/integrations/) | a key and an address, operations, code a model wrote, canaries |
 | [People and rights](https://docs.charterhq.io/access/) | login, accounts, owners, tokens |
 | [Running Charter](https://docs.charterhq.io/operations/) | model provider, commands, agent console, settings |

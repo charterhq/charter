@@ -18,7 +18,8 @@ export default defineConfig({
       },
       sidebar: [
         { label: 'Get started', items: ['index'] },
-        { label: 'Agents', items: ['packages', 'objects', 'tools', 'integrations', 'journal'] },
+        { label: 'Agents', items: ['packages', 'objects', 'journal'] },
+        { label: 'Tools and systems', items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'agent-rights', 'secrets', 'scripts', 'integrations', 'integrations-file'] },
         { label: 'Self-hosting', items: ['operations', 'access', 'architecture'] },
       ],
     }),

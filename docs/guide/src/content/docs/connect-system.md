@@ -1,0 +1,90 @@
+---
+title: Connect a system
+description: Add a system to the installation, then connect an agent to it with a key of its owner.
+---
+
+There are two steps. The platform team describes the system once, in the [integrations file](/integrations-file/). After that every owner connects their agent to it with a key of their own.
+
+## 1. Describe the system
+
+### Jira, from the library
+
+Charter has the requests for Jira built in. Name the functions agents may use:
+
+```yaml
+systems:
+  - name: jira
+    connector: jira
+    variant: cloud          # or server
+    own_address: true       # each owner enters the address of their Jira
+    functions: {get_issue: {}, search_issues: {}, assign_issue: {}}
+```
+
+A function the list does not name is not there, so an update of Charter opens nothing by itself.
+
+### A system with an MCP server
+
+Give the address of the server, what the person enters and what each function does:
+
+```yaml
+systems:
+  - name: tracker
+    title: Tracker
+    mcp: {url: "https://mcp-tracker.example.com/mcp"}
+    addresses: ["https://tracker.example.com"]
+    auth:
+      hint: "Profile, access tokens"
+      fields: [{name: key, secret: true}]
+      headers: [{name: X-Tracker-Token, value: "{key}"}]
+    check: {function: list_projects, args: {limit: 1}, expect: "$[0].key"}
+    functions:
+      list_projects: {title: "List projects", effect: read}
+      get_issue: {title: "Read an issue", effect: read}
+      assign_issue: {title: "Assign an issue", effect: change, expect: "$.issue.key",
+                     args: {issue_key: "the key of the issue", assignee: "the login of the person"}}
+```
+
+- `check` is the call that proves a key works.
+- `effect` separates reading from changing. A change always goes through the owner.
+- `expect` is the path in the answer that says the change is done.
+
+### A system without an MCP server
+
+The core can send the requests itself. Each function then carries its `request` and the fields of the `answer`: see [Connectors](/integrations-file/#connectors).
+
+## 2. Apply the file
+
+```sh
+agentctl integrations apply integrations.yaml --dry-run
+agentctl integrations apply integrations.yaml
+```
+
+The dry run shows what changes and which references to secrets do not work. The file applies as a whole or not at all.
+
+Keys of owners are kept in Charter, so `CHARTER_SECRETS_KEY` has to be set: see [Secrets](/secrets/#keep-secrets-in-charter).
+
+## 3. Connect an agent
+
+The owner of the agent does this in one of two places:
+
+- in the settings of the agent, with **Connect a system**. This needs no model;
+- in the conversation with the builder, which shows the same card.
+
+The card asks for a key first. The core tries it at once with `check` and shows the system's own words if the key is not taken. Then the owner chooses what to allow, and the core writes it into the draft.
+
+## What the owner should know
+
+- The key stays in the core and goes to that system only. Neither the agent nor the model sees it.
+- The connection belongs to the agent and its owner. It moves from the draft into the published agent.
+- What was allowed for a new version starts to work once every connection of the agent runs that version.
+- Taken back, the connection stops at once.
+- If the agent is given to another owner, its connections are removed.
+
+## Stop a system for everyone
+
+```sh
+agentctl systems stop jira "moving to another server"
+agentctl systems resume jira
+```
+
+An administrator stops a system for the agents of the organization. The platform team can add `--everywhere` to stop it for the whole installation. The connections stay and work again after `resume`.

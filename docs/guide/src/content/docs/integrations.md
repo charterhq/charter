@@ -34,7 +34,7 @@ functions:
 - **Ways in.** `auth` is a header (`scheme`, or a `template` over the fields), `basic`, a query parameter (`param`) or a base of the path (`base: "/rest/{user}/{key}"`). `{name}` is a field the owner enters; `auth.fields` lists them with `label` and `secret` (one secret field `key` when absent). Sign-in through a browser page (OAuth) and signed requests are not supported.
 - **Operations.** Only `kind: read`: GET and HEAD under `prefix` at a segment boundary. `check` lies under one of them. The rights people see are built by the core from the operations and the address the owner entered; `label` is only a caption.
 - **Canaries.** Calls of functions with fixed arguments. Those with `sample: true` give the samples people confirm at the publication (at least one); `expect` is an optional JSON Schema of the answer, a file of the package.
-- **Functions.** Scripts as in [package scripts](/tools/#package-scripts) that read through `charter_http` with the name of the integration as the endpoint; the core puts the key, the script never sees it.
+- **Functions.** Scripts as in [package scripts](/scripts/) that read through `charter_http` with the name of the integration as the endpoint; the core puts the key, the script never sees it.
 
 ## The owner's access
 
@@ -82,6 +82,6 @@ Isolate the pool: its runners take code of every agent that has one, so give it 
 
 ## A system the package describes
 
-An integration above only reads, by scripts. When an agent has to change something in a system the installation does not know, its package describes the system by requests in `systems/<name>.yml`: a title, how a person signs in, the call that proves a key and the functions with their requests, in the form of [a system without `mcp`](/tools/). The core sends them itself, no code runs. The functions are `<name>.<function>` in `agent.yml` and in the scenarios, and the owner connects the system in the same card, with its address.
+An integration above only reads, by scripts. When an agent has to change something in a system the installation does not know, its package describes the system by requests in `systems/<name>.yml`: a title, how a person signs in, the call that proves a key and the functions with their requests, in the form of [a system without `mcp`](/integrations-file/#connectors). The core sends them itself, no code runs. The functions are `<name>.<function>` in `agent.yml` and in the scenarios, and the owner connects the system in the same card, with its address.
 
 The installation says whether owners may: `owners.enabled: true` opens reading, `owners.changes: true` changes too. A mark of the package that a change is easily put back counts for nothing: each change there waits for the owner. The address follows `hosts`, `private_networks`, `ports` and `allow_http` of the same section. Another request under the same name in the next version waits for a new word of the owner. A name the installation has taken is refused at the publication.
