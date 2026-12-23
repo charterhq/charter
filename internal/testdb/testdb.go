@@ -9,6 +9,8 @@ import (
 	"math/rand/v2"
 	"net/url"
 	"os"
+	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/google/uuid"
@@ -66,11 +68,14 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 	}
 	name := fmt.Sprintf("charter_test_%d", rand.Uint64())
 	template := os.Getenv(templateDB)
-	create := "CREATE DATABASE " + name
-	if template != "" {
-		create += " TEMPLATE " + template
+	own := template == ""
+	if own {
+		if template, err = migrated(ctx, admin, base); err != nil {
+			admin.Close()
+			t.Fatal(err)
+		}
 	}
-	if _, err := admin.Exec(ctx, create); err != nil {
+	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name+" TEMPLATE "+template); err != nil {
 		t.Fatal(err)
 	}
 	u, err := url.Parse(base)
@@ -91,7 +96,7 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 		_, _ = admin.Exec(tenant.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		admin.Close()
 	})
-	if template == "" { // else the schema is of another release, as it is
+	if own { // else the schema is of another release, as it is
 		if err := db.Migrate(ctx, owner); err != nil {
 			t.Fatal(err)
 		}
@@ -103,6 +108,64 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	return app, owner
+}
+
+// migrated is a database with the migrations of this tree to copy for a test, made once per cluster: every test
+// would spend about a second on them. Its name is the digest of the migrations, so another tree has another one.
+func migrated(ctx context.Context, admin *pgxpool.Pool, base string) (string, error) {
+	_, here, _, _ := runtime.Caller(0)
+	dir := filepath.Join(filepath.Dir(here), "..", "..", "migrations") // the sources: some migrations are Go
+	files, err := os.ReadDir(dir)
+	if err != nil {
+		return "", err
+	}
+	h := sha256.New()
+	for _, f := range files {
+		b, err := os.ReadFile(filepath.Join(dir, f.Name()))
+		if err != nil {
+			return "", err
+		}
+		fmt.Fprintf(h, "%s %d\n%s", f.Name(), len(b), b)
+	}
+	name := "charter_template_" + hex.EncodeToString(h.Sum(nil))[:16]
+	c, err := admin.Acquire(ctx)
+	if err != nil {
+		return "", err
+	}
+	defer c.Release()
+	// packages of tests start in parallel; a database cannot be made in a transaction, so the lock is of the session
+	if _, err := c.Exec(ctx, `SELECT pg_advisory_lock(hashtext('charter-test-template'))`); err != nil {
+		return "", err
+	}
+	defer func() { _, _ = c.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext('charter-test-template'))`) }()
+	var ready bool
+	if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&ready); err != nil || ready {
+		return name, err
+	}
+	// under another name until it is whole: a run cut on the way leaves no half of it to copy
+	making := name + "_making"
+	if _, err := c.Exec(ctx, "DROP DATABASE IF EXISTS "+making+" WITH (FORCE)"); err != nil {
+		return "", err
+	}
+	if _, err := c.Exec(ctx, "CREATE DATABASE "+making); err != nil {
+		return "", err
+	}
+	u, err := url.Parse(base)
+	if err != nil {
+		return "", err
+	}
+	u.Path = "/" + making
+	pool, err := db.Open(ctx, u.String(), 0)
+	if err != nil {
+		return "", err
+	}
+	err = db.Migrate(ctx, pool)
+	pool.Close()
+	if err != nil {
+		return "", err
+	}
+	_, err = c.Exec(ctx, "ALTER DATABASE "+making+" RENAME TO "+name)
+	return name, err
 }
 
 // appRole makes AppRole once per cluster: packages of tests start in parallel, so under a lock.
