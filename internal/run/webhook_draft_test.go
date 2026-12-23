@@ -29,7 +29,7 @@ type draftHook struct {
 }
 
 // newDraftHook is a draft of alice with a key for its source tickets.
-func newDraftHook(t *testing.T, fix func(path, content string) string) draftHook {
+func newDraftHook(t *testing.T, fix func(path, content string) string, more ...func(*run.Config)) draftHook {
 	t.Helper()
 	pool := newDB(t)
 	applyPackage(t, pool, "1.0.0", publishPackage())
@@ -38,7 +38,7 @@ func newDraftHook(t *testing.T, fix func(path, content string) string) draftHook
 		outputs[i] = `{"category":"billing","queue":"billing","reason":"charged twice"}`
 	}
 	h := draftHook{pool: pool, model: &stub.Model{Outputs: outputs}}
-	h.eng, h.ch = startPublisherOn(t, pool, h.model)
+	h.eng, h.ch = startPublisherOn(t, pool, h.model, more...)
 	h.obj = draftWith(t, h.eng, "alice", exampleFiles(t, "ticket-triage", fix))
 	h.hook = h.key(t, webhook.Target{Object: uuid.MustParse(h.obj.ID), Connection: "support", Source: "tickets"})
 	return h

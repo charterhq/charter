@@ -586,6 +586,11 @@ func (e *Engine) seenBy(ctx context.Context, tx pgx.Tx, objectID, owner uuid.UUI
 			return err
 		}
 	}
+	// what the trials read with the accesses of the former creator is not for the next one
+	if _, err := tx.Exec(ctx, `DELETE FROM trials WHERE object_id = $1
+		AND EXISTS (SELECT 1 FROM objects WHERE id = $1 AND created_account IS DISTINCT FROM $2)`, objectID, owner); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE objects SET created_account = $2 WHERE id = $1`, objectID, owner); err != nil {
 		return err
 	}

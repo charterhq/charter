@@ -74,7 +74,7 @@ func startPublisherWith(t *testing.T, pool *pgxpool.Pool, model *stub.Model) *ru
 	return eng
 }
 
-func startPublisherOn(t *testing.T, pool *pgxpool.Pool, model *stub.Model) (*run.Engine, *stub.Channel) {
+func startPublisherOn(t *testing.T, pool *pgxpool.Pool, model *stub.Model, more ...func(*run.Config)) (*run.Engine, *stub.Channel) {
 	t.Helper()
 	drv, _, ch, _ := stub.Set(model)
 	cfg := testConfig()
@@ -89,6 +89,9 @@ func startPublisherOn(t *testing.T, pool *pgxpool.Pool, model *stub.Model) (*run
 		Warnings: func(agent access.AgentKey, _ []byte) []string {
 			return []string{"ref jira: no server of this installation serves it"}
 		}}
+	for _, f := range more {
+		f(&cfg)
+	}
 	eng, err := run.New(pool, drv, cfg)
 	if err != nil {
 		t.Fatal(err)

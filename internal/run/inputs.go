@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -26,10 +27,20 @@ const (
 	OriginAsked   = "asked"   // a person gave the input or named the event
 )
 
-// realInputsMax is how many inputs a preparation tries; realEventsRead how many events it looks through for them.
+// realInputsMax is how many inputs a preparation tries, givenKept how many of them stay for what people gave when
+// there are events too; realEventsRead how many events of a webhook it looks through, realEventsPage at a time.
 const (
 	realInputsMax  = 5
-	realEventsRead = 60
+	givenKept      = 3
+	realEventsRead = 300
+	realEventsPage = 30
+)
+
+// Why some inputs were not tried, for people who see the draft: a reason and no detail, which is of the creator.
+const (
+	HeldPackage = "package" // the files make no package
+	HeldLimit   = "limit"   // a limit of the starts of runs
+	HeldError   = "error"
 )
 
 // TrialUnread is the reason of a trial whose event the package cannot read.
@@ -64,23 +75,16 @@ func inputDigest(input json.RawMessage) string {
 	return hex.EncodeToString(h[:])
 }
 
-// realInputs are the inputs of the draft to try, at most max: what people gave first, then the latest events,
-// one for each thing they are about. An event the package leaves out is none. When it reads none of the events
-// of a source, the latest of them tells so.
+// realInputs are the inputs of the draft to try, at most max: what people gave, the latest first, then the events,
+// which keep their place beside many of the former: up to max-givenKept of them. Of the events every source has its
+// latest, then they go by time, one for each thing they are about. An event the package leaves out is none. When
+// it reads none of the events of a source, the latest of them tells so.
 func (e *Engine) realInputs(ctx context.Context, q Querier, object uuid.UUID, d draftPackage, max int) ([]realInput, error) {
-	var out []realInput
-	seen := map[string]bool{}
 	since := e.now().Add(-time.Duration(e.webhookEventDays()) * 24 * time.Hour)
-	add := func(in realInput) {
-		k := in.connection + "/" + in.scenario + "/" + inputDigest(in.input)
-		if len(out) < max && !seen[k] {
-			seen[k] = true
-			out = append(out, in)
-		}
-	}
-	rows, err := q.Query(ctx, `SELECT DISTINCT ON (connection, scenario, input_digest) connection, scenario, input, coalesce(input_at, created_at) AS at FROM trials
-		WHERE object_id = $1 AND origin = 'asked' AND event_id IS NULL AND coalesce(input_at, created_at) > $2
-		ORDER BY connection, scenario, input_digest, created_at DESC`, object, since)
+	rows, err := q.Query(ctx, `SELECT connection, scenario, input, at FROM (
+			SELECT DISTINCT ON (connection, scenario, input_digest) connection, scenario, input, coalesce(input_at, created_at) AS at FROM trials
+			WHERE object_id = $1 AND origin = 'asked' AND event_id IS NULL AND coalesce(input_at, created_at) > $2
+			ORDER BY connection, scenario, input_digest, created_at DESC) l ORDER BY at DESC`, object, since)
 	if err != nil {
 		return nil, err
 	}
@@ -90,86 +94,145 @@ func (e *Engine) realInputs(ctx context.Context, q Querier, object uuid.UUID, d 
 	if err != nil {
 		return nil, err
 	}
-	for i := len(given) - 1; i >= 0; i-- {
-		if c := d.Connections[given[i].connection]; c.enables(given[i].scenario) {
-			add(given[i])
-		}
-	}
+	given = slices.DeleteFunc(given, func(in realInput) bool { return !d.Connections[in.connection].enables(in.scenario) })
 
-	type sent struct {
-		id                 uuid.UUID
-		at                 time.Time
-		connection, source string
-		body               []byte
-		headers            http.Header
-	}
 	// the webhooks of the draft of a published agent are of that agent
-	rows, err = q.Query(ctx, `SELECT ev.id, ev.at, w.connection, w.source, ev.body, ev.headers FROM webhook_events ev JOIN webhooks w ON w.id = ev.webhook_id
-		WHERE (w.object_id = $1 OR $2 <> '' AND w.agent = $2 AND w.object_id IS NULL) AND w.org_id = charter_org()
-		  AND ev.body IS NOT NULL AND ev.replay_of IS NULL AND ev.outcome <> 'duplicate' AND ev.at > $3
-		ORDER BY ev.at DESC, ev.id DESC LIMIT $4`, object, d.published, since, realEventsRead)
+	rows, err = q.Query(ctx, `SELECT id, connection, source FROM webhooks w
+		WHERE (w.object_id = $1 OR $2 <> '' AND w.agent = $2 AND w.object_id IS NULL) AND w.org_id = charter_org() ORDER BY w.id`, object, d.published)
 	if err != nil {
 		return nil, err
 	}
-	events, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (s sent, err error) {
-		return s, r.Scan(&s.id, &s.at, &s.connection, &s.source, &s.body, &s.headers)
+	hooks, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (h inputHook, err error) {
+		return h, r.Scan(&h.id, &h.connection, &h.source)
 	})
 	if err != nil {
 		return nil, err
 	}
-	about := map[string]bool{}
-	read, unread := map[string]bool{}, map[string]realInput{}
-	var order []string
-	for _, s := range events {
-		scenarios, ct := eventRoute(d.Package, s.connection, s.source)
-		if len(scenarios) == 0 {
-			continue
-		}
-		from := s.connection + "/" + s.source
-		t := &taken{body: s.body, headers: s.headers}
-		if err := e.readFor(d.Package, scenarios, ct, t); err != nil {
+	var latest, rest []realInput
+	for _, h := range hooks {
+		first, more, err := e.sentInputs(ctx, q, d, h, since, max)
+		if err != nil {
 			return nil, err
 		}
-		if t.Outcome == EventFiltered {
-			read[from] = true // it is read, and is not for this agent
-			continue
-		}
-		if t.Outcome != "" {
-			if _, ok := unread[from]; !ok && json.Valid(s.body) {
-				order = append(order, from)
-				unread[from] = realInput{connection: s.connection, scenario: scenarios[0], input: s.body, event: s.id, at: s.at, unread: t.detail}
+		latest, rest = append(latest, first...), append(rest, more...)
+	}
+	byTime := func(a, b realInput) int { return b.at.Compare(a.at) }
+	slices.SortStableFunc(latest, byTime)
+	slices.SortStableFunc(rest, byTime)
+	seen := map[string]bool{}
+	pick := func(list []realInput, max int) (out []realInput) {
+		for _, in := range list {
+			k := in.connection + "/" + in.scenario + "/" + inputDigest(in.input)
+			if len(out) < max && !seen[k] {
+				seen[k] = true
+				out = append(out, in)
 			}
-			continue
 		}
-		read[from] = true
-		key := t.event.ObjectKey
-		if key == "" {
-			key = inputDigest(s.body)
-		}
-		if about[from+"/"+key] {
-			continue
-		}
-		about[from+"/"+key] = true
-		for _, name := range scenarios {
-			add(realInput{connection: s.connection, scenario: name, input: t.event.Input, event: s.id, at: s.at})
-		}
+		return out
 	}
-	for _, from := range order {
-		if !read[from] {
-			add(unread[from])
-		}
+	events := pick(append(latest, rest...), max)
+	kept := pick(given, max)
+	if n := len(kept) + len(events) - max; n > 0 {
+		fewer := min(n, len(kept)-min(len(kept), givenKept)) // of what people gave, not under givenKept
+		kept = kept[:len(kept)-fewer]
+		events = events[:min(len(events), max-len(kept))]
 	}
-	return out, nil
+	return append(kept, events...), nil
+}
+
+// inputHook is a webhook whose events are inputs of a draft.
+type inputHook struct {
+	id                 uuid.UUID
+	connection, source string
+}
+
+// sentInputs are the inputs of the latest events of one webhook: first of the latest one, more of up to max-1
+// others. It reads on past the events the package leaves out, up to realEventsRead of them.
+func (e *Engine) sentInputs(ctx context.Context, q Querier, d draftPackage, h inputHook, since time.Time, max int) (first, more []realInput, err error) {
+	scenarios, ct := eventRoute(d.Package, h.connection, h.source)
+	if len(scenarios) == 0 {
+		return nil, nil, nil
+	}
+	type sent struct {
+		id      uuid.UUID
+		at      time.Time
+		body    []byte
+		headers http.Header
+	}
+	about := map[string]bool{}
+	var unread *realInput
+	var last sent
+	for looked := 0; looked < realEventsRead && len(about) < max; {
+		var before *time.Time
+		if looked > 0 {
+			before = &last.at
+		}
+		rows, err := q.Query(ctx, `SELECT ev.id, ev.at, ev.body, ev.headers FROM webhook_events ev
+			WHERE ev.webhook_id = $1 AND ev.body IS NOT NULL AND ev.replay_of IS NULL AND ev.outcome <> 'duplicate' AND ev.at > $2
+			  AND ($3::timestamptz IS NULL OR (ev.at, ev.id) < ($3, $4))
+			ORDER BY ev.at DESC, ev.id DESC LIMIT $5`, h.id, since, before, last.id, realEventsPage)
+		if err != nil {
+			return nil, nil, err
+		}
+		page, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (s sent, err error) {
+			return s, r.Scan(&s.id, &s.at, &s.body, &s.headers)
+		})
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, s := range page {
+			if len(about) == max {
+				break
+			}
+			t := &taken{body: s.body, headers: s.headers}
+			if err := e.readFor(d.Package, scenarios, ct, t); err != nil {
+				return nil, nil, err
+			}
+			if t.Outcome == EventFiltered {
+				continue // not for this agent: says nothing of whether it reads those that are
+			}
+			if t.Outcome != "" {
+				if unread == nil && json.Valid(s.body) {
+					unread = &realInput{connection: h.connection, scenario: scenarios[0], input: s.body, event: s.id, at: s.at, unread: t.detail}
+				}
+				continue
+			}
+			key := t.event.ObjectKey
+			if key == "" {
+				key = inputDigest(s.body)
+			}
+			if about[key] {
+				continue
+			}
+			about[key] = true
+			for _, name := range scenarios {
+				in := realInput{connection: h.connection, scenario: name, input: t.event.Input, event: s.id, at: s.at}
+				if len(about) == 1 {
+					first = append(first, in)
+				} else {
+					more = append(more, in)
+				}
+			}
+		}
+		if len(page) < realEventsPage {
+			break
+		}
+		looked, last = looked+len(page), page[len(page)-1]
+	}
+	if len(about) == 0 && unread != nil {
+		first = []realInput{*unread}
+	}
+	return first, more, nil
 }
 
 // TryInputs tries the draft on its real inputs in tx, for the one who made it: the trials read other systems with
 // their accesses, whoever asks. An input tried on the same files already is not tried again: its trial is
-// among the answer. held says why some were not started, a limit say.
+// among the answer. held says why some were not started: HeldLimit and the rest.
 func (e *Engine) TryInputs(ctx context.Context, tx pgx.Tx, object uuid.UUID, origin, prepare string) (ids []uuid.UUID, held string, err error) {
 	d, err := e.draftPackage(ctx, object, false)
 	var broken *trialFailure
 	if errors.As(err, &broken) {
-		return nil, broken.detail, nil
+		return nil, HeldPackage, nil
 	}
 	if err != nil {
 		return nil, "", err
@@ -185,7 +248,7 @@ func (e *Engine) TryInputs(ctx context.Context, tx pgx.Tx, object uuid.UUID, ori
 		id, err := e.tryInput(ctx, tx, object, d, in, origin, prepare)
 		var denied *entitlement.Denied
 		if errors.As(err, &denied) {
-			return ids, denied.Error(), nil
+			return ids, HeldLimit, nil
 		}
 		if err != nil {
 			return nil, "", err
@@ -240,7 +303,7 @@ func (e *Engine) tryPrepared(ctx context.Context, tx pgx.Tx, object uuid.UUID, p
 	ids, held, err := e.TryInputs(ctx, sp, object, OriginPrepare, p.ID)
 	if err != nil {
 		e.log.Error("trials of a preparation", "object", object, "err", err)
-		p.TrialsHeld = "error"
+		p.TrialsHeld = HeldError
 		return sp.Rollback(ctx)
 	}
 	p.TrialIDs, p.TrialsHeld = ids, held
@@ -313,7 +376,8 @@ func (e *Engine) DraftTrials(ctx context.Context, object uuid.UUID) ([]InputTria
 func (e *Engine) TryDraft(ctx context.Context, object, by uuid.UUID) (ids []uuid.UUID, held string, err error) {
 	err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
 		var creator uuid.UUID
-		if err := tx.QueryRow(ctx, `SELECT coalesce(created_account, '00000000-0000-0000-0000-000000000000') FROM objects WHERE id = $1 AND org_id = charter_org()`,
+		// the draft first, then the lock of its trials: the order a preparation takes them in
+		if err := tx.QueryRow(ctx, `SELECT coalesce(created_account, '00000000-0000-0000-0000-000000000000') FROM objects WHERE id = $1 AND org_id = charter_org() FOR UPDATE`,
 			object).Scan(&creator); errors.Is(err, pgx.ErrNoRows) {
 			return ErrObjectNotFound
 		} else if err != nil {

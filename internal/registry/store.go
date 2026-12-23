@@ -301,10 +301,12 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		AND object_id IN (SELECT id FROM objects WHERE agent = $2)`, from, agent); err != nil {
 		return err
 	}
-	// the draft of the agent goes with it: whoever had a role on it loses it, a publication is the new owner's
+	// the draft of the agent goes with it: whoever had a role on it loses it, a publication is the new owner's;
+	// its trials go, they show what was read with the accesses of the former one
 	if _, err := tx.Exec(ctx, `
 		WITH d AS (SELECT object_id FROM agent_drafts WHERE agent = $1 AND org_id = charter_org() FOR UPDATE),
 		     o AS (UPDATE objects SET created_account = $2 WHERE id IN (SELECT object_id FROM d) RETURNING id),
+		     tried AS (DELETE FROM trials WHERE object_id IN (SELECT object_id FROM d)),
 		     gone AS (DELETE FROM object_members WHERE object_id IN (SELECT object_id FROM d) AND account_id IS DISTINCT FROM $2)
 		INSERT INTO object_members (object_id, person, role, added_by, account_id)
 		SELECT o.id, a.username, 'owner', $3, a.id FROM o, accounts a WHERE a.id = $2

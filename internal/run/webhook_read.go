@@ -307,7 +307,7 @@ func (e *Engine) ClearWebhook(ctx context.Context, t webhook.Target, by audit.Ac
 			return err
 		}
 		// an input of a trial is what was sent, read by the package
-		if _, err := tx.Exec(ctx, `DELETE FROM trials t USING webhook_events ev WHERE t.event_id = ev.id AND `+ofTarget, t.Args()...); err != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM trials t USING webhook_events ev WHERE (t.event_id = ev.id OR t.id = ANY (ev.trial_ids)) AND `+ofTarget, t.Args()...); err != nil {
 			return err
 		}
 		return audit.Write(ctx, tx, by.Entry(audit.WebhookClear, t.String(), map[string]any{"events": tag.RowsAffected()}))

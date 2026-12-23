@@ -12,6 +12,10 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/entitlement/entitlementtest"
+	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/webhook"
@@ -133,8 +137,98 @@ func TestTryInputsUnread(t *testing.T) {
 		}
 		return c
 	})
-	if got, held := h.try(t); len(got) != 0 || held == "" {
+	if got, held := h.try(t); len(got) != 0 || held != run.HeldPackage {
 		t.Fatalf("a draft that makes no package: %v %q", got, held)
+	}
+}
+
+// mapped makes the example agent take the events of the kind ticket alone.
+func mapped(p, c string) string {
+	if strings.HasPrefix(p, "connections/") {
+		return strings.Replace(c, "tickets: {receiver: raw}", "tickets: {receiver: raw, event: {when: [{all: [{path: $.kind, in: [ticket]}]}], input: {ticket: {path: $.ticket}}, object_key: [{path: $.key}]}}", 1)
+	}
+	return c
+}
+
+// keep puts events the webhook has got into the base, the first the oldest.
+func (h draftHook) keep(t *testing.T, bodies ...string) {
+	t.Helper()
+	for i, b := range bodies {
+		exec(t, h.pool, `INSERT INTO webhook_events (id, org_id, webhook_id, at, outcome, headers, body) VALUES (gen_random_uuid(), charter_org(), $1, now() - make_interval(secs => $2), 'accepted', '{}', $3)`,
+			h.hook, len(bodies)-i, []byte(b))
+	}
+}
+
+// What the agent leaves out hides neither the events it is for, however many there are, nor that it cannot read them.
+func TestTryInputsPastTheNoise(t *testing.T) {
+	noise := slices.Repeat([]string{`{"kind":"comment"}`}, 70)
+	h := newDraftHook(t, mapped)
+	h.keep(t, append([]string{`{"kind":"ticket","key":"OPS-1"}`}, noise...)...)
+	got, _ := h.try(t)
+	if len(got) != 1 || got[0].Reason != run.TrialUnread {
+		t.Fatalf("%+v", got)
+	}
+	h = newDraftHook(t, mapped)
+	h.keep(t, append([]string{`{"kind":"ticket","key":"OPS-1",` + ticket("wanted")[1:]}, noise...)...)
+	if got, _ := h.try(t); !slices.Equal(about(got), []string{"wanted"}) {
+		t.Fatalf("%v", about(got))
+	}
+}
+
+// Of many inputs people gave the latest are tried, and the events keep their place beside them.
+func TestTryInputsGiven(t *testing.T) {
+	h := newDraftHook(t, nil)
+	give := func(n int) {
+		for i := range n {
+			exec(t, h.pool, `UPDATE trials SET input_at = input_at - interval '1 minute' WHERE object_id = $1`, h.obj.ID)
+			startTrial(t, h.eng, h.pool, run.TrialRequest{Object: uuid.MustParse(h.obj.ID), Connection: "support", Scenario: "classify", By: people["alice"],
+				Input: json.RawMessage(ticket(fmt.Sprintf("given %d", i)))})
+		}
+	}
+	give(7)
+	if got, _ := h.try(t); !slices.Equal(about(got), []string{"given 6", "given 5", "given 4", "given 3", "given 2"}) {
+		t.Fatalf("%v", about(got))
+	}
+	h.keep(t, ticket("sent 0"), ticket("sent 1"), ticket("sent 2"))
+	if got, _ := h.try(t); !slices.Equal(about(got), []string{"given 6", "given 5", "given 4", "sent 2", "sent 1"}) {
+		t.Fatalf("%v", about(got))
+	}
+}
+
+// A limit reached on the way keeps the trials started before it and says so without its numbers.
+func TestTryInputsLimit(t *testing.T) {
+	res := entitlementtest.NewResolver()
+	h := newDraftHook(t, nil, func(c *run.Config) { c.Points = entitlement.NewPoints(res, nil) })
+	h.keep(t, ticket("sent 0"), ticket("sent 1"), ticket("sent 2"))
+	res.Limit("runs.start", limitOf(2, entitlement.PerOrg, entitlement.Day))
+	if got, held := h.try(t); !slices.Equal(about(got), []string{"sent 2", "sent 1"}) || held != run.HeldLimit {
+		t.Fatalf("%v %q", about(got), held)
+	}
+}
+
+// The answers a draft got with the accesses of its creator do not go to the next one with the agent.
+func TestTrialsStayWithTheCreator(t *testing.T) {
+	ctx := tenant.Background()
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", writerPackage())
+	eng := startPublisher(t, pool)
+	upload(t, pool, "alice", "", triage(t, "1.0.0", nil))
+	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "alert-triage", "platform", as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	startTrial(t, eng, pool, run.TrialRequest{Object: uuid.MustParse(id), Connection: "support", Scenario: "classify", By: people["alice"], Input: json.RawMessage(ticket("one"))})
+	if _, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "alert-triage", "platform", as("alice")); err != nil {
+		t.Fatal(err)
+	}
+	if l, err := eng.DraftTrials(ctx, uuid.MustParse(id)); err != nil || len(l) != 1 {
+		t.Fatalf("the creator lost them: %+v %v", l, err)
+	}
+	if err := (&registry.Store{Pool: pool}).Transfer(ctx, "ticket-triage", people["bob"], audit.Actor{Name: "ops", Token: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM trials WHERE object_id = $1`, id); n != 0 {
+		t.Fatalf("%d trials went to the new owner", n)
 	}
 }
 
@@ -170,6 +264,8 @@ func TestTryInputsStayQuiet(t *testing.T) {
 	if n := count(t, h.pool, `SELECT count(*) FROM drafts WHERE fingerprint <> $1`, ""); n != 0 {
 		t.Fatalf("%d actions", n)
 	}
+	// one of a core that did not write yet which event a trial is of
+	exec(t, h.pool, `UPDATE trials SET event_id = NULL WHERE object_id = $1 AND origin = 'event'`, h.obj.ID)
 	if err := h.eng.ClearWebhook(ctx, webhook.Target{Object: uuid.MustParse(h.obj.ID), Connection: "support", Source: "tickets"}, as("alice")); err != nil {
 		t.Fatal(err)
 	}
