@@ -1,0 +1,228 @@
+package api_test
+
+import (
+	"encoding/json"
+	"io/fs"
+	"net/http"
+	"os"
+	"strings"
+	"testing"
+	"testing/fstest"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/publish"
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/tenant"
+)
+
+// connectEnv is an installation with the system tracker, a builder and the agent ticket-triage of alice, which was
+// published without any system. No model works in it.
+func connectEnv(t *testing.T, fix func(path, content string) string) (systemEnv, string) {
+	t.Helper()
+	return connectEnvWith(t, fix, nil)
+}
+
+func connectEnvWith(t *testing.T, fix func(path, content string) string, model *stub.Model) (systemEnv, string) {
+	t.Helper()
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	ctx := tenant.Background()
+	starts := model != nil
+	if !starts {
+		model = &stub.Model{}
+	}
+	drv, _, _, _ := stub.Set(model)
+	eng, err := run.New(e.pool, drv, run.Config{ScheduleInterval: -1, Packages: &publish.Publisher{Pool: e.pool}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	eng.SetSystems(e.systems)
+	if starts {
+		if err := eng.Start(ctx); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = eng.StopAndCancel(tenant.Background()) })
+	}
+	e.s.Engine = eng
+	params := `{"files": {{with index .state "package"}}{{json .}}{{else}}[]{{end}}}`
+	builder := run.Package{
+		Scenarios: map[string]run.Scenario{"intake": {Name: "intake", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object", Tools: []string{run.BuiltinConnect},
+			OutputSchema: json.RawMessage(`{"type":"object"}`), Triggers: []run.Trigger{{Type: "message", Source: "requests"}}},
+			run.TransitionPrefix + "published": {Name: run.TransitionPrefix + "published", Level: 2, Autonomy: "act", Action: run.ActionPublish, Memory: "object",
+				Approval:   &run.Approval{Timeout: run.Duration(time.Hour), OnTimeout: "cancel", Approvers: []string{"owner"}},
+				Transition: &run.Transition{From: "request", To: "published", ResultArtifacts: ".artifacts", Params: params}}},
+		Object: &run.ObjectSpec{Schema: strings.Replace(linkSchema, `"x-charter-files":"changes"`, `"x-charter-check":"package","x-charter-files":"changes"`, 1),
+			Stages: []run.Stage{{ID: "request", Title: "Request"}, {ID: "published", Title: "Published"}},
+			Transitions: []run.TransitionView{{From: "request", To: "published", Approvers: []string{"owner"}, Action: run.ActionPublish, Params: params},
+				{From: "published", To: "request", On: "message", Label: "Fix"}}},
+		Connections: map[string]run.Connection{"platform": {Name: "platform", Scenarios: []string{"intake"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb}}}},
+	}
+	b, _ := json.Marshal(builder)
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
+		t.Fatal(err)
+	}
+	dir := fstest.MapFS{}
+	src := os.DirFS("../../examples/ticket-triage")
+	if err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		c, err := fs.ReadFile(src, p)
+		text := string(c)
+		if fix != nil {
+			text = fix(p, text)
+		}
+		dir[p] = &fstest.MapFile{Data: []byte(text)}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	l, problems, err := publish.FromFS(ctx, dir, nil, nil, publish.FetchNone)
+	if err != nil || problems != nil {
+		t.Fatalf("%v %v", problems, err)
+	}
+	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		_, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: "ticket-triage", Team: "support", OwnerID: e.alice}, "1.0.0", "", l.Source, l.Stored, registry.Origin{Files: l.Files, PublishedBy: "alice"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "builder", "platform", audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, id
+}
+
+func (e systemEnv) draftOf(t *testing.T, id string) run.AgentDraft {
+	t.Helper()
+	d, err := e.s.Engine.GetAgentDraft(tenant.Background(), id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return d
+}
+
+// The owner names a system the package knows nothing of: one card, one key, one word, and the draft has it, right
+// for the check of the package. No model works on the way.
+func TestConnectToDraft(t *testing.T) {
+	e, id := connectEnv(t, nil)
+	const wish = "&functions=get_issue,assign_issue"
+	card := "ticket-triage/systems/tracker"
+	at, consent := card+"?object="+id+wish, card+"/consent?object="+id+wish
+	code, v, raw := e.do(t, "GET", at, "alice", nil)
+	if code != 200 || v.State != "no_access" || v.of("assign_issue") != "needs_consent:" || !strings.Contains(raw, `"placement":{"scenario":"classify"`) {
+		t.Fatalf("the card: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "GET", at, "bob", nil); code != http.StatusNotFound {
+		t.Errorf("bob sees it: %d %s", code, raw)
+	}
+	if code, v, _ := e.do(t, "PUT", at, "alice", key("wrong-key-MARK-012345678")); code != 422 || v.Code != "not_accepted" {
+		t.Errorf("a wrong key: %d %+v", code, v)
+	}
+	if code, v, raw = e.do(t, "PUT", at, "alice", key(annaKey)); code != 200 || v.ActsAs != "anna" || v.Digest == "" {
+		t.Fatalf("the key: %d %s", code, raw)
+	}
+	if d := e.draftOf(t, id); len(d.Files) != 0 {
+		t.Fatalf("the draft changed before the word of the owner: %+v", d.Files)
+	}
+	say := func(who, digest, mode string) (int, systemView, string) {
+		return e.do(t, "POST", consent, who, map[string]any{"digest": digest, "functions": map[string]any{"get_issue": map[string]any{},
+			"assign_issue": map[string]any{"mode": mode, "when": "When the category is certain"}}})
+	}
+	// by itself needs an event that names the issue: none is connected
+	if code, v, _ := say("alice", v.Digest, "auto"); code != 422 || v.Code != "no_target" {
+		t.Errorf("by itself with no event: %d %+v", code, v)
+	}
+	if code, x, _ := say("alice", "sha256:old", "approval"); code != 409 || x.Code != "stale" {
+		t.Errorf("what they did not see: %d %+v", code, x)
+	}
+	if d := e.draftOf(t, id); len(d.Files) != 0 {
+		t.Fatalf("a refusal changed the draft: %+v", d.Files)
+	}
+	if code, v, raw = say("alice", v.Digest, "approval"); code != 200 || v.of("get_issue") != "ok:" || v.of("assign_issue") != "ok:approval" {
+		t.Fatalf("the word: %d %s", code, raw)
+	}
+	d := e.draftOf(t, id)
+	if len(d.Files) != 3 || len(d.Problems) != 0 {
+		t.Fatalf("the draft: %+v", d)
+	}
+	out, err := e.s.Engine.GetDraftFile(tenant.Background(), id, "scenarios/classify/output.schema.json")
+	if err != nil || !strings.Contains(*out.Draft, `"description":"When the category is certain"`) || !strings.Contains(*out.Draft, `"issue_key"`) {
+		t.Fatalf("the arguments: %v %+v", err, out)
+	}
+	// the package names the system now: the same card without a wish, and the agent that works has none of it
+	if code, v, raw := e.do(t, "GET", card+"?object="+id, "alice", nil); code != 200 || v.of("assign_issue") != "ok:approval" {
+		t.Errorf("after it: %d %s", code, raw)
+	}
+	c := e.live.Snapshot().SystemConnectionOf(access.DefaultAgent("ticket-triage"), "", "tracker")
+	if c == nil || len(c.Functions) != 0 {
+		t.Errorf("the working version got it: %+v", c)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM runs`); n != "0" {
+		t.Errorf("%s runs on the way", n)
+	}
+}
+
+// What cannot be is said, and nothing is written.
+func TestConnectRefusals(t *testing.T) {
+	e, id := connectEnv(t, nil)
+	for q, want := range map[string]string{
+		"tracker?functions=assign_issue,post_message": "one_change",
+		"tracker?functions=fly":                       "function_unknown",
+		"wiki?functions=read":                         "system_unknown",
+		"tracker?functions=get_issue&scenario=other":  "scenario_required",
+	} {
+		if code, v, raw := e.do(t, "GET", "ticket-triage/systems/"+q+"&object="+id, "alice", nil); code < 400 || v.Code != want {
+			t.Errorf("%s: %d %s", q, code, raw)
+		}
+	}
+	broken, brokenID := connectEnv(t, func(p, c string) string {
+		if p == "agent.yml" {
+			return strings.Replace(c, "tools: []", "tools: &none []", 1)
+		}
+		return c
+	})
+	if code, v, raw := broken.do(t, "GET", "ticket-triage/systems/tracker?functions=get_issue&object="+brokenID, "alice", nil); code != 422 || v.Code != "write_unsupported" {
+		t.Errorf("an anchor: %d %s", code, raw)
+	}
+	if code, _, _ := e.do(t, "GET", "ticket-triage/systems/tracker?functions=get_issue&object="+uuid.NewString(), "alice", nil); code != 404 {
+		t.Errorf("no such draft: %d", code)
+	}
+}
+
+// A model asks for a system the draft does not name, for its owner only; the call gives nothing by itself.
+func TestConnectAskedByModel(t *testing.T) {
+	args := `{"kind":"system","name":"tracker","functions":[{"name":"get_issue"},{"name":"assign_issue","mode":"auto","when":"Always"}]}`
+	model := &stub.Model{Outputs: []string{`{}`, `{}`}, ToolCalls: [][]stub.ToolCall{{{Tool: run.ConnectTool, Args: args}}, {{Tool: run.ConnectTool, Args: args}}}}
+	e, id := connectEnvWith(t, nil, model)
+	ctx := tenant.Background()
+	for _, who := range []struct {
+		name    string
+		account uuid.UUID
+		want    string
+	}{{"alice", e.alice, `"state":"no_access"`}, {"bob", e.bob, "only the owner"}} {
+		conv, _, err := e.s.Engine.OpenConversation(ctx, id, "", "alice")
+		if err != nil {
+			t.Fatal(err)
+		}
+		said, _, _, err := e.s.Engine.Say(ctx, id, conv.ID, uuid.NewString(), who.name, nil, "connect the tracker", run.Attachments{Account: who.account})
+		if err != nil {
+			t.Fatal(err)
+		}
+		soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, said) == "done" })
+		if n := len(model.ToolResults); n == 0 || !strings.Contains(model.ToolResults[n-1][0], who.want) {
+			t.Errorf("%s: %v", who.name, model.ToolResults)
+		}
+	}
+	if d := e.draftOf(t, id); len(d.Files) != 0 || e.one(t, `SELECT count(*)::text FROM system_connections`) != "0" {
+		t.Errorf("asking changed something: %+v", d.Files)
+	}
+}

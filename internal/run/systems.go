@@ -31,6 +31,8 @@ type SystemUse struct {
 	Origins map[string][]string
 	// Own are the systems the package describes itself.
 	Own integration.OwnSystems
+	// Placement is where a system the draft does not name yet would be written; nil – it is of the package.
+	Placement *Placement
 }
 
 // SystemState is a connection as a model sees it: states, never a key, an address of a server or an account.

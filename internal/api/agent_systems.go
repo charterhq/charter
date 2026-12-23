@@ -6,11 +6,14 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/accesses"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/webhook"
 )
@@ -74,7 +77,26 @@ func (s *Server) systemUses(w http.ResponseWriter, r *http.Request) ([]run.Syste
 }
 
 // systemUse is the system of a request the agent uses; false – answered.
+//
+// For a draft ?functions=a,b&scenario=<name> asks for the system as it would be with these functions in the package:
+// the package need not name it yet.
 func (s *Server) systemUse(w http.ResponseWriter, r *http.Request) (run.SystemUse, bool) {
+	if object, wish := wishOf(r); object != "" && len(wish.Functions) > 0 {
+		id, ok := s.ownDraft(w, r, object)
+		if !ok {
+			return run.SystemUse{}, false
+		}
+		if s.Systems == nil {
+			writeErrCode(w, http.StatusNotImplemented, "off", "connections to systems are off in this core")
+			return run.SystemUse{}, false
+		}
+		u, err := s.Engine.WishedSystem(r.Context(), id, wish)
+		if err != nil {
+			s.connectErr(w, err)
+			return u, false
+		}
+		return u, true
+	}
 	uses, ok := s.systemUses(w, r)
 	if !ok {
 		return run.SystemUse{}, false
@@ -87,6 +109,39 @@ func (s *Server) systemUse(w http.ResponseWriter, r *http.Request) (run.SystemUs
 	}
 	writeErrCode(w, http.StatusNotFound, "system_unknown", "the agent uses no system "+name+" of this installation")
 	return run.SystemUse{}, false
+}
+
+// wishOf is the draft of a request and what is asked of the system for it.
+func wishOf(r *http.Request) (string, run.SystemWish) {
+	q := r.URL.Query()
+	wish := run.SystemWish{System: chi.URLParam(r, "system"), Scenario: q.Get("scenario")}
+	for _, f := range strings.Split(q.Get("functions"), ",") {
+		if f = strings.TrimSpace(f); f != "" {
+			wish.Functions = append(wish.Functions, f)
+		}
+	}
+	return q.Get("object"), wish
+}
+
+// connectErr answers why a system cannot be written into a draft.
+func (s *Server) connectErr(w http.ResponseWriter, err error) {
+	var ce *run.ConnectError
+	if !errors.As(err, &ce) {
+		s.accessErr(w, err)
+		return
+	}
+	status := http.StatusUnprocessableEntity
+	switch ce.Code {
+	case "system_unknown":
+		status = http.StatusNotFound
+	case "stale", "frozen":
+		status = http.StatusConflict
+	}
+	out := map[string]any{"code": ce.Code, "error": ce.Msg}
+	if ce.Scenarios != nil {
+		out["scenarios"] = ce.Scenarios
+	}
+	writeJSON(w, status, out)
 }
 
 // ownerOnly says whether the caller owns the agent of the use: a key and an agreement are of the owner, and
@@ -194,8 +249,43 @@ func (s *Server) agreeAgentSystem(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
 		return
 	}
+	if _, wish := wishOf(r); u.Placement != nil {
+		s.agreeAndPlace(w, r, u, wish, body.Digest, body.Functions)
+		return
+	}
 	it, err := s.Systems.Agree(r.Context(), actor(r.Context()), u, body.Digest, body.Functions)
 	s.systemAnswer(w, it, err)
+}
+
+// agreeAndPlace writes the system into the draft with the word of its owner: both or neither.
+func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.SystemUse, wish run.SystemWish, digest string, choices map[string]accesses.Choice) {
+	placed := run.SystemPlaced{}
+	for _, n := range wish.Functions {
+		c, ok := choices[n]
+		if !ok {
+			writeErrCode(w, http.StatusUnprocessableEntity, "invalid", n+" is asked for and not agreed to")
+			return
+		}
+		if len(c.When) > 1000 {
+			writeErrCode(w, http.StatusUnprocessableEntity, "invalid", n+": when is longer than 1000 bytes")
+			return
+		}
+		if c.Mode == integration.ModeAuto {
+			placed.Auto = true
+		}
+		if c.When != "" {
+			placed.When = c.When
+		}
+	}
+	it, err := s.Systems.AgreeAnd(r.Context(), actor(r.Context()), u, digest, choices, func(ctx context.Context, tx pgx.Tx, schemas map[string]json.RawMessage) error {
+		placed.Schemas = schemas
+		return s.Engine.PlaceSystem(ctx, tx, u.Object, wish, placed, actor(ctx).Name)
+	})
+	if err != nil {
+		s.connectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
 }
 
 // checkAgentSystem proves the kept key again.

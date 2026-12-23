@@ -768,10 +768,15 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	connects := slices.Contains(r.Scn.Tools, BuiltinConnect)
 	if connects {
-		// a draft that makes no package yet has nothing to connect: offered the tool, a model calls it in vain
+		// a draft that makes no package yet has only the systems of the installation to connect: without any,
+		// offered the tool, a model calls it in vain
 		var broken *trialFailure
 		if _, _, _, err := e.connectionsOf(ctx, r); errors.As(err, &broken) {
-			connects = false
+			open, err := e.Systems(ctx)
+			if err != nil {
+				return outcome{}, err
+			}
+			connects = e.systems != nil && len(open) > 0
 		} else if err != nil {
 			return outcome{}, err
 		}

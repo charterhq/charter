@@ -1,0 +1,320 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/draft"
+	"github.com/charterhq/charter/internal/integration"
+)
+
+// A system of the catalog is connected to a draft before the package names it (spec 030): the card works on the
+// package as it would be, held in memory, and the word of the owner writes it, in one transaction with what they
+// agreed to. No model writes the declaration.
+
+// Placement is where the core writes a connection in the package of a draft.
+type Placement struct {
+	Scenario string `json:"scenario"`
+	// Replaces is the action the scenario has now and loses: one scenario makes one change.
+	Replaces string `json:"replaces,omitempty"`
+	// Files are those that change; empty – the package has it all.
+	Files []string `json:"files"`
+}
+
+// ConnectError says why a system cannot be written into a draft.
+type ConnectError struct {
+	Code, Msg string
+	// Scenarios are those to choose from (scenario_required).
+	Scenarios []string
+}
+
+func (e *ConnectError) Error() string { return e.Msg }
+
+func noConnect(code, format string, args ...any) *ConnectError {
+	return &ConnectError{Code: code, Msg: fmt.Sprintf(format, args...)}
+}
+
+// SystemWish is what is asked for in the card: functions of a system and the scenario they go to, "" – the only one.
+type SystemWish struct {
+	System, Scenario string
+	Functions        []string
+}
+
+// SystemPlaced is what the owner chose of a change: when the agent makes it, whether by itself, and its arguments
+// as the system showed them.
+type SystemPlaced struct {
+	When    string
+	Auto    bool
+	Schemas map[string]json.RawMessage
+}
+
+// anyArguments stand for the arguments of a function until the key lets the system show them.
+var anyArguments = json.RawMessage(`{"type":"object"}`)
+
+// WishedSystem is the use of a system by the draft of an object as it would be with the wish in it. A draft that
+// makes no package yet has no place for it: the key and the agreement are kept, the package comes later.
+func (e *Engine) WishedSystem(ctx context.Context, object uuid.UUID, wish SystemWish) (SystemUse, error) {
+	use := SystemUse{Object: object, System: wish.System}
+	y, err := e.catalogSystem(ctx, wish.System)
+	if err != nil {
+		return use, err
+	}
+	o, err := e.loadObject(ctx, e.pool, object.String(), false)
+	if err != nil {
+		return use, err
+	}
+	w, err := e.workOf(ctx, e.pool, object)
+	if err != nil {
+		return use, err
+	}
+	if use.Owner = o.CreatedAccount; use.Owner == uuid.Nil {
+		return use, noConnect("no_owner", "the draft has no account of its creator")
+	}
+	if w.link == nil {
+		if _, _, err := split(y, wish.Functions); err != nil {
+			return use, err
+		}
+		use.Functions = slices.Clone(wish.Functions)
+		slices.Sort(use.Functions)
+		return use, nil
+	}
+	use.Agent, use.Live = w.link.Agent, true
+	files, place, err := e.place(ctx, o, w, y, wish, SystemPlaced{})
+	if err != nil {
+		return use, err
+	}
+	whole, err := w.whole(files)
+	if err != nil {
+		return use, err
+	}
+	stored, err := e.pkgs.Compiled(ctx, whole, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: use.Owner, Base: w.link.Base, BaseAgent: w.link.Agent, BaseFiles: w.base}, false)
+	if err != nil {
+		return use, invalidDraft(err)
+	}
+	uses, err := e.systemUses(ctx, use, stored)
+	if err != nil {
+		return use, err
+	}
+	i := slices.IndexFunc(uses, func(u SystemUse) bool { return u.System == wish.System })
+	if i < 0 {
+		return use, noConnect("nothing_chosen", "choose what the agent does in %s", y.Title)
+	}
+	uses[i].Placement = place
+	return uses[i], nil
+}
+
+// PlaceSystem writes the wish of the owner into the files of the draft. It is called in the transaction of their
+// agreement, before the registry is locked: agents, agent_drafts, objects come first.
+func (e *Engine) PlaceSystem(ctx context.Context, tx pgx.Tx, object uuid.UUID, wish SystemWish, placed SystemPlaced, by string) error {
+	y, err := e.catalogSystem(ctx, wish.System)
+	if err != nil {
+		return err
+	}
+	link, err := linkOf(ctx, tx, object)
+	if err != nil {
+		return err
+	}
+	if link == nil {
+		return nil // no package yet: who writes it finds the agreement
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 AND org_id = charter_org() FOR UPDATE`, link.Agent); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agent_drafts WHERE object_id = $1 FOR UPDATE`, object); err != nil {
+		return err
+	}
+	o, err := e.loadObject(ctx, tx, object.String(), true)
+	if err != nil {
+		return err
+	}
+	w, err := e.workOf(ctx, tx, object)
+	if err != nil {
+		return err
+	}
+	if w.link == nil || o.ArchivedAt != nil {
+		return noConnect("stale", "the draft is published or archived by now: open the agent")
+	}
+	before := changesOf(o)
+	files, place, err := e.place(ctx, o, w, y, wish, placed)
+	if err != nil || len(place.Files) == 0 {
+		return err
+	}
+	if o.frozen() {
+		// a change opens the draft again as a message does
+		i := slices.IndexFunc(o.Spec.Transitions, func(t TransitionView) bool { return t.From == o.Stage && t.On == "message" && t.Action == "" })
+		if i < 0 {
+			return noConnect("frozen", "the draft is closed at this stage")
+		}
+		if err := e.moveObject(ctx, tx, o.ID, o.Spec.Transitions[i], audit.Actor{Name: by, Kind: audit.KindSystem}); err != nil {
+			return err
+		}
+		if o, err = e.loadObject(ctx, tx, object.String(), true); err != nil {
+			return err
+		}
+	}
+	field := ""
+	for _, f := range o.Fields {
+		if f.Files {
+			field = f.Name
+			break
+		}
+	}
+	state, changed := maps.Clone(o.State), []string{}
+	list := []any{}
+	for _, it := range items(state[field]) {
+		list = append(list, maps.Clone(it))
+	}
+	for _, f := range files {
+		if slices.ContainsFunc(before, func(b PublishFile) bool { return b.Path == f.Path && b.Content == f.Content && b.Deleted == f.Deleted }) {
+			continue
+		}
+		i := slices.IndexFunc(list, func(it any) bool { return it.(map[string]any)["path"] == f.Path })
+		if i < 0 {
+			list = append(list, map[string]any{"id": f.Path, "path": f.Path})
+			i = len(list) - 1
+		}
+		it := list[i].(map[string]any)
+		it["content"] = f.Content
+		changed = append(changed, field+"/"+fmt.Sprint(it["id"]))
+	}
+	state[field] = list
+	if err := e.saveState(ctx, tx, o, state, changed, FieldSource{Source: "person", By: by}, nil); err != nil {
+		return invalidDraft(err)
+	}
+	return nil
+}
+
+// place puts the wish into the files of a draft: its changes with the new ones among them.
+func (e *Engine) place(ctx context.Context, o objectRow, w draftWork, y *integration.System, wish SystemWish, placed SystemPlaced) ([]PublishFile, *Placement, error) {
+	reads, change, err := split(y, wish.Functions)
+	if err != nil {
+		return nil, nil, err
+	}
+	changes := changesOf(o)
+	// the files as they are written: the number of the next version is not among the changes
+	files, err := draft.Merge(w.base, changes)
+	if err != nil {
+		return nil, nil, noConnect("invalid_draft", "%s", err)
+	}
+	if e.pkgs == nil {
+		return nil, nil, ErrPublishOff
+	}
+	stored, err := e.pkgs.Compiled(ctx, files, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount, Base: w.link.Base, BaseAgent: w.link.Agent, BaseFiles: w.base}, false)
+	if err != nil {
+		return nil, nil, invalidDraft(err)
+	}
+	var p struct {
+		Scenarios map[string]Scenario `json:"scenarios"`
+	}
+	if err := json.Unmarshal(stored, &p); err != nil {
+		return nil, nil, err
+	}
+	name, err := scenarioFor(p.Scenarios, wish)
+	if err != nil {
+		return nil, nil, err
+	}
+	at := &Placement{Scenario: name, Files: []string{}}
+	if len(wish.Functions) == 0 {
+		return changes, at, nil // what the draft uses already
+	}
+	c := draft.Connection{System: y.Name, Scenario: name, Reads: reads, Change: change, When: strings.TrimSpace(placed.When), Auto: placed.Auto}
+	if change != "" {
+		if was := p.Scenarios[name].Action; was != "" && was != y.Name+"."+change {
+			at.Replaces = was
+		}
+		if c.Arguments = placed.Schemas[change]; len(c.Arguments) == 0 {
+			c.Arguments = anyArguments
+		}
+	}
+	news, err := draft.Connect(files, c)
+	if errors.Is(err, draft.ErrUnsupported) {
+		return nil, nil, noConnect("write_unsupported", "%s", err)
+	} else if err != nil {
+		return nil, nil, noConnect("invalid_draft", "%s", err)
+	}
+	out := slices.Clone(changes)
+	for _, f := range news {
+		at.Files = append(at.Files, f.Path)
+		if i := slices.IndexFunc(out, func(c PublishFile) bool { return c.Path == f.Path }); i >= 0 {
+			out[i] = f
+		} else {
+			out = append(out, f)
+		}
+	}
+	return out, at, nil
+}
+
+// catalogSystem is a system of the installation: one the package describes itself is asked for by what it declares,
+// else a text of somebody else could name an address as a system people know.
+func (e *Engine) catalogSystem(ctx context.Context, name string) (*integration.System, error) {
+	all, err := e.Systems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	names := []string{}
+	for _, y := range all {
+		if y.Name == name {
+			return y, nil
+		}
+		names = append(names, y.Name)
+	}
+	return nil, noConnect("system_unknown", "the installation has no system %q; it has: %s", name, strings.Join(names, ", "))
+}
+
+// split sorts the functions of a wish into those that read and the one that changes.
+func split(y *integration.System, functions []string) (reads []string, change string, err error) {
+	for _, n := range functions {
+		f, ok := y.Functions[n]
+		switch {
+		case !ok:
+			return nil, "", noConnect("function_unknown", "%s has no function %q; it has: %s", y.Name, n, strings.Join(y.FunctionNames(), ", "))
+		case f.Effect == integration.EffectRead:
+			if !slices.Contains(reads, n) {
+				reads = append(reads, n)
+			}
+		case change != "" && change != n:
+			return nil, "", noConnect("one_change", "one scenario makes one change for now: choose %s or %s", change, n)
+		default:
+			change = n
+		}
+	}
+	return reads, change, nil
+}
+
+func scenarioFor(all map[string]Scenario, wish SystemWish) (string, error) {
+	names := []string{}
+	for _, n := range sortedNames(all) {
+		if all[n].Transition == nil {
+			names = append(names, n)
+		}
+	}
+	switch {
+	case slices.Contains(names, wish.Scenario):
+		return wish.Scenario, nil
+	case wish.Scenario == "" && len(names) == 1:
+		return names[0], nil
+	}
+	return "", &ConnectError{Code: "scenario_required", Msg: "say which scenario of the agent does it: " + strings.Join(names, ", "), Scenarios: names}
+}
+
+// invalidDraft is an error of a check of the package as people see it; any other error stays.
+func invalidDraft(err error) error {
+	var pe *PublishError
+	var ie *InvalidError
+	switch {
+	case errors.As(err, &pe):
+		return noConnect("invalid_draft", "the package of the draft has problems: %s", pe.Error())
+	case errors.As(err, &ie):
+		return noConnect("invalid_draft", "the package of the draft has problems: %s", strings.Join(ie.Problems, "; "))
+	}
+	return err
+}

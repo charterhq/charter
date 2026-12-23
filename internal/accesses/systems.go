@@ -66,6 +66,8 @@ type SystemItem struct {
 	Name  string `json:"name"`
 	Title string `json:"title"`
 	State string `json:"state"`
+	// Placement is where the core writes the system in the draft when the owner agrees; nil – the package names it.
+	Placement *run.Placement `json:"placement,omitempty"`
 	// Stopped is why people stopped the system here: nothing goes there, whatever the state says.
 	Stopped   *string  `json:"stopped,omitempty"`
 	ActsAs    string   `json:"acts_as,omitempty"`
@@ -112,6 +114,8 @@ type Choice struct {
 	Mode string `json:"mode"`
 	// Recipient is the only one who gets the messages of the function; a mode without asking needs one.
 	Recipient string `json:"recipient"`
+	// When is when the agent makes the change: it goes into the package and not into the agreement.
+	When string `json:"when,omitempty"`
 }
 
 // connectionRow is a connection as the base has it.
@@ -270,7 +274,7 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 }
 
 func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
-	it := SystemItem{Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
+	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
 		Functions: []SystemFunction{}, SharedWithLive: t.Live}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
@@ -353,7 +357,11 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 			fns = append(fns, fn{n, d, y.Functions[n].Effect, y.AutoAllowed(n), t.Origins[n]})
 		}
 	}
-	b, _ := json.Marshal([]any{address, keyRev, fns})
+	shown := []any{address, keyRev, fns}
+	if t.Placement != nil {
+		shown = append(shown, t.Placement) // where it is written and what it takes the place of
+	}
+	b, _ := json.Marshal(shown)
 	sum := sha256.Sum256(b)
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
@@ -469,11 +477,17 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 
 // begin starts a change of a connection. The agent is locked first, as its transfer and its grants do, then the
 // state of the registry, as an apply does: whoever changes either waits, and nobody waits in a circle. A
-// connection of an agent is of its owner of now.
-func (s *Systems) begin(ctx context.Context, t SystemTarget) (pgx.Tx, error) {
+// connection of an agent is of its owner of now. first is done before those locks: what takes the draft too.
+func (s *Systems) begin(ctx context.Context, t SystemTarget, first ...func(pgx.Tx) error) (pgx.Tx, error) {
 	tx, err := s.Pool.Begin(ctx)
 	if err != nil {
 		return nil, err
+	}
+	for _, f := range first {
+		if err := f(tx); err != nil {
+			_ = tx.Rollback(ctx)
+			return nil, err
+		}
 	}
 	if !ofDraft(t) {
 		var owner uuid.UUID
@@ -759,6 +773,13 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 // what they were shown; the server is asked again, and an agreement is never to something they did not see.
 // Functions left out are not agreed to.
 func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, digest string, choices map[string]Choice) (SystemItem, error) {
+	return s.AgreeAnd(ctx, by, t, digest, choices, nil)
+}
+
+// AgreeAnd is Agree with something done in the same transaction, both or neither: with is given the arguments of
+// the functions as the system shows them.
+func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, digest string, choices map[string]Choice,
+	with func(ctx context.Context, tx pgx.Tx, schemas map[string]json.RawMessage) error) (SystemItem, error) {
 	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
@@ -830,7 +851,15 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 		}
 		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: d.InputSchema}
 	}
-	tx, err := s.begin(ctx, t)
+	var first []func(pgx.Tx) error
+	if with != nil {
+		shown := map[string]json.RawMessage{}
+		for n, d := range schemas {
+			shown[n] = d.Schema
+		}
+		first = append(first, func(tx pgx.Tx) error { return with(ctx, tx, shown) })
+	}
+	tx, err := s.begin(ctx, t, first...)
 	if err != nil {
 		return SystemItem{}, err
 	}
