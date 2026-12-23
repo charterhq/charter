@@ -16,7 +16,7 @@ import (
 
 // The core of an earlier release (CHARTER_NEIGHBOR_AGENTD, a binary) and this one work side by side on one database,
 // as they do while one replaces the other: both take events and end them, a person stays logged in, a stop at one
-// holds at the other, and what this core gives back in the middle of a step the earlier one ends without a repeated
+// holds at the other, and what one gives back in the middle of a step the other ends without a repeated
 // change. .github/neighbor.sh builds the binary.
 func TestNeighbor(t *testing.T) {
 	earlier := os.Getenv("CHARTER_NEIGHBOR_AGENTD")
@@ -131,30 +131,40 @@ func TestNeighbor(t *testing.T) {
 		t.Fatalf("%d runs suspended, want 2", n)
 	}
 
-	// this core leaves in the middle of its steps, the earlier one ends them
-	for round := 1; ; round++ {
-		for range 6 {
-			send(now)
-		}
-		time.Sleep(700 * time.Millisecond)
-		_ = now.cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case err := <-now.done:
-			if err != nil {
-				t.Fatalf("this core ended with %v:\n%s", err, now.text())
+	// one core leaves in the middle of its steps, the other ends them
+	leaves := func(c *coreProcess, again func() *coreProcess) *coreProcess {
+		t.Helper()
+		handed := `SELECT count(*) FROM journal_events WHERE kind = 'run.handed_over'`
+		for round := 1; ; round++ {
+			before := count(handed)
+			for range 6 {
+				send(c)
 			}
-		case <-time.After(70 * time.Second):
-			t.Fatalf("this core does not end:\n%s", now.text())
+			time.Sleep(700 * time.Millisecond)
+			_ = c.cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case err := <-c.done:
+				if err != nil {
+					t.Fatalf("a core ended with %v:\n%s", err, c.text())
+				}
+			case <-time.After(70 * time.Second):
+				t.Fatalf("a core does not end:\n%s", c.text())
+			}
+			good("given to the other core")
+			if count(handed) > before {
+				return again()
+			}
+			if round == 5 {
+				t.Fatal("no step was handed over: the test did not see what it is for")
+			}
+			c = again()
 		}
-		good("given to the earlier core")
-		if count(`SELECT count(*) FROM journal_events WHERE kind = 'run.handed_over'`) > 0 {
-			break
-		}
-		if round == 5 {
-			t.Fatal("no step was handed over: the test did not see what it is for")
-		}
-		now = startCore(t, bin, env...)
 	}
+	startOld := func() *coreProcess { return startCoreAt(t, "/healthz", earlier, env...) }
+	if old.ready() { // 0.33.0 knows no /readyz and cuts its steps when it stops
+		old = leaves(old, startOld)
+	}
+	leaves(now, func() *coreProcess { return startCore(t, bin, env...) })
 	send(old)
-	good("the earlier core alone")
+	good("the earlier core after it")
 }
