@@ -34,6 +34,19 @@ func CheckPath(s string) error {
 	return err
 }
 
+// Select is the one value of a path in a document of encoding/json; false when there is none or more.
+func Select(doc any, path string) (any, bool) {
+	p, err := parse(path)
+	if err != nil {
+		return nil, false
+	}
+	found := p.Select(doc)
+	if len(found) != 1 || found[0] == nil {
+		return nil, false
+	}
+	return found[0], true
+}
+
 func refused(canonical string) string {
 	depth := 0
 	var quote byte

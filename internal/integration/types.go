@@ -8,6 +8,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/access"
 )
 
@@ -195,6 +197,11 @@ type Snapshot struct {
 	Owners Owners
 	// IntegrationAccesses are the accesses owners of agents entered, by agent and integration.
 	IntegrationAccesses map[string]*IntegrationAccess
+	// Systems are the systems of the file; SystemOrgs the addresses of organizations, to tell which one is open
+	// to whom; SystemConnections what owners connected, by agent and system.
+	Systems           map[string]*System
+	SystemOrgs        map[uuid.UUID]string
+	SystemConnections map[string]*SystemConnection
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string
@@ -206,8 +213,10 @@ type Snapshot struct {
 
 type accessKey struct{ agent, ref, function string }
 
-// Empty says the registry has no servers and no pools of script runners: the tools port is off.
-func (s *Snapshot) Empty() bool { return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0) }
+// Empty says the registry has no servers, no systems and no pools of script runners: the tools port is off.
+func (s *Snapshot) Empty() bool {
+	return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0 && len(s.Systems) == 0)
+}
 
 // index builds the lookups of a snapshot.
 func (s *Snapshot) index() *Snapshot {

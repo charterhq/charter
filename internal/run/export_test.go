@@ -2,6 +2,7 @@ package run
 
 import (
 	"context"
+	"encoding/json"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,3 +52,8 @@ func InAgentOrg(pool *pgxpool.Pool, ctx context.Context, agent, connection strin
 
 // CatalogText is the catalog as the model reads it.
 func CatalogText(c Catalog) string { return catalogText(c) }
+
+// HandSystems gives the connections of a draft to the agent it was published as.
+func HandSystems(ctx context.Context, e *Engine, tx pgx.Tx, object uuid.UUID, result json.RawMessage) error {
+	return e.handSystems(ctx, tx, object, result)
+}

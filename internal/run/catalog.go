@@ -69,6 +69,8 @@ type CatalogFunction struct {
 	Auto bool `json:"auto_allowed"`
 	// Recipient: it is a message, the owner names who gets it.
 	Recipient bool `json:"needs_recipient"`
+	// Args are its arguments and what goes there, when the installation names them.
+	Args map[string]string `json:"args,omitempty"`
 }
 
 // Systems are the systems open to the organization of ctx.
@@ -85,7 +87,7 @@ func CatalogSystems(systems []*integration.System) []CatalogSystem {
 			f := s.Functions[n]
 			ok, why := s.Allowed(n)
 			c.Functions = append(c.Functions, CatalogFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, Allowed: ok, Reason: why,
-				Auto: s.AutoAllowed(n), Recipient: f.Recipient != nil})
+				Auto: s.AutoAllowed(n), Recipient: f.Recipient != nil, Args: f.Args})
 		}
 		out = append(out, c)
 	}
@@ -312,6 +314,16 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 				s.WriteString("changes; waits for a person, or acts on its own when the owner says so\n")
 			default:
 				s.WriteString("changes; always waits for a person\n")
+			}
+			if f.Allowed && len(f.Args) > 0 {
+				names := make([]string, 0, len(f.Args))
+				for n := range f.Args {
+					names = append(names, n)
+				}
+				sort.Strings(names)
+				for _, n := range names {
+					fmt.Fprintf(s, "  - `%s` – %s\n", n, f.Args[n])
+				}
 			}
 		}
 	}

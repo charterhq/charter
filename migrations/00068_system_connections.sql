@@ -1,0 +1,39 @@
+-- +goose Up
+-- Connections of agents to systems of the installation: the address and the key of the owner, and what they
+-- agreed the agent may do there. The key is in secret_values as sys-<id>-<field>. A connection belongs to an
+-- agent and its owner, never to the server of the system. The agent may not exist yet: its draft is object_id,
+-- and the name follows the draft until it is published.
+CREATE TABLE system_connections (
+    id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+    org_id        uuid NOT NULL DEFAULT charter_org(),
+    agent         text NOT NULL,
+    object_id     uuid,
+    system        text NOT NULL,
+    owner_account uuid NOT NULL REFERENCES accounts (id),
+    address       text NOT NULL DEFAULT '',      -- one of the addresses the platform names, '' without any
+    fields        jsonb NOT NULL DEFAULT '{}',   -- the fields that are no secret
+    key_rev       int NOT NULL DEFAULT 1,        -- +1 with every key: a session of an old key is closed
+    acts_as       text NOT NULL DEFAULT '',      -- whose key it is, when the system tells
+    -- revoked: the key and the agreement are gone, and the agent does not go back to an access of the file
+    state         text NOT NULL CHECK (state IN ('ok', 'refused', 'revoked')),
+    check_reason  text NOT NULL DEFAULT '',
+    checked_at    timestamptz,
+    functions     jsonb NOT NULL DEFAULT '{}',   -- what is agreed, by function: digest, effect, mode, who and when
+    schemas       jsonb NOT NULL DEFAULT '{}',   -- what the model sees of a function: as it was when agreed
+    draft         jsonb,                         -- what is agreed for the draft of a published agent
+    seen          jsonb NOT NULL DEFAULT '{}',   -- the digests the server showed last, by function
+    seen_at       timestamptz,
+    set_by        uuid NOT NULL REFERENCES accounts (id),
+    set_at        timestamptz NOT NULL DEFAULT now(),
+    UNIQUE (org_id, agent, system)
+);
+CREATE INDEX system_connections_system_idx ON system_connections (system);
+CREATE INDEX system_connections_object_idx ON system_connections (object_id) WHERE object_id IS NOT NULL;
+ALTER TABLE system_connections ENABLE ROW LEVEL SECURITY;
+ALTER TABLE system_connections FORCE ROW LEVEL SECURITY;
+CREATE POLICY system_connections_org ON system_connections FOR ALL
+    USING ((SELECT charter_system()) OR org_id = (SELECT charter_org()))
+    WITH CHECK ((SELECT charter_system()) OR org_id = (SELECT charter_org()));
+
+-- +goose Down
+DROP TABLE system_connections;

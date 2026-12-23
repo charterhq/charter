@@ -25,6 +25,7 @@ var allowed = map[string][]string{
 		"internal/account/account.go",    // Installation: the platform role and its row of the audit log
 		"internal/api/auth.go",           // Login: the caller of a request and a login, before an organization
 		"internal/entitlement/orgs.go",   // Startup: the limits of every organization
+		"internal/accesses/systems.go",   // Installation: whether another owner of the installation has a system that takes one
 		"internal/integration/live.go",   // Startup: the registry with the accesses of every organization
 		"internal/integration/status.go", // Work: the checks of the registry
 		"internal/secret/db.go",          // Installation: values of the installation and of the organization

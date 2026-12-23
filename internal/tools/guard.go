@@ -38,6 +38,12 @@ type Config struct {
 	Masker *secret.Set
 	// Backends builds a client of a server.
 	Backends BackendFactory
+	// Systems builds a client of the server of a system with the headers of one connection.
+	Systems SystemFactory
+	// Connections reads and writes what the guard learns of a connection; nil – no systems here.
+	Connections Connections
+	// Budget counts the calls of a connection; nil – no bound.
+	Budget Budget
 	// Started keeps the calls with side effects of the model loop; nil keeps none (tests without a base).
 	Started StartedStore
 	Log     *slog.Logger
@@ -52,6 +58,7 @@ type Guard struct {
 	bk    backends
 	lists listCache
 	seen  seen
+	sys   systemClients
 
 	evMu   sync.Mutex
 	events Events
@@ -68,7 +75,7 @@ func New(cfg Config) *Guard {
 		cfg.Now = time.Now
 	}
 	return &Guard{cfg: cfg, bk: backends{byNm: map[string]backendEntry{}}, lists: listCache{m: map[listKey]listEntry{}},
-		seen: seen{runs: map[string]*attemptKeys{}}}
+		seen: seen{runs: map[string]*attemptKeys{}}, sys: systemClients{byID: map[string]*systemClient{}}}
 }
 
 func (g *Guard) now() time.Time                            { return g.cfg.Now() }
@@ -226,6 +233,9 @@ func (g *Guard) ActsInShadow(ctx context.Context, s driver.ToolScope, tool strin
 		return false
 	}
 	ref, fn := integration.SplitTool(tool)
+	if g.bySystem(ctx, g.snapshot(), s, ref, fn) {
+		return false // a change of a connection waits for the live mode
+	}
 	v := g.snapshot().Visible(keyOf(ctx, s), ref, fn, path(s))
 	return v.Reason == "" && v.Grant != nil && v.Grant.InShadow
 }
@@ -244,6 +254,10 @@ func (g *Guard) Check(ctx context.Context, s driver.ToolScope, tool string) erro
 		return nc
 	}
 	snap := g.snapshot()
+	if ref, fn := integration.SplitTool(tool); g.bySystem(ctx, snap, s, ref, fn) {
+		_, _, err := g.decideSystem(ctx, snap, s, tool)
+		return err
+	}
 	d, err := g.decide(ctx, snap, s, tool, false)
 	if err != nil {
 		return err
@@ -264,6 +278,9 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	}
 	if nc := g.NotConfigured(); nc != nil {
 		return nil, nc
+	}
+	if ref, fn := integration.SplitTool(tool); g.bySystem(ctx, g.snapshot(), s, ref, fn) {
+		return g.callSystem(ctx, s, tool, args)
 	}
 	if s.Via == driver.ViaAction {
 		// an action runs on the registry of now: a revoked access must not slip through a stale snapshot

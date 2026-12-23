@@ -112,6 +112,7 @@ func TestSystemsRefused(t *testing.T) {
 		{"a read that is undone", `"Read an issue", effect: read`, `"Read an issue", effect: read, undo: true`, ".functions.get_issue"},
 		{"every function", "get_issue:", `"*":`, ".functions.*"},
 		{"target and recipient", "target: issue_key", "target: issue_key, recipient: {arg: to}", ".functions.assign_issue"},
+		{"target not an argument", "target: issue_key,", "target: issue_key, args: {assignee: who},", ".functions.assign_issue.target"},
 		{"organization", "    auto: true\n", "    auto: true\n    orgs: [Beta Team]\n", ".orgs[0]"},
 	} {
 		if !strings.Contains(tracker, tc.from) {

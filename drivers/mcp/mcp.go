@@ -29,6 +29,11 @@ type BackendConfig struct {
 	// Header gives the key header of a request of an agent (empty agent: the shared key): its name,
 	// value and the origin it may go to. A name "" sends no key.
 	Header func(ctx context.Context, agent string) (name, value, origin string, err error)
+	// Headers are every header of a request instead of Header and the origin they may go to: the key of one
+	// connection, the same as long as the client lives. With it a call with side effects that left counts as
+	// made whatever the server answered: a refusal of the key or a redirect is no proof that nothing was done.
+	Headers map[string]string
+	Origin  string
 	// HTTP is the base client; its transport carries the requests.
 	HTTP    *http.Client
 	Version string
@@ -77,7 +82,7 @@ func (b *Backend) session(ctx context.Context, agent string) (*sdk.ClientSession
 		base = http.DefaultTransport
 	}
 	hc := *b.cfg.HTTP
-	hc.Transport = keyed{base: base, agent: agent, header: b.cfg.Header}
+	hc.Transport = keyed{base: base, agent: agent, header: b.cfg.Header, headers: b.cfg.Headers, bound: b.cfg.Origin}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
 	client := sdk.NewClient(&sdk.Implementation{Name: "charter", Version: b.cfg.Version}, nil)
 	cs, err := client.Connect(ctx, &sdk.StreamableClientTransport{
@@ -255,7 +260,7 @@ func (b *Backend) Call(ctx context.Context, agent, function string, args json.Ra
 	var res *sdk.CallToolResult
 	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
 		var err error
-		res, err = cs.CallTool(ctx, &sdk.CallToolParams{Name: function, Arguments: a})
+		res, err = cs.CallTool(b.calling(ctx), &sdk.CallToolParams{Name: function, Arguments: a})
 		return err
 	})
 	if we, ok := serverError(err); ok {
@@ -281,6 +286,16 @@ func (b *Backend) Call(ctx context.Context, agent, function string, args json.Ra
 	}
 	out, _ := json.Marshal(clip(text, b.cfg.MaxResultBytes))
 	return out, nil
+}
+
+// callKey marks the context of a call that must not be told as not sent once it left.
+type callKey struct{}
+
+func (b *Backend) calling(ctx context.Context) context.Context {
+	if b.cfg.Headers == nil || !driver.IsAtMostOnce(ctx) {
+		return ctx
+	}
+	return context.WithValue(ctx, callKey{}, true)
 }
 
 // Close ends all sessions.

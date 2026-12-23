@@ -317,6 +317,14 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'acc-' || id || '-%' FROM gone)`, agent); err != nil {
 		return err
 	}
+	// connections to systems too. The row stays, revoked: without it the agent would go on by an access the
+	// platform gave it in the file, and the new owner has not agreed to that
+	if _, err := tx.Exec(ctx, `
+		WITH gone AS (UPDATE system_connections SET state = 'revoked', owner_account = $2, functions = '{}', schemas = '{}', draft = NULL,
+		    fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE agent = $1 AND org_id = charter_org() RETURNING id::text)
+		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone)`, agent, to); err != nil {
+		return err
+	}
 	// the webhooks go on, or the systems that send events would stop: the new owner is told to change the keys
 	if _, err := tx.Exec(ctx, `UPDATE webhooks SET transferred_at = now() WHERE agent = $1 AND org_id = charter_org() AND key_mode IS NOT NULL`, agent); err != nil {
 		return err

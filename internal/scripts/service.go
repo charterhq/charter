@@ -22,6 +22,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/budget"
 	"github.com/charterhq/charter/internal/config"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -59,9 +60,10 @@ type Service struct {
 	httpClient *http.Client
 	// AccessRate is CHARTER_ACCESS_RATE: requests an hour of one access of an integration (spec 019).
 	AccessRate int
+	// Budget counts them; nil – the service makes its own. Whoever makes it runs it.
+	Budget     *budget.Budget
 	guards     map[string]*http.Client // clients of integrations by the policy of the installation
 	budgetOnce sync.Once
-	budgets    *accessBudget
 
 	mu      sync.Mutex
 	waiters map[string][]chan struct{} // by call id: done or cancel
@@ -84,7 +86,9 @@ func (s *Service) MaxArgs() int64 { return s.cfg.MaxArgs }
 func (s *Service) Start(ctx context.Context) {
 	go s.listen(ctx)
 	go s.cleanLoop(ctx)
-	go s.budgetLoop(ctx)
+	if s.Budget == nil {
+		go s.budget().Run(ctx)
+	}
 }
 
 func (s *Service) listen(ctx context.Context) {

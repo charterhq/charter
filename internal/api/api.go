@@ -92,6 +92,8 @@ type Server struct {
 	Settings *publish.Publisher
 	// Accesses keeps the accesses owners enter for integrations (spec 019); nil answers 501.
 	Accesses *accesses.Service
+	// Systems keeps the connections of agents to systems; nil – off.
+	Systems *accesses.Systems
 	// PublicURL is the address of the core outside (CHARTER_PUBLIC_URL): the addresses of webhooks start
 	// with it.
 	PublicURL string
@@ -216,6 +218,13 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/agents/{name}/settings", s.saveSettings)
 			r.With(s.orgActive).Post("/v1/agents/{name}/channels", s.sendPlaceCode)
 			r.With(s.orgActive).Post("/v1/agents/{name}/channels/confirm", s.confirmPlace)
+			// connections of agents to systems (spec 027)
+			r.Get("/v1/agents/{name}/systems", s.listAgentSystems)
+			r.Get("/v1/agents/{name}/systems/{system}", s.getAgentSystem)
+			r.With(s.orgActive).Put("/v1/agents/{name}/systems/{system}", s.putAgentSystem)
+			r.With(s.orgActive).Post("/v1/agents/{name}/systems/{system}/consent", s.agreeAgentSystem)
+			r.With(s.orgActive).Post("/v1/agents/{name}/systems/{system}/check", s.checkAgentSystem)
+			r.Delete("/v1/agents/{name}/systems/{system}", s.deleteAgentSystem)
 			// webhooks of agents (spec 026)
 			r.Get("/v1/agents/{name}/webhooks", s.listWebhooks)
 			r.Route("/v1/agents/{name}/webhooks/{connection}/{source}", func(r chi.Router) {

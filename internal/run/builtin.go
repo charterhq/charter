@@ -300,6 +300,9 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err := e.handWebhooks(ctx, tx, objectID, res); err != nil {
 			return err
 		}
+		if err := e.handSystems(ctx, tx, objectID, res); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET result = $2, called_at = coalesce(called_at, now()) WHERE id = $1`, d.ID, []byte(e.mask.In(ctx).JSON(res))); err != nil {
 			return err
 		}

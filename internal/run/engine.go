@@ -101,6 +101,8 @@ type Engine struct {
 
 	lookback time.Duration
 	loc      *time.Location
+	// systems tells the connections of agents to systems; nil – none here
+	systems SystemConnections
 
 	retentionDays     int
 	bodyRetentionDays int

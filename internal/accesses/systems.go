@@ -1,0 +1,741 @@
+package accesses
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+// Systems keeps the connections of agents to systems of the installation (spec 027): the key of the owner,
+// checked by a call before anything is kept, and what the owner agreed the agent may do there.
+type Systems struct {
+	Pool   *pgxpool.Pool
+	Values *secret.Values
+	// Store reads the keys that are kept already.
+	Store *secret.Store
+	Live  func() *integration.Snapshot
+	// Dial builds a client of the server of a system with the headers of a key.
+	Dial tools.SystemFactory
+	Mask func(context.Context, string) string
+	Sync func(ctx context.Context) error
+}
+
+// checkTimeout bounds the calls that prove a key: a person waits for them.
+const checkTimeout = 20 * time.Second
+
+// SystemTarget is a system a package uses and whose agent it is.
+type SystemTarget = run.SystemUse
+
+// States of a connection and of a function people and models see besides those of the base.
+const (
+	StateNoAccess     = "no_access"
+	StateNeedsConsent = "needs_consent"
+	StateChanged      = "changed"
+	StateForbidden    = "forbidden"
+)
+
+// SystemItem is a connection as its owner sees it: what is asked for and what is agreed. It names the system
+// and never the server behind it.
+type SystemItem struct {
+	Kind      string                    `json:"kind"`
+	Name      string                    `json:"name"`
+	Title     string                    `json:"title"`
+	State     string                    `json:"state"`
+	ActsAs    string                    `json:"acts_as,omitempty"`
+	Address   string                    `json:"address,omitempty"`
+	Addresses []string                  `json:"addresses"`
+	Hint      string                    `json:"hint,omitempty"`
+	Fields    []integration.SystemField `json:"fields"`
+	// SharedWithLive: the key is of the published agent too.
+	SharedWithLive bool `json:"shared_with_live,omitempty"`
+	// Digest is what the owner looks at: the agreement is to it and to nothing else.
+	Digest    string           `json:"digest,omitempty"`
+	CheckedAt *string          `json:"checked_at,omitempty"`
+	Functions []SystemFunction `json:"functions"`
+}
+
+// SystemFunction is a function the package asks for.
+type SystemFunction struct {
+	Name           string                       `json:"name"`
+	Title          string                       `json:"title"`
+	Effect         string                       `json:"effect"`
+	Undo           bool                         `json:"undo"`
+	State          string                       `json:"state"`
+	Reason         string                       `json:"reason,omitempty"`
+	Mode           string                       `json:"mode,omitempty"`
+	AutoAllowed    bool                         `json:"auto_allowed"`
+	NeedsRecipient bool                         `json:"needs_recipient,omitempty"`
+	Recipient      *integration.AgreedRecipient `json:"recipient,omitempty"`
+}
+
+// Choice is how the owner lets the agent make a change.
+type Choice struct {
+	Mode string `json:"mode"`
+}
+
+// connectionRow is a connection as the base has it.
+type connectionRow struct {
+	id, address, actsAs, state string
+	owner                      uuid.UUID
+	object                     *uuid.UUID
+	keyRev                     int
+	functions                  map[string]integration.Agreed
+	draft                      *draftAgreement
+	seen                       map[string]string
+	checked                    *time.Time
+}
+
+// draftAgreement is what the owner agreed to for the draft of an agent that works already.
+type draftAgreement struct {
+	Object    string                        `json:"object"`
+	Functions map[string]integration.Agreed `json:"functions"`
+	Schemas   map[string]modelSchema        `json:"schemas"`
+}
+
+// modelSchema is what the model sees of a function.
+type modelSchema struct {
+	Description string          `json:"description"`
+	Schema      json.RawMessage `json:"schema"`
+}
+
+// maxSchema bounds what is kept of one function.
+const maxSchema = 32 << 10
+
+func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bool) (*connectionRow, error) {
+	sql := `SELECT id::text, address, acts_as, state, owner_account, object_id, key_rev, functions, draft, seen, checked_at
+		FROM system_connections WHERE agent = $1 AND system = $2 AND org_id = charter_org()`
+	if lock {
+		sql += ` FOR UPDATE`
+	}
+	c := &connectionRow{}
+	err := q.QueryRow(ctx, sql, t.Agent, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.seen, &c.checked)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, nil
+	}
+	return c, err
+}
+
+type pgxQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// Follow lets the connections of a draft follow the name of its agent: nobody else has the name, and the agent
+// has no connection of its own there.
+func (s *Systems) Follow(ctx context.Context, object uuid.UUID, agent string) error {
+	if object == uuid.Nil {
+		return nil
+	}
+	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections c SET agent = $2 WHERE c.object_id = $1 AND c.agent <> $2 AND c.org_id = charter_org()
+		AND NOT EXISTS (SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id)
+		AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.name = $2 AND (a.org_id = charter_org() OR a.visible_to = 'installation') AND a.owner_id IS DISTINCT FROM c.owner_account)`,
+		object, agent)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.raise(ctx)
+}
+
+func (s *Systems) raise(ctx context.Context) error {
+	if _, err := s.Pool.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`); err != nil {
+		return err
+	}
+	s.synced(ctx)
+	return nil
+}
+
+func (s *Systems) synced(ctx context.Context) {
+	if s.Sync != nil {
+		_ = s.Sync(ctx)
+	}
+}
+
+// system is the system of the target, open to the organization, or a refusal.
+func (s *Systems) system(ctx context.Context, name string) (*integration.System, error) {
+	y := s.Live().SystemOf(access.AgentOf(ctx, ""), name)
+	if y == nil {
+		return nil, refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s for this organization", name)
+	}
+	return y, nil
+}
+
+// asked are the functions the target asks for, sorted: "*" is every open function to read.
+func asked(y *integration.System, t SystemTarget) []string {
+	var out []string
+	for _, f := range t.Functions {
+		if f != "*" {
+			out = append(out, f)
+			continue
+		}
+		for _, n := range y.FunctionNames() {
+			if ok, _ := y.Allowed(n); ok && y.Functions[n].Effect == integration.EffectRead {
+				out = append(out, n)
+			}
+		}
+	}
+	sort.Strings(out)
+	return slices.Compact(out)
+}
+
+// Item is the connection of the target as its owner sees it, without a call to the system.
+func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) {
+	y, err := s.system(ctx, t.System)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	c, err := s.row(ctx, s.Pool, t, false)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	return s.item(y, t, c), nil
+}
+
+func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
+	it := SystemItem{Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
+		Functions: []SystemFunction{}, SharedWithLive: t.Live}
+	mine := c != nil && c.owner == t.Owner
+	if mine {
+		it.State = c.state
+		if c.state != integration.ConnectionRevoked {
+			it.ActsAs, it.Address = c.actsAs, c.address
+			it.Digest = shownDigest(y, t, c.address, c.keyRev, c.seen)
+			if c.checked != nil {
+				at := c.checked.UTC().Format(time.RFC3339)
+				it.CheckedAt = &at
+			}
+		}
+	}
+	for _, n := range asked(y, t) {
+		f := y.Functions[n]
+		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n), NeedsRecipient: f.Recipient != nil}
+		if ok, why := y.Allowed(n); !ok {
+			v.State, v.Reason = StateForbidden, why
+		} else if mine {
+			if a, ok := c.agreed(t)[n]; ok && a.Effect == f.Effect {
+				v.State, v.Mode, v.Recipient = "ok", a.Mode, a.Recipient
+				if d, ok := c.seen[n]; ok && d != a.Digest {
+					v.State = StateChanged
+				}
+			}
+		}
+		it.Functions = append(it.Functions, v)
+	}
+	return it
+}
+
+// agreed is what is agreed for the target: for the draft of an agent that works, what is in force and what
+// was agreed for the draft over it.
+func (c *connectionRow) agreed(t SystemTarget) map[string]integration.Agreed {
+	if !t.Live || t.Object == uuid.Nil || c.draft == nil || c.draft.Object != t.Object.String() {
+		return c.functions
+	}
+	out := map[string]integration.Agreed{}
+	for n, a := range c.functions {
+		out[n] = a
+	}
+	for n, a := range c.draft.Functions {
+		out[n] = a
+	}
+	return out
+}
+
+// Summary is one word for the whole connection: what a model and a badge go by.
+func (it SystemItem) Summary() string {
+	if it.State != integration.ConnectionOK {
+		return it.State
+	}
+	for _, st := range []string{StateChanged, StateNeedsConsent} {
+		if slices.ContainsFunc(it.Functions, func(f SystemFunction) bool { return f.State == st }) {
+			return st
+		}
+	}
+	return integration.ConnectionOK
+}
+
+// shownDigest is the digest of what the owner is shown: the address, the key, and of every function asked for
+// what the server shows, what it does and whether it may go without asking.
+func shownDigest(y *integration.System, t SystemTarget, address string, keyRev int, seen map[string]string) string {
+	type fn struct {
+		Name, Digest, Effect string
+		Auto                 bool
+	}
+	var fns []fn
+	for _, n := range asked(y, t) {
+		if ok, _ := y.Allowed(n); ok {
+			fns = append(fns, fn{n, seen[n], y.Functions[n].Effect, y.AutoAllowed(n)})
+		}
+	}
+	b, _ := json.Marshal([]any{address, keyRev, fns})
+	sum := sha256.Sum256(b)
+	return "sha256:" + hex.EncodeToString(sum[:])
+}
+
+// Enter takes the key of the owner: it is proved by a call and only then kept, with what the server shows of
+// the functions. A key the system does not take changes nothing. The owner agrees to the functions after it.
+func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, address string, values map[string]string) (SystemItem, error) {
+	y, err := s.system(ctx, t.System)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	if s.Values == nil {
+		return SystemItem{}, refuse(http.StatusConflict, "backend_disabled", "%s", secret.ErrBackendOff.Error())
+	}
+	switch {
+	case address == "" && len(y.Addresses) == 1:
+		address = y.Addresses[0]
+	case len(y.Addresses) == 0 && address == "":
+	case !slices.Contains(y.Addresses, address):
+		return SystemItem{}, refuse(http.StatusUnprocessableEntity, "address_unknown", "choose one of the addresses of %s", y.Title)
+	}
+	secrets, plain, err := systemFields(y, values)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	proved, err := s.prove(ctx, y, address, values)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	// one at a time for a system: who else has it is counted under the lock
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integration_systems WHERE name = $1 FOR UPDATE`, y.Name); err != nil {
+		return SystemItem{}, err
+	}
+	if !y.IsolatedKeys {
+		var others bool
+		if err := s.Pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT EXISTS (SELECT 1 FROM system_connections
+			WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')`, y.Name, t.Owner).Scan(&others); err != nil {
+			return SystemItem{}, err
+		}
+		if others {
+			return SystemItem{}, refuse(http.StatusConflict, "one_owner", "%s takes the key of one owner here, and someone has connected it", y.Title)
+		}
+	}
+	if err := s.ownName(ctx, tx, t); err != nil {
+		return SystemItem{}, err
+	}
+	prev, err := s.row(ctx, tx, t, true)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	var object *uuid.UUID
+	if t.Object != uuid.Nil && !t.Live {
+		object = &t.Object
+	}
+	fields, _ := json.Marshal(plain)
+	seen, _ := json.Marshal(proved.digests)
+	var id string
+	err = tx.QueryRow(ctx, `
+		INSERT INTO system_connections (agent, object_id, system, owner_account, address, fields, acts_as, state, checked_at, seen, seen_at, set_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, 'ok', now(), $8, now(), $9)
+		ON CONFLICT (org_id, agent, system) DO UPDATE SET object_id = $2, owner_account = $4, address = $5, fields = $6, acts_as = $7, state = 'ok',
+		    check_reason = '', checked_at = now(), seen = $8, seen_at = now(), set_by = $9, set_at = now(), key_rev = system_connections.key_rev + 1
+		RETURNING id::text`, t.Agent, object, y.Name, t.Owner, address, fields, proved.actsAs, seen, byAccount).Scan(&id)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	// an agreement is to the functions of one address and of one owner: elsewhere it is given anew
+	if prev != nil && (prev.address != address || prev.owner != t.Owner) {
+		if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = '{}', schemas = '{}', draft = NULL WHERE id = $1`, id); err != nil {
+			return SystemItem{}, err
+		}
+	}
+	keep := []string{}
+	for f, v := range secrets {
+		name := integration.ConnectionSecretName(id, f)
+		keep = append(keep, name)
+		if err := s.Values.Set(ctx, tx, name, v, by.Name); err != nil {
+			return SystemItem{}, err
+		}
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1 AND NOT (name = ANY($2))`, integration.ConnectionSecretPrefix+id+"-%", keep); err != nil {
+		return SystemItem{}, err
+	}
+	if err := s.commit(ctx, tx, by, audit.AccessSet, t, map[string]any{"address": address, "acts_as": proved.actsAs}); err != nil {
+		return SystemItem{}, err
+	}
+	return s.Item(ctx, t)
+}
+
+func (s *Systems) commit(ctx context.Context, tx pgx.Tx, by audit.Actor, action audit.Action, t SystemTarget, details any) error {
+	if err := audit.Write(ctx, tx, by.Entry(action, "system:"+t.Agent+"/"+t.System, details)); err != nil {
+		return err
+	}
+	if err := bump(ctx, tx); err != nil {
+		return err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	s.synced(ctx)
+	return nil
+}
+
+// ownName refuses a connection for a name that is not the owner's.
+func (s *Systems) ownName(ctx context.Context, tx pgx.Tx, t SystemTarget) error {
+	var taken bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1 AND (org_id = charter_org() OR visible_to = 'installation')
+		    AND (owner_id IS DISTINCT FROM $2 OR org_id <> charter_org()))
+		OR EXISTS (SELECT 1 FROM system_connections WHERE agent = $1 AND org_id = charter_org() AND owner_account <> $2 AND state <> 'revoked')`,
+		t.Agent, t.Owner).Scan(&taken); err != nil {
+		return err
+	}
+	if taken {
+		return refuse(http.StatusForbidden, "forbidden", "the name %s is someone else's", t.Agent)
+	}
+	return nil
+}
+
+func systemFields(y *integration.System, values map[string]string) (secrets, plain map[string]string, err error) {
+	secrets, plain = map[string]string{}, map[string]string{}
+	var want []string
+	for _, f := range y.Auth.Fields {
+		want = append(want, f.Name)
+	}
+	if len(values) != len(want) {
+		return nil, nil, refuse(http.StatusUnprocessableEntity, "fields", "enter exactly the fields %s", strings.Join(want, ", "))
+	}
+	for _, f := range y.Auth.Fields {
+		v, ok := values[f.Name]
+		switch {
+		case !ok:
+			return nil, nil, refuse(http.StatusUnprocessableEntity, "fields", "enter exactly the fields %s", strings.Join(want, ", "))
+		case strings.ContainsFunc(v, func(r rune) bool { return r < 0x21 || r == 0x7f }):
+			return nil, nil, refuse(http.StatusUnprocessableEntity, "fields", "the field %s has spaces or line breaks: copy the key again", f.Name)
+		case f.Secret && len(v) < secret.MinValueLen:
+			return nil, nil, refuse(http.StatusUnprocessableEntity, "too_short", "the field %s is shorter than %d characters", f.Name, secret.MinValueLen)
+		case v == "" || len(v) > 4096:
+			return nil, nil, refuse(http.StatusUnprocessableEntity, "fields", "the field %s: up to 4096 characters", f.Name)
+		case f.Secret:
+			secrets[f.Name] = v
+		default:
+			plain[f.Name] = v
+		}
+	}
+	return secrets, plain, nil
+}
+
+// proof is what a key showed: whose it is, when the system tells, and the functions of the server.
+type proof struct {
+	actsAs  string
+	digests map[string]string
+	defs    []driver.ToolDef
+}
+
+// prove calls the system with the key. Three answers: the key works; the system does not take it; it cannot
+// be told now. A server may refuse a key in an answer that looks like any other: only the value the platform
+// named proves it.
+func (s *Systems) prove(ctx context.Context, y *integration.System, address string, values map[string]string) (proof, error) {
+	headers, err := y.Headers(address, values)
+	if err != nil {
+		return proof{}, refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
+	}
+	b, err := s.Dial(y, headers)
+	if err != nil {
+		return proof{}, s.unproved(y, err)
+	}
+	defer func() { _ = b.Close() }()
+	ctx, done := context.WithTimeout(ctx, checkTimeout)
+	defer done()
+	// the answer may hold the key as it was entered: it is not in the masker yet
+	clean := func(text string) string {
+		for _, v := range values {
+			if len(v) >= secret.MinValueLen {
+				text = strings.ReplaceAll(text, v, "[hidden]")
+			}
+		}
+		if s.Mask != nil {
+			text = s.Mask(ctx, text)
+		}
+		if r := []rune(text); len(r) > 300 {
+			text = string(r[:300]) + "…"
+		}
+		return text
+	}
+	args, _ := json.Marshal(y.Check.Args)
+	res, err := b.Call(ctx, "", y.Check.Function, args)
+	var te *driver.ToolError
+	var u driver.Unauthorized
+	switch {
+	case errors.As(err, &te):
+		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key: %s", y.Title, clean(te.Text))
+	case errors.As(err, &u) && u.Unauthorized():
+		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key", y.Title)
+	case err != nil:
+		return proof{}, s.unproved(y, err)
+	}
+	if _, ok := integration.Find(res, y.Check.Path); !ok {
+		return proof{}, refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key: %s", y.Title, clean(string(res)))
+	}
+	var p proof
+	if p.defs, err = b.List(ctx, ""); err != nil {
+		return proof{}, s.unproved(y, err)
+	}
+	p.digests = tools.Digests(y, p.defs)
+	if a := y.ActsAs; a != nil {
+		// whose key it is, is a courtesy: without an answer the connection says that it is not known
+		args, _ := json.Marshal(a.Args)
+		if res, err := b.Call(ctx, "", a.Function, args); err == nil {
+			if v, ok := integration.Find(res, a.Path); ok {
+				if name, ok := v.(string); ok && len(name) <= 200 {
+					p.actsAs = clean(name)
+				}
+			}
+		}
+	}
+	return p, nil
+}
+
+func (s *Systems) unproved(y *integration.System, _ error) error {
+	return refuse(http.StatusBadGateway, "check_failed", "%s did not answer, so the key is not checked and not kept: try again", y.Title)
+}
+
+// values reads the key that is kept.
+func (s *Systems) values(ctx context.Context, y *integration.System, t SystemTarget) (*integration.SystemConnection, map[string]string, error) {
+	snap := s.Live()
+	c := snap.SystemConnectionOf(access.AgentOf(ctx, t.Agent), t.System)
+	if c == nil || c.Owner != t.Owner.String() || c.State == integration.ConnectionRevoked {
+		return nil, nil, refuse(http.StatusNotFound, "not_found", "nobody connected %s yet", y.Title)
+	}
+	v, err := snap.ConnectionValues(ctx, s.Store, y, c)
+	if err != nil {
+		return nil, nil, refuse(http.StatusConflict, "no_value", "the key of %s cannot be read: enter it again", y.Title)
+	}
+	return c, v, nil
+}
+
+// Recheck proves the kept key again and learns what the server shows now.
+func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (SystemItem, error) {
+	y, err := s.system(ctx, t.System)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	c, values, err := s.values(ctx, y, t)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	p, err := s.prove(ctx, y, c.Address, values)
+	state, reason := integration.ConnectionOK, ""
+	var e *Error
+	if errors.As(err, &e) && e.Code == "not_accepted" {
+		state, reason = integration.ConnectionRefused, e.Code
+	} else if err != nil {
+		return SystemItem{}, err
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	seen, _ := json.Marshal(p.digests)
+	if _, err := tx.Exec(ctx, `UPDATE system_connections SET state = $3, check_reason = $4, checked_at = now(),
+		seen = CASE WHEN $3 = 'ok' THEN $5::jsonb ELSE seen END, acts_as = CASE WHEN $3 = 'ok' THEN $6 ELSE acts_as END
+		WHERE id = $1 AND key_rev = $2 AND state <> 'revoked'`, c.ID, c.KeyRev, state, reason, seen, p.actsAs); err != nil {
+		return SystemItem{}, err
+	}
+	if err := s.commit(ctx, tx, by, audit.AccessChecked, t, map[string]any{"state": state}); err != nil {
+		return SystemItem{}, err
+	}
+	return s.Item(ctx, t)
+}
+
+// Agree is the word of the owner: the agent may call these functions of what the package asks for. digest is
+// what they were shown; the server is asked again, and an agreement is never to something they did not see.
+// Functions left out are not agreed to.
+func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, digest string, choices map[string]Choice) (SystemItem, error) {
+	y, err := s.system(ctx, t.System)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	want := asked(y, t)
+	for n, ch := range choices {
+		f := y.Functions[n]
+		switch {
+		case !slices.Contains(want, n):
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "function_unknown", "the agent does not ask for %s.%s", t.System, n)
+		case ch.Mode != "" && ch.Mode != integration.ModeApproval && ch.Mode != integration.ModeAuto || f.Effect == integration.EffectRead && ch.Mode != "":
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "invalid", "%s: the mode of a change is approval or auto", n)
+		case ch.Mode == integration.ModeAuto && !y.AutoAllowed(n):
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "auto_forbidden", "%s always waits for a person in this installation", f.Title)
+		case ch.Mode == integration.ModeAuto && f.Recipient != nil:
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "recipient_required", "%s: name who gets the message first", f.Title)
+		}
+		if ok, _ := y.Allowed(n); !ok {
+			return SystemItem{}, refuse(http.StatusForbidden, "function_forbidden", "%s.%s is closed in this installation", t.System, n)
+		}
+	}
+	c, values, err := s.values(ctx, y, t)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	p, err := s.prove(ctx, y, c.Address, values)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	stale := refuse(http.StatusConflict, "stale", "what the agent asks for or what %s shows has changed: look at it again", y.Title)
+	if shownDigest(y, t, c.Address, c.KeyRev, p.digests) != digest {
+		_ = s.Seen(ctx, c.ID, p.digests)
+		return SystemItem{}, stale
+	}
+	agreed, schemas := map[string]integration.Agreed{}, map[string]modelSchema{}
+	before := map[string]string{}
+	for n, ch := range choices {
+		i := slices.IndexFunc(p.defs, func(d driver.ToolDef) bool { return d.Name == n })
+		if i < 0 {
+			return SystemItem{}, refuse(http.StatusConflict, "function_gone", "%s has no function %s now", y.Title, n)
+		}
+		d := p.defs[i]
+		if len(d.Description)+len(d.InputSchema) > maxSchema {
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "function_large", "the description of %s is larger than %d bytes", n, maxSchema)
+		}
+		a := integration.Agreed{Digest: p.digests[n], Effect: y.Functions[n].Effect, By: by.Name, At: time.Now().UTC()}
+		if a.Effect == integration.EffectChange {
+			if a.Mode = ch.Mode; a.Mode == "" {
+				a.Mode = integration.ModeApproval
+			}
+		}
+		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: d.InputSchema}
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := s.row(ctx, tx, t, true)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	if row == nil || row.id != c.ID || row.keyRev != c.KeyRev || row.address != c.Address || row.state == integration.ConnectionRevoked || row.owner != t.Owner {
+		return SystemItem{}, stale
+	}
+	after := map[string]string{}
+	for n, a := range agreed {
+		if o, ok := row.agreed(t)[n]; ok {
+			before[n] = o.Effect + ":" + o.Mode
+		}
+		after[n] = a.Effect + ":" + a.Mode
+	}
+	seen, _ := json.Marshal(p.digests)
+	if t.Live && t.Object != uuid.Nil {
+		// the agent works by its own agreement until its next version does
+		doc, _ := json.Marshal(draftAgreement{Object: t.Object.String(), Functions: agreed, Schemas: schemas})
+		_, err = tx.Exec(ctx, `UPDATE system_connections SET draft = $2, seen = $3, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, doc, seen)
+	} else {
+		fj, _ := json.Marshal(agreed)
+		sj, _ := json.Marshal(schemas)
+		_, err = tx.Exec(ctx, `UPDATE system_connections SET functions = $2, schemas = $3, seen = $4, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, fj, sj, seen)
+	}
+	if err != nil {
+		return SystemItem{}, err
+	}
+	if err := s.commit(ctx, tx, by, audit.AccessConsented, t, map[string]any{"before": before, "after": after, "draft": t.Live && t.Object != uuid.Nil}); err != nil {
+		return SystemItem{}, err
+	}
+	return s.Item(ctx, t)
+}
+
+// Revoke takes the key and the agreement away. A published agent keeps the row: without it the agent would go
+// back to an access the platform gave it in the file, and the owner said no.
+func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) error {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	row, err := s.row(ctx, tx, t, true)
+	if err != nil {
+		return err
+	}
+	if row == nil || row.owner != t.Owner {
+		return refuse(http.StatusNotFound, "not_found", "nobody connected %s yet", t.System)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1`, integration.ConnectionSecretPrefix+row.id+"-%"); err != nil {
+		return err
+	}
+	sql := `UPDATE system_connections SET state = 'revoked', functions = '{}', schemas = '{}', draft = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE id = $1`
+	if row.object != nil {
+		sql = `DELETE FROM system_connections WHERE id = $1`
+	}
+	if _, err := tx.Exec(ctx, sql, row.id); err != nil {
+		return err
+	}
+	return s.commit(ctx, tx, by, audit.AccessRevoked, t, nil)
+}
+
+// State is the connection as a model sees it (run.SystemConnections).
+func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, error) {
+	it, err := s.Item(ctx, t)
+	if err != nil {
+		return run.SystemState{}, err
+	}
+	out := run.SystemState{State: it.Summary(), ActsAs: it.ActsAs}
+	for _, f := range it.Functions {
+		out.Functions = append(out.Functions, run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason})
+	}
+	return out, nil
+}
+
+// Schemas are the functions agreed for a connection as the model sees them (tools.Connections).
+func (s *Systems) Schemas(ctx context.Context, id string) (map[string]driver.ToolDef, error) {
+	var raw map[string]modelSchema
+	if err := s.Pool.QueryRow(ctx, `SELECT schemas FROM system_connections WHERE id = $1`, id).Scan(&raw); err != nil {
+		return nil, err
+	}
+	out := map[string]driver.ToolDef{}
+	for n, m := range raw {
+		out[n] = driver.ToolDef{Name: n, Description: m.Description, InputSchema: m.Schema}
+	}
+	return out, nil
+}
+
+// OwnerOf is the owner of a published agent (tools.Connections).
+func (s *Systems) OwnerOf(ctx context.Context, agent string) (uuid.UUID, error) {
+	var id uuid.UUID
+	err := s.Pool.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org()`, agent).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, nil
+	}
+	return id, err
+}
+
+// Seen keeps what the server shows now (tools.Connections).
+func (s *Systems) Seen(ctx context.Context, id string, digests map[string]string) error {
+	b, _ := json.Marshal(digests)
+	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections SET seen = seen || $2::jsonb, seen_at = now() WHERE id = $1 AND NOT (seen @> $2::jsonb)`, id, b)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.raise(ctx)
+}
+
+// Refused marks a key the system takes no more (tools.Connections).
+func (s *Systems) Refused(ctx context.Context, id string, keyRev int) error {
+	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections SET state = 'refused', check_reason = 'not_accepted', checked_at = now()
+		WHERE id = $1 AND key_rev = $2 AND state = 'ok'`, id, keyRev)
+	if err != nil || tag.RowsAffected() == 0 {
+		return err
+	}
+	return s.raise(ctx)
+}

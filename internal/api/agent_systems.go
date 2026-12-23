@@ -1,0 +1,193 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"net/http"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/accesses"
+	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/webhook"
+)
+
+// systemUses are the systems the agent of a request uses, or its draft (?object=): its owner or an
+// administrator sees them; false – answered.
+func (s *Server) systemUses(w http.ResponseWriter, r *http.Request) ([]run.SystemUse, bool) {
+	t := webhook.Target{Agent: chi.URLParam(r, "name")}
+	if object := r.URL.Query().Get("object"); object != "" {
+		id, ok := s.ownDraft(w, r, object)
+		if !ok {
+			return nil, false
+		}
+		t.Object = id
+	} else if !s.ownAgent(w, r, t.Agent) {
+		return nil, false
+	}
+	if s.Systems == nil {
+		writeErrCode(w, http.StatusNotImplemented, "off", "connections to systems are off in this core")
+		return nil, false
+	}
+	uses, err := s.Engine.SystemUses(r.Context(), t)
+	switch {
+	case run.IsBadDraft(err):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_draft", "the draft does not load as a package yet")
+		return nil, false
+	case errors.Is(err, run.ErrNoVersion), errors.Is(err, run.ErrObjectNotFound):
+		writeNotFound(w)
+		return nil, false
+	case err != nil:
+		s.Log.Error("systems of an agent", "agent", t.Agent, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return nil, false
+	}
+	return uses, true
+}
+
+// systemUse is the system of a request the agent uses; false – answered.
+func (s *Server) systemUse(w http.ResponseWriter, r *http.Request) (run.SystemUse, bool) {
+	uses, ok := s.systemUses(w, r)
+	if !ok {
+		return run.SystemUse{}, false
+	}
+	name := chi.URLParam(r, "system")
+	for _, u := range uses {
+		if u.System == name {
+			return u, true
+		}
+	}
+	writeErrCode(w, http.StatusNotFound, "system_unknown", "the agent uses no system "+name+" of this installation")
+	return run.SystemUse{}, false
+}
+
+// ownerOnly says whether the caller owns the agent of the use: a key and an agreement are of the owner, and
+// nobody gives them for another.
+func (s *Server) ownerOnly(w http.ResponseWriter, r *http.Request, u run.SystemUse) bool {
+	if a := who(r.Context()).Account; a == uuid.Nil || a != u.Owner {
+		writeErrCode(w, http.StatusForbidden, "owner_only", "the owner of the agent connects it with a key of their own")
+		return false
+	}
+	return true
+}
+
+func (s *Server) systemAnswer(w http.ResponseWriter, it accesses.SystemItem, err error) {
+	if err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, it)
+}
+
+// listAgentSystems lists the systems an agent uses with the state of each connection.
+//
+//	GET /v1/agents/{name}/systems           of the draft of an object: ?object=<id>, here and below
+func (s *Server) listAgentSystems(w http.ResponseWriter, r *http.Request) {
+	uses, ok := s.systemUses(w, r)
+	if !ok {
+		return
+	}
+	items := make([]accesses.SystemItem, 0, len(uses))
+	for _, u := range uses {
+		it, err := s.Systems.Item(r.Context(), u)
+		if err != nil {
+			s.accessErr(w, err)
+			return
+		}
+		items = append(items, it)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+}
+
+// getAgentSystem is one connection: what the agent asks for and what is agreed.
+//
+//	GET /v1/agents/{name}/systems/{system}
+func (s *Server) getAgentSystem(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.systemUse(w, r)
+	if !ok {
+		return
+	}
+	it, err := s.Systems.Item(r.Context(), u)
+	s.systemAnswer(w, it, err)
+}
+
+// putAgentSystem takes the key of the owner. Neither the body nor an error of reading it is logged or answered.
+//
+//	PUT /v1/agents/{name}/systems/{system}   {"address": "...", "fields": {"key": "..."}}
+func (s *Server) putAgentSystem(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.systemUse(w, r)
+	if !ok || !s.ownerOnly(w, r, u) {
+		return
+	}
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
+	var body struct {
+		Address string            `json:"address"`
+		Fields  map[string]string `json:"fields"`
+	}
+	if err != nil || len(raw) > 64<<10 || json.Unmarshal(raw, &body) != nil {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+		return
+	}
+	it, err := s.Systems.Enter(r.Context(), actor(r.Context()), who(r.Context()).Account, u, body.Address, body.Fields)
+	s.systemAnswer(w, it, err)
+}
+
+// agreeAgentSystem is the word of the owner to what they were shown.
+//
+//	POST /v1/agents/{name}/systems/{system}/consent   {"digest": "sha256:...", "functions": {"get_issue": {}, "assign_issue": {"mode": "auto"}}}
+func (s *Server) agreeAgentSystem(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.systemUse(w, r)
+	if !ok || !s.ownerOnly(w, r, u) {
+		return
+	}
+	if who(r.Context()).Kind != KindPerson {
+		writeErrCode(w, http.StatusForbidden, "person_only", "a person agrees to what an agent may do, not a token")
+		return
+	}
+	var body struct {
+		Digest    string                     `json:"digest"`
+		Functions map[string]accesses.Choice `json:"functions"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 64<<10)).Decode(&body) != nil {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+		return
+	}
+	it, err := s.Systems.Agree(r.Context(), actor(r.Context()), u, body.Digest, body.Functions)
+	s.systemAnswer(w, it, err)
+}
+
+// checkAgentSystem proves the kept key again.
+//
+//	POST /v1/agents/{name}/systems/{system}/check
+func (s *Server) checkAgentSystem(w http.ResponseWriter, r *http.Request) {
+	s.onSystem(w, r, func(ctx context.Context, u run.SystemUse) (accesses.SystemItem, error) {
+		return s.Systems.Recheck(ctx, actor(ctx), u)
+	})
+}
+
+func (s *Server) onSystem(w http.ResponseWriter, r *http.Request, f func(context.Context, run.SystemUse) (accesses.SystemItem, error)) {
+	u, ok := s.systemUse(w, r)
+	if !ok {
+		return
+	}
+	it, err := f(r.Context(), u)
+	s.systemAnswer(w, it, err)
+}
+
+// deleteAgentSystem takes the key and the agreement away: the owner or an administrator, at once.
+//
+//	DELETE /v1/agents/{name}/systems/{system}
+func (s *Server) deleteAgentSystem(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.systemUse(w, r)
+	if !ok {
+		return
+	}
+	if err := s.Systems.Revoke(r.Context(), actor(r.Context()), u); err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
+}

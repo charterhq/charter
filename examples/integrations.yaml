@@ -78,6 +78,7 @@ systems:
       list_projects: {title: "List projects", effect: read}
       get_issue: {title: "Read an issue", effect: read}
       # easily put back and the core can tell which issue: an owner may let the agent do it without asking
-      assign_issue: {title: "Assign an issue", effect: change, undo: true, target: issue_key, expect: "$.issue.key"}
+      assign_issue: {title: "Assign an issue", effect: change, undo: true, target: issue_key, expect: "$.issue.key",
+                     args: {issue_key: "the key of the issue", assignee: "the login of the person"}}
       close_issue: {title: "Close an issue", effect: change, expect: "$.issue.key"}
       delete_issue: {title: "Delete an issue", effect: change, allowed: false, reason: "only people delete issues"}

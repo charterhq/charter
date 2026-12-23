@@ -187,6 +187,13 @@ func isolationMatrix(t *testing.T) {
 		"GET /v1/journal/histogram":                      {"GET", "/v1/journal/histogram?period=24h&group=agent", nil, 200, named, false},
 		"GET /v1/journal/facets":                         {"GET", "/v1/journal/facets?period=24h", nil, 200, named, false},
 		"GET /v1/integrations/access":                    {"GET", "/v1/integrations/access?agent=b-demo", nil, 200, nil, false},
+		// connections to systems are off in this server too: TestAgentSystem covers the owner
+		"GET /v1/agents/{name}/systems":                   {"GET", "/v1/agents/b-demo/systems", nil, 501, nil, false},
+		"GET /v1/agents/{name}/systems/{system}":          {"GET", "/v1/agents/b-demo/systems/x", nil, 501, nil, false},
+		"PUT /v1/agents/{name}/systems/{system}":          {"PUT", "/v1/agents/b-demo/systems/x", map[string]any{}, 501, nil, false},
+		"DELETE /v1/agents/{name}/systems/{system}":       {"DELETE", "/v1/agents/b-demo/systems/x", nil, 501, nil, false},
+		"POST /v1/agents/{name}/systems/{system}/consent": {"POST", "/v1/agents/b-demo/systems/x/consent", map[string]any{}, 501, nil, false},
+		"POST /v1/agents/{name}/systems/{system}/check":   {"POST", "/v1/agents/b-demo/systems/x/check", nil, 501, nil, false},
 		// accesses are off in this server (no accesses.Service): the owner gets 501, everyone else the canonical 404
 		"GET /v1/agents/{name}/integrations":                                          {"GET", "/v1/agents/b-demo/integrations", nil, 501, nil, false},
 		"PUT /v1/accesses/{name}/{integration}":                                       {"PUT", "/v1/accesses/b-demo/crm", map[string]any{"url": "https://crm.example.com"}, 501, nil, false},

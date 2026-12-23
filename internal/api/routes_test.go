@@ -120,6 +120,13 @@ var routeTable = map[string]routeClass{
 	"GET /v1/integrations/access": classAgent,
 	"GET /v1/systems":             classOwn,
 
+	"GET /v1/agents/{name}/systems":                   classAgent,
+	"GET /v1/agents/{name}/systems/{system}":          classAgent,
+	"PUT /v1/agents/{name}/systems/{system}":          classAgent,
+	"DELETE /v1/agents/{name}/systems/{system}":       classAgent,
+	"POST /v1/agents/{name}/systems/{system}/consent": classAgent,
+	"POST /v1/agents/{name}/systems/{system}/check":   classAgent,
+
 	"GET /v1/agents/{name}/integrations": classAgent,
 
 	"POST /v1/webhooks/{id}":                                                      classPublic,

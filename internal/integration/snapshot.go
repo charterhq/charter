@@ -59,6 +59,20 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	if s.IntegrationAccesses, err = loadIntegrationAccesses(ctx, q); err != nil {
 		return nil, err
 	}
+	systems, err := loadSystems(ctx, q, "")
+	if err != nil {
+		return nil, err
+	}
+	s.Systems = map[string]*System{}
+	for _, y := range systems {
+		s.Systems[y.Name] = y
+	}
+	if s.SystemOrgs, err = loadSystemOrgs(ctx, q); err != nil {
+		return nil, err
+	}
+	if s.SystemConnections, err = loadSystemConnections(ctx, q); err != nil {
+		return nil, err
+	}
 	var owners []byte
 	if err := q.QueryRow(ctx, `SELECT owners FROM integrations_state`).Scan(&owners); err != nil {
 		return nil, err

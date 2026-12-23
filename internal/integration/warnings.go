@@ -80,6 +80,9 @@ func (s *Snapshot) PackageWarnings(key access.AgentKey, scenarios []PublishedSce
 	}
 	a := PublishedAgent{Name: agent, Scenarios: scenarios}
 	for _, ref := range a.Refs() {
+		if s.SystemOf(key, ref) != nil {
+			continue // the owner connects it with a key of their own
+		}
 		srv, ok := s.Resolve(ref)
 		if !ok {
 			add("ref %s: no server of this installation serves it", ref)

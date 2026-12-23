@@ -85,7 +85,7 @@ func (s *Snapshot) LiteralRefs() []secret.Ref {
 			out = append(out, r)
 		}
 	}
-	return append(out, s.accessRefs()...)
+	return append(append(out, s.accessRefs()...), s.connectionRefs()...)
 }
 
 // Snapshot is the current snapshot; never nil.

@@ -42,6 +42,8 @@ type FileMCP struct {
 	PlainHTTP   bool   `yaml:"plain_http"`
 	CallTimeout string `yaml:"call_timeout"`
 	ListTTL     string `yaml:"list_ttl"`
+	// MaxResultBytes bounds an answer the model sees.
+	MaxResultBytes *int `yaml:"max_result_bytes"`
 }
 
 // FileSystemAuth is what the person enters and the headers it goes in: {key} is a field, {address} the
@@ -83,6 +85,8 @@ type FileSystemFunction struct {
 	Target    Names          `yaml:"target"`
 	Expect    string         `yaml:"expect"`
 	Recipient *FileRecipient `yaml:"recipient"`
+	// Args are the arguments worth knowing before the system is connected: name and what goes there.
+	Args map[string]string `yaml:"args"`
 }
 
 // FileRecipient is the argument that says who gets a message, and how the core reads its name.
@@ -147,6 +151,7 @@ type System struct {
 	Origin         string        `json:"origin"`
 	CallTimeout    time.Duration `json:"call_timeout"`
 	ListTTL        time.Duration `json:"list_ttl"`
+	MaxResultBytes int           `json:"max_result_bytes"`
 	Addresses      []string      `json:"addresses"`
 	IsolatedKeys   bool          `json:"isolated_keys"`
 	RetriesChanges bool          `json:"retries_changes,omitempty"`
@@ -201,6 +206,8 @@ type SystemFunction struct {
 	// Expect is a path of an answer that says the change is done.
 	Expect    string     `json:"expect,omitempty"`
 	Recipient *Recipient `json:"recipient,omitempty"`
+	// Args are the arguments, by name, and what goes there: a scenario with this action is written by them.
+	Args map[string]string `json:"args,omitempty"`
 }
 
 // Recipient is the argument with who gets a message; Lookup reads its name, LookupArg takes the value.
@@ -284,6 +291,9 @@ var (
 	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`)
 )
 
+// DefaultSystemResultBytes bounds an answer of a system: a page of a wiki is larger than an issue.
+const DefaultSystemResultBytes = 256 << 10
+
 // AddressField is the name of the address of the system in a header.
 const AddressField = "address"
 
@@ -305,7 +315,7 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 		}
 		seen[fs.Name] = true
 		s := &System{Name: fs.Name, Owner: OwnerFile, Title: strings.TrimSpace(fs.Title), URL: fs.MCP.URL, CallTimeout: DefaultCallTimeout,
-			ListTTL: DefaultListTTL, Addresses: []string{}, IsolatedKeys: fs.IsolatedKeys, RetriesChanges: fs.RetriesChanges, Auto: fs.Auto,
+			ListTTL: DefaultListTTL, MaxResultBytes: DefaultSystemResultBytes, Addresses: []string{}, IsolatedKeys: fs.IsolatedKeys, RetriesChanges: fs.RetriesChanges, Auto: fs.Auto,
 			Orgs: []string{}, Functions: map[string]SystemFunction{}}
 		if s.Title == "" {
 			add(p+".title", "name the system the way people do")
@@ -386,6 +396,13 @@ func systemServer(p string, m FileMCP, s *System, maxCall time.Duration, add fun
 			add(p+".call_timeout", "a duration from 1s to %s (a minute less than a step)", maxCall)
 		} else {
 			s.CallTimeout = dur
+		}
+	}
+	if n := m.MaxResultBytes; n != nil {
+		if *n < MinResultBytes || *n > MaxResultBytes {
+			add(p+".max_result_bytes", "from %d to %d", MinResultBytes, MaxResultBytes)
+		} else {
+			s.MaxResultBytes = *n
 		}
 	}
 	if m.ListTTL != "" {
@@ -470,7 +487,7 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			add(at+".title", "say what the function does: people agree to it by these words")
 		}
 		out := SystemFunction{Title: strings.TrimSpace(f.Title), Effect: f.Effect, Undo: f.Undo, Closed: f.Allowed != nil && !*f.Allowed,
-			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect}
+			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args}
 		if out.Reason != "" && !out.Closed {
 			add(at+".reason", "only with allowed: false")
 		}
@@ -498,6 +515,15 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			}
 		default:
 			add(at+".effect", "read or change")
+		}
+		named := func(arg string) bool { _, ok := f.Args[arg]; return len(f.Args) == 0 || ok }
+		for _, a := range f.Target {
+			if a != "" && !named(a) {
+				add(at+".target", "%s is not among args", a)
+			}
+		}
+		if f.Recipient != nil && f.Recipient.Arg != "" && !named(f.Recipient.Arg) {
+			add(at+".recipient.arg", "%s is not among args", f.Recipient.Arg)
 		}
 		if r := f.Recipient; r != nil {
 			if r.Arg == "" {

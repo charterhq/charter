@@ -38,6 +38,10 @@ type Config struct {
 	Separator string
 	// Errors make a function answer with a tool error of this text.
 	Errors map[string]string
+	// Schemas are the input schemas of functions by name; without one a function takes any object.
+	Schemas map[string]map[string]any
+	// Answers are the texts functions answer with, by name; {key} in one is the agent of the key.
+	Answers map[string]string
 }
 
 // Server is a running fake server.
@@ -67,8 +71,12 @@ func New(cfg Config) *Server {
 		cfg.Mode = "ok"
 	}
 	s := &Server{cfg: cfg, mode: cfg.Mode, calls: map[string]int{}, servers: map[string]*sdk.Server{}}
-	s.mcp = sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server { return s.server(s.keyOf(r)) }, nil)
+	s.mcp = s.handler()
 	return s
+}
+
+func (s *Server) handler() *sdk.StreamableHTTPHandler {
+	return sdk.NewStreamableHTTPHandler(func(r *http.Request) *sdk.Server { return s.server(s.keyOf(r)) }, nil)
 }
 
 // Start runs a fake server on a local port until the test ends.
@@ -166,7 +174,7 @@ func (s *Server) agentOf(key string) (string, bool) {
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.mu.Lock()
 	s.requests++
-	mode := s.mode
+	mode, handler := s.mode, s.mcp
 	s.mu.Unlock()
 	if r.Method == http.MethodGet && r.URL.Path == "/calls" {
 		w.Header().Set("Content-Type", "application/json")
@@ -211,13 +219,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if mode == "drop-after-call" && isCall {
-		s.mcp.ServeHTTP(httptest.NewRecorder(), r) // the function runs, the answer is lost
+		handler.ServeHTTP(httptest.NewRecorder(), r) // the function runs, the answer is lost
 		if conn, _, err := w.(http.Hijacker).Hijack(); err == nil {
 			_ = conn.Close()
 		}
 		return
 	}
-	s.mcp.ServeHTTP(w, r)
+	handler.ServeHTTP(w, r)
 }
 
 func (s *Server) echo() bool {
@@ -241,6 +249,9 @@ func (s *Server) server(key string) *sdk.Server {
 				desc += ", key " + key
 			}
 			tool := &sdk.Tool{Name: name, Description: desc, Annotations: &sdk.ToolAnnotations{ReadOnlyHint: readOnly}}
+			if sc, ok := s.cfg.Schemas[fn]; ok {
+				tool.InputSchema = sc
+			}
 			sdk.AddTool(srv, tool, func(_ context.Context, _ *sdk.CallToolRequest, in map[string]any) (*sdk.CallToolResult, any, error) {
 				s.mu.Lock()
 				s.calls[name]++
@@ -251,6 +262,10 @@ func (s *Server) server(key string) *sdk.Server {
 						text += ", key " + key
 					}
 					return &sdk.CallToolResult{IsError: true, Content: []sdk.Content{&sdk.TextContent{Text: text}}}, nil, nil
+				}
+				if text, ok := s.cfg.Answers[fn]; ok {
+					who, _ := s.agentOf(key)
+					return &sdk.CallToolResult{Content: []sdk.Content{&sdk.TextContent{Text: strings.ReplaceAll(text, "{key}", who)}}}, nil, nil
 				}
 				args, _ := json.Marshal(in)
 				text := fmt.Sprintf(`{"function":%q,"n":%d,"args":%s}`, name, n, args)
@@ -276,6 +291,18 @@ func cmpOr(a, b string) string {
 		return a
 	}
 	return b
+}
+
+// SetSchema changes the arguments a function takes, as a new version of the server does.
+func (s *Server) SetSchema(fn string, schema map[string]any) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Schemas == nil {
+		s.cfg.Schemas = map[string]map[string]any{}
+	}
+	s.cfg.Schemas[fn] = schema
+	s.servers = map[string]*sdk.Server{}
+	s.mcp = s.handler() // a new version is a new process: the sessions of the old one are gone
 }
 
 // SetKeys replaces the keys the server takes: a key rotated at the server.

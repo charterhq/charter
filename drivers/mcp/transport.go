@@ -44,6 +44,9 @@ type keyed struct {
 	agent  string
 	header func(ctx context.Context, agent string) (name, value, origin string, err error)
 	op     string
+	// headers go on every request instead of header, only to the origin bound
+	headers map[string]string
+	bound   string
 }
 
 func (k keyed) RoundTrip(r *http.Request) (*http.Response, error) {
@@ -68,6 +71,16 @@ func (k keyed) RoundTrip(r *http.Request) (*http.Response, error) {
 			r.Header.Set(name, value)
 		}
 	}
+	if k.headers != nil {
+		if normalOrigin(k.bound) != origin {
+			return nil, fail("the key is bound to another origin", true)
+		}
+		r = r.Clone(r.Context())
+		for name, value := range k.headers {
+			r.Header.Set(name, value)
+		}
+	}
+	left, _ := r.Context().Value(callKey{}).(bool)
 	resp, err := k.base.RoundTrip(r)
 	if err != nil {
 		return nil, fail(classify(err), notReached(err))
@@ -75,11 +88,11 @@ func (k keyed) RoundTrip(r *http.Request) (*http.Response, error) {
 	switch {
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		drain(resp)
-		return nil, fail(classUnauthorized, true)
+		return nil, fail(classUnauthorized, !left)
 	case resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "":
 		drain(resp)
 		// the key would follow to another host: the server must be named by the address it answers on
-		return nil, fail("redirect refused", true)
+		return nil, fail("redirect refused", !left)
 	}
 	return resp, nil
 }

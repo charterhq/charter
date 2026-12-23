@@ -30,6 +30,17 @@ const (
 	ReasonNameClash     = "name clash"
 	ReasonNotConnected  = "not connected"
 	ReasonAccessInvalid = "access invalid"
+
+	// Reasons of a system an owner connects the agent to.
+	ReasonNotConnectedSystem = "not_connected_system"
+	ReasonRevoked            = "revoked"
+	ReasonKeyRefused         = "key_refused"
+	ReasonNeedsConsent       = "needs_consent"
+	ReasonFunctionChanged    = "function_changed"
+	ReasonForbidden          = "function_forbidden"
+	ReasonLoopChange         = "loop_change"
+	ReasonOtherOwner         = "other_owner"
+	ReasonRateLimited        = "rate_limited"
 	// ReasonNoPool: a package script of an agent no pool of runners takes calls of.
 	ReasonNoPool = "no pool"
 )

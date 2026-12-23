@@ -1,0 +1,167 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"slices"
+	"sort"
+	"strings"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/webhook"
+)
+
+// SystemUse is a system a package uses: whose agent it is and the functions its scenarios declare.
+type SystemUse struct {
+	Agent string
+	// Object is the draft; uuid.Nil – the published agent. Live says that the draft is of a published agent,
+	// which works by its own agreement until its next version does.
+	Object uuid.UUID
+	Live   bool
+	Owner  uuid.UUID
+	System string
+	// Functions are those declared, by name; "*" is every function to read.
+	Functions []string
+}
+
+// SystemState is a connection as a model sees it: states, never a key, an address of a server or an account.
+type SystemState struct {
+	State     string
+	ActsAs    string
+	Functions []SystemFunctionState
+}
+
+// SystemFunctionState is a function the package asks for and what became of it.
+type SystemFunctionState struct {
+	Name   string `json:"name"`
+	Effect string `json:"effect"`
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// SystemConnections tells the states of connections to systems; internal/accesses implements it.
+type SystemConnections interface {
+	// Follow lets the connections of a draft follow the name its agent has now.
+	Follow(ctx context.Context, object uuid.UUID, agent string) error
+	State(ctx context.Context, use SystemUse) (SystemState, error)
+}
+
+// SetSystems turns the connections to systems on.
+func (e *Engine) SetSystems(s SystemConnections) { e.systems = s }
+
+// SystemUses are the systems of the installation the draft of an object, or the current version of an agent,
+// uses, by name. A draft that makes no package yet is a *trialFailure.
+func (e *Engine) SystemUses(ctx context.Context, t webhook.Target) ([]SystemUse, error) {
+	use, stored := SystemUse{Agent: t.Agent, Object: t.Object}, json.RawMessage(nil)
+	if t.Object != uuid.Nil {
+		d, err := e.draftPackage(ctx, t.Object, false)
+		if err != nil {
+			return nil, err
+		}
+		use.Agent, use.Owner, use.Live, stored = d.name, d.creator, d.published != "", d.stored
+		if !use.Live && e.systems != nil {
+			if err := e.systems.Follow(ctx, t.Object, d.name); err != nil {
+				return nil, err
+			}
+		}
+	} else {
+		cur, err := CurrentOf(ctx, e.pool, t.Agent)
+		if err != nil {
+			return nil, err
+		}
+		stored = cur.Stored
+		if err := e.pool.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org()`, t.Agent).Scan(&use.Owner); err != nil {
+			return nil, err
+		}
+	}
+	return e.systemUses(ctx, use, stored)
+}
+
+func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawMessage) ([]SystemUse, error) {
+	var p struct {
+		Scenarios map[string]Scenario `json:"scenarios"`
+	}
+	if err := json.Unmarshal(stored, &p); err != nil {
+		return nil, err
+	}
+	open, err := e.Systems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	declared := map[string][]string{}
+	for _, s := range p.Scenarios {
+		for _, t := range append(slices.Clone(s.Tools), s.Action) {
+			ref, fn, ok := strings.Cut(t, ".")
+			if ok && fn != "" && !strings.HasPrefix(t, "@") && !slices.Contains(declared[ref], fn) {
+				declared[ref] = append(declared[ref], fn)
+			}
+		}
+	}
+	out := []SystemUse{}
+	for _, y := range open {
+		if fns := declared[y.Name]; len(fns) > 0 {
+			sort.Strings(fns)
+			u := use
+			u.System, u.Functions = y.Name, fns
+			out = append(out, u)
+		}
+	}
+	return out, nil
+}
+
+// IsBadDraft says whether an error is a draft that makes no package yet.
+func IsBadDraft(err error) bool {
+	var bad *trialFailure
+	return errors.As(err, &bad)
+}
+
+// handSystems gives the connections of a draft to the agent it was published as, with the key and the
+// agreement: nothing is entered twice. A connection the agent has of its own stays; what the owner agreed
+// for the draft of a published agent comes into force with its version.
+func (e *Engine) handSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID, result json.RawMessage) error {
+	var res struct {
+		Agent string `json:"agent"`
+	}
+	if err := json.Unmarshal(result, &res); err != nil {
+		return err
+	}
+	if res.Agent == "" {
+		return errors.New("a publication without the name of its agent")
+	}
+	gone, err := tx.Exec(ctx, `
+		WITH twice AS (DELETE FROM system_connections c WHERE c.object_id = $1 AND c.org_id = charter_org() AND EXISTS (
+		    SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.id <> c.id AND o.state <> 'revoked')
+		    RETURNING id::text)
+		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM twice)`, object, res.Agent)
+	if err != nil {
+		return err
+	}
+	// a connection taken back at the agent gives way to the one of its draft
+	if _, err := tx.Exec(ctx, `DELETE FROM system_connections o USING system_connections c WHERE c.object_id = $1 AND c.org_id = charter_org()
+		AND o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.id <> c.id AND o.state = 'revoked'`, object, res.Agent); err != nil {
+		return err
+	}
+	moved, err := tx.Exec(ctx, `UPDATE system_connections SET agent = $2, object_id = NULL WHERE object_id = $1 AND org_id = charter_org()`, object, res.Agent)
+	if err != nil {
+		return err
+	}
+	agreed, err := tx.Exec(ctx, `UPDATE system_connections SET functions = functions || (draft -> 'functions'), schemas = schemas || (draft -> 'schemas'), draft = NULL
+		WHERE agent = $2 AND org_id = charter_org() AND draft ->> 'object' = $1::text`, object, res.Agent)
+	if err != nil {
+		return err
+	}
+	if gone.RowsAffected()+moved.RowsAffected()+agreed.RowsAffected() == 0 {
+		return nil
+	}
+	_, err = tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`)
+	return err
+}
+
+// publishedDraft says whether the object is the draft of a published agent.
+func (e *Engine) publishedDraft(ctx context.Context, object uuid.UUID) bool {
+	link, err := linkOf(ctx, e.pool, object)
+	return err == nil && link != nil
+}

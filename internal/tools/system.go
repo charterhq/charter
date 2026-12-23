@@ -1,0 +1,457 @@
+package tools
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"sync"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+)
+
+// SystemFactory builds a client of the server of a system for one connection: the headers hold its key and
+// stay the same as long as the client lives.
+type SystemFactory func(sys *integration.System, headers map[string]string) (Backend, error)
+
+// Connections is what the guard asks the store of connections.
+type Connections interface {
+	// Schemas are the functions agreed for a connection as the model sees them, by name.
+	Schemas(ctx context.Context, id string) (map[string]driver.ToolDef, error)
+	// OwnerOf is the owner of an agent; uuid.Nil when it is not published.
+	OwnerOf(ctx context.Context, agent string) (uuid.UUID, error)
+	// Seen keeps the digests the server shows now, and Refused that it takes the key of the revision no more.
+	Seen(ctx context.Context, id string, digests map[string]string) error
+	Refused(ctx context.Context, id string, keyRev int) error
+}
+
+// Budget counts calls: false when the hour of id is full.
+type Budget interface{ Take(id string) bool }
+
+// idleClient is how long a client of a connection lives without a call: its session holds the key at the
+// server of the system.
+const idleClient = 5 * time.Minute
+
+// bySystem says whether a function goes by the connection of its owner and not by a server of the file: the
+// agent has one, a revoked one too, or nothing else serves the function and the installation knows the system.
+func (g *Guard) bySystem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) bool {
+	k := keyOf(ctx, s)
+	if snap.SystemConnectionOf(k, ref) != nil {
+		return true
+	}
+	if snap.SystemOf(k, ref) == nil {
+		return false
+	}
+	srv, ok := snap.Resolve(ref)
+	if !ok || !srv.Admits(k) {
+		return true
+	}
+	if fn == "*" || srv.IsRead(ref, fn) {
+		return false
+	}
+	_, granted := snap.Grant(k, ref, fn)
+	return !granted
+}
+
+// systemProblem says why a function of a connection may not be called now; "" – it may. Its words go to the
+// model: what is missing and who can help, never an address or a key.
+func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) (*integration.System, *integration.SystemConnection, string, string) {
+	k := keyOf(ctx, s)
+	c, sys := snap.SystemConnectionOf(k, ref), snap.SystemOf(k, ref)
+	if sys == nil {
+		return nil, c, integration.ReasonForbidden, "the installation does not open the system " + ref + " to this agent"
+	}
+	if ok, why := sys.Allowed(fn); !ok {
+		if why != "" {
+			why = ": " + why
+		}
+		return sys, c, integration.ReasonForbidden, ref + "." + fn + " is closed in this installation" + why
+	}
+	if c == nil {
+		return sys, nil, integration.ReasonNotConnectedSystem, "nobody connected " + sys.Title + " yet: the owner of the agent gives a key"
+	}
+	if c.State == integration.ConnectionRevoked {
+		return sys, c, integration.ReasonRevoked, "the connection to " + sys.Title + " was taken back: the owner of the agent connects it again"
+	}
+	owner, err := g.ownerOf(ctx, s)
+	if err != nil {
+		return sys, c, integration.ReasonOtherOwner, "the owner of the agent cannot be checked now, try later"
+	}
+	if owner != c.Owner {
+		return sys, c, integration.ReasonOtherOwner, sys.Title + " was connected by another owner: the owner of the agent connects it again"
+	}
+	if c.State == integration.ConnectionRefused {
+		return sys, c, integration.ReasonKeyRefused, sys.Title + " refuses the key: the owner of the agent gives a new one"
+	}
+	a, ok := c.Functions[fn]
+	if !ok || a.Effect != sys.Functions[fn].Effect {
+		return sys, c, integration.ReasonNeedsConsent, "the owner of the agent has not agreed to " + ref + "." + fn + " yet"
+	}
+	if d, ok := c.Seen[fn]; ok && d != a.Digest {
+		return sys, c, integration.ReasonFunctionChanged, ref + "." + fn + " is not what the owner of the agent agreed to any more: they look at it again"
+	}
+	if sys.Functions[fn].Effect == integration.EffectChange {
+		// a change goes only as the action of a scenario, never in the middle of the thoughts of a model
+		return sys, c, integration.ReasonLoopChange, ref + "." + fn + " changes the system: it is not called here"
+	}
+	return sys, c, "", ""
+}
+
+func (g *Guard) ownerOf(ctx context.Context, s driver.ToolScope) (string, error) {
+	switch {
+	case s.TrialOwner != "":
+		return s.TrialOwner, nil
+	case s.Owner != uuid.Nil:
+		return s.Owner.String(), nil
+	case g.cfg.Connections == nil:
+		return "", errors.New("no store of connections")
+	}
+	id, err := g.cfg.Connections.OwnerOf(ctx, s.Agent)
+	if err != nil || id == uuid.Nil {
+		return "", errors.Join(err, errors.New("the agent has no owner"))
+	}
+	return id.String(), nil
+}
+
+// decideSystem applies the policy to a function of a system; a refusal writes its event.
+func (g *Guard) decideSystem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, tool string) (*integration.System, *integration.SystemConnection, error) {
+	if !declared(s, tool) {
+		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "via": string(s.Via), "reason": integration.ReasonNotDeclared})
+		return nil, nil, &DeniedError{Tool: tool, Reason: integration.ReasonNotDeclared}
+	}
+	ref, fn := integration.SplitTool(tool)
+	sys, c, reason, text := g.systemProblem(ctx, snap, s, ref, fn)
+	if reason == "" {
+		return sys, c, nil
+	}
+	g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": reason})
+	return sys, c, &SystemError{Tool: tool, Reason: reason, Text: text}
+}
+
+// SystemError is a function of a system the agent may not call now, and why.
+type SystemError struct{ Tool, Reason, Text string }
+
+func (e *SystemError) Error() string { return e.Text }
+
+// Is makes it driver.ErrDenied: final for an action.
+func (e *SystemError) Is(target error) bool { return target == driver.ErrDenied }
+
+// listSystem is what the model gets of the declared functions of a system: those agreed, by the words and the
+// arguments the owner agreed to, and a note for each it cannot use. The server is not asked.
+func (g *Guard) listSystem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) ([]driver.ToolDef, []driver.ToolNote) {
+	sys, c := snap.SystemOf(keyOf(ctx, s), ref), snap.SystemConnectionOf(keyOf(ctx, s), ref)
+	fns := []string{fn}
+	if fn == "*" {
+		fns = nil
+		if sys != nil && c != nil {
+			for _, n := range sys.FunctionNames() {
+				if _, ok := c.Functions[n]; ok && sys.Functions[n].Effect == integration.EffectRead {
+					fns = append(fns, n)
+				}
+			}
+		}
+	}
+	var schemas map[string]driver.ToolDef
+	var defs []driver.ToolDef
+	var notes []driver.ToolNote
+	for _, f := range fns {
+		tool := ref + "." + f
+		_, _, reason, text := g.systemProblem(ctx, snap, s, ref, f)
+		if reason != "" {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": reason})
+			notes = append(notes, driver.ToolNote{Tool: tool, Reason: text})
+			continue
+		}
+		if schemas == nil {
+			var err error
+			if schemas, err = g.schemas(ctx, snap, c); err != nil {
+				g.cfg.Log.Warn("functions of a connection not read", "system", ref, "err", err)
+				schemas = map[string]driver.ToolDef{}
+			}
+		}
+		d, ok := schemas[f]
+		if !ok {
+			notes = append(notes, driver.ToolNote{Tool: tool, Reason: NoteServerUnavailable})
+			continue
+		}
+		d.ReadOnlyHint = true
+		defs = append(defs, g.def(ctx, tool, d))
+	}
+	return defs, notes
+}
+
+// callSystem calls a function of a system with the key of the connection. A refusal in a model loop is an
+// answer the model goes on from; for an action it is final.
+func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	soft := func(err error) error {
+		var se *SystemError
+		if errors.As(err, &se) && s.Via != driver.ViaAction {
+			return &driver.ToolError{Text: se.Text}
+		}
+		return err
+	}
+	// a connection taken back stops at once, on every replica
+	if err := g.cfg.Live.Sync(ctx); err != nil {
+		g.cfg.Log.Warn("integrations registry not confirmed before a call of a system", "run_id", s.RunID, "err", err)
+		return nil, &driver.ToolError{Text: "the connection cannot be checked now, try later"}
+	}
+	snap := g.snapshot()
+	sys, c, err := g.decideSystem(ctx, snap, s, tool)
+	if err != nil {
+		return nil, soft(err)
+	}
+	ref, fn := integration.SplitTool(tool)
+	if g.cfg.Budget != nil && !g.cfg.Budget.Take(c.ID) {
+		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": integration.ReasonRateLimited})
+		return nil, soft(&SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: "too many calls of " + sys.Title + " in the last hour: try later"})
+	}
+	cl, release, err := g.client(ctx, snap, sys, c)
+	if err != nil {
+		g.event(ctx, s, EventSecretMissing, map[string]any{"server": ref, "reason": "no key"})
+		return nil, &driver.ToolError{Text: "the key of " + sys.Title + " cannot be read now: the owner of the agent looks at the connection"}
+	}
+	defer release()
+	cctx, cancel := context.WithTimeout(ctx, sys.CallTimeout)
+	defer cancel()
+	if err := g.compare(cctx, sys, c, cl, fn); err != nil {
+		var se *SystemError
+		if errors.As(err, &se) {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": se.Reason})
+			return nil, soft(err)
+		}
+		return nil, g.systemFailure(ctx, s, sys, c, tool, err, cctx.Err() != nil && ctx.Err() == nil)
+	}
+	res, err := cl.b.Call(cctx, "", fn, args)
+	if err != nil {
+		return nil, g.systemFailure(ctx, s, sys, c, tool, err, cctx.Err() != nil && ctx.Err() == nil)
+	}
+	if s.Reads == nil {
+		return g.result(ctx, res, sys.MaxResultBytes), nil
+	}
+	return driver.Answer(ctx, s, g.readCall(ctx, tool, args), g.cfg.Masker.In(ctx).JSON(res), sys.MaxResultBytes), nil
+}
+
+// systemFailure is a failed read as the model gets it; a key the server refuses marks the connection.
+func (g *Guard) systemFailure(ctx context.Context, s driver.ToolScope, sys *integration.System, c *integration.SystemConnection, tool string, err error, timedOut bool) error {
+	var te *driver.ToolError
+	if errors.As(err, &te) {
+		return &driver.ToolError{Text: clip(g.mask(ctx, te.Text), maxErrorText)}
+	}
+	var u driver.Unauthorized
+	if errors.As(err, &u) && u.Unauthorized() {
+		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": sys.Name, "via": string(s.Via), "reason": integration.ReasonKeyRefused})
+		if g.cfg.Connections != nil {
+			if err := g.cfg.Connections.Refused(context.WithoutCancel(ctx), c.ID, c.KeyRev); err != nil {
+				g.cfg.Log.Warn("a refused key not marked", "system", sys.Name, "err", err)
+			}
+		}
+		return &driver.ToolError{Text: sys.Title + " refuses the key: the owner of the agent gives a new one"}
+	}
+	if timedOut {
+		g.event(ctx, s, EventTimeout, map[string]any{"function": tool, "server": sys.Name, "timeout_ms": sys.CallTimeout.Milliseconds()})
+		return &driver.ToolError{Text: fmt.Sprintf("no answer within %s", sys.CallTimeout)}
+	}
+	g.event(ctx, s, EventServerUnavailable, map[string]any{"server": sys.Name, "reason": g.mask(ctx, err.Error())})
+	return &driver.ToolError{Text: sys.Title + " does not answer now: " + g.mask(ctx, err.Error())}
+}
+
+// systemClient is the client of one revision of the key of a connection.
+type systemClient struct {
+	b    Backend
+	rev  string
+	key  int
+	used time.Time
+	busy int
+	gone bool
+
+	mu      sync.Mutex
+	digests map[string]string
+	listed  time.Time
+}
+
+type systemClients struct {
+	mu   sync.Mutex
+	byID map[string]*systemClient
+	defs map[string]cachedDefs
+}
+
+type cachedDefs struct {
+	gen  int64
+	defs map[string]driver.ToolDef
+}
+
+func (g *Guard) schemas(ctx context.Context, snap *integration.Snapshot, c *integration.SystemConnection) (map[string]driver.ToolDef, error) {
+	g.sys.mu.Lock()
+	e, ok := g.sys.defs[c.ID]
+	g.sys.mu.Unlock()
+	if ok && e.gen == snap.Generation {
+		return e.defs, nil
+	}
+	if g.cfg.Connections == nil {
+		return nil, errors.New("no store of connections")
+	}
+	defs, err := g.cfg.Connections.Schemas(ctx, c.ID)
+	if err != nil {
+		return nil, err
+	}
+	g.sys.mu.Lock()
+	defer g.sys.mu.Unlock()
+	if g.sys.defs == nil || len(g.sys.defs) > maxKeys {
+		g.sys.defs = map[string]cachedDefs{}
+	}
+	g.sys.defs[c.ID] = cachedDefs{gen: snap.Generation, defs: defs}
+	return defs, nil
+}
+
+// client is the client of the connection as it is now. One of an old key, of a connection that is gone or idle
+// is closed: the server keeps a key as long as a session lives. release lets it be closed.
+func (g *Guard) client(ctx context.Context, snap *integration.Snapshot, sys *integration.System, c *integration.SystemConnection) (*systemClient, func(), error) {
+	if g.cfg.Systems == nil {
+		return nil, nil, errors.New("no client of systems")
+	}
+	rev := fmt.Sprintf("%d\x1f%s\x1f%s\x1f%v", c.KeyRev, c.Address, sys.URL, sys.Auth.Headers)
+	g.sweep(snap)
+	g.sys.mu.Lock()
+	cl := g.sys.byID[c.ID]
+	if cl != nil && cl.rev == rev {
+		cl.busy++
+		cl.used = g.now()
+		g.sys.mu.Unlock()
+		return cl, func() { g.release(cl) }, nil
+	}
+	g.sys.mu.Unlock()
+	values, err := snap.ConnectionValues(ctx, g.cfg.Store, sys, c)
+	if err != nil {
+		return nil, nil, err
+	}
+	headers, err := sys.Headers(c.Address, values)
+	if err != nil {
+		return nil, nil, err
+	}
+	b, err := g.cfg.Systems(sys, headers)
+	if err != nil {
+		return nil, nil, err
+	}
+	cl = &systemClient{b: b, rev: rev, key: c.KeyRev, busy: 1, used: g.now()}
+	g.sys.mu.Lock()
+	old := g.sys.byID[c.ID]
+	g.sys.byID[c.ID] = cl
+	g.sys.mu.Unlock()
+	if old != nil {
+		g.retire(old)
+	}
+	return cl, func() { g.release(cl) }, nil
+}
+
+func (g *Guard) release(cl *systemClient) {
+	g.sys.mu.Lock()
+	cl.busy--
+	closing := cl.gone && cl.busy == 0
+	g.sys.mu.Unlock()
+	if closing {
+		_ = cl.b.Close()
+	}
+}
+
+// retire closes a client nobody gets any more, after the calls it is in.
+func (g *Guard) retire(cl *systemClient) {
+	g.sys.mu.Lock()
+	closing := !cl.gone && cl.busy == 0
+	cl.gone = true
+	g.sys.mu.Unlock()
+	if closing {
+		_ = cl.b.Close()
+	}
+}
+
+// sweep closes the clients of connections that are gone, revoked or got another key, and the idle ones.
+func (g *Guard) sweep(snap *integration.Snapshot) {
+	alive := map[string]int{}
+	for _, c := range snap.SystemConnections {
+		if c.State != integration.ConnectionRevoked {
+			alive[c.ID] = c.KeyRev
+		}
+	}
+	var gone []*systemClient
+	g.sys.mu.Lock()
+	for id, cl := range g.sys.byID {
+		rev, ok := alive[id]
+		if !ok || cl.key != rev || cl.busy == 0 && g.now().Sub(cl.used) > idleClient {
+			gone = append(gone, cl)
+			delete(g.sys.byID, id)
+		}
+	}
+	g.sys.mu.Unlock()
+	for _, cl := range gone {
+		g.retire(cl)
+	}
+}
+
+// Sweep closes the clients nobody needs until ctx ends: a connection taken back ends its session at once.
+func (g *Guard) Sweep(ctx context.Context) {
+	t := time.NewTicker(time.Second)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			g.sweep(g.snapshot())
+		}
+	}
+}
+
+// compare looks whether the function on the server is still the one the owner agreed to, once in list_ttl.
+func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integration.SystemConnection, cl *systemClient, fn string) error {
+	cl.mu.Lock()
+	defer cl.mu.Unlock()
+	if cl.digests == nil || g.now().Sub(cl.listed) > sys.ListTTL {
+		defs, err := cl.b.List(ctx, "")
+		if err != nil {
+			return err
+		}
+		cl.digests, cl.listed = Digests(sys, defs), g.now()
+		seen := map[string]string{}
+		for n := range c.Functions {
+			seen[n] = cl.digests[n]
+		}
+		if g.cfg.Connections != nil && !sameDigests(seen, c.Seen) {
+			if err := g.cfg.Connections.Seen(context.WithoutCancel(ctx), c.ID, seen); err != nil {
+				g.cfg.Log.Warn("the functions a server shows not kept", "system", sys.Name, "err", err)
+			}
+		}
+	}
+	if cl.digests[fn] == c.Functions[fn].Digest {
+		return nil
+	}
+	return &SystemError{Tool: sys.Name + "." + fn, Reason: integration.ReasonFunctionChanged,
+		Text: sys.Name + "." + fn + " is not what the owner of the agent agreed to any more: they look at it again"}
+}
+
+// Digests are the digests of the functions of a system the server lists.
+func Digests(sys *integration.System, defs []driver.ToolDef) map[string]string {
+	out := map[string]string{}
+	for n, f := range sys.Functions {
+		if i := slices.IndexFunc(defs, func(d driver.ToolDef) bool { return d.Name == n }); i >= 0 {
+			out[n] = integration.FunctionDigest(n, f.Effect, defs[i].InputSchema)
+		}
+	}
+	return out
+}
+
+func sameDigests(a, b map[string]string) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for k, v := range a {
+		if b[k] != v {
+			return false
+		}
+	}
+	return true
+}

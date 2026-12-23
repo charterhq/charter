@@ -86,7 +86,7 @@ func TestCatalogSystems(t *testing.T) {
 		`{"name":"tracker","title":"Tracker","url":"http://mcp-tracker:8000/mcp","any_org":true,"auto":true,
 		  "auth":{"headers":[{"name":"X-Tracker-Token","value":"{key}"}]},
 		  "functions":{"get_issue":{"title":"Read an issue","effect":"read"},
-		    "assign_issue":{"title":"Assign an issue","effect":"change","undo":true,"target":["issue_key"],"expect":"$.key"},
+		    "assign_issue":{"title":"Assign an issue","effect":"change","undo":true,"target":["issue_key"],"expect":"$.key","args":{"issue_key":"the key of the issue","assignee":"the login of the person"}},
 		    "close_issue":{"title":"Close an issue","effect":"change","expect":"$.key"},
 		    "delete_issue":{"title":"Delete an issue","effect":"change","closed":true,"reason":"people delete issues"}}}`); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,8 @@ func TestCatalogSystems(t *testing.T) {
 	b, _ := json.Marshal(c)
 	text := run.CatalogText(c)
 	for _, want := range []string{"### `tracker` – Tracker", "`tracker.get_issue` – Read an issue: reads", "`tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so",
-		"`tracker.close_issue` – Close an issue: changes; always waits for a person", "`tracker.delete_issue` – Delete an issue: closed in this installation: people delete issues", "only a key is missing"} {
+		"`tracker.close_issue` – Close an issue: changes; always waits for a person", "`tracker.delete_issue` – Delete an issue: closed in this installation: people delete issues", "only a key is missing",
+		"  - `assignee` – the login of the person\n  - `issue_key` – the key of the issue\n"} {
 		if !strings.Contains(text, want) {
 			t.Errorf("no %q in the catalog:\n%s", want, text)
 		}

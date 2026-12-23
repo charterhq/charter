@@ -73,6 +73,16 @@ func (g *Guard) List(ctx context.Context, s driver.ToolScope) (driver.ToolList, 
 	}
 	for _, decl := range others {
 		ref, fn := integration.SplitTool(decl)
+		if g.bySystem(ctx, snap, s, ref, fn) {
+			defs, notes := g.listSystem(ctx, snap, s, ref, fn)
+			for _, d := range defs {
+				add(d)
+			}
+			for _, n := range notes {
+				note(n.Tool, n.Reason)
+			}
+			continue
+		}
 		srv, ok := snap.Resolve(ref)
 		if !ok {
 			g.event(ctx, s, EventNotConnected, map[string]any{"function": decl, "ref": ref})

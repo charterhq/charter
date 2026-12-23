@@ -65,13 +65,19 @@ var routeAudit = map[string]any{
 	"DELETE /v1/agents/{name}/connections/{c}/live": audit.ConnectionRevoke,
 	"POST /v1/runs/{id}/cancel":                     audit.RunCancel,
 
-	"POST /v1/agents/{agent}/objects":    audit.ObjectCreate,
-	"PATCH /v1/objects/{id}":             audit.ObjectUpdate,
-	"DELETE /v1/objects/{id}":            audit.ObjectUpdate,
-	"PUT /v1/objects/{id}/members":       audit.ObjectMembers,
-	"POST /v1/objects/{id}/transitions":  audit.ObjectTransition,
-	"POST /v1/objects/{id}/runs":         audit.ObjectRun,
-	"POST /v1/agents/{name}/draft":       audit.DraftOpen,
+	"POST /v1/agents/{agent}/objects":   audit.ObjectCreate,
+	"PATCH /v1/objects/{id}":            audit.ObjectUpdate,
+	"DELETE /v1/objects/{id}":           audit.ObjectUpdate,
+	"PUT /v1/objects/{id}/members":      audit.ObjectMembers,
+	"POST /v1/objects/{id}/transitions": audit.ObjectTransition,
+	"POST /v1/objects/{id}/runs":        audit.ObjectRun,
+	"POST /v1/agents/{name}/draft":      audit.DraftOpen,
+
+	"PUT /v1/agents/{name}/systems/{system}":          audit.AccessSet,
+	"DELETE /v1/agents/{name}/systems/{system}":       audit.AccessRevoked,
+	"POST /v1/agents/{name}/systems/{system}/consent": audit.AccessConsented,
+	"POST /v1/agents/{name}/systems/{system}/check":   audit.AccessChecked,
+
 	"POST /v1/agents/{name}/trials":      audit.EvalRun,
 	"POST /v1/objects/{id}/draft/trials": audit.EvalRun,
 
