@@ -29,10 +29,12 @@ type inputTrial struct {
 	Detail   string          `json:"detail,omitempty"`
 	// Outcome is the result in the words of the package; Answer is what people would see, Tool and Args the
 	// call a live run would make.
-	Outcome *run.Outcome    `json:"outcome,omitempty"`
-	Answer  string          `json:"answer,omitempty"`
-	Tool    string          `json:"tool,omitempty"`
-	Args    json.RawMessage `json:"args,omitempty"`
+	Outcome *run.Outcome `json:"outcome,omitempty"`
+	// Acts: the scenario may act, so no Tool means it would do nothing on this input.
+	Acts   bool            `json:"acts,omitempty"`
+	Answer string          `json:"answer,omitempty"`
+	Tool   string          `json:"tool,omitempty"`
+	Args   json.RawMessage `json:"args,omitempty"`
 	// Stale: the files of the draft changed after it.
 	Stale bool `json:"stale,omitempty"`
 }
@@ -59,18 +61,23 @@ func textField(raw json.RawMessage) string {
 	return s.Required[0]
 }
 
-// titleOf names an input in a line: what its event is about and the first words of it.
+// titleOf names an input in a line: what its event is about and the shortest of its texts that is more than a
+// word, a subject and not a body.
 func titleOf(key string, input json.RawMessage) string {
-	var words []string
+	var word, text string
 	var walk func(v any)
 	walk = func(v any) {
-		if len(words) >= 2 {
-			return
-		}
 		switch x := v.(type) {
 		case string:
-			if x = strings.Join(strings.Fields(x), " "); x != "" && x != key {
-				words = append(words, x)
+			x = strings.Join(strings.Fields(x), " ")
+			switch {
+			case x == "" || x == key:
+			case !strings.Contains(x, " "):
+				if word == "" {
+					word = x
+				}
+			case text == "" || len(x) < len(text):
+				text = x
 			}
 		case []any:
 			for _, y := range x {
@@ -90,10 +97,17 @@ func titleOf(key string, input json.RawMessage) string {
 	var v any
 	_ = json.Unmarshal(input, &v)
 	walk(v)
-	if key != "" {
-		words = append([]string{key}, words...)
+	if text == "" {
+		text = word
 	}
-	out := []rune(strings.Join(words, " · "))
+	switch {
+	case key == "":
+	case text == "":
+		text = key
+	default:
+		text = key + " · " + text
+	}
+	out := []rune(text)
 	if len(out) > 140 {
 		out = append(out[:140], '…')
 	}
@@ -137,8 +151,11 @@ func (s *Server) listTrials(w http.ResponseWriter, r *http.Request) {
 			if res.Problem != "" {
 				it.State, it.Reason, it.Detail = run.TrialFailed, "answer", res.Problem
 			}
-			if sc := p.Scenarios[t.Scenario]; sc != nil && res.Action {
-				it.Tool, it.Args = sc.Spec.Action, res.ActionArgs
+			if sc := p.Scenarios[t.Scenario]; sc != nil && sc.Spec.Action != "" {
+				it.Acts = true
+				if res.Action {
+					it.Tool, it.Args = sc.Spec.Action, res.ActionArgs
+				}
 			}
 			if res.Outcome != nil {
 				it.Outcome = &run.Outcome{ID: *res.Outcome, Label: *res.Outcome}

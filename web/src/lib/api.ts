@@ -196,11 +196,37 @@ export type Preparation = {
   reason?: string;
   detail?: string;
   problems?: string[];
+  // the trials on real inputs it started, and why there are fewer than inputs
+  trials?: { total: number; done: number; failed: number };
+  trials_held?: string;
   // the revision of the object it speaks of
   rev: number;
   by: string;
   at: string;
 };
+// What the draft answers on a real input: an event that came, or what a person gave (spec 031). For its creator alone.
+export type InputTrial = {
+  id: string;
+  scenario: string;
+  origin: "event" | "prepare" | "asked";
+  title: string;
+  input: unknown;
+  at: string;
+  state: "queued" | "running" | "done" | "failed";
+  reason?: string;
+  detail?: string;
+  outcome?: { id: string; label: string; polarity: string };
+  answer?: string;
+  // its scenario may act: without a tool it would do nothing on this input
+  acts?: boolean;
+  tool?: string;
+  args?: Record<string, unknown>;
+  stale?: boolean;
+};
+export type InputTrials = { can_try: boolean; takes: { scenario: string; title: string; text: boolean; schema?: unknown }[]; items: InputTrial[] };
+export const draftTrials = (object: string) => api<InputTrials>("GET", `/objects/${object}/draft/trials`);
+export const tryOnInput = (object: string, body: { scenario?: string; text?: string; input?: unknown; real?: boolean }) =>
+  api<{ ids: string[] | null; held: string }>("POST", `/objects/${object}/draft/trials`, body);
 // A scenario people start over the object, a review say: ran is the revision its last successful run left (0 – never).
 // stale: a field it reads changed after that run.
 export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean; problems?: string[] };
