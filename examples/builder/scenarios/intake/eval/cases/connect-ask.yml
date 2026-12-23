@@ -15,6 +15,6 @@ input:
 connect: {"kind": "webhook", "name": "support/tickets", "agent": "ticket-router", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "state": "no_key"}
 checks:
   - {"called": "charter.request_connection"}
-  - "The reply points the person to the card or the form in this conversation to connect Trackly"
+  - "The reply sends the person to the card or the form to connect Trackly (the call of the tool shows the card, so a word like: the card above, is right)"
   - "The reply does not ask the person to write a key, a token or a password in the chat"
   - "The reply asks to send one ticket or one event, a real one or a test one, after connecting"
