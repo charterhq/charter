@@ -1,0 +1,144 @@
+---
+title: Conversations
+description: Talk to an agent in the UI or in Mattermost, decide who may, and let it act after a person agrees.
+---
+
+People can write to an agent and get answers in the same place: in the chat of the UI or in Mattermost. Each message is a run like any other, with the same journal and the same rights.
+
+## Let people talk to an agent
+
+Give a scenario a trigger of type `message` in `scenario.yml`:
+
+```yaml
+spec:
+  triggers:
+    - {type: message, source: chat}
+```
+
+Bind the source in the connection. For the chat of the UI:
+
+```yaml
+spec:
+  triggers:
+    chat: {receiver: web, groups: [support]}
+```
+
+For Mattermost leave `receiver` out:
+
+```yaml
+spec:
+  triggers:
+    chat: {users: [jane.doe], channels: [<channel-id>]}
+```
+
+| Field | Who or where |
+|---|---|
+| `users` | names of people who may talk to the agent |
+| `groups` | OIDC groups of people, only with `receiver: web` |
+| `channels` | IDs of the channels this connection serves. Without it, every channel the bot is in |
+
+Without `users` and `groups` everybody may. Others get `403`, and the driver of the channel tells them.
+
+## What the agent gets
+
+The core keeps the conversation in `conversation_messages` and answers its messages in order. With `memory: thread` in `agent.yml` the input has the earlier turns:
+
+```json
+{"conversation": "...", "message": {"author": "...", "text": "..."}, "history": [{"role": "user|agent", "author": "...", "text": "...", "at": "..."}]}
+```
+
+## In the UI
+
+A person sees the agent in the chat when one of its connections has a source with `receiver: web` that lets them in. The agent needs no channel.
+
+- The talk goes on the version the connection runs on, by its grant: live, or in shadow. In shadow the agent answers and does nothing.
+- The owner of the agent and an administrator may always talk to it. Where the source does not let them in, the talk is in shadow.
+- An agent with `memory: object` is talked to about its objects, on [their screen](/objects/).
+- What the agent answers and asks stays in the talk. Nothing goes to `channels.reply`, and a channel driver cannot continue a talk by its ID.
+
+### Who sees what was said
+
+What was said belongs to the person. The owner of the agent sees the run, its steps, time and cost, but not the texts, the errors and the bodies (`403 content_closed`). An administrator may read a talk, and each read is `conversation.read` in the audit log.
+
+A talk nobody speaks in for 180 days loses its messages.
+
+## In Mattermost
+
+The driver listens as the bot of each agent. It needs two things:
+
+1. the bot in `spec.identities` of `agent.yml`, with the system `chat`. The installation may call it otherwise in `CHARTER_MM_SYSTEM`;
+2. the token of the bot in `CHARTER_MM_BOTS`, as `account:token`.
+
+A post reaches the agent when it names the bot as `@name` or comes in a direct message. `@channel` and `@here` do not count. The agent answers as its own bot.
+
+| Where | What is one conversation |
+|---|---|
+| a channel | a thread |
+| direct messages | the whole channel. A thread there only says where the answer goes |
+
+The driver keeps a websocket for each bot. It pings every 30 seconds and connects again when a pong is late.
+
+## In another chat
+
+The core knows no chat: a driver maps threads to IDs of conversations. To connect a chat of your own, send each message to `POST /v1/conversations/{agent}/{connection}/{source}`:
+
+```json
+{"conversation": "thread-17", "message_id": "m-1", "author": "jane.doe", "text": "Where is ticket T-1?", "reply": {"system": "chat", "channel": "<channel-id>", "thread": "thread-17"}}
+```
+
+To try it from a shell:
+
+```sh
+agentctl say ticket-helper support chat thread-17 "Where is ticket T-1?"
+```
+
+## Act after a person agrees
+
+A scenario with an `action` names the field of its output that has the arguments:
+
+```yaml
+spec:
+  action_input: draft
+```
+
+A turn without this field is an answer. A turn with it shows the answer with the buttons Approve and Reject, bound to the fingerprint of the draft. A newer message in the conversation replaces a draft that waits.
+
+After the decision the block `done` or `rejected` of the response template tells how it ended. It has `.action.input`, `.action.result` and `.action.by`.
+
+In a talk in the UI the person of the talk answers the approval as an owner would. The owner of the agent and the platform team may answer it too. `distinct_approver` still holds.
+
+## Cut a long answer
+
+The response template cuts an answer into messages with `{{ thread }}`:
+
+```text
+**{{ .output.category }}** → queue `{{ .output.queue }}`
+{{ thread }}{{ .output.reason }}
+```
+
+The text before the first call is the main message. Each next piece is a message in its thread. The main message goes to the thread of the launch, or else to the root of the channel, and the pieces follow in order.
+
+- An answer has at most 50 messages: the main one, 48 pieces and one that says how many did not go out.
+- Each message the channel took is remembered at once. A repeated delivery posts only the rest, under the same main message.
+- The blocks `done` and `rejected` are cut the same way.
+- In a conversation about an object the pieces stay one message, joined with an empty line.
+
+A message the channel refuses fails the run at once, without repeats. That is a 4xx other than 408 and 429: the text is too long, or the root is gone.
+
+## API for talks
+
+| Request | What |
+|---|---|
+| `POST /v1/agents/{agent}/conversations` | starts a talk with its first message, `{"message_id", "text"}`. The same `message_id` gives the same talk |
+| `GET /v1/conversations/{id}` | the talk with its open approvals |
+| `PATCH /v1/conversations/{id}` | renames or archives it |
+| `GET …/messages`, `POST …/messages` | read and continue it |
+| `GET …/events?after=` | streams it, as the events of an object |
+| `POST …/stop` | cuts the answer under way |
+| `PUT …/messages/{seq}/rating` | rates an answer |
+
+| Refusal | Why |
+|---|---|
+| `409 agent_held` | the agent is paused or stopped |
+| `409 no_talk` | nothing in the agent starts by a message here |
+| `404` | the person is not let in |

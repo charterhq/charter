@@ -1,0 +1,80 @@
+---
+title: Settings
+description: The variables of the core, and how long runs and their bodies are kept.
+---
+
+The core reads its settings from `CHARTER_*` variables when it starts. A value may come from a file instead, by the same name with `_FILE`: `CHARTER_MODEL_KEY_FILE=/run/secrets/model_key` reads the key from there.
+
+```sh
+CHARTER_DATABASE_URL=postgres://charter_app:change-me@postgres:5432/charter?sslmode=disable
+CHARTER_PUBLIC_URL=https://charter.example.com/
+CHARTER_API_TOKENS=admin:<at least 16 characters>
+CHARTER_PLATFORM=admin
+```
+
+Full examples are in `deploy/compose/quickstart.env.example` and `deploy/compose/charter.env.example`.
+
+## How long runs are kept
+
+| Variable | Default | What is deleted after that many days |
+|---|---|---|
+| `CHARTER_JOURNAL_RETENTION_DAYS` | none | finished runs without an object and a conversation, and journal events of any run, also of a live run of an object |
+| `CHARTER_JOURNAL_BODY_RETENTION_DAYS` | `30` | bodies of the steps of every run |
+
+`0` keeps them. For the first variable leaving it out does the same. Both take up to 3650 days.
+
+With a run go its steps, bodies, drafts, waits, deliveries, idempotency keys, artifacts and journal records. A delivery repeated after that starts a new run.
+
+One job does both, in batches, at the start of the core and every 6 hours. It skips runs in work and, with ClickHouse, records not shipped yet.
+
+## Core
+
+| Variable | Default | What |
+|---|---|---|
+| `CHARTER_LISTEN` | `:8080` | the address of the API |
+| `CHARTER_DATABASE_URL` | none, required | PostgreSQL, with the role the core works under |
+| `CHARTER_MIGRATE_DATABASE_URL` | none | the owner of the schema, for migrations |
+| `CHARTER_PUBLIC_URL` | none | where the browser reaches the core: [Log in](/login/) |
+| `CHARTER_API_TOKENS` | none | `name:token` pairs, separated by commas or lines. A token has at least 16 characters |
+| `CHARTER_STEP_TIMEOUT` | `10m` | how long one step of a run may take, `1m` to `2h` |
+| `CHARTER_SCHEDULE_TZ` | UTC | the time zone of schedules without `CRON_TZ` |
+| `CHARTER_BUILDER` | none | `<agent>/<connection>`: the agent that writes agents |
+
+`CHARTER_STEP_TIMEOUT` covers the job of the step and, a minute less, a tool call (`call_timeout` of a server). Another core picks up the step of a core that died after that time plus 5 minutes.
+
+## ClickHouse
+
+| Variable | Default | What |
+|---|---|---|
+| `CHARTER_CH_URL` | none | the address over HTTP. Without it the journal is in PostgreSQL only |
+| `CHARTER_CH_USER`, `CHARTER_CH_PASSWORD` | none | the login |
+| `CHARTER_CH_DATABASE` | `default` | the database |
+| `CHARTER_CH_ENSURE_SCHEMA` | on | `false` if you create the tables yourself |
+
+## Mattermost
+
+| Variable | Default | What |
+|---|---|---|
+| `CHARTER_MM_URL`, `CHARTER_MM_TOKEN` | none | the server and the token of the common bot. Without both the chat is off |
+| `CHARTER_APPROVAL_SECRET` | none | required with the chat: signs the buttons of approvals |
+| `CHARTER_MM_DEFAULT_CHANNEL` | none | the channel for answers that name none |
+| `CHARTER_MM_BOTS` | none | `account:token` pairs of the bots of agents |
+| `CHARTER_MM_SYSTEM` | `chat` | the name packages call this chat by |
+| `CHARTER_MM_REFUSAL` | in English | the answer to a person the agent takes no requests from |
+| `CHARTER_MM_APPROVE_LABEL`, `CHARTER_MM_REJECT_LABEL`, `CHARTER_MM_APPROVAL_NOTE` | in English | the texts of an approval card |
+
+The texts for a pressed button are in [Architecture](/architecture/#drivers-and-the-core).
+
+## Set on other pages
+
+| Variables | Page |
+|---|---|
+| `CHARTER_MODEL*`, `CHARTER_BIFROST_*` | [Model provider](/model-provider/) |
+| `CHARTER_OIDC_*`, `CHARTER_COOKIE_PATH` | [Log in](/login/) |
+| `CHARTER_PLATFORM`, `CHARTER_PLATFORM_GROUP` | [People and rights](/access/) |
+| `CHARTER_DRAIN_*` | [Updates](/updates/) |
+| `CHARTER_SECRETS_*`, `CHARTER_SECRET_*`, `CHARTER_VAULT_*` | [Secrets](/secrets/) |
+| `CHARTER_RUNNER_*`, `CHARTER_SCRIPTS_*` | [Package scripts](/scripts/) |
+| `CHARTER_REGISTRY_APPLIERS` | [The integrations file](/integrations-file/#apply-the-file) |
+| `CHARTER_ACCESS_*`, `CHARTER_TRIAL_*`, `CHARTER_CANARY_*` | [Installation settings](/integrations/#installation-settings) |
+| `CHARTER_JOURNAL_BODIES`, `CHARTER_JOURNAL_MAX_*` | [Journal](/journal/) |

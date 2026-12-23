@@ -18,9 +18,15 @@ export default defineConfig({
       },
       sidebar: [
         { label: 'Get started', items: ['index'] },
-        { label: 'Agents', items: ['packages', 'objects', 'journal'] },
-        { label: 'Tools and systems', items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'agent-rights', 'secrets', 'scripts', 'integrations', 'integrations-file'] },
-        { label: 'Self-hosting', items: ['operations', 'access', 'architecture'] },
+        { label: 'Build an agent', items: ['packages', 'knowledge', 'check-results', 'evaluate'] },
+        { label: 'Start and talk', collapsed: true, items: ['launches', 'webhooks', 'conversations', 'conversation-tools', 'attachments'] },
+        {
+          label: 'Tools and systems', collapsed: true,
+          items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'agent-rights', 'secrets', 'scripts', 'integrations', 'generated-code', 'package-systems', 'integrations-file'],
+        },
+        { label: 'Objects and drafts', collapsed: true, items: ['objects', 'object-scenarios', 'object-transitions', 'agent-drafts', 'try-agent', 'publish-from-object', 'objects-api'] },
+        { label: 'Journal', collapsed: true, items: ['journal', 'run-results', 'journal-api'] },
+        { label: 'Run Charter', collapsed: true, items: ['operations', 'model-provider', 'login', 'access', 'manage-agents', 'updates', 'settings', 'agents-api', 'architecture'] },
       ],
     }),
   ],

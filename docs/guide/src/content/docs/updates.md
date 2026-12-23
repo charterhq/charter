@@ -1,0 +1,85 @@
+---
+title: Updates
+description: Replace the core while agents work, give it time to finish, and go back to the release before.
+---
+
+You can replace a core at any time, with agents at work. With a proxy in front the UI stays up; without one it is away for a few seconds.
+
+```sh
+cd deploy/compose
+docker compose -f charter.yml -f proxy.yml up -d                 # once: HAProxy in front of the core
+CHARTER_IMAGE=registry.example.com/charter:new ./update.sh       # the new core starts, the old one leaves
+```
+
+After a change of the settings alone run `./update.sh --force`. If the script was broken off, run it again: it goes on from where it is.
+
+## Give the core time to stop
+
+Docker kills a container 10 seconds after the signal and Kubernetes after 30, unless told otherwise. A core killed in the middle of a step holds that step for `CHARTER_STEP_TIMEOUT` plus 5 minutes, so set a longer limit: `stop_grace_period` in Compose, `terminationGracePeriodSeconds` in Kubernetes.
+
+The core logs the number it needs at the start as `stop_grace_period_at_least`. It is the sum of:
+
+- `CHARTER_DRAIN_NOTICE`;
+- `CHARTER_DRAIN_TIMEOUT`;
+- the longest `call_timeout` of your servers and systems or, with runners, `CHARTER_SCRIPTS_MAX_TIMEOUT` if that is longer;
+- one minute.
+
+| Setting | Default | What |
+|---|---|---|
+| `CHARTER_DRAIN_TIMEOUT` | `CHARTER_STEP_TIMEOUT` | how long the core waits for the work it has begun |
+| `CHARTER_DRAIN_NOTICE` | `0s` | the least time from the signal to the end of HTTP, for a proxy to see that the core is leaving |
+
+## With a proxy
+
+This is the recommended way. The new core starts next to the old one and takes new work at once. Any proxy that watches `/readyz` will do; `deploy/compose/proxy.yml` has HAProxy and needs Compose 2.24 or newer.
+
+In Kubernetes use a Deployment. These are the parts that matter:
+
+```yaml
+spec:
+  strategy:
+    rollingUpdate: {maxUnavailable: 0}
+  template:
+    spec:
+      terminationGracePeriodSeconds: 790   # stop_grace_period_at_least of your core
+      containers:
+        - name: agentd
+          image: registry.example.com/charter:new
+          env:
+            - {name: CHARTER_DRAIN_NOTICE, value: 10s}
+          readinessProbe: {httpGet: {path: /readyz, port: 8080}}
+          livenessProbe: {httpGet: {path: /healthz, port: 8080}}
+```
+
+Two cores take twice the connections to PostgreSQL: up to 35 each. The default limit of the server is 100.
+
+## Without a proxy
+
+`docker compose up -d` stops the old core first. No step is cut and messages are still taken, but new work waits until the old core has ended its own, at most the time limit of a step. Then the UI is away for a few seconds.
+
+- A schedule missed by more than 10 minutes is skipped.
+- Watch a single core by `/healthz`. By `/readyz` a proxy would hide it for the whole time it finishes.
+
+## What happens to work in progress
+
+1. On `SIGTERM` the core takes no more work from the queue and ends the steps it has begun. What comes meanwhile goes to the queue, for whichever core is there.
+2. When `CHARTER_DRAIN_TIMEOUT` is over, or on a second signal, unfinished steps go to another core at once.
+3. The other core asks the model again. A change already made in another system is not made again.
+4. The old core still waits for a change or a message that is on its way.
+
+A run handed over loses no attempt. Its journal has the event `run.handed_over`.
+
+## Go back to the release before
+
+Start its image. The database needs no restore. Let the newer core end its work first.
+
+## When a release does not start
+
+A release that does not fit the database or the cores at work stops at the start and leaves the database as it is. The log and the exit of `agentd` name the case:
+
+| Error | What it means | What to do |
+|---|---|---|
+| `core_too_old` | the new release removes what a core at work still uses. The message names the cores | update them to a release in between first, or stop them. A core that died without a word counts as gone after a minute |
+| `schema_too_new` | a later release has removed what this one needs | start a later release. The way back to this one is a restore of the database |
+
+A migration that finds a table in use steps back after 10 seconds and tries again, 10 times in all. The core at work goes on meanwhile.

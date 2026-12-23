@@ -3,6 +3,8 @@ title: Tools and systems
 description: How agents reach your systems, and which page answers your question.
 ---
 
+<span id="tools-and-secrets"></span>
+
 An agent works with other systems through functions: read an issue, assign it, look up a page. The installation decides which functions exist, and the core checks every call before it goes out.
 
 ## What do you need?

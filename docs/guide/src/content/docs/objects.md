@@ -1,116 +1,141 @@
 ---
 title: Objects
-description: Long-lived work items with stages, approvals and publication.
+description: Give an agent a work item it keeps for days, with fields, stages and people who own it.
 ---
 
-An agent with `memory: object` works on business objects that the core keeps: a draft agent and its brief for an intake agent, say. `spec.object` in the card names the JSON Schema of the object state, a template of the first message of a conversation and the stages people see:
+An object is a piece of work an agent and people keep between runs: a report, a request, a draft of another agent. Use it when the work takes several conversations or events and its result has to be in one place.
+
+An agent without objects keeps nothing but its journal. Everything on this page needs `memory: object`.
+
+## What do you need?
+
+| Task | Page |
+|---|---|
+| Describe the fields, the stages and what people see | this page |
+| Let a button, a conversation or an event change an object | [Scenarios over an object](/object-scenarios/) |
+| Move an object to the next stage, with checks and an approval | [Stages and approvals](/object-transitions/) |
+| Publish an agent from the files an object keeps | [Publish from an object](/publish-from-object/) |
+| Change an agent that is already published | [Drafts of agents](/agent-drafts/) |
+| See what an agent answers before it works | [Try an agent](/try-agent/) |
+| Send files and links in a conversation | [Files in a conversation](/attachments/) |
+| Call the API or read the events | [Objects API](/objects-api/) |
+
+## Describe an object
+
+Two files are enough: the card of the agent and the schema of the state. This agent writes postmortems of incidents:
 
 ```yaml
+# agent.yml
 spec:
   memory: object
   object:
-    schema: object/schema.json          # title is the label of a field, description the question an empty field asks
-    opener: object/opener.md.tmpl       # .Title, .Missing (fields with .Title, .Question), .Filled, .Total
+    schema: object/schema.json
+    opener: object/opener.md.tmpl
     stages:
-      - {id: request, title: Request, artifacts: [{kind: brief, title: Brief}]}
-      - {id: review, title: Review, artifacts: [{kind: package, title: Package}]}
+      - {id: draft, title: Draft, artifacts: [{kind: text, title: Text}]}
+      - {id: published, title: Published, artifacts: [{kind: page, title: Wiki page}]}
     labels:
-      frozen: The brief went out with the request.   # shown once the object left its first stage
+      frozen: The postmortem is in the wiki.
     views:
-      - {id: package, title: Package, template: object/package.yaml.tmpl}
+      - {id: text, title: Text, template: object/text.md.tmpl}
 ```
-
-A scenario with a trigger of type `object` is one people start over the object, a review say: `spec.object` names its button (`label`), the fields its input carries (`reads`, all when empty) and the fields its `state_ops` may change (`writes`, none when empty; an operation on another field sends the model back once). `POST /v1/objects/{id}/runs {"scenario", "rev"}` starts it for a person with a role on the object; it runs like a conversation turn without a conversation, and its `run` events name the scenario. The snapshot lists these scenarios under `actions` with the revision their last successful run left (`ran`), whether one is `running`, and whether a person or a conversation changed a field it reads since (`stale`). A transition with `checks` shows what keeps it from starting under `problems` and refuses to start with 409 `not_ready`; `.ran.<scenario>` in the template is that revision, missing when the scenario never ran.
-
-A scenario of an event or a call may work on an object too: with `spec.object` (`reads`, `writes`; no `label` or `checks` – it is no button) the key of the event names the object. A hook or a call brings it in `X-Charter-Object-Key`, an event source in the key it gives (a fingerprint of an alert, say); the core never reads it from the body. The first event with a key makes the object of the agent, the connection and the key – titled by the key, with no members – and the next ones find it; an archived object comes back. The input is `{"object": …, "event": <the body>}` and the `input_schema` of the scenario describes it; the `state_ops` it writes land in shadow too: the state is the core's, not an outside system's. So the stages of an agent – a review now, test cases a week later by the same issue – are scenarios that leave each other fields of one object; each connection has its own object of a key. A scenario with `spec.object` takes no `message` or `schedule` trigger, a launch to it without a key (or one over 512 bytes or not UTF-8) gets 400 before any run of the batch, and the people who see the object are those who see it for any object of the agent. Stages are scenarios, not `spec.object.stages`: after the first stage the state is frozen. A scenario that runs again on the same key and the same body needs a new `X-Charter-Delivery-Id` and `on_repeat: update`: a delivery is kept as long as the run of its object.
-
-The core and its web UI carry no words of one agent: stage and artifact titles, the button and hint of a transition, what a frozen state says and read-only views of the object all come from the package. A view is a Go template over `.id`, `.key`, `.title`, `.rev`, `.attrs`, `.state` with `json`, `lower`, `lines` and `sentences`; a missing key renders as nothing. The snapshot carries each view rendered over the state as it is now, with `error` if it did not render. The web UI shows the view of the artifact whose `kind` matches the view `id`, before its stage too, as a draft; a line ending in ` #@<field>` leads to that field.
-
-`x-charter-readonly: model` keeps a field away from the model, `x-charter-collection: true` makes an array of objects with an `id` change one item at a time. `x-charter-check: package` on a collection of `{path, content}` makes every write of it – by people or by the model – load as an agent package, as `agentctl validate` loads it; a broken package is refused (422 `invalid` for people, one more try for the model), and `agentctl eval` applies the `state_ops` of a case the same way. `x-charter-node` tells a window where the field sits when it draws the state as a flow: `input`, `subject` (one field), `limits` (one field), `output`, `check`, `note` or `none` – not drawn in the flow, a view leads to it; `x-charter-short` is the label where the title does not fit, a node of a flow say; the core only passes both on. Every change is checked against the form of the schema (types, no `required` or `minItems`), so a partial state is fine; `required` and `minItems` say what is missing. A new version may add fields to the schema, not remove or retype them: objects outlive versions. `POST /v1/agents/{agent}/objects` with `from: <id>` starts a new object as a copy of the state of another one the caller is a member of: `x-charter-clone: skip` leaves a field out, `x-charter-clone: {set: <value>}` starts it with a value – a draft that changes a published agent, say.
-
-Conversations about an object see the whole state and what it lacks, and only their own history:
 
 ```json
-{"conversation": "...", "message": {...}, "history": [...], "object": {"id": "...", "title": "...", "stage": "...", "rev": 3, "state": {...}, "missing": ["cases"]}}
+{
+  "type": "object",
+  "required": ["summary"],
+  "properties": {
+    "summary": {"type": "string", "title": "What happened", "description": "What broke, and for whom?"},
+    "causes": {
+      "type": "array", "title": "Causes", "minItems": 1, "x-charter-collection": true,
+      "items": {"type": "object", "properties": {"id": {"type": "string"}, "text": {"type": "string"}}}
+    },
+    "remarks": {"type": "string", "title": "Remarks of the review"}
+  }
+}
 ```
 
-The model changes the state with `state_ops` in its output: `{"op": "set", "field": "trigger", "value": "..."}`, `{"op": "clear", "field": ...}`, `{"op": "put", "field": "cases", "id": "c3", "value": {...}}`, `{"op": "remove", "field": "cases", "id": "c3"}`. Operations the schema does not allow make the output invalid. They are saved when the output is checked, with the conversation and the run as their source; a field a person changed after the model read the state is left as the person set it.
+A larger package that works is in [`examples/builder`](https://github.com/charterhq/charter/tree/main/examples/builder).
 
-A message source with `receiver: web` in the connection takes messages through the API below instead of a channel driver. The endpoints are experimental until a second agent uses them:
-
-| Method | Path | |
-|---|---|---|
-| `GET` | `/v1/me` | `{person, platform}`: who the caller is |
-| `POST` | `/v1/agents/{agent}/objects` | `{connection, title, attrs}`; the caller becomes the owner |
-| `GET` | `/v1/agents/{agent}/objects?connection=&archived=&cursor=&limit=` | objects where the caller has a role |
-| `GET` | `/v1/objects/{id}` | the snapshot: state, fields, missing, sources, stages, transitions, artifacts, open waits, members, conversations, `last_seq` |
-| `PATCH` | `/v1/objects/{id}` | `{title, attrs}` |
-| `DELETE` | `/v1/objects/{id}` | archive |
-| `PATCH` | `/v1/objects/{id}/state` | `{fields: {name: {value, rev}}}`; `value: null` clears, 409 `field_conflict` when the same field changed after `rev` |
-| `PUT` | `/v1/objects/{id}/members` | `[{person, role}]`, owners only |
-| `POST` | `/v1/objects/{id}/transitions` | `{to, rev}` → 202 `{run_id}`, 200 `{stage}` for a transition without an action; 409 `rev_conflict`, `busy`, `no_transition`; 422 `incomplete` with `missing` |
-| `POST` | `/v1/objects/{id}/prepare` | `{to}` → 202 with the preparation that began, 200 when it goes on already or nothing is left to do; 409 `not_ready` with `problems`, 404 `no_preparation` |
-| `DELETE` | `/v1/objects/{id}/prepare` | stops the preparation: the step that runs is cut and writes nothing |
-| `GET` | `/v1/objects/{id}/events?after=` | server-sent events from `after` or `Last-Event-ID` |
-| `POST` | `/v1/objects/{id}/conversations` | `{title}` → the conversation and its first message |
-| `PATCH` | `/v1/objects/{id}/conversations/{cid}` | `{title, archived}` |
-| `GET` | `/v1/objects/{id}/conversations/{cid}/messages?before=&after=&limit=` | |
-| `POST` | `/v1/objects/{id}/conversations/{cid}/messages` | `{message_id, text, parts}` → 202 `{run_id, seq, duplicate}`; with `parts` the text may be empty |
-| `POST` | `/v1/objects/{id}/conversations/{cid}/files?name=` | the file as the body → 201 `{id, name, kind, media_type, size}`, a draft of the caller |
-| `GET` | `/v1/objects/{id}/files/{fid}` | the file; a draft only to its uploader |
-| `DELETE` | `/v1/objects/{id}/files/{fid}` | a draft, by its uploader; 409 `sent` after the message went |
-
-Every change of an object is an event numbered in the transaction of the change: `object`, `members`, `conversation`, `message`, `state`, `run` (`accepted`, `running`, `waiting`, `done` with the status), `wait.opened` and `wait.closed` (`approved`, `rejected`, `expired`, `superseded`), `artifact`, `stage`. An agent's answer in a conversation about an object is written as it goes: the message appears with the run (`status: running`), `message.part` adds a part while the model works (a tool call with its input, then its output or error in place of the call; reasoning the model shares), and the final text closes it (`done`) or the end of the run does (`failed`). Parts use the names of the AI SDK UI message parts (`text`, `reasoning`, `tool-call` with `state`); the fields a run wrote are `tool-call` parts of `brief.write`. Inputs and outputs of tools longer than 64 KB are cut (`truncated`); the trace keeps them whole. A person moves the object to the next stage with a transition of `spec.object.transitions` (`from`, `to`, `requires: complete`, `approvers` – roles on the object, `timeout`, `action` – a tool function of `spec.tools`, `params` – a Go template of the action's JSON parameters over `.id`, `.key`, `.title`, `.rev`, `.attrs`, `.state`, `.initiator`, with `json`; `result_artifacts` – the path to the array of `{kind, title, system, ref, url}` in the tool's answer; `label` – the button that starts it, `hint` – what happens once it is confirmed; `checks` – a template over the object, with `.ran`, that writes what keeps it from starting, one line each). A transition without `action` is a move people make – back to fixing, say: it keeps `requires` and `checks`, has no `params`, `approvers`, `timeout` or artifacts, and moves the stage at once without a run. A transition with an action has a run with no model step: the parameters come from the object on the revision of the command, the wait shows them with their fingerprint and is answered with `POST /v1/waits/{id}/resolve` by a person in `approvers`; any change of the state closes it as `superseded`. The action runs once; with its result the core writes the artifacts and moves the stage. After the first stage the state is frozen: it went out with the transition, edits get 409 `frozen`, the model sees `object.frozen` and its `state_ops` are not applied. A stream that needs events no longer kept gets `reset` and reads the snapshot again. The platform (its tokens, people with the platform role) sees every object; others get 404 for objects where they have no role. Errors carry a `code` next to the text.
-
-A scenario over the object may have checks too (`spec.object.checks`, a template file in the scenario directory): the snapshot lists what keeps it from starting under `problems` of its action, and starting it then gets 409 `not_ready`. Templates of checks and views see, besides the object, `.ran` (the revision each scenario over the object left), `.stale` (the scenarios that ran before a person or a conversation changed a field they read) and `.catalog` – what this installation can run: launch types and receivers, model and data classes, chat systems and the agents published here, with `has` to look a value up (`has .catalog.models.classes "fast"`). The catalog names kinds and agents, never addresses, settings, models or accounts; an agent reads it as knowledge with `knowledge: [{builtin: catalog}]`, and an evaluation case may bring its own with `catalog_file`.
-
-A transition may declare what leads to it: the scenarios over the object that the core runs one after another on one command.
-
-```yaml
-transitions:
-  - from: request
-    to: published
-    checks: object/publish-checks.tmpl
-    prepare:
-      label: Prepare
-      steps:
-        - {scenario: build, label: Building it}
-        - {scenario: check, label: Checking it}
-      repair: build
-      notes: object/publish-notes.tmpl
-```
-
-The core starts with the first step that never ran, ran before a change of a field it reads, or ran before the step it follows. When every step is done and `checks` still write something, `repair` runs once more with the steps after it; a repair that leaves as many problems as there were is taken back. A step with `once: true` is done after its first good run, whatever changed since: a review that asks people questions is one. `notes` is a template like `checks`, but its lines hold nothing: the snapshot lists them in `transitions[].notes`. A change by a person or a conversation of a field the steps read or write stops the preparation, and the step under way writes nothing.
-
-A preparation that comes to be ready tries a draft that makes a package on its real inputs: what its creator gave, then the latest events of its webhooks and, for the owner of the published agent it changes, those that came by `/v1/hooks`, one for each object key, five at most; of what the creator gave three stay when there are events for the rest. When the agent goes to another owner, the trials of its draft are deleted. An event of `/v1/hooks` is read from the run it started and its trial is deleted with that run. A trial reads other systems with the accesses of the creator, changes nothing and is told to no channel; an input is not tried twice on the same files. Trials hold nothing: `preparation.trials` counts them, `preparation.trials_held` says why some did not start: `limit`, `package` (the files make none) or `error`. `GET /v1/objects/{id}/draft/trials` gives the answers to the creator alone, `POST` there takes `{"scenario", "input"}`, `{"scenario", "text"}` for a scenario whose input is one text, or `{"real": true}` for the inputs that came already.
-
-The snapshot has `preparation`: `state` is `running`, `ready`, `blocked` (the checks still hold the transition), `stopped` or `failed`, with `step`, `repairing`, `restored`, `reason` (`changed`, `interrupted`, `invalid` or `error`), `detail` and `problems`. Every change of it is an event `prepare`. A conversation starts the preparation as `@prepare` in `spec.starts`; its input has `object.next` – whether the transition is open, what holds it, the notes and how the last preparation went.
-
-A transition may publish a package instead of calling a tool: `action: "@publish"` with `params` rendering `{"files": [{"path", "content"}]}` from the object (up to 200 files and 256 KiB) – an agent that writes packages, the reference builder say, keeps them in its state. The core checks the files as `agentctl validate` does when the transition is asked for and before the wait opens, and the wait carries a `summary`: the agent, the version, whether it is new, its launches, the tools and functions it may call, its accounts, its connections and the model class. The creator of the object or the platform confirms it; a draft whose creator has no account (one from before accounts) is confirmed by the platform only (403 `not_publisher`). Agent names are global: a name that belongs to another agent's owner is refused when the transition is asked for (409 `name_taken`, the owner is not named), and only the owner of an agent or the platform publishes its next version. A connection in the package may not be `active` unless it already is; a package named as the agent of the object, an account another agent uses or a name the integrations registry already gives access or a key to are refused (422 `self_target`, `identity_taken`, `tool_key`, `invalid`, `too_large`, `schema_changed`; 409 `version_changed`). The version, its `package` artifact and the new stage are written in one transaction; the version remembers the object and who published it, a new agent is owned by the creator of the object, or by who confirmed it when the object has no creator. The version's `git_sha` is `object:<id>@<rev>`. A chat cannot confirm a publication. A connection runs live, or in shadow with its shadow channel, only by a grant of the platform: a version and its surface – the actions and how they are confirmed, where it answers, its chat accounts, its sources with places and who may talk, its schedules. A publication of the platform (`agentd apply`, `agentctl publish` with a platform token) grants each connection as it declares; `@publish` grants nothing. A connection without a grant runs in shadow on the journal only, no chat listens to it and only its owner talks to it in the UI. A later version within the surface runs at once; one past it waits (`pending` in `GET /v1/agents`) while the granted one keeps running, until the platform grants it: `agentctl agents live <agent> <connection> --version <v> [--mode live|shadow] [--reply-redirect]`, `--revoke` takes the grant away and closes the open waits of the connection. The owner turns a connection live on the Settings tab once everything it does is allowed (see [Agents](/operations/#agents)). A launch names another place to answer (`X-Charter-Reply-Channel`) only under a grant with `reply_redirect`. A server or a skill source with `agents: "*"` (or without `agents`) serves the agents of the service account only; an agent of an owner is named.
-
-### The draft of a published agent
-
-An agent that writes packages can change published ones. Its state schema marks the collections of files with `x-charter-files: changes` (items `{id, path, content, deleted}`), and `CHARTER_BUILDER` names it; it belongs to the service account. `POST /v1/agents/{name}/draft` opens the draft for the owner of the agent or an administrator: the object the current version was published from, or a new one. An agent has one draft. The object keeps only the files that changed; the rest stays with the version it was opened from, the base, and the core puts the two together at every check, trial and publication, so a file nobody changed is the same byte for byte. The core numbers the next version itself: the first free patch, or the number in `agent.yml` when it is above every version.
-
-The owner of an agent shows an answer of it to the one who writes agents: "Fix this" under the answer in a talk opens the draft with the answer attached. The message carries `{"type": "quote", "conversation", "run_id", "omit"}`: the core reads the question, the answer and the calls itself, without what `omit` names (`question`, `answer`, ids of calls), and keeps that copy with the message, so it stays in the draft after the talk is gone. Only the person of the talk quotes it, and only in the draft of the same agent; anything else is `422 no_quote`. The scenario gets it as `message.quote` and `history[].quote`: `{agent, run_id, question, answer, calls: [{id, tool, input, output, error, truncated}]}`, an input and an output up to 8 KiB. Whoever sees the draft reads the quote.
-
-The owner tries an agent, or its draft, on the cases of its evaluation set: the tab Examples in the chat. `GET /v1/agents/{name}/examples` and `GET /v1/objects/{id}/draft/examples` list the cases: `{can_try, items: [{scenario, title, connection, case, input, expects: [{check, pass, detail}], unfit, last}]}`. `POST /v1/agents/{name}/trials` and `POST /v1/objects/{id}/draft/trials` with `{scenario, case}` answer `202 {id}`; `GET /v1/trials/{id}` is the trial. A trial runs the model step alone: no action, no function that changes anything, no message, no run in the journal; `last.tool` and `last.result.action_args` say what a run would go on to. It reads other systems with the accesses of the owner, so only the owner starts it (`403 not_owner`) and sees what it gave; an administrator sees the cases. It counts as a start of a run (`runs.start`). Checks of code are answered in `pass`; criteria in words have no `pass`: they are for the person. A case that stands on `base_dir`, `trial` or an object with a state is `unfit`: it runs in `agentctl eval` only. The case runs with the parameters and the catalog of the installation, not with its own `params` and `catalog_file`. Results are kept as long as the events of webhooks, up to 14 days.
-
-| Call | What it does |
+| Field of `spec.object` | What |
 |---|---|
-| `POST /v1/agents/{name}/draft` | 201 a new draft, 200 the one there is; 409 `source_git` (published with a commit: change it in Git), `no_files`, `builder_off`; 422 `self_target`, `invalid` |
-| `GET /v1/objects/{id}/draft` | `agent`, `base`, `current`, `stale`, `next_version`, `files` (`path`, `status` A, M or D), `conflicts`, `problems` |
-| `GET /v1/objects/{id}/draft/files?path=` | the text on both sides: `base`, `draft`; `binary` without them |
-| `POST /v1/objects/{id}/draft/rebase` | moves the changes to the current version; what both sides changed is in `conflicts` |
-| `POST /v1/objects/{id}/draft/resolve` | `{"path", "take": "draft" or "base"}` decides a conflict; writing the file anew does too |
-| `POST /v1/objects/{id}/draft/reset` | `{"path"}` forgets the change of a file, without it all of them |
+| `schema` | JSON Schema of the state |
+| `opener` | template of the first message of a conversation. It sees `.Title`, `.Missing` (fields with `.Title` and `.Question`), `.Filled` and `.Total` |
+| `stages` | the stages people see, in order, with the artifacts of each |
+| `labels.frozen` | what a window says once the object left its first stage |
+| `views` | read-only texts made of the object |
+| `transitions` | how an object moves: [Stages and approvals](/object-transitions/) |
 
-A publication from the draft is refused with 409 `base_changed` when the current version is not its base, `conflict` while one is open, `no_changes` when nothing differs. An object that is not the draft of an agent publishes over it only while the current version came from that object. After a publication the object is the draft of the agent on the new version. A script of the package that the draft leaves alone, with the way it is started, stays people's code; any change of it is a model's code and is refused as such.
+All these words come from the package. The core and its web UI have none of one agent.
 
-The model reads the package under `object.files` of its input and, what did not fit, with the built-in tool `@files` (`charter.files`). It changes files with `put`, and one place of a file with `{"op": "edit", "field": "package", "id": "<path>", "old": "...", "new": "..."}`: `old` is in the file exactly once, otherwise the output goes back to the model. A long text a person attached needs no retyping: a `put` of a file in `knowledge/` takes `"from": {"file": "<id>", "first": "...", "last": "..."}` instead of `content`, and the core copies the file, or the piece from the line `first` to the first line `last` after it, byte for byte, up to 64 KiB; for a PDF it is its text layer. A `.md` file begins with a line `Source: <name>, <date>`. The input names the texts people sent under `object.attached`, a text with what looks like a key is refused, and a knowledge file over 8 KiB comes in `object.state` by its size only: the model reads it with `charter.files`. A transition without an action may have `on: message`: a message of a person at its stage makes the move, so a talk goes on after a stage that closes the state.
+## Describe the fields
 
-In `agentctl eval` a case with `base_dir`, a package next to `cases/`, stands on it as on the published version, and `{changed: [paths]}` checks which files the answer changes. `attached: {<id>: attached/rules.md}` gives the texts of the files the input lists.
+In the schema of the state `title` is the label of a field, and `description` is the question an empty field asks. `required` and `minItems` say what is missing.
 
-People attach files and links to a message. A file is uploaded as soon as it is attached and is a draft until a message carries it: `parts` of the message name it as `{"type": "file", "id"}`, a link as `{"type": "link", "url"}` (http or https only). The core takes PNG, JPEG, GIF and WebP up to 5 MB, UTF-8 text and PDF up to 10 MB, 10 files a message; it tells the type by the content, keeps the text layer of a PDF and refuses the rest with 413 `too_large` (`limit`), 415 `unsupported_type` (`allowed`; HEIC photos too), 422 `unreadable` (a broken or encrypted PDF) or 429 `quota` (20 drafts a person, 500 MB an object). Files are kept in Postgres. A file goes out as plain text or an image with `nosniff` and a sandbox CSP, anything but an image as a download. The input of the scenario lists the files of the message and of its history with `attached` and, for a long text, `truncated`; the model step carries them through `StepRequest.Attachments`, never through the input, so the journal keeps no file content: images as images, texts and PDF text clipped to 100,000 characters a file and 200,000 a step, up to 10 images and 15 MB, files of the current message first. The Bifrost driver sends images as `image_url` data URLs. A model that refuses the request (HTTP 400, 413, 415, 422) fails the run at once instead of being asked again. A proxy in front of the core has to pass request bodies of 10 MB. Drafts are deleted after a day, sent files with their messages.
+Every change is checked against the form of the schema: the types, and not `required`, `minItems`, `minLength` or `minProperties`. So a state filled in part is fine.
 
-Events are kept 30 days, an object without activity for 30 days goes to the archive, the conversations of an object archived 180 days ago are deleted.
+| Mark on a field | What it does |
+|---|---|
+| `x-charter-readonly: model` | the model may not change the field |
+| `x-charter-collection: true` | the field is an array of objects with an `id`, changed one item at a time |
+| `x-charter-check: package` | a collection of `{path, content}` has to load as an agent package at every write, as `agentctl validate` loads it |
+| `x-charter-files: changes` | the collection keeps the changed files of a [draft](/agent-drafts/#set-up-the-agent-that-changes-others) |
+| `x-charter-clone: skip` | a copy of the object leaves the field out |
+| `x-charter-clone: {set: <value>}` | a copy starts with this value |
+| `x-charter-node` | where the field sits when a window draws the state as a flow |
+| `x-charter-short` | the label where the title does not fit, on a node of the flow for example |
+
+`x-charter-node` is `input`, `subject`, `limits`, `output`, `check`, `note` or `none`. Only one field may be `subject` and only one `limits`. A field with `none` is not in the flow, and a view leads to it. The core only passes this mark and `x-charter-short` on.
+
+With `x-charter-check: package` a person who writes a broken package gets 422 `invalid`, and the model gets one more try.
+
+:::caution
+Objects outlive versions of the agent. A new version may add fields to the schema. It may not remove a field or change its type.
+:::
+
+## Show the object as a text
+
+A view is a Go template over the object. This one lists the causes and leads to their field:
+
+```text
+{{.title}}
+{{.state.summary}} #@summary
+{{range .state.causes}}- {{.text}} #@causes
+{{end}}
+```
+
+| In a view | What |
+|---|---|
+| data | `.id`, `.key`, `.title`, `.rev`, `.attrs`, `.state`, and what [checks](/object-transitions/#hold-a-transition-back) see |
+| functions | `json`, `lower`, `lines`, `sentences`, `has` |
+| a missing key | renders as nothing |
+| a line that ends in ` #@<field>` | leads to that field |
+
+The snapshot of the object has every view rendered over the state as it is now, with `error` if it did not render. The web UI shows a view for the artifact whose `kind` is the `id` of the view. Before the stage of the artifact comes, the view is shown as a draft.
+
+## Start an object as a copy
+
+`POST /v1/agents/{agent}/objects` with `from: <id>` copies the state of another object of the agent that the caller sees. The `x-charter-clone` marks say what is left out or replaced.
+
+## Who sees an object
+
+| Who | What they see |
+|---|---|
+| a person with a role on the object, `owner` or `member` | the object |
+| the owner of the agent | every object of the agent |
+| the platform: its tokens and people with the platform role | every object |
+| others | 404 |
+
+Whoever creates an object is its owner. An owner of the object, the owner of the agent or the platform changes the roles.
+
+## How long objects are kept
+
+| What | How long |
+|---|---|
+| events of an object | 30 days |
+| an object without activity | after 30 days it goes to the archive. The draft of a published agent does not |
+| conversations of an archived object | deleted 180 days after the archive |
+
+<span id="the-draft-of-a-published-agent"></span>
+
+The draft of a published agent is an object too: see [Drafts of agents](/agent-drafts/).

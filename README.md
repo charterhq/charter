@@ -88,14 +88,14 @@ The full guide is at [docs.charterhq.io](https://docs.charterhq.io).
 
 | | |
 |---|---|
-| [Architecture](https://docs.charterhq.io/architecture/) | the layout of the code and the drivers |
-| [Agent packages](https://docs.charterhq.io/packages/) | validation, parameters, knowledge, skills, tests, triggers, conversations |
+| [Agent packages](https://docs.charterhq.io/packages/) | what is in a package, how to check, test and publish it |
+| [Start an agent](https://docs.charterhq.io/launches/) | schedules, webhooks, conversations |
+| [Tools and systems](https://docs.charterhq.io/tools/) | connecting systems, what an agent may do, secrets, sandboxed scripts |
 | [Objects](https://docs.charterhq.io/objects/) | long-lived work items with stages, approvals and publication |
 | [Journal](https://docs.charterhq.io/journal/) | runs, steps, results and ratings |
-| [Tools and systems](https://docs.charterhq.io/tools/) | Connecting systems, what an agent may do, secrets, sandboxed scripts |
-| [Integrations an owner connects](https://docs.charterhq.io/integrations/) | a key and an address, operations, code a model wrote, canaries |
-| [People and rights](https://docs.charterhq.io/access/) | login, accounts, owners, tokens |
-| [Running Charter](https://docs.charterhq.io/operations/) | model provider, commands, agent console, settings |
+| [Run Charter](https://docs.charterhq.io/operations/) | the model provider, login, updates, settings |
+| [People and rights](https://docs.charterhq.io/access/) | accounts, owners, tokens |
+| [Architecture](https://docs.charterhq.io/architecture/) | the layout of the code and the drivers |
 
 ## Contributing
 
