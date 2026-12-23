@@ -215,9 +215,10 @@ type Snapshot struct {
 
 type accessKey struct{ agent, ref, function string }
 
-// Empty says the registry has no servers, no systems and no pools of script runners: the tools port is off.
+// Empty says the registry has no servers, no systems, no pools of script runners and lets nobody have systems of
+// their own: the tools port is off.
 func (s *Snapshot) Empty() bool {
-	return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0 && len(s.Systems) == 0)
+	return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0 && len(s.Systems) == 0 && !s.Owners.Enabled)
 }
 
 // index builds the lookups of a snapshot.

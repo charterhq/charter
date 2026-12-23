@@ -69,6 +69,9 @@ func TestOwnSystem(t *testing.T) {
 			t.Errorf("%+v: read %v, change %v", tc.owners, r, m)
 		}
 	}
+	if (&Snapshot{Owners: Owners{Enabled: true}}).Empty() || !(&Snapshot{}).Empty() {
+		t.Error("an installation without servers that lets owners have systems is no installation without tools")
+	}
 	// a system of the installation keeps its name
 	inst := &Snapshot{Owners: Owners{Enabled: true}, Systems: map[string]*System{"trackly": {Name: "trackly", Title: "Ours", AnyOrg: true}}}
 	if s := inst.With(own).SystemOf(key, "trackly"); s.Title != "Ours" {
