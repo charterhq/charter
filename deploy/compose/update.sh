@@ -21,10 +21,15 @@ if [ -z "$before" ]; then
   compose up -d --scale agentd="$cores" --wait
   exit
 fi
-new='' old='' running=0 fresh=0
+# the cores --force is to replace: kept until it is done, so a broken one goes on with or without --force
+if [ "${1:-}" = --force ]; then echo "$before" >>.replace; fi
+new='' old='' leaving='' running=0 fresh=0
 for c in $before; do
   running=$((running + 1))
-  if [ "${1:-}" != --force ] && [ "$(docker inspect --format '{{.Image}}' "$c")" = "$want" ]; then
+  if [ "$(docker exec "$c" /usr/local/bin/agentctl ready 2>/dev/null)" = draining ]; then
+    leaving="$leaving $c" # told to stop by the broken update: neither a new core nor one to stop again
+  elif [ "$fresh" -lt "$cores" ] && ! grep -qsx "$c" .replace &&
+    [ "$(docker inspect --format '{{.Image}}' "$c")" = "$want" ]; then
     new="$new $c" fresh=$((fresh + 1))
   else
     old="$old $c"
@@ -52,9 +57,14 @@ good=0
 for c in $new; do
   if ready "$c"; then
     good=$((good + 1))
-  elif [ -n "$old" ]; then
-    docker logs --tail 20 "$c" >&2 || true
-    docker rm -f "$c" >/dev/null
+  else
+    case " $(echo $before) " in
+      *" $c "*) ;; # it may have work: only a core started just now is removed
+      *)
+        docker logs --tail 20 "$c" >&2 || true
+        docker rm -f "$c" >/dev/null
+        ;;
+    esac
   fi
 done
 if [ "$good" -lt "$cores" ]; then
@@ -65,4 +75,9 @@ for c in $old; do
   docker stop "$c" >/dev/null # waits for stop_grace_period of the service
   docker rm "$c" >/dev/null
 done
+for c in $leaving; do
+  docker wait "$c" >/dev/null # another signal would cut the steps it is ending
+  docker rm "$c" >/dev/null
+done
+rm -f .replace
 compose ps agentd

@@ -52,3 +52,6 @@ site/.astro/
 
 # Generated from brand/DESIGN.md
 brand/tokens.css
+
+# cores a broken deploy/compose/update.sh --force has still to replace
+/deploy/compose/.replace
