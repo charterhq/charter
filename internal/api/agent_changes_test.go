@@ -1,10 +1,14 @@
 package api_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
+	"net"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -12,13 +16,17 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/riverqueue/river/rivertype"
+	"golang.org/x/net/dns/dnsmessage"
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/connector"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/tools"
@@ -582,3 +590,140 @@ func TestChangeByWebhook(t *testing.T) {
 }
 
 func (e *changeEnv) srv0() string { return e.env.srv.URL }
+
+// A system the core reaches by itself: each owner enters the address of their own one, and the requests of two
+// owners at once never mix. An address into an inner network is refused before any request.
+func TestConnectorOwnAddress(t *testing.T) {
+	pool := testdb.New(t)
+	ctx := tenant.Background()
+	alice, bob := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice"), testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
+	for name, owner := range map[string]uuid.UUID{"sorter": alice, "helper": bob} {
+		if _, err := registry.Apply(ctx, pool, registry.Agent{Name: name, Team: "t", OwnerID: owner}, "1.0.0", "sha", json.RawMessage(`{"scenarios":{}}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	file := `apiVersion: charter.dev/v1
+kind: Integrations
+metadata: {id: prod}
+systems:
+  - name: jira
+    connector: jira
+    variant: server
+    own_address: true
+    functions: {get_issue: {}, assign_issue: {}}
+`
+	if _, err := integration.Apply(ctx, pool, []byte(file), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{}); err != nil {
+		t.Fatal(err)
+	}
+	values, _ := secret.NewValues(pool, bytes.Repeat([]byte{7}, 32), nil)
+	masker := secret.NewSet(nil)
+	store, _ := secret.NewStore(secret.StoreConfig{Values: values, Masker: masker})
+	live, err := integration.NewLive(ctx, pool, store, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// two systems with their own people and keys; the names lead to them by the dialer of the test
+	hosts := map[string]*httptest.Server{}
+	for host, k := range map[string]string{"one.example.com": annaKey, "two.example.com": borisKey} {
+		hosts[host] = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer "+k || r.Host != host {
+				w.WriteHeader(http.StatusUnauthorized)
+				return
+			}
+			if strings.HasSuffix(r.URL.Path, "/myself") {
+				_, _ = io.WriteString(w, `{"name":"me","displayName":"`+host+`"}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"key":"OPS-1","fields":{"summary":"of `+host+`"}}`)
+		}))
+		defer hosts[host].Close()
+	}
+	dial := func(y *integration.System, address string, h map[string]string) (tools.Backend, error) {
+		tr := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, _, _ := net.SplitHostPort(addr)
+			return (&net.Dialer{}).DialContext(ctx, network, hosts[host].Listener.Addr().String())
+		}}
+		return connector.New(y, strings.Replace(address, "https://", "http://", 1), h, &http.Client{Transport: tr})
+	}
+	systems := &accesses.Systems{Pool: pool, Values: values, Store: store, Live: live.Snapshot, Dial: dial, Sync: live.Sync, Resolver: testResolver(t, map[string]string{
+		"one.example.com": "93.184.216.34", "two.example.com": "93.184.216.35", "inner.example.com": "10.0.0.7"})}
+	guard := tools.New(tools.Config{Live: live, Store: store, Masker: masker, Systems: dial, Connections: systems})
+	enter := func(agent string, owner uuid.UUID, address, k string) error {
+		tg := accesses.SystemTarget{Agent: agent, Owner: owner, System: "jira", Functions: []string{"get_issue"}}
+		by := audit.Actor{Name: agent, Account: owner, Kind: audit.KindPerson}
+		it, err := systems.Enter(ctx, by, owner, tg, address, map[string]string{"key": k})
+		if err != nil {
+			return err
+		}
+		_, err = systems.Agree(ctx, by, tg, it.Digest, map[string]accesses.Choice{"get_issue": {}})
+		return err
+	}
+	for address, want := range map[string]string{"https://inner.example.com": "inner", "http://one.example.com": "https://", "https://10.0.0.7": "https://", "": "https://"} {
+		if err := enter("sorter", alice, address, annaKey); err == nil {
+			t.Errorf("%q is taken", address)
+		} else if want == "inner" && !strings.Contains(err.Error(), "does not go") {
+			t.Errorf("%q: %v", address, err)
+		}
+	}
+	if err := enter("sorter", alice, "https://one.example.com/", annaKey); err != nil {
+		t.Fatal(err)
+	}
+	if err := enter("helper", bob, "https://two.example.com", borisKey); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := range 200 {
+		agent, owner, want := "sorter", alice, "of one."
+		if i%2 == 1 {
+			agent, owner, want = "helper", bob, "of two."
+		}
+		wg.Go(func() {
+			out, err := guard.Call(ctx, driver.ToolScope{RunID: uuid.NewString(), Agent: agent, Owner: owner, Via: driver.ViaLoop, Declared: []string{"jira.get_issue"}}, "jira.get_issue", json.RawMessage(`{"issue_key":"OPS-1"}`))
+			if err != nil || !strings.Contains(string(out), want) {
+				t.Errorf("%s: %s %v", agent, out, err)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+// testResolver answers names from a table by a DNS server of the test.
+func testResolver(t *testing.T, names map[string]string) *net.Resolver {
+	t.Helper()
+	pc, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pc.Close() })
+	go func() {
+		buf := make([]byte, 1500)
+		for {
+			n, from, err := pc.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var p dnsmessage.Parser
+			h, err := p.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			q, err := p.Question()
+			if err != nil {
+				continue
+			}
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, RecursionAvailable: true})
+			_ = b.StartQuestions()
+			_ = b.Question(q)
+			_ = b.StartAnswers()
+			if ip, ok := names[strings.TrimSuffix(q.Name.String(), ".")]; ok && q.Type == dnsmessage.TypeA {
+				_ = b.AResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 1}, dnsmessage.AResource{A: [4]byte(net.ParseIP(ip).To4())})
+			}
+			if out, err := b.Finish(); err == nil {
+				_, _ = pc.WriteTo(out, from)
+			}
+		}
+	}()
+	return &net.Resolver{PreferGo: true, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "udp", pc.LocalAddr().String())
+	}}
+}

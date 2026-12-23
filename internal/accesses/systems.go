@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"slices"
 	"sort"
@@ -18,8 +19,10 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/connector"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/netguard"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tools"
@@ -37,6 +40,8 @@ type Systems struct {
 	Dial tools.SystemFactory
 	Mask func(context.Context, string) string
 	Sync func(ctx context.Context) error
+	// Resolver is for tests; nil is the one of the host.
+	Resolver *net.Resolver
 }
 
 // checkTimeout bounds the calls that prove a key: a person waits for them.
@@ -62,12 +67,14 @@ type SystemItem struct {
 	Title string `json:"title"`
 	State string `json:"state"`
 	// Stopped is why people stopped the system here: nothing goes there, whatever the state says.
-	Stopped   *string                   `json:"stopped,omitempty"`
-	ActsAs    string                    `json:"acts_as,omitempty"`
-	Address   string                    `json:"address,omitempty"`
-	Addresses []string                  `json:"addresses"`
-	Hint      string                    `json:"hint,omitempty"`
-	Fields    []integration.SystemField `json:"fields"`
+	Stopped   *string  `json:"stopped,omitempty"`
+	ActsAs    string   `json:"acts_as,omitempty"`
+	Address   string   `json:"address,omitempty"`
+	Addresses []string `json:"addresses"`
+	// OwnAddress: the owner enters the address of their system.
+	OwnAddress bool                      `json:"own_address,omitempty"`
+	Hint       string                    `json:"hint,omitempty"`
+	Fields     []integration.SystemField `json:"fields"`
 	// SharedWithLive: the key is of the published agent too.
 	SharedWithLive bool `json:"shared_with_live,omitempty"`
 	// Digest is what the owner looks at: the agreement is to it and to nothing else.
@@ -259,7 +266,7 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 }
 
 func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
-	it := SystemItem{Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
+	it := SystemItem{Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
 		Functions: []SystemFunction{}, SharedWithLive: t.Live}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
@@ -359,8 +366,18 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	case address == "" && len(y.Addresses) == 1:
 		address = y.Addresses[0]
 	case len(y.Addresses) == 0 && address == "":
-	case !slices.Contains(y.Addresses, address):
+	case slices.Contains(y.Addresses, address):
+	case !y.OwnAddress:
 		return SystemItem{}, refuse(http.StatusUnprocessableEntity, "address_unknown", "choose one of the addresses of %s", y.Title)
+	default:
+		// the network behind the name is looked at here to tell the owner at once, and again at every connection
+		if address, err = connector.Address(ctx, connector.PolicyOf(y, s.Live().Owners, ""), s.Resolver, address); err != nil {
+			code, text := "address_invalid", "the address is https:// and a name, without a page of the system"
+			if errors.Is(err, netguard.ErrPrivate) || errors.Is(err, netguard.ErrPort) {
+				code, text = "address_private", "the address leads into a network the core does not go to"
+			}
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, code, "%s", text)
+		}
 	}
 	secrets, plain, err := systemFields(y, values)
 	if err != nil {
@@ -540,7 +557,7 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	if err != nil {
 		return proof{}, refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
 	}
-	b, err := s.Dial(y, headers)
+	b, err := s.Dial(y, address, headers)
 	if err != nil {
 		return proof{}, s.unproved(y, err)
 	}
@@ -571,6 +588,8 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 		return proof{}, notAccepted(y, clean(said(te.Text)))
 	case errors.As(err, &u) && u.Unauthorized():
 		return proof{}, notAccepted(y, "")
+	case errors.Is(err, driver.ErrRefused):
+		return proof{}, notAccepted(y, clean(err.Error()))
 	case err != nil:
 		return proof{}, s.unproved(y, err)
 	}
@@ -606,7 +625,7 @@ func (s *Systems) recipient(ctx context.Context, y *integration.System, address 
 	if err != nil {
 		return "", refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
 	}
-	b, err := s.Dial(y, headers)
+	b, err := s.Dial(y, address, headers)
 	if err != nil {
 		return "", s.unproved(y, err)
 	}

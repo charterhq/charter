@@ -1,0 +1,157 @@
+# Jira: its own server (a personal access token) and the cloud (an email and an API token). The functions are the
+# same in both; what differs is how a person signs in and how a person is named.
+title: Jira
+variants:
+  server:
+    auth:
+      hint: "Jira: profile, Personal Access Tokens, Create token"
+      fields: [{name: key, secret: true}]
+      headers: [{name: Authorization, value: "Bearer {key}"}]
+    acts_as: {function: whoami, path: "$.login"}
+  cloud:
+    auth:
+      hint: "id.atlassian.com: Security, API tokens, Create API token. The email is the one you sign in with"
+      fields: [{name: email, label: Email, secret: false}, {name: key, secret: true}]
+      headers: [{name: Authorization, basic: [email, key]}]
+    acts_as: {function: whoami, path: "$.name"}
+    functions:
+      assign_issue:
+        description: "Assign an issue to a person, and say why in a comment when there is one: both go in one request"
+        input_schema:
+          type: object
+          additionalProperties: false
+          required: [issue_key, assignee]
+          properties:
+            issue_key: {type: string, description: "the key of the issue"}
+            assignee: {type: string, description: "the account id of the person, find_people gives it"}
+            comment: {type: string, description: "a comment to leave in the issue"}
+        request:
+          method: PUT
+          path: "/rest/api/2/issue/{issue_key}"
+          body: {fields: {assignee: {accountId: "{assignee}"}}, update: {comment: [{add: {body: "{comment}"}}]}}
+      find_people:
+        request: {method: GET, path: /rest/api/2/user/assignable/search, query: {project: "{project}", query: "{query}", maxResults: "20"}}
+        answer: {logins: {path: "$[*].accountId", list: true}, names: {path: "$[*].displayName", list: true}}
+check: {function: whoami, expect: "$.name"}
+functions:
+  whoami:
+    title: Whose key it is
+    effect: read
+    description: The person or the account the key belongs to
+    input_schema: {type: object, additionalProperties: false, properties: {}}
+    request: {method: GET, path: /rest/api/2/myself}
+    answer: {login: {path: "$.name"}, name: {path: "$.displayName"}, id: {path: "$.accountId"}}
+  get_issue:
+    title: Read an issue
+    effect: read
+    description: The summary, the description, the state, the people, the components and the labels of an issue
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [issue_key]
+      properties: {issue_key: {type: string, description: "the key of the issue"}}
+    request: {method: GET, path: "/rest/api/2/issue/{issue_key}", query: {fields: "summary,description,status,issuetype,priority,assignee,reporter,components,labels,created,updated"}}
+    answer:
+      key: {path: "$.key"}
+      summary: {path: "$.fields.summary"}
+      description: {path: "$.fields.description"}
+      status: {path: "$.fields.status.name"}
+      type: {path: "$.fields.issuetype.name"}
+      priority: {path: "$.fields.priority.name"}
+      assignee: {path: "$.fields.assignee.displayName"}
+      reporter: {path: "$.fields.reporter.displayName"}
+      components: {path: "$.fields.components[*].name", list: true}
+      labels: {path: "$.fields.labels[*]", list: true}
+      created: {path: "$.fields.created"}
+      updated: {path: "$.fields.updated"}
+  search_issues:
+    title: Search issues
+    effect: read
+    description: The keys and the summaries of the issues a JQL query finds, 50 at most
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [jql]
+      properties: {jql: {type: string, description: "a query in JQL"}}
+    request: {method: GET, path: /rest/api/2/search, query: {jql: "{jql}", fields: "summary,status,assignee", maxResults: "50"}}
+    answer: {total: {path: "$.total"}, keys: {path: "$.issues[*].key", list: true}, summaries: {path: "$.issues[*].fields.summary", list: true}, statuses: {path: "$.issues[*].fields.status.name", list: true}}
+  get_comments:
+    title: Read the comments of an issue
+    effect: read
+    description: The authors and the texts of the last 50 comments of an issue, the newest first
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [issue_key]
+      properties: {issue_key: {type: string, description: "the key of the issue"}}
+    request: {method: GET, path: "/rest/api/2/issue/{issue_key}/comment", query: {maxResults: "50", orderBy: "-created"}}
+    answer: {authors: {path: "$.comments[*].author.displayName", list: true}, texts: {path: "$.comments[*].body", list: true}, dates: {path: "$.comments[*].created", list: true}}
+  find_people:
+    title: Find people an issue can be assigned to
+    effect: read
+    description: The logins and the names of people of a project by a part of a name, 20 at most
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [project, query]
+      properties: {project: {type: string, description: "the key of the project"}, query: {type: string, description: "a part of the name"}}
+    request: {method: GET, path: /rest/api/2/user/assignable/search, query: {project: "{project}", username: "{query}", maxResults: "20"}}
+    answer: {logins: {path: "$[*].name", list: true}, names: {path: "$[*].displayName", list: true}}
+  assign_issue:
+    title: Assign an issue
+    effect: change
+    undo: true
+    target: issue_key
+    description: "Assign an issue to a person, and say why in a comment when there is one: both go in one request"
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [issue_key, assignee]
+      properties:
+        issue_key: {type: string, description: "the key of the issue"}
+        assignee: {type: string, description: "the login of the person"}
+        comment: {type: string, description: "a comment to leave in the issue"}
+    request:
+      method: PUT
+      path: "/rest/api/2/issue/{issue_key}"
+      body: {fields: {assignee: {name: "{assignee}"}}, update: {comment: [{add: {body: "{comment}"}}]}}
+  add_comment:
+    title: Comment an issue
+    effect: change
+    undo: true
+    target: issue_key
+    description: Leave a comment in an issue
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [issue_key, body]
+      properties: {issue_key: {type: string, description: "the key of the issue"}, body: {type: string, description: "the text"}}
+    request: {method: POST, path: "/rest/api/2/issue/{issue_key}/comment", body: {body: "{body}"}}
+    answer: {id: {path: "$.id"}}
+  set_labels:
+    title: Set the labels of an issue
+    effect: change
+    undo: true
+    target: issue_key
+    description: Replace the labels of an issue with these
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [issue_key, labels]
+      properties: {issue_key: {type: string, description: "the key of the issue"}, labels: {type: array, items: {type: string}, description: "all the labels the issue has after it"}}
+    request: {method: PUT, path: "/rest/api/2/issue/{issue_key}", body: {fields: {labels: "{labels}"}}}
+  create_issue:
+    title: Create an issue
+    effect: change
+    description: Create an issue in a project
+    input_schema:
+      type: object
+      additionalProperties: false
+      required: [project, type, summary]
+      properties:
+        project: {type: string, description: "the key of the project"}
+        type: {type: string, description: "the name of the type"}
+        summary: {type: string}
+        description: {type: string}
+    request: {method: POST, path: /rest/api/2/issue, body: {fields: {project: {key: "{project}"}, issuetype: {name: "{type}"}, summary: "{summary}", description: "{description}"}}}
+    answer: {key: {path: "$.key"}}

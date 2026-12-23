@@ -15,9 +15,9 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 )
 
-// SystemFactory builds a client of the server of a system for one connection: the headers hold its key and
+// SystemFactory builds a client of a system at an address for one connection: the headers hold its key and
 // stay the same as long as the client lives.
-type SystemFactory func(sys *integration.System, headers map[string]string) (Backend, error)
+type SystemFactory func(sys *integration.System, address string, headers map[string]string) (Backend, error)
 
 // Connections is what the guard asks the store of connections.
 type Connections interface {
@@ -243,6 +243,9 @@ func (g *Guard) systemFailure(ctx context.Context, s driver.ToolScope, sys *inte
 		}
 		return &driver.ToolError{Text: sys.Title + " refuses the key: the owner of the agent gives a new one"}
 	}
+	if errors.Is(err, driver.ErrRefused) {
+		return &driver.ToolError{Text: clip(sys.Title+": "+g.mask(ctx, err.Error()), maxErrorText)}
+	}
 	if timedOut {
 		g.event(ctx, s, EventTimeout, map[string]any{"function": tool, "server": sys.Name, "timeout_ms": sys.CallTimeout.Milliseconds()})
 		return &driver.ToolError{Text: fmt.Sprintf("no answer within %s", sys.CallTimeout)}
@@ -306,7 +309,12 @@ func (g *Guard) client(ctx context.Context, snap *integration.Snapshot, sys *int
 	if g.cfg.Systems == nil {
 		return nil, nil, errors.New("no client of systems")
 	}
-	rev := fmt.Sprintf("%d\x1f%s\x1f%s\x1f%v", c.KeyRev, c.Address, sys.URL, sys.Auth.Headers)
+	spec := ""
+	if sys.URL == "" {
+		b, _ := json.Marshal(sys.Functions) // the requests are the server here
+		spec = string(b)
+	}
+	rev := fmt.Sprintf("%d\x1f%s\x1f%s\x1f%v\x1f%s", c.KeyRev, c.Address, sys.URL, sys.Auth.Headers, spec)
 	g.sweep(snap)
 	g.sys.mu.Lock()
 	cl := g.sys.byID[c.ID]
@@ -325,7 +333,7 @@ func (g *Guard) client(ctx context.Context, snap *integration.Snapshot, sys *int
 	if err != nil {
 		return nil, nil, err
 	}
-	b, err := g.cfg.Systems(sys, headers)
+	b, err := g.cfg.Systems(sys, c.Address, headers)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -429,9 +437,9 @@ func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integra
 // Digests are the digests of the functions of a system the server lists.
 func Digests(sys *integration.System, defs []driver.ToolDef) map[string]string {
 	out := map[string]string{}
-	for n, f := range sys.Functions {
+	for n := range sys.Functions {
 		if i := slices.IndexFunc(defs, func(d driver.ToolDef) bool { return d.Name == n }); i >= 0 {
-			out[n] = integration.FunctionDigest(n, f.Effect, defs[i].InputSchema)
+			out[n] = sys.DigestOf(n, defs[i].InputSchema)
 		}
 	}
 	return out

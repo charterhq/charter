@@ -109,7 +109,7 @@ systems:
 	if e.live, err = integration.NewLive(ctx, pool, store, nil); err != nil {
 		t.Fatal(err)
 	}
-	dial := func(y *integration.System, h map[string]string) (tools.Backend, error) {
+	dial := func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
 		b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
 		if err != nil || back == nil {
 			return b, err
@@ -405,11 +405,11 @@ func TestAgentSystemLifecycle(t *testing.T) {
 	}
 	// the agent changes hands while the key is proved
 	dial := e.systems.Dial
-	e.systems.Dial = func(y *integration.System, h map[string]string) (tools.Backend, error) {
+	e.systems.Dial = func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
 		if err := (&registry.Store{Pool: e.pool}).Transfer(ctx, "sorter", e.bob, audit.Actor{Name: "ops"}); err != nil {
 			t.Error(err)
 		}
-		return dial(y, h)
+		return dial(y, "", h)
 	}
 	if _, err := e.systems.Enter(ctx, alice, e.alice, sorter, "", map[string]string{"key": annaKey}); err == nil {
 		t.Fatal("the former owner entered a key for an agent of another")

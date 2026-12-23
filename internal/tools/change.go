@@ -152,6 +152,11 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 	switch {
 	case errors.As(err, &te):
 		return nil, unknown("the answer of " + sys.Title + ": " + te.Text)
+	case errors.Is(err, driver.ErrRefused):
+		if u := driver.Unauthorized(nil); errors.As(err, &u) && u.Unauthorized() {
+			_ = g.systemFailure(ctx, s, sys, c, tool, err, false) // the connection is marked
+		}
+		return nil, fmt.Errorf("%w: %s", driver.ErrRefused, clip(g.mask(ctx, err.Error()), maxErrorText))
 	case errors.Is(err, driver.ErrNotSent):
 		return nil, fmt.Errorf("%w: no connection to %s", driver.ErrNotSent, sys.Title)
 	case err != nil:
@@ -160,7 +165,9 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 		}
 		return nil, unknown(sys.Title + ": " + err.Error())
 	}
-	if _, ok := integration.Find(res, sys.Functions[fn].Expect); !ok {
+	if expect := sys.Functions[fn].Expect; expect == "" && sys.Functions[fn].Request != nil {
+		// the status said that it is done
+	} else if _, ok := integration.Find(res, expect); !ok {
 		return nil, unknown("the answer of " + sys.Title + ": " + answerWords(res))
 	}
 	return g.result(ctx, res, sys.MaxResultBytes), nil

@@ -86,3 +86,12 @@ func refused(canonical string) string {
 	}
 	return ""
 }
+
+// SelectAll is every value of a path in a document of encoding/json, in order.
+func SelectAll(doc any, path string) []any {
+	p, err := parse(path)
+	if err != nil {
+		return nil
+	}
+	return p.Select(doc)
+}

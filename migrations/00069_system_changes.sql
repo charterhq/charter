@@ -37,7 +37,7 @@ CREATE TABLE tool_changes (
     approved_account uuid,
     fingerprint      text NOT NULL,
     at               timestamptz NOT NULL DEFAULT now(),
-    outcome          text NOT NULL DEFAULT '' CHECK (outcome IN ('', 'done', 'unknown', 'not_sent')),
+    outcome          text NOT NULL DEFAULT '' CHECK (outcome IN ('', 'done', 'unknown', 'refused', 'not_sent')),
     finished_at      timestamptz
 );
 CREATE INDEX tool_changes_agent_idx ON tool_changes (org_id, agent, at DESC);

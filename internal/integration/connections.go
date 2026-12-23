@@ -3,6 +3,7 @@ package integration
 import (
 	"context"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -244,6 +245,12 @@ func (y *System) Headers(address string, values map[string]string) (map[string]s
 	out := map[string]string{}
 	bad := false
 	for _, h := range y.Auth.Headers {
+		if len(h.Basic) == 2 {
+			name, pass := values[h.Basic[0]], values[h.Basic[1]]
+			bad = bad || name == "" || pass == "" || strings.Contains(name, ":")
+			out[h.Name] = "Basic " + base64.StdEncoding.EncodeToString([]byte(name+":"+pass))
+			continue
+		}
 		v := templateRe.ReplaceAllStringFunc(h.Value, func(m string) string {
 			name := m[1 : len(m)-1]
 			x := values[name]

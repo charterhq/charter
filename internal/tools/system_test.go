@@ -102,7 +102,7 @@ func newStand(t *testing.T) *stand {
 		SystemConnections: map[string]*integration.SystemConnection{"sorter\x1ftracker": st.conn}})
 	masker := secret.NewSet(nil)
 	st.guard = tools.New(tools.Config{Live: integration.StaticLive(st.snap), Masker: masker, Connections: st.store, Budget: st.rate, Now: func() time.Time { return st.now },
-		Systems: func(y *integration.System, h map[string]string) (tools.Backend, error) {
+		Systems: func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
 			return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
 		}})
 	st.scope = driver.ToolScope{RunID: "r1", Agent: "sorter", Scenario: "sort", Via: driver.ViaLoop, Owner: alice,
@@ -270,7 +270,7 @@ func TestSystemBesideFile(t *testing.T) {
 				Read: map[string][]string{"tracker": {"get_issue"}}, Agents: agents, CallTimeout: 5 * time.Second, MaxResultBytes: 64 << 10, ListTTL: time.Minute}}})
 		sys := st.snap
 		st.guard = tools.New(tools.Config{Live: integration.StaticLive(sys), Masker: secret.NewSet(nil), Connections: st.store, Budget: st.rate,
-			Systems: func(y *integration.System, h map[string]string) (tools.Backend, error) {
+			Systems: func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
 				return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
 			},
 			Backends: func(srv *integration.Server, h integration.HeaderFunc) (tools.Backend, error) {

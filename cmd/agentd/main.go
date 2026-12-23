@@ -25,6 +25,7 @@ import (
 	"github.com/charterhq/charter/internal/api"
 	"github.com/charterhq/charter/internal/budget"
 	"github.com/charterhq/charter/internal/config"
+	"github.com/charterhq/charter/internal/connector"
 	"github.com/charterhq/charter/internal/db"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
@@ -194,9 +195,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
 		calls := budget.New(pool, uuid.NewString(), accessRate(), log)
-		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: systemBackend, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync}
+		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners })
+		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync}
 		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log,
-			Systems: systemBackend, Connections: systems, Budget: calls})
+			Systems: dial, Connections: systems, Budget: calls})
 		drv.Tools = guard
 		// package scripts: a queue of calls and the listener of runners, when the installation has one
 		scriptCfg, err := config.ScriptsSettings()
@@ -468,8 +470,18 @@ func backends(srv *integration.Server, header integration.HeaderFunc) (tools.Bac
 	return mcp.NewBackend(mcp.BackendConfig{URL: srv.URL, MaxResultBytes: mcp.HardResultLimit, Header: header, Version: version})
 }
 
-// systemBackend builds the client of the server of a system for one connection.
-func systemBackend(y *integration.System, headers map[string]string) (tools.Backend, error) {
+// systemBackend builds the clients of systems, each for one connection: of the MCP server of the system, or of the
+// system itself when the installation describes its requests.
+func systemBackend(owners func() integration.Owners) tools.SystemFactory {
+	return func(y *integration.System, address string, headers map[string]string) (tools.Backend, error) {
+		if y.URL == "" {
+			return connector.New(y, address, headers, connector.PolicyOf(y, owners(), address).Client(0, nil))
+		}
+		return mcpSystem(y, headers)
+	}
+}
+
+func mcpSystem(y *integration.System, headers map[string]string) (tools.Backend, error) {
 	return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, MaxResultBytes: mcp.HardResultLimit, Headers: headers, Origin: y.Origin, Version: version})
 }
 

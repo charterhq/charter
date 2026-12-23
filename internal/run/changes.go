@@ -20,6 +20,7 @@ import (
 const (
 	ChangeDone    = "done"
 	ChangeUnknown = "unknown"
+	ChangeRefused = "refused"
 	ChangeNotSent = "not_sent"
 )
 
@@ -188,6 +189,10 @@ func (e *Engine) executeChange(ctx context.Context, r runRow, w *stepWriter) (ou
 		}
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
 		return outcome{}, true, err
+	case errors.Is(err, driver.ErrRefused):
+		// it went and the system said no: nothing was done, and the same is not sent again
+		e.settle(ctx, r, d, ChangeRefused)
+		return end(notDone(err))
 	case errors.Is(err, driver.ErrNotSent):
 		// only this attempt takes its own mark away
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
@@ -347,13 +352,18 @@ func (e *Engine) unmark(ctx context.Context, d draftRow) error {
 
 // unknownChange ends a run whose change may have been made: it is not repeated, people look into the system.
 func (e *Engine) unknownChange(ctx context.Context, r runRow, d draftRow, why string) outcome {
+	e.settle(ctx, r, d, ChangeUnknown)
+	return unknownOutcome(why)
+}
+
+// settle keeps what became of a change that left and is not done for sure.
+func (e *Engine) settle(ctx context.Context, r runRow, d draftRow, outcome string) {
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
 	defer cancel()
-	if _, err := e.pool.Exec(wctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1 AND outcome = ''`, d.ID, ChangeUnknown); err != nil {
+	if _, err := e.pool.Exec(wctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1 AND outcome = ''`, d.ID, outcome); err != nil {
 		e.log.Warn("the outcome of a change not kept", "run_id", r.ID, "err", err)
 	}
-	e.changeEvent(ctx, r, d.Bound, d, ChangeUnknown)
-	return unknownOutcome(why)
+	e.changeEvent(ctx, r, d.Bound, d, outcome)
 }
 
 // changeEvent writes to the journal what became of a change: the system, what was changed, in whose name and by

@@ -19,10 +19,16 @@ import (
 
 // FileSystem is a system of the file: what an owner connects an agent to with a key of their own.
 type FileSystem struct {
-	Name      string   `yaml:"name"`
-	Title     string   `yaml:"title"`
+	Name  string `yaml:"name"`
+	Title string `yaml:"title"`
+	// Connector is a description of the system in the library, Variant which kind of it; without mcp the core
+	// sends the requests of the functions itself.
+	Connector string   `yaml:"connector"`
+	Variant   string   `yaml:"variant"`
 	MCP       FileMCP  `yaml:"mcp"`
 	Addresses []string `yaml:"addresses"`
+	// OwnAddress: an owner enters the address of their system, checked against private networks at every connection.
+	OwnAddress bool `yaml:"own_address"`
 	// IsolatedKeys: the platform checked that the server never uses the key of one session in another.
 	IsolatedKeys bool `yaml:"isolated_keys"`
 	// RetriesChanges: the server repeats a change by itself, so its changes stay closed.
@@ -58,6 +64,8 @@ type FileSystemAuth struct {
 	Headers []struct {
 		Name  string `yaml:"name"`
 		Value string `yaml:"value"`
+		// Basic are the fields of the name and the password of basic authentication, instead of value.
+		Basic []string `yaml:"basic"`
 	} `yaml:"headers"`
 }
 
@@ -87,6 +95,12 @@ type FileSystemFunction struct {
 	Recipient *FileRecipient `yaml:"recipient"`
 	// Args are the arguments worth knowing before the system is connected: name and what goes there.
 	Args map[string]string `yaml:"args"`
+	// What the core sends by itself, for a system without mcp: the words and the arguments the model sees, the
+	// request and what of the answer it gets.
+	Description string                 `yaml:"description"`
+	InputSchema map[string]any         `yaml:"input_schema"`
+	Request     *SystemRequest         `yaml:"request"`
+	Answer      map[string]AnswerField `yaml:"answer"`
 }
 
 // FileRecipient is the argument that says who gets a message, and how the core reads its name.
@@ -153,6 +167,7 @@ type System struct {
 	ListTTL        time.Duration `json:"list_ttl"`
 	MaxResultBytes int           `json:"max_result_bytes"`
 	Addresses      []string      `json:"addresses"`
+	OwnAddress     bool          `json:"own_address,omitempty"`
 	IsolatedKeys   bool          `json:"isolated_keys"`
 	RetriesChanges bool          `json:"retries_changes,omitempty"`
 	AnyOrg         bool          `json:"any_org"`
@@ -183,8 +198,9 @@ type SystemField struct {
 
 // SystemHeader is a header with the fields in braces.
 type SystemHeader struct {
-	Name  string `json:"name"`
-	Value string `json:"value"`
+	Name  string   `json:"name"`
+	Value string   `json:"value,omitempty"`
+	Basic []string `json:"basic,omitempty"`
 }
 
 // SystemCall is a call of the core to a function that reads, and the path of what it looks for.
@@ -210,6 +226,12 @@ type SystemFunction struct {
 	Recipient *Recipient `json:"recipient,omitempty"`
 	// Args are the arguments, by name, and what goes there: a scenario with this action is written by them.
 	Args map[string]string `json:"args,omitempty"`
+	// Request is what the core sends itself; nil – the MCP server of the system does. Description and Schema are
+	// what the model sees then, Answer what of the answer it gets.
+	Description string                 `json:"description,omitempty"`
+	Schema      json.RawMessage        `json:"schema,omitempty"`
+	Request     *SystemRequest         `json:"request,omitempty"`
+	Answer      map[string]AnswerField `json:"answer,omitempty"`
 }
 
 // Recipient is the argument with who gets a message; Lookup reads its name, LookupArg takes the value.
@@ -316,13 +338,27 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 			add(p+".name", "system %s is named twice", fs.Name)
 		}
 		seen[fs.Name] = true
+		if fs.Connector != "" {
+			useConnector(p, &fs, add)
+		}
+		direct := fs.MCP.URL == ""
 		s := &System{Name: fs.Name, Owner: OwnerFile, Title: strings.TrimSpace(fs.Title), URL: fs.MCP.URL, CallTimeout: DefaultCallTimeout,
 			ListTTL: DefaultListTTL, MaxResultBytes: DefaultSystemResultBytes, Addresses: []string{}, IsolatedKeys: fs.IsolatedKeys, RetriesChanges: fs.RetriesChanges, Auto: fs.Auto,
 			Orgs: []string{}, Functions: map[string]SystemFunction{}}
 		if s.Title == "" {
 			add(p+".title", "name the system the way people do")
 		}
+		s.OwnAddress = fs.OwnAddress
 		systemServer(p+".mcp", fs.MCP, s, maxCall, add)
+		if direct {
+			// no server between: a key is in the request of its connection and nowhere else
+			s.IsolatedKeys = true
+			if len(fs.Addresses) == 0 && !fs.OwnAddress {
+				add(p+".addresses", "say where the system is, or own_address: true for owners to enter theirs")
+			}
+		} else if fs.OwnAddress {
+			add(p+".own_address", "an address an owner enters goes with a connector: a server between reaches any network")
+		}
 		for j, a := range fs.Addresses {
 			if u, err := url.Parse(a); err != nil || u.RawQuery != "" || u.Fragment != "" {
 				add(fmt.Sprintf("%s.addresses[%d]", p, j), "an address without a query or fragment")
@@ -349,6 +385,15 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 		}
 		systemAuth(p+".auth", fs.Auth, s, add)
 		systemFunctions(p+".functions", fs.Functions, s, add)
+		if direct {
+			systemRequests(p+".functions", fs.Functions, s, add)
+		} else {
+			for n, fn := range fs.Functions {
+				if fn.Request != nil || fn.InputSchema != nil || fn.Answer != nil {
+					add(p+".functions."+n, "request, input_schema and answer are of a system without mcp")
+				}
+			}
+		}
 		reads := func(at, function string) {
 			if fn, ok := s.Functions[function]; !ok || fn.Effect != EffectRead || fn.Closed {
 				add(at, "%q is not an open function to read of the system", function)
@@ -383,7 +428,11 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 
 func systemServer(p string, m FileMCP, s *System, maxCall time.Duration, add func(string, string, ...any)) {
 	u, err := url.Parse(m.URL)
-	if err != nil || u.RawQuery != "" || u.Fragment != "" {
+	if m.URL == "" {
+		if m.PlainHTTP {
+			add(p+".plain_http", "only with url")
+		}
+	} else if err != nil || u.RawQuery != "" || u.Fragment != "" {
 		add(p+".url", "an address without a query or fragment")
 	} else if o, err := origin(m.URL, m.PlainHTTP); err != nil {
 		add(p+".url", "%v", err)
@@ -444,6 +493,16 @@ func systemAuth(p string, a FileSystemAuth, s *System, add func(string, string, 
 		if strings.ContainsFunc(h.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
 			add(at+".value", "a header has no control characters")
 		}
+		for _, n := range h.Basic {
+			sec, ok := secrets[n]
+			if !ok {
+				add(at+".basic", "no field %q", n)
+			}
+			used[n], key = true, key || sec
+		}
+		if len(h.Basic) != 0 && (len(h.Basic) != 2 || h.Value != "") {
+			add(at+".basic", "the fields of the name and the password, and no value")
+		}
 		for _, m := range templateRe.FindAllString(h.Value, -1) {
 			name := m[1 : len(m)-1]
 			sec, ok := secrets[name]
@@ -461,7 +520,7 @@ func systemAuth(p string, a FileSystemAuth, s *System, add func(string, string, 
 		if strings.ContainsAny(templateRe.ReplaceAllString(h.Value, ""), "{}") {
 			add(at+".value", "a field stands in braces: {key}")
 		}
-		s.Auth.Headers = append(s.Auth.Headers, SystemHeader{Name: h.Name, Value: h.Value})
+		s.Auth.Headers = append(s.Auth.Headers, SystemHeader{Name: h.Name, Value: h.Value, Basic: h.Basic})
 	}
 	if !key {
 		add(p+".headers", "no header carries a secret field")
@@ -503,7 +562,9 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			}
 		case EffectChange:
 			if !out.Closed {
-				if f.Expect == "" {
+				if f.Expect == "" && f.Request != nil {
+					// the status of the answer says that it is done
+				} else if f.Expect == "" {
 					add(at+".expect", "a path of the answer that says the change is done")
 				} else if err := eventmap.CheckPath(f.Expect); err != nil {
 					add(at+".expect", "%v", err)
