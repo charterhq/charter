@@ -622,6 +622,8 @@ export const en = {
     version: (v: string) => `version ${v}`,
     readAt: (when: string) => `read ${when}`,
     partial: "only the beginning was read",
+    files: (n: number) => (n === 1 ? "1 file" : `${n} files`),
+    incomplete: "the system did not list all of them",
     hidden: (n: number) => (n === 1 ? "One string that looked like a key was taken out." : `${n} strings that looked like keys were taken out.`),
     state: {
       no_key: "Needs your key to read it.",

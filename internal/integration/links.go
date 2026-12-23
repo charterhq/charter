@@ -25,8 +25,35 @@ import (
 type FileLink struct {
 	URL string `yaml:"url"`
 	// PlusIsSpace: the system writes a space in a path as +.
-	PlusIsSpace bool          `yaml:"plus_is_space"`
-	Read        *FileLinkRead `yaml:"read"`
+	PlusIsSpace bool `yaml:"plus_is_space"`
+	// Root lets the template be of names alone: it takes every address the ones before it did not. Except are
+	// segments an address of this kind never has.
+	Root   bool     `yaml:"root"`
+	Except []string `yaml:"except"`
+	// Read is for a text, List for a folder; a template has one of them.
+	Read *FileLinkRead `yaml:"read"`
+	List *FileLinkList `yaml:"list"`
+}
+
+// FileLinkList is a call that lists the files under an address.
+type FileLinkList struct {
+	Function string         `yaml:"function"`
+	Args     map[string]any `yaml:"args"`
+	// Title is made of the names of the url. Items are the paths of the files in the answer, Entries everything a page
+	// of it has: Page of them mean that there may be more.
+	Title   string        `yaml:"title"`
+	Items   string        `yaml:"items"`
+	Entries string        `yaml:"entries"`
+	Page    int           `yaml:"page"`
+	Next    *FileLinkNext `yaml:"next"`
+	// Item is the address of a file of the list: the names of the url and {item}.
+	Item string `yaml:"item"`
+}
+
+// FileLinkNext is how the page after is asked for: the argument that takes what is at the path of this one.
+type FileLinkNext struct {
+	Arg  string `yaml:"arg"`
+	From string `yaml:"from"`
 }
 
 // FileLinkRead is a call that reads a text and the paths of what the core takes of its answer.
@@ -43,12 +70,25 @@ type FileLinkRead struct {
 type SystemLink struct {
 	URL         string         `json:"url"`
 	PlusIsSpace bool           `json:"plus_is_space,omitempty"`
+	Root        bool           `json:"root,omitempty"`
+	Except      []string       `json:"except,omitempty"`
 	Function    string         `json:"function"`
 	Args        map[string]any `json:"args,omitempty"`
-	Text        string         `json:"text"`
+	Text        string         `json:"text,omitempty"`
 	Title       string         `json:"title,omitempty"`
 	Version     string         `json:"version,omitempty"`
 	Encoding    string         `json:"encoding,omitempty"`
+	List        *LinkList      `json:"list,omitempty"`
+}
+
+// LinkList is what of FileLinkList is not a call.
+type LinkList struct {
+	Items   string `json:"items"`
+	Entries string `json:"entries"`
+	Page    int    `json:"page"`
+	Arg     string `json:"arg,omitempty"`
+	From    string `json:"from,omitempty"`
+	Item    string `json:"item"`
 }
 
 // maxLinkURL bounds an address a person gives.
@@ -75,7 +115,7 @@ type linkPattern struct {
 	query map[string]string
 }
 
-func parseLink(raw string) (linkPattern, error) {
+func parseLink(raw string, root bool) (linkPattern, error) {
 	p, q, _ := strings.Cut(raw, "?")
 	if !strings.HasPrefix(p, "/") || strings.Contains(raw, "#") {
 		return linkPattern{}, errors.New("a path from /, with {name} for a segment, {name+} for one or more and {name*} for any number")
@@ -104,8 +144,8 @@ func parseLink(raw string) (linkPattern, error) {
 			return out, err
 		}
 	}
-	if !slices.ContainsFunc(out.path, func(s string) bool { return linkVar.FindString(s) == "" }) {
-		return out, errors.New("a template of names alone takes every address of the system")
+	if !root && !slices.ContainsFunc(out.path, func(s string) bool { return linkVar.FindString(s) == "" }) {
+		return out, errors.New("a template of names alone takes every address of the system: say root: true, and it is tried last")
 	}
 	if q != "" {
 		for _, kv := range strings.Split(q, "&") {
@@ -196,6 +236,8 @@ type LinkTarget struct {
 	Args    json.RawMessage
 	// Name is the last part of the address, for a text without a title.
 	Name string
+	// ItemURL is the address of a file of a list, with {item} for its path.
+	ItemURL string
 }
 
 // FindLink finds what an address leads to among the systems. System is set with ErrLinkKind too.
@@ -220,13 +262,13 @@ func FindLink(systems []*System, raw string) (LinkTarget, error) {
 				continue
 			}
 			known, out.System, out.Address = true, y, a
-			for _, l := range y.Links {
+			for _, l := range lastRoots(y.Links) {
 				segs, err := linkSegments(rest, l.PlusIsSpace)
 				if err != nil {
 					return LinkTarget{}, err
 				}
-				p, err := parseLink(l.URL)
-				if err != nil {
+				p, err := parseLink(l.URL, l.Root)
+				if err != nil || slices.ContainsFunc(segs, func(s string) bool { return slices.Contains(l.Except, s) }) {
 					continue
 				}
 				vars, ok := p.match(segs, u.Query())
@@ -241,6 +283,12 @@ func FindLink(systems []*System, raw string) (LinkTarget, error) {
 				if len(segs) > 0 {
 					out.Name = segs[len(segs)-1]
 				}
+				if l.List != nil {
+					if l.Title != "" {
+						out.Name = strings.Trim(fillNames(l.Title, vars, false), "/ ")
+					}
+					out.ItemURL = a + fillNames(l.List.Item, vars, true)
+				}
 				return out, nil
 			}
 		}
@@ -249,6 +297,47 @@ func FindLink(systems []*System, raw string) (LinkTarget, error) {
 		return out, ErrLinkKind
 	}
 	return out, ErrLinkSystem
+}
+
+// lastRoots are the links with those that take any address at the end.
+func lastRoots(links []SystemLink) []SystemLink {
+	out := slices.Clone(links)
+	slices.SortStableFunc(out, func(a, b SystemLink) int {
+		switch {
+		case a.Root == b.Root:
+			return 0
+		case a.Root:
+			return 1
+		}
+		return -1
+	})
+	return out
+}
+
+// itemName stands in the address of a file of a list for its path.
+const itemName = "{item}"
+
+// fillNames puts the names of an address into a text; escaped, a part of an address. {item} stays.
+func fillNames(tmpl string, vars map[string]string, escaped bool) string {
+	return templateRe.ReplaceAllStringFunc(tmpl, func(m string) string {
+		if m == itemName {
+			return m
+		}
+		v := vars[m[1:len(m)-1]]
+		if escaped {
+			v = EscapePath(v)
+		}
+		return v
+	})
+}
+
+// EscapePath is a path as it stands in an address, its slashes left.
+func EscapePath(p string) string {
+	segs := strings.Split(p, "/")
+	for i, s := range segs {
+		segs[i] = url.PathEscape(s)
+	}
+	return strings.Join(segs, "/")
 }
 
 // sameHost says whether u is on the host of a, port and scheme with it: a key goes nowhere else.
@@ -358,6 +447,68 @@ func (l SystemLink) Take(answer json.RawMessage) (LinkText, error) {
 	return LinkText{Text: text, Title: str(l.Title), Version: str(l.Version)}, nil
 }
 
+// LinkPage is a page of a list.
+type LinkPage struct {
+	Items []string
+	// More: the page is full, so there may be another; Next is what the call for it takes, "" – nobody can tell.
+	Entries int
+	More    bool
+	Next    string
+}
+
+// Take takes a page of a list of an answer.
+func (l *LinkList) Take(answer json.RawMessage) LinkPage {
+	doc := AnswerOf(answer)
+	out := LinkPage{Entries: len(eventmap.SelectAll(doc, l.Entries))}
+	for _, v := range eventmap.SelectAll(doc, l.Items) {
+		if s, ok := v.(string); ok && s != "" && utf8.ValidString(s) && !strings.ContainsFunc(s, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			out.Items = append(out.Items, s)
+		}
+	}
+	// some servers say that a full page is the last one: only a page that is not full is
+	if out.More = out.Entries >= l.Page; out.More && l.From != "" {
+		switch v, _ := eventmap.Select(doc, l.From); x := v.(type) {
+		case string:
+			out.Next = x
+		case float64:
+			out.Next = strconv.FormatFloat(x, 'f', -1, 64)
+		}
+	}
+	return out
+}
+
+// validateLinkList checks the list of a link.
+func validateLinkList(at string, l FileLink, names []string, s *System, add func(string, string, ...any)) {
+	r := *l.List
+	paths := map[string]string{"items": r.Items, "entries": r.Entries}
+	out := &LinkList{Items: r.Items, Entries: r.Entries, Page: r.Page, Item: r.Item}
+	if r.Next != nil {
+		if r.Next.Arg == "" {
+			add(at+".next.arg", "name the argument")
+		}
+		paths["next.from"], out.Arg, out.From = r.Next.From, r.Next.Arg, r.Next.From
+	}
+	for f, v := range paths {
+		if err := eventmap.CheckPath(v); err != nil {
+			add(at+"."+f, "%v", err)
+		}
+	}
+	if r.Page < 1 || r.Page > 1000 {
+		add(at+".page", "how many entries a full page has, up to 1000")
+	}
+	if !strings.HasPrefix(r.Item, "/") || strings.Count(r.Item, itemName) != 1 {
+		add(at+".item", "the address of a file of the list from /, with {item} for its path")
+	}
+	for f, v := range map[string]string{"item": strings.Replace(r.Item, itemName, "", 1), "title": r.Title} {
+		for _, m := range templateRe.FindAllString(v, -1) {
+			if !slices.Contains(names, m[1:len(m)-1]) {
+				add(at+"."+f, "%s is not in the url", m)
+			}
+		}
+	}
+	s.Links = append(s.Links, SystemLink{URL: l.URL, PlusIsSpace: l.PlusIsSpace, Root: l.Root, Except: l.Except, Function: r.Function, Args: r.Args, Title: r.Title, List: out})
+}
+
 // validateLinks checks the links of a system of the file.
 func validateLinks(p string, links []FileLink, s *System, add func(string, string, ...any)) {
 	if len(links) == 0 {
@@ -371,27 +522,37 @@ func validateLinks(p string, links []FileLink, s *System, add func(string, strin
 	}
 	for i, l := range links {
 		at := fmt.Sprintf("%s[%d]", p, i)
-		pat, err := parseLink(l.URL)
+		pat, err := parseLink(l.URL, l.Root)
 		if err != nil {
 			add(at+".url", "%v", err)
 		}
-		if l.Read == nil {
-			add(at+".read", "say how it is read")
+		if (l.Read == nil) == (l.List == nil) {
+			add(at, "say how it is read: read for a text or list for a folder")
 			continue
 		}
-		r := *l.Read
-		if fn, ok := s.Functions[r.Function]; !ok || fn.Effect != EffectRead || fn.Closed {
-			add(at+".read.function", "%q is not an open function to read of the system", r.Function)
+		how, function, args := ".read", "", map[string]any(nil)
+		if l.Read != nil {
+			function, args = l.Read.Function, l.Read.Args
+		} else {
+			how, function, args = ".list", l.List.Function, l.List.Args
+		}
+		if fn, ok := s.Functions[function]; !ok || fn.Effect != EffectRead || fn.Closed {
+			add(at+how+".function", "%q is not an open function to read of the system", function)
 		}
 		names := pat.names()
-		for k, v := range r.Args {
+		for k, v := range args {
 			str, _ := v.(string)
 			for _, m := range templateRe.FindAllString(str, -1) {
 				if err == nil && !slices.Contains(names, m[1:len(m)-1]) {
-					add(at+".read.args."+k, "%s is not in the url", m)
+					add(at+how+".args."+k, "%s is not in the url", m)
 				}
 			}
 		}
+		if l.List != nil {
+			validateLinkList(at+how, l, names, s, add)
+			continue
+		}
+		r := *l.Read
 		if r.Text == "" {
 			add(at+".read.text", "the path of the text in the answer")
 		}
@@ -403,7 +564,7 @@ func validateLinks(p string, links []FileLink, s *System, add func(string, strin
 				add(at+".read."+f, "%v", err)
 			}
 		}
-		s.Links = append(s.Links, SystemLink{URL: l.URL, PlusIsSpace: l.PlusIsSpace, Function: r.Function, Args: r.Args,
+		s.Links = append(s.Links, SystemLink{URL: l.URL, PlusIsSpace: l.PlusIsSpace, Root: l.Root, Except: l.Except, Function: r.Function, Args: r.Args,
 			Text: r.Text, Title: r.Title, Version: r.Version, Encoding: r.Encoding})
 	}
 }

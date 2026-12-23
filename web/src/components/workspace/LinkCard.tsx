@@ -1,5 +1,5 @@
 import { useMemo } from "react";
-import { ArrowRight, Check, FileText, KeyRound, Link2Off } from "lucide-react";
+import { ArrowRight, Check, FileText, FolderTree, KeyRound, Link2Off } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { usePoll } from "../agents/poll";
 import { linkActionsOf, stateOf, Systems } from "../agents/Systems";
@@ -19,6 +19,8 @@ export type ReadItem = {
   read_at?: string;
   file?: string;
   hidden?: number;
+  files?: number;
+  incomplete?: boolean;
   system?: string;
   system_title?: string;
 };
@@ -54,7 +56,7 @@ const wantsKey = (i: ReadItem) => (i.state === "no_key" || i.state === "refused"
 // asksKey: the card asks the person for a key, so it stands under the words of the answer.
 export const asksKey = (result: unknown) => !!readIn(result)?.some(wantsKey);
 
-const isRead = (i: ReadItem) => i.state === "read" || i.state === "partial";
+const isRead = (i: ReadItem) => i.state === "read" || i.state === "partial" || i.state === "list";
 const isWeb = (url: string) => /^https?:\/\//i.test(url);
 const short = (url: string) => {
   try {
@@ -73,7 +75,7 @@ export function LinkCard({ items, fresh, onDone }: { items: ReadItem[]; fresh: b
     <section aria-label={u.card} className="my-3 overflow-hidden rounded-xl border bg-card shadow-panel">
       <ul className="divide-y">
         {items.map((i, n) => {
-          const Icon = isRead(i) ? FileText : wantsKey(i) ? KeyRound : Link2Off;
+          const Icon = i.state === "list" ? FolderTree : isRead(i) ? FileText : wantsKey(i) ? KeyRound : Link2Off;
           return (
             <li key={`${i.url}:${n}`} className="flex items-start gap-3 px-4 py-3">
               <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
@@ -87,7 +89,7 @@ export function LinkCard({ items, fresh, onDone }: { items: ReadItem[]; fresh: b
                 )}
                 <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">
                   {isRead(i)
-                    ? [i.system_title, i.version && u.version(i.version.length > 12 ? i.version.slice(0, 8) : i.version), i.read_at && u.readAt(formatDateTime(i.read_at)), i.state === "partial" && u.partial]
+                    ? [i.system_title, i.version && u.version(i.version.length > 12 ? i.version.slice(0, 8) : i.version), i.files !== undefined && u.files(i.files), i.read_at && u.readAt(formatDateTime(i.read_at)), i.state === "partial" && u.partial, i.incomplete && u.incomplete]
                         .filter(Boolean)
                         .join(" · ")
                     : (u.state[i.state] ?? i.reason ?? i.state)}

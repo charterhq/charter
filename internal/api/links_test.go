@@ -41,6 +41,25 @@ type linkEnv struct {
 	alice, bob uuid.UUID
 	object     map[string]string // of an agent
 	conv       map[string]string
+	// tree answers get_tree instead of the server, when set.
+	tree func(args map[string]any) (json.RawMessage, error)
+}
+
+// treeBackend is a server whose folders are of the test.
+type treeBackend struct {
+	tools.Backend
+	e *linkEnv
+}
+
+func (b treeBackend) Call(ctx context.Context, agent, fn string, args json.RawMessage) (json.RawMessage, error) {
+	if fn != "get_tree" || b.e.tree == nil {
+		return b.Backend.Call(ctx, agent, fn, args)
+	}
+	var in map[string]any
+	if err := json.Unmarshal(args, &in); err != nil {
+		return nil, err
+	}
+	return b.e.tree(in)
 }
 
 func newLinkEnv(t *testing.T, page string) *linkEnv {
@@ -62,7 +81,7 @@ func newLinkEnv(t *testing.T, page string) *linkEnv {
 			t.Fatal(err)
 		}
 	}
-	e.wiki = testmcp.Start(t, testmcp.Config{Read: []string{"whoami", "get_page"}, Header: "X-Key", Keys: map[string]string{"anna": annaKey, "boris": borisKey},
+	e.wiki = testmcp.Start(t, testmcp.Config{Read: []string{"whoami", "get_page", "get_tree"}, Header: "X-Key", Keys: map[string]string{"anna": annaKey, "boris": borisKey},
 		Answers: map[string]string{"whoami": `{"login":"{key}"}`, "get_page": page}})
 	file := `apiVersion: charter.dev/v1
 kind: Integrations
@@ -79,7 +98,16 @@ systems:
     functions:
       whoami: {title: "Whose key it is", effect: read}
       get_page: {title: "Read a page", effect: read}
+      get_tree: {title: "List files", effect: read}
     links:
+      - url: "/{repo+}"
+        root: true
+        except: ["-"]
+        list: {function: get_tree, args: {repo: "{repo}"}, title: "{repo}", items: "$.items[?@.type=='blob'].path", entries: "$.items[*]", page: 3, next: {arg: after, from: "$.items[-1].id"}, item: "/{repo}/-/file/{item}"}
+      - url: "/{repo+}/-/dir/{dir*}"
+        list: {function: get_tree, args: {repo: "{repo}", dir: "{dir}"}, title: "{repo}/{dir}", items: "$.items[?@.type=='blob'].path", entries: "$.items[*]", page: 3, next: {arg: after, from: "$.items[-1].id"}, item: "/{repo}/-/file/{item}"}
+      - url: "/{repo+}/-/file/{path+}"
+        read: {function: get_page, args: {id: "{path}"}, text: "$.text", title: "$.title"}
       - url: "/pages/{id}"
         read: {function: get_page, args: {id: "{id}"}, text: "$.text", title: "$.title", version: "$.version"}
 `
@@ -99,7 +127,8 @@ systems:
 	systems := &accesses.Systems{Pool: pool, Values: values, Store: store, Live: live.Snapshot, Sync: live.Sync,
 		Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) },
 		Dial: func(y *integration.System, _ string, h map[string]string) (tools.Backend, error) {
-			return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
+			b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
+			return treeBackend{b, e}, err
 		}}
 	drv, _, _, _ := stub.Set(e.model)
 	eng, err := run.New(pool, drv, run.Config{ScheduleInterval: -1, FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, OrgStopInterval: -1, Masker: masker})
@@ -422,5 +451,92 @@ func TestReadLinkParts(t *testing.T) {
 	}
 	if !strings.HasPrefix(long, got) || len(got) > 200_000 || len(got) < 199_990 || !slices.Contains(parts, 0) || e.wiki.Count("get_page") != 1 {
 		t.Errorf("parts %v, %d bytes, %d calls", parts, len(got), e.wiki.Count("get_page"))
+	}
+}
+
+// A repository is listed to its end, whatever the server says of its pages; its files are read by the link to it, and
+// nothing beside it is.
+func TestReadLinkList(t *testing.T) {
+	e := newLinkEnv(t, `{"text":"`+pageMark+`","title":"file"}`)
+	for who, k := range map[string]string{"alice": annaKey, "bob": borisKey} {
+		if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", who, key(k)); code != 200 {
+			t.Fatalf("%d %s", code, raw)
+		}
+	}
+	all := []string{"docs/", "docs/a b.md", "docs/c#1.md", "rules/", "rules/one.md", "rules/two.md", "run.py"}
+	var asked []string
+	e.tree = func(args map[string]any) (json.RawMessage, error) {
+		after, _ := args["after"].(string)
+		dir, _ := args["dir"].(string)
+		asked = append(asked, dir+"<"+after)
+		if args["repo"] != "team/pack" {
+			return nil, &driver.ToolError{Text: "no such repository"}
+		}
+		items := []map[string]string{}
+		for _, p := range all {
+			if len(items) < 3 && "id-"+p > after && strings.HasPrefix(p, dir) {
+				kind := "blob"
+				if strings.HasSuffix(p, "/") {
+					kind = "tree"
+				}
+				items = append(items, map[string]string{"id": "id-" + p, "type": kind, "path": strings.TrimSuffix(p, "/")})
+			}
+		}
+		return json.Marshal(map[string]any{"items": items, "note": "this is the last page"})
+	}
+	const repo = "https://wiki.example.com/team/pack"
+	a, raw := e.say(t, "builder", "alice", "our pack: "+repo, ask(repo))
+	if len(a.Items) != 1 || a.Items[0].State != run.LinkList || a.Items[0].Text != "docs/a b.md\ndocs/c#1.md\nrules/one.md\nrules/two.md\nrun.py" ||
+		a.Items[0].Title != "team/pack" || !strings.Contains(raw, `"files":5`) || strings.Contains(raw, "incomplete") || !strings.Contains(raw, repo+"/-/file/{item}") {
+		t.Fatalf("the list: %s", raw)
+	}
+	if len(asked) != 3 {
+		t.Errorf("pages: %v", asked)
+	}
+	state := func(who, text string, urls ...string) string {
+		t.Helper()
+		a, raw := e.say(t, "builder", who, text, ask(urls...))
+		if len(a.Items) != len(urls) {
+			t.Fatalf("%s", raw)
+		}
+		var out []string
+		for _, i := range a.Items {
+			out = append(out, i.State)
+		}
+		return strings.Join(out, " ")
+	}
+	// the files of the list, however their addresses are escaped
+	if s := state("alice", "take what you need", repo+"/-/file/rules/one.md", repo+"/-/file/docs/a%20b.md", repo+"/-/file/docs/a b.md", repo+"/-/file/docs/c%231.md"); s != "read read read read" {
+		t.Errorf("files of the list: %s", s)
+	}
+	if s := state("alice", "go on", repo+"/-/file/secret.md", "https://wiki.example.com/team/other/-/file/run.py", repo+"/-/file/rules", "https://wiki.example.com/team/other", repo+"/-/file/rules/one.md/x"); s != "not_given not_given not_given not_given not_given" {
+		t.Errorf("beside the list: %s", s)
+	}
+	// the list was read for alice: it lets nobody else read by their key
+	if s := state("bob", "and this one", repo+"/-/file/run.py"); s != run.LinkNotGiven {
+		t.Errorf("the list of another person: %s", s)
+	}
+	asked = nil
+	if a, raw := e.say(t, "builder", "bob", repo+"/-/dir/rules", ask(repo+"/-/dir/rules")); len(a.Items) != 1 || a.Items[0].Text != "rules/one.md\nrules/two.md" || a.Items[0].Title != "team/pack/rules" {
+		t.Errorf("a folder: %s", raw)
+	}
+	if s := state("alice", "https://wiki.example.com/team/none", "https://wiki.example.com/team/none"); s != run.LinkNotOpened {
+		t.Errorf("no such repository: %s", s)
+	}
+	if s := state("alice", repo+"/-/issues/4", repo+"/-/issues/4"); s != run.LinkUnsupported {
+		t.Errorf("another kind of address: %s", s)
+	}
+	// a server that repeats its page is not asked for ever, and the list says that it is not whole
+	n := 0
+	e.tree = func(map[string]any) (json.RawMessage, error) {
+		n++
+		return json.RawMessage(`{"items":[{"id":"x","type":"blob","path":"a"},{"id":"y","type":"blob","path":"b"},{"id":"z","type":"blob","path":"c"}]}`), nil
+	}
+	if a, raw := e.say(t, "builder", "alice", "https://wiki.example.com/team/loop", ask("https://wiki.example.com/team/loop")); len(a.Items) != 1 || a.Items[0].Text != "a\nb\nc" || !strings.Contains(raw, `"incomplete":true`) || n != 2 {
+		t.Errorf("a page that repeats, %d calls: %s", n, raw)
+	}
+	in := string(e.model.InputAt(e.model.CallCount() - 1))
+	if !strings.Contains(in, `"list": true`) {
+		t.Errorf("the input: %.600s", in)
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -19,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // The keys people read links with (spec 028). A key is of a person and of no agent: an agent asks for an address,
@@ -309,7 +311,15 @@ func (s *Systems) ReadLink(ctx context.Context, account uuid.UUID, raw string) (
 		out.State, out.Reason = run.LinkRefused, "the key of the person cannot be read: they enter it again"
 		return out, nil
 	}
-	answer, err := s.callLink(ctx, y, t, values)
+	b, err := s.dialLink(y, t, values)
+	if err != nil {
+		return s.linkFailure(ctx, out, y, r, err)
+	}
+	defer func() { _ = b.Close() }()
+	if t.Link.List != nil {
+		return s.listLink(ctx, b, out, t, r)
+	}
+	answer, err := callLink(ctx, b, y, t.Link.Function, t.Args)
 	if err != nil {
 		return s.linkFailure(ctx, out, y, r, err)
 	}
@@ -337,19 +347,77 @@ func (s *Systems) ReadLink(ctx context.Context, account uuid.UUID, raw string) (
 	return out, nil
 }
 
-func (s *Systems) callLink(ctx context.Context, y *integration.System, t integration.LinkTarget, values map[string]string) (json.RawMessage, error) {
+func (s *Systems) dialLink(y *integration.System, t integration.LinkTarget, values map[string]string) (tools.Backend, error) {
 	headers, err := y.Headers(t.Address, values)
 	if err != nil {
 		return nil, err
 	}
-	b, err := s.Dial(y, t.Address, headers)
-	if err != nil {
-		return nil, err
-	}
-	defer func() { _ = b.Close() }()
+	return s.Dial(y, t.Address, headers)
+}
+
+func callLink(ctx context.Context, b tools.Backend, y *integration.System, function string, args json.RawMessage) (json.RawMessage, error) {
 	ctx, done := context.WithTimeout(ctx, y.CallTimeout)
 	defer done()
-	return b.Call(ctx, "", t.Link.Function, t.Args)
+	return b.Call(ctx, "", function, args)
+}
+
+const (
+	// listPages bounds the calls for one list, listFiles the files of it: a person waits for them.
+	listPages = 30
+	listFiles = 3000
+)
+
+// listLink lists the files under an address, page by page. A list that ended by a bound, or whose last page is full
+// with no way to ask for the next, is not whole and says so.
+func (s *Systems) listLink(ctx context.Context, b tools.Backend, out run.LinkText, t integration.LinkTarget, r *linkRow) (run.LinkText, error) {
+	y, l := t.System, t.Link.List
+	args := map[string]any{}
+	if err := json.Unmarshal(t.Args, &args); err != nil {
+		return out, err
+	}
+	var files []string
+	seen, asked, whole := map[string]bool{}, map[string]bool{}, false
+	for page := 0; page < listPages && len(files) < listFiles; page++ {
+		raw, err := json.Marshal(args)
+		if err != nil {
+			return out, err
+		}
+		answer, err := callLink(ctx, b, y, t.Link.Function, raw)
+		if err != nil && page > 0 && ctx.Err() == nil {
+			break // what is listed already is worth having: the list is not whole
+		}
+		if err != nil {
+			return s.linkFailure(ctx, out, y, r, err)
+		}
+		p := l.Take(answer)
+		if page == 0 && p.Entries == 0 {
+			out.State, out.Reason = run.LinkNotOpened, s.linkWords(ctx, said(string(answer)))
+			return out, nil
+		}
+		for _, f := range p.Items {
+			if !seen[f] {
+				seen[f] = true
+				files = append(files, f)
+			}
+		}
+		if !p.More {
+			whole = true
+			break
+		}
+		if p.Next == "" || asked[p.Next] {
+			break
+		}
+		asked[p.Next], args[l.Arg] = true, p.Next
+	}
+	if len(files) > listFiles {
+		files, whole = files[:listFiles], false
+	}
+	text := strings.Join(files, "\n")
+	if s.Mask != nil {
+		text = s.Mask(ctx, text)
+	}
+	out.State, out.Title, out.Text, out.Files, out.ItemURL, out.Incomplete = run.LinkList, t.Name, text, len(files), t.ItemURL, !whole
+	return out, nil
 }
 
 // linkFailure is a read that failed; a key the system refuses is marked, so the person is asked for another.

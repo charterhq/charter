@@ -157,6 +157,12 @@ func TestLinksValidate(t *testing.T) {
 		{`text: "$.content", `, "", "read.text"},
 		{`text: "$.content"`, `text: "content"`, "read.text"},
 		{`"/{project+}/-/blob/{ref}/{path+}"`, `"/{project+}"`, "url"},
+		{"        read: {", "        list: {items: \"$.x\", entries: \"$.x\", page: 10, item: \"/{project}/{item}\"}\n        read: {", "links[0]"},
+		{listOf(`read`), `list: {function: get_file, items: "$.p[*]", entries: "$.p[*]", page: 0, item: "/{project}/{item}"}`, "list.page"},
+		{listOf(`read`), `list: {function: get_file, items: "$.p[*]", entries: "$.p[*]", page: 10, item: "/{project}"}`, "list.item"},
+		{listOf(`read`), `list: {function: get_file, items: "$.p[*]", entries: "$.p[*]", page: 10, item: "/{group}/{item}"}`, "list.item"},
+		{listOf(`read`), `list: {function: get_file, items: "p", entries: "$.p[*]", page: 10, item: "/{item}"}`, "list.items"},
+		{listOf(`read`), `list: {function: get_file, items: "$.p[*]", entries: "$.p[*]", page: 10, item: "/{item}", next: {from: "$.n"}}`, "list.next.arg"},
 		{`"/{project+}/-/blob/{ref}/{path+}"`, `"/{project+}/-/blob/{project}/{path+}"`, "url"},
 		{`"/{project+}/-/blob/{ref}/{path+}"`, `"/{project+}/-/blob/v{ref}/{path+}"`, "url"},
 	} {
@@ -168,4 +174,10 @@ func TestLinksValidate(t *testing.T) {
 			t.Errorf("%s → %s: %+v", c.from, c.to, e)
 		}
 	}
+}
+
+// listOf is the line of code that says how its link is read.
+func listOf(how string) string {
+	i := strings.Index(code, how+": {function: get_file")
+	return code[i : i+strings.Index(code[i:], "\n")]
 }

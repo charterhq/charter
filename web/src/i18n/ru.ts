@@ -629,6 +629,8 @@ export const ru: Messages = {
     version: (v: string) => `версия ${v}`,
     readAt: (when: string) => `прочитано ${when}`,
     partial: "прочитано только начало",
+    files: (n: number) => `файлов: ${n}`,
+    incomplete: "система показала не все",
     hidden: (n: number) => `Скрыто строк, похожих на ключ: ${n}.`,
     state: {
       no_key: "Чтобы прочитать, нужен ваш ключ.",

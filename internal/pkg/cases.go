@@ -244,6 +244,8 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 				ps.add(file, "links[%d]: an address and its state (%s)", i, strings.Join(run.LinkStates, ", "))
 			} else if read := l.State == run.LinkRead || l.State == run.LinkPartial; read != (l.Text != "") {
 				ps.add(file, "links[%d]: text goes with state read or partial", i)
+			} else if list := l.State == run.LinkList; list != (len(l.Items) > 0) || list != strings.Contains(l.ItemURL, "{item}") {
+				ps.add(file, "links[%d]: items and item_url with {item} go with state list", i)
 			}
 		}
 		if c.BaseDir != "" {

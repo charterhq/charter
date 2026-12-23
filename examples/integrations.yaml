@@ -108,6 +108,31 @@ systems:
         read: &page {function: get_page, args: {page_id: "{id}"}, text: "$.text", title: "$.title", version: "$.version"}
       - url: "/spaces/{space}/pages/{id}/{rest*}"
         read: *page
+  # files and folders of a git server
+  - name: code
+    title: Code
+    mcp: {url: "http://mcp-code:8000/mcp", plain_http: true, max_result_bytes: 1048576}
+    addresses: ["https://code.example.com"]
+    isolated_keys: true
+    auth:
+      fields: [{name: key, secret: true}]
+      headers: [{name: Private-Token, value: "{key}"}]
+    check: {function: whoami, expect: "$.username"}
+    functions:
+      whoami: {title: "Whose key it is", effect: read}
+      get_file: {title: "Read a file", effect: read}
+      get_tree: {title: "List files", effect: read}
+    links:
+      - url: "/{project+}/-/blob/{ref}/{path+}"
+        read: {function: get_file, args: {project: "{project}", path: "{path}", ref: "{ref}"}, text: "$.content", title: "$.file_path", version: "$.last_commit_id", encoding: "$.encoding"}
+      - url: "/{project+}/-/tree/{ref}/{path*}"
+        list: {function: get_tree, args: {project: "{project}", path: "{path}", ref: "{ref}", recursive: true, per_page: 100}, title: "{project}/{path}",
+               items: "$.items[?@.type=='blob'].path", entries: "$.items[*]", page: 100, next: {arg: page_token, from: "$.items[-1].id"}, item: "/{project}/-/blob/{ref}/{item}"}
+      - url: "/{project+}"
+        root: true
+        except: ["-"]
+        list: {function: get_tree, args: {project: "{project}", recursive: true, per_page: 100}, title: "{project}",
+               items: "$.items[?@.type=='blob'].path", entries: "$.items[*]", page: 100, next: {arg: page_token, from: "$.items[-1].id"}, item: "/{project}/-/blob/HEAD/{item}"}
 
 # the agents that read links; without it the builder of the installation alone
 links_for: [builder]

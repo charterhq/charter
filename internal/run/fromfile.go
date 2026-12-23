@@ -54,7 +54,7 @@ func sentTexts(q Querier, objectID uuid.UUID) fromFiles {
 		var kind, pdf string
 		var data []byte
 		err = q.QueryRow(ctx, `SELECT name, kind, created_at, CASE WHEN kind = 'text' THEN data ELSE '' END, coalesce(text, '')
-			FROM conversation_files WHERE id = $1 AND object_id = $2 AND message_seq IS NOT NULL`, fid, objectID).
+			FROM conversation_files WHERE id = $1 AND object_id = $2 AND message_seq IS NOT NULL AND source -> 'list' IS NULL`, fid, objectID).
 			Scan(&f.name, &kind, &f.date, &data, &pdf)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return f, errFromFile
