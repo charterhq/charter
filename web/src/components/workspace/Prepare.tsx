@@ -80,7 +80,8 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
     end === "blocked" ? p?.problems?.join("; ") : end === "failed" ? p?.reason : end === "stopped" ? (p?.reason === "changed" ? t.changed : t.interrupted) : undefined;
   return (
     <Collapse open={open}>
-      <section aria-label={w?.tr.prepare?.label} className="mx-auto mb-4 w-full max-w-[680px] overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]">
+      {/* nothing is left behind a closed card for a screen reader to find */}
+      {open && <section aria-label={w?.tr.prepare?.label} className="mx-auto mb-4 w-full max-w-[680px] overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]">
         <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
           {w?.running ? (
             <LoaderCircle size={18} className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
@@ -144,7 +145,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             </Collapse>
           </div>
         )}
-      </section>
+      </section>}
     </Collapse>
   );
 }
