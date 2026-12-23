@@ -305,6 +305,38 @@ func TestAgentDraft(t *testing.T) {
 	}
 }
 
+// A hand on one file of a draft leaves the sources of the others: by them the core knows that a model writes
+// over what it has not read.
+func TestDraftSourcesStay(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", writerPackage())
+	upload(t, pool, "alice", "", triage(t, "1.0.0", nil))
+	put := func(id, path string) map[string]any {
+		return map[string]any{"op": "put", "field": "package", "id": id, "value": map[string]any{"path": path, "content": "Mine.\n"}}
+	}
+	b, _ := json.Marshal(map[string]any{"reply": "done", "state_ops": []map[string]any{put("f1", "persona.md"), put("f2", instructions)}})
+	eng := startPublisherWith(t, pool, &stub.Model{Outputs: []string{string(b)}})
+	ctx := tenant.Background()
+	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "alert-triage", "platform", as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := eng.OpenConversation(ctx, id, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status, why := say(t, pool, eng, id, conv.ID, "both files"); status != run.StatusOK {
+		t.Fatalf("%s: %s", status, why)
+	}
+	if _, err := eng.ResetDraft(ctx, id, "persona.md", as("alice")); err != nil {
+		t.Fatal(err)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM object_fields WHERE object_id = $1 AND path = 'package/f2'`, id).Scan(&left); err != nil || left != 1 {
+		t.Fatalf("the source of the other file: %d %v", left, err)
+	}
+}
+
 // Changes made by hand: taking the base's side of a conflict, and forgetting changes.
 func TestDraftResolveAndReset(t *testing.T) {
 	pool := newDB(t)

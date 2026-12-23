@@ -836,7 +836,7 @@ func (e *Engine) writeState(ctx context.Context, tx pgx.Tx, o objectRow, state m
 	values := map[string]any{}
 	for _, p := range changed {
 		field, _, _ := strings.Cut(p, "/")
-		if src.Source == "person" {
+		if src.Source == "person" && p == field {
 			// a field set by hand is one path: its collection items lose their own sources
 			if _, err := tx.Exec(ctx, `DELETE FROM object_fields WHERE object_id = $1 AND starts_with(path, $2)`, o.ID, field+"/"); err != nil {
 				return err
