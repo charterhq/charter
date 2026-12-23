@@ -1,5 +1,5 @@
 {
   "title": "A skill: teach it once",
-  "lead": "Instructions for one kind of work. The agent opens them when such work comes.",
+  "lead": "Instructions for one kind of work, written in a file. They have a version, and several agents can share them.",
   "cover": "Skills"
 }
