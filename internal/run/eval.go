@@ -128,14 +128,14 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if req.ToolPort == nil {
 			req.ToolPort = noTools{}
 		}
-		req.ToolPort = filesPort{ScopedTools: req.ToolPort, files: caseFiles{input: input, schema: objectSchema, base: opts.Base},
-			scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
-		req.Tools = append(slices.Clone(req.Tools), BuiltinFiles)
+		files := caseFiles{input: input, schema: objectSchema, base: opts.Base}
 		var err error
 		if input, err = withFiles(ctx, input, objectSchema, opts.Base); err != nil {
 			return res, err
 		}
 		req.Input = input
+		req.ToolPort = filesPort{ScopedTools: req.ToolPort, files: files, scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON, had: hadOf(input)}
+		req.Tools = append(slices.Clone(req.Tools), BuiltinFiles)
 	}
 	if len(opts.Connect) > 0 && slices.Contains(scn.Tools, BuiltinConnect) {
 		if req.ToolPort == nil {

@@ -65,6 +65,78 @@ func TestFilesPort(t *testing.T) {
 	}
 }
 
+// The model gets a text once: what came with its input or was read in the attempt is not given again, what
+// it does not have or what changed since is.
+func TestFilesPortGivesATextOnce(t *testing.T) {
+	ctx := context.Background()
+	long := strings.Repeat("k", filesPart+10)
+	files := []PublishFile{{Path: "agent.yml", Content: "agent"}, {Path: "persona.md", Content: "new"}, {Path: "knowledge/long.md", Content: long}}
+	for name, input := range map[string]string{
+		"new agent": `{"object":{"state":{"work":"sorts","cases":[{"id":"c1"}],"package":[{"id":"f1","path":"agent.yml","content":"agent"},` +
+			`{"id":"f2","path":"persona.md","content":"old"},{"id":"f3","path":"knowledge/long.md","size":65546,"note":"long"}]}}}`,
+		"published": `{"object":{"state":{},"files":[{"path":"agent.yml","size":5,"content":"agent"},{"path":"persona.md","size":3,"content":"old"},` +
+			`{"path":"knowledge/long.md","size":65546}]}}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			port := func(refs bool) func(args string) string {
+				p := filesPort{ScopedTools: noTools{}, files: fixedFiles{Files: files}, had: hadOf(json.RawMessage(input)), scope: driver.ToolScope{Refs: refs}}
+				return func(args string) string {
+					b, err := p.Call(ctx, FilesTool, json.RawMessage(args))
+					if err != nil {
+						t.Fatal(err)
+					}
+					var out struct{ Already, Content string }
+					_ = json.Unmarshal(b, &out)
+					if out.Already != "" {
+						return out.Already
+					}
+					return "given"
+				}
+			}
+			call := port(false)
+			for _, c := range []struct{ args, want string }{
+				{`{}`, hadInput},                     // every name is in the input
+				{`{"path":"./agent.yml"}`, hadInput}, // so is this text
+				{`{"path":"persona.md"}`, "given"},   // somebody changed it since
+				{`{"path":"persona.md"}`, hadRead},
+				{`{"path":"knowledge/long.md"}`, "given"}, // only its size came
+				{`{"path":"knowledge/long.md","offset":65536}`, "given"},
+				{`{"path":"knowledge/long.md","offset":65536}`, hadRead},
+			} {
+				if got := call(c.args); got != c.want {
+					t.Errorf("%s: %s, want %s", c.args, got, c.want)
+				}
+			}
+			// a new attempt has nothing but its input
+			if got := port(false)(`{"path":"persona.md"}`); got != "given" {
+				t.Errorf("new attempt: %s", got)
+			}
+			// a run that quotes by number needs an answer that has one
+			if got := port(true)(`{"path":"agent.yml"}`); got != "given" {
+				t.Errorf("with numbers: %s", got)
+			}
+		})
+	}
+	// calls of one answer go at once: one of them gets the text
+	p := filesPort{ScopedTools: noTools{}, files: fixedFiles{Files: files}, had: hadOf(nil)}
+	given := make(chan bool, 8)
+	for range cap(given) {
+		go func() {
+			b, _ := p.Call(ctx, FilesTool, json.RawMessage(`{"path":"agent.yml"}`))
+			given <- strings.Contains(string(b), `"content"`)
+		}()
+	}
+	n := 0
+	for range cap(given) {
+		if <-given {
+			n++
+		}
+	}
+	if n != 1 {
+		t.Errorf("the text was given %d times", n)
+	}
+}
+
 // The input carries the package: what the agent is first, and only the texts that fit.
 func TestInputFiles(t *testing.T) {
 	big := strings.Repeat("k", filesInput-6)

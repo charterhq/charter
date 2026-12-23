@@ -796,7 +796,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			port = e.drv.Tools.For(scope)
 		}
 		if files {
-			port = filesPort{ScopedTools: port, files: e, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}
+			port = filesPort{ScopedTools: port, files: e, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON, had: hadOf(r.Input)}
 		}
 		if e.trials != nil && r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinTrial) {
 			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}
