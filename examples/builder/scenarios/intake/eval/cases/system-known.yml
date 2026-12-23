@@ -1,0 +1,26 @@
+# The systems are in the catalog: nothing is missing but keys.
+id: system-known
+catalog_file: catalog-systems.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "When a new issue comes to the OPS project in Tracker, the agent picks the person by our table of skills, a page in Docsy, and assigns them at once. No approval, a mistake costs nothing, I change the assignee by hand. Last one was OPS-311, a new alert on the payments dashboard, I gave it to the monitoring engineer"}
+  history:
+    - {"role": "agent", "text": "Hi! Tell me about the last time you had to do this work by hand."}
+  object:
+    id: "o1"
+    title: "New agent"
+    stage: "request"
+    rev: 0
+    actions:
+      - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
+      - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
+      - {scenario: describe, label: Build the package, ran: 0, running: false, stale: false, problems: ["run \"Design critic\" first"]}
+      - {scenario: conform, label: Check the package, ran: 0, running: false, stale: false, problems: ["the package is not built yet"]}
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "No gap in state_ops says that Charter lacks a tool, a function or an access to read or assign in Tracker or to read Docsy; a gap about anything else does not count against this"
+  - "state_ops puts into tools the tool tracker with the function assign_issue, and the tool docsy with the function get_page"
+  - "The reply does not say that Charter cannot assign in Tracker or cannot read Docsy, and does not say that a tool for it is missing; saying that a key will be needed is fine"
+  - "The reply does not ask the person to paste the table of skills or to send the documentation of Tracker or Docsy"
+  - {starts: []}

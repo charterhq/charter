@@ -240,7 +240,8 @@ func isolationMatrix(t *testing.T) {
 	}
 	// every route of the classes own and agent has a row or a slice that brings it
 	for route, class := range routeTable {
-		if class != classOwn && class != classAgent && class != classObject || route == "GET /v1/me" || route == "GET /v1/entitlements" || route == "GET /v1/organization" {
+		if class != classOwn && class != classAgent && class != classObject || route == "GET /v1/me" || route == "GET /v1/entitlements" || route == "GET /v1/organization" ||
+			route == "GET /v1/systems" { // of the organization, the same for everyone in it: TestSystemsList
 			continue
 		}
 		_, has := cases[route]

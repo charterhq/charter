@@ -40,7 +40,7 @@ var tableKind = map[string]string{
 
 	"mcp_servers": "installation", "integration_secrets": "installation", "secret_bindings": "installation",
 	"skill_sources": "installation", "skill_snapshots": "installation", "script_pools": "installation",
-	"http_endpoints": "installation", "script_runners": "installation", "integrations_state": "installation",
+	"http_endpoints": "installation", "integration_systems": "installation", "script_runners": "installation", "integrations_state": "installation",
 	"integration_status": "installation", "sessions": "installation", "auth_logins": "installation",
 	"platform_roles": "installation", "api_token_owners": "installation", "action_subscribers": "installation",
 

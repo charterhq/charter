@@ -118,6 +118,7 @@ var routeTable = map[string]routeClass{
 	"GET /v1/journal/facets":                        classOwn,
 
 	"GET /v1/integrations/access": classAgent,
+	"GET /v1/systems":             classOwn,
 
 	"GET /v1/agents/{name}/integrations": classAgent,
 

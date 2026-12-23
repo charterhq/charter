@@ -1,0 +1,608 @@
+package integration
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"net/url"
+	"regexp"
+	"slices"
+	"sort"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"go.yaml.in/yaml/v3"
+
+	"github.com/charterhq/charter/internal/eventmap"
+)
+
+// FileSystem is a system of the file: what an owner connects an agent to with a key of their own.
+type FileSystem struct {
+	Name      string   `yaml:"name"`
+	Title     string   `yaml:"title"`
+	MCP       FileMCP  `yaml:"mcp"`
+	Addresses []string `yaml:"addresses"`
+	// IsolatedKeys: the platform checked that the server never uses the key of one session in another.
+	IsolatedKeys bool `yaml:"isolated_keys"`
+	// RetriesChanges: the server repeats a change by itself, so its changes stay closed.
+	RetriesChanges bool                          `yaml:"retries_changes"`
+	Orgs           Orgs                          `yaml:"orgs"`
+	Auto           bool                          `yaml:"auto"`
+	Auth           FileSystemAuth                `yaml:"auth"`
+	Check          FileSystemCall                `yaml:"check"`
+	ActsAs         *FileSystemRead               `yaml:"acts_as"`
+	Functions      map[string]FileSystemFunction `yaml:"functions"`
+}
+
+// FileMCP is where the MCP server of a system is. plain_http lets the address be http://: the server
+// stands in a network of the installation.
+type FileMCP struct {
+	URL         string `yaml:"url"`
+	PlainHTTP   bool   `yaml:"plain_http"`
+	CallTimeout string `yaml:"call_timeout"`
+	ListTTL     string `yaml:"list_ttl"`
+}
+
+// FileSystemAuth is what the person enters and the headers it goes in: {key} is a field, {address} the
+// address of the system.
+type FileSystemAuth struct {
+	Hint   string `yaml:"hint"`
+	Fields []struct {
+		Name   string `yaml:"name"`
+		Label  string `yaml:"label"`
+		Secret bool   `yaml:"secret"`
+	} `yaml:"fields"`
+	Headers []struct {
+		Name  string `yaml:"name"`
+		Value string `yaml:"value"`
+	} `yaml:"headers"`
+}
+
+// FileSystemCall is a call that proves a key: it works when expect is in the answer.
+type FileSystemCall struct {
+	Function string         `yaml:"function"`
+	Args     map[string]any `yaml:"args"`
+	Expect   string         `yaml:"expect"`
+}
+
+// FileSystemRead is a call that reads one value.
+type FileSystemRead struct {
+	Function string         `yaml:"function"`
+	Args     map[string]any `yaml:"args"`
+	Path     string         `yaml:"path"`
+}
+
+// FileSystemFunction is a function of a system: what it changes and what keeps it.
+type FileSystemFunction struct {
+	Title     string         `yaml:"title"`
+	Effect    string         `yaml:"effect"`
+	Undo      bool           `yaml:"undo"`
+	Allowed   *bool          `yaml:"allowed"`
+	Reason    string         `yaml:"reason"`
+	Target    Names          `yaml:"target"`
+	Expect    string         `yaml:"expect"`
+	Recipient *FileRecipient `yaml:"recipient"`
+}
+
+// FileRecipient is the argument that says who gets a message, and how the core reads its name.
+type FileRecipient struct {
+	Arg    string `yaml:"arg"`
+	Lookup *struct {
+		Function string `yaml:"function"`
+		Arg      string `yaml:"arg"`
+		Path     string `yaml:"path"`
+	} `yaml:"lookup"`
+}
+
+// Names is one name or a list of them.
+type Names []string
+
+func (l *Names) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind == yaml.ScalarNode {
+		*l = Names{n.Value}
+		return nil
+	}
+	return n.Decode((*[]string)(l))
+}
+
+// Orgs is "*" (every organization) or a list of slugs; without the key only the default organization.
+type Orgs struct {
+	Any  bool
+	List []string
+	Set  bool
+}
+
+func (o *Orgs) UnmarshalYAML(n *yaml.Node) error {
+	o.Set = true
+	if n.Kind == yaml.ScalarNode {
+		if n.Value != "*" {
+			return fmt.Errorf(`line %d: orgs is "*" or a list of organizations`, n.Line)
+		}
+		o.Any = true
+		return nil
+	}
+	return n.Decode(&o.List)
+}
+
+// What a function does in its system.
+const (
+	EffectRead   = "read"
+	EffectChange = "change"
+)
+
+// ReasonRetriesChanges closes the changes of a server that repeats them by itself.
+const ReasonRetriesChanges = "retries_changes"
+
+// defaultOrgSlug is the organization a system without orgs is open to.
+const defaultOrgSlug = "default"
+
+// System is a system owners connect their agents to. It holds no key and no organization data.
+type System struct {
+	Name  string `json:"name"`
+	Owner string `json:"owner"`
+	Title string `json:"title"`
+	// URL is the MCP server, Origin where the keys may go.
+	URL            string        `json:"url"`
+	Origin         string        `json:"origin"`
+	CallTimeout    time.Duration `json:"call_timeout"`
+	ListTTL        time.Duration `json:"list_ttl"`
+	Addresses      []string      `json:"addresses"`
+	IsolatedKeys   bool          `json:"isolated_keys"`
+	RetriesChanges bool          `json:"retries_changes,omitempty"`
+	AnyOrg         bool          `json:"any_org"`
+	Orgs           []string      `json:"orgs"`
+	Auto           bool          `json:"auto"`
+	Auth           SystemAuth    `json:"auth"`
+	Check          SystemCall    `json:"check"`
+	// ActsAs reads whose key it is; nil – the system does not tell.
+	ActsAs    *SystemCall               `json:"acts_as,omitempty"`
+	Functions map[string]SystemFunction `json:"functions"`
+}
+
+// SystemAuth is what the owner enters and the headers the core puts it in.
+type SystemAuth struct {
+	Hint    string         `json:"hint,omitempty"`
+	Fields  []SystemField  `json:"fields"`
+	Headers []SystemHeader `json:"headers"`
+}
+
+// SystemField is a field the owner enters.
+type SystemField struct {
+	Name   string `json:"name"`
+	Label  string `json:"label,omitempty"`
+	Secret bool   `json:"secret"`
+}
+
+// SystemHeader is a header with the fields in braces.
+type SystemHeader struct {
+	Name  string `json:"name"`
+	Value string `json:"value"`
+}
+
+// SystemCall is a call of the core to a function that reads, and the path of what it looks for.
+type SystemCall struct {
+	Function string         `json:"function"`
+	Args     map[string]any `json:"args,omitempty"`
+	Path     string         `json:"path"`
+}
+
+// SystemFunction is a function of a system as the platform marked it.
+type SystemFunction struct {
+	Title  string `json:"title"`
+	Effect string `json:"effect"`
+	// Undo: a person easily puts the result back.
+	Undo bool `json:"undo,omitempty"`
+	// Closed: the installation knows the function and does not let agents call it, for Reason.
+	Closed bool   `json:"closed,omitempty"`
+	Reason string `json:"reason,omitempty"`
+	// Target are the arguments that say what is changed: joined with a slash they are the key of an event.
+	Target []string `json:"target,omitempty"`
+	// Expect is a path of an answer that says the change is done.
+	Expect    string     `json:"expect,omitempty"`
+	Recipient *Recipient `json:"recipient,omitempty"`
+}
+
+// Recipient is the argument with who gets a message; Lookup reads its name, LookupArg takes the value.
+type Recipient struct {
+	Arg       string      `json:"arg"`
+	Lookup    *SystemCall `json:"lookup,omitempty"`
+	LookupArg string      `json:"lookup_arg,omitempty"`
+}
+
+// Allowed says whether owners may let an agent call the function, and why not.
+func (s *System) Allowed(function string) (bool, string) {
+	f, ok := s.Functions[function]
+	switch {
+	case !ok:
+		return false, ""
+	case f.Closed:
+		return false, f.Reason
+	case f.Effect == EffectChange && s.RetriesChanges:
+		return false, ReasonRetriesChanges
+	}
+	return true, ""
+}
+
+// AutoAllowed says whether an owner may let the agent make the change without asking: it is easily put
+// back and the core can tell its target, or it is a message whose recipient the owner names.
+func (s *System) AutoAllowed(function string) bool {
+	f := s.Functions[function]
+	ok, _ := s.Allowed(function)
+	return ok && s.Auto && f.Effect == EffectChange && (f.Undo && len(f.Target) > 0 || f.Recipient != nil)
+}
+
+// FunctionNames are the names of the functions, sorted.
+func (s *System) FunctionNames() []string {
+	out := make([]string, 0, len(s.Functions))
+	for n := range s.Functions {
+		out = append(out, n)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// OpenTo says whether the organization with the slug may use the system.
+func (s *System) OpenTo(slug string) bool { return s.AnyOrg || slices.Contains(s.Orgs, slug) }
+
+// SystemReport is a system of the file as apply reports it.
+type SystemReport struct {
+	Name    string   `json:"name"`
+	Orgs    []string `json:"orgs"`
+	Reads   []string `json:"reads"`
+	Changes []string `json:"changes"`
+	// Auto are the changes an owner may let an agent make without asking.
+	Auto   []string `json:"auto"`
+	Closed []string `json:"closed"`
+}
+
+func (s *System) report() SystemReport {
+	r := SystemReport{Name: s.Name, Orgs: s.Orgs, Reads: []string{}, Changes: []string{}, Auto: []string{}, Closed: []string{}}
+	if s.AnyOrg {
+		r.Orgs = []string{"*"}
+	}
+	for _, n := range s.FunctionNames() {
+		ok, _ := s.Allowed(n)
+		switch {
+		case !ok:
+			r.Closed = append(r.Closed, n)
+		case s.Functions[n].Effect == EffectRead:
+			r.Reads = append(r.Reads, n)
+		default:
+			r.Changes = append(r.Changes, n)
+			if s.AutoAllowed(n) {
+				r.Auto = append(r.Auto, n)
+			}
+		}
+	}
+	return r
+}
+
+var (
+	fieldRe    = regexp.MustCompile(`^[a-z][a-z0-9_]*$`)
+	templateRe = regexp.MustCompile(`\{[^{}]*\}`)
+	slugRe     = regexp.MustCompile(`^[a-z0-9][a-z0-9-]{1,38}[a-z0-9]$`)
+)
+
+// AddressField is the name of the address of the system in a header.
+const AddressField = "address"
+
+// maxSystemFunctions bounds the functions of a system: the catalog goes into the knowledge of a model.
+const maxSystemFunctions = 60
+
+// validateSystems checks the systems of the file and adds them to the desired registry.
+func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string, string, ...any)) {
+	seen := map[string]bool{}
+	for i, fs := range f.Systems {
+		p := fmt.Sprintf("systems[%d]", i)
+		switch {
+		case !nameRe.MatchString(fs.Name):
+			add(p+".name", "must be [a-z][a-z0-9-]*")
+		case fs.Name == ScriptRef || fs.Name == CoreRef:
+			add(p+".name", "%s is reserved for the core", fs.Name)
+		case seen[fs.Name]:
+			add(p+".name", "system %s is named twice", fs.Name)
+		}
+		seen[fs.Name] = true
+		s := &System{Name: fs.Name, Owner: OwnerFile, Title: strings.TrimSpace(fs.Title), URL: fs.MCP.URL, CallTimeout: DefaultCallTimeout,
+			ListTTL: DefaultListTTL, Addresses: []string{}, IsolatedKeys: fs.IsolatedKeys, RetriesChanges: fs.RetriesChanges, Auto: fs.Auto,
+			Orgs: []string{}, Functions: map[string]SystemFunction{}}
+		if s.Title == "" {
+			add(p+".title", "name the system the way people do")
+		}
+		systemServer(p+".mcp", fs.MCP, s, maxCall, add)
+		for j, a := range fs.Addresses {
+			if u, err := url.Parse(a); err != nil || u.RawQuery != "" || u.Fragment != "" {
+				add(fmt.Sprintf("%s.addresses[%d]", p, j), "an address without a query or fragment")
+			} else if _, err := Origin(a); err != nil {
+				add(fmt.Sprintf("%s.addresses[%d]", p, j), "%v", err)
+			} else if a = strings.TrimRight(a, "/"); !slices.Contains(s.Addresses, a) {
+				s.Addresses = append(s.Addresses, a)
+			}
+		}
+		switch {
+		case !fs.Orgs.Set:
+			s.Orgs = []string{defaultOrgSlug}
+		case fs.Orgs.Any:
+			s.AnyOrg = true
+		default:
+			for j, o := range fs.Orgs.List {
+				if !slugRe.MatchString(o) {
+					add(fmt.Sprintf("%s.orgs[%d]", p, j), "the address of an organization: lower-case letters, digits and dashes")
+				} else if !slices.Contains(s.Orgs, o) {
+					s.Orgs = append(s.Orgs, o)
+				}
+			}
+			sort.Strings(s.Orgs)
+		}
+		systemAuth(p+".auth", fs.Auth, s, add)
+		systemFunctions(p+".functions", fs.Functions, s, add)
+		reads := func(at, function string) {
+			if fn, ok := s.Functions[function]; !ok || fn.Effect != EffectRead || fn.Closed {
+				add(at, "%q is not an open function to read of the system", function)
+			}
+		}
+		path := func(at, v string) {
+			if err := eventmap.CheckPath(v); err != nil {
+				add(at, "%v", err)
+			}
+		}
+		reads(p+".check.function", fs.Check.Function)
+		path(p+".check.expect", fs.Check.Expect)
+		s.Check = SystemCall{Function: fs.Check.Function, Args: fs.Check.Args, Path: fs.Check.Expect}
+		if a := fs.ActsAs; a != nil {
+			reads(p+".acts_as.function", a.Function)
+			path(p+".acts_as.path", a.Path)
+			s.ActsAs = &SystemCall{Function: a.Function, Args: a.Args, Path: a.Path}
+		}
+		for n, fn := range fs.Functions {
+			if fn.Recipient != nil && fn.Recipient.Lookup != nil {
+				at := p + ".functions." + n + ".recipient.lookup"
+				reads(at+".function", fn.Recipient.Lookup.Function)
+				path(at+".path", fn.Recipient.Lookup.Path)
+				if fn.Recipient.Lookup.Arg == "" {
+					add(at+".arg", "name the argument that takes the recipient")
+				}
+			}
+		}
+		d.Systems = append(d.Systems, s)
+	}
+}
+
+func systemServer(p string, m FileMCP, s *System, maxCall time.Duration, add func(string, string, ...any)) {
+	u, err := url.Parse(m.URL)
+	if err != nil || u.RawQuery != "" || u.Fragment != "" {
+		add(p+".url", "an address without a query or fragment")
+	} else if o, err := origin(m.URL, m.PlainHTTP); err != nil {
+		add(p+".url", "%v", err)
+	} else {
+		s.Origin = o
+		if m.PlainHTTP && strings.EqualFold(u.Scheme, "https") {
+			add(p+".plain_http", "the address is https:// already")
+		}
+	}
+	if m.CallTimeout != "" {
+		if dur, err := time.ParseDuration(m.CallTimeout); err != nil || dur < MinCallTimeout || dur > maxCall {
+			add(p+".call_timeout", "a duration from 1s to %s (a minute less than a step)", maxCall)
+		} else {
+			s.CallTimeout = dur
+		}
+	}
+	if m.ListTTL != "" {
+		if dur, err := time.ParseDuration(m.ListTTL); err != nil || dur < MinListTTL || dur > MaxListTTL {
+			add(p+".list_ttl", "a duration from 10s to 1h")
+		} else {
+			s.ListTTL = dur
+		}
+	}
+}
+
+func systemAuth(p string, a FileSystemAuth, s *System, add func(string, string, ...any)) {
+	s.Auth = SystemAuth{Hint: strings.TrimSpace(a.Hint), Fields: []SystemField{}, Headers: []SystemHeader{}}
+	secrets, used := map[string]bool{}, map[string]bool{}
+	for i, fd := range a.Fields {
+		at := fmt.Sprintf("%s.fields[%d].name", p, i)
+		_, twice := secrets[fd.Name]
+		switch {
+		case !fieldRe.MatchString(fd.Name) || fd.Name == AddressField:
+			add(at, "a field is [a-z][a-z0-9_]*, not %s", AddressField)
+		case twice:
+			add(at, "field %s is named twice", fd.Name)
+		}
+		secrets[fd.Name] = fd.Secret
+		s.Auth.Fields = append(s.Auth.Fields, SystemField{Name: fd.Name, Label: fd.Label, Secret: fd.Secret})
+	}
+	key := false
+	for i, h := range a.Headers {
+		at := fmt.Sprintf("%s.headers[%d]", p, i)
+		low := strings.ToLower(h.Name)
+		if !tokenRe.MatchString(h.Name) || slices.Contains(badHeads, low) || strings.HasPrefix(low, "proxy-") {
+			add(at+".name", "header %q cannot carry a key", h.Name)
+		}
+		if slices.ContainsFunc(s.Auth.Headers, func(o SystemHeader) bool { return strings.EqualFold(o.Name, h.Name) }) {
+			add(at+".name", "header %s is named twice", h.Name)
+		}
+		if strings.ContainsFunc(h.Value, func(r rune) bool { return r < 0x20 || r == 0x7f }) {
+			add(at+".value", "a header has no control characters")
+		}
+		for _, m := range templateRe.FindAllString(h.Value, -1) {
+			name := m[1 : len(m)-1]
+			sec, ok := secrets[name]
+			switch {
+			case name == AddressField:
+				if len(s.Addresses) == 0 {
+					add(at+".value", "{address} needs addresses of the system")
+				}
+			case !ok:
+				add(at+".value", "no field %q", name)
+			default:
+				used[name], key = true, key || sec
+			}
+		}
+		if strings.ContainsAny(templateRe.ReplaceAllString(h.Value, ""), "{}") {
+			add(at+".value", "a field stands in braces: {key}")
+		}
+		s.Auth.Headers = append(s.Auth.Headers, SystemHeader{Name: h.Name, Value: h.Value})
+	}
+	if !key {
+		add(p+".headers", "no header carries a secret field")
+	}
+	for _, f := range s.Auth.Fields {
+		if !used[f.Name] {
+			add(p+".fields", "field %s is in no header: a person would enter it for nothing", f.Name)
+		}
+	}
+}
+
+func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add func(string, string, ...any)) {
+	if len(fns) == 0 {
+		add(p, "name the functions agents may use")
+	}
+	if len(fns) > maxSystemFunctions {
+		add(p, "more than %d functions: name the ones agents need", maxSystemFunctions)
+	}
+	for n, f := range fns {
+		at := p + "." + n
+		if !fnRe.MatchString(n) {
+			add(at, "%q is not a function name", n)
+		}
+		if strings.TrimSpace(f.Title) == "" {
+			add(at+".title", "say what the function does: people agree to it by these words")
+		}
+		out := SystemFunction{Title: strings.TrimSpace(f.Title), Effect: f.Effect, Undo: f.Undo, Closed: f.Allowed != nil && !*f.Allowed,
+			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect}
+		if out.Reason != "" && !out.Closed {
+			add(at+".reason", "only with allowed: false")
+		}
+		if out.Closed && out.Reason == "" {
+			add(at+".reason", "say why agents may not call it: people see it")
+		}
+		switch f.Effect {
+		case EffectRead:
+			if f.Undo || len(f.Target) > 0 || f.Expect != "" || f.Recipient != nil {
+				add(at, "undo, target, expect and recipient are of a change")
+			}
+		case EffectChange:
+			if !out.Closed {
+				if f.Expect == "" {
+					add(at+".expect", "a path of the answer that says the change is done")
+				} else if err := eventmap.CheckPath(f.Expect); err != nil {
+					add(at+".expect", "%v", err)
+				}
+			}
+			if len(f.Target) > 0 && f.Recipient != nil {
+				add(at, "target and recipient do not go together")
+			}
+			if slices.Contains(f.Target, "") {
+				add(at+".target", "name the arguments that say what is changed")
+			}
+		default:
+			add(at+".effect", "read or change")
+		}
+		if r := f.Recipient; r != nil {
+			if r.Arg == "" {
+				add(at+".recipient.arg", "name the argument with who gets the message")
+			}
+			out.Recipient = &Recipient{Arg: r.Arg}
+			if r.Lookup != nil {
+				out.Recipient.LookupArg = r.Lookup.Arg
+				out.Recipient.Lookup = &SystemCall{Function: r.Lookup.Function, Path: r.Lookup.Path}
+			}
+		}
+		s.Functions[n] = out
+	}
+}
+
+// systemWarnings are what an apply says of systems without stopping it.
+func systemWarnings(d *Desired) []string {
+	var out []string
+	for _, s := range d.Systems {
+		if !s.IsolatedKeys {
+			out = append(out, fmt.Sprintf("system %s: without isolated_keys only one owner of the installation connects it", s.Name))
+		}
+		for _, n := range s.FunctionNames() {
+			if f := s.Functions[n]; s.Auto && f.Undo && len(f.Target) == 0 && f.Recipient == nil {
+				out = append(out, fmt.Sprintf("system %s: %s names no target, so an agent always asks before it", s.Name, n))
+			}
+		}
+	}
+	return out
+}
+
+// diffSystems compares the systems of the file with those of the registry.
+func diffSystems(d *Desired, cur []*System, res *Result) {
+	dx := &res.Diff.Systems
+	dx.Added, dx.Changed, dx.Removed = []string{}, []string{}, []string{}
+	want := map[string]bool{}
+	for _, s := range d.Systems {
+		want[s.Name] = true
+		i := slices.IndexFunc(cur, func(c *System) bool { return c.Name == s.Name })
+		switch {
+		case i < 0:
+			dx.Added = append(dx.Added, s.Name)
+		case systemJSON(cur[i]) != systemJSON(s):
+			dx.Changed = append(dx.Changed, s.Name)
+		}
+	}
+	for _, c := range cur {
+		if c.Owner == OwnerFile && !want[c.Name] {
+			dx.Removed = append(dx.Removed, c.Name)
+		}
+	}
+}
+
+func systemJSON(s *System) string {
+	b, _ := json.Marshal(s) // maps marshal with sorted keys
+	return string(b)
+}
+
+func writeSystems(ctx context.Context, tx pgx.Tx, d *Desired, by string) error {
+	names := make([]string, 0, len(d.Systems))
+	for _, s := range d.Systems {
+		names = append(names, s.Name)
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM integration_systems WHERE owner = 'file' AND NOT (name = ANY($1))`, names); err != nil {
+		return err
+	}
+	for _, s := range d.Systems {
+		var orgs []string
+		if !s.AnyOrg {
+			orgs = append([]string{}, s.Orgs...)
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO integration_systems (name, owner, spec, orgs, updated_by) VALUES ($1, 'file', $2, $3, $4)
+			ON CONFLICT (name) DO UPDATE SET owner = 'file', spec = $2, orgs = $3, updated_by = $4, updated_at = now()`,
+			s.Name, []byte(systemJSON(s)), orgs, by); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func loadSystems(ctx context.Context, q querier, where string) ([]*System, error) {
+	rows, err := q.Query(ctx, `SELECT s.name, s.spec FROM integration_systems s `+where+` ORDER BY s.name`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []*System{}
+	for rows.Next() {
+		var name string
+		var spec []byte
+		if err := rows.Scan(&name, &spec); err != nil {
+			return nil, err
+		}
+		var s System
+		if err := json.Unmarshal(spec, &s); err != nil {
+			return nil, fmt.Errorf("system %s: %w", name, err)
+		}
+		out = append(out, &s)
+	}
+	return out, rows.Err()
+}
+
+// SystemsOf are the systems open to the organization of ctx.
+func SystemsOf(ctx context.Context, q querier) ([]*System, error) {
+	return loadSystems(ctx, q, `WHERE s.orgs IS NULL OR EXISTS (
+		SELECT 1 FROM organizations o WHERE o.id = charter_org() AND o.slug = ANY(s.orgs))`)
+}

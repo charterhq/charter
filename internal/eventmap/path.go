@@ -28,6 +28,12 @@ func parse(s string) (*jsonpath.Path, error) {
 	return p, nil
 }
 
+// CheckPath says what is wrong with a path; nil – it can be used.
+func CheckPath(s string) error {
+	_, err := parse(s)
+	return err
+}
+
 func refused(canonical string) string {
 	depth := 0
 	var quote byte

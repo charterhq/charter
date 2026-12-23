@@ -48,3 +48,6 @@ var KeepCanaries = keepCanaries
 func InAgentOrg(pool *pgxpool.Pool, ctx context.Context, agent, connection string) (context.Context, error) {
 	return (&Engine{pool: pool}).inAgentOrg(ctx, agent, connection)
 }
+
+// CatalogText is the catalog as the model reads it.
+func CatalogText(c Catalog) string { return catalogText(c) }

@@ -58,3 +58,26 @@ http_endpoints:
     auth: {type: header, header: Authorization, scheme: Bearer, secret: wiki-read}
     prefixes: [/rest/api/content/, /download/attachments/]
     agents: [ticket-triage]
+
+systems:
+  # an owner connects an agent to the tracker with a key of their own: no key of the installation here
+  - name: tracker
+    title: Tracker
+    mcp: {url: "http://mcp-tracker:8000/mcp", plain_http: true}
+    addresses: ["https://tracker.example.com"]
+    isolated_keys: true
+    auto: true
+    auth:
+      hint: "Profile, access tokens"
+      fields: [{name: key, secret: true}]
+      headers:
+        - {name: X-Tracker-Token, value: "{key}"}
+        - {name: X-Tracker-Url, value: "{address}"}
+    check: {function: list_projects, args: {limit: 1}, expect: "$[0].key"}
+    functions:
+      list_projects: {title: "List projects", effect: read}
+      get_issue: {title: "Read an issue", effect: read}
+      # easily put back and the core can tell which issue: an owner may let the agent do it without asking
+      assign_issue: {title: "Assign an issue", effect: change, undo: true, target: issue_key, expect: "$.issue.key"}
+      close_issue: {title: "Close an issue", effect: change, expect: "$.issue.key"}
+      delete_issue: {title: "Delete an issue", effect: change, allowed: false, reason: "only people delete issues"}

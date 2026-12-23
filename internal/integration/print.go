@@ -41,6 +41,17 @@ func PrintResult(w io.Writer, r *Result, dryRun bool) {
 		servers = append(servers, "- "+n)
 	}
 	line("mcp_servers", servers)
+	var systems []string
+	for _, n := range d.Systems.Added {
+		systems = append(systems, "+ "+n)
+	}
+	for _, n := range d.Systems.Changed {
+		systems = append(systems, "~ "+n)
+	}
+	for _, n := range d.Systems.Removed {
+		systems = append(systems, "- "+n)
+	}
+	line("systems", systems)
 	label := "secrets"
 	for _, n := range d.Secrets.Added {
 		fmt.Fprintf(tw, "%s\t+ %s\n", label, n)
@@ -140,6 +151,20 @@ func PrintResult(w io.Writer, r *Result, dryRun bool) {
 		fmt.Fprintf(w, "\nhttp endpoints (scripts read them with the key of the installation)\n")
 		for _, e := range r.Endpoints {
 			fmt.Fprintf(w, "  %s  %s %s  key %s  agents %s\n", e.Name, e.Origin, strings.Join(e.Prefixes, " "), e.Secret, strings.Join(e.Agents, ", "))
+		}
+	}
+	if len(r.Systems) > 0 {
+		fmt.Fprintf(w, "\nsystems (owners connect their agents with keys of their own)\n")
+		for _, s := range r.Systems {
+			fmt.Fprintf(w, "  %s  organizations %s\n", s.Name, strings.Join(s.Orgs, ", "))
+			for _, l := range []struct {
+				label string
+				fns   []string
+			}{{"read", s.Reads}, {"change", s.Changes}, {"change without asking, when the owner says so", s.Auto}, {"closed", s.Closed}} {
+				if len(l.fns) > 0 {
+					fmt.Fprintf(w, "    %s: %s\n", l.label, strings.Join(l.fns, ", "))
+				}
+			}
 		}
 	}
 	if len(r.Unreferenced) > 0 {

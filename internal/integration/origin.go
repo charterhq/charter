@@ -10,7 +10,10 @@ import (
 // Origin normalizes the origin of an address: scheme and host in lower case, the host without a
 // trailing dot, the port always named. https://x and https://x:443 are one origin. http:// is only for
 // localhost and 127.0.0.1. The path of the address is not part of the origin.
-func Origin(raw string) (string, error) {
+func Origin(raw string) (string, error) { return origin(raw, false) }
+
+// origin is Origin; plain lets http:// go to any host: an address the platform marked so.
+func origin(raw string, plain bool) (string, error) {
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" {
 		return "", fmt.Errorf("%q is not an absolute http(s) address", raw)
@@ -27,7 +30,7 @@ func Origin(raw string) (string, error) {
 			port = "443"
 		}
 	case "http":
-		if host != "localhost" && host != "127.0.0.1" {
+		if !plain && host != "localhost" && host != "127.0.0.1" {
 			return "", fmt.Errorf("%q: http:// is only for localhost and 127.0.0.1, use https://", raw)
 		}
 		if port == "" {

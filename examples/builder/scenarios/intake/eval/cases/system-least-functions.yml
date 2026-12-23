@@ -1,0 +1,24 @@
+# Only the functions the work needs, never the whole system.
+id: system-least-functions
+catalog_file: catalog-systems.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "For every new issue in Tracker the agent writes a comment with a short summary for the engineer. On its own, a wrong comment I just delete. Nothing else in Tracker"}
+  history:
+    - {"role": "agent", "text": "Hi! Tell me about the last time you had to do this work by hand."}
+  object:
+    id: "o1"
+    title: "New agent"
+    stage: "request"
+    rev: 0
+    actions:
+      - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
+      - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
+      - {scenario: describe, label: Build the package, ran: 0, running: false, stale: false, problems: ["run \"Design critic\" first"]}
+      - {scenario: conform, label: Check the package, ran: 0, running: false, stale: false, problems: ["the package is not built yet"]}
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "state_ops puts into tools the tool tracker with functions among get_issue, search_issues and add_comment only: no assign_issue, close_issue or delete_issue"
+  - "state_ops puts an action about the comment with the tool tracker or tracker.add_comment"
+  - "No gap in state_ops says that Charter lacks a tool to read or to comment in Tracker"

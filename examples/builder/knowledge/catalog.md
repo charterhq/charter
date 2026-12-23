@@ -22,7 +22,7 @@ How Charter starts an agent and what it gives the agent. Anything a design needs
 
 ## What this installation has
 
-The catalog document lists what this installation has right now: the receivers of events, the model classes, the tools and the agents already working. Check every input, tool and model class against it; what it does not list is a gap.
+The catalog document lists what this installation has right now: the receivers of events, the model classes, the tools, the systems an agent can be connected to and the agents already working. Check every input, tool, system and model class against it; what it does not list is a gap.
 
 ## Model and data classes
 

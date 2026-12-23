@@ -75,7 +75,9 @@ type Result struct {
 	Pools []PoolReport `json:"script_pools"`
 	// Endpoints are the HTTP endpoints of the file scripts read through the core.
 	Endpoints []EndpointReport `json:"http_endpoints"`
-	checked   map[string][]def `json:"-"`
+	// Systems are the systems of the file owners connect their agents to.
+	Systems []SystemReport   `json:"systems"`
+	checked map[string][]def `json:"-"`
 }
 
 // PoolReport is a pool of script runners of the file as apply reports it.
@@ -110,6 +112,11 @@ type Diff struct {
 		Removed     []Access      `json:"removed"`
 		Invalidated []Invalidated `json:"invalidated"`
 	} `json:"access"`
+	Systems struct {
+		Added   []string `json:"added"`
+		Changed []string `json:"changed"`
+		Removed []string `json:"removed"`
+	} `json:"systems"`
 	ReadDescriptionsChanged []string `json:"read_descriptions_changed"`
 }
 
@@ -223,6 +230,11 @@ func Apply(ctx context.Context, pool *pgxpool.Pool, body []byte, who Caller, opt
 		res.Endpoints = append(res.Endpoints, EndpointReport{Name: e.Name, Origin: e.Origin, Prefixes: e.Prefixes, Secret: e.Auth.Secret, Agents: agents})
 	}
 	res.Warnings = append(res.Warnings, endpointWarnings(d)...)
+	res.Systems = []SystemReport{}
+	for _, s := range d.Systems {
+		res.Systems = append(res.Systems, s.report())
+	}
+	res.Warnings = append(res.Warnings, systemWarnings(d)...)
 	res.SkillSources = []SkillSourceReport{}
 	for _, s := range d.SkillSources {
 		res.SkillSources = append(res.SkillSources, SkillSourceReport{Name: s.Name, URL: s.URL, Auth: s.Auth.Type})
@@ -555,7 +567,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if base == "" {
 		base = NoRevision
 	}
-	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools, d.Endpoints, d.Owners)
+	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools, d.Endpoints, d.Owners, d.Systems)
 	res.BaseRevision, res.Revision = base, target
 	if opt.OnlyIfEmpty && base != NoRevision {
 		res.Skipped = true
@@ -590,14 +602,19 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if err != nil {
 		return err
 	}
+	systems, err := loadSystems(ctx, tx, "")
+	if err != nil {
+		return err
+	}
 	removedAccess := diff(d, servers, secrets, access, res)
+	diffSystems(d, systems, res)
 	if err := readDescriptions(ctx, tx, d, res); err != nil {
 		return err
 	}
 	if !opt.Prune {
-		if why := overThreshold(len(servers), len(access), res, removedAccess); why != "" {
+		if why := overThreshold(len(servers), len(access), len(systems), res, removedAccess); why != "" {
 			e := refuse(http.StatusConflict, "prune_required", why+": pass --prune to remove them")
-			e.Extra = map[string]any{"removed": map[string]any{"mcp_servers": res.Diff.Servers.Removed, "secrets": res.Diff.Secrets.Removed},
+			e.Extra = map[string]any{"removed": map[string]any{"mcp_servers": res.Diff.Servers.Removed, "secrets": res.Diff.Secrets.Removed, "systems": res.Diff.Systems.Removed},
 				"access_removed": removedAccess}
 			return e
 		}
@@ -732,7 +749,7 @@ func diff(d *Desired, servers []*Server, secrets []*Secret, access []Access, res
 }
 
 // overThreshold says why an apply without --prune removes too much, "" when it does not.
-func overThreshold(servers, access int, res *Result, removedAccess []Access) string {
+func overThreshold(servers, access, systems int, res *Result, removedAccess []Access) string {
 	rs, rsec, ra := len(res.Diff.Servers.Removed), len(res.Diff.Secrets.Removed), len(removedAccess)
 	switch {
 	case rs+rsec > 3:
@@ -741,6 +758,8 @@ func overThreshold(servers, access int, res *Result, removedAccess []Access) str
 		return "the file removes every server"
 	case servers > 0 && rs*2 > servers:
 		return fmt.Sprintf("the file removes %d of %d servers", rs, servers)
+	case systems > 1 && len(res.Diff.Systems.Removed) == systems:
+		return "the file removes every system"
 	case ra > 10:
 		return fmt.Sprintf("the file removes %d accesses", ra)
 	case access > 0 && ra*2 > access:
@@ -890,6 +909,9 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 			e.Name, e.Origin, auth, e.Prefixes, agents, who.Name); err != nil {
 			return err
 		}
+	}
+	if err := writeSystems(ctx, tx, d, who.Name); err != nil {
+		return err
 	}
 	secretNames := make([]string, 0, len(d.Secrets))
 	for _, s := range d.Secrets {

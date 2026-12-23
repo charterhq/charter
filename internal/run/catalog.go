@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/integration"
 )
 
 // The catalog says what this installation can run: how an agent starts, which model and data classes
@@ -36,13 +37,59 @@ type Catalog struct {
 	Models      CatalogModels   `json:"models"`
 	DataClasses []string        `json:"data_classes"`
 	Channels    []string        `json:"channels"`
-	// Tools are the tool sets agents may call; empty until the core lists the servers of the integrations
-	// registry for the catalog.
-	Tools  []string       `json:"tools"`
-	Agents []CatalogAgent `json:"agents"`
+	// Tools are the tool sets agents may call; empty: the servers of the integrations registry list their
+	// functions only to an agent with a key.
+	Tools []string `json:"tools"`
+	// Systems are what an owner connects an agent to with a key of their own.
+	Systems []CatalogSystem `json:"systems"`
+	Agents  []CatalogAgent  `json:"agents"`
 	// Flat lists for has in templates.
 	LaunchTypes []string `json:"launch_types"`
 	AgentNames  []string `json:"agent_names"`
+}
+
+// CatalogSystem is a system of the installation open to the organization, with the functions an agent may use there.
+type CatalogSystem struct {
+	Name      string            `json:"name"`
+	Title     string            `json:"title"`
+	Functions []CatalogFunction `json:"functions"`
+}
+
+// CatalogFunction is a function of a system. A package names it <system>.<name>.
+type CatalogFunction struct {
+	Name  string `json:"name"`
+	Title string `json:"title"`
+	// Effect is read or change.
+	Effect string `json:"effect"`
+	Undo   bool   `json:"undo"`
+	// Allowed: false – the installation knows the function and keeps it closed, for Reason.
+	Allowed bool   `json:"allowed"`
+	Reason  string `json:"reason,omitempty"`
+	// Auto: the owner may let the agent make the change without asking.
+	Auto bool `json:"auto_allowed"`
+	// Recipient: it is a message, the owner names who gets it.
+	Recipient bool `json:"needs_recipient"`
+}
+
+// Systems are the systems open to the organization of ctx.
+func (e *Engine) Systems(ctx context.Context) ([]*integration.System, error) {
+	return integration.SystemsOf(ctx, e.pool)
+}
+
+// CatalogSystems are the systems as people and models see them: no address of a server, no key.
+func CatalogSystems(systems []*integration.System) []CatalogSystem {
+	out := make([]CatalogSystem, 0, len(systems))
+	for _, s := range systems {
+		c := CatalogSystem{Name: s.Name, Title: s.Title, Functions: make([]CatalogFunction, 0, len(s.Functions))}
+		for _, n := range s.FunctionNames() {
+			f := s.Functions[n]
+			ok, why := s.Allowed(n)
+			c.Functions = append(c.Functions, CatalogFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, Allowed: ok, Reason: why,
+				Auto: s.AutoAllowed(n), Recipient: f.Recipient != nil})
+		}
+		out = append(out, c)
+	}
+	return out
 }
 
 // CatalogLaunch is a way an agent starts and the receivers it takes.
@@ -149,11 +196,16 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 			{Type: "schedule"}, {Type: "message", Receivers: append([]string{ReceiverWeb}, b.Channels...)}, {Type: "call"}, {Type: TriggerObject},
 		},
 		Models: CatalogModels{Classes: append([]string{}, b.ModelClasses...), Any: b.AnyModel}, DataClasses: dataClasses,
-		Channels: append([]string{}, b.Channels...), Tools: []string{}, Agents: []CatalogAgent{}, LaunchTypes: []string{}, AgentNames: []string{},
+		Channels: append([]string{}, b.Channels...), Tools: []string{}, Systems: []CatalogSystem{}, Agents: []CatalogAgent{}, LaunchTypes: []string{}, AgentNames: []string{},
 	}
 	for _, l := range c.Launch {
 		c.LaunchTypes = append(c.LaunchTypes, l.Type)
 	}
+	systems, err := e.Systems(ctx)
+	if err != nil {
+		return c, err
+	}
+	c.Systems = CatalogSystems(systems)
 	owners := area.owners
 	if owners == nil {
 		owners = []uuid.UUID{}
@@ -222,6 +274,7 @@ func catalogText(c Catalog) string {
 	}
 	fmt.Fprintf(&s, "- models: %s\n- data: %s\n", classes, strings.Join(c.DataClasses, ", "))
 	fmt.Fprintf(&s, "\n## Tools\n\n%s\n", orNone(c.Tools))
+	systemsText(&s, c.Systems)
 	s.WriteString("\n## Agents already working\n\n")
 	if len(c.Agents) == 0 {
 		s.WriteString("none\n")
@@ -230,6 +283,38 @@ func catalogText(c Catalog) string {
 		fmt.Fprintf(&s, "- `%s` %s – %s; starts on %s\n", a.Name, a.Version, a.Description, orNone(a.Triggers))
 	}
 	return s.String()
+}
+
+// systemsText tells the systems: what an agent may do in each and what stays closed, so a model asks for a key
+// where a key is all that is missing.
+func systemsText(s *strings.Builder, systems []CatalogSystem) {
+	s.WriteString("\n## Systems an agent can be connected to\n\n")
+	if len(systems) == 0 {
+		s.WriteString("none\n")
+		return
+	}
+	s.WriteString("Charter reaches these systems already. The owner of the agent connects one with a key of their own; then the agent calls its functions as " +
+		"`<system>.<function>`. A function listed here is not a gap: only a key is missing.\n")
+	for _, y := range systems {
+		fmt.Fprintf(s, "\n### `%s` – %s\n\n", y.Name, y.Title)
+		for _, f := range y.Functions {
+			fmt.Fprintf(s, "- `%s.%s` – %s: ", y.Name, f.Name, f.Title)
+			switch {
+			case !f.Allowed && f.Reason == integration.ReasonRetriesChanges:
+				s.WriteString("closed in this installation: the server of the system may repeat a change\n")
+			case !f.Allowed:
+				fmt.Fprintf(s, "closed in this installation: %s\n", f.Reason)
+			case f.Effect == integration.EffectRead:
+				s.WriteString("reads\n")
+			case f.Auto && f.Recipient:
+				s.WriteString("changes; waits for a person, or acts on its own to a recipient the owner names\n")
+			case f.Auto:
+				s.WriteString("changes; waits for a person, or acts on its own when the owner says so\n")
+			default:
+				s.WriteString("changes; always waits for a person\n")
+			}
+		}
+	}
 }
 
 func orNone(xs []string) string {

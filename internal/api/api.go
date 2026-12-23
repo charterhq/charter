@@ -200,6 +200,7 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/v1/conversations/{id}/messages/{seq}/rating", s.rateTalk)
 			})
 			r.Get("/v1/integrations/access", s.integrationAccess)
+			r.Get("/v1/systems", s.listSystems)
 			// accesses of owners to integrations of their agents (spec 019)
 			r.Get("/v1/agents/{name}/integrations", s.listIntegrations)
 			r.Put("/v1/accesses/{name}/{integration}", s.putAccess)

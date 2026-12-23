@@ -71,6 +71,44 @@ func TestCatalog(t *testing.T) {
 	}
 }
 
+// The catalog tells the systems an agent can be connected to: what is open and what is closed and why,
+// never where the server is or how the key goes there. Without systems it says so in a word.
+func TestCatalogSystems(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", builderPackage())
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
+	ctx := tenant.Background()
+	c, err := eng.Catalog(ctx, access.ForAdmin(uuid.Nil))
+	if err != nil || c.Systems == nil || len(c.Systems) != 0 {
+		t.Fatalf("without systems: %+v %v", c.Systems, err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO integration_systems (name, owner, spec, updated_by) VALUES ('tracker', 'file', $1, 'test')`,
+		`{"name":"tracker","title":"Tracker","url":"http://mcp-tracker:8000/mcp","any_org":true,"auto":true,
+		  "auth":{"headers":[{"name":"X-Tracker-Token","value":"{key}"}]},
+		  "functions":{"get_issue":{"title":"Read an issue","effect":"read"},
+		    "assign_issue":{"title":"Assign an issue","effect":"change","undo":true,"target":["issue_key"],"expect":"$.key"},
+		    "close_issue":{"title":"Close an issue","effect":"change","expect":"$.key"},
+		    "delete_issue":{"title":"Delete an issue","effect":"change","closed":true,"reason":"people delete issues"}}}`); err != nil {
+		t.Fatal(err)
+	}
+	if c, err = eng.Catalog(ctx, access.ForAdmin(uuid.Nil)); err != nil || len(c.Systems) != 1 || len(c.Systems[0].Functions) != 4 {
+		t.Fatalf("catalog: %+v %v", c.Systems, err)
+	}
+	b, _ := json.Marshal(c)
+	text := run.CatalogText(c)
+	for _, want := range []string{"### `tracker` – Tracker", "`tracker.get_issue` – Read an issue: reads", "`tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so",
+		"`tracker.close_issue` – Close an issue: changes; always waits for a person", "`tracker.delete_issue` – Delete an issue: closed in this installation: people delete issues", "only a key is missing"} {
+		if !strings.Contains(text, want) {
+			t.Errorf("no %q in the catalog:\n%s", want, text)
+		}
+	}
+	for _, never := range []string{"mcp-tracker", "8000", "X-Tracker"} {
+		if strings.Contains(text, never) || strings.Contains(string(b), never) {
+			t.Errorf("the catalog shows %s", never)
+		}
+	}
+}
+
 // A scenario over the object waits for its checks: the snapshot shows what keeps it, the command is
 // refused with not_ready; a person's edit after a run makes that scenario stale for the templates.
 func TestObjectRunChecks(t *testing.T) {

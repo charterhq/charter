@@ -24,7 +24,8 @@ type Desired struct {
 	Pools        []*Pool
 	Endpoints    []*Endpoint
 	// Owners is the section owners; nil without it.
-	Owners *Owners
+	Owners  *Owners
+	Systems []*System
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -419,6 +420,7 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 	}
 	validateEndpoints(f, d, secrets, add)
 	validateOwners(f, d, add)
+	validateSystems(f, d, env.StepTimeout-time.Minute, add)
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)
 	}

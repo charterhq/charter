@@ -6,7 +6,7 @@ Work in six steps. Finish each step before the next one; when a step cannot be f
 
 For each system of `systems` decide how the agent gets in, in this order:
 
-1. A tool of the catalog (`eval/catalog.md` of this installation, "Tools") already reaches the system – write no integration; say in `reply` which tool to use.
+1. The catalog of this installation already reaches the system, as a tool ("Tools") or as a system an agent can be connected to – write no integration; say in `reply` which one to use.
 2. The system has a documented web interface for programs that answers with data (the documentation shows addresses, methods and answers) – build an integration.
 3. Nothing documented – no integration in this version. Say plainly that the agent cannot reach the system by itself and what helps: an export the system already makes, a question to the vendor.
 
