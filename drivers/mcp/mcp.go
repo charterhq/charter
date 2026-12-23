@@ -257,6 +257,9 @@ func (b *Backend) Call(ctx context.Context, agent, function string, args json.Ra
 			return nil, &ToolError{Text: "arguments are not a JSON object: " + err.Error()}
 		}
 	}
+	if a == nil {
+		a = map[string]any{} // some servers take no arguments as an empty object only, never as null
+	}
 	var res *sdk.CallToolResult
 	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
 		var err error

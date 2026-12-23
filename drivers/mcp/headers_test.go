@@ -1,8 +1,10 @@
 package mcp_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -95,5 +97,30 @@ func TestCallThatLeft(t *testing.T) {
 	b, _ := mcp.NewBackend(mcp.BackendConfig{URL: "http://127.0.0.1:1", Headers: map[string]string{"X-Key": "k"}, Origin: "http://127.0.0.1:1"})
 	if _, err := b.Call(driver.AtMostOnce(tenant.Background()), "", "assign_issue", nil); !errors.Is(err, driver.ErrNotSent) {
 		t.Errorf("no connection: %v", err)
+	}
+}
+
+// A function without arguments gets an empty object: a server may refuse null.
+func TestNoArguments(t *testing.T) {
+	var body string
+	inner := testmcp.New(testmcp.Config{Read: []string{"whoami"}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		r.Body = io.NopCloser(bytes.NewReader(b))
+		if bytes.Contains(b, []byte("tools/call")) {
+			body = string(b)
+		}
+		inner.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	b, err := mcp.NewBackend(mcp.BackendConfig{URL: srv.URL})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = b.Close() }()
+	for _, args := range []string{"", "null"} {
+		if _, err := b.Call(tenant.Background(), "", "whoami", json.RawMessage(args)); err != nil || !strings.Contains(body, `"arguments":{}`) {
+			t.Errorf("%q: %s %v", args, body, err)
+		}
 	}
 }
