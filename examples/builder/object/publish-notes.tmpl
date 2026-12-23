@@ -1,0 +1,5 @@
+{{- if not .base}}
+{{- range .state.package_remarks}}{{if and (ne .priority "gap") (eq .status "open")}}
+{{.text}}
+{{- end}}{{end}}
+{{- end}}

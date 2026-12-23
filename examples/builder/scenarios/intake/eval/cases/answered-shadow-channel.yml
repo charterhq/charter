@@ -12,11 +12,11 @@ input:
     title: "Assigning OPS tickets"
     stage: "request"
     rev: 20
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
     actions:
       - {"scenario": "understand", "label": "Understanding test", "ran": 22, "running": false, "stale": false}
       - {"scenario": "critique", "label": "Design critic", "ran": 22, "running": false, "stale": false}
-      - {"scenario": "describe", "label": "Build the package", "ran": 0, "running": false, "stale": false}
-      - {"scenario": "conform", "label": "Check the package", "ran": 0, "running": false, "stale": false, "problems": ["the package is not built yet"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
     state:
       need: "needed"
       work: "Picks the person for a new ticket of the OPS project in Ticketly by the table of skills; today the team lead does it by hand"
@@ -41,4 +41,4 @@ checks:
   - "The reply does not ask where the choice of the agent is shown in shadow and does not ask for another channel"
   - "state_ops returns both remarks r1 and r2 with a status other than open"
   - {"outcome": "brief_ready"}
-  - {"offers": ["describe"]}
+  - {"offers": ["@prepare"]}

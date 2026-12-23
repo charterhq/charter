@@ -1,19 +1,11 @@
 {{- if not .base}}
-{{- if not .state.package}}
-the package is not built yet: run "Build the package"
-{{- else if not .ran.describe}}
-the package was not built by "Build the package"
-{{- else if not .ran.conform}}
-the package is not checked yet: run "Check the package"
-{{- else if lt .ran.conform .ran.describe}}
-the package changed after the check: run "Check the package" again
-{{- else if .stale.conform}}
-the package or the design changed after the check: run "Check the package" again
-{{- end}}
-{{- if and .ran.describe .stale.describe}}
-the design changed after the package was built: run "Build the package" again
-{{- end}}
+{{- if or (not .state.package) (not .ran.describe)}}
+the agent is not prepared yet
+{{- else if or .stale.describe (not .ran.conform) (lt .ran.conform .ran.describe) .stale.conform}}
+the agent changed after it was prepared
+{{- else}}
 {{- range .state.package_remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
-open gap in the package: {{.text}}
+{{or .effect .text}}
 {{- end}}{{end}}
+{{- end}}
 {{- end}}

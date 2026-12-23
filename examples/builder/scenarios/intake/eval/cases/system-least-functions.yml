@@ -11,11 +11,11 @@ input:
     title: "New agent"
     stage: "request"
     rev: 0
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
     actions:
       - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
       - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
-      - {scenario: describe, label: Build the package, ran: 0, running: false, stale: false, problems: ["run \"Design critic\" first"]}
-      - {scenario: conform, label: Check the package, ran: 0, running: false, stale: false, problems: ["the package is not built yet"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["run \"Design critic\" first"]}
     state: {}
     missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
 checks:

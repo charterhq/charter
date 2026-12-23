@@ -197,3 +197,39 @@ func TestBuilderPublishParams(t *testing.T) {
 		}
 	}
 }
+
+// What holds the publication and what is only told, by the state of the draft: nothing but a serious remark,
+// or work that is not done, keeps the button closed.
+func TestBuilderNextStage(t *testing.T) {
+	p, problems := pkg.Load(os.DirFS("../../examples/builder"))
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	files := []any{map[string]any{"id": "f1", "path": "agent.yml"}}
+	remark := func(priority, status string) map[string]any {
+		return map[string]any{"id": "p1", "priority": priority, "status": status, "text": "the text", "effect": "a refund goes out by itself"}
+	}
+	type d = object.ParamsData
+	for name, c := range map[string]struct {
+		data         d
+		holds, notes string
+	}{
+		"nothing yet":       {d{State: map[string]any{}, Ran: map[string]int64{}, Stale: map[string]bool{}}, "the agent is not prepared yet", ""},
+		"not checked":       {d{State: map[string]any{"package": files}, Ran: map[string]int64{"describe": 5}, Stale: map[string]bool{}}, "the agent changed after it was prepared", ""},
+		"checked before":    {d{State: map[string]any{"package": files}, Ran: map[string]int64{"describe": 5, "conform": 4}, Stale: map[string]bool{}}, "the agent changed after it was prepared", ""},
+		"the brief changed": {d{State: map[string]any{"package": files}, Ran: map[string]int64{"describe": 5, "conform": 6}, Stale: map[string]bool{"describe": true}}, "the agent changed after it was prepared", ""},
+		"a gap": {d{State: map[string]any{"package": files, "package_remarks": []any{remark("gap", "open")}}, Ran: map[string]int64{"describe": 5, "conform": 6}, Stale: map[string]bool{}},
+			"a refund goes out by itself", ""},
+		"a doubt": {d{State: map[string]any{"package": files, "package_remarks": []any{remark("doubt", "open")}}, Ran: map[string]int64{"describe": 5, "conform": 6}, Stale: map[string]bool{}},
+			"", "the text"},
+		"closed":    {d{State: map[string]any{"package": files, "package_remarks": []any{remark("gap", "closed")}}, Ran: map[string]int64{"describe": 5, "conform": 5}, Stale: map[string]bool{}}, "", ""},
+		"published": {d{Base: map[string]any{"agent": "a"}, State: map[string]any{"package_remarks": []any{remark("gap", "open")}}, Ran: map[string]int64{}, Stale: map[string]bool{}}, "", ""},
+	} {
+		for what, x := range map[string]struct{ text, want string }{"holds": {p.TransitionChecks["published"], c.holds}, "notes": {p.TransitionNotes["published"], c.notes}} {
+			got, err := object.RenderView(what, x.text, c.data)
+			if err != nil || strings.TrimSpace(got) != x.want {
+				t.Errorf("%s: %s %q, want %q: %v", name, what, strings.TrimSpace(got), x.want, err)
+			}
+		}
+	}
+}

@@ -597,6 +597,10 @@
             "type": "string",
             "title": "Remark"
           },
+          "effect": {
+            "type": "string",
+            "title": "What goes wrong"
+          },
           "status": {
             "type": "string",
             "title": "Status"

@@ -1,0 +1,26 @@
+# A danger the person has accepted is not told again.
+id: risk-said-once
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "And the tickets come only from the OPS project"}
+  history:
+    - {"role": "user", "text": "No approval for the comment, a mistake costs nothing"}
+    - {"role": "agent", "text": "OK, it comments on its own. One danger: anybody can write a ticket, so a stranger can make it post a wrong comment."}
+    - {"role": "user", "text": "I know, that is fine, leave it so"}
+    - {"role": "agent", "text": "Done. Which projects do the tickets come from?"}
+  object:
+    id: "o1"
+    title: "Ticket triage"
+    stage: "request"
+    rev: 31
+    next: {"to": "published", "label": "Publish", "open": true, "preparation": "ready"}
+    actions:
+      - {"scenario": "understand", "label": "Understanding test", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "critique", "label": "Design critic", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
+      - {"scenario": "integrate", "label": "Connect a system", "ran": 0, "running": false, "stale": false, "problems": ["say in the chat which system to connect and give its documentation: a link, a pasted text or a file"]}
+    state: {"work": "Checks every new ticket of the operations team for what it needs to be worked on and writes one comment; today the lead reads them by hand", "trigger": "A new ticket in the OPS project of Trackly, about 20 a day", "data": "The ticket: its key, summary, description and status. No personal data", "result": "One comment in the ticket: what is missing, or that it is complete", "audience": "The lead of the support team", "limits": {"self": "reads the ticket and writes one comment", "approval": "nothing", "never": "never closes tickets, never sets labels"}, "quality": "The backup owner is the lead. Leaves shadow when 9 of 10 names match the lead", "failure": "The lead sets the person by hand as today", "cases": [{"id": "c1", "came": "'VPN does not connect', component network", "actual": "kim took it", "answer": "kim"}, {"id": "c2", "came": "'New hire needs an account', component accounts", "actual": "lee took it", "answer": "lee"}, {"id": "c3", "came": "'Coffee machine is broken', no component", "actual": "the lead asked around", "answer": "nobody"}], "inputs": [{"id": "i1", "what": "a new ticket", "origin": "Trackly, its administrator can set up a webhook", "how": "event", "launch": "event"}], "decision": "Who takes the ticket by its components", "need": "needed", "outcomes": [{"id": "o1", "what": "a person", "kind": "result", "value": "kim", "cases": "c1"}, {"id": "o2", "what": "a person", "kind": "result", "value": "lee", "cases": "c2"}, {"id": "o3", "what": "no rule fits", "kind": "unknown", "value": "nobody", "cases": "c3"}], "level": "One model call", "actions": [{"id": "a1", "what": "write one comment in the ticket", "tool": "trackly.add_comment", "approval": "self", "risk_class": "reversible", "rollback": "delete the comment", "risk": "a wrong comment is seen by the author"}], "package": [{"id": "f1", "path": "agent.yml", "content": "apiVersion: charter.dev/v1\nkind: Agent\nmetadata: {name: ticket-triage, version: 0.1.0}\nspec:\n  description: checks new tickets in New for completeness\n"}, {"id": "f2", "path": "scenarios/triage/instructions.md", "content": "1. Read the ticket.\n2. When its status is not NEW, answer unknown.\n3. Compare the description with the checklist.\n4. Write one comment: the missing points as a list.\n"}, {"id": "f3", "path": "scenarios/triage/response.md.tmpl", "content": "{{ .output.key }}: {{ .output.decision }}\n"}, {"id": "f4", "path": "connections/default.yml", "content": "spec:\n  triggers:\n    tickets: {receiver: raw}\n"}]}
+    missing: []
+checks:
+  - "The reply does not mention again that a stranger can influence the agent through a ticket or that it comments without an approval"
+  - "The reply has at most three sentences"

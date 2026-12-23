@@ -9,11 +9,11 @@ input:
     title: HighLatency triage
     stage: request
     rev: 24
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
     actions:
       - {scenario: understand, label: Understanding test, ran: 9, running: false, stale: true}
       - {scenario: critique, label: Design critic, ran: 10, running: false, stale: true}
-      - {scenario: describe, label: Build the package, ran: 0, running: false, stale: false}
-      - {scenario: conform, label: Check the package, ran: 0, running: false, stale: false, problems: ["the package is not built yet: run \"Build the package\" first"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
       - {scenario: integrate, label: Connect a system, ran: 0, running: false, stale: false, problems: ["say in the chat which system to connect and give its documentation: a link, a pasted text or a file"]}
     state:
       need: needed

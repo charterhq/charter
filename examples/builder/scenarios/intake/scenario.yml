@@ -8,7 +8,7 @@ spec:
     - {type: message, source: requests}
   level: 2
   tools: ["@files", "@connect", "@links"]
-  starts: [understand, critique, describe, conform, integrate]
+  starts: [understand, critique, integrate, "@prepare"]
   input_schema: input.schema.json
   output_schema: output.schema.json
   instructions: instructions.md
