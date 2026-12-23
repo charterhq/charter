@@ -664,12 +664,18 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	files := r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinFiles)
 	if files {
-		// only the draft of a published agent has files to read: the rest is in the input
+		// the draft of a published agent has files to read, and one with a long knowledge file: the rest is in the input
 		link, err := linkOf(ctx, e.pool, uuid.MustParse(r.Env.Object.ID))
 		if err != nil {
 			return outcome{}, err
 		}
-		files = link != nil
+		if files = link != nil; !files {
+			o, err := e.loadObject(ctx, e.pool, r.Env.Object.ID, false)
+			if err != nil {
+				return outcome{}, err
+			}
+			_, files = shortState(o.Fields, o.State)
+		}
 	}
 	connects := slices.Contains(r.Scn.Tools, BuiltinConnect)
 	if connects {

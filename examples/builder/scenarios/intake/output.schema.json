@@ -82,6 +82,28 @@
           "new": {
             "type": "string",
             "description": "Only for edit: what takes the place of old"
+          },
+          "from": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "file"
+            ],
+            "description": "Only for put of a file of the package in knowledge/, instead of content: Charter copies the text of a file the person attached",
+            "properties": {
+              "file": {
+                "type": "string",
+                "description": "The id of the file from message.files, history or object.attached"
+              },
+              "first": {
+                "type": "string",
+                "description": "The first line of the part to take, letter by letter; without it from the beginning"
+              },
+              "last": {
+                "type": "string",
+                "description": "The last line of the part to take; without it to the end"
+              }
+            }
           }
         }
       }

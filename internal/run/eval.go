@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -42,6 +43,8 @@ type EvalOptions struct {
 	// Base are the files of the published version the object of the case is a draft of: @files reads them,
 	// state_ops change them. Without them a scenario with @files is evaluated without it.
 	Base []PublishFile
+	// Files are the texts of the files people attached in the case, by the id the input names them with.
+	Files map[string]string
 }
 
 // EvalResult is what one evaluation case produced.
@@ -90,6 +93,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
 		Instructions: "", Input: input, OutputSchema: ask.schema(outcomeSchema(scn)),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
+		Attachments: caseAttachments(input, opts.Files),
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}
@@ -160,7 +164,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		res.Usage = addUsage(res.Usage, out.Usage)
 		res.Problem = checkOutput(res.Output, scn.OutputSchema)
 		if res.Problem == "" && len(objectSchema) > 0 && scn.Memory == "object" {
-			res.Changed, res.Problem = e.evalStateOps(scn, objectSchema, input, res.Output, opts.Base)
+			res.Changed, res.Problem = e.evalStateOps(ctx, scn, objectSchema, input, res.Output, opts)
 		}
 		if res.Problem == "" {
 			if res.Starts, res.Problem = fields.starts(scn.Starts); res.Problem == "" {
@@ -296,7 +300,8 @@ func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection,
 
 // evalStateOps applies the output's state_ops to the state of the case input, like step 5 of a run. With a base it
 // says which files of it they change, and the package they make has to load.
-func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.RawMessage, base []PublishFile) ([]string, string) {
+func (e *Engine) evalStateOps(ctx context.Context, scn Scenario, objectSchema, input, output json.RawMessage, opts EvalOptions) ([]string, string) {
+	base := opts.Base
 	ops, err := stateOps(output)
 	if err != nil {
 		return nil, err.Error() // a run takes these operations for invalid too
@@ -322,6 +327,14 @@ func (e *Engine) evalStateOps(scn Scenario, objectSchema, input, output json.Raw
 	}
 	if in.Object.State == nil {
 		in.Object.State = map[string]any{}
+	}
+	attached := caseAttachments(input, opts.Files)
+	ops, problems, err := takeFiles(ctx, fields, ops, caseTexts(attached))
+	if err != nil {
+		return nil, err.Error()
+	}
+	if len(problems) > 0 {
+		return nil, strings.Join(problems, "; ")
 	}
 	res, problems := object.Apply(fields, in.Object.State, ops, nil, draftWork{link: &agentLink{}, base: base}.text)
 	if len(problems) > 0 {
@@ -444,4 +457,46 @@ func (p scriptPort) Call(ctx context.Context, tool string, args json.RawMessage)
 		}
 	}
 	return p.ScopedTools.Call(ctx, tool, args)
+}
+
+// caseAttachments are the files the input of a case marks attached, with the texts the case gives them, the
+// oldest turn first, as a live step carries them.
+func caseAttachments(input json.RawMessage, texts map[string]string) []driver.Attachment {
+	if len(texts) == 0 {
+		return nil
+	}
+	var in struct {
+		Message struct {
+			Files []FileRef `json:"files"`
+		} `json:"message"`
+		History []struct {
+			Files []FileRef `json:"files"`
+		} `json:"history"`
+	}
+	if json.Unmarshal(input, &in) != nil {
+		return nil
+	}
+	var refs []FileRef
+	for _, t := range in.History {
+		refs = append(refs, t.Files...)
+	}
+	var out []driver.Attachment
+	for _, f := range append(refs, in.Message.Files...) {
+		if text, ok := texts[f.ID]; ok && f.Attached {
+			out = append(out, driver.Attachment{ID: f.ID, Name: f.Name, MediaType: f.Type, Text: text})
+		}
+	}
+	return out
+}
+
+// caseTexts gives a put the files of a case.
+func caseTexts(files []driver.Attachment) fromFiles {
+	return func(_ context.Context, id string) (fromText, error) {
+		for _, f := range files {
+			if f.ID == id {
+				return fromText{name: f.Name, date: time.Now(), text: f.Text}, nil
+			}
+		}
+		return fromText{}, errFromFile
+	}
 }

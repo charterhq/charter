@@ -115,7 +115,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input,
-		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc, Version: "eval:" + digest, OnScript: onScript, Trial: c.Trial, Connect: c.Connect, Base: c.Base})
+		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc, Version: "eval:" + digest, OnScript: onScript, Trial: c.Trial, Connect: c.Connect, Base: c.Base, Files: c.Files})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "model step: "+err.Error())
 		return

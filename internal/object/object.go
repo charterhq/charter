@@ -342,6 +342,16 @@ type Op struct {
 	// Old and New are of edit: the one place of the file ID names, and what takes it.
 	Old string `json:"old,omitempty"`
 	New string `json:"new,omitempty"`
+	// From is of a put of a file of a draft: the file of the conversation its text comes from. The caller of
+	// Apply puts the text into Value.
+	From *From `json:"from,omitempty"`
+}
+
+// From names a text to copy: a file of the conversation, whole or from its line First to its line Last.
+type From struct {
+	File  string `json:"file"`
+	First string `json:"first,omitempty"`
+	Last  string `json:"last,omitempty"`
 }
 
 // Path is where an operation lands: the field, or the item of a collection.
@@ -382,6 +392,10 @@ func Apply(fields []Field, state map[string]any, ops []Op, held func(path string
 			continue
 		case f.ReadonlyModel:
 			problems = append(problems, fmt.Sprintf("%s: field %s is not changed by the model", where, op.Field))
+			continue
+		}
+		if op.From != nil {
+			problems = append(problems, fmt.Sprintf("%s: from is not for this operation", where))
 			continue
 		}
 		var value any

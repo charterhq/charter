@@ -240,6 +240,8 @@ type ObjectInput struct {
 	Base *DraftBase `json:"base,omitempty"`
 	// Files are the files of that agent with the changes made so far, for a scenario with @files.
 	Files []listedFile `json:"files,omitempty"`
+	// Attached are the texts people sent about the object, for a scenario with @files: a put may take one.
+	Attached []FileView `json:"attached,omitempty"`
 	// Actions are the scenarios over the object this conversation may start, for a scenario with spec.starts.
 	Actions []ActionView `json:"actions,omitempty"`
 }
@@ -1392,14 +1394,22 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 		}
 		files = inputFiles(set)
 	}
+	state := o.State
+	var attached []FileView
+	if slices.Contains(scn.Tools, BuiltinFiles) {
+		state, _ = shortState(o.Fields, state)
+		if attached, err = e.attachedFiles(ctx, o.ID); err != nil {
+			return nil, err
+		}
+	}
 	var actions []ActionView
 	if len(scn.Starts) > 0 {
 		if actions, err = e.startable(ctx, o, scn.Starts); err != nil {
 			return nil, err
 		}
 	}
-	return &ObjectInput{Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: o.State,
-		Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
+	return &ObjectInput{Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
+		Attached: attached, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
 // stateOps reads the model's operations on the object state from the output.
@@ -1456,6 +1466,13 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 		return nil, "object: " + err.Error()
 	} else if p != "" {
 		return nil, p
+	}
+	ops, problems, err := takeFiles(ctx, o.Fields, ops, sentTexts(e.pool, o.ID))
+	if err != nil {
+		return nil, "object: " + err.Error()
+	}
+	if len(problems) > 0 {
+		return nil, strings.Join(problems, "; ")
 	}
 	res, problems := object.Apply(o.Fields, o.State, ops, nil, w.text)
 	if len(problems) > 0 {
@@ -1514,6 +1531,13 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 	w, err := e.workOf(ctx, tx, o.ID)
 	if err != nil {
 		return err
+	}
+	ops, problems, err := takeFiles(ctx, o.Fields, ops, sentTexts(tx, o.ID))
+	if err != nil {
+		return err
+	}
+	if len(problems) > 0 {
+		return &InvalidError{Problems: problems}
 	}
 	res, problems := object.Apply(o.Fields, o.State, ops, func(p string) bool { return held[p] }, w.text)
 	if len(problems) > 0 {

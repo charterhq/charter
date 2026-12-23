@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"reflect"
 	"regexp"
@@ -40,6 +41,8 @@ import (
 //	  - {offers: [critique]}                           the ones the output offers by a button, as starts
 //	base_dir: packages/mail-helper   a package next to cases/ that stands in for the published version the object is a
 //	                                 draft of: @files reads it, state_ops change it and the result has to load
+//	attached: {file-1: attached/rules.md}    the texts of the files the input lists in message.files and history, by id:
+//	                                 the model gets them, and a put with from takes its text from them
 type Case struct {
 	ID        string          `json:"id"`
 	Input     json.RawMessage `json:"input,omitempty"`
@@ -53,11 +56,14 @@ type Case struct {
 	// Connect is what the built-in @connect answers in the case, as Trial.
 	Connect json.RawMessage `json:"connect,omitempty"`
 	// BaseDir is a package that stands in for the version the object of the case is a draft of; Base its files.
-	BaseDir  string         `json:"base_dir,omitempty"`
-	Base     []draft.File   `json:"-"`
-	Params   map[string]any `json:"params,omitempty"`
-	Expected map[string]any `json:"expected,omitempty"`
-	Checks   []Check        `json:"checks,omitempty"`
+	BaseDir string       `json:"base_dir,omitempty"`
+	Base    []draft.File `json:"-"`
+	// Attached are texts next to cases/ that stand in for the files of the conversation, by id; Files their texts.
+	Attached map[string]string `json:"attached,omitempty"`
+	Files    map[string]string `json:"-"`
+	Params   map[string]any    `json:"params,omitempty"`
+	Expected map[string]any    `json:"expected,omitempty"`
+	Checks   []Check           `json:"checks,omitempty"`
 
 	File string `json:"-"` // path in the package
 }
@@ -233,6 +239,17 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 				ps.add(file, "base_dir %s: %v", c.BaseDir, err)
 				continue
 			}
+		}
+		for _, id := range slices.Sorted(maps.Keys(c.Attached)) {
+			b, err := fs.ReadFile(fsys, path.Join(evalDir, c.Attached[id]))
+			if err != nil {
+				ps.add(file, "attached.%s: %s is missing", id, c.Attached[id])
+				continue
+			}
+			if c.Files == nil {
+				c.Files = map[string]string{}
+			}
+			c.Files[id] = string(b)
 		}
 		if c.CatalogFile != "" {
 			b, err := fs.ReadFile(fsys, path.Join(evalDir, c.CatalogFile))
