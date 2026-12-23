@@ -8,7 +8,7 @@
   "properties": {
     "reply": {
       "type": "string",
-      "maxLength": 600,
+      "maxLength": 2000,
       "description": "A short summary for the journal"
     },
     "state_ops": {

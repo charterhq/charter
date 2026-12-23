@@ -12,8 +12,30 @@ import (
 	"github.com/charterhq/charter/internal/pkg"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
+	"github.com/charterhq/charter/internal/schema"
 	"github.com/charterhq/charter/internal/tenant"
 )
+
+// How short an answer is, the instructions say. The schema stops only one out of all measure: a refused answer
+// loses the work that came with it, the files of a package too.
+func TestBuilderKeepsWorkOfALongReply(t *testing.T) {
+	p, problems := pkg.Load(os.DirFS("../../examples/builder"))
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	for _, name := range []string{"intake", "understand", "critique", "describe", "conform", "integrate"} {
+		sc := p.Scenarios[name]
+		if sc == nil {
+			t.Fatalf("no scenario %s", name)
+		}
+		for length, fits := range map[int]bool{1500: true, 5000: false} {
+			answer, _ := json.Marshal(map[string]any{"reply": strings.Repeat("a", length), "state_ops": []any{}})
+			if found := schema.Check(sc.OutputSchema, answer); (len(found) == 0) != fits {
+				t.Errorf("%s: a reply of %d characters: %v", name, length, found)
+			}
+		}
+	}
+}
 
 // The reference builder talks with a person about a draft agent and fills the brief, on a stub model.
 func TestBuilderExample(t *testing.T) {

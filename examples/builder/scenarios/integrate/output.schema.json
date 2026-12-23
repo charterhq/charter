@@ -8,7 +8,7 @@
   "properties": {
     "reply": {
       "type": "string",
-      "maxLength": 900,
+      "maxLength": 2000,
       "description": "What the person does next, in plain words"
     },
     "state_ops": {
