@@ -77,6 +77,23 @@ func TestExampleIsValid(t *testing.T) {
 	}
 }
 
+// An agent.yml that breaks the format does not hide the mistakes of the scenarios, and what a scenario takes from the
+// agent is not called undeclared then.
+func TestProblemsOfAgentAndScenarioTogether(t *testing.T) {
+	m := example(t)
+	replace(m, "agent.yml", "  tools: []\n", "  tools: [tracker.assign_issue]\n")
+	replace(m, "scenarios/classify/scenario.yml", "  level: 1\n", "  level: 3\n  tools: [tracker.get_issue]\n")
+	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n")
+	p, problems := pkg.Load(m)
+	got := problems.Error()
+	if p != nil || !strings.Contains(got, "/spec/tools/0") || !strings.Contains(got, "autonomy act needs spec.action") {
+		t.Fatalf("package %v, problems: %s", p, got)
+	}
+	if strings.Contains(got, "not declared") {
+		t.Fatalf("the tools of a broken agent.yml are not known: %s", got)
+	}
+}
+
 func TestProblems(t *testing.T) {
 	cases := []struct {
 		name string

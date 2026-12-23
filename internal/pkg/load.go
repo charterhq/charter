@@ -78,6 +78,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 	p := &Package{Scenarios: map[string]*Scenario{}, Connections: map[string]*Connection{}}
 
 	if !readDoc(fsys, "agent.yml", "Agent", &p.Agent, &ps) {
+		loadLooseScenarios(fsys, &ps)
 		return nil, ps
 	}
 	loadIntegrationFiles(fsys, p, &ps)
@@ -181,6 +182,26 @@ func Load(fsys fs.FS) (*Package, Problems) {
 	return p, nil
 }
 
+// loadLooseScenarios adds the problems of the scenarios next to an agent.yml that does not load, so that one
+// reading names the mistakes of all of them. What a scenario takes from the agent stays unchecked.
+func loadLooseScenarios(fsys fs.FS, ps *Problems) {
+	if _, err := fs.Stat(fsys, "agent.yml"); err != nil {
+		return // not a package at all
+	}
+	entries, err := fs.ReadDir(fsys, "scenarios")
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() {
+			loadScenario(fsys, e.Name(), nil, ps)
+		}
+	}
+	sort.SliceStable(*ps, func(i, j int) bool { return (*ps)[i].File < (*ps)[j].File })
+}
+
+// loadScenario reads one scenario. agentTools are the functions agent.yml declares by tool; nil – they are not
+// known, and what the scenario calls is not checked against them.
 func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *Problems) *Scenario {
 	dir := "scenarios/" + name
 	file := dir + "/scenario.yml"
@@ -244,6 +265,9 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 			}
 			continue
 		}
+		if agentTools == nil {
+			continue
+		}
 		ref, fn, _ := strings.Cut(t, ".")
 		fns, ok := agentTools[ref]
 		if !ok {
@@ -261,7 +285,7 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 		ps.add(file, "spec.action is only meaningful for autonomy act")
 	case strings.HasPrefix(sp.Action, ScriptRef+"."):
 		ps.add(file, "action %q: a package script only reads, it is no action", sp.Action)
-	case sp.Action != "":
+	case sp.Action != "" && agentTools != nil:
 		ref, fn, _ := strings.Cut(sp.Action, ".")
 		if fns, ok := agentTools[ref]; !ok {
 			ps.add(file, "action %q: tool %q is not declared in agent.yml spec.tools", sp.Action, ref)
