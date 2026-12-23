@@ -761,6 +761,8 @@ export type SystemItem = {
   acts_as?: string;
   address?: string;
   addresses: string[];
+  // the owner enters the address of their system
+  own_address?: boolean;
   hint?: string;
   fields: { name: string; label?: string; secret: boolean }[];
   shared_with_live?: boolean;

@@ -227,7 +227,7 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
   };
   const asksKey = !!it && keyless(stateOf(it));
   const where = address ?? it?.address ?? it?.addresses[0] ?? "";
-  const filled = (it?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "");
+  const filled = (it?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "") && (!it?.own_address || where.trim() !== "");
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && close()}>
       <DialogContent title={it ? (asksKey ? u.dialogTitle(it.title) : u.agreeTitle) : ""} description={asksKey ? u.dialogText : u.agreeText}>
@@ -237,7 +237,7 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || (asksKey ? !filled : !named)) return;
-              void step(() => (asksKey ? actions.enter(it.name, where, Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))) : actions.agree(it, choices)));
+              void step(() => (asksKey ? actions.enter(it.name, where.trim(), Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))) : actions.agree(it, choices)));
             }}
           >
             {!asksKey && (
@@ -290,7 +290,9 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
                     <p className="mt-1 whitespace-pre-line text-[13px] text-muted-foreground">{it.hint.trim()}</p>
                   </div>
                 )}
-                {it.addresses.length > 1 ? (
+                {it.own_address ? (
+                  <Input label={u.address} description={u.addressHint} placeholder="https://" inputMode="url" value={where} onChange={(e) => setAddress(e.target.value)} />
+                ) : it.addresses.length > 1 ? (
                   <fieldset className="space-y-1.5">
                     <legend className="text-[13px] font-medium">{u.address}</legend>
                     {it.addresses.map((a) => (

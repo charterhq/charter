@@ -114,7 +114,7 @@ const connected = (name: string, title: string, over: Partial<SystemItem>): Syst
 });
 
 function ConnectKit() {
-  const [first, setFirst] = useState(connected("tracker", "Tracker", { state: "no_access", address: undefined, digest: undefined, functions: trackerFns("needs_consent") }));
+  const [first, setFirst] = useState(connected("tracker", "Tracker", { own_address: true, addresses: [], state: "no_access", address: undefined, digest: undefined, functions: trackerFns("needs_consent") }));
   const items = [
     first,
     connected("wiki", "Wiki", { acts_as: "charter-bot", functions: trackerFns("ok").slice(0, 2) }),
