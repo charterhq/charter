@@ -47,7 +47,7 @@ export function ConnectCard({ asked, note, fresh, onDone }: { asked: Asked; note
       <header className="flex items-start gap-3 border-b px-4 py-3">
         <Icon size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14px] font-medium">{u[asked.kind](asked.agent)}</h4>
+          <h4 className="text-[14px] font-medium">{asked.agent === "draft" ? u.newAgent : u[asked.kind](asked.agent)}</h4>
           {note && <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{u.says(note)}</p>}
         </div>
       </header>

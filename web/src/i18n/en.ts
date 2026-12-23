@@ -602,6 +602,7 @@ export const en = {
     } as Record<string, string>,
   },
   connect: {
+    newAgent: "The new agent will work in another system",
     title: (name: string) => `Connect ${name}`,
     webhook: (agent: string) => `Another system sends events to ${agent}`,
     access: (agent: string) => `${agent} reads another system`,
@@ -742,7 +743,13 @@ export const en = {
       no_key: "The key is already gone.",
     } as Record<string, string>,
   },
+  unsaved: {
+    title: "The change was not saved",
+    text: "The draft is as it was before this answer. The agent will see it: ask it to try again.",
+    details: "What went wrong",
+  },
   systems: {
+    open: "Not connected yet",
     add: "Connect a system",
     pickSystem: "Which system to connect",
     pickSystemText: "The systems this Charter knows.",
@@ -826,6 +833,7 @@ export const en = {
     agree: "Allow",
     cancel: "Cancel",
     error: {
+      when_required: "Say when the agent does it.",
       one_change: "For now one scenario makes one change: choose one.",
       write_unsupported: "The files of the agent are written in a way Charter cannot add to. Ask the builder to write them more simply.",
       invalid_draft: "The draft has errors. Ask the builder to fix them and connect again.",

@@ -10,7 +10,7 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowRight, ChevronDown, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
+import { ArrowRight, ChevronDown, CircleAlert, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
 import { AttachmentChip, ImageTile } from "../blocks/Attachment";
@@ -22,6 +22,7 @@ import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
+import { OpenSystems } from "./OpenSystems";
 import { askedIn, CONNECT_TOOL, ConnectCard } from "./ConnectCard";
 import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
 import { START_TOOL, StartCard } from "./StartCard";
@@ -132,6 +133,10 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
     );
   }, [all, greeted, t]);
   const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);
+  const cards = useMemo(() => {
+    const last = all.filter((m) => m.role === "agent").at(-1);
+    return (last?.parts ?? []).flatMap((p) => (p.type === "tool-call" && p.tool === CONNECT_TOOL && !p.error ? [askedIn(p.input, p.output)?.asked.name ?? ""] : []));
+  }, [all]);
   // a thread opens with its messages in place: only what comes later moves in
   const [seen] = useState(() => new Set(all.map(keyOf)));
   const [still, setStill] = useState(false);
@@ -186,6 +191,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
               </div>
             </ThreadPrimitive.Viewport>
             <div className="shrink-0 overflow-x-hidden px-4 pb-2.5 [scrollbar-gutter:stable_both-edges]">
+              {d.id && !d.talking && !d.reading && !closed && !room.running && <OpenSystems object={d.id} agent={d.work?.agent ?? (d.name || "draft")} shown={cards} beat={`${room.id}:${all.length}`} />}
               {above}
               {box}
             </div>
@@ -262,11 +268,33 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
             if (read) return <LinkCard items={read} fresh={fresh} onDone={fresh ? onKey : undefined} />;
             return <ToolPart part={part} />;
           }
+          case "data":
+            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : <></>;
           default:
             return <></>;
         }
       }}
     </MessagePrimitive.GroupedParts>
+  );
+}
+
+// Unsaved stands over the words of an answer whose changes the core did not keep: the agent speaks as if it did.
+function Unsaved({ problem }: { problem: string }) {
+  const u = useT().unsaved;
+  return (
+    <div role="status" className="my-3 rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-[13px]">
+      <p className="flex items-start gap-2 font-medium">
+        <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+        {u.title}
+      </p>
+      <p className="mt-1 text-muted-foreground">{u.text}</p>
+      {problem && (
+        <details className="mt-2 text-muted-foreground">
+          <summary className="cursor-pointer">{u.details}</summary>
+          <p className="mt-1 whitespace-pre-wrap font-mono text-[12px] [overflow-wrap:anywhere]">{problem}</p>
+        </details>
+      )}
+    </div>
   );
 }
 
