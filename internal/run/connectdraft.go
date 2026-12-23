@@ -11,6 +11,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/draft"
@@ -109,6 +110,9 @@ func (e *Engine) WishedSystem(ctx context.Context, object uuid.UUID, wish System
 		return use, noConnect("nothing_chosen", "choose what the agent does in %s", y.Title)
 	}
 	uses[i].Placement = place
+	if _, change, _ := split(y, wish.Functions); change != "" {
+		uses[i].Changes = []string{change}
+	}
 	return uses[i], nil
 }
 
@@ -317,4 +321,75 @@ func invalidDraft(err error) error {
 		return noConnect("invalid_draft", "the package of the draft has problems: %s", strings.Join(ie.Problems, "; "))
 	}
 	return err
+}
+
+// writesSystems says when a model writes a system of the catalog into the files of a published agent: the owner
+// agrees to it in the card, and the core writes it then. Taking it away is a change like any other.
+func (e *Engine) writesSystems(ctx context.Context, r runRow, o objectRow, w draftWork, state map[string]any) string {
+	if w.link == nil || e.systems == nil || !slices.Contains(r.Scn.Tools, BuiltinConnect) {
+		return ""
+	}
+	open, err := e.Systems(ctx)
+	if err != nil || len(open) == 0 {
+		return ""
+	}
+	after := o
+	after.State = state
+	was, is := declaredIn(w.base, changesOf(o)), declaredIn(w.base, changesOf(after))
+	for _, y := range open {
+		for _, k := range sortedNames(is[y.Name]) {
+			if !was[y.Name][k] {
+				return fmt.Sprintf("state_ops: the files name %s, a system of the catalog: Charter writes it itself when the owner agrees in the card. "+
+					"Leave tools, autonomy, action, action_input and approval as they were and call %s with kind system, name %s and functions", k, ConnectTool, y.Name)
+			}
+		}
+	}
+	return ""
+}
+
+// declaredIn are the functions the files of a package name, by system: "tracker" – "tracker.get_issue in agent.yml".
+func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	files, err := draft.Merge(base, changes)
+	if err != nil {
+		return out // the check of the package says it
+	}
+	add := func(ref, file string) {
+		system, _, _ := strings.Cut(ref, ".")
+		if out[system] == nil {
+			out[system] = map[string]bool{}
+		}
+		out[system][ref+" in "+file] = true
+	}
+	for _, f := range files {
+		var doc struct {
+			Spec struct {
+				Tools  []any  `yaml:"tools"`
+				Action string `yaml:"action"`
+			} `yaml:"spec"`
+		}
+		if f.Deleted || f.Path != draft.AgentFile && !strings.HasSuffix(f.Path, "/scenario.yml") || yaml.Unmarshal([]byte(f.Content), &doc) != nil {
+			continue
+		}
+		if doc.Spec.Action != "" {
+			add(doc.Spec.Action, f.Path)
+		}
+		for _, t := range doc.Spec.Tools {
+			switch t := t.(type) {
+			case string:
+				add(t, f.Path)
+			case map[string]any:
+				ref, _ := t["ref"].(string)
+				if ref == "" {
+					ref, _ = t["tool"].(string)
+				}
+				add(ref, f.Path)
+				fns, _ := t["functions"].([]any)
+				for _, fn := range fns {
+					add(ref+"."+fmt.Sprint(fn), f.Path)
+				}
+			}
+		}
+	}
+	return out
 }

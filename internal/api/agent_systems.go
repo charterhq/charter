@@ -6,6 +6,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/go-chi/chi/v5"
@@ -268,6 +269,10 @@ func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.Sys
 		}
 		if len(c.When) > 1000 {
 			writeErrCode(w, http.StatusUnprocessableEntity, "invalid", n+": when is longer than 1000 bytes")
+			return
+		}
+		if c.When = strings.TrimSpace(c.When); c.When == "" && slices.ContainsFunc(u.Changes, func(f string) bool { return f == n }) {
+			writeErrCode(w, http.StatusUnprocessableEntity, "when_required", n+": say when the agent makes the change")
 			return
 		}
 		if c.Mode == integration.ModeAuto {

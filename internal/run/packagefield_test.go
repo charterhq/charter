@@ -69,13 +69,13 @@ func TestPackageField(t *testing.T) {
 		t.Fatalf("a package that loads: %v", err)
 	}
 
-	// the model writes a broken package three times: the run is invalid and the state keeps the good one
+	// the model writes a broken package three times: its words are kept, the state keeps the good one
 	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
 	runID, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "build it", run.Attachments{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if status := waitDone(t, pool, runID); status != run.StatusInvalid || !strings.Contains(runError(t, pool, runID), "package") {
+	if status := waitDone(t, pool, runID); status != run.StatusOK || !strings.Contains(runError(t, pool, runID), "package") {
 		t.Fatalf("status %s: %s", status, runError(t, pool, runID))
 	}
 	got, _ := eng.GetObject(ctx, obj.ID)

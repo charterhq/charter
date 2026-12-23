@@ -149,8 +149,12 @@ func TestKnowledgeFromFile(t *testing.T) {
 			"only a put of a file"},
 	} {
 		model.Outputs = append(model.Outputs, c.out, c.out, c.out)
-		if status, why := say(t, pool, eng, id, conv, name); status != run.StatusInvalid || !strings.Contains(why, c.why) {
+		before, _ := eng.GetObject(ctx, id)
+		if status, why := say(t, pool, eng, id, conv, name); status != run.StatusOK || !strings.Contains(why, c.why) {
 			t.Errorf("%s: %s %s", name, status, why)
+		}
+		if after, err := eng.GetObject(ctx, id); err != nil || after.Rev != before.Rev {
+			t.Errorf("%s: a refused change is in the draft: %v", name, err)
 		}
 	}
 }

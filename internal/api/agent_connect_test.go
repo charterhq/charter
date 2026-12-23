@@ -137,6 +137,9 @@ func TestConnectToDraft(t *testing.T) {
 		return e.do(t, "POST", consent, who, map[string]any{"digest": digest, "functions": map[string]any{"get_issue": map[string]any{},
 			"assign_issue": map[string]any{"mode": mode, "when": "When the category is certain"}}})
 	}
+	if code, x, _ := e.do(t, "POST", consent, "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"when": " "}}}); code != 422 || x.Code != "when_required" {
+		t.Errorf("no word when: %d %+v", code, x)
+	}
 	// by itself needs an event that names the issue: none is connected
 	if code, v, _ := say("alice", v.Digest, "auto"); code != 422 || v.Code != "no_target" {
 		t.Errorf("by itself with no event: %d %+v", code, v)
@@ -224,5 +227,47 @@ func TestConnectAskedByModel(t *testing.T) {
 	}
 	if d := e.draftOf(t, id); len(d.Files) != 0 || e.one(t, `SELECT count(*)::text FROM system_connections`) != "0" {
 		t.Errorf("asking changed something: %+v", d.Files)
+	}
+}
+
+// A model does not write a system of the catalog into the files: it is told of the card, and what it answers with
+// is kept without the change. What waits for the owner stands in its input.
+func TestModelWritesNoSystem(t *testing.T) {
+	write := `{"state_ops":[{"op":"edit","field":"package","id":"agent.yml","old":"  tools: []","new":"  tools: [{ref: tracker, functions: [get_issue]}]"}]}`
+	model := &stub.Model{Outputs: []string{write, write, write, `{}`}}
+	e, id := connectEnvWith(t, nil, model)
+	ctx := tenant.Background()
+	conv, _, err := e.s.Engine.OpenConversation(ctx, id, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	say := func() string {
+		said, _, _, err := e.s.Engine.Say(ctx, id, conv.ID, uuid.NewString(), "alice", nil, "work in the tracker", run.Attachments{Account: e.alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, said) == "done" })
+		return e.one(t, `SELECT status || ': ' || error FROM runs WHERE id = $1`, said)
+	}
+	if got := say(); !strings.HasPrefix(got, "ok: ") || !strings.Contains(got, "Charter writes it itself") {
+		t.Errorf("%s", got)
+	}
+	if d := e.draftOf(t, id); len(d.Files) != 0 {
+		t.Errorf("written: %+v", d.Files)
+	}
+	// connected by the owner: the package names it, taken back it waits again
+	const q = "&functions=get_issue"
+	at := "ticket-triage/systems/tracker"
+	_, v, _ := e.do(t, "PUT", at+"?object="+id+q, "alice", key(annaKey))
+	if code, _, raw := e.do(t, "POST", at+"/consent?object="+id+q, "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"get_issue": map[string]any{}}}); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "DELETE", at+"?object="+id, "alice", nil); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, raw)
+	}
+	say()
+	in := string(model.Inputs[len(model.Inputs)-1])
+	if !strings.Contains(in, `"connections": [{"kind": "system", "name": "tracker", "state": "revoked"}]`) {
+		t.Errorf("the input: %s", in)
 	}
 }

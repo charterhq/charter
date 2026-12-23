@@ -210,8 +210,14 @@ func TestAgentDraft(t *testing.T) {
 		t.Fatalf("%s: %s", status, why)
 	}
 	// an edit that does not land says so to the model, for all its answers, and changes nothing
-	if status, why := say(t, pool, eng, id, conv.ID, "and this"); status != run.StatusInvalid || !strings.Contains(why, "not in the file") {
+	if status, why := say(t, pool, eng, id, conv.ID, "and this"); status != run.StatusOK || !strings.Contains(why, "not in the file") {
 		t.Fatalf("an edit past the text: %s %s", status, why)
+	}
+	// the words are kept, and people see that the change is not
+	var text, parts string
+	if err := pool.QueryRow(ctx, `SELECT text, parts::text FROM conversation_messages WHERE conversation = $1 AND role = 'agent' ORDER BY seq DESC LIMIT 1`, conv.ID).Scan(&text, &parts); err != nil ||
+		!strings.Contains(text, "done") || !strings.Contains(parts, `"unsaved"`) {
+		t.Fatalf("the answer without its change: %q %s %v", text, parts, err)
 	}
 	d, err = eng.GetAgentDraft(ctx, id)
 	if err != nil || fmt.Sprint(d.Files) != "[{"+instructions+" M}]" || d.Next != "1.0.1" || len(d.Problems) != 0 {

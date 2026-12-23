@@ -474,19 +474,25 @@ func TestReadLinkKnowledge(t *testing.T) {
 	if len(a.Items) != 2 {
 		t.Fatal(raw)
 	}
+	// the status of a run, "unsaved" when its answer was kept without its changes
+	kept := func(id string) string {
+		s := waitStatus(t, e.env, id)
+		var why string
+		if _ = e.pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, id).Scan(&why); why != "" {
+			t.Logf("%s: %s", s, why)
+			if s == run.StatusOK {
+				return "unsaved"
+			}
+		}
+		return s
+	}
 	put := func(file string) string {
 		e.model.Outputs = append(e.model.Outputs, `{"reply":"ok","state_ops":[{"op":"put","field":"package","id":"knowledge/duty.md","value":{"path":"knowledge/duty.md"},"from":{"file":"`+file+`"}}]}`)
 		code, out := call(t, e.env, "POST", "/v1/objects/"+e.object["builder"]+"/conversations/"+e.conv["builder"]+"/messages", "alice", map[string]any{"message_id": uuid.NewString(), "text": "keep it"})
 		if code >= 300 {
 			t.Fatalf("%d %v", code, out)
 		}
-		s := waitStatus(t, e.env, out["run_id"].(string))
-		if s != run.StatusOK {
-			var why string
-			_ = e.pool.QueryRow(tenant.Background(), `SELECT error FROM runs WHERE id = $1`, out["run_id"]).Scan(&why)
-			t.Logf("%s: %s", s, why)
-		}
-		return s
+		return kept(out["run_id"].(string))
 	}
 	if s := put(a.Items[1].File); s == run.StatusOK {
 		t.Error("a list of files went into the knowledge")
@@ -515,16 +521,21 @@ func TestReadLinkKnowledge(t *testing.T) {
 		if code >= 300 {
 			t.Fatalf("%d %v", code, out)
 		}
-		return waitStatus(t, e.env, out["run_id"].(string))
+		return kept(out["run_id"].(string))
 	}
 	const change = `{"op":"edit","field":"package","id":"knowledge/duty.md","old":"last","new":"first"}`
 	line, _, _ := strings.Cut(got, "\n")
 	gone, _ := json.Marshal(map[string]string{"op": "edit", "field": "package", "id": "knowledge/duty.md", "old": line + "\n\n", "new": ""})
-	if s := op(change); s != run.StatusInvalid {
+	if s := op(change); s != "unsaved" {
 		t.Errorf("a copy changed by hand: %s", s)
 	}
-	if s := op(`{"op":"put","field":"package","id":"knowledge/new.md","value":{"path":"knowledge/new.md","content":"Source: Duty, ` + page1 + `, version 9, 2026-01-01\n\nmade up"}}`); s != run.StatusInvalid {
+	if s := op(`{"op":"put","field":"package","id":"knowledge/new.md","value":{"path":"knowledge/new.md","content":"Source: Duty, ` + page1 + `, version 9, 2026-01-01\n\nmade up"}}`); s != "unsaved" {
 		t.Errorf("a made-up source: %s", s)
+	}
+	var files string
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT string_agg(p ->> 'content', '') FROM objects o, jsonb_array_elements(o.state -> 'package') p WHERE o.id = $1`, e.object["builder"]).Scan(&files); err != nil ||
+		!strings.Contains(files, got) || strings.Contains(files, "made up") {
+		t.Errorf("a refused change is in the draft: %v %q", err, files)
 	}
 	if s := op(change + "," + string(gone)); s != run.StatusOK {
 		t.Errorf("a change without the line: %s", s)

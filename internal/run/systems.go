@@ -33,6 +33,8 @@ type SystemUse struct {
 	Own integration.OwnSystems
 	// Placement is where a system the draft does not name yet would be written; nil – it is of the package.
 	Placement *Placement
+	// Changes are the functions wished that change something: each needs a word when.
+	Changes []string
 }
 
 // SystemState is a connection as a model sees it: states, never a key, an address of a server or an account.

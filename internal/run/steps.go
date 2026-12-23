@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -771,7 +772,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		// a draft that makes no package yet has only the systems of the installation to connect: without any,
 		// offered the tool, a model calls it in vain
 		var broken *trialFailure
-		if _, _, _, err := e.connectionsOf(ctx, r); errors.As(err, &broken) {
+		if _, _, _, err := e.connectionsOf(ctx, r.Agent, r.Env.Object.ID); errors.As(err, &broken) {
 			open, err := e.Systems(ctx)
 			if err != nil {
 				return outcome{}, err
@@ -876,6 +877,7 @@ const maxAnswers = 3
 func (e *Engine) validate(ctx context.Context, r runRow) (outcome, error) {
 	problem := checkOutput(r.Output, r.Scn.OutputSchema)
 	withObject := problem == "" && r.Scn.Memory == "object" && r.Env.Object.ID != ""
+	formed := problem == ""
 	if withObject {
 		var after *objectRow
 		if after, problem = e.checkStateOps(ctx, r); problem == "" && r.Env.Conversation != nil {
@@ -921,9 +923,58 @@ func (e *Engine) validate(ctx context.Context, r runRow) (outcome, error) {
 	}
 	// every answer enters this stage once, whatever the attempts of the job
 	if r.StageEntry >= maxAnswers {
+		// the words of a turn of a conversation are worth keeping without its changes: people see that these
+		// were not saved, and neither are the scenarios started that would read them
+		if formed && withObject && r.Env.Conversation != nil && r.Env.Trigger.Type == "message" {
+			if ops, err := stateOps(r.Output); err == nil && len(ops) > 0 {
+				if out, ok := e.withoutChanges(ctx, r, problem, checked); ok {
+					return out, nil
+				}
+			}
+		}
 		return outcome{next: Recording, status: StatusInvalid, errText: validationPrefix + problem, apply: checked}, nil
 	}
 	return outcome{next: Modeling, errText: validationPrefix + problem, apply: checked}, nil
+}
+
+// withoutChanges is the answer with its changes dropped; false when it is not right even so.
+func (e *Engine) withoutChanges(ctx context.Context, r runRow, problem string, checked func(context.Context, pgx.Tx) error) (outcome, bool) {
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(r.Output, &obj) != nil {
+		return outcome{}, false
+	}
+	obj["state_ops"] = json.RawMessage(`[]`)
+	output, err := json.Marshal(obj)
+	if err != nil || checkOutput(output, r.Scn.OutputSchema) != "" {
+		return outcome{}, false
+	}
+	r.Output = output
+	if r.Scn.Checks != nil {
+		if res, err := e.checkResult(ctx, r); err != nil || len(res.Problems) > 0 {
+			return outcome{}, false
+		}
+	}
+	if answerText(e.answer(r).Text, output) == "" {
+		return outcome{}, false
+	}
+	kept := maps.Clone(r.Said)
+	delete(kept, StartField)
+	delete(kept, OfferField)
+	return outcome{next: Checking, errText: validationPrefix + problem, apply: func(ctx context.Context, tx pgx.Tx) error {
+		if checked != nil {
+			if err := checked(ctx, tx); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE runs SET output = $2, said = $3 WHERE id = $1`, r.ID, []byte(output), kept); err != nil {
+			return err
+		}
+		r.Said = kept
+		if err := e.applySaid(ctx, tx, r); err != nil {
+			return err
+		}
+		return putPartTx(ctx, tx, r, unsaved(e.mask.In(ctx).String(problem)))
+	}}, true
 }
 
 // checkOutput validates the output against the scenario output schema.

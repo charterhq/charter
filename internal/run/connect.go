@@ -158,7 +158,7 @@ func (e *Engine) connections(r runRow) func(ctx context.Context, in connectAsk) 
 				return c, err
 			}
 		}
-		of, owner, stored, err := e.connectionsOf(ctx, r)
+		of, owner, all, err := e.connectionStates(ctx, r.Agent, r.Env.Object.ID)
 		var broken *trialFailure
 		if errors.As(err, &broken) {
 			// a draft starts with no package: a state to work from, not a failure of the call
@@ -166,42 +166,6 @@ func (e *Engine) connections(r runRow) func(ctx context.Context, in connectAsk) 
 		}
 		if err != nil {
 			return nil, err
-		}
-		all := []connection{}
-		hooks, err := e.Webhooks(ctx, of)
-		if err != nil {
-			return nil, err
-		}
-		object, url := "", ""
-		if of.Object != uuid.Nil {
-			object = of.Object.String()
-		} else if e.publicURL != "" {
-			url = strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=agents&agent=" + of.Agent + "&tab=settings"
-		}
-		for _, h := range hooks {
-			all = append(all, connection{Kind: ConnectWebhook, Name: h.Connection + "/" + h.Source, Agent: of.Agent, Object: object, State: h.State, URL: url})
-		}
-		if e.pkgs != nil {
-			states, err := e.pkgs.Accesses(ctx, of.Agent, owner, stored)
-			if err != nil {
-				return nil, err
-			}
-			for _, n := range sortedNames(states) {
-				all = append(all, connection{Kind: ConnectAccess, Name: n, Agent: of.Agent, Object: object, State: states[n], URL: url})
-			}
-		}
-		if e.systems != nil {
-			uses, err := e.systemUses(ctx, SystemUse{Agent: of.Agent, Object: of.Object, Live: of.Object != uuid.Nil && e.publishedDraft(ctx, of.Object), Owner: owner}, stored)
-			if err != nil {
-				return nil, err
-			}
-			for _, u := range uses {
-				st, err := e.systems.State(ctx, u)
-				if err != nil {
-					return nil, err
-				}
-				all = append(all, connection{Kind: ConnectSystem, Name: u.System, Agent: of.Agent, Object: object, State: st.State, ActsAs: st.ActsAs, Functions: st.Functions, URL: url})
-			}
 		}
 		if kind == "" {
 			return map[string]any{"connections": all}, nil
@@ -229,6 +193,70 @@ func (e *Engine) connections(r runRow) func(ctx context.Context, in connectAsk) 
 		}
 		return c, nil
 	}
+}
+
+// connectionStates are the connections the draft of an object, or an agent, asks for with their states now.
+func (e *Engine) connectionStates(ctx context.Context, agent, object string) (webhook.Target, uuid.UUID, []connection, error) {
+	of, owner, stored, err := e.connectionsOf(ctx, agent, object)
+	if err != nil {
+		return of, owner, nil, err
+	}
+	all := []connection{}
+	hooks, err := e.Webhooks(ctx, of)
+	if err != nil {
+		return of, owner, nil, err
+	}
+	object, url := "", ""
+	if of.Object != uuid.Nil {
+		object = of.Object.String()
+	} else if e.publicURL != "" {
+		url = strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=agents&agent=" + of.Agent + "&tab=settings"
+	}
+	for _, h := range hooks {
+		all = append(all, connection{Kind: ConnectWebhook, Name: h.Connection + "/" + h.Source, Agent: of.Agent, Object: object, State: h.State, URL: url})
+	}
+	if e.pkgs != nil {
+		states, err := e.pkgs.Accesses(ctx, of.Agent, owner, stored)
+		if err != nil {
+			return of, owner, nil, err
+		}
+		for _, n := range sortedNames(states) {
+			all = append(all, connection{Kind: ConnectAccess, Name: n, Agent: of.Agent, Object: object, State: states[n], URL: url})
+		}
+	}
+	if e.systems != nil {
+		uses, err := e.systemUses(ctx, SystemUse{Agent: of.Agent, Object: of.Object, Live: of.Object != uuid.Nil && e.publishedDraft(ctx, of.Object), Owner: owner}, stored)
+		if err != nil {
+			return of, owner, nil, err
+		}
+		for _, u := range uses {
+			st, err := e.systems.State(ctx, u)
+			if err != nil {
+				return of, owner, nil, err
+			}
+			all = append(all, connection{Kind: ConnectSystem, Name: u.System, Agent: of.Agent, Object: object, State: st.State, ActsAs: st.ActsAs, Functions: st.Functions, URL: url})
+		}
+	}
+	return of, owner, all, nil
+}
+
+// openConnections are those that wait for the owner: a model need not ask for the states to know them.
+func (e *Engine) openConnections(ctx context.Context, agent string, object uuid.UUID) ([]OpenConnection, error) {
+	_, _, all, err := e.connectionStates(ctx, agent, object.String())
+	var broken *trialFailure
+	if errors.As(err, &broken) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	var out []OpenConnection
+	for _, c := range all {
+		if c.State != "ok" && c.State != "unused" {
+			out = append(out, OpenConnection{Kind: c.Kind, Name: c.Name, State: c.State})
+		}
+	}
+	return out, nil
 }
 
 // wishedConnection is a system of the catalog as the card asks for it, with the functions wished in the package of
@@ -289,9 +317,9 @@ func connectRefused(err error) error {
 }
 
 // connectionsOf is whose connections the run speaks of, their owner and the package.
-func (e *Engine) connectionsOf(ctx context.Context, r runRow) (webhook.Target, uuid.UUID, json.RawMessage, error) {
-	if r.Env.Object.ID != "" {
-		object, err := uuid.Parse(r.Env.Object.ID)
+func (e *Engine) connectionsOf(ctx context.Context, agent, of string) (webhook.Target, uuid.UUID, json.RawMessage, error) {
+	if of != "" {
+		object, err := uuid.Parse(of)
 		if err != nil {
 			return webhook.Target{}, uuid.Nil, nil, ErrObjectNotFound
 		}
@@ -302,13 +330,13 @@ func (e *Engine) connectionsOf(ctx context.Context, r runRow) (webhook.Target, u
 			return webhook.Target{}, uuid.Nil, nil, err
 		}
 	}
-	cur, err := CurrentOf(ctx, e.pool, r.Agent)
+	cur, err := CurrentOf(ctx, e.pool, agent)
 	if err != nil {
 		return webhook.Target{}, uuid.Nil, nil, err
 	}
 	var owner uuid.UUID
-	err = e.pool.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org()`, r.Agent).Scan(&owner)
-	return webhook.Target{Agent: r.Agent}, owner, cur.Stored, err
+	err = e.pool.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org()`, agent).Scan(&owner)
+	return webhook.Target{Agent: agent}, owner, cur.Stored, err
 }
 
 // lastEvents puts the last events of a webhook into c, and the latest body for a run its owner started: to

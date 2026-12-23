@@ -249,6 +249,15 @@ type ObjectInput struct {
 	Links []LinkRef `json:"links,omitempty"`
 	// Actions are the scenarios over the object this conversation may start, for a scenario with spec.starts.
 	Actions []ActionView `json:"actions,omitempty"`
+	// Connections are what the package asks for and nobody connected or agreed to yet, for a scenario with @connect.
+	Connections []OpenConnection `json:"connections,omitempty"`
+}
+
+// OpenConnection is a connection that waits for the owner.
+type OpenConnection struct {
+	Kind  string `json:"kind"`
+	Name  string `json:"name"`
+	State string `json:"state"`
 }
 
 // DraftBase names the version a draft of a published agent changes.
@@ -1424,7 +1433,13 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 			return nil, err
 		}
 	}
-	return &ObjectInput{Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
+	var open []OpenConnection
+	if slices.Contains(scn.Tools, BuiltinConnect) {
+		if open, err = e.openConnections(ctx, o.Agent, o.ID); err != nil {
+			return nil, err
+		}
+	}
+	return &ObjectInput{Connections: open, Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
 		Attached: attached, Links: links, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
@@ -1501,6 +1516,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 	b, _ := json.Marshal(res.State)
 	if ps := object.CheckForm(json.RawMessage(o.Spec.Schema), b); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
+	if p := e.writesSystems(ctx, r, o, w, res.State); p != "" {
+		return nil, p
 	}
 	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount, &o); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")

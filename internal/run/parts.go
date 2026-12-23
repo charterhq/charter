@@ -42,6 +42,16 @@ type Part struct {
 	URL       string `json:"url,omitempty"`
 	// Quote is an answer of a published agent the person shows (type quote, ID is its run).
 	Quote *Quote `json:"quote,omitempty"`
+	// Data of a part of type data: Name says what it is (unsavedPart).
+	Data json.RawMessage `json:"data,omitempty"`
+}
+
+// unsavedPart names the word of the core under which an answer stands whose changes were not kept.
+const unsavedPart = "unsaved"
+
+func unsaved(problem string) Part {
+	b, _ := json.Marshal(map[string]string{"problem": problem})
+	return Part{Type: "data", ID: unsavedPart, Name: unsavedPart, Data: b}
 }
 
 // partLimit caps the input and the output of a tool call in a part; the run trace keeps them whole.

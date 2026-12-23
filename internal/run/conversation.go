@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"time"
 
 	"github.com/google/uuid"
@@ -152,6 +153,8 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 			}
 			if t.Role == "user" {
 				t.Links, t.Quote = partLinks(parts), partQuote(parts)
+			} else if wasUnsaved(parts) {
+				t.Text += unsavedNote
 			}
 			if total += len(t.Text) + t.Quote.size(); total > historyChars {
 				break
@@ -178,6 +181,14 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		}
 	}
 	return json.Marshal(in)
+}
+
+// unsavedNote stands in the history after an answer whose changes were dropped: its words say they were made.
+const unsavedNote = "\n\n[Charter: the changes of this answer were not saved, the files and the state are as before it]"
+
+func wasUnsaved(raw []byte) bool {
+	var parts []Part
+	return json.Unmarshal(raw, &parts) == nil && slices.ContainsFunc(parts, func(p Part) bool { return p.Type == "data" && p.Name == unsavedPart })
 }
 
 // saveAgentMessage records the answer people saw, in the transaction that ends step 9. In a
