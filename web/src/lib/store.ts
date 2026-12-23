@@ -36,6 +36,7 @@ import {
   type ChatList,
   type ChatTalk,
   type ObjectView,
+  type Preparation,
   type Stage,
   type TalkView,
   type Artifact,
@@ -115,6 +116,9 @@ export type Draft = {
   waits: Wait[];
   // A transition asked for and not yet waiting: the run is preparing its parameters.
   moving?: string;
+  // The latest preparation of a transition, and one asked for that the core has not answered yet.
+  preparation?: Preparation;
+  preparing?: string;
   rooms: Room[];
   room: string;
   live: boolean;
@@ -262,6 +266,8 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     stages,
     stage: Math.max(0, stages.findIndex((s) => s.id === o.stage)),
     transitions: o.transitions ?? [],
+    preparation: o.preparation,
+    preparing: undefined,
     labels: o.labels ?? {},
     views: o.views ?? [],
     actions: o.actions ?? [],
@@ -768,7 +774,7 @@ export function refreshViews() {
     api<ObjectView>("GET", `/objects/${state.id}`)
       .then(async (o) => {
         const work = o.base ? await agentDraft(o.id).catch(() => state.work) : undefined;
-        if (state.id === o.id) draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], actions: o.actions ?? [], work });
+        if (state.id === o.id) draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], preparation: o.preparation, actions: o.actions ?? [], work });
       })
       .catch(() => undefined); // they keep their last value
   }, 300);
@@ -855,6 +861,29 @@ export async function startOffered(scenario: string, answer: string) {
     await api("POST", `/objects/${state.id}/runs`, { scenario, answer });
   } catch (e) {
     draft.set({ notice: t().store.actionFailed(e instanceof Error ? e.message : String(e)) });
+  }
+}
+
+// startPrepare runs everything the package has before the transition; how it goes comes in the stream.
+export async function startPrepare(to: string) {
+  draft.set({ preparing: to });
+  try {
+    const preparation = await api<Preparation>("POST", `/objects/${state.id}/prepare`, { to });
+    // the stream may have told more by now
+    draft.set((s) => ({ preparing: undefined, preparation: s.preparation?.id === preparation.id ? s.preparation : preparation }));
+    if (preparation.state !== "running") refreshViews();
+  } catch (e) {
+    const why = e instanceof ApiError && Array.isArray(e.body.problems) ? (e.body.problems as string[]).join("; ") : e instanceof Error ? e.message : String(e);
+    draft.set({ preparing: undefined, notice: t().prepare.refused(why) });
+  }
+}
+
+export async function stopPrepare() {
+  try {
+    draft.set({ preparation: await api<Preparation>("DELETE", `/objects/${state.id}/prepare`) });
+  } catch (e) {
+    // it ended a moment before
+    if (!(e instanceof ApiError && e.code === "no_preparation")) draft.set({ notice: e instanceof Error ? e.message : String(e) });
   }
 }
 
@@ -997,6 +1026,10 @@ function apply(e: ObjectEvent) {
     case "draft":
       refreshViews();
       break;
+    case "prepare":
+      draft.set({ preparation: d, preparing: undefined });
+      if (d.state !== "running") refreshViews();
+      break;
     case "message.part":
       // A part of an answer being written: a tool call, its result in place of the call, reasoning.
       updateRoom(d.conversation, (r) => ({
@@ -1015,7 +1048,9 @@ function apply(e: ObjectEvent) {
       if (d.scenario) {
         draft.set((s) => ({ actions: s.actions.map((a) => (a.scenario === d.scenario ? { ...a, running: d.state !== "done" } : a)) }));
         if (d.state === "done") {
-          if (d.status && d.status !== "ok") draft.set({ notice: t().store.actionFailed(d.error ?? d.status) });
+          // a step of a preparation: its card says how it ended
+          const step = state.transitions.some((x) => x.prepare?.steps.some((s) => s.scenario === d.scenario)) && !!state.preparation;
+          if (d.status && d.status !== "ok" && !step) draft.set({ notice: t().store.actionFailed(d.error ?? d.status) });
           refreshViews();
         }
         break;

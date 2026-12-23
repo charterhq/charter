@@ -8,6 +8,7 @@ import { formatDateTime, useT } from "@/i18n";
 import type { PublishSummary, Wait } from "@/lib/api";
 import { answerWait, say, startAction, startTransition, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { needed, PrepareButton, wayOf } from "./Prepare";
 
 // What people decide about an object: the way to its next stage, the checks they start over it, and the
 // card that asks to confirm. Every word about the object comes from the package.
@@ -25,6 +26,7 @@ export function Move({ d }: { d: Draft }) {
   const t = useT();
   const { tr, wait } = next(d);
   if (!tr || wait) return null;
+  if (needed(d)) return <PrepareButton d={d} />;
   const preparing = d.moving === tr.to;
   const why = holds(d, t);
   return (
@@ -57,7 +59,9 @@ export function holds(d: Draft, t: ReturnType<typeof useT>): string | undefined 
 export function Actions({ d }: { d: Draft }) {
   const t = useT();
   // over the draft of a published agent only the checks that make sense there
-  const actions = d.work ? d.actions.filter((a) => !a.problems?.length) : d.actions;
+  // the steps of the preparation run by its one button
+  const steps = wayOf(d)?.tr.prepare?.steps ?? [];
+  const actions = d.work ? d.actions.filter((a) => !a.problems?.length) : d.actions.filter((a) => !steps.some((s) => s.scenario === a.scenario));
   // one that cannot start yet says what holds it, in place, and the agent of the conversation helps with it
   const [asked, setAsked] = useState<string>();
   const held = actions.find((a) => a.scenario === asked && a.problems?.length && !a.running);

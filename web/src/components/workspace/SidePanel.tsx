@@ -11,6 +11,7 @@ import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
 import { Changes, MoveChanges } from "./Changes";
 import { Actions, holds, Move, next } from "./Decisions";
+import { wayOf } from "./Prepare";
 import { Examples } from "./Examples";
 import { small } from "./Rail";
 import { useScheme } from "./scheme";
@@ -143,6 +144,8 @@ function Foot({ d }: { d: Draft }) {
       ? d.labels.frozen || t.canvas.frozen
       : missing
         ? `${t.canvas.progress(total - d.missing.length, total)}. ${t.canvas.missing} ${missing}`
+        : wayOf(d)?.running
+          ? t.prepare.running
         : tr?.problems?.length
           ? tr.problems.join("; ")
           : t.canvas.ready;

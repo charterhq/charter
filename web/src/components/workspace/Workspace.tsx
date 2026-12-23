@@ -10,6 +10,7 @@ import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Boat } from "../Mascot";
 import { Approvals, Confirm, holds, Move, next } from "./Decisions";
+import { needed, PrepareCard, shown as preparing } from "./Prepare";
 import { ModeMenu, type Mode } from "./ModeMenu";
 import { Rail, small, type RailItem, type RailThread } from "./Rail";
 import { AgentPanel, DraftPanel, type AgentTab, type Tab } from "./SidePanel";
@@ -197,8 +198,8 @@ export default function Workspace() {
               <span className="tabular-nums">{t.ws.changes.count(d.work.files.length)}</span>
             </button>
           )}
-          {!isNew && !published && !side && tr && !wait && !holds(d, t) && (
-            <span className="hidden sm:block">
+          {!isNew && !published && !side && tr && !wait && !preparing(d) && (needed(d) || !holds(d, t)) && (
+            <span className={cn(!needed(d) && "hidden sm:block")}>
               <Move d={d} />
             </span>
           )}
@@ -224,7 +225,7 @@ export default function Workspace() {
           <Talk
             key={isNew ? "new" : `${talking ?? d.id}:${d.room}`}
             room={room}
-            above={!isNew && (talking ? <Approvals d={d} /> : <><Confirm d={d} />{own && live && d.stage > 0 && !wait && <AnswerPlace key={live.name} name={live.name} version={live.version} />}</>)}
+            above={!isNew && (talking ? <Approvals d={d} /> : <><Confirm d={d} />{own && !wait && <PrepareCard d={d} move={side ? undefined : <Move d={d} />} />}{own && live && d.stage > 0 && !wait && <AnswerPlace key={live.name} name={live.name} version={live.version} />}</>)}
             closed={closedNow}
             tools={mode}
             suggestions={isNew && !whyNot ? t.ws.starters.map((s) => ({ id: s, label: s })) : undefined}

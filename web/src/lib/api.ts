@@ -180,7 +180,24 @@ export type Member = { person: string; role: "owner" | "member" };
 // A move to the next stage a person starts; people in approvers confirm its parameters.
 // label is the button that starts it, hint what happens once it is confirmed – both from the package.
 // problems: what keeps it from starting now, by the package's checks.
-export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[] };
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[]; prepare?: PrepareSpec; notes?: string[] };
+// What the core runs before a transition on one command, one step after another; notes of the transition are
+// what could be better and holds nothing.
+export type PrepareSpec = { label: string; steps: { scenario: string; label: string }[]; repair?: string };
+// The latest preparation. reason: changed, interrupted, or what a step failed with; problems: what holds the transition.
+export type Preparation = {
+  id: string;
+  to: string;
+  state: "running" | "ready" | "blocked" | "stopped" | "failed";
+  step?: string;
+  repairing?: boolean;
+  repaired?: boolean;
+  restored?: boolean;
+  reason?: string;
+  problems?: string[];
+  by: string;
+  at: string;
+};
 // A scenario people start over the object, a review say: ran is the revision its last successful run left (0 – never).
 // stale: a field it reads changed after that run.
 export type ObjectAction = { scenario: string; label: string; ran: number; running: boolean; stale?: boolean; problems?: string[] };
@@ -349,6 +366,7 @@ export type ObjectView = {
   labels?: ObjectLabels;
   views?: ObjectViewText[];
   actions?: ObjectAction[];
+  preparation?: Preparation;
   artifacts: Artifact[];
   waits: Wait[];
   members: Member[];

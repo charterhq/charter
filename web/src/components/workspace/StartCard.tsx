@@ -4,6 +4,7 @@ import { Button } from "../arc/button/button";
 import { Shimmer } from "../blocks/Shimmer";
 import { useT } from "@/i18n";
 import { startOffered, useDraft } from "@/lib/store";
+import { PREPARE, PrepareRow } from "./Prepare";
 
 // START_TOOL is the part of an answer that started a scenario over the object, on the word of the person: the
 // core writes it with the run it made, or with why it made none, and adds the status when that run ends.
@@ -16,13 +17,16 @@ export function StartCard({ args, result, error, answer, onDone, went }: { args:
   const u = useT().start;
   const { scenario = "", label = "" } = (args ?? {}) as { scenario?: string; label?: string };
   const run = result as { status?: string; error?: string } | undefined;
-  const live = useDraft().actions.find((a) => a.scenario === scenario);
+  const d = useDraft();
+  const live = d.actions.find((a) => a.scenario === scenario);
   const name = live?.label || label || scenario;
   const [pressed, setPressed] = useState(false);
   // an offer nobody took here may have been taken by the word of the person or on the panel
   const offered = !run && !error && !live?.running && !pressed;
   const fresh = offered && !!live && live.ran > 0 && !live.stale;
   const held = offered && !fresh ? live?.problems?.[0] : undefined;
+  if (scenario === PREPARE)
+    return <PrepareRow d={d} id={(result as { preparation?: string } | undefined)?.preparation} error={error} label={label} onStart={answer ? () => startOffered(scenario, answer) : undefined} />;
   const press = async () => {
     setPressed(true);
     await startOffered(scenario, answer!);
