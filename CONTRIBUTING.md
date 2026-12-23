@@ -19,7 +19,7 @@ make lint
 make test
 ```
 
-Without `CHARTER_TEST_DATABASE_URL` the tests that need the database are skipped. For the web UI (Node 22), run `npm ci`, `npm test` and `npm run build` in `web/`. `make web` builds it into `internal/webui/dist`, the next `go build` embeds it, agentd serves it at `/ui/`. `make web-dev` runs it with hot reload against agentd on `CHARTER_DEV_API` (default `http://localhost:8080`). To log in locally, start Keycloak with `docker compose -f deploy/compose/dev.yml --profile oidc up -d --wait` (realm `charter`, users `jane.doe`, `john.roe`, `pat.lee`, the password is the name) and run agentd with the variables in the header of `deploy/compose/dev.yml`.
+Without `CHARTER_TEST_DATABASE_URL` the tests that need the database are skipped. A test gets a copy of a migrated database, `charter_template_<digest of the migrations>`, which stays in the cluster for the next run; every change of the migrations leaves one more. Drop those you no longer need with `DROP DATABASE`. For the web UI (Node 22), run `npm ci`, `npm test` and `npm run build` in `web/`. `make web` builds it into `internal/webui/dist`, the next `go build` embeds it, agentd serves it at `/ui/`. `make web-dev` runs it with hot reload against agentd on `CHARTER_DEV_API` (default `http://localhost:8080`). To log in locally, start Keycloak with `docker compose -f deploy/compose/dev.yml --profile oidc up -d --wait` (realm `charter`, users `jane.doe`, `john.roe`, `pat.lee`, the password is the name) and run agentd with the variables in the header of `deploy/compose/dev.yml`.
 
 ## Pull requests
 

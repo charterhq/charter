@@ -137,7 +137,9 @@ func migrated(ctx context.Context, admin *pgxpool.Pool, base string) (string, er
 	if _, err := c.Exec(ctx, `SELECT pg_advisory_lock(hashtext('charter-test-template'))`); err != nil {
 		return "", err
 	}
-	defer func() { _, _ = c.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext('charter-test-template'))`) }()
+	defer func() {
+		_, _ = c.Exec(context.WithoutCancel(ctx), `SELECT pg_advisory_unlock(hashtext('charter-test-template'))`)
+	}()
 	var ready bool
 	if err := c.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_database WHERE datname = $1)`, name).Scan(&ready); err != nil || ready {
 		return name, err
