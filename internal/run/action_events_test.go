@@ -190,7 +190,8 @@ func TestRolledBackActionHasNoEvent(t *testing.T) {
 // events the subscriber is owed stay, and its cursor shows as lag, marked as not configured here.
 func TestStartWithoutSubscribersKeepsEvents(t *testing.T) {
 	ctx := tenant.Background()
-	eng, pool, _, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	eng, pool, sub, _ := startSubscribed(t, &stub.Model{Outputs: []string{`{"verdict":"noise"}`}})
+	sub.FailNext(1 << 30) // it takes nothing, so the first replica keeps the events owed to it
 	id, _, err := eng.Accept(ctx, "alert-triage", "triage", envelope("k1", "o1"))
 	if err != nil {
 		t.Fatal(err)
