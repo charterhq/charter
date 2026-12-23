@@ -551,6 +551,11 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	if v.Preparation, err = preparationNow(ctx, tx, o.ID); err != nil {
 		return v, err
 	}
+	if v.Preparation != nil {
+		if v.Preparation.Trials, err = e.trialsDone(ctx, tx, v.Preparation.TrialIDs); err != nil {
+			return v, err
+		}
+	}
 
 	rows, err := tx.Query(ctx, `SELECT path, rev, source, coalesce(conversation_id::text, ''), coalesce(run_id::text, ''), by, at
 		FROM object_fields WHERE object_id = $1`, o.ID)

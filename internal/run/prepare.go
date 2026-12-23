@@ -107,6 +107,11 @@ type Preparation struct {
 	// Done are the steps that ran since the start or the repair; Before is the state before the repair.
 	Done   []string       `json:"done,omitempty"`
 	Before *prepareBefore `json:"before,omitempty"`
+	// TrialIDs are the trials on real inputs it started when it came to be ready, TrialsHeld why there are fewer
+	// than inputs; Trials is how they go, in the snapshot.
+	TrialIDs   []uuid.UUID `json:"trial_ids,omitempty"`
+	TrialsHeld string      `json:"trials_held,omitempty"`
+	Trials     *TrialsDone `json:"trials,omitempty"`
 }
 
 type prepareBefore struct {
@@ -392,6 +397,11 @@ func (e *Engine) stepEnded(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, r
 		case startRefused(err):
 			p.State, p.Reason, p.Detail = PrepareFailed, PrepareError, err.Error()
 		case err != nil:
+			return err
+		}
+	}
+	if p.State == PrepareReady {
+		if err := e.tryPrepared(ctx, tx, o.ID, p); err != nil {
 			return err
 		}
 	}

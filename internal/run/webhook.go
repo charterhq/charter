@@ -277,7 +277,7 @@ func (e *Engine) tryEvent(ctx context.Context, tx pgx.Tx, w Webhook, t *taken) e
 		return nil
 	}
 	for _, name := range t.scenarios {
-		id, err := e.StartTrial(ctx, tx, TrialRequest{Object: w.Object, Connection: w.Connection, Scenario: name, Input: t.event.Input, Event: true})
+		id, err := e.StartTrial(ctx, tx, TrialRequest{Object: w.Object, Connection: w.Connection, Scenario: name, Input: t.event.Input, Event: true, EventID: t.ID})
 		var denied *entitlement.Denied
 		if errors.As(err, &denied) {
 			if len(t.trials) == 0 {

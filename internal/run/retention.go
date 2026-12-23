@@ -224,7 +224,7 @@ func (e *Engine) retainWebhookEvents(ctx context.Context, cutoff time.Time) (int
 func (e *Engine) retainTrials(ctx context.Context, cutoff time.Time) (int64, bool, error) {
 	tag, err := e.pool.Exec(ctx, `
 		DELETE FROM trials WHERE id IN (
-			SELECT id FROM trials WHERE created_at < $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
+			SELECT id FROM trials WHERE least(created_at, coalesce(input_at, created_at)) < $1 ORDER BY created_at LIMIT $2 FOR UPDATE SKIP LOCKED)`, cutoff, retainBodiesBatch)
 	if err != nil {
 		return 0, false, err
 	}

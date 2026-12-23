@@ -55,6 +55,13 @@ type TrialRequest struct {
 	Input json.RawMessage
 	By    uuid.UUID
 	Event bool
+	// Origin is why it is started, EventID the event the input was read from, Prepare the preparation it is of,
+	// InputAt when the input came, zero – now.
+	Origin, Prepare string
+	EventID         uuid.UUID
+	InputAt         time.Time
+	// files is the digest of the draft it is started on, "" – known when it starts.
+	files string
 }
 
 // Trial is a trial as people read it.
@@ -70,13 +77,17 @@ type Trial struct {
 	State      string          `json:"state"`
 	// Digest is of the files of the draft the trial went on (DraftDigest): another one now means the draft has
 	// changed since. "" for a version, and until the trial starts.
-	Digest     string      `json:"digest,omitempty"`
-	Reason     string      `json:"reason,omitempty"`
-	Detail     string      `json:"detail,omitempty"`
-	Answer     string      `json:"answer,omitempty"`
-	Result     *EvalResult `json:"result,omitempty"`
-	CreatedAt  time.Time   `json:"created_at"`
-	FinishedAt *time.Time  `json:"finished_at,omitempty"`
+	Digest string      `json:"digest,omitempty"`
+	Reason string      `json:"reason,omitempty"`
+	Detail string      `json:"detail,omitempty"`
+	Answer string      `json:"answer,omitempty"`
+	Result *EvalResult `json:"result,omitempty"`
+	// Origin is why it was started (OriginEvent and the rest), EventID the event its input was read from.
+	Origin     string     `json:"origin,omitempty"`
+	EventID    *uuid.UUID `json:"event_id,omitempty"`
+	InputAt    *time.Time `json:"input_at,omitempty"`
+	CreatedAt  time.Time  `json:"created_at"`
+	FinishedAt *time.Time `json:"finished_at,omitempty"`
 }
 
 // ErrTrialNotOwner means the trial is asked by someone else than the one whose accesses it reads with.
@@ -141,9 +152,23 @@ func (e *Engine) StartTrial(ctx context.Context, tx pgx.Tx, r TrialRequest) (uui
 	if e.mask != nil {
 		input = e.mask.In(ctx).JSON(input)
 	}
+	switch {
+	case r.Origin != "":
+	case r.Event:
+		r.Origin = OriginEvent
+	case r.Case != "":
+		r.Origin = OriginCase
+	default:
+		r.Origin = OriginAsked
+	}
+	if r.InputAt.IsZero() {
+		r.InputAt = e.now()
+	}
 	id := uuid.New()
-	if _, err := tx.Exec(ctx, `INSERT INTO trials (id, object_id, version_id, connection, scenario, input, by_account, case_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		id, orNull(r.Object), orNull(r.Version), r.Connection, r.Scenario, input, orNull(r.By), r.Case); err != nil {
+	if _, err := tx.Exec(ctx, `INSERT INTO trials (id, object_id, version_id, connection, scenario, input, by_account, case_id, origin, event_id, prepare_id,
+			input_digest, input_at, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+		id, orNull(r.Object), orNull(r.Version), r.Connection, r.Scenario, input, orNull(r.By), r.Case, r.Origin, orNull(r.EventID), r.Prepare,
+		inputDigest(input), r.InputAt, r.files); err != nil {
 		return uuid.Nil, err
 	}
 	_, err = e.client.InsertTx(ctx, tx, trialArgs{Trial: id, Org: tenant.Org(ctx)}, nil)
@@ -163,8 +188,8 @@ func (e *Engine) GetTrial(ctx context.Context, id uuid.UUID) (Trial, error) {
 	var result []byte
 	var started *time.Time
 	err := e.pool.QueryRow(ctx, `SELECT object_id, version_id, connection, scenario, case_id, input, by_account, digest, state, reason, detail, answer, result,
-			created_at, started_at, finished_at FROM trials WHERE id = $1 AND org_id = charter_org()`, id).
-		Scan(&t.Object, &t.Version, &t.Connection, &t.Scenario, &t.Case, &t.Input, &t.By, &t.Digest, &t.State, &t.Reason, &t.Detail, &t.Answer, &result, &t.CreatedAt, &started, &t.FinishedAt)
+			origin, event_id, input_at, created_at, started_at, finished_at FROM trials WHERE id = $1 AND org_id = charter_org()`, id).
+		Scan(&t.Object, &t.Version, &t.Connection, &t.Scenario, &t.Case, &t.Input, &t.By, &t.Digest, &t.State, &t.Reason, &t.Detail, &t.Answer, &result, &t.Origin, &t.EventID, &t.InputAt, &t.CreatedAt, &started, &t.FinishedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return t, ErrNoTrial
 	}
