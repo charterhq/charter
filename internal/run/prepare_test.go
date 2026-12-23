@@ -413,3 +413,51 @@ func TestPrepareInterrupted(t *testing.T) {
 		t.Fatalf("%+v", v.Preparation)
 	}
 }
+
+// The core that ran a step goes away right after it, or in the middle of it: the next one takes the preparation
+// to its end, a step that is done is not run again.
+func TestPrepareOnAnotherCore(t *testing.T) {
+	for name, atOnce := range map[string]bool{"between the steps": false, "in the middle of a step": true} {
+		t.Run(name, func(t *testing.T) {
+			pool, ctx := newDB(t), tenant.Background()
+			applyPackage(t, pool, "1.0.0", preparePackage())
+			g := newGate()
+			model := &stub.Model{Outputs: []string{says("trigger", "built")}}
+			drv, _, _, _ := stub.Set(model)
+			drv.Model = gatedModel{Model: model, g: g}
+			old := engineOf(t, pool, drv)
+			obj, err := old.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+			if err != nil {
+				t.Fatal(err)
+			}
+			fill(t, old, obj.ID, 0)
+			if _, _, err := old.StartPrepare(ctx, obj.ID, "review", as("alice")); err != nil {
+				t.Fatal(err)
+			}
+			g.came(t)
+			ended := drain(old, atOnce)
+			outputs := []string{says("notes", "fine")}
+			if atOnce {
+				outputs = append([]string{says("trigger", "built")}, outputs...)
+			} else {
+				close(g.out)
+			}
+			drained(t, ended)
+			next := &stub.Model{Outputs: outputs}
+			eng, _, _, _ := startEngine(t, pool, next)
+			v := prepareEnd(t, func() run.ObjectView {
+				v, err := eng.GetObject(ctx, obj.ID)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return v
+			})
+			if v.Preparation.State != run.PrepareReady || v.State["trigger"] != "built" || v.State["notes"] != "fine" || next.CallCount() != len(outputs) {
+				t.Fatalf("%+v %v, the next core asked the model %d times", v.Preparation, v.State, next.CallCount())
+			}
+			if n := count(t, pool, `SELECT count(*) FROM runs WHERE object_id = $1`, obj.ID); n != 2 {
+				t.Fatalf("%d runs", n)
+			}
+		})
+	}
+}
