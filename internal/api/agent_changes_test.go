@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -829,5 +830,59 @@ functions:
 	}
 	if len(got) != 1 {
 		t.Errorf("requests: %v", got)
+	}
+}
+
+// The owner who proved their direct messages with the bot is asked there, with buttons: a press counts when the chat
+// leads whoever pressed to those very messages, whatever name they carry. Without them there are no buttons.
+func TestChangeInDirect(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "approval")
+	ctx := tenant.Background()
+	id := e.event(t, "OPS-1", origin)
+	w, fp := e.wait(t, id)
+	soon(t, "the step to end", func() bool {
+		return e.one(t, `SELECT count(*)::text FROM river_job WHERE kind = 'charter_run_step' AND state = 'running'`) == "0"
+	})
+	if len(e.ch.ApprovalRequests()) != 0 {
+		t.Fatal("buttons without the direct messages of the owner")
+	}
+	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); !errors.Is(err, driver.ErrNotYours) {
+		t.Fatalf("a press in a chat that proves nothing: %v", err)
+	}
+	prove := func(channel string, by uuid.UUID) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, `INSERT INTO connection_places (agent, system, channel, confirmed_by, confirmed_at) VALUES ('sorter', 'chat', $1, $2, now())`, channel, by); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// a channel of a team, and the messages of somebody else: neither tells that the owner presses
+	prove("team", e.alice)
+	prove("dm-bob", e.alice)
+	prove("dm-alice", e.bob)
+	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); !errors.Is(err, driver.ErrNotYours) {
+		t.Fatalf("not proved by the owner: %v", err)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE connection_places SET confirmed_by = $1 WHERE channel = 'dm-alice'`, e.alice); err != nil {
+		t.Fatal(err)
+	}
+	id = e.event(t, "OPS-1", origin)
+	w, fp = e.wait(t, id)
+	soon(t, "the buttons", func() bool { return len(e.ch.ApprovalRequests()) == 1 })
+	r := e.ch.ApprovalRequests()[0]
+	if r.Target.Channel != "dm-alice" || r.WaitID != w || r.Fingerprint != fp || len(r.Identities) != 0 || !strings.Contains(r.Text, "Assign an issue · Tracker · OPS-1") || !strings.Contains(r.Text, `"issue_key": "OPS-1"`) {
+		t.Errorf("asked: %+v", r)
+	}
+	if err := e.s.Engine.Resolve(ctx, w, "bob", fp, true); !errors.Is(err, driver.ErrNotYours) {
+		t.Errorf("somebody else presses: %v", err)
+	}
+	if err := e.s.Engine.Resolve(ctx, w, "bob", fp, false); !errors.Is(err, driver.ErrNotYours) {
+		t.Errorf("somebody else says no: %v", err)
+	}
+	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, text := e.done(t, id); st != "ok" || e.sent() != 1 || e.outcome(t, id) != "done:approval:OPS-1:alice" {
+		t.Errorf("%s %s, %d requests, %s", st, text, e.sent(), e.outcome(t, id))
 	}
 }

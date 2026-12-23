@@ -66,6 +66,8 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 			text = c.cfg.SameApproverText
 		case errors.Is(err, driver.ErrSuspended):
 			text = c.cfg.SuspendedText
+		case errors.Is(err, driver.ErrNotYours):
+			text = c.cfg.NotYoursText
 		default:
 			c.log().Error("mattermost: resolve wait", "wait", waitID, "err", err)
 			http.Error(w, "internal error", http.StatusInternalServerError)

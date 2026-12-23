@@ -13,6 +13,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/draft"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/object"
 )
 
@@ -156,6 +157,11 @@ func (e *PublishError) Error() string {
 		return e.Code + ": " + e.Msg + ": " + strings.Join(e.Problems, "; ")
 	}
 	return e.Code + ": " + e.Msg
+}
+
+// Is makes a refusal of a chat driver.ErrNotYours: the channel tells whoever pressed where to answer.
+func (e *PublishError) Is(target error) bool {
+	return target == driver.ErrNotYours && e.Code == "chat_refused"
 }
 
 // Publication is for whom a package of an object is checked or written.

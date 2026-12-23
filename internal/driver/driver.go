@@ -580,6 +580,8 @@ var (
 	ErrSameApprover = errors.New("approver must differ from initiator")
 	// ErrSuspended means the agent was switched off: the draft is cancelled, nothing is done.
 	ErrSuspended = errors.New("agent is switched off")
+	// ErrNotYours means a chat cannot tell that who pressed may answer: they answer in the interface.
+	ErrNotYours = errors.New("this is answered in the interface")
 )
 
 // ErrNotSent means a tool call never reached the tool: repeating it cannot act twice.

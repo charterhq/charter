@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -419,6 +420,25 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 	if r.Env.Talk || r.Scn.Transition != nil || len(e.drv.Channels) == 0 {
 		return true, nil
 	}
+	what := ch.FunctionTitle
+	for _, v := range []string{ch.Title, ch.Target, ch.RecipientTitle} {
+		if v != "" {
+			what += " · " + v
+		}
+	}
+	text := fmt.Sprintf("**%s**: %s?", r.Agent, what)
+	if e.publicURL != "" {
+		text += " " + strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + r.ID.String()
+	}
+	// the owner proved their own direct messages: the question goes there with buttons, and who presses them is known
+	if own, err := e.ownerDirect(ctx, r.Agent); err != nil {
+		e.log.Warn("the direct messages of the owner not found", "run_id", r.ID, "err", err)
+	} else if own != "" {
+		if err = e.askOwner(ctx, r, draft, own, text); err == nil {
+			return true, nil
+		}
+		e.log.Warn("the owner is not asked in their direct messages", "run_id", r.ID, "err", err)
+	}
 	to := r.Env.Reply
 	if to == nil {
 		if cv, err := ConnectionVersion(ctx, e.pool, r.Agent, r.Connection); err == nil {
@@ -431,19 +451,70 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 	if to == nil {
 		return true, nil
 	}
-	what := ch.FunctionTitle
-	for _, v := range []string{ch.Title, ch.Target, ch.RecipientTitle} {
-		if v != "" {
-			what += " · " + v
-		}
-	}
-	text := fmt.Sprintf("**%s**: %s?", r.Agent, what)
-	if e.publicURL != "" {
-		text += " " + strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + r.ID.String()
-	}
 	if _, err := e.post(ctx, driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
 		Target: *to, Text: text}); err != nil {
 		e.log.Warn("the owner is not told in the channel that a change waits", "run_id", r.ID, "err", err)
 	}
 	return true, nil
+}
+
+// askOwner asks in the direct messages of the owner, as the common bot: only it is in them. The values are those the
+// request is made of, put there by the core.
+func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channel, text string) error {
+	var wait, fp string
+	var action json.RawMessage
+	var deadline time.Time
+	if err := e.pool.QueryRow(ctx, `SELECT w.id::text, d.fingerprint, d.action, w.deadline FROM waits w JOIN drafts d ON d.id = w.draft_id
+		WHERE d.id = $1 AND w.state = 'open'`, draft).Scan(&wait, &fp, &action, &deadline); err != nil {
+		return err
+	}
+	var v any
+	if err := json.Unmarshal(action, &v); err != nil {
+		return err
+	}
+	values, _ := json.MarshalIndent(v, "", "  ")
+	// a value could close the block and draw words of its own over the buttons
+	safe := strings.ReplaceAll(string(values), "`", "'")
+	_, err := e.askApproval(ctx, driver.ApprovalRequest{Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey,
+		Target: driver.Target{Channel: channel}, Text: text + "\n```json\n" + safe + "\n```"}, WaitID: wait, DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline})
+	return err
+}
+
+// ownerDirect is the channel of the direct messages of the bot with the owner of an agent, when they proved it by the
+// code for this agent; "" – they did not. It is asked of the chat anew: a login goes from hand to hand, the direct
+// messages of two do not.
+func (e *Engine) ownerDirect(ctx context.Context, agent string) (string, error) {
+	var login string
+	var proved []string
+	err := e.pool.QueryRow(ctx, `SELECT c.username, array(SELECT p.channel FROM connection_places p
+			WHERE p.agent = a.name AND p.org_id = a.org_id AND p.confirmed_at IS NOT NULL AND p.confirmed_by = a.owner_id)
+		FROM agents a JOIN accounts c ON c.id = a.owner_id WHERE a.name = $1 AND a.org_id = charter_org()`, agent).Scan(&login, &proved)
+	if errors.Is(err, pgx.ErrNoRows) || err == nil && len(proved) == 0 {
+		return "", nil
+	}
+	if err != nil {
+		return "", err
+	}
+	ch, err := e.DirectPlace(ctx, login)
+	if err != nil || !slices.Contains(proved, ch) {
+		return "", err
+	}
+	return ch, nil
+}
+
+// pressedByOwner says whether who pressed a button in the chat is the owner of the agent of a wait: the direct
+// messages of the bot with them are those the owner proved. The account is that of the owner.
+func (e *Engine) pressedByOwner(ctx context.Context, waitID, login string) (uuid.UUID, bool, error) {
+	var agent string
+	var owner uuid.UUID
+	if err := e.pool.QueryRow(ctx, `SELECT a.name, a.owner_id FROM waits w JOIN runs r ON r.id = w.run_id JOIN agents a ON a.name = r.agent AND a.org_id = r.org_id
+		WHERE w.id = $1`, waitID).Scan(&agent, &owner); err != nil {
+		return uuid.Nil, false, err
+	}
+	own, err := e.ownerDirect(ctx, agent)
+	if err != nil || own == "" {
+		return uuid.Nil, false, err
+	}
+	ch, err := e.DirectPlace(ctx, login)
+	return owner, err == nil && ch == own, err
 }

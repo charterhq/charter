@@ -768,14 +768,20 @@ func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, ap
 		if builtin == ActionPublish {
 			return &PublishError{Code: "chat_refused", Msg: "a publication of a package is confirmed in the interface or the API, not in a chat"}
 		}
-		var system bool
-		if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.id = $1 AND d.access_id IS NOT NULL)`,
-			waitID).Scan(&system); err != nil {
-			return err
+	}
+	var system bool
+	if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.id = $1 AND d.access_id IS NOT NULL)`,
+		waitID).Scan(&system); err != nil {
+		return err
+	}
+	if system {
+		// the key is of the owner: a press counts when the chat says that it is them and nobody else
+		owner, theirs, err := e.pressedByOwner(ctx, waitID, by)
+		if err != nil || !theirs {
+			e.log.Warn("a change with the key of an owner is answered in a chat by somebody else", "wait", waitID, "err", err)
+			return &PublishError{Code: "chat_refused", Msg: "a change with the key of the owner is confirmed by them, in the interface or in their direct messages"}
 		}
-		if system {
-			return &PublishError{Code: "chat_refused", Msg: "a change with the key of the owner is confirmed by them in the interface: a chat does not tell who pressed"}
-		}
+		return e.resolve(ctx, waitID, Approver{Name: by, Account: owner}, fingerprint, approve, false, approvedByPerson)
 	}
 	return e.resolve(ctx, waitID, Approver{Name: by}, fingerprint, approve, false, approvedByPerson)
 }
