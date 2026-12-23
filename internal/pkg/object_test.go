@@ -454,6 +454,7 @@ func TestPrepareOfTransition(t *testing.T) {
 	}{
 		"unknown step":   {func(m fstest.MapFS) { replace(m, "agent.yml", "{scenario: classify, label", "{scenario: nope, label") }, `"nope" is not a scenario of this agent`},
 		"foreign repair": {func(m fstest.MapFS) { replace(m, "agent.yml", "repair: classify", "repair: other") }, `repair "other" is not one of the steps`},
+		"once":           {func(m fstest.MapFS) { replace(m, "agent.yml", "label: Checking}", "label: Checking, once: true}") }, "a repair runs again"},
 		"no checks":      {func(m fstest.MapFS) { replace(m, "agent.yml", "checks: object/checks.tmpl, prepare", "prepare") }, "prepare needs checks"},
 		"no steps": {func(m fstest.MapFS) {
 			replace(m, "agent.yml", "steps: [{scenario: classify, label: Checking}], repair: classify", "steps: []")

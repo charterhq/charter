@@ -580,6 +580,9 @@ func checkPrepare(fsys fs.FS, p *Package, tr Transition, at string, ps *Problems
 		}
 		seen[st.Scenario] = true
 	}
+	if slices.ContainsFunc(pr.Steps, func(s run.PrepareStep) bool { return s.Once && s.Scenario == pr.Repair }) {
+		ps.add("agent.yml", "%s: prepare: repair %q runs once: a repair runs again", at, pr.Repair)
+	}
 	if pr.Repair != "" && !seen[pr.Repair] {
 		ps.add("agent.yml", "%s: prepare: repair %q is not one of the steps", at, pr.Repair)
 	}

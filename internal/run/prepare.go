@@ -51,6 +51,9 @@ type PrepareSpec struct {
 type PrepareStep struct {
 	Scenario string `json:"scenario"`
 	Label    string `json:"label"`
+	// Once: a run that ended well is enough, whatever changed after it. A step that asks people questions would
+	// ask new ones after every answer.
+	Once bool `json:"once,omitempty"`
 }
 
 // PrepareMark ties a run to the preparation that started it.
@@ -169,11 +172,16 @@ func (o objectRow) prepared(to string) (TransitionView, bool) {
 }
 
 // nextStep is the first step that never ran, ran before a change of what it reads or before the step it
-// follows; "" when all are done.
+// follows; "" when all are done. A step that runs once is done after its first run and keeps no order.
 func nextStep(p *PrepareSpec, cc checkContext) string {
-	for i, s := range p.Steps {
-		if cc.ran[s.Scenario] == 0 || cc.stale[s.Scenario] || i > 0 && cc.ran[s.Scenario] < cc.ran[p.Steps[i-1].Scenario] {
+	var before int64
+	for _, s := range p.Steps {
+		ran := cc.ran[s.Scenario]
+		if ran == 0 || !s.Once && (cc.stale[s.Scenario] || ran < before) {
 			return s.Scenario
+		}
+		if !s.Once {
+			before = ran
 		}
 	}
 	return ""
@@ -420,17 +428,18 @@ func (e *Engine) changedUnder(ctx context.Context, tx pgx.Tx, o objectRow, chang
 	if err != nil || p == nil || p.State != PrepareRunning || src.RunID != "" && src.RunID == p.RunID {
 		return err // the step itself writes
 	}
-	if tr, ok := o.prepared(p.To); ok && !tr.Prepare.touches(o.Spec.Actions, changed) {
+	if tr, ok := o.prepared(p.To); ok && !tr.Prepare.touches(o.Spec.Actions, p.Step, changed) {
 		return nil
 	}
 	_, err = e.endPreparation(ctx, tx, o.ID, PrepareChanged, src.By, coreActor)
 	return err
 }
 
-// touches says whether a step reads or writes one of the changed paths.
-func (p *PrepareSpec) touches(actions []ObjectAction, changed []string) bool {
+// touches says whether a step reads or writes one of the changed paths; one that runs once matters only while it
+// runs.
+func (p *PrepareSpec) touches(actions []ObjectAction, now string, changed []string) bool {
 	for _, a := range actions {
-		if !slices.ContainsFunc(p.Steps, func(s PrepareStep) bool { return s.Scenario == a.Scenario }) {
+		if !slices.ContainsFunc(p.Steps, func(s PrepareStep) bool { return s.Scenario == a.Scenario && (!s.Once || s.Scenario == now) }) {
 			continue
 		}
 		if len(a.Reads) == 0 {

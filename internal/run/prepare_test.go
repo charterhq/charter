@@ -574,3 +574,52 @@ func TestPrepareInvalidStep(t *testing.T) {
 		t.Fatalf("%+v", v.Preparation)
 	}
 }
+
+// A step that runs once is not repeated after the answers to it, a change of what it reads stops the
+// preparation only while it runs, and its open questions hold the next step.
+func TestPrepareStepOnce(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	p := preparePackage()
+	p.Scenarios["review"] = run.Scenario{Name: "review", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+		OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+		Triggers: []run.Trigger{{Type: run.TriggerObject, Source: "review"}}, Object: &run.ScenarioObject{Label: "Review", Writes: []string{"notes"}}}
+	p.Object.Actions = append(p.Object.Actions, run.ObjectAction{Scenario: "review", Label: "Review", Writes: []string{"notes"}})
+	for i, a := range p.Object.Actions {
+		if a.Scenario == "build" {
+			p.Object.Actions[i].Checks = `{{if eq .state.notes "a question"}}the review asks you something{{end}}`
+		}
+	}
+	c := p.Connections["platform"]
+	c.Scenarios = append(c.Scenarios, "review")
+	p.Connections["platform"] = c
+	pr := p.Object.Transitions[0].Prepare
+	pr.Steps = append([]run.PrepareStep{{Scenario: "review", Label: "Reviewing", Once: true}}, pr.Steps...)
+	applyPackage(t, pool, "1.0.0", p)
+	model := &stub.Model{Outputs: []string{says("notes", "a question"), says("trigger", "built"), says("notes", "fine"), says("trigger", "again"), says("notes", "fine")}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill(t, eng, obj.ID, 0)
+	view := func() run.ObjectView {
+		v, err := eng.GetObject(ctx, obj.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	v := prepare(t, eng, view)
+	if p := v.Preparation; p.State != run.PrepareBlocked || !slices.Equal(p.Problems, []string{"the review asks you something"}) || p.Repaired {
+		t.Fatalf("%+v", p)
+	}
+	edit(t, eng, v, "notes", "answered")
+	edit(t, eng, view(), "work", "better work")
+	if v = prepare(t, eng, view); v.Preparation.State != run.PrepareReady || model.CallCount() != 3 {
+		t.Fatalf("%+v after %d calls", v.Preparation, model.CallCount())
+	}
+	edit(t, eng, v, "work", "other work")
+	if v = prepare(t, eng, view); v.Preparation.State != run.PrepareReady || model.CallCount() != 5 {
+		t.Fatalf("%+v after %d calls", v.Preparation, model.CallCount())
+	}
+}
