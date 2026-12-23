@@ -1,0 +1,117 @@
+---
+// One lesson: the film, its chapters and the same lesson in words. ?t=<seconds> opens the film at a moment.
+import Base from '../../layouts/Base.astro'
+import Nav from '../../components/Nav.astro'
+import Footer from '../../components/Footer.astro'
+import LessonCover from '../../components/LessonCover.astro'
+import { learn, cta } from '../../content/copy'
+import { clock, lessons, type Lesson } from '../../content/lessons'
+import '../../styles/learn.css'
+
+export const getStaticPaths = () => lessons.filter((l) => l.film).map((l) => ({ params: { lesson: l.id }, props: { lesson: l } }))
+
+const { lesson } = Astro.props as { lesson: Lesson }
+const { words, id } = lesson
+const film = lesson.film!
+const chapters = (words.chapters ?? []).map((c, i) => ({ ...c, at: film.chapters[i], picture: film.picture(i) }))
+const page = new URL(`/learn/${id}/`, Astro.site).href
+const about = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'VideoObject',
+    name: words.title,
+    description: words.summary,
+    thumbnailUrl: film.poster,
+    contentUrl: film.video,
+    uploadDate: `${film.published}T00:00:00Z`,
+    duration: `PT${film.seconds}S`,
+    hasPart: chapters.map((c, i) => ({ '@type': 'Clip', name: c.title, startOffset: Math.round(c.at), endOffset: Math.round(chapters[i + 1]?.at ?? film.seconds), url: `${page}?t=${Math.round(c.at)}` })),
+  },
+  {
+    '@context': 'https://schema.org',
+    '@type': 'BreadcrumbList',
+    itemListElement: [
+      { '@type': 'ListItem', position: 1, name: learn.crumb, item: new URL('/learn/', Astro.site).href },
+      { '@type': 'ListItem', position: 2, name: words.title },
+    ],
+  },
+]
+---
+
+<Base title={`${words.title} – Charter`} description={words.summary} image={film.poster} about={about}>
+  <Nav />
+  <main class="learn lesson">
+    <nav class="crumbs" aria-label="Breadcrumbs"><a href="/learn/">{learn.crumb}</a> <span aria-hidden="true">/</span> <span aria-current="page">{words.title}</span></nav>
+    <div class="lesson-film">
+      <video controls playsinline preload="none" poster={film.poster} src={film.video} width="1920" height="1080" aria-label={words.title} data-film></video>
+      <p class="lesson-broken" role="status" hidden>{learn.broken}</p>
+    </div>
+    <div class="lesson-main">
+      <h1>{words.title}</h1>
+      <p class="learn-lead">{words.lead}</p>
+      <ol class="chapters" aria-label={learn.chapters}>
+        {
+          chapters.map((c) => (
+            <li>
+              <a href={`?t=${c.at}`} data-at={c.at}>
+                <img src={c.picture} alt="" width="1280" height="586" loading="lazy" decoding="async" />
+                <span>{c.title}</span>
+                <time>{clock(c.at)}</time>
+              </a>
+            </li>
+          ))
+        }
+      </ol>
+      <article class="lesson-text">
+        <p class="lesson-summary">{words.summary}</p>
+        {
+          chapters.map((c) => (
+            <section>
+              <h2>{c.title}</h2>
+              <p>{c.text}</p>
+              <a class="lesson-shot" href={`?t=${c.at}`} data-at={c.at} aria-label={`${learn.from(clock(c.at))}: ${c.title}`}>
+                <img src={c.picture} alt="" width="1280" height="586" loading="lazy" decoding="async" />
+                <span aria-hidden="true">{learn.from(clock(c.at))}</span>
+              </a>
+            </section>
+          ))
+        }
+        {
+          !!words.links?.length && (
+            <section>
+              <h2>{learn.deeper}</h2>
+              <ul class="lesson-links">{words.links.map((l) => <li><a href={l.href}>{l.label}</a></li>)}</ul>
+            </section>
+          )
+        }
+        <aside class="lesson-try">
+          <div>
+            <h2>{learn.tryIt.title}</h2>
+            <p>{learn.tryIt.text}</p>
+          </div>
+          <a class="btn light big" href={cta.primary.href}>{cta.primary.label}</a>
+        </aside>
+      </article>
+    </div>
+    <aside class="lesson-others">
+      <h2>{learn.others}</h2>
+      <ul>
+        {
+          lessons.filter((l) => l.id !== id).map((l) => (
+            <li>
+              {l.film ? (
+                <a href={`/learn/${l.id}/`}><LessonCover lesson={l} small /><b>{l.words.title}</b></a>
+              ) : (
+                <div><LessonCover lesson={l} small /><b>{l.words.title}</b></div>
+              )}
+            </li>
+          ))
+        }
+      </ul>
+    </aside>
+  </main>
+  <Footer />
+  <script>
+    import '../../scripts/learn'
+  </script>
+</Base>

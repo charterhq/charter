@@ -11,7 +11,7 @@ import { nav } from '../content/copy'
     {nav.brand}
   </a>
   <nav aria-label="Main">
-    {nav.links.map((l) => <a href={l.href}>{l.label}</a>)}
+    {nav.links.map((l) => <a href={l.href} class:list={[l.narrow && 'narrow']}>{l.label}</a>)}
   </nav>
   <a class="btn light" href={nav.cta.href}>{nav.cta.label}</a>
 </header>

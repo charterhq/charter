@@ -11,11 +11,14 @@ interface Props {
   title?: string
   description?: string
   noindex?: boolean
+  // the picture of a link to the page, and what the page is for search engines, besides the product
+  image?: string
+  about?: object[]
 }
 
-const { title = meta.title, description = meta.description, noindex = false } = Astro.props
+const { title = meta.title, description = meta.description, noindex = false, image, about } = Astro.props
 const canonical = new URL(Astro.url.pathname, Astro.site)
-const og = new URL('/og.png', Astro.site)
+const og = new URL(image ?? '/og.png', Astro.site)
 const data = {
   '@context': 'https://schema.org',
   '@type': 'SoftwareApplication',
@@ -50,12 +53,12 @@ const data = {
     <meta property="og:description" content={description} />
     <meta property="og:url" content={canonical} />
     <meta property="og:image" content={og} />
-    <meta property="og:image:width" content="1200" />
-    <meta property="og:image:height" content="630" />
-    <meta property="og:image:alt" content={meta.ogAlt} />
+    {!image && <meta property="og:image:width" content="1200" />}
+    {!image && <meta property="og:image:height" content="630" />}
+    <meta property="og:image:alt" content={image ? title : meta.ogAlt} />
     <meta name="twitter:card" content="summary_large_image" />
     <meta name="twitter:image" content={og} />
-    <script type="application/ld+json" set:html={JSON.stringify(data)} />
+    {(about ?? [data]).map((x) => <script type="application/ld+json" set:html={JSON.stringify(x).replace(/</g, '\\u003c')} />)}
   </head>
   <body>
     <slot />

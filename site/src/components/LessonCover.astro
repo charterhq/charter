@@ -1,0 +1,18 @@
+---
+// The cover of a lesson: its word and the cube of its colour, drawn, so a new lesson needs no picture.
+import Cube from './Cube.astro'
+import { learn } from '../content/copy'
+import { clock, type Lesson } from '../content/lessons'
+
+interface Props {
+  lesson: Lesson
+  small?: boolean
+}
+const { lesson, small = false } = Astro.props
+---
+
+<span class:list={['cover', small && 'small', !lesson.film && 'soon']} style={`--cover: var(--charter-color-cube-${lesson.color})`}>
+  <span class="cover-word" aria-hidden="true">{lesson.words.cover}</span>
+  <Cube color={lesson.color} size={small ? 'sm' : 'xl'} />
+  <span class="cover-tag">{lesson.film ? clock(lesson.film.seconds) : learn.soon}</span>
+</span>

@@ -1009,6 +1009,9 @@ h2 {
 
 @media (max-width: 60rem) {
   .nav nav {
+    margin-right: 0;
+  }
+  .nav nav a:not(.narrow) {
     display: none;
   }
   .nav {

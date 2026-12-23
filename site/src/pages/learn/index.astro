@@ -1,0 +1,52 @@
+---
+// charterhq.io/learn: every lesson.
+import Base from '../../layouts/Base.astro'
+import Nav from '../../components/Nav.astro'
+import Footer from '../../components/Footer.astro'
+import LessonCover from '../../components/LessonCover.astro'
+import { learn } from '../../content/copy'
+import { lessons } from '../../content/lessons'
+import '../../styles/learn.css'
+
+const about = [
+  {
+    '@context': 'https://schema.org',
+    '@type': 'ItemList',
+    name: learn.title,
+    itemListElement: lessons.filter((l) => l.film).map((l, i) => ({ '@type': 'ListItem', position: i + 1, name: l.words.title, url: new URL(`/learn/${l.id}/`, Astro.site).href })),
+  },
+]
+---
+
+<Base title={`${learn.title} – Charter`} description={learn.description} about={about}>
+  <Nav />
+  <main class="learn">
+    <h1>{learn.title}</h1>
+    <p class="learn-lead">{learn.lead}</p>
+    <ul class="lessons">
+      {
+        lessons.map((l) => (
+          <li>
+            {l.film ? (
+              <a href={`/learn/${l.id}/`}>
+                <LessonCover lesson={l} />
+                <h2>{l.words.title}</h2>
+                <p>{l.words.lead}</p>
+              </a>
+            ) : (
+              <div>
+                <LessonCover lesson={l} />
+                <h2>{l.words.title}</h2>
+                <p>{l.words.lead}</p>
+              </div>
+            )}
+          </li>
+        ))
+      }
+    </ul>
+  </main>
+  <Footer />
+  <script>
+    import '../../scripts/learn'
+  </script>
+</Base>
