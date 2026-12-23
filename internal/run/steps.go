@@ -802,7 +802,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			port = trialPort{ScopedTools: port, trials: e.trials, object: r.Env.Object.ID, scope: scope, mask: e.mask.JSON}
 		}
 		if connects {
-			port = connectPort{ScopedTools: port, ask: e.connections(r), scope: scope, mask: e.mask.JSON}
+			port = newConnectPort(port, e.connections(r), scope, e.mask.JSON)
 		}
 		if links {
 			port = newLinkPort(port, e.linkReader(r), scope, e.mask.JSON)

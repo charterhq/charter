@@ -141,7 +141,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if req.ToolPort == nil {
 			req.ToolPort = noTools{}
 		}
-		req.ToolPort = connectPort{ScopedTools: req.ToolPort, ask: fixedConnect(opts.Connect), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
+		req.ToolPort = newConnectPort(req.ToolPort, fixedConnect(opts.Connect), driver.ToolScope{Reads: read}, e.mask.JSON)
 		req.Tools = append(slices.Clone(req.Tools), BuiltinConnect)
 	}
 	if len(opts.Links) > 0 && slices.Contains(scn.Tools, BuiltinLinks) {
@@ -169,6 +169,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	defer func() { res.Called = called.names() }()
 	for res.Attempts < maxAnswers {
 		res.Attempts++
+		called.attempt()
 		out, err := e.drv.Model.Run(ctx, req)
 		if err != nil {
 			return res, err
@@ -452,10 +453,19 @@ type calledPort struct {
 	driver.ScopedTools
 	mu    sync.Mutex
 	tools []string
+	calls bool // the attempt has made a call
+}
+
+// attempt begins a new answer: what the last one was stopped for does not keep the tools from it.
+func (p *calledPort) attempt() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.calls = false
 }
 
 func (p *calledPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
 	p.mu.Lock()
+	p.calls = true
 	if !slices.Contains(p.tools, tool) {
 		p.tools = append(p.tools, tool)
 	}
@@ -465,8 +475,9 @@ func (p *calledPort) Call(ctx context.Context, tool string, args json.RawMessage
 
 // AnswerNow is of the port under it.
 func (p *calledPort) AnswerNow() bool {
-	n, ok := p.ScopedTools.(driver.AnswerNow)
-	return ok && n.AnswerNow()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.calls && answerNow(p.ScopedTools)
 }
 
 func (p *calledPort) names() []string {

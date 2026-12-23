@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/google/uuid"
 
@@ -108,6 +109,55 @@ type connectPort struct {
 	// scope keeps the answer with the other answers of the run, mask masks the arguments
 	scope driver.ToolScope
 	mask  func(json.RawMessage) json.RawMessage
+	had   *hadConnections
+}
+
+func newConnectPort(under driver.ScopedTools, ask func(context.Context, connectAsk) (any, error), scope driver.ToolScope, mask func(json.RawMessage) json.RawMessage) connectPort {
+	return connectPort{ScopedTools: under, ask: ask, scope: scope, mask: mask, had: &hadConnections{answers: map[string]string{}, asked: map[string]bool{}}}
+}
+
+// hadConnections is what the model asked and was told in one attempt. Some models ask again and again, in other
+// words each time, until the steps run out; a call costs them as much as an answer.
+type hadConnections struct {
+	mu      sync.Mutex
+	answers map[string]string // the last answer by the connection
+	asked   map[string]bool   // what was wanted of it
+	mine    bool              // the last call was of ConnectTool
+	round   bool              // and told nothing new
+}
+
+// again says whether the call asks for what the model has: the same connection, nothing more of it, the same state.
+// note and when are words for the person, a call that changes them alone is the same call.
+func (h *hadConnections) again(in connectAsk, answer string) bool {
+	of := in.Kind + "\x1f" + in.Name
+	var fns []string
+	for _, f := range in.Functions {
+		fns = append(fns, strings.TrimPrefix(f.Name, in.Name+".")+"="+f.Mode)
+	}
+	slices.Sort(fns)
+	want := of + "\x1f" + in.Scenario + "\x1f" + strings.Join(fns, ",")
+	last, told := h.answers[of]
+	same := told && last == answer && (len(fns) == 0 || h.asked[want])
+	h.answers[of], h.asked[want] = answer, true
+	return same
+}
+
+const askedConnection = "You asked this already in this turn and nothing has changed: it changes only when the person acts. Do not call again, answer the person now."
+
+// AnswerNow (driver.AnswerNow): the last call asked for what the model had been told.
+func (p connectPort) AnswerNow() bool {
+	p.had.mu.Lock()
+	defer p.had.mu.Unlock()
+	if p.had.mine {
+		return p.had.round
+	}
+	return answerNow(p.ScopedTools)
+}
+
+// answerNow asks the port under another one.
+func answerNow(p driver.ScopedTools) bool {
+	n, ok := p.(driver.AnswerNow)
+	return ok && n.AnswerNow()
 }
 
 func (p connectPort) List(ctx context.Context) (driver.ToolList, error) {
@@ -120,6 +170,9 @@ func (p connectPort) List(ctx context.Context) (driver.ToolList, error) {
 }
 
 func (p connectPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	p.had.mu.Lock()
+	p.had.mine, p.had.round = tool == ConnectTool, false
+	p.had.mu.Unlock()
 	if tool != ConnectTool {
 		return p.ScopedTools.Call(ctx, tool, args)
 	}
@@ -137,6 +190,19 @@ func (p connectPort) Call(ctx context.Context, tool string, args json.RawMessage
 		return nil, err
 	}
 	res, err := json.Marshal(out)
+	if err != nil {
+		return nil, err
+	}
+	p.had.mu.Lock()
+	if p.had.round = p.had.again(in, string(res)); p.had.round {
+		// the state is told once more: an earlier attempt may have been the one that heard it
+		var told map[string]any
+		if json.Unmarshal(res, &told) == nil && told != nil {
+			told["next"] = askedConnection
+			res, err = json.Marshal(told)
+		}
+	}
+	p.had.mu.Unlock()
 	if err != nil || p.scope.Reads == nil {
 		return res, err
 	}

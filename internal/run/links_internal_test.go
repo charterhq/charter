@@ -67,11 +67,12 @@ func TestFixedLinks(t *testing.T) {
 	if p.AnswerNow() {
 		t.Error("the first call ends the calls")
 	}
-	again, err := p.Call(context.Background(), LinksTool, json.RawMessage(`{"urls":["https://a.example/1#x","https://a.example/2"]}`))
+	called := &calledPort{ScopedTools: p}
+	again, err := called.Call(context.Background(), LinksTool, json.RawMessage(`{"urls":["https://a.example/1#x","https://a.example/2"]}`))
 	if s := string(again); err != nil || strings.Contains(s, `"text"`) || !strings.Contains(s, `"state":"read"`) || !strings.Contains(s, `"reason":"gone"`) || !strings.Contains(s, "answer the person now") {
 		t.Errorf("asked again: %s %v", s, err)
 	}
-	if called := (&calledPort{ScopedTools: p}); !p.AnswerNow() || !called.AnswerNow() {
+	if !p.AnswerNow() || !called.AnswerNow() {
 		t.Error("a model that goes round is offered the tools")
 	}
 	for _, bad := range []string{`{}`, `{"urls":["a","b"],"offset":3}`, `{"urls":["1","2","3","4","5","6","7","8","9","10","11"]}`} {

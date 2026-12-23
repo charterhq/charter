@@ -147,7 +147,8 @@ type linkBudget struct {
 	mu    sync.Mutex
 	left  int
 	asked map[string]linkItem
-	round bool
+	mine  bool // the last call was of LinksTool
+	round bool // and asked only for what it had been answered
 }
 
 func newLinkPort(under driver.ScopedTools, read linkRead, scope driver.ToolScope, mask func(json.RawMessage) json.RawMessage) linkPort {
@@ -158,7 +159,10 @@ func newLinkPort(under driver.ScopedTools, read linkRead, scope driver.ToolScope
 func (p linkPort) AnswerNow() bool {
 	p.spent.mu.Lock()
 	defer p.spent.mu.Unlock()
-	return p.spent.round
+	if p.spent.mine {
+		return p.spent.round
+	}
+	return answerNow(p.ScopedTools)
 }
 
 func (p linkPort) List(ctx context.Context) (driver.ToolList, error) {
@@ -171,6 +175,9 @@ func (p linkPort) List(ctx context.Context) (driver.ToolList, error) {
 }
 
 func (p linkPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	p.spent.mu.Lock()
+	p.spent.mine, p.spent.round = tool == LinksTool, false
+	p.spent.mu.Unlock()
 	if tool != LinksTool {
 		return p.ScopedTools.Call(ctx, tool, args)
 	}
