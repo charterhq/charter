@@ -77,7 +77,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
   const list = w?.tr.notes ?? [];
   const title = w?.running ? (p?.repairing ? t.repairing : t.running) : end ? t[end] : "";
   const why =
-    end === "blocked" ? p?.problems?.join("; ") : end === "failed" ? p?.reason : end === "stopped" ? (p?.reason === "changed" ? t.changed : t.interrupted) : undefined;
+    end === "blocked" ? p?.problems?.join("; ") : end === "failed" ? (p?.reason === "invalid" ? t.invalid : t.error) : end === "stopped" ? (p?.reason === "changed" ? t.changed : t.interrupted) : undefined;
   return (
     <Collapse open={open}>
       {/* nothing is left behind a closed card for a screen reader to find */}
@@ -104,6 +104,11 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             ) : (
               <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
                 {why ?? t.readyText}
+                {end === "failed" && p?.detail && (
+                  <button type="button" aria-expanded={notes} aria-controls={listId} onClick={() => setNotes(!notes)} className="ml-1.5 underline underline-offset-2 hover:text-foreground">
+                    {t.details}
+                  </button>
+                )}
                 {end === "blocked" && p?.restored ? ` ${t.restored}` : ""}
               </p>
             )}
@@ -122,6 +127,11 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             )
           )}
         </div>
+        {end === "failed" && p?.detail && (
+          <Collapse open={notes} id={listId}>
+            <p className="max-h-48 overflow-y-auto border-t px-4 py-3 font-mono text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{p.detail}</p>
+          </Collapse>
+        )}
         {end === "ready" && list.length > 0 && (
           <div className="border-t">
             <button

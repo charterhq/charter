@@ -184,7 +184,7 @@ export type Transition = { from: string; to: string; requires?: string; approver
 // What the core runs before a transition on one command, one step after another; notes of the transition are
 // what could be better and holds nothing.
 export type PrepareSpec = { label: string; steps: { scenario: string; label: string }[]; repair?: string };
-// The latest preparation. reason: changed, interrupted, or what a step failed with; problems: what holds the transition.
+// The latest preparation. reason: changed, interrupted, invalid or error, detail: what the step failed with; problems: what holds the transition.
 export type Preparation = {
   id: string;
   to: string;
@@ -194,6 +194,7 @@ export type Preparation = {
   repaired?: boolean;
   restored?: boolean;
   reason?: string;
+  detail?: string;
   problems?: string[];
   // the revision of the object it speaks of
   rev: number;
