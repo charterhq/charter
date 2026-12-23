@@ -5,7 +5,7 @@ import { Collapse } from "../blocks/Collapse";
 import { Shimmer } from "../blocks/Shimmer";
 import { useT } from "@/i18n";
 import type { Preparation, Transition } from "@/lib/api";
-import { startPrepare, stopPrepare, type Draft } from "@/lib/store";
+import { say, startPrepare, stopPrepare, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // The preparation of a transition (spec 031): the core runs the steps of the package one after another, the
@@ -65,8 +65,10 @@ export const shown = (d: Draft) => !!wayOf(d)?.running || !!outcome(d);
 // PrepareCard stands over the prompt box: the steps while it goes, then what came of it. act – the panel with
 // the button of the transition is closed, so the card has it.
 export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
-  const t = useT().prepare;
+  const all = useT();
+  const t = all.prepare;
   const w = wayOf(d);
+  const room = d.rooms.find((r) => r.id === d.room);
   const end = outcome(d);
   const open = !!w && (w.running || !!end);
   const [notes, setNotes] = useState(false);
@@ -82,7 +84,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
     <Collapse open={open}>
       {/* nothing is left behind a closed card for a screen reader to find */}
       {open && <section aria-label={w?.tr.prepare?.label} className="mx-auto mb-4 w-full max-w-[680px] overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]">
-        <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
+        <div className={cn("flex min-h-[58px] items-center gap-3 px-4 py-2.5", end === "blocked" && "max-sm:flex-wrap")}>
           {w?.running ? (
             <LoaderCircle size={18} className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
           ) : end === "ready" ? (
@@ -90,7 +92,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
           ) : (
             <CircleAlert size={18} className={cn("shrink-0", end === "stopped" ? "text-muted-foreground" : "text-destructive")} aria-hidden />
           )}
-          <div className="min-w-0 flex-1" role="status">
+          <div className={cn("min-w-0 flex-1", end === "blocked" && "max-sm:basis-[calc(100%-40px)]")} role="status">
             <h4 className="text-[14px] font-medium [overflow-wrap:anywhere]">{w?.running ? <Shimmer active>{title}</Shimmer> : title}</h4>
             {w?.running ? (
               <ol className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
@@ -121,9 +123,17 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             move
           ) : (
             end && (
-              <Button size="sm" variant="secondary" disabled={!!d.preparing} onClick={() => void startPrepare(w!.tr.to)}>
-                <RotateCcw size={13} aria-hidden /> {t.again}
+              <span className={cn("flex shrink-0 items-center gap-2", end === "blocked" && "max-sm:w-full max-sm:pl-[30px]")}>
+              {/* what holds it is for the conversation: the builder goes through it with the person */}
+              {end === "blocked" && room && !d.reading && (
+                <Button size="sm" disabled={room.running} onClick={() => void say(room.id, all.start.ask(w!.tr.prepare!.label))}>
+                  {all.start.askAction}
+                </Button>
+              )}
+              <Button size="sm" variant="secondary" aria-label={t.again} disabled={!!d.preparing} onClick={() => void startPrepare(w!.tr.to)}>
+                <RotateCcw size={13} aria-hidden /> {end === "blocked" && room ? null : t.again}
               </Button>
+              </span>
             )
           )}
         </div>

@@ -114,7 +114,7 @@ func TestBuilderExample(t *testing.T) {
 		if v.ID != "readiness" && v.ID != "design" {
 			continue
 		}
-		want := map[string]string{"readiness": "the design critic has not run", "design": "launch pager is not in this installation (counted from the catalog)"}[v.ID]
+		want := map[string]string{"readiness": "the design is not reviewed yet", "design": "launch pager is not in this installation (counted from the catalog)"}[v.ID]
 		if !strings.Contains(v.Text, want) {
 			t.Errorf("view %s lacks %q:\n%s", v.ID, want, v.Text)
 		}
@@ -126,9 +126,13 @@ func TestBuilderExample(t *testing.T) {
 				t.Errorf("checks of %s: %s", a.Scenario, p)
 			}
 		}
-		if a.Scenario == "describe" {
-			// the experts, the gaps the catalog shows and the empty sections of the brief are counted by code
-			for _, want := range []string{`run "Design critic" first`, "input i1: launch pager is not in this installation",
+		if a.Scenario == "critique" && slices.Contains(a.Problems, "the design is not reviewed yet") {
+			t.Errorf("the review waits for itself: %q", a.Problems)
+		}
+		if a.Scenario == "describe" || a.Scenario == "critique" {
+			// the gaps the catalog shows and the empty sections of the brief are counted by code, and hold the
+			// review already: the person learns of them before it
+			for _, want := range []string{"input i1: launch pager is not in this installation",
 				"input i2: receiver fax of message is not in this installation", "the brief section trigger is empty and no open question says why"} {
 				if !slices.Contains(a.Problems, want) {
 					t.Errorf("describe problems lack %q: %q", want, a.Problems)

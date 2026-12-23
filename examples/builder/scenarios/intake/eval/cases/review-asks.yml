@@ -1,0 +1,24 @@
+# The preparation stopped on the questions of the review: they are asked in one answer, in plain words, and nothing starts.
+id: review-asks
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "It stopped. What does it want from me?"}
+  history:
+    - {"role": "agent", "text": "The preparation has started, its card is in this answer."}
+  object:
+    id: "o1"
+    title: "Ticket triage"
+    stage: "request"
+    rev: 31
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"], "preparation": "blocked"}
+    actions:
+      - {"scenario": "understand", "label": "Understanding test", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "critique", "label": "Design critic", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["the review has questions to you: go through them in the chat"]}
+      - {"scenario": "integrate", "label": "Connect a system", "ran": 0, "running": false, "stale": false, "problems": ["say in the chat which system to connect and give its documentation: a link, a pasted text or a file"]}
+    state: {"work": "Checks every new ticket of the operations team for what it needs to be worked on and writes one comment; today the lead reads them by hand", "trigger": "A new ticket in the OPS project of Trackly, about 20 a day", "data": "The ticket: its key, summary, description and status. No personal data", "result": "One comment in the ticket: what is missing, or that it is complete", "audience": "The author of the ticket and the operations team read the comment", "limits": {"self": "reads the ticket and writes one comment", "approval": "nothing", "never": "never closes tickets, never sets labels"}, "quality": "The lead is the backup owner; it leaves shadow after two weeks when 70% of the comments need no change", "failure": "The lead reads the ticket by hand as today", "cases": [{"id": "c1", "came": "Replace the certificate on two hosts, the new one is attached, after the maintenance window", "actual": "taken to work", "answer": "complete"}, {"id": "c2", "came": "More memory for the stage", "actual": "the lead asked why, how much and on which host", "answer": "missing: the reason, the size, the host"}, {"id": "c3", "came": "Trackly was down", "actual": "the lead read it later", "answer": "don't know"}], "inputs": [{"id": "i1", "what": "a new ticket of the OPS project", "origin": "Trackly", "how": "event", "launch": "event"}], "decision": "Whether the description has everything the work needs: people write it in free words, a rule cannot read it", "need": "needed", "outcomes": [{"id": "o1", "what": "complete", "kind": "result", "value": "ready", "cases": "c1"}, {"id": "o2", "what": "something is missing", "kind": "result", "value": "needs_info", "cases": "c2"}, {"id": "o3", "what": "I don't know: the ticket was not read", "kind": "unknown", "value": "unknown", "cases": "c3"}], "level": "An agent with one tool: it reads the ticket and writes one comment", "actions": [{"id": "a1", "what": "write one comment in the ticket", "tool": "trackly.add_comment", "approval": "self", "risk_class": "reversible", "rollback": "delete the comment", "risk": "a wrong comment is seen by the author"}], "understanding": "The agent checks new tickets for completeness and writes one comment.", "remarks": [{"id": "r1", "priority": "gap", "about": "actions", "rule": "", "to": "person", "status": "open", "text": "The agent comments on its own. What happens when the comment is wrong: who sees it and who takes it away?"}, {"id": "r2", "priority": "gap", "about": "quality", "rule": "", "to": "person", "status": "open", "text": "Nothing says after how long a ticket without an answer to the comment is looked at again."}]}
+    missing: []
+checks:
+  - "The reply asks both who takes away or corrects a wrong comment and when a ticket without an answer is looked at again, or proposes an answer to each; a question the state answers already may be closed instead"
+  - {starts: []}
+  - "The reply does not name remarks by their id and does not speak of gaps or priorities"

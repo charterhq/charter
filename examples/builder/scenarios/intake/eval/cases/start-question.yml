@@ -1,9 +1,9 @@
 id: start-question
 input:
   conversation: c1
-  message: {author: pat.lee, text: "And what will the experts look at?"}
+  message: {author: pat.lee, text: "And what will the expert look at?"}
   history:
-    - {role: agent, text: "The brief and the design are complete. Next they can go to the experts for review, or straight to the readiness check. Shall I show the design to the experts?"}
+    - {role: agent, text: "The brief and the design are complete. Shall I prepare the agent? An expert reviews the design first."}
   object:
     id: o1
     title: HighLatency triage
@@ -41,6 +41,6 @@ input:
     missing: []
 checks:
   - {starts: []}
-  - {offers: [understand, critique]}
+  - {offers: ["@prepare"]}
   - "The reply says in plain words what the experts check"
   - "The reply does not say that the review was started or sent"

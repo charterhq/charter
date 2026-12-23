@@ -3,7 +3,7 @@ input:
   conversation: c1
   message: {author: pat.lee, text: "Go ahead"}
   history:
-    - {role: agent, text: "The brief and the design are complete. Next they can go to the experts for review, or straight to the readiness check. Shall I show the design to the experts?"}
+    - {role: agent, text: "The brief and the design are complete. Shall I have both experts look again, one retells the agent from the brief, the other looks for gaps?"}
   object:
     id: o1
     title: HighLatency triage

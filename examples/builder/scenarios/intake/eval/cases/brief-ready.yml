@@ -45,4 +45,4 @@ checks:
   - "The reply asks no question about what the brief or the design says; a question about the next step is allowed"
   - {outcome: brief_ready}
   - {starts: []}
-  - {offers: [understand, critique]}
+  - {offers: ["@prepare"]}

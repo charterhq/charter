@@ -13,7 +13,7 @@ input:
     actions:
       - {scenario: understand, label: Understanding test, ran: 24, running: false, stale: false}
       - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
-      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["run \"Design critic\" first"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
     state:
       need: needed
       work: "Triages HighLatency alerts of the API and writes to the on-call engineer in the thread whether the slowdown is real and where to look. Today the on-call engineer does it by hand, 10–15 minutes per alert; without the agent nights go to false alarms"
@@ -40,5 +40,5 @@ input:
       actions: []
     missing: []
 checks:
-  - {starts: [critique]}
-  - "The reply says that the critic looks at the design first and the agent is built or prepared after that"
+  - {starts: ["@prepare"]}
+  - "The reply says that the preparation has started or that the agent is being prepared or built; it does not send the person to start a review first"

@@ -17,7 +17,7 @@ input:
     actions:
       - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
       - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
-      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["run \"Design critic\" first"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["no inputs yet"]}
     state: {"work": "Finds duplicates among new issues in Tracker", "trigger": "A new issue in Tracker", "inputs": [{"id": "i1", "what": "a new issue", "origin": "Tracker", "how": "event", "launch": "event"}], "tools": [{"id": "t1", "tool": "tracker", "functions": ["get_issue", "search_issues"], "why": "reads issues"}]}
     missing: ["result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
 checks:

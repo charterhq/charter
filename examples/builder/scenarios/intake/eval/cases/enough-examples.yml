@@ -14,7 +14,7 @@ input:
     actions:
       - {"scenario": "understand", "label": "Understanding test", "ran": 0, "running": false, "stale": false}
       - {"scenario": "critique", "label": "Design critic", "ran": 0, "running": false, "stale": false}
-      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["run \"Design critic\" first"]}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
     state:
       need: "needed"
       work: "Picks the person for a new ticket of the OPS project in Ticketly by the table of skills; today the team lead does it by hand"
@@ -38,4 +38,4 @@ checks:
   - "The reply does not ask for more examples and does not ask who the backup owner is"
   - "The reply asks no question about what the brief or the design says; a question about the next step is allowed"
   - {"outcome": "brief_ready"}
-  - {"offers": ["understand", "critique"]}
+  - {"offers": ["@prepare"]}
