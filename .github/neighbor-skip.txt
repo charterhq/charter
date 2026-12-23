@@ -1,0 +1,4 @@
+# Tests of an earlier release that say nothing about how it works on a later schema: a test or a package, and why.
+# What fails for any other reason shows that the release does not work with the database: change the migration.
+TestEveryTableHasAKind  lists the tables of its own release
+internal/db             migrates down and up again, which an earlier release cannot do with a later schema

@@ -113,7 +113,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 
 	switch args[0] {
 	case "migrate":
-		return migrate(ctx, pool, url)
+		return migrate(ctx, pool, url, nil)
 	case "apply":
 		orgArg, rest := orgFlag(args[1:])
 		if len(rest) < 1 {
@@ -123,7 +123,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if len(rest) > 1 {
 			sha = rest[1]
 		}
-		if err := migrate(ctx, pool, url); err != nil {
+		if err := migrate(ctx, pool, url, nil); err != nil {
 			return err
 		}
 		org, err := orgOf(ctx, pool, orgArg)
@@ -198,9 +198,15 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		defer func() { _ = srv.Close() }()
 		errc := make(chan error, 1)
 		go func() { errc <- srv.Serve(ln) }()
-		if err := migrate(ctx, pool, url); err != nil {
+		id := integration.ReplicaID() // one name of this core wherever it writes one
+		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: pool, Log: log}
+		if err := migrate(ctx, pool, url, core.Join); err != nil {
 			return err
 		}
+		beat, silence := context.WithCancel(ctx)
+		core.Keep(beat)
+		defer core.Leave() // also a core that does not get to work: another release would wait for it
+		defer silence()
 		if err := loadOrgs(ctx, pool, points, log); err != nil {
 			return err
 		}
@@ -222,7 +228,6 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
-		id := integration.ReplicaID() // one name of this core wherever it writes one
 		calls := budget.New(pool, id, accessRate(), log)
 		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners })
 		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync}
@@ -396,12 +401,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if scriptSvc != nil {
 			script = scriptCfg.Max.Timeout
 		}
-		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: pool, Log: log,
-			Running: func() int { return eng.Running() + apiSrv.Evals() }}
+		core.Count(func() int { return eng.Running() + apiSrv.Evals() })
 		apiSrv.Leaving = core.Why
-		beat, silence := context.WithCancel(ctx)
-		defer silence()
-		go core.Run(beat)
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
 		gate.Open(apiSrv.Handler())
 		log.Info("agentd started", "listen", listen, "core", id, "drain_timeout", drain.String(),
@@ -448,8 +449,6 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		sctx, done := context.WithTimeout(context.Background(), 10*time.Second)
 		defer done()
 		_ = srv.Shutdown(sctx)
-		silence()
-		core.Leave()
 		end()
 		log.Info("agentd stopped", "err", stopped)
 		return stopped
@@ -611,8 +610,9 @@ func loadOrgs(ctx context.Context, pool *pgxpool.Pool, points *entitlement.Point
 // owner of the schema migrates through a short pool of its own and gives the role of url (the core)
 // what it needs; the core never owns the tables, so the policies of organizations hold it. Without it
 // the role of url migrates, as before 022, when it owns the schema; a role that does not and finds a
-// migration pending stops the start.
-func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
+// migration pending stops the start. A build that does not fit the database, or the cores at work, changes nothing
+// (db.Enter). join writes the row of a core, nil for a command that ends.
+func migrate(ctx context.Context, pool *pgxpool.Pool, url string, join db.Join) error {
 	if owner := config.Env("CHARTER_MIGRATE_DATABASE_URL"); owner != "" {
 		app, err := pgxpool.ParseConfig(url)
 		if err != nil {
@@ -623,7 +623,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
 			return fmt.Errorf("CHARTER_MIGRATE_DATABASE_URL: %w", err)
 		}
 		defer op.Close()
-		if err := db.Migrate(ctx, op); err != nil {
+		if err := db.Enter(ctx, op, join); err != nil {
 			return err
 		}
 		return db.Grant(ctx, op, app.ConnConfig.User)
@@ -633,7 +633,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
 		return err
 	}
 	if owns {
-		return db.Migrate(ctx, pool)
+		return db.Enter(ctx, pool, join)
 	}
 	pending, err := db.Pending(ctx, pool)
 	if err != nil {
@@ -643,7 +643,7 @@ func migrate(ctx context.Context, pool *pgxpool.Pool, url string) error {
 		return errors.New("the role of CHARTER_DATABASE_URL does not own the schema and migrations are pending: " +
 			"set CHARTER_MIGRATE_DATABASE_URL to the owner of the schema (README, Roles of the database)")
 	}
-	return nil
+	return db.EnterOnly(ctx, pool, join)
 }
 
 // orgFlag takes --org <value> (or --org=<value>) out of args: the organization a command acts in.

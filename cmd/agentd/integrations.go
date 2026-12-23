@@ -48,7 +48,7 @@ func integrationsApply(ctx context.Context, log *slog.Logger, masker *secret.Set
 	if !opt.DryRun && opt.Expect == "" && !opt.OnlyIfEmpty {
 		_, _ = fmt.Fprintln(errw, "warning: no --expect: a stale file rolls the registry back (pass --expect from a dry run of the same commit, or --only-if-empty)")
 	}
-	if err := migrate(ctx, pool, pool.Config().ConnString()); err != nil {
+	if err := migrate(ctx, pool, pool.Config().ConnString(), nil); err != nil {
 		return err
 	}
 	store, _, err := secretStore(pool, masker, log)

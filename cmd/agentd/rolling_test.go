@@ -84,15 +84,26 @@ type coreProcess struct {
 }
 
 func (c *coreProcess) ready() bool {
-	resp, err := (&http.Client{Timeout: time.Second}).Get(c.url + "/readyz")
+	return c.answers("/readyz") == http.StatusOK
+}
+
+// answers is the status of the core at path, 0 when it does not answer.
+func (c *coreProcess) answers(path string) int {
+	resp, err := (&http.Client{Timeout: time.Second}).Get(c.url + path)
 	if err != nil {
-		return false
+		return 0
 	}
 	_ = resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	return resp.StatusCode
 }
 
 func startCore(t *testing.T, bin string, env ...string) *coreProcess {
+	t.Helper()
+	return startCoreAt(t, "/readyz", bin, env...)
+}
+
+// startCoreAt waits for the core to answer 200 at path.
+func startCoreAt(t *testing.T, path, bin string, env ...string) *coreProcess {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -111,7 +122,7 @@ func startCore(t *testing.T, bin string, env ...string) *coreProcess {
 	}
 	go func() { c.done <- c.cmd.Wait() }()
 	t.Cleanup(func() { _ = c.cmd.Process.Kill() })
-	for deadline := time.Now().Add(30 * time.Second); !c.ready(); time.Sleep(50 * time.Millisecond) {
+	for deadline := time.Now().Add(30 * time.Second); c.answers(path) != http.StatusOK; time.Sleep(50 * time.Millisecond) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the core does not start:\n%s", c.text())
 		}

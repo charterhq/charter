@@ -17,9 +17,10 @@ import (
 func TestCore(t *testing.T) {
 	pool := testdb.New(t)
 	ctx := tenant.Background()
-	c := &replica.Core{ID: "one", Version: "1.0.0", Schema: migrations.Last(), Pool: pool, Log: slog.New(slog.DiscardHandler), Running: func() int { return 2 }}
+	c := &replica.Core{ID: "one", Version: "1.0.0", Schema: migrations.Last(), Pool: pool, Log: slog.New(slog.DiscardHandler)}
+	c.Count(func() int { return 2 })
 	run, stop := context.WithCancel(ctx)
-	go c.Run(run)
+	c.Keep(run)
 	list := func() []replica.View {
 		t.Helper()
 		l, err := replica.List(ctx, pool)

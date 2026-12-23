@@ -35,7 +35,12 @@ func New(t *testing.T) *pgxpool.Pool {
 	return app
 }
 
-const asOwner = "CHARTER_TEST_AS_OWNER"
+const (
+	asOwner = "CHARTER_TEST_AS_OWNER"
+	// templateDB names a database to copy instead of migrating: the tests of an earlier release work so on the
+	// schema of this one (.github/neighbor.sh, which puts this file into the tree of that release).
+	templateDB = "CHARTER_TEST_TEMPLATE_DB"
+)
 
 // AsOwner makes New give the pool of the owner of the schema, which the policies do not hold (a
 // superuser): a test of isolation run so proves the conditions of the queries themselves, the first
@@ -60,7 +65,12 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 		t.Fatal(err)
 	}
 	name := fmt.Sprintf("charter_test_%d", rand.Uint64())
-	if _, err := admin.Exec(ctx, "CREATE DATABASE "+name); err != nil {
+	template := os.Getenv(templateDB)
+	create := "CREATE DATABASE " + name
+	if template != "" {
+		create += " TEMPLATE " + template
+	}
+	if _, err := admin.Exec(ctx, create); err != nil {
 		t.Fatal(err)
 	}
 	u, err := url.Parse(base)
@@ -81,8 +91,10 @@ func NewOwned(t *testing.T) (app, owner *pgxpool.Pool) {
 		_, _ = admin.Exec(tenant.Background(), "DROP DATABASE "+name+" WITH (FORCE)")
 		admin.Close()
 	})
-	if err := db.Migrate(ctx, owner); err != nil {
-		t.Fatal(err)
+	if template == "" { // else the schema is of another release, as it is
+		if err := db.Migrate(ctx, owner); err != nil {
+			t.Fatal(err)
+		}
 	}
 	if err := db.Grant(ctx, owner, AppRole); err != nil {
 		t.Fatal(err)

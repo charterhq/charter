@@ -4,6 +4,7 @@ package replica
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/tenant"
@@ -39,18 +41,33 @@ type Core struct {
 	Schema int64
 	Pool   *pgxpool.Pool
 	Log    *slog.Logger
-	// Running is how much work the core has begun and not finished.
-	Running func() int
 
-	writes sync.WaitGroup // what may still write the row
-	mu     sync.Mutex
-	until  time.Time // when the core stops waiting for its work; zero while it takes work
+	writes  sync.WaitGroup // what may still write the row
+	mu      sync.Mutex
+	running func() int // nil while the core starts
+	until   time.Time  // when the core stops waiting for its work; zero while it takes work
 }
 
-// Run writes the row now and every Beat until ctx ends.
-func (c *Core) Run(ctx context.Context) {
-	c.writes.Add(1)
-	defer c.writes.Done()
+// Count says how much work the core has begun and not finished, from now on.
+func (c *Core) Count(running func() int) {
+	c.mu.Lock()
+	c.running = running
+	c.mu.Unlock()
+}
+
+// Join writes the row for the first time, with the connection that holds the lock of the schema (db.Enter): a
+// release that removes what this core uses sees it from now on. Keep goes on from there.
+func (c *Core) Join(ctx context.Context, conn *pgx.Conn) error {
+	if err := c.put(ctx, conn); err != nil {
+		return fmt.Errorf("write the row of this core: %w", err)
+	}
+	return nil
+}
+
+// Keep writes the row now and every Beat until ctx ends.
+func (c *Core) Keep(ctx context.Context) { c.writes.Go(func() { c.keep(ctx) }) }
+
+func (c *Core) keep(ctx context.Context) {
 	t := time.NewTicker(Beat)
 	defer t.Stop()
 	for {
@@ -82,25 +99,36 @@ func (c *Core) Why() string {
 }
 
 func (c *Core) write(ctx context.Context) {
-	c.mu.Lock()
-	state, until := "running", (*time.Time)(nil)
-	if !c.until.IsZero() {
-		at := c.until
-		state, until = Draining, &at
-	}
-	c.mu.Unlock()
-	host, _ := os.Hostname()
-	wctx, cancel := context.WithTimeout(tenant.System(ctx, tenant.Installation), writeTimeout)
-	defer cancel()
-	if _, err := c.Pool.Exec(wctx, `
-		INSERT INTO core_replicas (id, host, version, schema, state, running, drain_until) VALUES ($1, $2, $3, $4, $5, $6, $7)
-		ON CONFLICT (id) DO UPDATE SET state = $5, running = $6, drain_until = $7, seen_at = now()`,
-		c.ID, host, c.Version, c.Schema, state, c.Running(), until); err != nil && ctx.Err() == nil {
+	if err := c.put(tenant.System(ctx, tenant.Installation), c.Pool); err != nil && ctx.Err() == nil {
 		c.Log.Warn("the row of this core not written", "err", err)
 	}
 }
 
-// Leave deletes the row: the core has ended, and so has Run.
+func (c *Core) put(ctx context.Context, db interface {
+	Exec(context.Context, string, ...any) (pgconn.CommandTag, error)
+}) error {
+	c.mu.Lock()
+	state, until, running := "running", (*time.Time)(nil), 0
+	if !c.until.IsZero() {
+		at := c.until
+		state, until = Draining, &at
+	}
+	count := c.running
+	c.mu.Unlock()
+	if count != nil {
+		running = count()
+	}
+	host, _ := os.Hostname()
+	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
+	defer cancel()
+	_, err := db.Exec(ctx, `
+		INSERT INTO core_replicas (id, host, version, schema, state, running, drain_until) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		ON CONFLICT (id) DO UPDATE SET state = $5, running = $6, drain_until = $7, seen_at = now()`,
+		c.ID, host, c.Version, c.Schema, state, running, until)
+	return err
+}
+
+// Leave deletes the row: the core has ended, and so has the context of Keep.
 func (c *Core) Leave() {
 	c.writes.Wait()
 	ctx, cancel := context.WithTimeout(tenant.System(context.Background(), tenant.Installation), writeTimeout)
@@ -130,6 +158,22 @@ func List(ctx context.Context, pool *pgxpool.Pool) ([]View, error) {
 	rows, err := pool.Query(tenant.System(ctx, tenant.Installation), `
 		SELECT id, host, version, schema, state, running, drain_until, started_at, seen_at, seen_at < now() - $1 * interval '1 second'
 		FROM core_replicas ORDER BY started_at DESC, id`, LostAfter.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[View])
+}
+
+// Older are the cores at work, also those that finish theirs, that do not know migration schema; none before the
+// table of cores.
+func Older(ctx context.Context, conn *pgx.Conn, schema int64) ([]View, error) {
+	var there bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('core_replicas') IS NOT NULL`).Scan(&there); err != nil || !there {
+		return nil, err
+	}
+	rows, err := conn.Query(ctx, `
+		SELECT id, host, version, schema, state, running, drain_until, started_at, seen_at, false
+		FROM core_replicas WHERE schema < $1 AND seen_at >= now() - $2 * interval '1 second' ORDER BY started_at, id`, schema, LostAfter.Seconds())
 	if err != nil {
 		return nil, err
 	}

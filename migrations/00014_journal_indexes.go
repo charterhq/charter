@@ -48,14 +48,30 @@ func concurrently(ctx context.Context, db *sql.DB, name, create string) error {
 		return fmt.Errorf("check index %s: %w", name, err)
 	}
 	if invalid {
-		if _, err := db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
+		if err := patiently(ctx, db, `DROP INDEX CONCURRENTLY IF EXISTS `+name); err != nil {
 			return fmt.Errorf("drop invalid index %s: %w", name, err)
 		}
 	}
-	if _, err := db.ExecContext(ctx, create); err != nil {
+	if err := patiently(ctx, db, create); err != nil {
 		return fmt.Errorf("create index %s: %w", name, err)
 	}
 	return nil
+}
+
+// patiently runs a statement that works concurrently without the bound of the wait for a lock: it waits for the
+// transactions before it and holds nobody up, and cut in the middle it would leave an invalid index.
+func patiently(ctx context.Context, db *sql.DB, stmt string) error {
+	conn, err := db.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = conn.Close() }()
+	if _, err := conn.ExecContext(ctx, `SET lock_timeout = 0`); err != nil {
+		return err
+	}
+	defer func() { _, _ = conn.ExecContext(context.WithoutCancel(ctx), `RESET lock_timeout`) }()
+	_, err = conn.ExecContext(ctx, stmt)
+	return err
 }
 
 func dropJournalIndexes(ctx context.Context, db *sql.DB) error {

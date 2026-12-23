@@ -43,7 +43,7 @@ func swapIndex(ctx context.Context, db *sql.DB, name, create, old string) error 
 	if !valid {
 		return fmt.Errorf("index %s is not valid after its build", name)
 	}
-	if _, err := db.ExecContext(ctx, `DROP INDEX CONCURRENTLY IF EXISTS `+old); err != nil {
+	if err := patiently(ctx, db, `DROP INDEX CONCURRENTLY IF EXISTS `+old); err != nil {
 		return fmt.Errorf("drop index %s: %w", old, err)
 	}
 	return nil

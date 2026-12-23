@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"strconv"
 	"strings"
 	"sync/atomic"
 
@@ -125,14 +126,18 @@ func Unlabel(pool *pgxpool.Pool) *pgxpool.Config {
 	return cfg
 }
 
-// Migrate applies the River queue schema and the core schema. It migrates over every organization:
-// its own short pool sets charter.mode = 'system' on each connection.
-func Migrate(ctx context.Context, pool *pgxpool.Pool) error {
+// Migrate brings the schema up for a command that is no core at work: Enter without a row of its own.
+func Migrate(ctx context.Context, pool *pgxpool.Pool) error { return Enter(ctx, pool, nil) }
+
+// up applies the River queue schema and the core schema. It migrates over every organization: its own
+// short pool sets charter.mode = 'system' on each connection, and bounds the wait for a lock.
+func up(ctx context.Context, pool *pgxpool.Pool) error {
 	cfg := Unlabel(pool)
 	if cfg.ConnConfig.RuntimeParams == nil {
 		cfg.ConnConfig.RuntimeParams = map[string]string{}
 	}
 	cfg.ConnConfig.RuntimeParams["charter.mode"] = "system"
+	cfg.ConnConfig.RuntimeParams["lock_timeout"] = strconv.FormatInt(lockTimeout.Milliseconds(), 10)
 	cfg.MinConns = 0
 	owner, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
