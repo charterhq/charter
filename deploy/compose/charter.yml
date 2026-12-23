@@ -50,9 +50,9 @@ services:
       timeout: 5s
       start_period: 15m # migrations of a large database: a core that starts is not ready yet, and not broken
     # a core told to stop ends the steps it has begun: CHARTER_STEP_TIMEOUT (10m), the longest call of a system (2m)
-    # and a minute. The core writes the number it needs in its log at start (more with scripts: their limit is 10m);
-    # with less it is killed in the middle
-    stop_grace_period: 13m
+    # or script (10m), and a minute. The core writes the number it needs in its log at start; with less it is killed in
+    # the middle. It is a limit: a core with nothing to do ends at once
+    stop_grace_period: 22m
   # Runner of package scripts (profile scripts). agentd needs CHARTER_RUNNER_LISTEN=:8090 and
   # CHARTER_RUNNER_TOKENS_FILE=/run/secrets/runner_tokens ("pool:token"); the runner gets its token in
   # the environment only – a file would be readable by the scripts it runs.

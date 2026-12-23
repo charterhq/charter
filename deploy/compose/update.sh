@@ -32,21 +32,34 @@ for c in $before; do
 done
 
 if [ "$fresh" -lt "$cores" ]; then
-  up=yes
-  compose up -d --no-deps --no-recreate --scale agentd=$((running + cores - fresh)) --wait agentd || up=no
+  compose up -d --no-deps --no-recreate --scale agentd=$((running + cores - fresh)) agentd || true
   for c in $(compose ps -aq agentd); do
-    case " $(echo $before) " in *" $c "*) continue ;; esac
-    if [ "$up" = yes ] && [ "$(docker inspect --format '{{.Image}}' "$c")" = "$want" ]; then
-      fresh=$((fresh + 1))
-    else
-      docker logs --tail 20 "$c" >&2 || true
-      docker rm -f "$c" >/dev/null
-    fi
+    case " $(echo $before) " in *" $c "*) ;; *) new="$new $c" fresh=$((fresh + 1)) ;; esac
   done
-  if [ "$fresh" -lt "$cores" ]; then
-    echo "the new core is not ready, the old one goes on" >&2
-    exit 1
+fi
+
+# ready says whether a core takes requests, waiting while it starts; one that ends or starts over is not
+ready() {
+  while :; do
+    case $(docker inspect --format '{{.RestartCount}} {{.State.Status}} {{.State.Health.Status}}' "$1" 2>/dev/null) in
+      "0 running healthy") return 0 ;;
+      "0 running starting") sleep 1 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+good=0
+for c in $new; do
+  if ready "$c"; then
+    good=$((good + 1))
+  elif [ -n "$old" ]; then
+    docker logs --tail 20 "$c" >&2 || true
+    docker rm -f "$c" >/dev/null
   fi
+done
+if [ "$good" -lt "$cores" ]; then
+  echo "the new core is not ready, nothing else is stopped" >&2
+  exit 1
 fi
 for c in $old; do
   docker stop "$c" >/dev/null # waits for stop_grace_period of the service

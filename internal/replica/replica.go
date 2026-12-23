@@ -42,12 +42,15 @@ type Core struct {
 	// Running is how much work the core has begun and not finished.
 	Running func() int
 
-	mu    sync.Mutex
-	until time.Time // when the core stops waiting for its work; zero while it takes work
+	writes sync.WaitGroup // what may still write the row
+	mu     sync.Mutex
+	until  time.Time // when the core stops waiting for its work; zero while it takes work
 }
 
 // Run writes the row now and every Beat until ctx ends.
 func (c *Core) Run(ctx context.Context) {
+	c.writes.Add(1)
+	defer c.writes.Done()
 	t := time.NewTicker(Beat)
 	defer t.Stop()
 	for {
@@ -65,7 +68,7 @@ func (c *Core) Drain(ctx context.Context, until time.Time) {
 	c.mu.Lock()
 	c.until = until
 	c.mu.Unlock()
-	go c.write(ctx) // the core stops taking work now, however slow the database is
+	c.writes.Go(func() { c.write(ctx) }) // the core stops taking work now, however slow the database is
 }
 
 // Why is why the core takes no requests; "" – it takes them.
@@ -97,8 +100,9 @@ func (c *Core) write(ctx context.Context) {
 	}
 }
 
-// Leave deletes the row: the core has ended.
+// Leave deletes the row: the core has ended, and so has Run.
 func (c *Core) Leave() {
+	c.writes.Wait()
 	ctx, cancel := context.WithTimeout(tenant.System(context.Background(), tenant.Installation), writeTimeout)
 	defer cancel()
 	if _, err := c.Pool.Exec(ctx, `DELETE FROM core_replicas WHERE id = $1`, c.ID); err != nil {

@@ -6,7 +6,6 @@
 services:
   agentd:
     ports: !reset []
-    stop_grace_period: 14m # the notice comes on top
     environment:
       # longer than the proxy takes to see that the core is leaving: 2 checks of 2s
       CHARTER_DRAIN_NOTICE: 6s

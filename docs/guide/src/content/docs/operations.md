@@ -51,7 +51,7 @@ A core can be replaced at any time, with agents at work. Told to stop (`SIGTERM`
 | `CHARTER_DRAIN_TIMEOUT` | `CHARTER_STEP_TIMEOUT` | how long the core waits for the work it has begun |
 | `CHARTER_DRAIN_NOTICE` | `0s` | the least time from the signal to the end of HTTP, for a proxy to see that the core is leaving |
 
-**Give the core that time.** Docker kills a container 10 seconds after the signal, Kubernetes after 30, unless told otherwise. A core killed in the middle of a step leaves it for the time limit of a step plus 5 minutes. Set `stop_grace_period` (Compose) or `terminationGracePeriodSeconds` (Kubernetes) to the notice, the timeout, the longest `call_timeout` of your servers and systems and a minute: the core logs the number as `stop_grace_period_at_least` when it starts.
+**Give the core that time.** Docker kills a container 10 seconds after the signal, Kubernetes after 30, unless told otherwise. A core killed in the middle of a step leaves it for the time limit of a step plus 5 minutes. Set `stop_grace_period` (Compose) or `terminationGracePeriodSeconds` (Kubernetes) to the notice, the timeout, the longest of the `call_timeout` of your servers and systems and, with runners, `CHARTER_SCRIPTS_MAX_TIMEOUT`, and a minute: the core logs the number as `stop_grace_period_at_least` when it starts.
 
 - `GET /readyz` is 200 while requests may come to this core, else 503 with `starting`, `draining` or `database_unavailable`. `agentctl ready` asks it from inside the container.
 - `GET /healthz` is 200 while the process lives. It says nothing of the database: a core without its database is not healed by a restart.
