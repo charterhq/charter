@@ -734,5 +734,39 @@ export const putAccess = (agent: string, integration: string, body: { url: strin
   api<AccessResult>("PUT", accessPath(agent, integration), body);
 export const deleteAccess = (agent: string, integration: string, object?: string) => api<void>("DELETE", accessPath(agent, integration) + ofQuery({ agent, object }));
 export const checkAccess = (agent: string, integration: string, object?: string) => api<AccessResult>("POST", `${accessPath(agent, integration)}/check${ofQuery({ agent, object })}`);
+// a system of the installation an agent works in with the key of its owner (027)
+export type SystemFunction = {
+  name: string;
+  title: string;
+  effect: "read" | "change";
+  undo: boolean;
+  state: "ok" | "needs_consent" | "changed" | "forbidden";
+  reason?: string;
+  mode?: "approval" | "auto";
+  auto_allowed: boolean;
+};
+export type SystemItem = {
+  kind: "system";
+  name: string;
+  title: string;
+  state: "ok" | "no_access" | "revoked" | "refused";
+  acts_as?: string;
+  address?: string;
+  addresses: string[];
+  hint?: string;
+  fields: { name: string; label?: string; secret: boolean }[];
+  shared_with_live?: boolean;
+  digest?: string;
+  checked_at?: string;
+  functions: SystemFunction[];
+};
+const systemPath = (of: Of, name: string, tail = "") => `/agents/${encodeURIComponent(of.agent)}/systems/${encodeURIComponent(name)}${tail}${ofQuery(of)}`;
+export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);
+export const agentSystem = (of: Of, name: string) => api<SystemItem>("GET", systemPath(of, name));
+export const putSystem = (of: Of, name: string, body: { address: string; fields: Record<string, string> }) => api<SystemItem>("PUT", systemPath(of, name), body);
+export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, { mode?: string }> }) =>
+  api<SystemItem>("POST", systemPath(of, name, "/consent"), body);
+export const checkSystem = (of: Of, name: string) => api<SystemItem>("POST", systemPath(of, name, "/check"));
+export const deleteSystem = (of: Of, name: string) => api<void>("DELETE", systemPath(of, name));
 export const consentAccess = (agent: string, integration: string, ops_digest: string, object?: string) =>
   api<void>("POST", `${accessPath(agent, integration)}/consent`, { ops_digest, object });

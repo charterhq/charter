@@ -31,8 +31,10 @@ import {
   sendPlaceCode,
   type AgentSettings,
   type IntegrationItem,
+  type SystemItem,
 } from "@/lib/api";
 import type { IntegrationActions } from "./Integrations";
+import { systemActionsOf, systemsOf } from "./Systems";
 import type { SettingsActions } from "./Modes";
 import { webhookActionsOf } from "./Webhooks";
 import { refresh as refreshAgents } from "@/lib/agents-store";
@@ -58,6 +60,7 @@ type Snap = {
   topo?: { digest: string; doc: Topology };
   access?: { digest: string; list: ScenarioAccess[] };
   integrations?: IntegrationItem[];
+  systems?: SystemItem[];
   settings?: AgentSettings;
   webhooks?: Awaited<ReturnType<typeof agentWebhooks>>;
   noHooks?: boolean;
@@ -178,6 +181,33 @@ export function AgentScreen({
       live = false;
     };
   }, [name, digest, retry, integrationsAt]);
+  // the systems of the installation it works in with the key of its owner: the same way
+  const [systems, setSystems] = useState<SystemItem[] | undefined>(snap.systems);
+  const [systemsAt, setSystemsAt] = useState(0);
+  useEffect(() => {
+    let live = true;
+    void systemsOf({ agent: name }).then(
+      (list) => live && setSystems((snap.systems = list)),
+      () => live && setSystems((snap.systems = [])),
+    );
+    return () => {
+      live = false;
+    };
+  }, [name, digest, retry, systemsAt]);
+  // a system connected or taken back changes what the scenarios see without a new version
+  useEffect(() => {
+    if (!systemsAt) return;
+    let live = true;
+    void agentAccess(name).then(
+      (list) => live && setAccessAt((snap.access = { digest, list })),
+      () => {}, // what is shown stays; the next look asks again
+    );
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [systemsAt]);
+  const systemActions = useMemo(() => systemActionsOf({ agent: name }, () => setSystemsAt((n) => n + 1)), [name]);
   const integrationActions: IntegrationActions = useMemo(() => {
     const again = <T,>(p: Promise<T>) => p.finally(() => setIntegrationsAt((n) => n + 1));
     return {
@@ -352,6 +382,8 @@ export function AgentScreen({
       access={access}
       integrations={integrations}
       integrationActions={integrationActions}
+      systems={systems}
+      systemActions={systemActions}
       settings={settings}
       settingsActions={settingsActions}
       webhooks={webhooks}

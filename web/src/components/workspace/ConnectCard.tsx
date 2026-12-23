@@ -3,22 +3,23 @@ import { ArrowRight, Check, Plug, Webhook as WebhookIcon } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { Integrations, type IntegrationActions } from "../agents/Integrations";
 import { usePoll } from "../agents/poll";
+import { stateOf, systemActionsOf, Systems } from "../agents/Systems";
 import { Webhooks, webhookActionsOf } from "../agents/Webhooks";
 import { useT } from "@/i18n";
-import { agentWebhooks, ApiError, checkAccess, consentAccess, deleteAccess, previewAccess, putAccess, type Of } from "@/lib/api";
+import { agentSystem, agentWebhooks, ApiError, checkAccess, consentAccess, deleteAccess, previewAccess, putAccess, type Of } from "@/lib/api";
 import { openJournal } from "@/lib/nav";
 
 // CONNECT_TOOL is the call a model asks a person to connect something by (026): the core answers it with
 // whose connection it is, and the card stands for the call.
 export const CONNECT_TOOL = "charter.request_connection";
 
-export type Asked = { kind: "webhook" | "access"; name: string; agent: string; object?: string };
+export type Asked = { kind: "webhook" | "access" | "system"; name: string; agent: string; object?: string };
 
 // askedIn is the connection a call asks for; nothing for a call that looked at the states or failed.
 export function askedIn(args: unknown, result: unknown): { asked: Asked; note?: string } | undefined {
   const a = args as { kind?: string; note?: string } | undefined;
   const r = (typeof result === "string" ? parse(result) : result) as Partial<Asked> | undefined;
-  if (!a?.kind || !r || (r.kind !== "webhook" && r.kind !== "access") || !r.name || !r.agent) return undefined;
+  if (!a?.kind || !r || (r.kind !== "webhook" && r.kind !== "access" && r.kind !== "system") || !r.name || !r.agent) return undefined;
   return { asked: { kind: r.kind, name: r.name, agent: r.agent, object: r.object }, note: a.note };
 }
 
@@ -42,11 +43,11 @@ export function ConnectCard({ asked, note, fresh, onDone }: { asked: Asked; note
       <header className="flex items-start gap-3 border-b px-4 py-3">
         <Icon size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14px] font-medium">{asked.kind === "webhook" ? u.webhook(asked.agent) : u.access(asked.agent)}</h4>
+          <h4 className="text-[14px] font-medium">{u[asked.kind](asked.agent)}</h4>
           {note && <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{u.says(note)}</p>}
         </div>
       </header>
-      {asked.kind === "webhook" ? <Hook asked={asked} fresh={fresh} onDone={onDone} /> : <Access asked={asked} fresh={fresh} onDone={onDone} />}
+      {asked.kind === "webhook" ? <Hook asked={asked} fresh={fresh} onDone={onDone} /> : asked.kind === "system" ? <System asked={asked} fresh={fresh} onDone={onDone} /> : <Access asked={asked} fresh={fresh} onDone={onDone} />}
     </section>
   );
 }
@@ -110,6 +111,22 @@ function Access({ asked, fresh, onDone }: { asked: Asked; fresh: boolean; onDone
     <>
       <Integrations bare items={[data.it]} actions={actions} />
       {data.it.state === "ok" && fresh && onDone && <Next text={u.connected} ready onDone={onDone} />}
+    </>
+  );
+}
+
+function System({ asked, fresh, onDone }: { asked: Asked; fresh: boolean; onDone?: () => void }) {
+  const u = useT().connect;
+  const { data, error, refresh } = usePoll(() => ofDraftOrAgent(asked, (of) => agentSystem(of, asked.name)), [asked.agent, asked.object, asked.name], {
+    interval: fresh ? 5000 : 30_000,
+  });
+  const of = data?.of;
+  const actions = useMemo(() => systemActionsOf(of ?? { agent: asked.agent }, refresh), [of, asked.agent, refresh]);
+  if (!data) return <Unknown gone={data === null} failed={!!error} />;
+  return (
+    <>
+      <Systems bare items={[data.it]} actions={actions} />
+      {stateOf(data.it) === "ok" && fresh && onDone && <Next text={u.allowed} ready onDone={onDone} />}
     </>
   );
 }

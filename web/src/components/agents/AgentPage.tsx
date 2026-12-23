@@ -13,8 +13,9 @@ import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import { Integrations, type IntegrationActions } from "./Integrations";
 import { Modes, type SettingsActions } from "./Modes";
+import { stateOf, Systems, type SystemActions } from "./Systems";
 import { Webhooks, type WebhookActions } from "./Webhooks";
-import type { AgentSettings, IntegrationItem, WebhookItem, WebhookMode } from "@/lib/api";
+import type { AgentSettings, IntegrationItem, SystemItem, WebhookItem, WebhookMode } from "@/lib/api";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
 import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
@@ -35,6 +36,8 @@ export function AgentPage({
   nodes,
   access,
   integrations,
+  systems,
+  systemActions,
   integrationActions,
   settings,
   settingsActions,
@@ -96,6 +99,8 @@ export function AgentPage({
   access?: ScenarioAccess[];
   // the systems the package reads with the access of the owner (019); none – no section
   integrations?: IntegrationItem[];
+  systems?: SystemItem[];
+  systemActions?: SystemActions;
   integrationActions?: IntegrationActions;
   // how the connections run and what of it the owner changes (026)
   settings?: AgentSettings;
@@ -116,7 +121,8 @@ export function AgentPage({
 }) {
   const t = useT();
   const v = t.agentPage;
-  const troubled = (integrations ?? []).filter((i) => i.state === "broken" || i.state === "refused").map((i) => i.title);
+  const troubled = (integrations ?? []).filter((i) => i.state === "broken" || i.state === "refused").map((i) => i.title)
+    .concat((systems ?? []).filter((s) => ["refused", "changed"].includes(stateOf(s))).map((s) => s.title));
   const av = t.agentsView;
   const [selected, setSelected] = useState<string | undefined>(initial?.node);
   const [ownTab, setOwnTab] = useState<Tab>(initial?.tab ?? "overview");
@@ -319,7 +325,7 @@ export function AgentPage({
             )}
           </TabsContent>
           <TabsContent value="settings" className="pt-5">
-            <Whole ready={(!!settings || !!failed.settings) && (!!webhooks || !!webhooksFailed) && !!integrations && (!!access || !!failed.access)}>
+            <Whole ready={(!!settings || !!failed.settings) && (!!webhooks || !!webhooksFailed) && !!integrations && !!systems && (!!access || !!failed.access)}>
               {settings && settingsActions ? <Modes settings={settings} off={connections} actions={settingsActions} /> : <Waiting failed={failed.settings} onRetry={onRetry} />}
               {settings && webhooks && webhooks.items.length > 0 && webhookActions && (
                 <div className="mt-8">
@@ -330,6 +336,11 @@ export function AgentPage({
                     actions={webhookActions}
                     onRun={onJournal && ((run) => onJournal(undefined, run))}
                   />
+                </div>
+              )}
+              {settings && systems && systems.length > 0 && (
+                <div className="mt-8">
+                  <Systems items={systems} actions={systemActions} />
                 </div>
               )}
               {settings && integrations && integrations.length > 0 && (

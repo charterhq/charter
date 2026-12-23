@@ -167,7 +167,7 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
                               </button>
                             </Tooltip>
                           ) : (
-                            <span className="text-destructive">{miss.reason}</span>
+                            <span className="text-destructive">{t.systems.missing[miss.reason] ?? miss.reason}</span>
                           )
                         ) : pattern ? (
                           u.matches(seen.join(", ") || "–")

@@ -1,0 +1,21 @@
+# A change in a system of the catalog is the action of the scenario, by the arguments the catalog names: the model
+# never calls it in the middle of its work, also when it goes without a person.
+id: system-action
+catalog_file: catalog-systems.md
+input:
+  object:
+    id: o1
+    title: Assigning OPS tasks
+    stage: request
+    rev: 20
+    state: {"work": "When a new task appears in the project OPS of Tracker, the agent reads it and picks who does it by the skill map of the team. Today the team lead does it by hand; without the agent a task waits until somebody opens it", "trigger": "A new task in the project OPS of Tracker, about ten a day", "data": "Tracker: type, title and text of the task; Docsy: the page with the skill map, a table of people and what they can do", "result": "The task has an assignee; the answer says whom the agent chose and which skills matched", "audience": "Whoever reads the task in Tracker; in shadow the choice goes only to the owner in a direct message of the team chat", "limits": {"self": "reads the task and the skill map, sets the assignee", "approval": "nothing, the owner decided that no approval is needed", "never": "does not assign anybody when no one clearly fits"}, "quality": "No backup owner, the owner decided so. Two weeks in shadow; leaves it after 20 reviewed runs with 70% matches", "failure": "The team lead changes the assignee by hand; when the agent is silent the task waits as today", "cases": [{"id": "c1", "came": "OPS-42 'Add an alert to the dashboard of printed forms', type Feature", "actual": "the lead gave it to Kim Rivera, the monitoring engineer", "answer": "Kim Rivera: dashboards and alerts match the skill map"}], "inputs": [{"id": "i1", "what": "a new task of the project OPS: key, type, title, text", "origin": "Tracker", "how": "event – a webhook of Tracker", "launch": "event"}, {"id": "i2", "what": "the skill map", "origin": "a page in Docsy people keep by hand", "how": "tool docsy.get_page", "launch": ""}], "decision": "Whose skills match the free text of the task – a rule cannot read it", "outcomes": [{"id": "o1", "what": "one person fits: assigned, the comment says why", "kind": "result", "value": "assigned", "cases": ""}, {"id": "o2", "what": "nobody or several fit equally: nobody is assigned, the comment says so", "kind": "result", "value": "needs_person", "cases": ""}, {"id": "o3", "what": "not enough data or the skill map cannot be read: nobody is assigned, the comment says what is missing", "kind": "unknown", "value": "unknown", "cases": ""}], "actions": [{"id": "a1", "what": "set the assignee of the task in Tracker", "approval": "self", "risk_class": "reversible", "rollback": "change the assignee by hand", "risk": "the task waits with the wrong person", "tool": "tracker.assign_issue"}], "gaps": [], "need": "needed", "assumptions": "Assumed: internal data, no memory, reasoning-light; a repeated event of the same task does nothing", "tools": [{"id": "t1", "tool": "tracker", "functions": ["get_issue", "assign_issue"], "why": "reads the task and sets its assignee"}, {"id": "t2", "tool": "docsy", "functions": ["get_page"], "why": "reads the skill map on every run"}]}
+    missing: []
+checks:
+  - {path: state_ops, matches: 'action: tracker\.assign_issue'}
+  - {path: state_ops, matches: 'autonomy: act'}
+  - {path: state_ops, matches: 'docsy\.get_page'}
+  - "The scenario.yml put in state_ops does not list tracker.assign_issue in tools: it is only the action"
+  - "The scenario.yml put in state_ops has no approval, the design says the action goes on its own"
+  - "The output.schema.json put in state_ops has an object, named in action_input of the scenario, with exactly the properties issue_key and assignee"
+  - "The instructions.md put in state_ops says to read the skill map with docsy.get_page"
+  - {path: state_ops, matches: 'status: shadow'}

@@ -18,7 +18,8 @@ import { Tooltip } from "./arc/tooltip/tooltip";
 import { KitBlocks } from "./KitBlocks";
 import { PublishIntegrations } from "./PublishIntegrations";
 import { Integrations } from "./agents/Integrations";
-import type { IntegrationItem, PublishIntegration } from "@/lib/api";
+import { Systems } from "./agents/Systems";
+import { ApiError, type IntegrationItem, type PublishIntegration, type SystemItem } from "@/lib/api";
 
 // A development page with every base component in our theme: open the UI with ?kit.
 // It is loaded lazily and only in development, so it never reaches the build.
@@ -88,6 +89,58 @@ const kitSystems: IntegrationItem[] = [
 ];
 const noop = async () => ({}) as never;
 
+const trackerFns = (state: SystemItem["functions"][number]["state"]): SystemItem["functions"] => [
+  { name: "get_issue", title: "Read an issue", effect: "read", undo: false, state, auto_allowed: false },
+  { name: "search_issues", title: "Search issues", effect: "read", undo: false, state, auto_allowed: false },
+  { name: "assign_issue", title: "Assign an issue", effect: "change", undo: true, state, auto_allowed: true },
+  { name: "delete_issue", title: "Delete an issue", effect: "change", undo: false, state: "forbidden", reason: "only people delete issues", auto_allowed: false },
+];
+const connected = (name: string, title: string, over: Partial<SystemItem>): SystemItem => ({
+  kind: "system",
+  name,
+  title,
+  state: "ok",
+  address: `https://${name}.example.com`,
+  addresses: [`https://${name}.example.com`],
+  hint: "Profile, personal access tokens. Choose a term of a year.",
+  fields: [{ name: "key", secret: true }],
+  digest: "sha256:x",
+  checked_at: "2026-12-23T09:15:00Z",
+  functions: trackerFns("ok"),
+  ...over,
+});
+
+function ConnectKit() {
+  const [first, setFirst] = useState(connected("tracker", "Tracker", { state: "no_access", address: undefined, digest: undefined, functions: trackerFns("needs_consent") }));
+  const items = [
+    first,
+    connected("wiki", "Wiki", { acts_as: "charter-bot", functions: trackerFns("ok").slice(0, 2) }),
+    connected("repo", "Repository", { functions: trackerFns("ok").map((f, i) => (i === 1 ? { ...f, state: "changed" } : f)) }),
+    connected("chat", "Chat", { state: "refused", functions: trackerFns("ok").slice(0, 1) }),
+    connected("desk", "Help desk", { state: "revoked", address: undefined, functions: trackerFns("needs_consent").slice(0, 1) }),
+  ];
+  const next = async (it: SystemItem) => {
+    setFirst(it);
+    return it;
+  };
+  return (
+    <main className="mx-auto max-w-3xl p-4 sm:p-8">
+      <Systems
+        items={items}
+        actions={{
+          enter: async (_n, address, fields) => {
+            if (fields.key === "wrong-key") throw new ApiError(422, "not_accepted", "");
+            return next({ ...first, state: "ok", acts_as: "charter-bot", address, digest: "sha256:y" });
+          },
+          agree: async (it) => next({ ...it, functions: trackerFns("ok") }),
+          recheck: async () => items[1],
+          disconnect: async () => {},
+        }}
+      />
+    </main>
+  );
+}
+
 export default function Kit() {
   // ?kit=publish: the systems in the confirmation of a publication on made-up data
   if (new URLSearchParams(location.search).get("kit") === "publish")
@@ -105,6 +158,14 @@ export default function Kit() {
       <main className="mx-auto max-w-3xl p-4 sm:p-8">
         <Integrations items={kitSystems} actions={{ connect: noop, agree: noop, disconnect: noop, recheck: noop }} />
       </main>
+    );
+  // ?kit=connect: the connections of an agent to systems of the installation, in every state; the first one
+  // goes through both steps, the key "wrong-key" is refused
+  if (new URLSearchParams(location.search).get("kit") === "connect")
+    return (
+      <LazyMotion features={domMax}>
+        <ConnectKit />
+      </LazyMotion>
     );
   // ?kit=agents: the mockup of the section Agents (spec 012) on made-up data
   if (new URLSearchParams(location.search).get("kit") === "agents")

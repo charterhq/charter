@@ -30,7 +30,11 @@ Charter reaches these systems already. The owner of the agent connects one with 
 ### `tracker` – Tracker
 
 - `tracker.add_comment` – Comment an issue: changes; waits for a person, or acts on its own when the owner says so
+  - `body` – the text
+  - `issue_key` – the key of the issue
 - `tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so
+  - `assignee` – the login of the person
+  - `issue_key` – the key of the issue
 - `tracker.close_issue` – Close an issue: changes; always waits for a person
 - `tracker.delete_issue` – Delete an issue: closed in this installation: only people delete issues
 - `tracker.get_issue` – Read an issue: reads
