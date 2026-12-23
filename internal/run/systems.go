@@ -191,6 +191,10 @@ func (e *Engine) handSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID, r
 	if res.Agent == "" {
 		return errors.New("a publication without the name of its agent")
 	}
+	// whoever enters a key for the draft right now takes the registry first: they come before this or see it done
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+		return err
+	}
 	gone, err := tx.Exec(ctx, `
 		WITH twice AS (DELETE FROM system_connections c WHERE c.object_id = $1 AND c.org_id = charter_org() AND EXISTS (
 		    SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.state <> 'revoked')
@@ -254,6 +258,9 @@ func PromoteSystems(ctx context.Context, tx pgx.Tx, agent string) error {
 
 // dropSystems takes away what was connected for the draft of an object that is archived: the keys too.
 func dropSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID) error {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+		return err
+	}
 	gone, err := tx.Exec(ctx, `
 		WITH gone AS (DELETE FROM system_connections WHERE object_id = $1 AND org_id = charter_org() RETURNING id::text)
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone)`, object)

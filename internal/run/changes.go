@@ -254,7 +254,7 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		} else if lost {
 			return changed("the connection is no longer live")
 		}
-		y, err := e.systemNow(ctx, tx, r, ch.System)
+		y, may, err := e.systemNow(ctx, tx, r, ch.System)
 		if err != nil {
 			return err
 		}
@@ -290,13 +290,17 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 			return changed("the agent has another owner")
 		case approved && (d.ApprovedAccount == nil || *d.ApprovedAccount != owner):
 			return changed("who approved it is not the owner any more")
+		case !y.AddressAllowed(may, address):
+			return changed("the installation closed the address")
 		case rev != ch.KeyRev || address != ch.Address:
 			return changed("the key or the address is another")
 		case a == nil || a.Effect != integration.EffectChange || a.Digest != ch.Digest:
 			return changed("the owner agreed to something else")
 		case a.Recipient != nil && a.Recipient.Value != ch.Recipient:
 			return changed("the owner named someone else to write to")
-		case !approved && (a.Mode != integration.ModeAuto || !y.AutoAllowed(ch.Function)):
+		case !approved && (a.Mode != integration.ModeAuto || !y.AutoAllowed(ch.Function)),
+			!approved && ch.Recipient == "" && !slices.Contains(a.Origins, ch.Origin),
+			!approved && ch.Recipient != "" && a.Recipient == nil:
 			return changed("a person has to look at it first")
 		}
 		tag, err := tx.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
@@ -335,28 +339,28 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 
 // systemNow is the system of a change as it is described now: of the installation, its row locked, or of the package
 // of the run, within what the installation lets owners do. nil – there is none.
-func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string) (*integration.System, error) {
+func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string) (*integration.System, integration.Owners, error) {
+	snap := &integration.Snapshot{}
+	var owners []byte
+	if err := tx.QueryRow(ctx, `SELECT coalesce(owners, '{}') FROM integrations_state`).Scan(&owners); err != nil {
+		return nil, snap.Owners, err
+	}
+	if err := json.Unmarshal(owners, &snap.Owners); err != nil {
+		return nil, snap.Owners, err
+	}
 	var spec []byte
 	err := tx.QueryRow(ctx, `SELECT spec FROM integration_systems WHERE name = $1 FOR SHARE`, name).Scan(&spec)
 	if err == nil {
 		var y integration.System
-		return &y, json.Unmarshal(spec, &y)
+		return &y, snap.Owners, json.Unmarshal(spec, &y)
 	}
-	if !errors.Is(err, pgx.ErrNoRows) || r.Systems[name] == nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			err = nil
-		}
-		return nil, err
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return nil, snap.Owners, err
 	}
-	var owners []byte
-	if err := tx.QueryRow(ctx, `SELECT coalesce(owners, '{}') FROM integrations_state`).Scan(&owners); err != nil {
-		return nil, err
+	if r.Systems[name] == nil {
+		return nil, snap.Owners, nil
 	}
-	snap := &integration.Snapshot{}
-	if err := json.Unmarshal(owners, &snap.Owners); err != nil {
-		return nil, err
-	}
-	return snap.With(r.Systems).Systems[name], nil
+	return snap.With(r.Systems).Systems[name], snap.Owners, nil
 }
 
 // unmark takes back the mark of a change that never left.
@@ -422,7 +426,7 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 	}
 	what := ch.FunctionTitle
 	for _, v := range []string{ch.Title, ch.Target, ch.RecipientTitle} {
-		if v != "" {
+		if v = plain(v); v != "" {
 			what += " · " + v
 		}
 	}
@@ -478,6 +482,21 @@ func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channe
 	_, err := e.askApproval(ctx, driver.ApprovalRequest{Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey,
 		Target: driver.Target{Channel: channel}, Text: text + "\n```json\n" + safe + "\n```"}, WaitID: wait, DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline})
 	return err
+}
+
+// plain is a value a model wrote as one short piece of text: no line of its own and no markup over the buttons.
+func plain(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || strings.ContainsRune("*_`~#>|[]()!@<\\", r) {
+			return ' '
+		}
+		return r
+	}, s)
+	s = strings.Join(strings.Fields(s), " ")
+	if r := []rune(s); len(r) > 100 {
+		s = string(r[:100]) + "…"
+	}
+	return s
 }
 
 // ownerDirect is the channel of the direct messages of the bot with the owner of an agent, when they proved it by the

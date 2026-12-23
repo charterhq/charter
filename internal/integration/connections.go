@@ -7,8 +7,10 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"net/url"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -90,9 +92,10 @@ type DraftAgreed struct {
 // ConnectionSecretPrefix starts the names of the keys of connections in secret_values.
 const ConnectionSecretPrefix = "sys-"
 
-// ConnectionSecretName is the name of the value of a secret field of a connection.
-func ConnectionSecretName(id, field string) string {
-	return ConnectionSecretPrefix + id + "-" + strings.ReplaceAll(field, "_", "-")
+// ConnectionSecretName is the name of the value of a secret field of a connection in a revision of its key: a value
+// of the revision before never stands in for one that could not be read.
+func ConnectionSecretName(id string, rev int, field string) string {
+	return ConnectionSecretPrefix + id + "-" + strconv.Itoa(rev) + "-" + strings.ReplaceAll(field, "_", "-")
 }
 
 // SystemOf is the system of the name when it is open to the organization of the agent, else nil.
@@ -172,6 +175,9 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 	case c.State == ConnectionRefused:
 		return ReasonKeyRefused
 	}
+	if !y.AddressAllowed(s.Owners, c.Address) {
+		return ReasonAddressClosed
+	}
 	a, ok := c.Functions[function]
 	if !ok || a.Effect != y.Functions[function].Effect {
 		return ReasonNeedsConsent
@@ -186,6 +192,16 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 		return ReasonNotAChange
 	}
 	return ""
+}
+
+// AddressAllowed says whether a connection may still work at its address: one the platform names, or one of the owner
+// where the installation lets owners go.
+func (y *System) AddressAllowed(o Owners, address string) bool {
+	if slices.Contains(y.Addresses, address) || address == "" && len(y.Addresses) == 0 && !y.OwnAddress {
+		return true
+	}
+	u, err := url.Parse(address)
+	return y.OwnAddress && err == nil && u.Hostname() != "" && o.HostAllowed(u.Hostname())
 }
 
 // secretFields are the secret fields of the system as the file names them now.
@@ -208,7 +224,7 @@ func (s *Snapshot) connectionRefs() []secret.Ref {
 			continue
 		}
 		for _, f := range c.Secrets {
-			if r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, f)); err == nil {
+			if r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, c.KeyRev, f)); err == nil {
 				out = append(out, r)
 			}
 		}
@@ -224,7 +240,7 @@ func (s *Snapshot) ConnectionValues(ctx context.Context, store *secret.Store, y 
 		out[k] = v
 	}
 	for _, f := range y.secretFields() {
-		r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, f))
+		r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, c.KeyRev, f))
 		if err != nil {
 			return nil, err
 		}

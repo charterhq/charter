@@ -96,11 +96,7 @@ func PolicyOf(y *integration.System, o integration.Owners, address string) netgu
 // Reachable says whether the installation lets owners have the address: one the platform named always, any other by
 // the domains it lets and denies.
 func Reachable(y *integration.System, o integration.Owners, address string) bool {
-	if slices.Contains(y.Addresses, address) {
-		return true
-	}
-	u, err := url.Parse(address)
-	return err == nil && o.HostAllowed(u.Hostname())
+	return y.AddressAllowed(o, address)
 }
 
 // New is a client of the system at the address with the headers of a key.
@@ -200,9 +196,7 @@ func (b *Backend) send(ctx context.Context, f integration.SystemFunction, target
 	dec.UseNumber()
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
-		if change {
-			return json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), 0, nil // the status says that it is done
-		}
+		// a page of a proxy says 200 as well: for a change that is an outcome nobody knows
 		return nil, 0, &Error{Class: "the answer of the system is not JSON"}
 	}
 	out, err := json.Marshal(integration.PickAnswer(f.Answer, doc))

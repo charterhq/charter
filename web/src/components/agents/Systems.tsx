@@ -87,6 +87,7 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
                 </Badge>
               </div>
               {it.stopped !== undefined && <p className="text-[13px]">{u.stopped(it.stopped)}</p>}
+              {it.waits && <p className="text-[13px] text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-[13px] text-muted-foreground">{u.unused}</p>}
               <Functions items={it.functions} />
               {!keyless(state) && (

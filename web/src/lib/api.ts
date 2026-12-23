@@ -770,6 +770,8 @@ export type SystemItem = {
   checked_at?: string;
   // why people stopped the system here; absent – it works
   stopped?: string;
+  // what is allowed more than before works once every connection of the agent runs its latest version
+  waits?: boolean;
   // the latest version asks for nothing there, the key is still kept
   unused?: boolean;
   functions: SystemFunction[];

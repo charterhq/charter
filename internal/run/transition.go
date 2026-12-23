@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tools"
@@ -58,12 +59,13 @@ func (e *Engine) checkTransitionAction(ctx context.Context, tx pgx.Tx, versionID
 	}
 	scenario := TransitionPrefix + to
 	var approval bool
-	if err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_typeof(package -> 'scenarios' -> $2::text -> 'approval') = 'object', false)
-		FROM agent_versions WHERE id = $1`, versionID, scenario).Scan(&approval); err != nil {
+	var own integration.OwnSystems
+	if err := tx.QueryRow(ctx, `SELECT coalesce(jsonb_typeof(package -> 'scenarios' -> $2::text -> 'approval') = 'object', false), package -> 'systems'
+		FROM agent_versions WHERE id = $1`, versionID, scenario).Scan(&approval, &own); err != nil {
 		return err
 	}
 	err := e.drv.Tools.Check(ctx, driver.ToolScope{Agent: agent, Scenario: scenario, Declared: []string{action}, Via: driver.ViaAction,
-		ApprovalRequested: approval}, action)
+		ApprovalRequested: approval, Systems: own}, action)
 	var ke *tools.KeyError
 	switch {
 	case err == nil:

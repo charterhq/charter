@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river/rivertype"
 	"golang.org/x/net/dns/dnsmessage"
 
@@ -119,7 +120,7 @@ func (e *changeEnv) event(t *testing.T, issue, source string) string {
 	return id
 }
 
-func (e *changeEnv) one(t *testing.T, sql string, args ...any) string {
+func (e systemEnv) one(t *testing.T, sql string, args ...any) string {
 	t.Helper()
 	var s string
 	_ = e.pool.QueryRow(tenant.Background(), sql, args...).Scan(&s)
@@ -314,6 +315,16 @@ func TestChangeStoppedAtTheLastMoment(t *testing.T) {
 			}
 		},
 		"another key": func(t *testing.T, e *changeEnv) { e.do(t, "PUT", at, "alice", key(borisKey)) },
+		"address closed": func(t *testing.T, e *changeEnv) {
+			if _, err := e.pool.Exec(ctx, `UPDATE integration_systems SET spec = jsonb_set(spec, '{addresses}', '["https://other.example.com"]')`); err != nil {
+				t.Error(err)
+			}
+		},
+		"another source of the target": func(t *testing.T, e *changeEnv) {
+			if _, err := e.pool.Exec(ctx, `UPDATE system_connections SET functions = jsonb_set(functions, '{assign_issue,origins}', '["main/other: $.key"]')`); err != nil {
+				t.Error(err)
+			}
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			e := newChangeEnv(t, run.ConnActive, "OPS-1")
@@ -884,5 +895,103 @@ func TestChangeInDirect(t *testing.T) {
 	}
 	if st, text := e.done(t, id); st != "ok" || e.sent() != 1 || e.outcome(t, id) != "done:approval:OPS-1:alice" {
 		t.Errorf("%s %s, %d requests, %s", st, text, e.sent(), e.outcome(t, id))
+	}
+}
+
+// What the owner takes back holds at once, for the version that works while the next one waits for its grant; what
+// they add waits with that version.
+func TestChangeNarrowedAtOnce(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "auto")
+	ctx := tenant.Background()
+	// the next version acts in one more place: the connection stays on the version before
+	p := run.Package{Scenarios: map[string]run.Scenario{
+		"sort": {Name: "sort", Level: 3, ModelClass: "c", Autonomy: "act", Action: "tracker.assign_issue", Tools: []string{"tracker.get_issue"}, Triggers: []run.Trigger{{Type: "event", Source: "tickets"}}},
+		"tell": {Name: "tell", Level: 3, ModelClass: "c", Autonomy: "act", Action: "tracker.post_message", Triggers: []run.Trigger{{Type: "event", Source: "tickets"}}}},
+		Connections: map[string]run.Connection{"main": {Name: "main", Scenarios: []string{"sort", "tell"}, Status: run.ConnActive, Triggers: map[string]run.ConnectionTrigger{"tickets": {Receiver: "raw",
+			Event: &eventmap.Spec{Input: map[string]eventmap.Field{"issue_key": {Path: "$.issue.key"}}, ObjectKey: []eventmap.Part{{Path: "$.issue.key"}}}}}}}}
+	b, _ := json.Marshal(p)
+	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		_, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: "sorter", Team: "t", OwnerID: e.alice}, "2.0.0", "sha", "", b, registry.Origin{PublishedBy: "alice"})
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if cv, err := run.ConnectionVersion(ctx, e.pool, "sorter", "main"); err != nil || cv.Latest {
+		t.Fatalf("the version has to wait here: %+v %v", cv.Pending, err)
+	}
+	set := func(assign, post string) string {
+		t.Helper()
+		_, v, _ := e.do(t, "GET", at, "alice", nil)
+		code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"get_issue": map[string]any{},
+			"assign_issue": map[string]any{"mode": assign}, "post_message": map[string]any{"mode": post}}})
+		if code != 200 {
+			t.Fatalf("%d %s", code, raw)
+		}
+		return raw
+	}
+	if raw := set("approval", "approval"); !strings.Contains(raw, `"waits":true`) {
+		t.Errorf("the owner is not told what waits: %s", raw)
+	}
+	id := e.event(t, "OPS-1", origin)
+	e.wait(t, id) // the version that works asks already
+	if e.sent() != 0 {
+		t.Fatal("it went without the word of the owner")
+	}
+	if n := e.one(t, `SELECT (functions ? 'post_message')::text FROM system_connections`); n != "false" {
+		t.Error("what was added is in force before its version")
+	}
+	// more than before waits: the version that works goes on asking
+	set("auto", "approval")
+	id = e.event(t, "OPS-1", origin)
+	e.wait(t, id)
+	if _, err := e.s.Engine.GrantConnection(ctx, "sorter", "main", run.GrantRequest{Version: "2.0.0"}, audit.Actor{Name: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	if m := e.one(t, `SELECT functions -> 'assign_issue' ->> 'mode' FROM system_connections WHERE waiting IS NULL`); m != "auto" {
+		t.Errorf("with its version in force: %q", m)
+	}
+}
+
+// A key entered for a draft that was published or archived meanwhile is not kept for nobody.
+func TestEnterForGoneDraft(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	ctx := tenant.Background()
+	object := uuid.New()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO objects (id, agent, connection, key, title, agent_version_id, created_by, archived_at)
+		SELECT $1, 'sorter', 'main', 'k', 'x', id, 'alice', now() FROM agent_versions WHERE agent = 'sorter' LIMIT 1`, object); err != nil {
+		t.Fatal(err)
+	}
+	by := audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}
+	tg := accesses.SystemTarget{Agent: "new", Object: object, Owner: e.alice, System: "tracker", Functions: []string{"get_issue"}}
+	if _, err := e.systems.Enter(ctx, by, e.alice, tg, "", map[string]string{"key": annaKey}); err == nil || !strings.Contains(err.Error(), "published or archived") {
+		t.Fatalf("%v", err)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'sys-%'`); n != "0" {
+		t.Errorf("%s keys of nobody", n)
+	}
+}
+
+// A server that may mix keys serves one owner: the mark is not taken off while two have it connected.
+func TestIsolationTakenBack(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	for who, agent := range map[string]string{"alice": "sorter", "bob": "helper"} {
+		k := map[string]string{"alice": annaKey, "bob": borisKey}[who]
+		if code, _, raw := e.do(t, "PUT", agent+"/systems/tracker", who, key(k)); code != 200 {
+			t.Fatalf("%d %s", code, raw)
+		}
+	}
+	apply := func() error {
+		_, err := integration.Apply(tenant.Background(), e.pool, []byte(strings.Replace(e.file, "    isolated_keys: true\n", "", 1)), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{})
+		return err
+	}
+	if err := apply(); err == nil || !strings.Contains(err.Error(), "several owners") {
+		t.Fatalf("%v", err)
+	}
+	if code, _, _ := e.do(t, "DELETE", "helper/systems/tracker", "bob", nil); code != http.StatusNoContent {
+		t.Fatal(code)
+	}
+	if err := apply(); err != nil {
+		t.Fatal(err)
 	}
 }

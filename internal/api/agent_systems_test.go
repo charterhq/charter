@@ -48,6 +48,7 @@ type systemEnv struct {
 	ch         *stub.Channel
 	// direct dials a system the core reaches itself.
 	direct *tools.SystemFactory
+	file   string
 }
 
 func newSystemEnv(t *testing.T, more string) systemEnv {
@@ -100,6 +101,7 @@ systems:
       get_channel: {title: "Read a channel", effect: read}
       post_message: {title: "Write a message", effect: change, expect: "$.id", recipient: {arg: channel_id, lookup: {function: get_channel, arg: channel_id, path: "$.display_name"}}}
 `
+	e.file = file
 	if _, err := integration.Apply(ctx, pool, []byte(file), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{}); err != nil {
 		t.Fatal(err)
 	}

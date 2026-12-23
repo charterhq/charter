@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"net/http"
 	"net/url"
 	"regexp"
 	"slices"
@@ -645,12 +646,51 @@ func systemJSON(s *System) string {
 	return string(b)
 }
 
+// oneOwner refuses to say of a server that it may mix keys while several owners have it connected.
+func oneOwner(ctx context.Context, tx pgx.Tx, d *Desired) error {
+	names := []string{}
+	for _, s := range d.Systems {
+		if !s.IsolatedKeys {
+			names = append(names, s.Name)
+		}
+	}
+	if len(names) == 0 {
+		return nil
+	}
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('charter.mode', true), '')`).Scan(&mode); err != nil {
+		return err
+	}
+	set := func(m string) error {
+		_, err := tx.Exec(ctx, `SELECT set_config('charter.mode', $1, true)`, m)
+		return err
+	}
+	if err := set("system"); err != nil { // the rows of every organization, for this one look
+		return err
+	}
+	var taken []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(system), '{}') FROM (SELECT system FROM system_connections
+		WHERE system = ANY($1) AND state <> 'revoked' GROUP BY system HAVING count(DISTINCT owner_account) > 1) x`, names).Scan(&taken); err != nil {
+		return err
+	}
+	if err := set(mode); err != nil {
+		return err
+	}
+	if len(taken) > 0 {
+		return refuse(http.StatusConflict, "several_owners", "several owners have "+strings.Join(taken, ", ")+" connected: a server that may mix their keys serves one, so all but one take theirs back first")
+	}
+	return nil
+}
+
 func writeSystems(ctx context.Context, tx pgx.Tx, d *Desired, by string) error {
 	names := make([]string, 0, len(d.Systems))
 	for _, s := range d.Systems {
 		names = append(names, s.Name)
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM integration_systems WHERE owner = 'file' AND NOT (name = ANY($1))`, names); err != nil {
+		return err
+	}
+	if err := oneOwner(ctx, tx, d); err != nil {
 		return err
 	}
 	for _, s := range d.Systems {

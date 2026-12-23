@@ -122,6 +122,9 @@ func loadIntegrationFiles(fsys fs.FS, p *Package, ps *Problems) {
 		}
 		file := path.Join(IntegrationsDir, e.Name(), "integration.yml")
 		if _, err := fs.Stat(fsys, file); err != nil {
+			if _, err := fs.Stat(fsys, path.Join(SystemsDir, e.Name()+".yml")); err == nil {
+				continue // the notes of a system by requests: its evidence and open questions
+			}
 			ps.add(path.Join(IntegrationsDir, e.Name()), "an integration folder holds integration.yml")
 			continue
 		}

@@ -714,6 +714,7 @@ export const en = {
   },
   systems: {
     stopped: (why: string) => `The system is stopped here${why ? `: ${why}` : ""}. The agent reads and changes nothing there until it is started again.`,
+    waits: "What you allowed anew works with the new version of the agent. The one before keeps to what it had, and what you took back it does no more.",
     unused: "The new version of the agent does not use this system, but the key is still with it.",
     modes: "Change what is allowed",
     asks: "asks",
@@ -747,6 +748,7 @@ export const en = {
       loop_change: "a change: only as the action of a scenario",
       not_a_change: "only reads: it is no action",
       stopped: "the system is stopped",
+      address_closed: "the address of the system is closed here",
     } as Record<string, string>,
     why: {
       retries_changes: "the server of the system may repeat a change",

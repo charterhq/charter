@@ -118,6 +118,15 @@ func TestOutcomes(t *testing.T) {
 	}
 }
 
+// A page of a proxy in front of the system answers 200 to anything: a change is not done by it.
+func TestPageForAnswer(t *testing.T) {
+	srv, _ := fake(t, 200, "<html>Sign in</html>")
+	b := back(t, srv, map[string]integration.SystemFunction{"assign": assign})
+	if out, err := b.Call(driver.AtMostOnce(context.Background()), "", "assign", json.RawMessage(`{"key":"OPS-1","who":"jane"}`)); err == nil || errors.Is(err, driver.ErrNotSent) || errors.Is(err, driver.ErrRefused) {
+		t.Fatalf("%s %v", out, err)
+	}
+}
+
 // A read gives only the fields the installation named.
 func TestAnswer(t *testing.T) {
 	srv, got := fake(t, 200, `{"key":"OPS-1","fields":{"summary":"disk","secret":"x","labels":["a","b"],"assignee":null}}`)
@@ -141,7 +150,7 @@ func TestAddress(t *testing.T) {
 	if a, err := connector.Address(ctx, netguard.Policy{PrivateNetworks: []string{"127.0.0.0/8", "::1/128"}}, nil, "https://localhost/jira/"); err != nil || a != "https://localhost/jira" {
 		t.Errorf("%s %v", a, err)
 	}
-	y := &integration.System{Addresses: []string{"https://tracker.corp.example.com:8443"}}
+	y := &integration.System{OwnAddress: true, Addresses: []string{"https://tracker.corp.example.com:8443"}}
 	if p := connector.PolicyOf(y, integration.Owners{}, "https://tracker.corp.example.com:8443"); !p.PortAllowed("https", 8443) || len(p.PrivateNetworks) == 0 {
 		t.Error("an address of the platform is not reached")
 	}

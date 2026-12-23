@@ -83,6 +83,9 @@ type SystemItem struct {
 	Functions []SystemFunction `json:"functions"`
 	// Unused: the latest version asks for nothing there; the key is still kept.
 	Unused bool `json:"unused,omitempty"`
+	// Waits: what is shown as allowed more than before works when every connection of the agent runs its latest
+	// version; till then the version that works keeps to what it had.
+	Waits bool `json:"waits,omitempty"`
 }
 
 // SystemFunction is a function the package asks for.
@@ -272,6 +275,7 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 	mine := c != nil && c.owner == t.Owner
 	if mine {
 		it.State = c.state
+		it.Waits = c.waiting != nil && t.Object == uuid.Nil
 		if c.state != integration.ConnectionRevoked {
 			it.ActsAs, it.Address = c.actsAs, c.address
 			it.Digest = shownDigest(y, t, c.address, c.keyRev, c.seen)
@@ -419,9 +423,10 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	}
 	sort.Strings(names)
 	var id string
+	rev := 1
 	switch {
 	case prev != nil:
-		id = prev.id
+		id, rev = prev.id, prev.keyRev+1
 		_, err = tx.Exec(ctx, `UPDATE system_connections SET owner_account = $2, address = $3, fields = $4, acts_as = $5, state = 'ok', check_reason = '',
 			checked_at = now(), seen = $6, seen_at = now(), set_by = $7, set_at = now(), key_rev = key_rev + 1, secrets = $8 WHERE id = $1`,
 			id, t.Owner, address, fields, proved.actsAs, seen, byAccount, names)
@@ -447,7 +452,7 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	}
 	keep := []string{}
 	for f, v := range secrets {
-		name := integration.ConnectionSecretName(id, f)
+		name := integration.ConnectionSecretName(id, rev, f)
 		keep = append(keep, name)
 		if err := s.Values.Set(ctx, tx, name, v, by.Name); err != nil {
 			return SystemItem{}, err
@@ -479,6 +484,18 @@ func (s *Systems) begin(ctx context.Context, t SystemTarget) (pgx.Tx, error) {
 	}
 	if err == nil {
 		_, err = tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`)
+	}
+	if err == nil && ofDraft(t) {
+		// a publication and an archive take the registry first too: what they did with the draft is seen now
+		var gone bool
+		err = tx.QueryRow(ctx, `SELECT archived_at IS NOT NULL OR EXISTS (SELECT 1 FROM agent_drafts d WHERE d.object_id = o.id)
+			FROM objects o WHERE o.id = $1`, t.Object).Scan(&gone)
+		if errors.Is(err, pgx.ErrNoRows) {
+			err = nil
+		}
+		if gone {
+			err = refuse(http.StatusConflict, "stale", "the draft is published or archived by now: open the agent")
+		}
 	}
 	if err != nil {
 		_ = tx.Rollback(ctx)
@@ -579,6 +596,12 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 		for _, v := range values {
 			if len(v) >= secret.MinValueLen {
 				text = strings.ReplaceAll(text, v, "[hidden]")
+			}
+		}
+		for _, v := range headers {
+			// as it went: the name and the password of basic are in it encoded
+			if _, enc, ok := strings.Cut(v, " "); ok && len(enc) >= secret.MinValueLen {
+				text = strings.ReplaceAll(text, enc, "[hidden]")
 			}
 		}
 		if s.Mask != nil {
@@ -839,6 +862,24 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 		set, doc.Object = `draft = $2`, t.Object.String() // the agent works by its own agreement until its next version does
 	default:
 		set = `waiting = $2` // and by the agreement to the latest one when all its connections run it
+		// less than before holds at once, for the version that works too: the owner said ask, and it asks
+		now := row.functions
+		if now == nil {
+			now = map[string]integration.Agreed{}
+		}
+		for _, n := range want {
+			if o, ok := now[n]; ok {
+				if a, still := narrowed(o, agreed, n, y.Functions[n].Request != nil); still {
+					now[n] = a
+				} else {
+					delete(now, n)
+				}
+			}
+		}
+		b, _ := json.Marshal(now)
+		if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = $2 WHERE id = $1`, c.ID, b); err != nil {
+			return SystemItem{}, err
+		}
 	}
 	raw, _ := json.Marshal(doc)
 	if _, err = tx.Exec(ctx, `UPDATE system_connections SET `+set+`, seen = $3, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, raw, seen); err == nil && !ofDraft(t) {
@@ -851,6 +892,30 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 		return SystemItem{}, err
 	}
 	return s.Item(ctx, t)
+}
+
+// narrowed is what is in force of a function after the owner agreed anew: everything they took back is gone, what
+// they added waits for the version it was asked by. false – they took the function back. direct is a function the core
+// sends the request of: its other digest is another version of the package and not another server.
+func narrowed(o integration.Agreed, agreed map[string]integration.Agreed, name string, direct bool) (integration.Agreed, bool) {
+	a, ok := agreed[name]
+	if !ok {
+		return o, false
+	}
+	mode, origins, recipient := a.Mode, a.Origins, a.Recipient
+	if o.Mode == integration.ModeApproval && a.Mode == integration.ModeAuto {
+		mode, origins, recipient = o.Mode, nil, o.Recipient // more than before waits
+	}
+	if a.Digest != o.Digest {
+		if direct {
+			o.Mode, o.Origins, o.Recipient = mode, origins, recipient
+			return o, true
+		}
+		// the server shows another function to every version, and the owner has just looked at it
+		o.Digest, o.Effect = a.Digest, a.Effect
+	}
+	o.Mode, o.Origins, o.Recipient, o.By, o.At = mode, origins, recipient, a.By, a.At
+	return o, true
 }
 
 // Revoke takes the key and the agreement away. A published agent keeps the row: without it the agent would go

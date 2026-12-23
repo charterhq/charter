@@ -82,6 +82,8 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 	switch reason {
 	case "":
 		return sys, c, "", ""
+	case integration.ReasonAddressClosed:
+		return sys, c, reason, "the installation does not let agents work at the address of " + sys.Title + " any more: the owner of the agent connects it again"
 	case integration.ReasonKeyRefused:
 		return sys, c, reason, sys.Title + " refuses the key: the owner of the agent gives a new one"
 	case integration.ReasonNeedsConsent:
@@ -317,7 +319,7 @@ func (g *Guard) client(ctx context.Context, snap *integration.Snapshot, sys *int
 	}
 	spec := ""
 	if sys.URL == "" {
-		b, _ := json.Marshal(sys.Functions) // the requests are the server here
+		b, _ := json.Marshal([]any{sys.Functions, snap.Owners}) // the requests are the server here, and where owners may go its network
 		spec = string(b)
 	}
 	rev := fmt.Sprintf("%d\x1f%s\x1f%s\x1f%v\x1f%s", c.KeyRev, c.Address, sys.URL, sys.Auth.Headers, spec)

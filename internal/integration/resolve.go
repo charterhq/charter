@@ -43,6 +43,7 @@ const (
 	ReasonRateLimited        = "rate_limited"
 	ReasonStopped            = "stopped"
 	ReasonNoTarget           = "no_target"
+	ReasonAddressClosed      = "address_closed"
 	// ReasonNotAChange: a function that only reads is no action.
 	ReasonNotAChange = "not_a_change"
 	// ReasonRecipient: a message to someone else than the owner of the agent named.
