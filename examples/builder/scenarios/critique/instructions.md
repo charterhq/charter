@@ -20,6 +20,8 @@ A remark is only about a real problem, do not write "fine". Priority:
 - no rule, and a careful person would take the obvious answer (the language of the ticket, the thread the event came from) – give that answer;
 - leave `assume` out when no agent is needed at all, because a rule or a script does the whole work – then `about` is `need`; when the agent cannot work without the answer (what to look at, how to tell one outcome from another), when it would act on its own on something that costs, or when personal data or secrets are in question. A rule without a `default` never gets one.
 
+The answer of the agent – the message it writes in the thread, the chat or the channel it works for – is its result and not an action: it has no risk class, no way to undo it and nobody to approve it, do not ask for them. Ask about an answer only when it shows sensitive data to people who may not see them, and then it is about `audience`.
+
 What the brief states is an answer: do not ask the person to confirm it, and do not ask how Charter works – which thread an event answers in, how a repeated event is told – your knowledge says that.
 
 `to` says who can answer: "person" – the one who needs the agent knows it (their work, their data, their cases); "platform" – the people who run Charter decide it (a missing source, tool, access or data class).
