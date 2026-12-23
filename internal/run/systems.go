@@ -44,8 +44,6 @@ type SystemFunctionState struct {
 
 // SystemConnections tells the states of connections to systems; internal/accesses implements it.
 type SystemConnections interface {
-	// Follow lets the connections of a draft follow the name its agent has now.
-	Follow(ctx context.Context, object uuid.UUID, agent string) error
 	State(ctx context.Context, use SystemUse) (SystemState, error)
 }
 
@@ -62,11 +60,6 @@ func (e *Engine) SystemUses(ctx context.Context, t webhook.Target) ([]SystemUse,
 			return nil, err
 		}
 		use.Agent, use.Owner, use.Live, stored = d.name, d.creator, d.published != "", d.stored
-		if !use.Live && e.systems != nil {
-			if err := e.systems.Follow(ctx, t.Object, d.name); err != nil {
-				return nil, err
-			}
-		}
 	} else {
 		cur, err := CurrentOf(ctx, e.pool, t.Agent)
 		if err != nil {
@@ -78,6 +71,28 @@ func (e *Engine) SystemUses(ctx context.Context, t webhook.Target) ([]SystemUse,
 		}
 	}
 	return e.systemUses(ctx, use, stored)
+}
+
+// SystemOwner is the target of the connections of an agent or of the draft of an object without a look into its
+// package: what is connected is taken back even when the package names it no more or does not load.
+func (e *Engine) SystemOwner(ctx context.Context, t webhook.Target) (SystemUse, error) {
+	use := SystemUse{Agent: t.Agent, Object: t.Object}
+	if t.Object != uuid.Nil {
+		owner, err := e.DraftOwner(ctx, t.Object)
+		if err != nil {
+			return use, err
+		}
+		link, err := linkOf(ctx, e.pool, t.Object)
+		if err != nil {
+			return use, err
+		}
+		if use.Owner = owner; link != nil {
+			use.Agent, use.Live = link.Agent, true
+		}
+		return use, nil
+	}
+	err := e.pool.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org()`, t.Agent).Scan(&use.Owner)
+	return use, err
 }
 
 func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawMessage) ([]SystemUse, error) {
@@ -118,9 +133,9 @@ func IsBadDraft(err error) bool {
 	return errors.As(err, &bad)
 }
 
-// handSystems gives the connections of a draft to the agent it was published as, with the key and the
-// agreement: nothing is entered twice. A connection the agent has of its own stays; what the owner agreed
-// for the draft of a published agent comes into force with its version.
+// handSystems gives the connections of a draft to the agent it was published as, with the key: nothing is entered
+// twice. A connection the agent has of its own stays. What the owner agreed for the draft waits until every
+// connection of the agent runs the version it is for (PromoteSystems).
 func (e *Engine) handSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID, result json.RawMessage) error {
 	var res struct {
 		Agent string `json:"agent"`
@@ -133,7 +148,7 @@ func (e *Engine) handSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID, r
 	}
 	gone, err := tx.Exec(ctx, `
 		WITH twice AS (DELETE FROM system_connections c WHERE c.object_id = $1 AND c.org_id = charter_org() AND EXISTS (
-		    SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.id <> c.id AND o.state <> 'revoked')
+		    SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.state <> 'revoked')
 		    RETURNING id::text)
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM twice)`, object, res.Agent)
 	if err != nil {
@@ -141,22 +156,75 @@ func (e *Engine) handSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID, r
 	}
 	// a connection taken back at the agent gives way to the one of its draft
 	if _, err := tx.Exec(ctx, `DELETE FROM system_connections o USING system_connections c WHERE c.object_id = $1 AND c.org_id = charter_org()
-		AND o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.id <> c.id AND o.state = 'revoked'`, object, res.Agent); err != nil {
+		AND o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id AND o.state = 'revoked'`, object, res.Agent); err != nil {
 		return err
 	}
-	moved, err := tx.Exec(ctx, `UPDATE system_connections SET agent = $2, object_id = NULL WHERE object_id = $1 AND org_id = charter_org()`, object, res.Agent)
+	moved, err := tx.Exec(ctx, `UPDATE system_connections SET agent = $2, object_id = NULL, functions = '{}', schemas = '{}',
+		waiting = jsonb_build_object('functions', functions, 'schemas', schemas) WHERE object_id = $1 AND org_id = charter_org()`, object, res.Agent)
 	if err != nil {
 		return err
 	}
-	agreed, err := tx.Exec(ctx, `UPDATE system_connections SET functions = functions || (draft -> 'functions'), schemas = schemas || (draft -> 'schemas'), draft = NULL
+	agreed, err := tx.Exec(ctx, `UPDATE system_connections SET waiting = draft - 'object', draft = NULL
 		WHERE agent = $2 AND org_id = charter_org() AND draft ->> 'object' = $1::text`, object, res.Agent)
 	if err != nil {
+		return err
+	}
+	if err := PromoteSystems(ctx, tx, res.Agent); err != nil {
 		return err
 	}
 	if gone.RowsAffected()+moved.RowsAffected()+agreed.RowsAffected() == 0 {
 		return nil
 	}
-	_, err = tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`)
+	return systemsChanged(ctx, tx)
+}
+
+// PromoteSystems puts in force what the owner agreed for the latest version of an agent, once every connection
+// that has a grant runs it: until then the version that works keeps the agreement it works by. It is called
+// where a version is published or a grant changes; the agent is locked.
+func PromoteSystems(ctx context.Context, tx pgx.Tx, agent string) error {
+	var waits bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_connections WHERE agent = $1 AND org_id = charter_org() AND waiting IS NOT NULL)`, agent).
+		Scan(&waits); err != nil || !waits {
+		return err
+	}
+	grants, err := Grants(ctx, tx, agent)
+	if err != nil {
+		return err
+	}
+	for name := range grants {
+		cv, err := ConnectionVersion(ctx, tx, agent, name)
+		if err != nil {
+			return err
+		}
+		if !cv.Latest {
+			return nil
+		}
+	}
+	if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = waiting -> 'functions', schemas = waiting -> 'schemas', waiting = NULL
+		WHERE agent = $1 AND org_id = charter_org() AND waiting IS NOT NULL`, agent); err != nil {
+		return err
+	}
+	return systemsChanged(ctx, tx)
+}
+
+// dropSystems takes away what was connected for the draft of an object that is archived: the keys too.
+func dropSystems(ctx context.Context, tx pgx.Tx, object uuid.UUID) error {
+	gone, err := tx.Exec(ctx, `
+		WITH gone AS (DELETE FROM system_connections WHERE object_id = $1 AND org_id = charter_org() RETURNING id::text)
+		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone)`, object)
+	if err != nil {
+		return err
+	}
+	over, err := tx.Exec(ctx, `UPDATE system_connections SET draft = NULL WHERE org_id = charter_org() AND draft ->> 'object' = $1::text`, object)
+	if err != nil || gone.RowsAffected()+over.RowsAffected() == 0 {
+		return err
+	}
+	return systemsChanged(ctx, tx)
+}
+
+// systemsChanged lets every replica read the connections again.
+func systemsChanged(ctx context.Context, tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`)
 	return err
 }
 

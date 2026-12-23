@@ -684,6 +684,9 @@ func (e *Engine) UpdateObjectAs(ctx context.Context, id string, u ObjectUpdate, 
 			if err := webhook.RevokeDraft(ctx, tx, o.ID, who); err != nil {
 				return ObjectView{}, err
 			}
+			if err := dropSystems(ctx, tx, o.ID); err != nil {
+				return ObjectView{}, err
+			}
 		}
 		data["archived"] = *u.Archived
 	}

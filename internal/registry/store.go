@@ -320,7 +320,7 @@ func (s *Store) Transfer(ctx context.Context, agent string, to uuid.UUID, by aud
 	// connections to systems too. The row stays, revoked: without it the agent would go on by an access the
 	// platform gave it in the file, and the new owner has not agreed to that
 	if _, err := tx.Exec(ctx, `
-		WITH gone AS (UPDATE system_connections SET state = 'revoked', owner_account = $2, functions = '{}', schemas = '{}', draft = NULL,
+		WITH gone AS (UPDATE system_connections SET state = 'revoked', owner_account = $2, functions = '{}', schemas = '{}', draft = NULL, waiting = NULL,
 		    fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE agent = $1 AND org_id = charter_org() RETURNING id::text)
 		DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone)`, agent, to); err != nil {
 		return err

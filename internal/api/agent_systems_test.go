@@ -290,7 +290,7 @@ func TestAgentSystemDraftAndTransfer(t *testing.T) {
 	if it, err = e.systems.Agree(ctx, by, draft, it.Digest, map[string]accesses.Choice{"get_issue": {}, "assign_issue": {Mode: "auto"}}); err != nil || it.Summary() != "ok" {
 		t.Fatalf("agree for the draft: %+v %v", it, err)
 	}
-	c := e.live.Snapshot().SystemConnectionOf(access.DefaultAgent("sorter"), "tracker")
+	c := e.live.Snapshot().SystemConnectionOf(access.DefaultAgent("sorter"), "", "tracker")
 	if _, ok := c.Functions["assign_issue"]; ok || len(c.Functions) != 1 {
 		t.Fatalf("the draft changed the agent that works: %+v", c.Functions)
 	}
@@ -319,5 +319,72 @@ func TestAgentSystemOneOwner(t *testing.T) {
 	}
 	if code, v, _ := e.do(t, "PUT", "helper/systems/tracker", "bob", key(borisKey)); code != 200 {
 		t.Fatalf("after the first went: %d %+v", code, v)
+	}
+}
+
+// The connection of a draft is of the draft: it takes no name from anybody and touches no agent of the same name.
+// A key is taken back whatever the package says, and an agent given away meanwhile gets no key of its former owner.
+func TestAgentSystemLifecycle(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	ctx := tenant.Background()
+	alice, bob := audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}, audit.Actor{Name: "bob", Account: e.bob, Kind: audit.KindPerson}
+	fns := []string{"get_issue"}
+	sorter := accesses.SystemTarget{Agent: "sorter", Owner: e.alice, System: "tracker", Functions: fns}
+	// drafts that would be called as agents of others and of their own
+	taken := accesses.SystemTarget{Agent: "helper", Object: uuid.New(), Owner: e.alice, System: "tracker", Functions: fns}
+	same := accesses.SystemTarget{Agent: "sorter", Object: uuid.New(), Owner: e.alice, System: "tracker", Functions: fns}
+	for name, tg := range map[string]accesses.SystemTarget{"sorter": sorter, "taken": taken, "same": same} {
+		if _, err := e.systems.Enter(ctx, alice, e.alice, tg, "", map[string]string{"key": annaKey}); err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+	}
+	helper := accesses.SystemTarget{Agent: "helper", Owner: e.bob, System: "tracker", Functions: fns}
+	if it, err := e.systems.Enter(ctx, bob, e.bob, helper, "", map[string]string{"key": borisKey}); err != nil || it.ActsAs != "boris" {
+		t.Fatalf("a draft of another stands in the way of the owner: %+v %v", it, err)
+	}
+	if err := e.systems.Revoke(ctx, alice, same); err != nil {
+		t.Fatal(err)
+	}
+	if it, err := e.systems.Item(ctx, sorter); err != nil || it.State != "ok" {
+		t.Fatalf("a draft of the same name took the connection of the agent: %+v %v", it, err)
+	}
+	// a trial of a draft goes by the connection of the draft
+	if _, err := e.systems.Item(ctx, taken); err != nil {
+		t.Fatal(err)
+	}
+	it, _ := e.systems.Item(ctx, taken)
+	if _, err := e.systems.Agree(ctx, alice, taken, it.Digest, map[string]accesses.Choice{"get_issue": {}}); err != nil {
+		t.Fatal(err)
+	}
+	sc := driver.ToolScope{Agent: "helper", TrialOwner: e.alice.String(), TrialObject: taken.Object.String(), Via: driver.ViaEval, Declared: []string{"tracker.get_issue"}}
+	if out, err := e.guard.Call(ctx, sc, "tracker.get_issue", json.RawMessage(`{}`)); err != nil || !strings.Contains(string(out), "seen by anna") {
+		t.Fatalf("a trial: %s %v", out, err)
+	}
+	// the latest version asks for nothing there: the key is still seen and taken back
+	p, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"sort": {Name: "sort", Level: 1, ModelClass: "c"}}})
+	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "sorter", Team: "t", OwnerID: e.alice}, "2.0.0", "sha", p); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := rawCall(t, e.env, "GET", "/v1/agents/sorter/systems", "alice", nil); code != 200 || !strings.Contains(raw, `"unused":true`) {
+		t.Fatalf("a key the version does not name is not shown: %d %s", code, raw)
+	}
+	if code, _, _ := e.do(t, "DELETE", "sorter/systems/tracker", "alice", nil); code != http.StatusNoContent {
+		t.Fatalf("it is not taken back: %d", code)
+	}
+	// the agent changes hands while the key is proved
+	dial := e.systems.Dial
+	e.systems.Dial = func(y *integration.System, h map[string]string) (tools.Backend, error) {
+		if err := (&registry.Store{Pool: e.pool}).Transfer(ctx, "sorter", e.bob, audit.Actor{Name: "ops"}); err != nil {
+			t.Error(err)
+		}
+		return dial(y, h)
+	}
+	if _, err := e.systems.Enter(ctx, alice, e.alice, sorter, "", map[string]string{"key": annaKey}); err == nil {
+		t.Fatal("the former owner entered a key for an agent of another")
+	}
+	e.systems.Dial = dial
+	sorter.Owner = e.bob
+	if it, err := e.systems.Enter(ctx, bob, e.bob, sorter, "", map[string]string{"key": borisKey}); err != nil || it.ActsAs != "boris" {
+		t.Fatalf("the new owner: %+v %v", it, err)
 	}
 }

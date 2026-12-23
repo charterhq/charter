@@ -354,7 +354,7 @@ func (e *Engine) try(ctx context.Context, id uuid.UUID, r TrialRequest) (EvalRes
 	}
 	opts := EvalOptions{ObjectSchema: schema, Version: "trial:" + id.String(), area: &catalogArea{org: tenant.Org(ctx), owners: []uuid.UUID{owner}}}
 	if r.Object != uuid.Nil {
-		opts.TrialOwner = owner.String()
+		opts.TrialOwner, opts.TrialObject = owner.String(), r.Object.String()
 	}
 	if res, err = e.Evaluate(ctx, agent, scn, &c, nil, input, opts); err != nil {
 		if ctx.Err() != nil {

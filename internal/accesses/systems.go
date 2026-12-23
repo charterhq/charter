@@ -22,7 +22,6 @@ import (
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
-	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -72,6 +71,8 @@ type SystemItem struct {
 	Digest    string           `json:"digest,omitempty"`
 	CheckedAt *string          `json:"checked_at,omitempty"`
 	Functions []SystemFunction `json:"functions"`
+	// Unused: the latest version asks for nothing there; the key is still kept.
+	Unused bool `json:"unused,omitempty"`
 }
 
 // SystemFunction is a function the package asks for.
@@ -100,14 +101,15 @@ type connectionRow struct {
 	object                     *uuid.UUID
 	keyRev                     int
 	functions                  map[string]integration.Agreed
-	draft                      *draftAgreement
+	draft, waiting             *draftAgreement
 	seen                       map[string]string
 	checked                    *time.Time
 }
 
-// draftAgreement is what the owner agreed to for the draft of an agent that works already.
+// draftAgreement is what the owner agreed to for a version of a working agent that is not in force: of the draft
+// Object, or published already ("").
 type draftAgreement struct {
-	Object    string                        `json:"object"`
+	Object    string                        `json:"object,omitempty"`
 	Functions map[string]integration.Agreed `json:"functions"`
 	Schemas   map[string]modelSchema        `json:"schemas"`
 }
@@ -122,37 +124,36 @@ type modelSchema struct {
 const maxSchema = 32 << 10
 
 func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bool) (*connectionRow, error) {
-	sql := `SELECT id::text, address, acts_as, state, owner_account, object_id, key_rev, functions, draft, seen, checked_at
-		FROM system_connections WHERE agent = $1 AND system = $2 AND org_id = charter_org()`
+	where, of := `agent = $1 AND object_id IS NULL`, any(t.Agent)
+	if ofDraft(t) {
+		where, of = `object_id = $1`, t.Object
+	}
+	sql := `SELECT id::text, address, acts_as, state, owner_account, object_id, key_rev, functions, draft, waiting, seen, checked_at
+		FROM system_connections WHERE ` + where + ` AND system = $2 AND org_id = charter_org()`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
 	c := &connectionRow{}
-	err := q.QueryRow(ctx, sql, t.Agent, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.seen, &c.checked)
+	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
 	return c, err
 }
 
-type pgxQuerier interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+// ofDraft says whether the connection is of a draft and not of an agent: nobody published it yet.
+func ofDraft(t SystemTarget) bool { return t.Object != uuid.Nil && !t.Live }
+
+// draftOf is the draft of the target as the snapshot names it.
+func draftOf(t SystemTarget) string {
+	if t.Object == uuid.Nil {
+		return ""
+	}
+	return t.Object.String()
 }
 
-// Follow lets the connections of a draft follow the name of its agent: nobody else has the name, and the agent
-// has no connection of its own there.
-func (s *Systems) Follow(ctx context.Context, object uuid.UUID, agent string) error {
-	if object == uuid.Nil {
-		return nil
-	}
-	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections c SET agent = $2 WHERE c.object_id = $1 AND c.agent <> $2 AND c.org_id = charter_org()
-		AND NOT EXISTS (SELECT 1 FROM system_connections o WHERE o.agent = $2 AND o.system = c.system AND o.org_id = c.org_id)
-		AND NOT EXISTS (SELECT 1 FROM agents a WHERE a.name = $2 AND (a.org_id = charter_org() OR a.visible_to = 'installation') AND a.owner_id IS DISTINCT FROM c.owner_account)`,
-		object, agent)
-	if err != nil || tag.RowsAffected() == 0 {
-		return err
-	}
-	return s.raise(ctx)
+type pgxQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
 func (s *Systems) raise(ctx context.Context) error {
@@ -194,6 +195,40 @@ func asked(y *integration.System, t SystemTarget) []string {
 	}
 	sort.Strings(out)
 	return slices.Compact(out)
+}
+
+// Kept are the connections the target has besides those its package uses: a version that is not in force yet may
+// not name a system the agent still works in, and its owner takes the key back all the same.
+func (s *Systems) Kept(ctx context.Context, t SystemTarget, used []string) ([]SystemItem, error) {
+	where, of := `agent = $1 AND object_id IS NULL`, any(t.Agent)
+	if ofDraft(t) {
+		where, of = `object_id = $1`, t.Object
+	}
+	rows, err := s.Pool.Query(ctx, `SELECT system FROM system_connections WHERE `+where+` AND org_id = charter_org() AND state <> 'revoked'
+		AND NOT (system = ANY($2)) ORDER BY system`, of, used)
+	if err != nil {
+		return nil, err
+	}
+	names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, err
+	}
+	var out []SystemItem
+	for _, n := range names {
+		y := s.Live().Systems[n]
+		if y == nil {
+			y = &integration.System{Name: n, Title: n}
+		}
+		t.System, t.Functions = n, nil
+		c, err := s.row(ctx, s.Pool, t, false)
+		if err != nil {
+			return nil, err
+		}
+		it := s.item(y, t, c)
+		it.Unused, it.Addresses, it.Fields = true, []string{}, []integration.SystemField{}
+		out = append(out, it)
+	}
+	return out, nil
 }
 
 // Item is the connection of the target as its owner sees it, without a call to the system.
@@ -242,20 +277,16 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 	return it
 }
 
-// agreed is what is agreed for the target: for the draft of an agent that works, what is in force and what
-// was agreed for the draft over it.
+// agreed is what is agreed for the target: for the draft of an agent that works, what was agreed for it, else
+// for the latest version, which may still wait for the connections of the agent to run it.
 func (c *connectionRow) agreed(t SystemTarget) map[string]integration.Agreed {
-	if !t.Live || t.Object == uuid.Nil || c.draft == nil || c.draft.Object != t.Object.String() {
-		return c.functions
+	switch {
+	case t.Live && t.Object != uuid.Nil && c.draft != nil && c.draft.Object == t.Object.String():
+		return c.draft.Functions
+	case c.waiting != nil:
+		return c.waiting.Functions
 	}
-	out := map[string]integration.Agreed{}
-	for n, a := range c.functions {
-		out[n] = a
-	}
-	for n, a := range c.draft.Functions {
-		out[n] = a
-	}
-	return out
+	return c.functions
 }
 
 // Summary is one word for the whole connection: what a model and a badge go by.
@@ -314,51 +345,51 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	if err != nil {
 		return SystemItem{}, err
 	}
-	tx, err := s.Pool.Begin(ctx)
+	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// one at a time for a system: who else has it is counted under the lock
-	if _, err := tx.Exec(ctx, `SELECT 1 FROM integration_systems WHERE name = $1 FOR UPDATE`, y.Name); err != nil {
-		return SystemItem{}, err
-	}
+	// one at a time: who else has the system is counted under the lock of the registry
 	if !y.IsolatedKeys {
-		var others bool
-		if err := s.Pool.QueryRow(tenant.System(ctx, tenant.Installation), `SELECT EXISTS (SELECT 1 FROM system_connections
-			WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')`, y.Name, t.Owner).Scan(&others); err != nil {
+		others, err := s.others(ctx, tx, y.Name, t.Owner)
+		if err != nil {
 			return SystemItem{}, err
 		}
 		if others {
 			return SystemItem{}, refuse(http.StatusConflict, "one_owner", "%s takes the key of one owner here, and someone has connected it", y.Title)
 		}
 	}
-	if err := s.ownName(ctx, tx, t); err != nil {
-		return SystemItem{}, err
-	}
 	prev, err := s.row(ctx, tx, t, true)
 	if err != nil {
 		return SystemItem{}, err
 	}
-	var object *uuid.UUID
-	if t.Object != uuid.Nil && !t.Live {
-		object = &t.Object
-	}
 	fields, _ := json.Marshal(plain)
 	seen, _ := json.Marshal(proved.digests)
 	var id string
-	err = tx.QueryRow(ctx, `
-		INSERT INTO system_connections (agent, object_id, system, owner_account, address, fields, acts_as, state, checked_at, seen, seen_at, set_by)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, 'ok', now(), $8, now(), $9)
-		ON CONFLICT (org_id, agent, system) DO UPDATE SET object_id = $2, owner_account = $4, address = $5, fields = $6, acts_as = $7, state = 'ok',
-		    check_reason = '', checked_at = now(), seen = $8, seen_at = now(), set_by = $9, set_at = now(), key_rev = system_connections.key_rev + 1
-		RETURNING id::text`, t.Agent, object, y.Name, t.Owner, address, fields, proved.actsAs, seen, byAccount).Scan(&id)
+	switch {
+	case prev != nil:
+		id = prev.id
+		_, err = tx.Exec(ctx, `UPDATE system_connections SET owner_account = $2, address = $3, fields = $4, acts_as = $5, state = 'ok', check_reason = '',
+			checked_at = now(), seen = $6, seen_at = now(), set_by = $7, set_at = now(), key_rev = key_rev + 1 WHERE id = $1`,
+			id, t.Owner, address, fields, proved.actsAs, seen, byAccount)
+	default:
+		var object *uuid.UUID
+		agent := t.Agent
+		if ofDraft(t) {
+			object, agent = &t.Object, ""
+		}
+		err = tx.QueryRow(ctx, `
+			INSERT INTO system_connections (agent, object_id, system, owner_account, address, fields, acts_as, state, checked_at, seen, seen_at, set_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, 'ok', now(), $8, now(), $9) RETURNING id::text`,
+			agent, object, y.Name, t.Owner, address, fields, proved.actsAs, seen, byAccount).Scan(&id)
+	}
 	if err != nil {
 		return SystemItem{}, err
 	}
 	// an agreement is to the functions of one address and of one owner: elsewhere it is given anew
 	if prev != nil && (prev.address != address || prev.owner != t.Owner) {
-		if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = '{}', schemas = '{}', draft = NULL WHERE id = $1`, id); err != nil {
+		if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = '{}', schemas = '{}', draft = NULL, waiting = NULL WHERE id = $1`, id); err != nil {
 			return SystemItem{}, err
 		}
 	}
@@ -379,6 +410,53 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	return s.Item(ctx, t)
 }
 
+// begin starts a change of a connection. The agent is locked first, as its transfer and its grants do, then the
+// state of the registry, as an apply does: whoever changes either waits, and nobody waits in a circle. A
+// connection of an agent is of its owner of now.
+func (s *Systems) begin(ctx context.Context, t SystemTarget) (pgx.Tx, error) {
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if !ofDraft(t) {
+		var owner uuid.UUID
+		err = tx.QueryRow(ctx, `SELECT owner_id FROM agents WHERE name = $1 AND org_id = charter_org() FOR SHARE`, t.Agent).Scan(&owner)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && owner != t.Owner {
+			err = refuse(http.StatusConflict, "stale", "the agent %s has another owner now", t.Agent)
+		}
+	}
+	if err == nil {
+		_, err = tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`)
+	}
+	if err != nil {
+		_ = tx.Rollback(ctx)
+		return nil, err
+	}
+	return tx, nil
+}
+
+// others says whether another owner of the installation has the system connected. The rows of every organization
+// are seen for this one query of the transaction.
+func (s *Systems) others(ctx context.Context, tx pgx.Tx, system string, owner uuid.UUID) (bool, error) {
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('charter.mode', true), '')`).Scan(&mode); err != nil {
+		return false, err
+	}
+	set := func(m string) error {
+		_, err := tx.Exec(ctx, `SELECT set_config('charter.mode', $1, true)`, m)
+		return err
+	}
+	if err := set("system"); err != nil {
+		return false, err
+	}
+	var yes bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_connections
+		WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')`, system, owner).Scan(&yes); err != nil {
+		return false, err
+	}
+	return yes, set(mode)
+}
+
 func (s *Systems) commit(ctx context.Context, tx pgx.Tx, by audit.Actor, action audit.Action, t SystemTarget, details any) error {
 	if err := audit.Write(ctx, tx, by.Entry(action, "system:"+t.Agent+"/"+t.System, details)); err != nil {
 		return err
@@ -390,21 +468,6 @@ func (s *Systems) commit(ctx context.Context, tx pgx.Tx, by audit.Actor, action 
 		return err
 	}
 	s.synced(ctx)
-	return nil
-}
-
-// ownName refuses a connection for a name that is not the owner's.
-func (s *Systems) ownName(ctx context.Context, tx pgx.Tx, t SystemTarget) error {
-	var taken bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM agents WHERE name = $1 AND (org_id = charter_org() OR visible_to = 'installation')
-		    AND (owner_id IS DISTINCT FROM $2 OR org_id <> charter_org()))
-		OR EXISTS (SELECT 1 FROM system_connections WHERE agent = $1 AND org_id = charter_org() AND owner_account <> $2 AND state <> 'revoked')`,
-		t.Agent, t.Owner).Scan(&taken); err != nil {
-		return err
-	}
-	if taken {
-		return refuse(http.StatusForbidden, "forbidden", "the name %s is someone else's", t.Agent)
-	}
 	return nil
 }
 
@@ -535,7 +598,7 @@ func (s *Systems) unproved(y *integration.System, _ error) error {
 // values reads the key that is kept.
 func (s *Systems) values(ctx context.Context, y *integration.System, t SystemTarget) (*integration.SystemConnection, map[string]string, error) {
 	snap := s.Live()
-	c := snap.SystemConnectionOf(access.AgentOf(ctx, t.Agent), t.System)
+	c := snap.SystemConnectionOf(access.AgentOf(ctx, t.Agent), draftOf(t), t.System)
 	if c == nil || c.Owner != t.Owner.String() || c.State == integration.ConnectionRevoked {
 		return nil, nil, refuse(http.StatusNotFound, "not_found", "nobody connected %s yet", y.Title)
 	}
@@ -564,7 +627,7 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 	} else if err != nil {
 		return SystemItem{}, err
 	}
-	tx, err := s.Pool.Begin(ctx)
+	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -616,7 +679,7 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 	}
 	stale := refuse(http.StatusConflict, "stale", "what the agent asks for or what %s shows has changed: look at it again", y.Title)
 	if shownDigest(y, t, c.Address, c.KeyRev, p.digests) != digest {
-		_ = s.Seen(ctx, c.ID, p.digests)
+		_ = s.Seen(ctx, c.ID, c.KeyRev, p.digests)
 		return SystemItem{}, stale
 	}
 	agreed, schemas := map[string]integration.Agreed{}, map[string]modelSchema{}
@@ -638,7 +701,7 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 		}
 		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: d.InputSchema}
 	}
-	tx, err := s.Pool.Begin(ctx)
+	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -658,14 +721,19 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 		after[n] = a.Effect + ":" + a.Mode
 	}
 	seen, _ := json.Marshal(p.digests)
-	if t.Live && t.Object != uuid.Nil {
-		// the agent works by its own agreement until its next version does
-		doc, _ := json.Marshal(draftAgreement{Object: t.Object.String(), Functions: agreed, Schemas: schemas})
-		_, err = tx.Exec(ctx, `UPDATE system_connections SET draft = $2, seen = $3, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, doc, seen)
-	} else {
-		fj, _ := json.Marshal(agreed)
-		sj, _ := json.Marshal(schemas)
-		_, err = tx.Exec(ctx, `UPDATE system_connections SET functions = $2, schemas = $3, seen = $4, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, fj, sj, seen)
+	doc := draftAgreement{Functions: agreed, Schemas: schemas}
+	var set string
+	switch {
+	case ofDraft(t):
+		set = `functions = $2::jsonb -> 'functions', schemas = $2::jsonb -> 'schemas'`
+	case t.Object != uuid.Nil:
+		set, doc.Object = `draft = $2`, t.Object.String() // the agent works by its own agreement until its next version does
+	default:
+		set = `waiting = $2` // and by the agreement to the latest one when all its connections run it
+	}
+	raw, _ := json.Marshal(doc)
+	if _, err = tx.Exec(ctx, `UPDATE system_connections SET `+set+`, seen = $3, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, raw, seen); err == nil && !ofDraft(t) {
+		err = run.PromoteSystems(ctx, tx, t.Agent)
 	}
 	if err != nil {
 		return SystemItem{}, err
@@ -679,7 +747,7 @@ func (s *Systems) Agree(ctx context.Context, by audit.Actor, t SystemTarget, dig
 // Revoke takes the key and the agreement away. A published agent keeps the row: without it the agent would go
 // back to an access the platform gave it in the file, and the owner said no.
 func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) error {
-	tx, err := s.Pool.Begin(ctx)
+	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return err
 	}
@@ -694,7 +762,7 @@ func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) er
 	if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1`, integration.ConnectionSecretPrefix+row.id+"-%"); err != nil {
 		return err
 	}
-	sql := `UPDATE system_connections SET state = 'revoked', functions = '{}', schemas = '{}', draft = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE id = $1`
+	sql := `UPDATE system_connections SET state = 'revoked', functions = '{}', schemas = '{}', draft = NULL, waiting = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE id = $1`
 	if row.object != nil {
 		sql = `DELETE FROM system_connections WHERE id = $1`
 	}
@@ -718,9 +786,10 @@ func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, e
 }
 
 // Schemas are the functions agreed for a connection as the model sees them (tools.Connections).
-func (s *Systems) Schemas(ctx context.Context, id string) (map[string]driver.ToolDef, error) {
+func (s *Systems) Schemas(ctx context.Context, id, object string) (map[string]driver.ToolDef, error) {
 	var raw map[string]modelSchema
-	if err := s.Pool.QueryRow(ctx, `SELECT schemas FROM system_connections WHERE id = $1`, id).Scan(&raw); err != nil {
+	if err := s.Pool.QueryRow(ctx, `SELECT CASE WHEN $2 = '' THEN schemas WHEN draft ->> 'object' = $2 THEN draft -> 'schemas' ELSE '{}' END
+		FROM system_connections WHERE id = $1`, id, object).Scan(&raw); err != nil {
 		return nil, err
 	}
 	out := map[string]driver.ToolDef{}
@@ -741,9 +810,9 @@ func (s *Systems) OwnerOf(ctx context.Context, agent string) (uuid.UUID, error) 
 }
 
 // Seen keeps what the server shows now (tools.Connections).
-func (s *Systems) Seen(ctx context.Context, id string, digests map[string]string) error {
+func (s *Systems) Seen(ctx context.Context, id string, keyRev int, digests map[string]string) error {
 	b, _ := json.Marshal(digests)
-	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections SET seen = seen || $2::jsonb, seen_at = now() WHERE id = $1 AND NOT (seen @> $2::jsonb)`, id, b)
+	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections SET seen = seen || $2::jsonb, seen_at = now() WHERE id = $1 AND key_rev = $3 AND NOT (seen @> $2::jsonb)`, id, b, keyRev)
 	if err != nil || tag.RowsAffected() == 0 {
 		return err
 	}

@@ -194,6 +194,9 @@ func (p *Publisher) SaveSettings(ctx context.Context, agent, base string, change
 			return nil, err
 		}
 	}
+	if err := run.PromoteSystems(ctx, tx, agent); err != nil {
+		return nil, err
+	}
 	return plan, tx.Commit(ctx)
 }
 

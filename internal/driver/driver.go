@@ -338,6 +338,8 @@ type ToolScope struct {
 	// TrialOwner is the creator of the draft a trial goes on: its agent may not be published, so the accesses
 	// to integrations count when this account entered them; "" – those of the owner of the agent.
 	TrialOwner string
+	// TrialObject is that draft: it has connections to systems of its own; "" – those of the agent.
+	TrialObject string
 	// Reads keeps the answers of the run; nil – nothing is kept (an action, a check before a run).
 	Reads Reads
 	// Refs: the model of the run is offered a function script with a reference argument; the answers are

@@ -56,7 +56,7 @@ type SystemConnection struct {
 	ID    string
 	Agent string
 	Org   uuid.UUID
-	// Object is the draft it was made for; "" once the agent is published.
+	// Object is the draft it is of, then Agent is ""; "" once the agent is published.
 	Object  string
 	System  string
 	Owner   string
@@ -69,6 +69,16 @@ type SystemConnection struct {
 	Functions map[string]Agreed
 	// Seen are the digests the server showed last.
 	Seen map[string]string
+	// Draft is what is agreed for the draft of the agent; For is that draft when these Functions are of it and
+	// not those in force.
+	Draft *DraftAgreed
+	For   string
+}
+
+// DraftAgreed is what an owner agreed to for the draft Object of a working agent.
+type DraftAgreed struct {
+	Object    string            `json:"object"`
+	Functions map[string]Agreed `json:"functions"`
 }
 
 // ConnectionSecretPrefix starts the names of the keys of connections in secret_values.
@@ -92,18 +102,33 @@ func (s *Snapshot) SystemOf(agent access.AgentKey, name string) *System {
 }
 
 // SystemConnectionOf is the connection of an agent to a system, or nil. A revoked one is a connection too: the
-// agent does not go back to an access of the file.
-func (s *Snapshot) SystemConnectionOf(agent access.AgentKey, system string) *SystemConnection {
+// agent does not go back to an access of the file. object is the draft a trial goes on: its own connection, or
+// that of the agent it changes, by what is agreed for the draft.
+func (s *Snapshot) SystemConnectionOf(agent access.AgentKey, object, system string) *SystemConnection {
 	if s == nil {
 		return nil
 	}
-	return s.SystemConnections[accessKeyOf(agent.Norm(), system)]
+	if object != "" {
+		if c := s.SystemConnections[draftKeyOf(object, system)]; c != nil {
+			return c
+		}
+	}
+	c := s.SystemConnections[accessKeyOf(agent.Norm(), system)]
+	if c != nil && object != "" && c.Draft != nil && c.Draft.Object == object {
+		over := *c
+		over.Functions, over.For = c.Draft.Functions, object
+		return &over
+	}
+	return c
 }
+
+// draftKeyOf is the key of the connection of a draft among SystemConnections; no name of an agent is like it.
+func draftKeyOf(object, system string) string { return "\x1e" + object + "\x1f" + system }
 
 // BySystem says whether a function goes by the connection of its owner and not by a server of the file: the
 // agent has one, a revoked one too, or nothing else serves the function and the installation knows the system.
-func (s *Snapshot) BySystem(agent access.AgentKey, ref, function string) bool {
-	if s.SystemConnectionOf(agent, ref) != nil {
+func (s *Snapshot) BySystem(agent access.AgentKey, object, ref, function string) bool {
+	if s.SystemConnectionOf(agent, object, ref) != nil {
 		return true
 	}
 	if s.SystemOf(agent, ref) == nil {
@@ -120,10 +145,10 @@ func (s *Snapshot) BySystem(agent access.AgentKey, ref, function string) bool {
 	return !granted
 }
 
-// SystemReason says why an agent may not use a function of a system by its connection; "" – it may. Whose
-// the connection is the guard asks at the call.
-func (s *Snapshot) SystemReason(agent access.AgentKey, ref, function string) string {
-	c, y := s.SystemConnectionOf(agent, ref), s.SystemOf(agent, ref)
+// SystemReason says why an agent may not use a function of a system by its connection on a path; "" – it may.
+// Whose the connection is the guard asks at the call.
+func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function string) string {
+	c, y := s.SystemConnectionOf(agent, object, ref), s.SystemOf(agent, ref)
 	if y == nil {
 		return ReasonForbidden
 	}
@@ -341,7 +366,7 @@ func loadSystemOrgs(ctx context.Context, q querier) (map[uuid.UUID]string, error
 
 func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemConnection, error) {
 	rows, err := q.Query(ctx, `SELECT id::text, agent, org_id, coalesce(object_id::text, ''), system, owner_account::text, address, fields,
-		key_rev, acts_as, state, functions, seen FROM system_connections`)
+		key_rev, acts_as, state, functions, seen, draft FROM system_connections`)
 	if err != nil {
 		return nil, err
 	}
@@ -350,10 +375,14 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 	for rows.Next() {
 		c := &SystemConnection{}
 		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.KeyRev, &c.ActsAs, &c.State,
-			&c.Functions, &c.Seen); err != nil {
+			&c.Functions, &c.Seen, &c.Draft); err != nil {
 			return nil, err
 		}
-		out[accessKeyOf(access.AgentKey{Org: c.Org, Name: c.Agent}, c.System)] = c
+		k := accessKeyOf(access.AgentKey{Org: c.Org, Name: c.Agent}, c.System)
+		if c.Object != "" {
+			k = draftKeyOf(c.Object, c.System)
+		}
+		out[k] = c
 	}
 	return out, rows.Err()
 }

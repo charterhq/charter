@@ -84,6 +84,9 @@ func writeGrant(ctx context.Context, tx pgx.Tx, agent, connection string, g newG
 		agent, connection, g.version, g.mode, g.redirect, surface, approver, g.off); err != nil {
 		return err
 	}
+	if err := PromoteSystems(ctx, tx, agent); err != nil {
+		return err
+	}
 	return audit.Write(ctx, tx, by.Entry(audit.ConnectionLive, agent,
 		map[string]any{"connection": connection, "version_id": g.version, "mode": g.mode}))
 }
@@ -198,6 +201,9 @@ func (e *Engine) TurnOff(ctx context.Context, agent, connection string, by audit
 		map[string]any{"connection": connection, "version_id": version, "mode": GrantShadow, "off_by_owner": true})); err != nil {
 		return false, err
 	}
+	if err := PromoteSystems(ctx, tx, agent); err != nil {
+		return false, err
+	}
 	if err := tx.Commit(ctx); err != nil {
 		return false, err
 	}
@@ -239,6 +245,9 @@ func (e *Engine) RevokeConnection(ctx context.Context, agent, connection string,
 		return 0, err
 	}
 	if err := audit.Write(ctx, tx, by.Entry(audit.ConnectionRevoke, agent, map[string]any{"connection": connection})); err != nil {
+		return 0, err
+	}
+	if err := PromoteSystems(ctx, tx, agent); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {

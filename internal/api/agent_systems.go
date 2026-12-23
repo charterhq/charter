@@ -15,6 +15,31 @@ import (
 	"github.com/charterhq/charter/internal/webhook"
 )
 
+// systemOwner is whose connections a request is about, without a look into the package; false – answered.
+func (s *Server) systemOwner(w http.ResponseWriter, r *http.Request) (run.SystemUse, bool) {
+	t := webhook.Target{Agent: chi.URLParam(r, "name")}
+	if object := r.URL.Query().Get("object"); object != "" {
+		id, ok := s.ownDraft(w, r, object)
+		if !ok {
+			return run.SystemUse{}, false
+		}
+		t.Object = id
+	} else if !s.ownAgent(w, r, t.Agent) {
+		return run.SystemUse{}, false
+	}
+	if s.Systems == nil {
+		writeErrCode(w, http.StatusNotImplemented, "off", "connections to systems are off in this core")
+		return run.SystemUse{}, false
+	}
+	u, err := s.Engine.SystemOwner(r.Context(), t)
+	if err != nil {
+		s.Log.Error("the owner of connections", "agent", t.Agent, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return u, false
+	}
+	return u, true
+}
+
 // systemUses are the systems the agent of a request uses, or its draft (?object=): its owner or an
 // administrator sees them; false – answered.
 func (s *Server) systemUses(w http.ResponseWriter, r *http.Request) ([]run.SystemUse, bool) {
@@ -99,6 +124,20 @@ func (s *Server) listAgentSystems(w http.ResponseWriter, r *http.Request) {
 		}
 		items = append(items, it)
 	}
+	if t, ok := s.systemOwner(w, r); !ok {
+		return
+	} else {
+		names := []string{}
+		for _, u := range uses {
+			names = append(names, u.System)
+		}
+		kept, err := s.Systems.Kept(r.Context(), t, names)
+		if err != nil {
+			s.accessErr(w, err)
+			return
+		}
+		items = append(items, kept...)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
 
@@ -181,10 +220,11 @@ func (s *Server) onSystem(w http.ResponseWriter, r *http.Request, f func(context
 //
 //	DELETE /v1/agents/{name}/systems/{system}
 func (s *Server) deleteAgentSystem(w http.ResponseWriter, r *http.Request) {
-	u, ok := s.systemUse(w, r)
+	u, ok := s.systemOwner(w, r)
 	if !ok {
 		return
 	}
+	u.System = chi.URLParam(r, "system")
 	if err := s.Systems.Revoke(r.Context(), actor(r.Context()), u); err != nil {
 		s.accessErr(w, err)
 		return

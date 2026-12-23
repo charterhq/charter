@@ -32,6 +32,8 @@ type EvalOptions struct {
 	Version string
 	// TrialOwner is driver.ToolScope.TrialOwner: the creator of the draft the evaluation goes on.
 	TrialOwner string
+	// TrialObject is driver.ToolScope.TrialObject: that draft.
+	TrialObject string
 	// OnScript hears every call of a package script the model makes: an evaluation has no journal, the
 	// caller keeps the trace (the audit).
 	OnScript func(ctx context.Context, f driver.ScriptFunction)
@@ -104,7 +106,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			version = "eval"
 		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
-			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner})
+			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}

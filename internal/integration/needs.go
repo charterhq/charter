@@ -52,7 +52,7 @@ func (s *Snapshot) LiveNeeds(key access.AgentKey, scenarios []PublishedScenario)
 		}
 		for _, t := range sa.Declared {
 			ref, fn := SplitTool(t)
-			if fn != "*" || s.BySystem(key, ref, fn) {
+			if fn != "*" || s.BySystem(key, "", ref, fn) {
 				continue
 			}
 			if v := s.Visible(key, ref, fn, PathLoop); v.Reason == ReasonNotConnected || v.Reason == ReasonNotInAgents {

@@ -31,11 +31,11 @@ type connections struct {
 	refused []string
 }
 
-func (c *connections) Schemas(context.Context, string) (map[string]driver.ToolDef, error) {
+func (c *connections) Schemas(context.Context, string, string) (map[string]driver.ToolDef, error) {
 	return c.defs, nil
 }
 func (c *connections) OwnerOf(context.Context, string) (uuid.UUID, error) { return c.owner, nil }
-func (c *connections) Seen(_ context.Context, _ string, d map[string]string) error {
+func (c *connections) Seen(_ context.Context, _ string, _ int, d map[string]string) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.seen = d

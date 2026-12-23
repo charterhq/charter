@@ -22,11 +22,13 @@ type SystemFactory func(sys *integration.System, headers map[string]string) (Bac
 // Connections is what the guard asks the store of connections.
 type Connections interface {
 	// Schemas are the functions agreed for a connection as the model sees them, by name.
-	Schemas(ctx context.Context, id string) (map[string]driver.ToolDef, error)
+	// object is the draft they are agreed for, "" – those in force.
+	Schemas(ctx context.Context, id, object string) (map[string]driver.ToolDef, error)
 	// OwnerOf is the owner of an agent; uuid.Nil when it is not published.
 	OwnerOf(ctx context.Context, agent string) (uuid.UUID, error)
-	// Seen keeps the digests the server shows now, and Refused that it takes the key of the revision no more.
-	Seen(ctx context.Context, id string, digests map[string]string) error
+	// Seen keeps the digests the server shows now to the key of the revision, and Refused that it takes that key
+	// no more.
+	Seen(ctx context.Context, id string, keyRev int, digests map[string]string) error
 	Refused(ctx context.Context, id string, keyRev int) error
 }
 
@@ -41,11 +43,11 @@ const idleClient = 5 * time.Minute
 // model: what is missing and who can help, never an address or a key.
 func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) (*integration.System, *integration.SystemConnection, string, string) {
 	k := keyOf(ctx, s)
-	c, sys := snap.SystemConnectionOf(k, ref), snap.SystemOf(k, ref)
+	c, sys := snap.SystemConnectionOf(k, s.TrialObject, ref), snap.SystemOf(k, ref)
 	if sys == nil {
 		return nil, c, integration.ReasonForbidden, "the installation does not open the system " + ref + " to this agent"
 	}
-	reason := snap.SystemReason(k, ref, fn)
+	reason := snap.SystemReason(k, s.TrialObject, ref, fn)
 	switch reason {
 	case integration.ReasonForbidden:
 		_, why := sys.Allowed(fn)
@@ -121,7 +123,7 @@ func (e *SystemError) Is(target error) bool { return target == driver.ErrDenied 
 // listSystem is what the model gets of the declared functions of a system: those agreed, by the words and the
 // arguments the owner agreed to, and a note for each it cannot use. The server is not asked.
 func (g *Guard) listSystem(ctx context.Context, snap *integration.Snapshot, s driver.ToolScope, ref, fn string) ([]driver.ToolDef, []driver.ToolNote) {
-	sys, c := snap.SystemOf(keyOf(ctx, s), ref), snap.SystemConnectionOf(keyOf(ctx, s), ref)
+	sys, c := snap.SystemOf(keyOf(ctx, s), ref), snap.SystemConnectionOf(keyOf(ctx, s), s.TrialObject, ref)
 	fns := []string{fn}
 	if fn == "*" {
 		fns = nil
@@ -264,7 +266,8 @@ type cachedDefs struct {
 
 func (g *Guard) schemas(ctx context.Context, snap *integration.Snapshot, c *integration.SystemConnection) (map[string]driver.ToolDef, error) {
 	g.sys.mu.Lock()
-	e, ok := g.sys.defs[c.ID]
+	at := c.ID + "/" + c.For
+	e, ok := g.sys.defs[at]
 	g.sys.mu.Unlock()
 	if ok && e.gen == snap.Generation {
 		return e.defs, nil
@@ -272,7 +275,7 @@ func (g *Guard) schemas(ctx context.Context, snap *integration.Snapshot, c *inte
 	if g.cfg.Connections == nil {
 		return nil, errors.New("no store of connections")
 	}
-	defs, err := g.cfg.Connections.Schemas(ctx, c.ID)
+	defs, err := g.cfg.Connections.Schemas(ctx, c.ID, c.For)
 	if err != nil {
 		return nil, err
 	}
@@ -281,7 +284,7 @@ func (g *Guard) schemas(ctx context.Context, snap *integration.Snapshot, c *inte
 	if g.sys.defs == nil || len(g.sys.defs) > maxKeys {
 		g.sys.defs = map[string]cachedDefs{}
 	}
-	g.sys.defs[c.ID] = cachedDefs{gen: snap.Generation, defs: defs}
+	g.sys.defs[at] = cachedDefs{gen: snap.Generation, defs: defs}
 	return defs, nil
 }
 
@@ -398,7 +401,7 @@ func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integra
 			seen[n] = cl.digests[n]
 		}
 		if g.cfg.Connections != nil && !sameDigests(seen, c.Seen) {
-			if err := g.cfg.Connections.Seen(context.WithoutCancel(ctx), c.ID, seen); err != nil {
+			if err := g.cfg.Connections.Seen(context.WithoutCancel(ctx), c.ID, c.KeyRev, seen); err != nil {
 				g.cfg.Log.Warn("the functions a server shows not kept", "system", sys.Name, "err", err)
 			}
 		}
