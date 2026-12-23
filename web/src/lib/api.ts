@@ -195,6 +195,8 @@ export type Preparation = {
   restored?: boolean;
   reason?: string;
   problems?: string[];
+  // the revision of the object it speaks of
+  rev: number;
   by: string;
   at: string;
 };

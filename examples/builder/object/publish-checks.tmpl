@@ -5,7 +5,7 @@ the agent is not prepared yet
 the agent changed after it was prepared
 {{- else}}
 {{- range .state.package_remarks}}{{if and (eq .priority "gap") (eq .status "open")}}
-{{or .effect .text}}
+not right yet: {{or .effect .text}}
 {{- end}}{{end}}
 {{- end}}
 {{- end}}

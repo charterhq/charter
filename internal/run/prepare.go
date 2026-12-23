@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/object"
@@ -24,6 +27,15 @@ import (
 const PrepareAction = "@prepare"
 
 const prepareEvent = "prepare"
+
+// beforeEvent keeps what the steps may write as it was before the repair: the events of the state are not a
+// place to take it from, they are dropped with age.
+const beforeEvent = "prepare.before"
+
+type beforeData struct {
+	ID     string                     `json:"id"`
+	Values map[string]json.RawMessage `json:"values"`
+}
 
 // PrepareSpec is the preparation a transition declares.
 type PrepareSpec struct {
@@ -78,19 +90,23 @@ type Preparation struct {
 	Repaired bool `json:"repaired,omitempty"`
 	Restored bool `json:"restored,omitempty"`
 	// Reason is changed, interrupted, or what a step failed with; Problems are what holds the transition.
-	Reason   string    `json:"reason,omitempty"`
-	Problems []string  `json:"problems,omitempty"`
-	By       string    `json:"by"`
-	At       time.Time `json:"at"`
+	Reason   string   `json:"reason,omitempty"`
+	Problems []string `json:"problems,omitempty"`
+	// Rev is the revision of the object when it was written: past it the outcome is about an older state.
+	Rev int64     `json:"rev"`
+	By  string    `json:"by"`
+	At  time.Time `json:"at"`
 	// Done are the steps that ran since the start or the repair; Before is the state before the repair.
 	Done   []string       `json:"done,omitempty"`
 	Before *prepareBefore `json:"before,omitempty"`
 }
 
 type prepareBefore struct {
-	Rev      int64 `json:"rev"`
-	Problems int   `json:"problems"`
+	Problems int `json:"problems"`
 }
+
+// coreActor is the core that goes on with a preparation or stops it on a change.
+var coreActor = audit.System("charter")
 
 // ErrNoPreparation means the transition declares no preparation, or none goes on.
 var ErrNoPreparation = errors.New("nothing to prepare or to stop")
@@ -129,6 +145,9 @@ func preparationNow(ctx context.Context, q Querier, objectID uuid.UUID) (*Prepar
 // save writes the preparation as it is now into the log of the object.
 func (p *Preparation) save(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, now time.Time) error {
 	p.At = now.UTC()
+	if err := tx.QueryRow(ctx, `SELECT rev FROM objects WHERE id = $1`, objectID).Scan(&p.Rev); err != nil {
+		return err
+	}
 	_, err := appendEvent(ctx, tx, objectID, prepareEvent, p)
 	return err
 }
@@ -197,6 +216,7 @@ func (e *Engine) startPrepare(ctx context.Context, tx pgx.Tx, objectID, to strin
 	p := &Preparation{ID: uuid.NewString(), To: tr.To, State: PrepareRunning, By: who.Name}
 	started, err := e.leadOn(ctx, tx, o, tr, p, who, by)
 	if err != nil || !started {
+		p.ID = "" // it is written nowhere
 		return *p, false, err
 	}
 	if err := writeAudit(ctx, tx, who, audit.ObjectPrepare, o.ID.String(), map[string]any{"to": tr.To, "preparation": p.ID}); err != nil {
@@ -227,7 +247,16 @@ func (e *Engine) leadOn(ctx context.Context, tx pgx.Tx, o objectRow, tr Transiti
 		}
 		step, p.Done = tr.Prepare.Repair, nil
 		p.Repaired, p.Repairing = true, true
-		p.Before = &prepareBefore{Rev: o.Rev, Problems: len(p.Problems)}
+		p.Before = &prepareBefore{Problems: len(p.Problems)}
+		kept := beforeData{ID: p.ID, Values: map[string]json.RawMessage{}}
+		for _, f := range writtenBy(o, tr.Prepare) {
+			if kept.Values[f], err = json.Marshal(o.State[f]); err != nil {
+				return false, err
+			}
+		}
+		if _, err := appendEvent(ctx, tx, o.ID, beforeEvent, kept); err != nil {
+			return false, err
+		}
 	} else if slices.Contains(p.Done, step) {
 		// it ran and is to run again: something it reads never comes to rest
 		p.State, p.Reason, p.Repairing = PrepareFailed, fmt.Sprintf("%s does not settle", step), false
@@ -243,12 +272,11 @@ func (e *Engine) leadOn(ctx context.Context, tx pgx.Tx, o objectRow, tr Transiti
 	return true, nil
 }
 
-// takeBack returns the fields the repair and the steps after it write to what they were before: a repair that
-// made nothing better leaves no trace. It is written as the last step, so nothing it changes is stale.
-func (e *Engine) takeBack(ctx context.Context, tx pgx.Tx, o objectRow, tr TransitionView, p *Preparation) error {
+// writtenBy are the fields the repair and the steps after it write.
+func writtenBy(o objectRow, pr *PrepareSpec) []string {
 	var fields []string
-	at := slices.IndexFunc(tr.Prepare.Steps, func(s PrepareStep) bool { return s.Scenario == tr.Prepare.Repair })
-	for _, s := range tr.Prepare.Steps[max(at, 0):] {
+	at := slices.IndexFunc(pr.Steps, func(s PrepareStep) bool { return s.Scenario == pr.Repair })
+	for _, s := range pr.Steps[max(at, 0):] {
 		for _, a := range o.Spec.Actions {
 			if a.Scenario == s.Scenario {
 				fields = append(fields, a.Writes...)
@@ -256,31 +284,38 @@ func (e *Engine) takeBack(ctx context.Context, tx pgx.Tx, o objectRow, tr Transi
 		}
 	}
 	slices.Sort(fields)
-	fields = slices.Compact(fields)
-	state := map[string]any{}
-	for k, v := range o.State {
-		state[k] = v
+	return slices.Compact(fields)
+}
+
+// takeBack returns the fields the repair and the steps after it write to what they were before: a repair that
+// made nothing better leaves no trace. It is written as the last step, so nothing it changes is stale. Without
+// what was kept nothing is touched.
+func (e *Engine) takeBack(ctx context.Context, tx pgx.Tx, o objectRow, tr TransitionView, p *Preparation) error {
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT data FROM object_events WHERE object_id = $1 AND type = $2 AND data ->> 'id' = $3 ORDER BY seq DESC LIMIT 1`,
+		o.ID, beforeEvent, p.ID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
 	}
+	if err != nil {
+		return err
+	}
+	var kept beforeData
+	if err := json.Unmarshal(raw, &kept); err != nil {
+		return err
+	}
+	state := maps.Clone(o.State)
 	var changed []string
-	for _, f := range fields {
-		var now, was []byte
-		if err := tx.QueryRow(ctx, `SELECT coalesce((SELECT data -> 'values' -> $3 FROM object_events
-				WHERE object_id = $1 AND type = 'state' AND (data ->> 'rev')::bigint <= $2 AND data -> 'values' ? $3 ORDER BY seq DESC LIMIT 1), 'null')`,
-			o.ID, p.Before.Rev, f).Scan(&was); err != nil {
-			return err
-		}
-		now, err := json.Marshal(o.State[f])
-		if err != nil {
-			return err
+	for _, f := range writtenBy(o, tr.Prepare) {
+		was, ok := kept.Values[f]
+		if !ok {
+			continue
 		}
 		var v any
 		if err := json.Unmarshal(was, &v); err != nil {
 			return err
 		}
-		if was, err = json.Marshal(v); err != nil {
-			return err
-		}
-		if string(now) == string(was) {
+		if reflect.DeepEqual(v, o.State[f]) {
 			continue
 		}
 		if v == nil {
@@ -332,7 +367,8 @@ func (e *Engine) stepEnded(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, r
 		p.State, p.Reason = PrepareStopped, PrepareChanged // the package of the object is another now
 	default:
 		onBehalf, _ := uuid.Parse(env.Initiator.Account)
-		who := audit.Actor{Name: "charter", Kind: audit.KindSystem, Source: audit.SourceSystem, OnBehalf: onBehalf}
+		who := coreActor
+		who.OnBehalf = onBehalf
 		_, err := e.leadOn(ctx, tx, o, tr, p, who, env.Initiator)
 		var notReady *NotReadyError
 		switch {
@@ -358,7 +394,7 @@ func (e *Engine) StopPrepare(ctx context.Context, objectID string, who audit.Act
 	if err != nil {
 		return Preparation{}, err
 	}
-	p, err := e.endPreparation(ctx, tx, o.ID, "", who.Name)
+	p, err := e.endPreparation(ctx, tx, o.ID, "", who.Name, who)
 	if err != nil {
 		return Preparation{}, err
 	}
@@ -371,19 +407,16 @@ func (e *Engine) StopPrepare(ctx context.Context, objectID string, who audit.Act
 	return *p, tx.Commit(ctx)
 }
 
-// changedUnder stops the preparation when a person or a conversation changed what its steps work with.
+// changedUnder stops the preparation when anybody but its step changed what its steps work with.
 func (e *Engine) changedUnder(ctx context.Context, tx pgx.Tx, o objectRow, changed []string, src FieldSource) error {
-	if src.Source != "person" && src.ConversationID == "" {
-		return nil // a step of it, or another run over the object
-	}
 	p, err := lastPreparation(ctx, tx, o.ID)
-	if err != nil || p == nil || p.State != PrepareRunning {
-		return err
+	if err != nil || p == nil || p.State != PrepareRunning || src.RunID != "" && src.RunID == p.RunID {
+		return err // the step itself writes
 	}
 	if tr, ok := o.prepared(p.To); ok && !tr.Prepare.touches(o.Spec.Actions, changed) {
 		return nil
 	}
-	_, err = e.endPreparation(ctx, tx, o.ID, PrepareChanged, src.By)
+	_, err = e.endPreparation(ctx, tx, o.ID, PrepareChanged, src.By, coreActor)
 	return err
 }
 
@@ -408,7 +441,7 @@ func (p *PrepareSpec) touches(actions []ObjectAction, changed []string) bool {
 
 // endPreparation stops the preparation that goes on, nil without one, and the run of its step. The caller
 // holds the object.
-func (e *Engine) endPreparation(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, reason, by string) (*Preparation, error) {
+func (e *Engine) endPreparation(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, reason, by string, who audit.Actor) (*Preparation, error) {
 	p, err := lastPreparation(ctx, tx, objectID)
 	if err != nil || p == nil || p.State != PrepareRunning {
 		return nil, err
@@ -421,16 +454,23 @@ func (e *Engine) endPreparation(ctx context.Context, tx pgx.Tx, objectID uuid.UU
 	if err != nil {
 		return p, nil
 	}
-	return p, e.cutUnderObject(ctx, tx, id, by, "the preparation is stopped")
+	return p, e.cutUnderObject(ctx, tx, id, who, "the preparation is stopped")
 }
 
 // cutUnderObject cancels a run in a transaction that holds its object. The run takes its own rows before the
 // object, so rows somebody holds are not waited for: such a run goes on, and its write is refused (stepOver).
-func (e *Engine) cutUnderObject(ctx context.Context, tx pgx.Tx, id uuid.UUID, by, reason string) error {
-	var n int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM run_steps WHERE run_id = $1 AND status = 'running' AND kind = 'stage'
-		FOR UPDATE SKIP LOCKED) s`, id).Scan(&n); err != nil || n == 0 {
+func (e *Engine) cutUnderObject(ctx context.Context, tx pgx.Tx, id uuid.UUID, who audit.Actor, reason string) error {
+	// between two attempts of a step no stage is open: there is nothing to lock then, and the run is cut too
+	var open, free int
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM run_steps WHERE run_id = $1 AND status = 'running' AND kind = 'stage'`, id).Scan(&open); err != nil {
 		return err
+	}
+	if err := tx.QueryRow(ctx, `SELECT count(*) FROM (SELECT 1 FROM run_steps WHERE run_id = $1 AND status = 'running' AND kind = 'stage'
+		FOR UPDATE SKIP LOCKED) s`, id).Scan(&free); err != nil {
+		return err
+	}
+	if open != free {
+		return nil
 	}
 	var r cancelled
 	err := tx.QueryRow(ctx, `SELECT state, agent, scenario, idempotency_key FROM runs WHERE id = $1 FOR UPDATE SKIP LOCKED`, id).
@@ -445,9 +485,12 @@ func (e *Engine) cutUnderObject(ctx context.Context, tx pgx.Tx, id uuid.UUID, by
 	if err != nil {
 		return err
 	}
-	if err := e.cancelRun(ctx, sp, id, r, audit.System(by), reason); errors.Is(err, errStale) {
-		return sp.Rollback(ctx)
-	} else if err != nil {
+	err = e.cancelRun(ctx, sp, id, r, who, reason)
+	var pe *pgconn.PgError
+	if errors.Is(err, errStale) || errors.As(err, &pe) && pe.ConstraintName == "run_steps_one_running_idx" {
+		return sp.Rollback(ctx) // the run moved on meanwhile
+	}
+	if err != nil {
 		return err
 	}
 	return sp.Commit(ctx)

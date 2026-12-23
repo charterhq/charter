@@ -32,6 +32,12 @@ func preparePackage() run.Package {
 		p.Object.Actions = append(p.Object.Actions, s)
 		c.Scenarios = append(c.Scenarios, s.Scenario)
 	}
+	// a scenario people start apart from the preparation: it writes what build reads
+	p.Scenarios["other"] = run.Scenario{Name: "other", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+		OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+		Triggers: []run.Trigger{{Type: run.TriggerObject, Source: "review"}}, Object: &run.ScenarioObject{Label: "Other", Writes: []string{"work"}}}
+	p.Object.Actions = append(p.Object.Actions, run.ObjectAction{Scenario: "other", Label: "Other", Writes: []string{"work"}})
+	c.Scenarios = append(c.Scenarios, "other")
 	p.Connections["platform"] = c
 	tr := &p.Object.Transitions[0]
 	tr.Checks = `{{if not .ran.check}}not checked{{"\n"}}{{end}}{{if .stale.build}}the work changed{{"\n"}}{{end}}{{if eq .state.notes "gap"}}an open gap{{end}}`
@@ -237,6 +243,14 @@ func TestPrepareStops(t *testing.T) {
 			}
 			stop(t, eng, view())
 			v := view()
+			var actor string
+			if err := pool.QueryRow(ctx, `SELECT actor_kind || ':' || coalesce(actor_token, '') || ':' || coalesce(actor_account::text, '') FROM audit_log
+				WHERE action = 'run.cancel' AND target = $1`, v.Preparation.RunID).Scan(&actor); err != nil {
+				t.Fatal(err)
+			}
+			if want := map[string]string{"by hand": "person::" + people["alice"].String(), "by a change": "system:charter:"}[name]; actor != want {
+				t.Errorf("the run was cancelled by %q, want %q", actor, want)
+			}
 			var stops int
 			if err := pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE target = $1 AND action = 'object.prepare_stop' AND actor_kind = 'person'`, v.ID).Scan(&stops); err != nil || (stops == 1) != (name == "by hand") {
 				t.Fatalf("%d stops in the log: %v", stops, err)
@@ -459,5 +473,86 @@ func TestPrepareOnAnotherCore(t *testing.T) {
 				t.Fatalf("%d runs", n)
 			}
 		})
+	}
+}
+
+// The way back does not lean on the events of the state: they are dropped with age, and a field without one is
+// not a field that was empty.
+func TestPrepareTakesBackWithoutOldEvents(t *testing.T) {
+	eng, view, _, pool := prepareBench(t, &stub.Model{Outputs: []string{says("trigger", "first"), says("notes", "gap"), says("trigger", "worse"), says("notes", "gap"),
+		says("trigger", "worse"), says("notes", "gap")}})
+	v := prepare(t, eng, view)
+	if _, err := pool.Exec(tenant.Background(), `DELETE FROM object_events WHERE object_id = $1 AND type = 'state'`, v.ID); err != nil {
+		t.Fatal(err)
+	}
+	if v = prepare(t, eng, view); v.State["trigger"] != "first" || v.State["notes"] != "gap" || v.State["work"] == nil || v.Preparation.State != run.PrepareBlocked ||
+		!slices.Equal(v.Preparation.Problems, []string{"an open gap"}) || v.Preparation.Rev != v.Rev {
+		t.Fatalf("%+v %v", v.Preparation, v.State)
+	}
+}
+
+// A scenario apart from the preparation that writes what a step reads makes the step stale, and stops the
+// preparation that goes on.
+func TestPrepareSeesOtherScenarios(t *testing.T) {
+	eng, view, ran, pool := prepareBench(t, &stub.Model{Outputs: []string{says("trigger", "built"), says("notes", "fine"), says("work", "from elsewhere"),
+		says("trigger", "again"), says("notes", "fine")}})
+	v := prepare(t, eng, view)
+	id, err := eng.StartObjectRun(tenant.Background(), v.ID, "other", v.Rev, as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	if v = view(); !slices.Contains(v.Transitions[0].Problems, "the work changed") {
+		t.Fatalf("nothing holds the transition: %v", v.Transitions[0].Problems)
+	}
+	if v = prepare(t, eng, view); v.Preparation.State != run.PrepareReady {
+		t.Fatalf("%+v", v.Preparation)
+	}
+	ranAre(t, "steps", ran("ok"), "build", "check", "other", "build", "check")
+}
+
+// Between two attempts of a failed call the run has no open stage: a stop cuts it all the same, and the
+// preparation starts again at once.
+func TestPrepareStopsBetweenAttempts(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	applyPackage(t, pool, "1.0.0", preparePackage())
+	drv, _, _, _ := stub.Set(&stub.Model{Outputs: []string{"never", says("trigger", "built"), says("notes", "fine")}, Errors: []error{errors.New("the gateway is away")}})
+	cfg := testConfig()
+	cfg.RetryPolicy = laterRetry{}
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.StopAndCancel(ctx) })
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "a", map[string]any{"team": "sre"}, as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	fill(t, eng, obj.ID, 0)
+	p, _, err := eng.StartPrepare(ctx, obj.ID, "review", as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitFor(t, "the run waits for its next attempt", func() bool {
+		return count(t, pool, `SELECT count(*) FROM river_job WHERE args ->> 'run_id' = $1 AND state IN ('retryable', 'scheduled')`, p.RunID) == 1
+	})
+	if _, err := eng.StopPrepare(ctx, obj.ID, as("alice")); err != nil {
+		t.Fatal(err)
+	}
+	view := func() run.ObjectView {
+		v, err := eng.GetObject(ctx, obj.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return v
+	}
+	if v := prepare(t, eng, view); v.Preparation.State != run.PrepareReady {
+		t.Fatalf("%+v", v.Preparation)
+	}
+	if status := waitDone(t, pool, p.RunID); status != run.StatusCancelled {
+		t.Fatalf("the stopped run is %s", status)
 	}
 }

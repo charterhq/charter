@@ -127,6 +127,7 @@ func hadOf(input json.RawMessage) *hadFiles {
 
 const (
 	hadInput = "it is in your input, whole and as it is now: work from there"
+	hadNames = "every file is named in your input; one that came without its text is read by its path"
 	hadRead  = "you have read it in this turn and it has not changed: work from that answer"
 )
 
@@ -145,7 +146,7 @@ func (h *hadFiles) again(set FileSet, path string, offset int, res json.RawMessa
 	if !refs {
 		if name == "" {
 			if len(set.Files) > 0 && !slices.ContainsFunc(set.Files, func(f PublishFile) bool { return !h.names[f.Path] }) {
-				return hadInput
+				return hadNames
 			}
 		} else if text, ok := h.input[name]; ok && slices.ContainsFunc(set.Files, func(f PublishFile) bool { return f.Path == name && f.Content == text }) {
 			return hadInput

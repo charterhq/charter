@@ -35,7 +35,7 @@ export function PrepareButton({ d }: { d: Draft }) {
   if (!w) return null;
   const busy = w.running || d.preparing === w.tr.to;
   return (
-    <Button size="sm" disabled={busy || !!d.missing.length} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
+    <Button size="sm" disabled={busy || (w.tr.requires === "complete" && !!d.missing.length)} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
       {w.tr.prepare!.label}
     </Button>
   );
@@ -51,7 +51,7 @@ function outcome(d: Draft): "ready" | "blocked" | "failed" | "stopped" | undefin
     case "ready":
       return held ? undefined : "ready";
     case "blocked":
-      return held && w.p.problems?.join("\n") === w.tr.problems?.join("\n") ? "blocked" : undefined;
+      return held && w.p.rev === d.rev ? "blocked" : undefined;
     case "failed":
       return held ? "failed" : undefined;
     case "stopped":

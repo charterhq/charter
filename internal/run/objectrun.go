@@ -68,17 +68,19 @@ func actionViews(o objectRow, cc checkContext) []ActionView {
 // run of a scenario over the object or of an event with its key.
 // A change of a field the scenario writes does not count: people answering its output – closing a
 // remark, say – do not change what it read.
+// A step of a preparation is stale also after a write of a scenario that is no step of it: steps are the
+// scenarios of the preparation, empty for others. Nobody presses their button to look again.
 func stale(ctx context.Context, q interface {
 	QueryRow(context.Context, string, ...any) pgx.Row
-}, objectID uuid.UUID, rev int64, reads, writes []string) (bool, error) {
+}, objectID uuid.UUID, rev int64, reads, writes, steps []string) (bool, error) {
 	var s bool
 	err := q.QueryRow(ctx, `
 		SELECT EXISTS (SELECT 1 FROM object_fields f LEFT JOIN runs r ON r.id = f.run_id
 		               WHERE f.object_id = $1 AND f.rev > $2
 		                 AND (cardinality($3::text[]) = 0 OR split_part(f.path, '/', 1) = ANY($3))
 		                 AND NOT (split_part(f.path, '/', 1) = ANY($4))
-		                 AND (r.id IS NULL OR r.envelope -> 'conversation' IS NOT NULL))`,
-		objectID, rev, reads, writes).Scan(&s)
+		                 AND (r.id IS NULL OR r.envelope -> 'conversation' IS NOT NULL OR cardinality($5::text[]) > 0 AND r.scenario <> ALL($5)))`,
+		objectID, rev, reads, writes, nonNil(steps)).Scan(&s)
 	return s, err
 }
 
@@ -315,7 +317,7 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 		if ran[a.Scenario] == 0 {
 			continue
 		}
-		s, err := stale(ctx, tx, o.ID, ran[a.Scenario], nonNil(a.Reads), nonNil(a.Writes))
+		s, err := stale(ctx, tx, o.ID, ran[a.Scenario], nonNil(a.Reads), nonNil(a.Writes), stepsWith(o.Spec, a.Scenario))
 		if err != nil {
 			return cc, err
 		}
@@ -333,6 +335,21 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 		cc.catalog = c
 	}
 	return cc, nil
+}
+
+// stepsWith are the steps of the preparation the scenario is one of, nil when it is of none.
+func stepsWith(s ObjectSpec, scenario string) []string {
+	for _, t := range s.Transitions {
+		if t.Prepare == nil || !slices.ContainsFunc(t.Prepare.Steps, func(x PrepareStep) bool { return x.Scenario == scenario }) {
+			continue
+		}
+		var out []string
+		for _, x := range t.Prepare.Steps {
+			out = append(out, x.Scenario)
+		}
+		return out
+	}
+	return nil
 }
 
 // usesCatalog: a template of the object reads .catalog, so the catalog is worth reading.

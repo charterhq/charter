@@ -95,7 +95,7 @@ func TestFilesPortGivesATextOnce(t *testing.T) {
 			}
 			call := port(false)
 			for _, c := range []struct{ args, want string }{
-				{`{}`, hadInput},                     // every name is in the input
+				{`{}`, hadNames},                     // every name is in the input
 				{`{"path":"./agent.yml"}`, hadInput}, // so is this text
 				{`{"path":"persona.md"}`, "given"},   // somebody changed it since
 				{`{"path":"persona.md"}`, hadRead},

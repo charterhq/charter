@@ -866,24 +866,28 @@ export async function startOffered(scenario: string, answer: string) {
 
 // startPrepare runs everything the package has before the transition; how it goes comes in the stream.
 export async function startPrepare(to: string) {
-  draft.set({ preparing: to });
+  const id = state.id;
+  const set = (x: Parameters<typeof draft.set>[0]) => state.id === id && draft.set(x); // another draft may be open by the answer
+  set({ preparing: to });
   try {
-    const preparation = await api<Preparation>("POST", `/objects/${state.id}/prepare`, { to });
-    // the stream may have told more by now
-    draft.set((s) => ({ preparing: undefined, preparation: s.preparation?.id === preparation.id ? s.preparation : preparation }));
-    if (preparation.state !== "running") refreshViews();
+    const p = await api<Preparation>("POST", `/objects/${id}/prepare`, { to });
+    // the stream may have told more by now; without an id nothing was left to do
+    set((s) => ({ preparing: undefined, preparation: !p.id || s.preparation?.id === p.id ? s.preparation : p }));
+    if (p.state !== "running" && state.id === id) refreshViews();
   } catch (e) {
     const why = e instanceof ApiError && Array.isArray(e.body.problems) ? (e.body.problems as string[]).join("; ") : e instanceof Error ? e.message : String(e);
-    draft.set({ preparing: undefined, notice: t().prepare.refused(why) });
+    set({ preparing: undefined, notice: t().prepare.refused(why) });
   }
 }
 
 export async function stopPrepare() {
+  const id = state.id;
   try {
-    draft.set({ preparation: await api<Preparation>("DELETE", `/objects/${state.id}/prepare`) });
+    const preparation = await api<Preparation>("DELETE", `/objects/${id}/prepare`);
+    if (state.id === id) draft.set({ preparation });
   } catch (e) {
     // it ended a moment before
-    if (!(e instanceof ApiError && e.code === "no_preparation")) draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    if (state.id === id && !(e instanceof ApiError && e.code === "no_preparation")) draft.set({ notice: e instanceof Error ? e.message : String(e) });
   }
 }
 

@@ -59,11 +59,13 @@
               },
               "text": {
                 "type": "string",
-                "minLength": 1
+                "minLength": 1,
+                "pattern": "\\S"
               },
               "effect": {
                 "type": "string",
                 "minLength": 1,
+                "pattern": "\\S",
                 "description": "What the agent does wrong because of it, on which input"
               },
               "status": {
