@@ -65,6 +65,8 @@ type File struct {
 	Owners *FileOwners `yaml:"owners"`
 	// Systems are what owners connect their agents to with keys of their own.
 	Systems []FileSystem `yaml:"systems"`
+	// LinksFor are the agents that read links people give with the key of who gave them; without it the builder.
+	LinksFor *[]string `yaml:"links_for"`
 }
 
 // FileOwners lets owners of agents enter accesses to integrations of their packages and bounds them.
@@ -191,7 +193,7 @@ func (a *Agents) UnmarshalYAML(n *yaml.Node) error {
 var futureKeys = []string{"model_providers", "model_classes", "channels"}
 
 // knownKeys are the top-level keys of this version.
-var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access", "skill_sources", "scripts", "http_endpoints", "owners", "systems"}
+var knownKeys = []string{"apiVersion", "kind", "metadata", "secrets", "mcp_servers", "access", "skill_sources", "scripts", "http_endpoints", "owners", "systems", "links_for"}
 
 // ParseFile reads an integrations file strictly: a key of a later spec is "unsupported", an unknown key
 // or a value of a wrong type is "invalid".

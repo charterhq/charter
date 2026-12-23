@@ -239,6 +239,9 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 			if !slices.Contains(run.Builtins, t) {
 				ps.add(file, "tool %q: the core has no such built-in function (%s)", t, strings.Join(run.Builtins, ", "))
 			}
+			if t == run.BuiltinLinks && !slices.ContainsFunc(sp.Triggers, func(t Trigger) bool { return t.Type == "message" }) {
+				ps.add(file, "tool %q reads what a person sends in a conversation: it needs a message trigger", t)
+			}
 			continue
 		}
 		ref, fn, _ := strings.Cut(t, ".")
@@ -288,6 +291,13 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 // loadObject reads the state schema and the opener of an agent with memory: object.
 func loadObject(fsys fs.FS, p *Package, ps *Problems) {
 	a := p.Agent.Spec
+	if a.Memory != "object" {
+		for _, name := range sortedKeys(p.Scenarios) {
+			if slices.Contains(p.Scenarios[name].Spec.Tools, run.BuiltinLinks) {
+				ps.add("agent.yml", "%s declares %s: it keeps what it reads with an object, memory: object", name, run.BuiltinLinks)
+			}
+		}
+	}
 	switch {
 	case a.Memory == "object" && a.Object == nil:
 		ps.add("agent.yml", "memory: object needs spec.object: the schema of the object state")

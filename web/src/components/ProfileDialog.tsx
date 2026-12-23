@@ -1,6 +1,7 @@
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import SegmentedControl from "./arc/segmented-control/segmented-control";
 import { Switch } from "./arc/switch/switch";
+import MyKeys from "./MyKeys";
 import { Avatar, useUser, type Prefs } from "./UserMenu";
 import { LANGS, setLang, useLang, useT, type Lang } from "@/i18n";
 
@@ -63,6 +64,8 @@ export default function ProfileDialog(
               <Switch aria-label={t.user.reduceMotion} checked={props.reduceMotion} onCheckedChange={props.onReduceMotion} />
             </Row>
           </section>
+
+          <MyKeys />
         </div>
       </DialogContent>
     </Dialog>

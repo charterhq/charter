@@ -6,6 +6,7 @@ import (
 	"errors"
 	"log/slog"
 	"slices"
+	"strings"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -169,13 +170,20 @@ func putPartTx(ctx context.Context, tx pgx.Tx, r runRow, p Part) error {
 	return err
 }
 
-// askedAgain are the parts without an earlier call that asked for the same connection as p: an attempt that asks
-// again does not leave two cards.
+// askedAgain are the parts without an earlier call that asked for the same connection as p, or for the same
+// addresses: an attempt that asks again does not leave two cards.
 func askedAgain(parts []Part, p Part) []Part {
 	of := func(p Part) (kind, name string) {
-		var in struct{ Kind, Name string }
-		if p.Tool == ConnectTool {
+		var in struct {
+			Kind, Name string
+			URLs       []string
+		}
+		switch p.Tool {
+		case ConnectTool:
 			_ = json.Unmarshal(p.Input, &in)
+		case LinksTool:
+			_ = json.Unmarshal(p.Input, &in)
+			return LinksTool, strings.Join(in.URLs, "\n")
 		}
 		return in.Kind, in.Name
 	}
@@ -198,12 +206,12 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	// a connection the model asked for stays: people see its card, and the next attempt, which knows what the
+	// a connection the model asked for and the links it read stay: people see its card, and the next attempt, which knows what the
 	// call answered, does not make it again
 	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET parts = coalesce((SELECT jsonb_agg(p ORDER BY n)
-			FROM jsonb_array_elements(parts) WITH ORDINALITY AS x(p, n) WHERE p ->> 'tool' = $2 AND p ->> 'state' = 'output-available'), '[]')
+			FROM jsonb_array_elements(parts) WITH ORDINALITY AS x(p, n) WHERE p ->> 'tool' = ANY($2) AND p ->> 'state' = 'output-available'), '[]')
 		WHERE run_id = $1 AND role = 'agent' AND status = 'running' AND parts <> '[]'
-		RETURNING `+messageColumns, r.ID, ConnectTool))
+		RETURNING `+messageColumns, r.ID, []string{ConnectTool, LinksTool}))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

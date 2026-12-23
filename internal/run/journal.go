@@ -414,9 +414,12 @@ func (w *stepWriter) warnUnflushed() {
 func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driver.StepEvent) {
 	parts := e.progress(ctx, r)
 	if w == nil {
-		return parts
+		if parts == nil {
+			return nil
+		}
+		return withoutTexts(parts)
 	}
-	return func(ev driver.StepEvent) {
+	return withoutTexts(func(ev driver.StepEvent) {
 		if ev.Kind == driver.ModelCallStarted || ev.Kind == driver.ModelCallEnded {
 			w.mu.Lock()
 			w.sawCall = true
@@ -448,7 +451,7 @@ func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driv
 		if parts != nil {
 			parts(ev)
 		}
-	}
+	})
 }
 
 // beforeCallClose is the hook of tests before a call closes or a closed call is inserted.

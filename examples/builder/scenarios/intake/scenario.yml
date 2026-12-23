@@ -7,7 +7,7 @@ spec:
   triggers:
     - {type: message, source: requests}
   level: 2
-  tools: ["@files", "@connect"]
+  tools: ["@files", "@connect", "@links"]
   starts: [understand, critique, describe, conform, integrate]
   input_schema: input.schema.json
   output_schema: output.schema.json

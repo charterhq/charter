@@ -455,6 +455,13 @@ type Tools interface {
 	For(s ToolScope) ScopedTools
 }
 
+// AnswerNow is what a ScopedTools may tell the driver besides.
+type AnswerNow interface {
+	// AnswerNow says that the model goes round: it asked again what was just answered. The step offers it no more
+	// tools, so its next words are the answer.
+	AnswerNow() bool
+}
+
 // ScopedTools is the tools port with the scope bound by the engine.
 type ScopedTools interface {
 	List(ctx context.Context) (ToolList, error)
@@ -530,6 +537,8 @@ type Incoming struct {
 	Author       string
 	// Account is the account of the author when the core knows it (people of the UI).
 	Account string `json:"-"`
+	// Token: the message came with a token and not from a person signed in, whoever owns it.
+	Token bool `json:"-"`
 	// Groups are the author's OIDC groups when the core knows them (people of the UI).
 	Groups []string `json:"-"`
 	Text   string

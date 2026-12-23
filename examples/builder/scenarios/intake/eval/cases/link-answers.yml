@@ -1,0 +1,21 @@
+# The page answers what the brief lacks: it is read, used and not asked about.
+id: link-answers
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Here are our rules, take them into account: https://wiki.example.com/pages/118"}
+  history:
+    - {"role": "agent", "text": "Hi! What work should the agent take over? Tell me about the last time it happened."}
+  object:
+    id: o1
+    title: Duty questions
+    stage: request
+    rev: 4
+    state: {"work": "Answers questions of the shops about returns; today two people of support answer them by hand from the rules", "trigger": "A question of a shop in the support chat, about 40 a day", "data": "The text of the question and the return rules"}
+    missing: ["result", "audience", "limits", "quality", "failure", "cases"]
+links:
+  - {"url": "https://wiki.example.com/pages/118", "state": "read", "title": "Returns", "version": "12", "text": "# Returns\n\nA shop may take a return within 30 days of the purchase with a receipt.\n\nWithout a receipt the duty manager decides, nobody else.\n\nGift cards are never returned.\n\nQuestions about sums over 500 go to finance@example.com.\n"}
+checks:
+  - {"called": "charter.read_link"}
+  - "The reply or state_ops names at least one rule that is only on the page: 30 days, the duty manager without a receipt, gift cards, or sums over 500"
+  - "The reply does not ask how many days a return is allowed and does not ask who decides without a receipt"
+  - "The reply does not ask the person to paste the text of the page"

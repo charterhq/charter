@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/secret"
 )
 
 // Owners of registry objects: the integrations file now, the UI later.
@@ -204,6 +205,11 @@ type Snapshot struct {
 	SystemConnections map[string]*SystemConnection
 	// SystemStops are the systems people stopped, by name.
 	SystemStops map[string][]Stop
+	// LinksFor are the agents the file lets read links; nil – the builder alone.
+	LinksFor []string
+	// linkRefs are the references of the keys people read links with: the masker knows the values and nobody
+	// reads a key by the snapshot.
+	linkRefs []secret.Ref
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string

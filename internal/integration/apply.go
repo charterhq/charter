@@ -579,7 +579,7 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 	if base == "" {
 		base = NoRevision
 	}
-	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools, d.Endpoints, d.Owners, d.Systems)
+	target := Revision(d.Source, d.Servers, d.Secrets, d.Access, d.SkillSources, d.Pools, d.Endpoints, d.Owners, d.Systems, d.LinksFor)
 	res.BaseRevision, res.Revision = base, target
 	if opt.OnlyIfEmpty && base != NoRevision {
 		res.Skipped = true
@@ -896,7 +896,7 @@ func writeObjects(ctx context.Context, tx pgx.Tx, d *Desired, who Caller, res *R
 		}
 		owners = b
 	}
-	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET owners = $1`, owners); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE integrations_state SET owners = $1, links_for = $2`, owners, d.LinksFor); err != nil {
 		return err
 	}
 	endpointNames := make([]string, 0, len(d.Endpoints))

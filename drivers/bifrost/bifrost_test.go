@@ -231,6 +231,40 @@ func TestToolLoopBudget(t *testing.T) {
 	}
 }
 
+// roundPort says after its second call that the model goes round.
+type roundPort struct {
+	driver.ScopedTools
+	calls *int
+}
+
+func (p roundPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
+	*p.calls++
+	return p.ScopedTools.Call(ctx, tool, args)
+}
+
+func (p roundPort) AnswerNow() bool { return *p.calls >= 2 }
+
+// A port that says the model goes round gets no more calls: the next words of the model are the answer.
+func TestAnswerNow(t *testing.T) {
+	asked := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]any
+		b, _ := io.ReadAll(r.Body)
+		_ = json.Unmarshal(b, &body)
+		if asked++; body["tool_choice"] == "none" {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"c","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	res, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f"}, MaxSteps: 8, ToolPort: roundPort{ScopedTools: port("t.f"), calls: new(int)}})
+	if err != nil || string(res.Output) != "{}" || res.Usage.ToolCalls != 2 || asked != 3 {
+		t.Fatalf("%s %+v %v, %d calls of the model", res.Output, res.Usage, err, asked)
+	}
+}
+
 // The call budget is of the run: an attempt after a failed validation gets what earlier attempts left,
 // and with nothing left the model answers without tools.
 func TestToolBudgetSpentByEarlierAttempts(t *testing.T) {

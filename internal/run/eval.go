@@ -45,6 +45,9 @@ type EvalOptions struct {
 	Trial json.RawMessage
 	// Connect is what the built-in @connect answers in the case, as Trial.
 	Connect json.RawMessage
+	// Links are what the addresses of the case give through the built-in @links; without them a scenario with @links
+	// is evaluated without it.
+	Links []EvalLink
 	// Base are the files of the published version the object of the case is a draft of: @files reads them,
 	// state_ops change them. Without them a scenario with @files is evaluated without it.
 	Base []PublishFile
@@ -140,6 +143,13 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		}
 		req.ToolPort = connectPort{ScopedTools: req.ToolPort, ask: fixedConnect(opts.Connect), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
 		req.Tools = append(slices.Clone(req.Tools), BuiltinConnect)
+	}
+	if len(opts.Links) > 0 && slices.Contains(scn.Tools, BuiltinLinks) {
+		if req.ToolPort == nil {
+			req.ToolPort = noTools{}
+		}
+		req.ToolPort = newLinkPort(req.ToolPort, fixedLinks(opts.Links), driver.ToolScope{Reads: read}, e.mask.JSON)
+		req.Tools = append(slices.Clone(req.Tools), BuiltinLinks)
 	}
 	called := &calledPort{}
 	if req.ToolPort != nil {
@@ -440,6 +450,12 @@ func (p *calledPort) Call(ctx context.Context, tool string, args json.RawMessage
 	}
 	p.mu.Unlock()
 	return p.ScopedTools.Call(ctx, tool, args)
+}
+
+// AnswerNow is of the port under it.
+func (p *calledPort) AnswerNow() bool {
+	n, ok := p.ScopedTools.(driver.AnswerNow)
+	return ok && n.AnswerNow()
 }
 
 func (p *calledPort) names() []string {

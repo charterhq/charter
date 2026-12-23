@@ -40,6 +40,8 @@ type FileSystem struct {
 	Check          FileSystemCall                `yaml:"check"`
 	ActsAs         *FileSystemRead               `yaml:"acts_as"`
 	Functions      map[string]FileSystemFunction `yaml:"functions"`
+	// Links are the addresses of the system the core reads when a person names one.
+	Links []FileLink `yaml:"links"`
 }
 
 // FileMCP is where the MCP server of a system is. plain_http lets the address be http://: the server
@@ -179,6 +181,8 @@ type System struct {
 	// ActsAs reads whose key it is; nil – the system does not tell.
 	ActsAs    *SystemCall               `json:"acts_as,omitempty"`
 	Functions map[string]SystemFunction `json:"functions"`
+	// Links are the kinds of addresses the core reads for a person.
+	Links []SystemLink `json:"links,omitempty"`
 	// Stopped is why people stopped the system for the organization that asks (SystemsOf); nil – it works.
 	Stopped *string `json:"-"`
 }
@@ -423,6 +427,7 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 				}
 			}
 		}
+		validateLinks(p+".links", fs.Links, s, add)
 		d.Systems = append(d.Systems, s)
 	}
 }
@@ -609,6 +614,9 @@ func systemWarnings(d *Desired) []string {
 	for _, s := range d.Systems {
 		if !s.IsolatedKeys {
 			out = append(out, fmt.Sprintf("system %s: without isolated_keys only one owner of the installation connects it", s.Name))
+		}
+		if len(s.Links) > 0 && s.MaxResultBytes < warnLinkBytes {
+			out = append(out, fmt.Sprintf("system %s: a text behind a link is cut at max_result_bytes, %d: give it 1 MiB", s.Name, s.MaxResultBytes))
 		}
 		for _, n := range s.FunctionNames() {
 			if f := s.Functions[n]; s.Auto && f.Undo && len(f.Target) == 0 && f.Recipient == nil {

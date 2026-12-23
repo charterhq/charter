@@ -245,6 +245,8 @@ type ObjectInput struct {
 	Files []listedFile `json:"files,omitempty"`
 	// Attached are the texts people sent about the object, for a scenario with @files: a put may take one.
 	Attached []FileView `json:"attached,omitempty"`
+	// Links are the texts read by the addresses people gave, for a scenario with @links.
+	Links []LinkRef `json:"links,omitempty"`
 	// Actions are the scenarios over the object this conversation may start, for a scenario with spec.starts.
 	Actions []ActionView `json:"actions,omitempty"`
 }
@@ -1183,7 +1185,9 @@ func (e *Engine) ownRatings(ctx context.Context, msgs []MessageView, person stri
 // published agent the object is the draft of.
 type Attachments struct {
 	// Account is of the person who sends them, when the core knows it: a name alone is not one.
-	Account      uuid.UUID
+	Account uuid.UUID
+	// Token: a token of the account sends them.
+	Token        bool
 	Files, Links []string
 	Quote        *QuoteRef
 }
@@ -1241,7 +1245,7 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 		return "", 0, false, err
 	}
 	id, dup, err := e.converse(ctx, nil, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
-		Conversation: c.ID, MessageID: messageID, Author: author, Account: accountText(att.Account), Groups: groups, Text: text,
+		Conversation: c.ID, MessageID: messageID, Author: author, Account: accountText(att.Account), Token: att.Token, Groups: groups, Text: text,
 		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()}, quote)
 	if err != nil {
 		return "", 0, false, err
@@ -1408,6 +1412,12 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 			return nil, err
 		}
 	}
+	var links []LinkRef
+	if slices.Contains(scn.Tools, BuiltinLinks) {
+		if links, err = e.readLinks(ctx, o.ID); err != nil {
+			return nil, err
+		}
+	}
 	var actions []ActionView
 	if len(scn.Starts) > 0 {
 		if actions, err = e.startable(ctx, o, scn.Starts); err != nil {
@@ -1415,7 +1425,7 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 		}
 	}
 	return &ObjectInput{Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
-		Attached: attached, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
+		Attached: attached, Links: links, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
 // stateOps reads the model's operations on the object state from the output.

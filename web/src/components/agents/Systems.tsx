@@ -6,7 +6,7 @@ import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystems, agreeSystem, ApiError, checkSystem, deleteSystem, putSystem, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
+import { agentSystems, agreeSystem, ApiError, checkMySystem, checkSystem, deleteMySystem, deleteSystem, putMySystem, putSystem, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
 import { cn } from "@/lib/utils";
 
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
@@ -29,6 +29,17 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
   };
 }
 
+// linkActionsOf are the actions on the keys the person reads links with: there is nothing to agree to.
+export function linkActionsOf(after: () => void): SystemActions {
+  const again = <T,>(p: Promise<T>) => p.finally(after);
+  return {
+    enter: (name, address, fields) => again(putMySystem(name, { address, fields })),
+    agree: (it) => Promise.resolve(it),
+    recheck: (name) => again(checkMySystem(name)),
+    disconnect: (name) => again(deleteMySystem(name)),
+  };
+}
+
 export const systemsOf = (of: Of) => agentSystems(of).then((r) => r.items);
 
 export type SystemState = "ok" | "stopped" | "no_access" | "revoked" | "refused" | "needs_consent" | "changed";
@@ -45,9 +56,11 @@ const tone: Record<SystemState, BadgeTone> = { ok: "success", stopped: "danger",
 const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s === "refused";
 
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
-// and what it changes there, and the way to connect, agree or take it back.
-export function Systems({ items, actions, bare }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean }) {
-  const u = useT().systems;
+// and what it changes there, and the way to connect, agree or take it back. links: the keys are of the person for
+// reading links, no agent works with them.
+export function Systems({ items, actions, bare, links }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean; links?: boolean }) {
+  const t = useT();
+  const u = t.systems;
   const [open, setOpen] = useState<string>();
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<Record<string, { text: string; good?: boolean }>>({});
@@ -86,13 +99,13 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
                   {u.state[state]}
                 </Badge>
               </div>
-              {it.stopped !== undefined && <p className="text-[13px]">{u.stopped(it.stopped)}</p>}
+              {it.stopped !== undefined && <p className="text-[13px]">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
               {it.waits && <p className="text-[13px] text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-[13px] text-muted-foreground">{u.unused}</p>}
-              <Functions items={it.functions} />
+              {it.functions.length > 0 && <Functions items={it.functions} />}
               {!keyless(state) && (
                 <p className="text-[12px] text-muted-foreground">
-                  {it.acts_as ? u.actsAs(it.acts_as) : u.actsUnknown}
+                  {it.acts_as ? (links ? t.links.keyOf(it.acts_as) : u.actsAs(it.acts_as)) : u.actsUnknown}
                   {it.checked_at && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
                 </p>
               )}
@@ -106,7 +119,7 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
                   )}
                   {state !== "ok" && state !== "stopped" && !it.unused && (
                     <Button size="sm" onClick={() => setOpen(it.name)}>
-                      <KeyRound size={14} /> {state === "refused" || state === "revoked" ? u.reconnect : state === "no_access" ? u.connect : u.review}
+                      <KeyRound size={14} /> {state === "refused" || state === "revoked" || links ? u.reconnect : state === "no_access" ? u.connect : u.review}
                     </Button>
                   )}
                   {!keyless(state) && state !== "stopped" && !it.unused && (
@@ -125,7 +138,7 @@ export function Systems({ items, actions, bare }: { items: SystemItem[]; actions
           );
         })}
       </ul>
-      {actions && <SystemDialog item={items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={actions} />}
+      {actions && <SystemDialog item={items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={actions} links={links} />}
     </section>
   );
 }
@@ -183,8 +196,9 @@ const Mark = ({ text }: { text: string }) => <span className="ml-1.5 text-[11px]
 
 // SystemDialog connects a system in two steps in one place: the key, checked at once, then the word of the owner
 // to what the agent will do. The key goes to the core alone.
-function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: () => void; actions: SystemActions }) {
-  const u = useT().systems;
+function SystemDialog({ item, onClose, actions, links }: { item?: SystemItem; onClose: () => void; actions: SystemActions; links?: boolean }) {
+  const t = useT();
+  const u = t.systems;
   const say = useSay();
   const [address, setAddress] = useState<string>();
   const [values, setValues] = useState<Record<string, string>>({});
@@ -231,7 +245,7 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
   const filled = (it?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "") && (!it?.own_address || where.trim() !== "");
   return (
     <Dialog open={!!item} onOpenChange={(o) => !o && close()}>
-      <DialogContent title={it ? (asksKey ? u.dialogTitle(it.title) : u.agreeTitle) : ""} description={asksKey ? u.dialogText : u.agreeText}>
+      <DialogContent title={it ? (asksKey ? (links ? t.links.dialogTitle(it.title) : u.dialogTitle(it.title)) : u.agreeTitle) : ""} description={links ? t.links.dialogText : asksKey ? u.dialogText : u.agreeText}>
         {it && (
           <form
             className="space-y-4"
@@ -247,9 +261,11 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
                 {it.acts_as ? u.worksAs(it.acts_as) : u.works}
               </p>
             )}
-            <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
-              <Functions items={it.functions} />
-            </div>
+            {it.functions.length > 0 && (
+              <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
+                <Functions items={it.functions} />
+              </div>
+            )}
             {!asksKey &&
               changes.map((f) => {
                 const c = choiceOf(f);
@@ -319,7 +335,7 @@ function SystemDialog({ item, onClose, actions }: { item?: SystemItem; onClose: 
                 <p className="flex items-start gap-2 text-[12px] text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                   <span>
-                    {u.personal}
+                    {links ? t.links.personal : u.personal}
                     {it.shared_with_live && ` ${u.shared}`}
                   </span>
                 </p>

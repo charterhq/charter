@@ -575,7 +575,7 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the parts of the message are wrong", "code": "invalid", "problems": problems})
 		return
 	}
-	att.Account = who(r.Context()).Account
+	att.Account, att.Token = who(r.Context()).Account, who(r.Context()).Kind != KindPerson
 	if att.Quote != nil {
 		att.Quote.Account = who(r.Context()).Account
 	}

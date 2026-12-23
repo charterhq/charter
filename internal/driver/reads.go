@@ -91,6 +91,9 @@ func Clip(s string, n int, full string) string {
 	return s[:cut] + fmt.Sprintf("\n[cut: %d of %d bytes; full: %s]", cut, len(s), full)
 }
 
+// Cut is the beginning of s, at most n bytes, on a rune boundary and without a mark.
+func Cut(s string, n int) string { return s[:clipAt(s, n)] }
+
 func clipAt(s string, n int) int {
 	if len(s) <= n {
 		return len(s)

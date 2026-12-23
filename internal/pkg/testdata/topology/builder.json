@@ -1,6 +1,6 @@
 {
   "agent": "builder",
-  "version": "0.14.0",
+  "version": "0.15.0",
   "digest": "test-digest",
   "description": "designs an agent together with the person who needs it – a brief and a design of how it works",
   "fallback": "the person writes the brief and the design by hand in the object fields",
@@ -53,7 +53,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": []
         },
         {
@@ -101,7 +101,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": []
         },
         {
@@ -149,7 +149,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": []
         },
         {
@@ -196,7 +196,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": [
             {
               "name": "@files",
@@ -204,6 +204,10 @@
             },
             {
               "name": "@connect",
+              "kind": "builtin"
+            },
+            {
+              "name": "@links",
               "kind": "builtin"
             }
           ]
@@ -275,7 +279,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": [
             {
               "name": "@trial",
@@ -328,7 +332,7 @@
           "by": "model",
           "class": "reasoning-light",
           "autonomy": "advise",
-          "max_steps": 5,
+          "max_steps": 8,
           "tools": []
         },
         {

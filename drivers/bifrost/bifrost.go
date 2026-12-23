@@ -258,6 +258,9 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
+		if n, ok := req.ToolPort.(driver.AnswerNow); ok && n.AnswerNow() {
+			offer = false
+		}
 		id := fmt.Sprintf("model-%d", step)
 		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{Messages: added}})
 		added = nil

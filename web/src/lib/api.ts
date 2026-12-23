@@ -785,5 +785,14 @@ export const agreeSystem = (of: Of, name: string, body: { digest: string; functi
 export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string };
 export const checkSystem = (of: Of, name: string) => api<SystemItem>("POST", systemPath(of, name, "/check"));
 export const deleteSystem = (of: Of, name: string) => api<void>("DELETE", systemPath(of, name));
+// The keys the person reads links with (028): theirs alone and of no agent. Shaped as a connection without functions.
+type LinkItem = Omit<SystemItem, "kind" | "functions" | "state"> & { state: "ok" | "no_access" | "refused" };
+const asSystem = (i: LinkItem): SystemItem => ({ ...i, kind: "system", functions: [] });
+const mine = (name: string, tail = "") => `/me/systems/${encodeURIComponent(name)}${tail}`;
+export const mySystems = () => api<{ items: LinkItem[] }>("GET", "/me/systems").then((r) => ({ items: r.items.map(asSystem) }));
+export const mySystem = (name: string) => api<LinkItem>("GET", mine(name)).then(asSystem);
+export const putMySystem = (name: string, body: { address: string; fields: Record<string, string> }) => api<LinkItem>("PUT", mine(name), body).then(asSystem);
+export const checkMySystem = (name: string) => api<LinkItem>("POST", mine(name, "/check")).then(asSystem);
+export const deleteMySystem = (name: string) => api<void>("DELETE", mine(name));
 export const consentAccess = (agent: string, integration: string, ops_digest: string, object?: string) =>
   api<void>("POST", `${accessPath(agent, integration)}/consent`, { ops_digest, object });

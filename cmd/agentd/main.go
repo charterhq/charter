@@ -270,7 +270,13 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		builder, _, err := config.Builder()
+		if err != nil {
+			return err
+		}
+		readsLinks := func(agent string) bool { return live.Snapshot().ReadsLinks(agent, builder) }
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
+		pub.ReadsLinks = readsLinks
 		eng, err := run.New(pool, drv, run.Config{Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
@@ -289,6 +295,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		eng.SetTrials(trials)
 		eng.SetSystems(systems)
+		eng.SetLinks(systems, readsLinks)
 		guard.SetEvents(eng)
 		if err := eng.Start(ctx); err != nil {
 			return err

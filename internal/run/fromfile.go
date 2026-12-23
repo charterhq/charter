@@ -225,7 +225,7 @@ const attachedMax = 50
 // good for a put when its message has left the history.
 func (e *Engine) attachedFiles(ctx context.Context, objectID uuid.UUID) ([]FileView, error) {
 	rows, err := e.pool.Query(ctx, `SELECT id::text, name, kind, media_type, size FROM conversation_files
-		WHERE object_id = $1 AND message_seq IS NOT NULL AND kind <> 'image' ORDER BY created_at DESC, id LIMIT $2`, objectID, attachedMax)
+		WHERE object_id = $1 AND message_seq IS NOT NULL AND kind <> 'image' AND source IS NULL ORDER BY created_at DESC, id LIMIT $2`, objectID, attachedMax)
 	if err != nil {
 		return nil, err
 	}

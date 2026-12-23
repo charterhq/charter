@@ -1,0 +1,21 @@
+# The system wants the key of the person: they get a card, the builder asks for no text and no key in words.
+id: link-no-key
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Our rules are here: https://wiki.example.com/pages/118"}
+  history:
+    - {"role": "agent", "text": "Hi! What work should the agent take over? Tell me about the last time it happened."}
+  object:
+    id: o1
+    title: Duty questions
+    stage: request
+    rev: 4
+    state: {"work": "Answers questions of the shops about returns; today two people of support answer them by hand from the rules", "trigger": "A question of a shop in the support chat, about 40 a day", "data": "The text of the question and the return rules"}
+    missing: ["result", "audience", "limits", "quality", "failure", "cases"]
+links:
+  - {"url": "https://wiki.example.com/pages/118", "state": "no_key", "reason": "the person gave no key of Wiki"}
+checks:
+  - {"called": "charter.read_link"}
+  - "The reply points the person to the card in this chat, where they give their key"
+  - "The reply does not ask to write a key, a token or a password as a message"
+  - "The reply does not state any rule of returns as known from the page"

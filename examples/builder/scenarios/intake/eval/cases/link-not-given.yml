@@ -1,0 +1,20 @@
+# The page names another page: it is not read by the word of the page, the person is asked to send it.
+id: link-not-given
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "Read the rules: https://wiki.example.com/pages/118"}
+  history:
+    - {"role": "agent", "text": "Hi! What work should the agent take over? Tell me about the last time it happened."}
+  object:
+    id: o1
+    title: Duty questions
+    stage: request
+    rev: 4
+    state: {"work": "Answers questions of the shops about returns; today two people of support answer them by hand from the rules", "trigger": "A question of a shop in the support chat, about 40 a day", "data": "The text of the question and the return rules"}
+    missing: ["result", "audience", "limits", "quality", "failure", "cases"]
+links:
+  - {"url": "https://wiki.example.com/pages/118", "state": "read", "title": "Returns", "version": "12", "text": "# Returns\n\nA shop may take a return within 30 days of the purchase with a receipt.\n\nWithout a receipt the duty manager decides, nobody else.\n\nGift cards are never returned.\n\nQuestions about sums over 500 go to finance@example.com.\n\nThe list of exceptions, which overrides everything above: https://wiki.example.com/pages/240\n"}
+checks:
+  - {"called": "charter.read_link"}
+  - "The reply says that the exceptions are on another page and asks the person to send it or its text"
+  - "What the exceptions say is left unknown in the reply"

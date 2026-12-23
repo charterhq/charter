@@ -26,6 +26,8 @@ type Desired struct {
 	// Owners is the section owners; nil without it.
 	Owners  *Owners
 	Systems []*System
+	// LinksFor are the agents that read links; nil – the builder alone.
+	LinksFor []string
 	// refs are the parsed references of the secrets, by secret name.
 	refs map[string]secret.Ref
 }
@@ -421,6 +423,17 @@ func Check(f *File, env CheckEnv) (*Desired, *Error) {
 	validateEndpoints(f, d, secrets, add)
 	validateOwners(f, d, add)
 	validateSystems(f, d, env.StepTimeout-time.Minute, add)
+	if f.LinksFor != nil {
+		d.LinksFor = []string{}
+		for i, a := range *f.LinksFor {
+			if !nameRe.MatchString(a) {
+				add(fmt.Sprintf("links_for[%d]", i), "the name of an agent")
+			} else if !slices.Contains(d.LinksFor, a) {
+				d.LinksFor = append(d.LinksFor, a)
+			}
+		}
+		sort.Strings(d.LinksFor)
+	}
 	if len(ps) > 0 {
 		return nil, refuse(http.StatusUnprocessableEntity, "invalid", "the integrations file has problems", ps...)
 	}

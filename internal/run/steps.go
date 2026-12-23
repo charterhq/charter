@@ -702,7 +702,11 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			return outcome{}, err
 		}
 	}
-	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects) {
+	links, err := e.readsLinks(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects || links) {
 		scope := e.toolScope(r, driver.ViaLoop)
 		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax
 		var port driver.ScopedTools = noTools{}
@@ -719,6 +723,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		}
 		if connects {
 			port = connectPort{ScopedTools: port, ask: e.connections(r), scope: scope, mask: e.mask.JSON}
+		}
+		if links {
+			port = newLinkPort(port, e.linkReader(r), scope, e.mask.JSON)
 		}
 		req.ToolPort = port
 		// a new attempt knows what earlier ones read, without calling again

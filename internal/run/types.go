@@ -129,6 +129,8 @@ type Initiator struct {
 	Ref  string `json:"ref,omitempty"`
 	// Account is the account of a person who started the run in the UI; empty from a chat or a system
 	Account string `json:"account,omitempty"`
+	// Token: a token of the account started it, not the person themselves.
+	Token bool `json:"token,omitempty"`
 }
 
 // Scenario is the part of a package scenario the run engine needs.

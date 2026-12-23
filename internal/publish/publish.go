@@ -12,6 +12,7 @@ import (
 	"io/fs"
 	"path"
 	"reflect"
+	"slices"
 	"sort"
 	"strings"
 	"testing/fstest"
@@ -182,6 +183,9 @@ type Publisher struct {
 	// Warnings are what the installation says of the tools of a package (refs without a server,
 	// functions without access); nil says nothing.
 	Warnings func(agent access.AgentKey, stored []byte) []string
+	// ReadsLinks says whether the installation lets an agent of the name read links with the keys of people (@links);
+	// nil lets none.
+	ReadsLinks func(agent string) bool
 	// Registry is the registry of integrations: the pools and the endpoints of package scripts; nil knows none.
 	Registry func() *integration.Snapshot
 	// Runners are the runtimes of connected runners by pool; nil – not known.
@@ -347,6 +351,12 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	}
 	if err := baseHolds(ctx, q, m.Name, name.Exists, pub); err != nil {
 		return run.PublishSummary{}, err
+	}
+	for _, name := range sortedKeys(l.Package.Scenarios) {
+		if slices.Contains(l.Package.Scenarios[name].Spec.Tools, run.BuiltinLinks) && (p.ReadsLinks == nil || !p.ReadsLinks(m.Name)) {
+			return run.PublishSummary{}, &run.PublishError{Code: "invalid", Msg: name + " declares " + run.BuiltinLinks +
+				": it reads with the keys of people, and the installation lets " + m.Name + " do it in links_for of its integrations file"}
+		}
 	}
 	inst := p.installation(ctx)
 	if err := CheckFunctions(l.Stored, p.Scripts, inst.Registry.GeneratedPool() != nil); err != nil {

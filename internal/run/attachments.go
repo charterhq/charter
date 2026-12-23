@@ -242,7 +242,7 @@ func (e *Engine) attachFiles(ctx context.Context, in *MessageInput, mySeq int64,
 	rows, err := e.pool.Query(ctx, `
 		SELECT id::text, message_seq, name, kind, media_type, size,
 		       CASE WHEN kind = 'pdf' THEN octet_length(coalesce(text, '')) WHEN kind = 'text' THEN size ELSE 0 END
-		FROM conversation_files WHERE message_seq = ANY($1) ORDER BY message_seq DESC, created_at`, seqs)
+		FROM conversation_files WHERE message_seq = ANY($1) AND source IS NULL ORDER BY message_seq DESC, created_at`, seqs)
 	if err != nil {
 		return err
 	}

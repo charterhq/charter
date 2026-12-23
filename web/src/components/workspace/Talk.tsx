@@ -23,6 +23,7 @@ import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
 import { askedIn, CONNECT_TOOL, ConnectCard } from "./ConnectCard";
+import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
 import { START_TOOL, StartCard } from "./StartCard";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
@@ -73,7 +74,8 @@ function toContent(p: MessagePart): Content {
 const keyOf = (m: Message) => m.message_id || `seq-${m.seq}`;
 
 // What an answer starts or offers stands under its words, whenever the core wrote it.
-const isStart = (p: MessagePart) => p.type === "tool-call" && p.tool === START_TOOL;
+// So does the card that asks for a key to read a link with.
+const isStart = (p: MessagePart) => p.type === "tool-call" && (p.tool === START_TOOL || (p.tool === LINK_TOOL && !p.error && asksKey(p.output)));
 const startsLast = (parts: MessagePart[]) => (parts.some(isStart) ? [...parts.filter((p) => !isStart(p)), ...parts.filter(isStart)] : parts);
 
 function convert(m: Message): ThreadMessageLike {
@@ -81,7 +83,7 @@ function convert(m: Message): ThreadMessageLike {
     return { role: "user", content: [{ type: "text", text: m.text }], id: keyOf(m), createdAt: new Date(m.at), metadata: { custom: { parts: m.parts ?? [] } } };
   return {
     role: "assistant",
-    content: startsLast(partsOf(m)).map(toContent),
+    content: startsLast(withoutRepeats(partsOf(m))).map(toContent),
     id: keyOf(m),
     createdAt: new Date(m.at),
     status: m.status === "running" ? { type: "running" } : m.status === "failed" || m.status === "stopped" ? { type: "incomplete", reason: m.status === "failed" ? "error" : "cancelled" } : { type: "complete", reason: "stop" },
@@ -175,7 +177,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                       </MessagePrimitive.Root>
                     ) : (
                       <MessagePrimitive.Root className={cn("ws-msg min-w-0", !seen.has(message.id) && "ws-in")}>
-                        <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} />
+                        <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} onKey={closed || d.reading || room.running ? undefined : (title) => void say(room.id, t.links.done(title))} />
                         {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
                       </MessagePrimitive.Root>
                     )
@@ -205,10 +207,10 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
 // While the runtime waits for an answer that has no parts yet, the indicator slot says Thinking.
 const groupBy = (part: { type: string; toolName?: string; args?: unknown; result?: unknown; isError?: boolean }) =>
   // a connection asked for and a scenario started are cards of their own, not calls among the others
-  part.type === "tool-call" && part.toolName === START_TOOL ? null : part.type === "tool-call" && part.toolName === CONNECT_TOOL && !part.isError && askedIn(part.args, part.result) ? null : part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
+  part.type === "tool-call" && part.toolName === START_TOOL ? null : part.type === "tool-call" && part.toolName === CONNECT_TOOL && !part.isError && askedIn(part.args, part.result) ? null : part.type === "tool-call" && part.toolName === LINK_TOOL && !part.isError && readIn(part.result) ? null : part.type === "reasoning" ? (["group-reasoning"] as const) : part.type === "tool-call" ? ([part.toolName === BRIEF_WRITE ? "group-brief" : "group-tool"] as const) : null;
 
 // fresh: the last answer of the thread; a card above it is history and does not ask the core often.
-function AnswerParts({ run, asked, onConnected, onStarted }: { run?: RoomRun; asked?: Message; onConnected?: (name: string) => void; onStarted?: (label: string) => void }) {
+function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: RoomRun; asked?: Message; onConnected?: (name: string) => void; onStarted?: (label: string) => void; onKey?: (title: string) => void }) {
   const t = useT();
   const d = useDraft();
   // Failed calls by index, for the group header: the runtime's own tally does not count isError.
@@ -256,6 +258,8 @@ function AnswerParts({ run, asked, onConnected, onStarted }: { run?: RoomRun; as
             if (part.toolName === START_TOOL) return <StartCard args={part.args} result={part.isError ? undefined : part.result} error={part.isError ? String(part.result ?? "") : undefined} answer={onStarted ? answer : undefined} onDone={onStarted} went={(name) => went(t.start.say(name))} />;
             const ask = part.toolName === CONNECT_TOOL && !part.isError ? askedIn(part.args, part.result) : undefined;
             if (ask) return <ConnectCard asked={ask.asked} note={ask.note} fresh={fresh} onDone={fresh && onConnected ? () => onConnected(ask.asked.name) : undefined} />;
+            const read = part.toolName === LINK_TOOL && !part.isError ? readIn(part.result) : undefined;
+            if (read) return <LinkCard items={read} fresh={fresh} onDone={fresh ? onKey : undefined} />;
             return <ToolPart part={part} />;
           }
           default:

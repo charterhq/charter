@@ -103,6 +103,9 @@ type Engine struct {
 	loc      *time.Location
 	// systems tells the connections of agents to systems; nil – none here
 	systems SystemConnections
+	// links reads the addresses people give, for the agents linksFor names; nil – nobody does
+	links    Links
+	linksFor func(agent string) bool
 
 	retentionDays     int
 	bodyRetentionDays int
@@ -690,7 +693,7 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 		Trigger:      Trigger{Type: "message", Source: m.Source},
 		Connection:   m.Connection,
 		Object:       obj,
-		Initiator:    Initiator{Kind: "human", ID: m.Author, Account: m.Account},
+		Initiator:    Initiator{Kind: "human", ID: m.Author, Account: m.Account, Token: m.Token},
 		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links, Quote: quote},
 		Payload:      payload,
 		Trace:        telemetry.New(""),

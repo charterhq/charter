@@ -139,6 +139,11 @@ func (s *Store) RemoveMember(ctx context.Context, org, account uuid.UUID, by aud
 				return err
 			}
 		}
+		// the keys they read links with go with them: the rows by the reference, the values here
+		if _, err := tx.Exec(ctx, `DELETE FROM secret_values v USING account_systems a
+			WHERE a.org_id = $1 AND a.account_id = $2 AND v.org_id = a.org_id AND v.name LIKE 'me-' || a.id || '-%'`, org, account); err != nil {
+			return err
+		}
 		_, err := tx.Exec(ctx, `DELETE FROM organization_members WHERE org_id = $1 AND account_id = $2`, org, account)
 		if err == nil {
 			err = audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, account.String(), map[string]any{"org": org, "removed": true}).In(org))

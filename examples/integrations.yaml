@@ -89,3 +89,25 @@ systems:
     own_address: true
     auto: true
     functions: {get_issue: {}, search_issues: {}, find_people: {}, assign_issue: {}, add_comment: {}, create_issue: {}}
+  # pages people send as links to the builder: read with the key of who sent them
+  - name: wiki
+    title: Wiki
+    mcp: {url: "http://mcp-wiki:8000/mcp", plain_http: true, max_result_bytes: 1048576}
+    addresses: ["https://wiki.example.com"]
+    isolated_keys: true
+    auth:
+      hint: "Profile, access tokens"
+      fields: [{name: key, secret: true}]
+      headers: [{name: Authorization, value: "Bearer {key}"}]
+    check: {function: whoami, expect: "$.login"}
+    functions:
+      whoami: {title: "Whose key it is", effect: read}
+      get_page: {title: "Read a page", effect: read}
+    links:
+      - url: "/pages/viewpage.action?pageId={id}"
+        read: &page {function: get_page, args: {page_id: "{id}"}, text: "$.text", title: "$.title", version: "$.version"}
+      - url: "/spaces/{space}/pages/{id}/{rest*}"
+        read: *page
+
+# the agents that read links; without it the builder of the installation alone
+links_for: [builder]

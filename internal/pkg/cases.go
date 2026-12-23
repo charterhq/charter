@@ -16,6 +16,7 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/internal/draft"
+	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/schema"
 )
 
@@ -41,6 +42,8 @@ import (
 //	  - {offers: [critique]}                           the ones the output offers by a button, as starts
 //	base_dir: packages/mail-helper   a package next to cases/ that stands in for the published version the object is a
 //	                                 draft of: @files reads it, state_ops change it and the result has to load
+//	links: [{url: "https://...", state: read, title: "...", version: "3", text: "..."}]    what @links reads by an
+//	                                 address of the case; an address that is not here nobody gave
 //	attached: {file-1: attached/rules.md}    the texts of the files the input lists in message.files and history, by id:
 //	                                 the model gets them, and a put with from takes its text from them
 type Case struct {
@@ -55,6 +58,8 @@ type Case struct {
 	Trial json.RawMessage `json:"trial,omitempty"`
 	// Connect is what the built-in @connect answers in the case, as Trial.
 	Connect json.RawMessage `json:"connect,omitempty"`
+	// Links are what the addresses of the conversation give through the built-in @links, with no key and no network.
+	Links []run.EvalLink `json:"links,omitempty"`
 	// BaseDir is a package that stands in for the version the object of the case is a draft of; Base its files.
 	BaseDir string       `json:"base_dir,omitempty"`
 	Base    []draft.File `json:"-"`
@@ -233,6 +238,13 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 		}
 		if len(c.Connect) > 0 && (!json.Valid(c.Connect) || c.Connect[0] != '{') {
 			ps.add(file, "connect is the answer of @connect: an object")
+		}
+		for i, l := range c.Links {
+			if l.URL == "" || !slices.Contains(run.LinkStates, l.State) {
+				ps.add(file, "links[%d]: an address and its state (%s)", i, strings.Join(run.LinkStates, ", "))
+			} else if read := l.State == run.LinkRead || l.State == run.LinkPartial; read != (l.Text != "") {
+				ps.add(file, "links[%d]: text goes with state read or partial", i)
+			}
 		}
 		if c.BaseDir != "" {
 			if c.Base, err = baseFiles(fsys, path.Join(evalDir, c.BaseDir)); err != nil {
