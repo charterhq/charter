@@ -13,6 +13,7 @@ import {
   agentFlow,
   agentIntegrations,
   agentWebhooks,
+  openAgentDraft,
   agentObjects,
   agentPage,
   agentVersions,
@@ -39,7 +40,7 @@ import type { SettingsActions } from "./Modes";
 import { webhookActionsOf } from "./Webhooks";
 import { refresh as refreshAgents } from "@/lib/agents-store";
 import { cancelRun } from "@/lib/journal";
-import { openJournal, openObject } from "@/lib/nav";
+import { openDraft, openJournal, openObject } from "@/lib/nav";
 import { remember } from "@/lib/palette/recent";
 import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
@@ -412,6 +413,7 @@ export function AgentScreen({
       stage={stage}
       onStage={setStage}
       onObject={openObject}
+      onDraft={settings && !settings.editable ? () => void openAgentDraft(name).then((d) => openDraft(d.object_id)) : undefined}
       tab={tab}
       onTab={(t) => setParams({ tab: t === "overview" ? null : t })}
       onDecide={onDecide}

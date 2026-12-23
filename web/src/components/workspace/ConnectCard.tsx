@@ -13,14 +13,18 @@ import { openJournal } from "@/lib/nav";
 // whose connection it is, and the card stands for the call.
 export const CONNECT_TOOL = "charter.request_connection";
 
-export type Asked = { kind: "webhook" | "access" | "system"; name: string; agent: string; object?: string };
+// functions, scenario and when are of a system the draft need not name yet (030)
+export type Asked = { kind: "webhook" | "access" | "system"; name: string; agent: string; object?: string; functions?: string[]; scenario?: string; when?: Record<string, string> };
 
 // askedIn is the connection a call asks for; nothing for a call that looked at the states or failed.
 export function askedIn(args: unknown, result: unknown): { asked: Asked; note?: string } | undefined {
-  const a = args as { kind?: string; note?: string } | undefined;
+  const a = args as { kind?: string; note?: string; functions?: { name: string; when?: string }[] } | undefined;
   const r = (typeof result === "string" ? parse(result) : result) as Partial<Asked> | undefined;
   if (!a?.kind || !r || (r.kind !== "webhook" && r.kind !== "access" && r.kind !== "system") || !r.name || !r.agent) return undefined;
-  return { asked: { kind: r.kind, name: r.name, agent: r.agent, object: r.object }, note: a.note };
+  const bare = (n: string) => (n.startsWith(`${r.name}.`) ? n.slice(r.name!.length + 1) : n);
+  const wish = r.kind === "system" && Array.isArray(a.functions) ? a.functions.filter((f) => f?.name) : [];
+  const more = wish.length ? { functions: wish.map((f) => bare(f.name)), scenario: r.scenario, when: Object.fromEntries(wish.map((f) => [bare(f.name), f.when ?? ""])) } : {};
+  return { asked: { kind: r.kind, name: r.name, agent: r.agent, object: r.object, ...more }, note: a.note };
 }
 
 function parse(s: string): unknown {
@@ -54,7 +58,7 @@ export function ConnectCard({ asked, note, fresh, onDone }: { asked: Asked; note
 
 // once the draft is published its connections are the agent's: the card looks there when the draft has it no more
 async function ofDraftOrAgent<T>(asked: Asked, read: (of: Of) => Promise<T | undefined>): Promise<{ of: Of; it: T } | null> {
-  const places: Of[] = asked.object ? [{ agent: asked.agent, object: asked.object }, { agent: asked.agent }] : [{ agent: asked.agent }];
+  const places: Of[] = asked.object ? [{ agent: asked.agent, object: asked.object, functions: asked.functions, scenario: asked.scenario }, { agent: asked.agent }] : [{ agent: asked.agent }];
   for (const of of places) {
     try {
       const it = await read(of);
@@ -125,7 +129,7 @@ function System({ asked, fresh, onDone }: { asked: Asked; fresh: boolean; onDone
   if (!data) return <Unknown gone={data === null} failed={!!error} />;
   return (
     <>
-      <Systems bare items={[data.it]} actions={actions} />
+      <Systems bare items={[data.it]} actions={actions} when={asked.when} />
       {stateOf(data.it) === "ok" && fresh && onDone && <Next text={u.allowed} ready onDone={onDone} />}
     </>
   );

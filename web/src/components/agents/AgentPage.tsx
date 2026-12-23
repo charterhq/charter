@@ -13,6 +13,7 @@ import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import { Integrations, type IntegrationActions } from "./Integrations";
 import { Modes, type SettingsActions } from "./Modes";
+import { AddSystem } from "./AddSystem";
 import { stateOf, Systems, type SystemActions } from "./Systems";
 import { Webhooks, type WebhookActions } from "./Webhooks";
 import type { AgentSettings, IntegrationItem, SystemItem, WebhookItem, WebhookMode } from "@/lib/api";
@@ -65,6 +66,7 @@ export function AgentPage({
   stage: stageProp,
   onStage: onStageProp,
   onObject,
+  onDraft,
   onReadFile,
   failed = {},
   onRetry,
@@ -101,6 +103,8 @@ export function AgentPage({
   integrations?: IntegrationItem[];
   systems?: SystemItem[];
   systemActions?: SystemActions;
+  // opens the draft of the agent; none – the caller does not change it, or it has no draft here
+  onDraft?: () => void;
   integrationActions?: IntegrationActions;
   // how the connections run and what of it the owner changes (026)
   settings?: AgentSettings;
@@ -338,9 +342,10 @@ export function AgentPage({
                   />
                 </div>
               )}
-              {settings && systems && systems.length > 0 && (
-                <div className="mt-8">
+              {settings && systems && (systems.length > 0 || onDraft) && (
+                <div className="mt-8 space-y-3">
                   <Systems items={systems} actions={systemActions} />
+                  {onDraft && systemActions && <AddSystem agent={agent.name} onDraft={onDraft} />}
                 </div>
               )}
               {settings && integrations && integrations.length > 0 && (

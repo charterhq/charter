@@ -49,7 +49,8 @@ export function stateOf(it: SystemItem): SystemState {
   if (it.stopped !== undefined) return "stopped";
   if (it.state !== "ok") return it.state;
   if (it.functions.some((f) => f.state === "changed")) return "changed";
-  return it.functions.some((f) => f.state === "needs_consent") ? "needs_consent" : "ok";
+  // agreed to before, and not in the draft: the word of the owner writes it there
+  return it.functions.some((f) => f.state === "needs_consent") || it.placement?.files.length ? "needs_consent" : "ok";
 }
 
 const tone: Record<SystemState, BadgeTone> = { ok: "success", stopped: "danger", no_access: "neutral", revoked: "neutral", refused: "danger", needs_consent: "warning", changed: "warning" };
@@ -58,7 +59,7 @@ const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s ==
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
 // and what it changes there, and the way to connect, agree or take it back. links: the keys are of the person for
 // reading links, no agent works with them.
-export function Systems({ items, actions, bare, links }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean; links?: boolean }) {
+export function Systems({ items, actions, bare, links, when }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean; links?: boolean; when?: Record<string, string> }) {
   const t = useT();
   const u = t.systems;
   const [open, setOpen] = useState<string>();
@@ -138,7 +139,7 @@ export function Systems({ items, actions, bare, links }: { items: SystemItem[]; 
           );
         })}
       </ul>
-      {actions && <SystemDialog item={items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={actions} links={links} />}
+      {actions && <SystemDialog item={items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={actions} links={links} when={when} />}
     </section>
   );
 }
@@ -195,8 +196,22 @@ export function Functions({ items }: { items: SystemFunction[] }) {
 const Mark = ({ text }: { text: string }) => <span className="ml-1.5 text-[11px] font-medium uppercase text-warning">{text}</span>;
 
 // SystemDialog connects a system in two steps in one place: the key, checked at once, then the word of the owner
-// to what the agent will do. The key goes to the core alone.
-function SystemDialog({ item, onClose, actions, links }: { item?: SystemItem; onClose: () => void; actions: SystemActions; links?: boolean }) {
+// to what the agent will do. The key goes to the core alone. when is what the agent proposes for its changes.
+export function SystemDialog({
+  item,
+  onClose,
+  onDone,
+  actions,
+  links,
+  when,
+}: {
+  item?: SystemItem;
+  onClose: () => void;
+  onDone?: (it: SystemItem) => void;
+  actions: SystemActions;
+  links?: boolean;
+  when?: Record<string, string>;
+}) {
   const t = useT();
   const u = t.systems;
   const say = useSay();
@@ -211,13 +226,16 @@ function SystemDialog({ item, onClose, actions, links }: { item?: SystemItem; on
   const [chosen, setChosen] = useState<Record<string, SystemChoice>>({});
   const changes = (it?.functions ?? []).filter((f) => f.effect === "change" && f.state !== "forbidden");
   const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? f.mode : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
-  const choices = Object.fromEntries(
+  const whenOf = (f: SystemFunction) => chosen[f.name]?.when ?? when?.[f.name] ?? "";
+  const choices: Record<string, SystemChoice> = Object.fromEntries(
     changes.map((f) => {
       const c = choiceOf(f);
-      return [f.name, c.mode === "auto" && f.needs_recipient ? { mode: c.mode, recipient: c.recipient?.trim() } : { mode: c.mode }];
+      const time = it?.placement ? { when: whenOf(f).trim() } : {};
+      return [f.name, c.mode === "auto" && f.needs_recipient ? { ...time, mode: c.mode, recipient: c.recipient?.trim() } : { ...time, mode: c.mode }];
     }),
   );
-  const named = changes.every((f) => choices[f.name].mode !== "auto" || !f.needs_recipient || !!choices[f.name].recipient);
+  const timed = !it?.placement || changes.every((f) => whenOf(f).trim() !== "");
+  const named = timed && changes.every((f) => choices[f.name].mode !== "auto" || !f.needs_recipient || !!choices[f.name].recipient);
   const close = () => {
     setChosen({});
     setAddress(undefined);
@@ -232,8 +250,11 @@ function SystemDialog({ item, onClose, actions, links }: { item?: SystemItem; on
     try {
       const r = await f();
       setValues({});
-      if (stateOf(r) === "ok") close();
-      else setNow(r);
+      // the answer still tells of the files as they were before the word
+      if (stateOf(r.placement && !keyless(r.state as SystemState) && r.functions.every((f) => f.state === "ok" || f.state === "forbidden") && !asksKey ? { ...r, placement: undefined } : r) === "ok") {
+        close();
+        onDone?.({ ...r, placement: undefined });
+      } else setNow(r);
     } catch (e) {
       setError(say(e));
     } finally {
@@ -292,13 +313,28 @@ function SystemDialog({ item, onClose, actions, links }: { item?: SystemItem; on
                         label={u.recipient}
                         description={u.recipientHint}
                         value={c.recipient ?? ""}
-                        onChange={(e) => setChosen((v) => ({ ...v, [f.name]: { mode: "auto", recipient: e.target.value } }))}
+                        onChange={(e) => setChosen((v) => ({ ...v, [f.name]: { ...v[f.name], mode: "auto", recipient: e.target.value } }))}
+                      />
+                    )}
+                    {it.placement && (
+                      <Input
+                        label={u.when}
+                        description={u.whenHint}
+                        maxLength={300}
+                        value={whenOf(f)}
+                        onChange={(e) => setChosen((v) => ({ ...v, [f.name]: { ...v[f.name], when: e.target.value } }))}
                       />
                     )}
                     <p className="text-[12px] text-muted-foreground">{f.auto_reason === "no_target" ? u.noTarget : c.mode !== "auto" ? u.askNote : f.needs_recipient ? u.autoNoteTo : u.autoNote}</p>
                   </div>
                 );
               })}
+            {!asksKey && it.placement?.replaces && (
+              <p className="flex items-start gap-2 text-[13px]">
+                <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                {u.replaces(it.placement.replaces)}
+              </p>
+            )}
             {asksKey && (
               <>
                 {it.hint?.trim() && (

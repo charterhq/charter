@@ -607,7 +607,8 @@ export type WebhookItem = {
 // The key comes in this answer only.
 export type IssuedKey = { id: string; mode: WebhookMode; url: string; key?: string };
 // Of is whose connections they are: an agent, or the draft (object) of one that is not published yet.
-export type Of = { agent: string; object?: string };
+// functions and scenario ask for a system the draft does not name yet (030)
+export type Of = { agent: string; object?: string; functions?: string[]; scenario?: string };
 const ofQuery = (of: Of, more = "") => (of.object ? `?object=${of.object}${more && `&${more}`}` : more && `?${more}`);
 const hookPath = (of: Of, w: { connection: string; source: string }, tail: string, more?: string) =>
   `/agents/${encodeURIComponent(of.agent)}/webhooks/${encodeURIComponent(w.connection)}/${encodeURIComponent(w.source)}${tail}${ofQuery(of, more)}`;
@@ -774,15 +775,26 @@ export type SystemItem = {
   waits?: boolean;
   // the latest version asks for nothing there, the key is still kept
   unused?: boolean;
+  // where the core writes the system in the draft once it is agreed to
+  placement?: { scenario: string; replaces?: string; files: string[] };
   functions: SystemFunction[];
 };
-const systemPath = (of: Of, name: string, tail = "") => `/agents/${encodeURIComponent(of.agent)}/systems/${encodeURIComponent(name)}${tail}${ofQuery(of)}`;
+const systemPath = (of: Of, name: string, tail = "") => `/agents/${encodeURIComponent(of.agent)}/systems/${encodeURIComponent(name)}${tail}${ofQuery(of, wished(of))}`;
+const wished = (of: Of) =>
+  of.functions?.length ? `functions=${of.functions.map(encodeURIComponent).join(",")}${of.scenario ? `&scenario=${encodeURIComponent(of.scenario)}` : ""}` : "";
+export type CatalogSystem = {
+  name: string;
+  title: string;
+  stopped?: boolean;
+  functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean }[];
+};
+export const catalogSystems = () => api<{ items: CatalogSystem[] }>("GET", "/systems");
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);
 export const agentSystem = (of: Of, name: string) => api<SystemItem>("GET", systemPath(of, name));
 export const putSystem = (of: Of, name: string, body: { address: string; fields: Record<string, string> }) => api<SystemItem>("PUT", systemPath(of, name), body);
 export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, SystemChoice> }) =>
   api<SystemItem>("POST", systemPath(of, name, "/consent"), body);
-export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string };
+export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string; when?: string };
 export const checkSystem = (of: Of, name: string) => api<SystemItem>("POST", systemPath(of, name, "/check"));
 export const deleteSystem = (of: Of, name: string) => api<void>("DELETE", systemPath(of, name));
 // The keys the person reads links with (028): theirs alone and of no agent. Shaped as a connection without functions.
