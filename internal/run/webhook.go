@@ -341,9 +341,18 @@ func (e *Engine) webhookRoute(ctx context.Context, w Webhook) (ConnVersion, []st
 
 // eventRoute is the scenarios a source of a package starts by events taken as a system sends them.
 func eventRoute(p Package, connection, source string) ([]string, ConnectionTrigger) {
+	out, ct := eventScenarios(p, connection, source)
+	if !takesBody(ct) {
+		return nil, ct
+	}
+	return out, ct
+}
+
+// eventScenarios are the scenarios an event of the source starts, whatever its receiver.
+func eventScenarios(p Package, connection, source string) ([]string, ConnectionTrigger) {
 	c := p.Connections[connection]
 	ct, bound := c.Triggers[source]
-	if !bound || !takesBody(ct) {
+	if !bound {
 		return nil, ct
 	}
 	var out []string

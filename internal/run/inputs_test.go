@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -332,5 +333,99 @@ func TestPrepareTriesInputs(t *testing.T) {
 				t.Fatalf("%+v %+v", tr, v.Preparation.Trials)
 			}
 		})
+	}
+}
+
+// An event that came by /v1/hooks is kept in the run it started: the changes of a published agent are tried on it,
+// for the owner of the agent. What a webhook got, what is too old and what a scenario keeps no bodies of is not
+// taken from the runs; the trial goes with the run.
+func TestTryInputsOfRuns(t *testing.T) {
+	ctx := tenant.Background()
+	answer := `{"category":"billing","queue":"billing","reason":"charged twice"}`
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", writerPackage())
+	model := &stub.Model{Outputs: slices.Repeat([]string{answer}, 40)}
+	h := draftHook{pool: pool, model: model}
+	h.eng, h.ch = startPublisherOn(t, pool, model)
+	upload(t, pool, "alice", "", triage(t, "1.0.0", nil))
+	came := func(key, body string, change func(*run.Envelope)) string {
+		t.Helper()
+		env := run.Envelope{DeliveryID: uuid.NewString(), Trigger: run.Trigger{Type: "event", Source: "tickets"}, Connection: "support",
+			Object: run.Object{Key: key}, Initiator: run.Initiator{Kind: "system", ID: "hook"}, Payload: json.RawMessage(body)}
+		if change != nil {
+			change(&env)
+		}
+		id, _, err := h.eng.Accept(ctx, "ticket-triage", "classify", env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		waitDone(t, pool, id)
+		return id
+	}
+	came("OPS-1", ticket("one, first"), nil)
+	one := came("OPS-1", ticket("one, then"), nil)
+	two := came("OPS-2", ticket("two"), nil)
+	came("OPS-3", ticket("of a webhook"), func(e *run.Envelope) { e.Webhook = uuid.NewString() })
+	old := came("OPS-4", ticket("too old"), nil)
+	exec(t, pool, `UPDATE runs SET received_at = now() - interval '15 days' WHERE id = $1`, old)
+	id, _, err := h.eng.OpenAgentDraft(ctx, "ticket-triage", "alert-triage", "platform", as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.obj.ID = id
+	told := h.ch.PostCount()
+	got, held := h.try(t)
+	if want := []string{"two", "one, then"}; !slices.Equal(about(got), want) || held != "" {
+		t.Fatalf("%v %q, want %v", about(got), held, want)
+	}
+	if n := h.ch.PostCount(); n != told {
+		t.Fatalf("%d messages of the trials", n-told)
+	}
+	list, err := h.eng.DraftTrials(ctx, uuid.MustParse(id))
+	if err != nil || len(list) != 2 || list[0].Key != "OPS-2" || list[1].Key != "OPS-1" {
+		t.Fatalf("%+v %v", list, err)
+	}
+	// the run is deleted by its age, its trial with it
+	exec(t, pool, `UPDATE runs SET finished_at = now() - interval '91 days' WHERE id = $1`, two)
+	if _, _, err := retainer(t, pool, 90, false, time.Minute).Retain(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if exists(t, pool, two) || !exists(t, pool, one) || count(t, pool, `SELECT count(*) FROM trials WHERE run_id = $1`, two) != 0 ||
+		count(t, pool, `SELECT count(*) FROM trials WHERE run_id = $1`, one) != 1 {
+		t.Fatal("the trial of a deleted run stays, or another one went")
+	}
+	// a version that keeps no bodies: its runs are no inputs
+	exec(t, pool, `UPDATE agent_versions SET package = jsonb_set(package, '{scenarios,classify,no_journal_bodies}', 'true') WHERE agent = $1`, "ticket-triage")
+	if got, _ := h.try(t); len(got) != 0 {
+		t.Fatalf("%v of a scenario without bodies", about(got))
+	}
+	exec(t, pool, `UPDATE agent_versions SET package = package #- '{scenarios,classify,no_journal_bodies}' WHERE agent = $1`, "ticket-triage")
+	// who made the draft and does not own the agent any more
+	exec(t, pool, `UPDATE agents SET owner_id = $2 WHERE name = $1`, "ticket-triage", people["bob"])
+	if got, _ := h.try(t); len(got) != 0 {
+		t.Fatalf("%v for one who is not the owner", about(got))
+	}
+}
+
+// The event of a format of a driver is read by the driver: the run has the input itself.
+func TestTryInputsOfAFormat(t *testing.T) {
+	ctx, pool := tenant.Background(), newDB(t)
+	applyPackage(t, pool, "1.0.0", writerPackage())
+	h := draftHook{pool: pool, model: &stub.Model{Outputs: slices.Repeat([]string{`{"category":"billing","queue":"billing","reason":"r"}`}, 9)}}
+	h.eng, h.ch = startPublisherOn(t, pool, h.model)
+	upload(t, pool, "alice", "", triage(t, "1.0.0", func(p, c string) string {
+		return strings.Replace(c, "tickets: {receiver: raw}", "tickets: {receiver: alertmanager}", 1)
+	}))
+	id, _, err := h.eng.Accept(ctx, "ticket-triage", "classify", run.Envelope{DeliveryID: "d", Trigger: run.Trigger{Type: "event", Source: "tickets"}, Connection: "support",
+		Initiator: run.Initiator{Kind: "system", ID: "hook"}, Payload: json.RawMessage(ticket("read"))})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	if h.obj.ID, _, err = h.eng.OpenAgentDraft(ctx, "ticket-triage", "alert-triage", "platform", as("alice")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := h.try(t); !slices.Equal(about(got), []string{"read"}) {
+		t.Fatalf("%v", about(got))
 	}
 }

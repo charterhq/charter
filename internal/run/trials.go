@@ -59,7 +59,9 @@ type TrialRequest struct {
 	// InputAt when the input came, zero – now.
 	Origin, Prepare string
 	EventID         uuid.UUID
-	InputAt         time.Time
+	// RunID is the run that keeps the event when it came by /v1/hooks.
+	RunID   uuid.UUID
+	InputAt time.Time
 	// files is the digest of the draft it is started on, "" – known when it starts.
 	files string
 }
@@ -163,9 +165,9 @@ func (e *Engine) StartTrial(ctx context.Context, tx pgx.Tx, r TrialRequest) (uui
 	}
 	id := uuid.New()
 	if _, err := tx.Exec(ctx, `INSERT INTO trials (id, object_id, version_id, connection, scenario, input, by_account, case_id, origin, event_id, prepare_id,
-			input_digest, input_at, digest) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`,
+			input_digest, input_at, digest, run_id) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15)`,
 		id, orNull(r.Object), orNull(r.Version), r.Connection, r.Scenario, input, orNull(r.By), r.Case, r.Origin, orNull(r.EventID), r.Prepare,
-		inputDigest(input), r.InputAt, r.files); err != nil {
+		inputDigest(input), r.InputAt, r.files, orNull(r.RunID)); err != nil {
 		return uuid.Nil, err
 	}
 	_, err = e.client.InsertTx(ctx, tx, trialArgs{Trial: id, Org: tenant.Org(ctx)}, nil)
