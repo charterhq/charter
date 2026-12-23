@@ -89,7 +89,7 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	id, err := e.startObjectRun(ctx, tx, objectID, scenario, &rev, who, initiatorOf(who), "")
+	id, err := e.startObjectRun(ctx, tx, objectID, scenario, &rev, who, initiatorOf(who), "", nil)
 	if err != nil {
 		return "", err
 	}
@@ -97,8 +97,8 @@ func (e *Engine) StartObjectRun(ctx context.Context, objectID, scenario string, 
 }
 
 // startObjectRun is StartObjectRun in tx; without at the run starts on the state as tx leaves it. from is the
-// run whose answer starts it, "" for a person. A refusal writes nothing.
-func (e *Engine) startObjectRun(ctx context.Context, tx pgx.Tx, objectID, scenario string, at *int64, who audit.Actor, by Initiator, from string) (string, error) {
+// run whose answer starts it, "" for a person; mark is the preparation it is a step of. A refusal writes nothing.
+func (e *Engine) startObjectRun(ctx context.Context, tx pgx.Tx, objectID, scenario string, at *int64, who audit.Actor, by Initiator, from string, mark *PrepareMark) (string, error) {
 	o, err := e.loadObject(ctx, tx, objectID, true)
 	if err != nil {
 		return "", err
@@ -141,7 +141,8 @@ func (e *Engine) startObjectRun(ctx context.Context, tx pgx.Tx, objectID, scenar
 		}
 	}
 	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario = $2 AND state <> 'done')`,
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario = $2 AND state <> 'done'
+		AND NOT (state = 'recording' AND status = 'cancelled'))`,
 		o.ID, scenario).Scan(&busy); err != nil {
 		return "", err
 	}
@@ -156,7 +157,7 @@ func (e *Engine) startObjectRun(ctx context.Context, tx pgx.Tx, objectID, scenar
 		return "", d
 	}
 	env := Envelope{Trigger: Trigger{Type: TriggerObject, Source: scenario}, Connection: o.Connection,
-		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: by, ReceivedAt: e.now(), Payload: payload, StartedBy: from,
+		Object: Object{Key: o.Key, ID: o.ID.String()}, Initiator: by, ReceivedAt: e.now(), Payload: payload, StartedBy: from, Prepare: mark,
 		Shadow: cv.Shadow()}
 	env.Trace = telemetry.New("")
 	envJSON, err := json.Marshal(env)
@@ -343,7 +344,7 @@ func (s ObjectSpec) usesCatalog() bool {
 		}
 	}
 	for _, t := range s.Transitions {
-		if has(t.Checks) {
+		if has(t.Checks) || t.Prepare != nil && has(t.Prepare.Notes) {
 			return true
 		}
 	}
@@ -365,6 +366,16 @@ func transitionProblems(o objectRow, tr TransitionView, cc checkContext) []strin
 	d := cc.data(o)
 	d.From, d.To = tr.From, tr.To
 	return renderProblems("checks "+tr.To, tr.Checks, d)
+}
+
+// transitionNotes renders what could be better and does not hold the transition: one note a line.
+func transitionNotes(o objectRow, tr TransitionView, cc checkContext) []string {
+	if tr.Prepare == nil {
+		return nil
+	}
+	d := cc.data(o)
+	d.From, d.To = tr.From, tr.To
+	return renderProblems("notes "+tr.To, tr.Prepare.Notes, d)
 }
 
 // actionProblems renders the checks of a scenario over the object.

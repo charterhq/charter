@@ -71,6 +71,8 @@ var routeAudit = map[string]any{
 	"PUT /v1/objects/{id}/members":      audit.ObjectMembers,
 	"POST /v1/objects/{id}/transitions": audit.ObjectTransition,
 	"POST /v1/objects/{id}/runs":        audit.ObjectRun,
+	"POST /v1/objects/{id}/prepare":     audit.ObjectPrepare,
+	"DELETE /v1/objects/{id}/prepare":   audit.ObjectPrepareStop,
 	"POST /v1/agents/{name}/draft":      audit.DraftOpen,
 
 	"POST /v1/systems/{name}/stop":       audit.SystemStop,

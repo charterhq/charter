@@ -312,6 +312,23 @@ func (e *Engine) startable(ctx context.Context, o objectRow, starts []Start) ([]
 			out = append(out, v)
 		}
 	}
+	if i := slices.IndexFunc(starts, func(s Start) bool { return s.Scenario == PrepareAction }); i >= 0 {
+		if tr, ok := o.prepared(""); ok {
+			v := ActionView{Scenario: PrepareAction, Label: starts[i].Label}
+			last, err := preparationNow(ctx, tx, o.ID)
+			if err != nil {
+				return nil, err
+			}
+			v.Running = last != nil && last.State == PrepareRunning
+			if step := nextStep(tr.Prepare, cc); step != "" {
+				j := slices.IndexFunc(o.Spec.Actions, func(a ObjectAction) bool { return a.Scenario == step })
+				if j >= 0 {
+					v.Problems = actionProblems(o, o.Spec.Actions[j], cc)
+				}
+			}
+			out = append(out, v)
+		}
+	}
 	return out, nil
 }
 
@@ -325,6 +342,7 @@ func (e *Engine) checkStarts(ctx context.Context, r runRow, after *objectRow) (s
 	if ids = append(ids, offers...); problem != "" || len(ids) == 0 {
 		return problem, nil
 	}
+	edits := after != nil
 	if after == nil {
 		o, err := e.loadObject(ctx, e.pool, r.Env.Object.ID, false)
 		if err != nil {
@@ -335,6 +353,10 @@ func (e *Engine) checkStarts(ctx context.Context, r runRow, after *objectRow) (s
 	actions, err := e.startable(ctx, *after, r.Scn.Starts)
 	if err != nil {
 		return "", err
+	}
+	for i, a := range actions {
+		// the change of this answer stops the preparation that goes on, so it may start anew
+		actions[i].Running = a.Running && !(edits && a.Scenario == PrepareAction)
 	}
 	return startProblem(ids, actions), nil
 }
@@ -400,8 +422,18 @@ func (e *Engine) startSaid(ctx context.Context, tx pgx.Tx, r runRow) error {
 	for _, id := range ids {
 		p := startPart(r.Scn.Starts, id)
 		p.State = "output-available"
-		runID, err := e.startObjectRun(ctx, tx, r.Env.Object.ID, id, nil, who, r.Env.Initiator, r.ID.String())
+		var runID string
+		var err error
+		if id == PrepareAction {
+			var pr Preparation
+			pr, _, err = e.startPrepare(ctx, tx, r.Env.Object.ID, "", who, r.Env.Initiator)
+			runID = pr.ID
+		} else {
+			runID, err = e.startObjectRun(ctx, tx, r.Env.Object.ID, id, nil, who, r.Env.Initiator, r.ID.String(), nil)
+		}
 		switch {
+		case err == nil && id == PrepareAction:
+			p.Output, _ = json.Marshal(map[string]string{"preparation": runID})
 		case err == nil:
 			p.Output, _ = json.Marshal(map[string]string{"run_id": runID})
 		case startRefused(err):
@@ -445,7 +477,15 @@ func (e *Engine) StartOffered(ctx context.Context, objectID, scenario, answer st
 	if _, err := uuid.Parse(answer); err != nil {
 		return "", fmt.Errorf("%s: %w", scenario, ErrNoAction)
 	}
-	id, err := e.startObjectRun(ctx, tx, objectID, scenario, nil, who, initiatorOf(who), answer)
+	var id string
+	ref := "run_id"
+	if scenario == PrepareAction {
+		var pr Preparation
+		pr, _, err = e.startPrepare(ctx, tx, objectID, "", who, initiatorOf(who))
+		id, ref = pr.ID, "preparation"
+	} else {
+		id, err = e.startObjectRun(ctx, tx, objectID, scenario, nil, who, initiatorOf(who), answer, nil)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -458,7 +498,7 @@ func (e *Engine) StartOffered(ctx context.Context, objectID, scenario, answer st
 			return false
 		}
 		p.State = "output-available"
-		p.Output, _ = json.Marshal(map[string]string{"run_id": id})
+		p.Output, _ = json.Marshal(map[string]string{ref: id})
 		return true
 	})
 	if err != nil {
@@ -534,5 +574,5 @@ func startRefused(err error) bool {
 	var notReady *NotReadyError
 	var denied *entitlement.Denied
 	return errors.As(err, &notReady) || errors.As(err, &denied) || slices.ContainsFunc([]error{ErrArchived, ErrNoAction, ErrFrozen, ErrNoConnection,
-		ErrNotEnabled, ErrActionBusy}, func(x error) bool { return errors.Is(err, x) })
+		ErrNotEnabled, ErrActionBusy, ErrNoPreparation}, func(x error) bool { return errors.Is(err, x) })
 }

@@ -289,6 +289,8 @@ func (s *Server) Handler() http.Handler {
 				r.With(s.orgActive).Post("/v1/objects/{id}/draft/trials", s.tryExample)
 				r.Post("/v1/objects/{id}/transitions", s.startTransition)
 				r.Post("/v1/objects/{id}/runs", s.startObjectRun)
+				r.Post("/v1/objects/{id}/prepare", s.startPrepare)
+				r.Delete("/v1/objects/{id}/prepare", s.stopPrepare)
 				r.Get("/v1/objects/{id}/events", s.objectEvents)
 				r.Post("/v1/objects/{id}/conversations", s.openConversation)
 				r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)

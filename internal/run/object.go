@@ -171,10 +171,12 @@ type ObjectView struct {
 	Labels ObjectLabels `json:"labels"`
 	Views  []ViewText   `json:"views"`
 	// Actions are the scenarios people may start over the object, with when they last ran.
-	Actions   []ActionView   `json:"actions"`
-	Members   []Member       `json:"members"`
-	Artifacts []ArtifactView `json:"artifacts"`
-	Waits     []WaitView     `json:"waits"`
+	Actions []ActionView `json:"actions"`
+	// Preparation is the latest preparation of a transition.
+	Preparation *Preparation   `json:"preparation,omitempty"`
+	Members     []Member       `json:"members"`
+	Artifacts   []ArtifactView `json:"artifacts"`
+	Waits       []WaitView     `json:"waits"`
 	// Conversations are the open ones, newest first.
 	Conversations []ConversationView `json:"conversations"`
 	// Base: the object is the draft of a published agent, on this version of it.
@@ -249,8 +251,58 @@ type ObjectInput struct {
 	Links []LinkRef `json:"links,omitempty"`
 	// Actions are the scenarios over the object this conversation may start, for a scenario with spec.starts.
 	Actions []ActionView `json:"actions,omitempty"`
+	// Next is the way to the next stage as people see it, for a scenario with spec.starts: what holds it is
+	// said by the core and not worked out by the model.
+	Next *NextStage `json:"next,omitempty"`
 	// Connections are what the package asks for and nobody connected or agreed to yet, for a scenario with @connect.
 	Connections []OpenConnection `json:"connections,omitempty"`
+}
+
+// NextStage is the transition out of the current stage in the input of a conversation.
+type NextStage struct {
+	To    string `json:"to"`
+	Label string `json:"label,omitempty"`
+	// Open: nothing holds it, the button works. Problems hold it, Notes do not.
+	Open     bool     `json:"open"`
+	Problems []string `json:"problems,omitempty"`
+	Notes    []string `json:"notes,omitempty"`
+	// Preparation is the state of the latest preparation, Reason why it ended without success.
+	Preparation string `json:"preparation,omitempty"`
+	Reason      string `json:"reason,omitempty"`
+}
+
+// nextStage is the first transition out of the current stage that people start; nil without one.
+func (e *Engine) nextStage(ctx context.Context, o objectRow) (*NextStage, error) {
+	i := slices.IndexFunc(o.Spec.Transitions, func(t TransitionView) bool { return t.From == o.Stage && t.On == "" })
+	if i < 0 {
+		return nil, nil
+	}
+	tr := o.Spec.Transitions[i]
+	tx, err := e.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly})
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	cc, err := e.checkContext(ctx, tx, o)
+	if err != nil {
+		return nil, err
+	}
+	out := &NextStage{To: tr.To, Label: tr.Label, Problems: transitionProblems(o, tr, cc), Notes: transitionNotes(o, tr, cc)}
+	if tr.Requires == "complete" {
+		for _, m := range object.Missing(o.Fields, o.State) {
+			out.Problems = append(out.Problems, "not filled: "+m)
+		}
+	}
+	out.Open = len(out.Problems) == 0
+	if p, err := preparationNow(ctx, tx, o.ID); err != nil {
+		return nil, err
+	} else if p != nil && p.To == tr.To {
+		out.Preparation, out.Reason = p.State, p.Reason
+		if p.State == PrepareRunning {
+			out.Open = false
+		}
+	}
+	return out, nil
 }
 
 // OpenConnection is a connection that waits for the owner.
@@ -486,9 +538,18 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 	for i, t := range v.Transitions {
 		if t.From == o.Stage {
 			v.Transitions[i].Problems = transitionProblems(o, t, cc)
+			v.Transitions[i].Notes = transitionNotes(o, t, cc)
+		}
+		if t.Prepare != nil {
+			shown := *t.Prepare
+			shown.Notes = ""
+			v.Transitions[i].Prepare = &shown
 		}
 		v.Transitions[i].Checks = ""
 		v.Transitions[i].Params = ""
+	}
+	if v.Preparation, err = preparationNow(ctx, tx, o.ID); err != nil {
+		return v, err
 	}
 
 	rows, err := tx.Query(ctx, `SELECT path, rev, source, coalesce(conversation_id::text, ''), coalesce(run_id::text, ''), by, at
@@ -877,6 +938,9 @@ func (e *Engine) writeState(ctx context.Context, tx pgx.Tx, o objectRow, state m
 	}
 	if len(changed) == 0 {
 		return nil
+	}
+	if err := e.changedUnder(ctx, tx, o, changed, src); err != nil {
+		return err
 	}
 	return e.supersedeTransitions(ctx, tx, o.ID)
 }
@@ -1428,7 +1492,11 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 		}
 	}
 	var actions []ActionView
+	var next *NextStage
 	if len(scn.Starts) > 0 {
+		if next, err = e.nextStage(ctx, o); err != nil {
+			return nil, err
+		}
 		if actions, err = e.startable(ctx, o, scn.Starts); err != nil {
 			return nil, err
 		}
@@ -1439,7 +1507,7 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 			return nil, err
 		}
 	}
-	return &ObjectInput{Connections: open, Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
+	return &ObjectInput{Connections: open, Next: next, Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
 		Attached: attached, Links: links, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 
@@ -1550,6 +1618,9 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 	if o.frozen() {
 		e.log.Info("state_ops not applied: the state is frozen", "run_id", r.ID, "object", o.ID, "stage", o.Stage)
 		return nil
+	}
+	if over, err := stepOver(ctx, tx, o.ID, r); err != nil || over {
+		return err
 	}
 	base := baseRev(r.Input)
 	rows, err := tx.Query(ctx, `SELECT path FROM object_fields WHERE object_id = $1 AND source = 'person' AND rev > $2`, o.ID, base)

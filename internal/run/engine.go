@@ -1238,7 +1238,13 @@ func (e *Engine) runStateEvent(ctx context.Context, tx pgx.Tx, runID uuid.UUID, 
 			return err
 		}
 	}
-	return runEvent(ctx, tx, follow, runID, conv, scenario, state, status, errText)
+	if err := runEvent(ctx, tx, follow, runID, conv, scenario, state, status, errText); err != nil {
+		return err
+	}
+	if state == "done" && obj != nil && en.Prepare != nil {
+		return e.stepEnded(ctx, tx, *obj, runID.String(), en, status, errText)
+	}
+	return nil
 }
 
 // minLevel drops records below a level.

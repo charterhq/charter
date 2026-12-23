@@ -222,6 +222,8 @@ func isolationMatrix(t *testing.T) {
 		"PUT /v1/objects/{id}/members":                                                {"PUT", ob + "/members", []map[string]string{{"person": "john.roe", "role": "owner"}, {"person": "carol", "role": "member"}}, 200, nil, true},
 		"POST /v1/objects/{id}/transitions":                                           {"POST", ob + "/transitions", map[string]any{"to": "nowhere", "rev": 0}, 409, nil, true},
 		"POST /v1/objects/{id}/runs":                                                  {"POST", ob + "/runs", map[string]any{}, 400, nil, true},
+		"POST /v1/objects/{id}/prepare":                                               {"POST", ob + "/prepare", map[string]any{}, 400, nil, true},
+		"DELETE /v1/objects/{id}/prepare":                                             {"DELETE", ob + "/prepare", nil, 404, nil, true},
 		"POST /v1/objects/{id}/conversations":                                         {"POST", ob + "/conversations", map[string]any{}, 201, nil, true},
 		"PATCH /v1/objects/{id}/conversations/{cid}":                                  {"PATCH", conv, map[string]any{"title": "t"}, 200, nil, true},
 		"GET /v1/objects/{id}/conversations/{cid}/messages":                           {"GET", conv + "/messages", nil, 200, nil, true},

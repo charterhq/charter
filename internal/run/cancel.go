@@ -121,62 +121,76 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, who audit.Actor, 
 		return res, ErrRunActing
 	}
 	res.By, res.Reason, res.StateWas = by, reason, string(state)
+	if err := e.cancelRun(ctx, tx, id, cancelled{state: state, agent: agent, scenario: scenario, idem: idem}, who, reason); err != nil {
+		return res, err
+	}
+	return res, tx.Commit(ctx)
+}
 
+// cancelled is what a stop knows of the run it stops.
+type cancelled struct {
+	state                 State
+	agent, scenario, idem string
+}
+
+// cancelRun stops, in tx, a run that is in a state before its action.
+func (e *Engine) cancelRun(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cancelled, who audit.Actor, reason string) error {
+	by := who.Name
 	// locks in the order of resolve and transition: waits, river_job, run_steps, runs
 	var waitID string
-	err = tx.QueryRow(ctx, `SELECT id::text FROM waits WHERE run_id = $1 AND state = 'open' FOR UPDATE`, id).Scan(&waitID)
+	err := tx.QueryRow(ctx, `SELECT id::text FROM waits WHERE run_id = $1 AND state = 'open' FOR UPDATE`, id).Scan(&waitID)
 	switch {
 	case err == nil:
 		if err := closeWait(ctx, tx, waitID, by); err != nil {
-			return res, err
+			return err
 		}
 	case !errors.Is(err, pgx.ErrNoRows):
-		return res, err
+		return err
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT id FROM river_job WHERE kind = 'charter_run_step' AND args @> jsonb_build_object('run_id', $1::text)
 		AND state IN ('available', 'scheduled', 'retryable', 'running')`, id.String())
 	if err != nil {
-		return res, err
+		return err
 	}
 	jobs, err := pgx.CollectRows(rows, pgx.RowTo[int64])
 	if err != nil {
-		return res, err
+		return err
 	}
 	for _, j := range jobs {
 		// a queued job is gone at once; a running one gets its context cancelled
 		if _, err := e.client.JobCancelTx(ctx, tx, j); err != nil {
-			return res, fmt.Errorf("cancel step job %d: %w", j, err)
+			return fmt.Errorf("cancel step job %d: %w", j, err)
 		}
 	}
 	// the transition enqueues the job that records the run
-	if err := e.transition(ctx, tx, id, state, Recording, StatusCancelled,
+	if err := e.transition(ctx, tx, id, r.state, Recording, StatusCancelled,
 		fmt.Sprintf("cancelled by %s: %s", by, reason), e.now(), 1); err != nil {
-		return res, err
+		return err
 	}
 	// nothing was done outside before the action: the same input may run again, delivered anew too
-	if idem != "" {
-		if _, err := tx.Exec(ctx, `DELETE FROM idempotency WHERE key = $1 AND run_id = $2`, idem, id); err != nil {
-			return res, err
+	if r.idem != "" {
+		if _, err := tx.Exec(ctx, `DELETE FROM idempotency WHERE key = $1 AND run_id = $2`, r.idem, id); err != nil {
+			return err
 		}
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM deliveries WHERE run_id = $1`, id); err != nil {
-		return res, err
+		return err
 	}
-	if state == Modeling {
+	if r.state == Modeling {
 		// the cut call may not get to write its usage before the run records
 		if _, err := tx.Exec(ctx, `UPDATE runs SET cost_unknown = true WHERE id = $1`, id); err != nil {
-			return res, err
+			return err
 		}
 	}
-	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventCancelled, RunID: &id, Agent: agent, Scenario: scenario,
-		Data: cancelData{By: by, Reason: reason, State: string(state)}}); err != nil {
-		return res, err
+	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventCancelled, RunID: &id, Agent: r.agent, Scenario: r.scenario,
+		Data: cancelData{By: by, Reason: reason, State: string(r.state)}}); err != nil {
+		return err
 	}
-	if err := writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(state)}); err != nil {
-		return res, err
+	if err := writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(r.state)}); err != nil {
+		return err
 	}
-	return res, tx.Commit(ctx)
+	return nil
 }
 
 // closeWait closes an open wait in tx without moving its run.

@@ -46,7 +46,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			if tr.Action == "" {
 				// a move people make: no scenario, nothing to confirm
 				st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, On: tr.On, Requires: tr.Requires,
-					Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To]})
+					Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To], Prepare: prepareOf(p, tr)})
 				continue
 			}
 			approvers := tr.Approvers
@@ -70,7 +70,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			}
 			st.Object.Transitions = append(st.Object.Transitions, run.TransitionView{From: tr.From, To: tr.To, Requires: tr.Requires,
 				Approvers: approvers, Action: tr.Action, Label: tr.Label, Hint: tr.Hint, Checks: p.TransitionChecks[tr.To],
-				Params: p.TransitionParams[tr.To]})
+				Params: p.TransitionParams[tr.To], Prepare: prepareOf(p, tr)})
 		}
 	}
 	for name, s := range p.Scenarios {
@@ -115,6 +115,10 @@ func Compile(p *Package) (json.RawMessage, error) {
 			rs.Object = &run.ScenarioObject{Label: o.Label, Reads: o.Reads, Writes: o.Writes}
 		}
 		for _, to := range s.Spec.Starts {
+			if to == run.PrepareAction {
+				rs.Starts = append(rs.Starts, prepareStart(p))
+				continue
+			}
 			if t := p.Scenarios[to]; t != nil && t.Spec.Object != nil {
 				rs.Starts = append(rs.Starts, run.Start{Scenario: to, Label: t.Spec.Object.Label, Description: t.Metadata.Description})
 			}
@@ -242,6 +246,30 @@ func SkillInfos(skills []SkillFiles) []run.SkillInfo {
 			si.Files = append(si.Files, run.SkillFileInfo{Path: f.Path, Bytes: len(f.Text)})
 		}
 		out = append(out, si)
+	}
+	return out
+}
+
+func prepareOf(p *Package, tr Transition) *run.PrepareSpec {
+	if tr.Prepare == nil {
+		return nil
+	}
+	return &run.PrepareSpec{Label: tr.Prepare.Label, Steps: tr.Prepare.Steps, Repair: tr.Prepare.Repair, Notes: p.TransitionNotes[tr.To]}
+}
+
+// prepareStart is the preparation among what a conversation may start: its words are those of the first one.
+func prepareStart(p *Package) run.Start {
+	out := run.Start{Scenario: run.PrepareAction}
+	for _, tr := range p.Agent.Spec.Object.Transitions {
+		if tr.Prepare != nil {
+			var names []string
+			for _, s := range tr.Prepare.Steps {
+				names = append(names, p.Scenarios[s.Scenario].Spec.Object.Label)
+			}
+			out.Label = tr.Prepare.Label
+			out.Description = "everything before \"" + tr.Label + "\" by itself, one after another: " + strings.Join(names, ", ")
+			break
+		}
 	}
 	return out
 }

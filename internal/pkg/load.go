@@ -395,6 +395,12 @@ func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 				ps.add(file, "spec.starts needs an output that is an object: the model names there what to start")
 			}
 			for _, to := range s.Spec.Starts {
+				if to == run.PrepareAction {
+					if !slices.ContainsFunc(p.Agent.Spec.Object.Transitions, func(t Transition) bool { return t.Prepare != nil }) {
+						ps.add(file, "spec.starts: %s needs a transition with prepare", to)
+					}
+					continue
+				}
 				t := p.Scenarios[to]
 				if t == nil || !slices.ContainsFunc(t.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
 					ps.add(file, "spec.starts: %q is not a scenario of this agent with a trigger of type object", to)
@@ -524,6 +530,9 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 		} else if !transitionAction(fsys, p, tr, at, agentTools, ps) {
 			continue
 		}
+		if tr.Prepare != nil {
+			checkPrepare(fsys, p, tr, at, ps)
+		}
 		if tr.Checks == "" {
 			continue
 		}
@@ -541,6 +550,55 @@ func checkTransitions(fsys fs.FS, p *Package, stages map[string]bool, ps *Proble
 		}
 		p.TransitionChecks[tr.To] = string(cb)
 	}
+}
+
+// checkPrepare: the preparation has a label, its steps are scenarios people may start over the object, each
+// once, the repair is one of them, and the checks say when it is over.
+func checkPrepare(fsys fs.FS, p *Package, tr Transition, at string, ps *Problems) {
+	pr := tr.Prepare
+	if pr.Label == "" {
+		ps.add("agent.yml", "%s: prepare needs a label", at)
+	}
+	if tr.Checks == "" {
+		ps.add("agent.yml", "%s: prepare needs checks: they say when the transition is ready", at)
+	}
+	if len(pr.Steps) == 0 {
+		ps.add("agent.yml", "%s: prepare needs steps", at)
+	}
+	seen := map[string]bool{}
+	for _, st := range pr.Steps {
+		s := p.Scenarios[st.Scenario]
+		switch {
+		case s == nil || s.Spec.Object == nil || !slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }):
+			ps.add("agent.yml", "%s: prepare: %q is not a scenario of this agent with a trigger of type object", at, st.Scenario)
+		case s.Spec.Action != "":
+			ps.add("agent.yml", "%s: prepare: %q has an action: people start it", at, st.Scenario)
+		case seen[st.Scenario]:
+			ps.add("agent.yml", "%s: prepare: %q is there twice", at, st.Scenario)
+		case st.Label == "":
+			ps.add("agent.yml", "%s: prepare: %q needs a label", at, st.Scenario)
+		}
+		seen[st.Scenario] = true
+	}
+	if pr.Repair != "" && !seen[pr.Repair] {
+		ps.add("agent.yml", "%s: prepare: repair %q is not one of the steps", at, pr.Repair)
+	}
+	if pr.Notes == "" {
+		return
+	}
+	b, err := fs.ReadFile(fsys, pr.Notes)
+	if err != nil {
+		ps.add(pr.Notes, "notes template is missing")
+		return
+	}
+	if _, err := object.ParseView(pr.Notes, string(b)); err != nil {
+		ps.add(pr.Notes, "notes template does not parse: %v", err)
+		return
+	}
+	if p.TransitionNotes == nil {
+		p.TransitionNotes = map[string]string{}
+	}
+	p.TransitionNotes[tr.To] = string(b)
 }
 
 // transitionAction checks the action of a transition and reads its parameters; false – a problem that

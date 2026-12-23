@@ -80,6 +80,8 @@ type Envelope struct {
 	// StartedBy is the run whose answer started this one over their object (spec.starts): its card tells how
 	// this one ended.
 	StartedBy string `json:"started_by,omitempty"`
+	// Prepare is the preparation of a transition the run is a step of.
+	Prepare *PrepareMark `json:"prepare,omitempty"`
 	// Intake is who hands the run in through the API; nil for the drivers and the core itself.
 	Intake *Intake `json:"-"`
 	// Denied is the refusal of an entitlement of a launch without a caller to answer (a schedule, a
@@ -420,6 +422,10 @@ type TransitionView struct {
 	Params string `json:"params,omitempty"`
 	// Problems are what keeps it from starting now, in the snapshot.
 	Problems []string `json:"problems,omitempty"`
+	// Prepare is what the package runs before the transition, on one command.
+	Prepare *PrepareSpec `json:"prepare,omitempty"`
+	// Notes are what could be better and holds nothing, in the snapshot.
+	Notes []string `json:"notes,omitempty"`
 }
 
 // Stage is a stage of an object and the artifacts it produces.

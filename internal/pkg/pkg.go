@@ -55,6 +55,8 @@ type Package struct {
 	ViewTemplates map[string]string
 	// TransitionChecks are the checks templates of spec.object.transitions, read, by target stage.
 	TransitionChecks map[string]string
+	// TransitionNotes are the notes templates of their preparations, read, by target stage.
+	TransitionNotes map[string]string
 	// scriptFiles are the folders of the scripts of spec.functions, by function.
 	scriptFiles map[string][]driver.ScriptFile
 }
@@ -146,6 +148,15 @@ type ScenarioObject struct {
 	Checks string `json:"checks,omitempty"`
 }
 
+// Prepare is the preparation of a transition: Steps run in order, Repair is the one of them that runs once
+// more when the checks still hold the transition, Notes the path of a template of what could be better.
+type Prepare struct {
+	Label  string            `json:"label"`
+	Steps  []run.PrepareStep `json:"steps"`
+	Repair string            `json:"repair,omitempty"`
+	Notes  string            `json:"notes,omitempty"`
+}
+
 // View is a read-only rendering of the object: a template over it, drawn as preformatted text. A line
 // ending in " #@<field>" leads to that field; the marker is not shown.
 type View struct {
@@ -179,6 +190,9 @@ type Transition struct {
 	// Checks is a template over the object that writes what keeps the transition from starting, one
 	// line each; nothing written – it may start.
 	Checks string `json:"checks,omitempty"`
+	// Prepare is what the core runs before the transition, on one command: the scenarios over the object that
+	// lead to it, one after another.
+	Prepare *Prepare `json:"prepare,omitempty"`
 	// Outcome is the result of the agent the transition sets on its run.
 	Outcome string `json:"outcome,omitempty"`
 }

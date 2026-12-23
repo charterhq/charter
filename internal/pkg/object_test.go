@@ -421,3 +421,54 @@ func TestEventObjectScenarioProblems(t *testing.T) {
 		})
 	}
 }
+
+// A preparation names scenarios over the object; the stored package carries its words and templates.
+func TestPrepareOfTransition(t *testing.T) {
+	with := func(m fstest.MapFS) {
+		withReview(m)
+		replace(m, "agent.yml", "checks: object/checks.tmpl}",
+			"checks: object/checks.tmpl, prepare: {label: Prepare, steps: [{scenario: classify, label: Checking}], repair: classify, notes: object/notes.tmpl}}")
+		m["object/notes.tmpl"] = &fstest.MapFile{Data: []byte(`{{if .state.work}}a note{{end}}`)}
+	}
+	m := example(t)
+	with(m)
+	p, problems := pkg.Load(m)
+	if problems != nil {
+		t.Fatalf("problems:\n%v", problems)
+	}
+	b, err := pkg.Compile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var st pkg.Stored
+	if err := json.Unmarshal(b, &st); err != nil {
+		t.Fatal(err)
+	}
+	if pr := st.Object.Transitions[0].Prepare; pr == nil || pr.Label != "Prepare" || pr.Repair != "classify" || len(pr.Steps) != 1 ||
+		pr.Steps[0].Label != "Checking" || !strings.Contains(pr.Notes, "a note") {
+		t.Fatalf("stored: %+v", pr)
+	}
+	for name, c := range map[string]struct {
+		edit func(m fstest.MapFS)
+		want string
+	}{
+		"unknown step":   {func(m fstest.MapFS) { replace(m, "agent.yml", "{scenario: classify, label", "{scenario: nope, label") }, `"nope" is not a scenario of this agent`},
+		"foreign repair": {func(m fstest.MapFS) { replace(m, "agent.yml", "repair: classify", "repair: other") }, `repair "other" is not one of the steps`},
+		"no checks":      {func(m fstest.MapFS) { replace(m, "agent.yml", "checks: object/checks.tmpl, prepare", "prepare") }, "prepare needs checks"},
+		"no steps": {func(m fstest.MapFS) {
+			replace(m, "agent.yml", "steps: [{scenario: classify, label: Checking}], repair: classify", "steps: []")
+		}, "prepare needs steps"},
+		"no label":      {func(m fstest.MapFS) { replace(m, "agent.yml", "prepare: {label: Prepare, ", "prepare: {") }, "prepare needs a label"},
+		"missing notes": {func(m fstest.MapFS) { delete(m, "object/notes.tmpl") }, "notes template is missing"},
+		"broken notes":  {func(m fstest.MapFS) { m["object/notes.tmpl"] = &fstest.MapFile{Data: []byte("{{if")} }, "notes template does not parse"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			m := example(t)
+			with(m)
+			c.edit(m)
+			if _, problems := pkg.Load(m); problems == nil || !strings.Contains(problems.Error(), c.want) {
+				t.Fatalf("want %q, got %v", c.want, problems)
+			}
+		})
+	}
+}

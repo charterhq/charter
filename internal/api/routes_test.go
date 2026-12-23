@@ -187,6 +187,8 @@ var routeTable = map[string]routeClass{
 	"PUT /v1/objects/{id}/members":                                   classObject,
 	"POST /v1/objects/{id}/transitions":                              classObject,
 	"POST /v1/objects/{id}/runs":                                     classObject,
+	"POST /v1/objects/{id}/prepare":                                  classObject,
+	"DELETE /v1/objects/{id}/prepare":                                classObject,
 	"GET /v1/objects/{id}/events":                                    classObject,
 	"POST /v1/objects/{id}/conversations":                            classObject,
 	"PATCH /v1/objects/{id}/conversations/{cid}":                     classObject,

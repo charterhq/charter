@@ -75,6 +75,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 		writeErrCode(w, http.StatusConflict, "rev_conflict", err.Error())
 	case errors.Is(err, run.ErrTransitionBusy):
 		writeErrCode(w, http.StatusConflict, "busy", err.Error())
+	case errors.Is(err, run.ErrNoPreparation):
+		writeErrCode(w, http.StatusNotFound, "no_preparation", err.Error())
 	case errors.Is(err, run.ErrNoTransition):
 		writeErrCode(w, http.StatusConflict, "no_transition", err.Error())
 	case errors.Is(err, run.ErrNotRated):
@@ -405,6 +407,41 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusAccepted, map[string]string{"run_id": runID})
+}
+
+// startPrepare: POST /v1/objects/{id}/prepare {"to"} – a person with a role on the object starts everything the
+// package runs before the transition; 200 when it goes on already or nothing is left to do.
+func (s *Server) startPrepare(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To string `json:"to"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.To == "" {
+		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	p, started, err := s.Engine.StartPrepare(r.Context(), chi.URLParam(r, "id"), req.To, actor(r.Context()))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	status := http.StatusOK
+	if started {
+		status = http.StatusAccepted
+	}
+	writeJSON(w, status, p)
+}
+
+// stopPrepare: DELETE /v1/objects/{id}/prepare – the step that runs is cut, what the steps before it wrote stays.
+func (s *Server) stopPrepare(w http.ResponseWriter, r *http.Request) {
+	p, err := s.Engine.StopPrepare(r.Context(), chi.URLParam(r, "id"), actor(r.Context()))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, p)
 }
 
 // setMembers: PUT /v1/objects/{id}/members [{"person", "role"}] – owners and the platform only.
