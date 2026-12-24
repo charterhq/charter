@@ -129,7 +129,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
               <ChevronDown size={14} className={cn("transition-transform", notes && "rotate-180")} aria-hidden />
             </button>
             <Collapse open={notes} id={listId}>
-              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pb-3 pl-8 pr-4 text-ui text-muted-foreground">
+              <ul className="max-h-[min(12rem,20dvh)] list-disc space-y-1 overflow-y-auto pb-3 pl-8 pr-4 text-ui text-muted-foreground">
                 {list.map((n) => (
                   <li key={n} className="[overflow-wrap:anywhere]">
                     {n}

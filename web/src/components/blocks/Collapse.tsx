@@ -8,8 +8,11 @@ import { cn } from "@/lib/utils";
 // the reader opens and closes fast, the spring turns around with the speed it has, a transition would
 // start over with a jolt and a long tail. Code runs only while something moves; Reduce motion skips it.
 //
-// Collapses nest: a step opens inside a list that grows. While an inner one moves, the outer ones stay
-// on auto and move with it in the same frame, instead of chasing it with a spring of their own.
+// What moves is the way left, not the height itself: at any frame the height is that of the content less what is
+// left. So when the content grows meanwhile, the way goes on over the new height and never chases it.
+//
+// Collapses nest: a step opens inside a list that grows. While an inner one moves, the outer ones take the height
+// of their content in the same frame, whether they stand on auto or are still on their own way.
 
 const spring = { type: "spring", visualDuration: 0.3, bounce: 0 } as const;
 
@@ -24,12 +27,9 @@ export function Collapse({ open = true, id, className, children }: { open?: bool
   const openRef = useRef(open);
   const held = useRef(0); // inner collapses moving right now
   const run = useRef<AnimationPlaybackControls | null>(null);
-  const last = useRef(0);
+  const last = useRef(0); // the height of the content as it was last seen
   const [initial] = useState(open ? undefined : 0);
-  const height = useMotionValue<number | string>(open ? "auto" : 0);
-  useMotionValueEvent(height, "change", (v) => {
-    if (outer.current) outer.current.style.height = typeof v === "number" ? `${v}px` : v;
-  });
+  const left = useMotionValue(0); // the way left: the height to come to less the one on screen
 
   const own = useMemo<Hold>(
     () => (on) => {
@@ -39,26 +39,35 @@ export function Collapse({ open = true, id, className, children }: { open?: bool
     [hold],
   );
 
+  const goal = () => (openRef.current ? last.current : 0);
+  const draw = () => {
+    if (run.current && outer.current) outer.current.style.height = `${Math.max(0, goal() - left.get())}px`;
+  };
+  useMotionValueEvent(left, "change", draw);
+
   const settle = () => {
-    if (run.current) {
-      run.current = null;
-      hold?.(false);
-    }
-    height.set(openRef.current ? "auto" : 0);
+    if (outer.current) outer.current.style.height = openRef.current ? "auto" : "0px";
+    if (!run.current) return;
+    run.current = null;
+    left.jump(0);
+    hold?.(false);
   };
 
-  // move starts from what is on screen; a spring already running keeps its speed and turns around.
-  const move = (to: number, from?: number) => {
-    const el = outer.current;
-    if (!el) return;
-    if (!run.current) {
-      const now = from ?? el.getBoundingClientRect().height;
-      if (Math.abs(now - to) < 0.5 || reduce) return settle();
-      height.jump(now);
-      hold?.(true);
+  // go covers the way from the height on screen; a spring already running keeps its speed and turns around.
+  const go = (from: number) => {
+    const way = goal() - from;
+    if (Math.abs(way) < 0.5 || reduce) {
+      run.current?.stop();
+      return settle();
     }
-    run.current = animate(height, to, { ...spring, onComplete: settle });
+    const velocity = run.current ? left.getVelocity() : 0;
+    if (run.current) run.current.stop();
+    else hold?.(true);
+    left.jump(way);
+    run.current = animate(left, 0, { ...spring, velocity, onComplete: settle });
+    draw();
   };
+  const shown = () => goal() - (run.current ? left.get() : 0);
 
   useLayoutEffect(() => {
     const el = inner.current;
@@ -66,27 +75,33 @@ export function Collapse({ open = true, id, className, children }: { open?: bool
     last.current = el.offsetHeight;
     const ro = new ResizeObserver(() => {
       const h = el.offsetHeight;
-      const prev = last.current;
+      const was = shown();
+      const by = Math.abs(h - last.current);
+      if (!by) return;
       last.current = h;
-      if (!openRef.current || h === prev) return;
-      // An inner collapse is moving: on auto we already follow it frame by frame.
-      if (held.current > 0 && !run.current) return;
-      move(h, prev);
+      if (!openRef.current) return;
+      // an inner one moves and we go along; a pixel is what is left of rounding when it came to rest
+      if (held.current > 0 || by <= 1) return draw();
+      go(was);
     });
     ro.observe(el);
     return () => {
       ro.disconnect();
       if (run.current) {
         run.current.stop();
+        run.current = null;
         hold?.(false);
       }
     };
-  }, []); // move and settle read refs only
+  }, []); // go and settle read refs only
 
   useLayoutEffect(() => {
     if (openRef.current === open) return;
+    // the content may be gone already when it closes: what is on screen is told from what was seen, not measured
+    const from = shown();
     openRef.current = open;
-    move(open ? (inner.current?.offsetHeight ?? 0) : 0);
+    if (open) last.current = inner.current?.offsetHeight ?? 0;
+    go(from);
   }, [open]);
 
   return (
