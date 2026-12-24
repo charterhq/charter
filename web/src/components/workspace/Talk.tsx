@@ -11,7 +11,7 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowRight, ChevronDown, CircleAlert, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleAlert, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
 import { AttachmentChip, ImageTile } from "../blocks/Attachment";
@@ -24,9 +24,11 @@ import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
 import { OpenSystems } from "./OpenSystems";
-import { askedIn, CONNECT_TOOL, ConnectCard } from "./ConnectCard";
+import { askedIn, asksIn, CONNECT_TOOL, onceEach } from "./asks";
+import { ConnectCard, HookCard } from "./ConnectCard";
 import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
-import { START_TOOL, StartCard } from "./StartCard";
+import { reopens, START_TOOL, stepNow } from "./next";
+import { StartCard } from "./StartCard";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
@@ -136,7 +138,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);
   const cards = useMemo(() => {
     const last = all.filter((m) => m.role === "agent").at(-1);
-    return (last?.parts ?? []).flatMap((p) => (p.type === "tool-call" && p.tool === CONNECT_TOOL && !p.error ? [askedIn(p.input, p.output)?.asked.name ?? ""] : []));
+    return asksIn(last).map((a) => a.asked.name);
   }, [all]);
   // a thread opens with its messages in place: only what comes later moves in
   const [seen] = useState(() => new Set(all.map(keyOf)));
@@ -172,7 +174,12 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                 <ThreadPrimitive.Messages>
                   {({ message }) =>
                     // an answer the run closed without saying anything: the failure note stands for it
-                    message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : message.role === "user" ? (
+                    message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : connectedIn(message.metadata.custom.parts) ? (
+                      <MessagePrimitive.Root className={cn("ws-msg flex min-w-0 items-start gap-2 text-ui text-muted-foreground", !seen.has(message.id) && "ws-in")}>
+                        <Check size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{t.connect.made(connectedIn(message.metadata.custom.parts)!)}</span>
+                      </MessagePrimitive.Root>
+                    ) : message.role === "user" ? (
                       <MessagePrimitive.Root className={cn("ws-msg flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
                         <SentAttachments objectId={d.id} />
                         {message.content.some((p) => p.type === "text" && p.text) && (
@@ -209,6 +216,12 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
       </DropZone>
     </AssistantRuntimeProvider>
   );
+}
+
+// connectedIn is what a message of the core says was connected: a line of the thread, nobody said it.
+function connectedIn(parts: unknown): string | undefined {
+  const p = (parts as MessagePart[] | undefined)?.find((x) => x.type === "data" && x.name === "connected") as { data?: { items?: { name: string; title?: string }[] } } | undefined;
+  return p?.data?.items?.map((i) => i.title || i.name).join(", ");
 }
 
 // While the runtime waits for an answer that has no parts yet, the indicator slot says Thinking.
@@ -262,9 +275,17 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
               const f = fieldOf(String((part.args as { field?: string }).field ?? ""));
               return <ToolCall icon={<ArrowRight size={13} />} title={label(d, f)} status="done" onOpen={() => focusField(f)} openLabel={t.blocks.openField(label(d, f))} />;
             }
-            if (part.toolName === START_TOOL) return <StartCard args={part.args} result={part.isError ? undefined : part.result} error={part.isError ? String(part.result ?? "") : undefined} answer={onStarted ? answer : undefined} onDone={onStarted} went={(name) => went(t.start.say(name))} />;
+            if (part.toolName === START_TOOL) return <StartCard id={part.toolCallId} fresh={fresh} args={part.args} result={part.isError ? undefined : part.result} error={part.isError ? String(part.result ?? "") : undefined} answer={onStarted ? answer : undefined} onDone={onStarted} went={(name) => went(t.start.say(name))} />;
             const ask = part.toolName === CONNECT_TOOL && !part.isError ? askedIn(part.args, part.result) : undefined;
-            if (ask) return <ConnectCard asked={ask.asked} note={ask.note} fresh={fresh} onDone={fresh && onConnected ? () => onConnected(ask.asked.name) : undefined} />;
+            if (ask?.asked.kind === "webhook") return <HookCard asked={ask.asked} note={ask.note} fresh={fresh} onDone={fresh && onConnected ? () => onConnected(ask.asked.name) : undefined} />;
+            if (ask) {
+              // all the systems of an answer are one card, in the place of the first
+              const calls = parts.filter((p) => p.type === "tool-call" && p.toolName === CONNECT_TOOL && !p.isError) as { toolCallId: string; args: unknown; result?: unknown }[];
+              const asks = calls.flatMap((p) => ({ id: p.toolCallId, ask: askedIn(p.args, p.result) })).filter((a) => a.ask && a.ask.asked.kind !== "webhook");
+              if (asks[0]?.id !== part.toolCallId) return <></>;
+              const step = fresh ? stepNow(d) : undefined;
+              return <ConnectCard asks={onceEach(asks.map((a) => a.ask!))} answer={answer} fresh={fresh} main={step?.kind === "connect" ? step.id : undefined} onDone={fresh ? onConnected : undefined} />;
+            }
             const read = part.toolName === LINK_TOOL && !part.isError ? readIn(part.result) : undefined;
             if (read) return <LinkCard items={read} fresh={fresh} onDone={fresh ? onKey : undefined} />;
             return <ToolPart part={part} />;
@@ -390,10 +411,12 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
   const t = useT();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
-  const { starting, words, status, talking, quote: held, me, members } = useDraft();
+  const d = useDraft();
+  const { starting, words, status, talking, quote: held, me, members } = d;
   const quote = room ? undefined : held;
   const others = members.map((m) => m.person).filter((p) => p !== me);
   const isNew = status === "empty";
+  const changes = reopens(d);
   const set = (v: string) => aui.composer().setText(v);
   // words given elsewhere (the palette) wait in the box
   useEffect(() => {
@@ -420,7 +443,7 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
       onChange={set}
       onSubmit={(v) => void send(v)}
       label={t.chat.input}
-      placeholder={closed ?? (isNew ? t.ws.placeholder : quote ? t.ws.fix.placeholder : talking ? t.ws.placeholderWork : t.chat.inputPlaceholder)}
+      placeholder={closed ?? (isNew ? t.ws.placeholder : quote ? t.ws.fix.placeholder : talking ? t.ws.placeholderWork : changes ? t.ws.placeholderFix : t.chat.inputPlaceholder)}
       disabled={!!closed || (!room && !!starting)}
       // an answer that waits for a person is not in the way of the next message: it takes the place of the action
       running={!!room?.running && room.run?.phase !== "waiting"}

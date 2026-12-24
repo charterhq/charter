@@ -56,7 +56,7 @@ transitions:
 
 The stage moves at once, without a run. Such a transition may have `requires` and `checks`. It has no `params`, `approvers`, `timeout` or `result_artifacts`.
 
-With `on: message` a message of a person at that stage makes the move, so a conversation goes on after a stage that closed the state. A transition with `on` has no `requires` and no `checks`.
+With `on: message` a message of a person at that stage makes the move, so a conversation goes on after a stage that closed the state. The app shows no button for it, the prompt box says that a message changes the object. A transition with `on` has no `requires` and no `checks`.
 
 ## Hold a transition back
 

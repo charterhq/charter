@@ -8,18 +8,11 @@ import { formatDateTime, useT } from "@/i18n";
 import type { PublishSummary, Wait } from "@/lib/api";
 import { answerWait, say, startAction, startTransition, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { needed, PrepareButton, wayOf } from "./Prepare";
+import { holds, needed, next, stepNow, wayOf } from "./next";
+import { PrepareButton } from "./Prepare";
 
 // What people decide about an object: the way to its next stage, the checks they start over it, and the
 // card that asks to confirm. Every word about the object comes from the package.
-
-// The transition out of the current stage, if the package has one, and its open wait.
-export function next(d: Draft) {
-  const here = d.stages[d.stage]?.id;
-  const tr = d.transitions.find((x) => x.from === here);
-  const wait = tr ? d.waits.find((w) => w.to === tr.to) : undefined;
-  return { tr, wait };
-}
 
 // Move starts the transition: the core prepares its parameters, people confirm them over the prompt box.
 export function Move({ d }: { d: Draft }) {
@@ -32,26 +25,11 @@ export function Move({ d }: { d: Draft }) {
   return (
     // a disabled button gets no hover, so the hint sits on a wrapper
     <span title={why ?? tr.hint} className="shrink-0">
-      <Button size="sm" disabled={!!why || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
+      <Button size="sm" variant={preparing || stepNow(d).kind === "move" ? "primary" : "secondary"} disabled={!!why || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
         {preparing ? t.canvas.confirmPreparing : tr.label || t.canvas.move}
       </Button>
     </span>
   );
-}
-
-// holds says why the transition cannot start now, or nothing.
-export function holds(d: Draft, t: ReturnType<typeof useT>): string | undefined {
-  const { tr } = next(d);
-  if (!tr) return;
-  // the draft of a published agent: only what the core would refuse, said before it is asked
-  if (d.work && tr.action === "@publish") {
-    if (d.work.stale) return t.ws.changes.stale(d.work.current);
-    if (d.work.conflicts.length) return t.ws.changes.decide(d.work.conflicts.length);
-    if (!d.work.files.length) return t.ws.changes.none;
-    if (d.work.problems.length) return d.work.problems.join("\n");
-  }
-  if (tr.requires === "complete" && d.missing.length) return t.canvas.confirmIncomplete;
-  return tr.problems?.length ? tr.problems.join("\n") : undefined;
 }
 
 // Actions are the scenarios of the package people start over the object, reviews say: a chip each,

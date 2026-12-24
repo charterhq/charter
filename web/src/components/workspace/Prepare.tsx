@@ -4,67 +4,25 @@ import { Button } from "../arc/button/button";
 import { Collapse } from "../blocks/Collapse";
 import { Shimmer } from "../blocks/Shimmer";
 import { useT } from "@/i18n";
-import type { Preparation, Transition } from "@/lib/api";
 import { say, startPrepare, stopPrepare, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { early, needed, outcome, stepNow, wayOf } from "./next";
 import { Trials, useTrials } from "./Trials";
 
 // The preparation of a transition (spec 031): the core runs the steps of the package one after another, the
 // person presses once and sees how it goes. Words of the steps come from the package.
 
-export const PREPARE = "@prepare";
-
-// wayOf is the transition out of the current stage with its preparation. The draft of a published agent has
-// none: nothing is built there.
-export function wayOf(d: Draft): { tr: Transition; p?: Preparation; running: boolean } | undefined {
-  const here = d.stages[d.stage]?.id;
-  const tr = d.transitions.find((x) => x.from === here);
-  if (!tr?.prepare || d.work) return;
-  const p = d.preparation?.to === tr.to ? d.preparation : undefined;
-  return { tr, p, running: p?.state === "running" };
-}
-
-// needed says the button is still "prepare": something holds the transition, or the steps are going.
-export const needed = (d: Draft) => {
-  const w = wayOf(d);
-  return !!w && (w.running || !!w.tr.problems?.length);
-};
-
-// early says there is nothing to prepare yet: the first step cannot start on what the draft has.
-const early = (d: Draft) => {
-  const w = wayOf(d);
-  const first = w?.tr.prepare?.steps[0]?.scenario;
-  return !!w && !w.running && !!d.actions.find((a) => a.scenario === first)?.problems?.length;
-};
-
-// PrepareButton starts it; while it goes the button shows that and nothing can be pressed twice.
+// PrepareButton starts it; while it goes the button shows that and nothing can be pressed twice. It is never the
+// main one: that stands in the answer that offers the preparation.
 export function PrepareButton({ d }: { d: Draft }) {
   const w = wayOf(d);
   if (!w || early(d)) return null;
   const busy = w.running || d.preparing === w.tr.to;
   return (
-    <Button size="sm" disabled={busy || (w.tr.requires === "complete" && !!d.missing.length)} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
+    <Button size="sm" variant="secondary" disabled={busy || (w.tr.requires === "complete" && !!d.missing.length)} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
       {w.tr.prepare!.label}
     </Button>
   );
-}
-
-// outcome is what the card says of a preparation that is over, nothing when there is nothing to say: the state
-// has changed since, or the person stopped it themselves.
-function outcome(d: Draft): "ready" | "blocked" | "failed" | "stopped" | undefined {
-  const w = wayOf(d);
-  if (!w?.p || w.running) return;
-  const held = !!w.tr.problems?.length;
-  switch (w.p.state) {
-    case "ready":
-      return held ? undefined : "ready";
-    case "blocked":
-      return held && w.p.rev === d.rev ? "blocked" : undefined;
-    case "failed":
-      return held ? "failed" : undefined;
-    case "stopped":
-      return held && w.p.reason ? "stopped" : undefined;
-  }
 }
 
 // shown says the card is open: the header then leaves the button to it.
@@ -135,7 +93,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
               <span className={cn("flex shrink-0 items-center gap-2", end === "blocked" && "max-sm:w-full max-sm:pl-[30px]")}>
               {/* what holds it is for the conversation: the builder goes through it with the person */}
               {end === "blocked" && room && !d.reading && (
-                <Button size="sm" disabled={room.running} onClick={() => void say(room.id, all.start.ask(w!.tr.prepare!.label))}>
+                <Button size="sm" variant={stepNow(d).kind === "blocked" ? "primary" : "secondary"} disabled={room.running} onClick={() => void say(room.id, all.start.ask(w!.tr.prepare!.label))}>
                   {all.start.askAction}
                 </Button>
               )}
@@ -187,7 +145,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
 
 // PrepareRow is the preparation in the answer that started or offered it: one line, the card over the prompt
 // box tells the rest.
-export function PrepareRow({ d, id, error, label, onStart }: { d: Draft; id?: string; error?: string; label: string; onStart?: () => Promise<void> }) {
+export function PrepareRow({ d, id, error, label, main, onStart }: { d: Draft; id?: string; error?: string; label: string; main: boolean; onStart?: () => Promise<void> }) {
   const u = useT();
   const w = wayOf(d);
   const [pressed, setPressed] = useState(false);
@@ -195,7 +153,7 @@ export function PrepareRow({ d, id, error, label, onStart }: { d: Draft; id?: st
   const mine = !!id && w?.p?.id === id;
   const running = mine && w!.running;
   const offered = !id && !error;
-  const state = error ? `${u.start.refused}: ${error}` : running ? u.prepare.running : mine ? u.prepare[w!.p!.state === "running" ? "ready" : w!.p!.state] : offered ? (w && needed(d) ? u.start.offered : u.start.done) : u.start.done;
+  const state = error ? `${u.start.refused}: ${error}` : running ? u.prepare.running : mine ? u.prepare[w!.p!.state === "running" ? "ready" : w!.p!.state] : offered ? (w && needed(d) ? (onStart ? u.start.offered : u.start.past) : u.start.done) : u.start.done;
   return (
     <section aria-label={name} className="my-3 overflow-hidden rounded-xl border bg-card">
       <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
@@ -206,6 +164,7 @@ export function PrepareRow({ d, id, error, label, onStart }: { d: Draft; id?: st
         {offered && onStart && needed(d) && !w!.running && !early(d) && (
           <Button
             size="sm"
+            variant={main ? "primary" : "secondary"}
             disabled={pressed}
             onClick={async () => {
               setPressed(true);

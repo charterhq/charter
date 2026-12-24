@@ -117,6 +117,8 @@ type Conversation struct {
 	Links []string `json:"links,omitempty"`
 	// Quote is an answer of the published agent the draft changes, shown with the message.
 	Quote *Quote `json:"quote,omitempty"`
+	// Connected are the connections the message tells of: the core wrote it, not the author (Engine.Connected).
+	Connected []ConnectedItem `json:"connected,omitempty"`
 }
 
 type Object struct {

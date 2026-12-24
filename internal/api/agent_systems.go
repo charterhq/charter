@@ -163,6 +163,18 @@ func (s *Server) systemAnswer(w http.ResponseWriter, it accesses.SystemItem, err
 	writeJSON(w, http.StatusOK, it)
 }
 
+// connected lets the agent that asked for a connection go on when a person has made the last of them (ok). What the
+// person did stands whatever comes of it: a turn that did not begin is asked for by a button in the UI.
+func (s *Server) connected(r *http.Request, object, kind, name string, ok bool) {
+	if !ok || object == "" || object == uuid.Nil.String() || who(r.Context()).Kind != KindPerson {
+		return
+	}
+	ctx := context.WithoutCancel(r.Context()) // the connection is written: a closed tab takes nothing back
+	if _, err := s.Engine.Connected(ctx, object, kind, name, actor(ctx), who(ctx).Groups); err != nil {
+		s.Log.Warn("the agent does not go on after a connection", "object", object, "kind", kind, "name", name, "err", err)
+	}
+}
+
 // listAgentSystems lists the systems an agent uses with the state of each connection.
 //
 //	GET /v1/agents/{name}/systems           of the draft of an object: ?object=<id>, here and below
@@ -227,6 +239,7 @@ func (s *Server) putAgentSystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, err := s.Systems.Enter(r.Context(), actor(r.Context()), who(r.Context()).Account, u, body.Address, body.Fields)
+	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, err == nil && it.State == "ok")
 	s.systemAnswer(w, it, err)
 }
 
@@ -255,6 +268,7 @@ func (s *Server) agreeAgentSystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, err := s.Systems.Agree(r.Context(), actor(r.Context()), u, body.Digest, body.Functions)
+	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, err == nil && it.State == "ok")
 	s.systemAnswer(w, it, err)
 }
 
@@ -290,6 +304,7 @@ func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.Sys
 		s.connectErr(w, err)
 		return
 	}
+	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, it.State == "ok")
 	writeJSON(w, http.StatusOK, it)
 }
 
@@ -308,6 +323,7 @@ func (s *Server) onSystem(w http.ResponseWriter, r *http.Request, f func(context
 		return
 	}
 	it, err := f(r.Context(), u)
+	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, err == nil && it.State == "ok")
 	s.systemAnswer(w, it, err)
 }
 

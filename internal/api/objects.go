@@ -607,6 +607,10 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "message_id and text or parts are required")
 		return
 	}
+	if strings.HasPrefix(req.MessageID, run.ConnectedMessage) {
+		writeErr(w, http.StatusBadRequest, "message_id starts with "+run.ConnectedMessage+": the core writes such messages itself")
+		return
+	}
 	att, problems := messageParts(req.Parts)
 	if len(problems) > 0 {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the parts of the message are wrong", "code": "invalid", "problems": problems})

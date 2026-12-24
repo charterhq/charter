@@ -25,8 +25,9 @@ const tone: Record<IntegrationItem["state"], BadgeTone> = {
 };
 
 // Integrations are the systems the package of an agent reads with the access of its owner (019): what the
-// agent may read, said from the operations, who sees it, and the way to connect, agree or disconnect.
-export function Integrations({ items, actions, bare }: { items: IntegrationItem[]; actions?: IntegrationActions; bare?: boolean }) {
+// agent may read, said from the operations, who sees it, and the way to connect, agree or disconnect. inside – a row
+// of another list opened: its name, state and the way to connect stand there; main – its word is the main button.
+export function Integrations({ items, actions, bare, main = true }: { items: IntegrationItem[]; actions?: IntegrationActions; bare?: boolean | "inside"; main?: boolean }) {
   const t = useT();
   const u = t.integrations;
   const [open, setOpen] = useState<IntegrationItem | null>(null);
@@ -56,14 +57,14 @@ export function Integrations({ items, actions, bare }: { items: IntegrationItem[
       <ul className={cn("divide-y overflow-hidden", !bare && "rounded-xl border bg-card shadow-panel")}>
         {items.map((it) => (
           <li key={it.name} className="space-y-2.5 px-4 py-3.5">
-            <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+            {bare !== "inside" && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
               <Plug size={16} className="shrink-0 text-muted-foreground" />
               <span className="text-item font-medium">{it.title}</span>
               {it.domain && <span className="text-ui text-muted-foreground">{it.domain}</span>}
               <Badge tone={tone[it.state]} size="sm" className="sm:ml-auto">
                 {u.state[it.state]}
               </Badge>
-            </div>
+            </div>}
             <Rights rights={it.rights} />
             <p className="text-small text-muted-foreground">
               {it.visible_to.length ? u.visibleTo(it.visible_to.join(", ")) : u.visibleNobody}
@@ -77,17 +78,17 @@ export function Integrations({ items, actions, bare }: { items: IntegrationItem[
             )}
             {actions && (
               <div className="flex flex-wrap gap-2 pt-0.5">
-                {it.state === "no_access" && (
+                {bare !== "inside" && it.state === "no_access" && (
                   <Button size="sm" onClick={() => setOpen(it)}>
                     <KeyRound size={14} /> {u.connect}
                   </Button>
                 )}
                 {it.state === "needs_consent" && (
-                  <Button size="sm" disabled={busy === it.name} onClick={act(it.name, () => actions.agree(it.name, it.ops_digest))}>
+                  <Button size="sm" variant={main ? "primary" : "secondary"} disabled={busy === it.name} onClick={act(it.name, () => actions.agree(it.name, it.ops_digest))}>
                     {u.agree}
                   </Button>
                 )}
-                {it.state === "refused" && (
+                {bare !== "inside" && it.state === "refused" && (
                   <Button size="sm" onClick={() => setOpen(it)}>
                     <KeyRound size={14} /> {u.reconnect}
                   </Button>
@@ -144,7 +145,7 @@ function hostOf(raw: string): string {
 
 // ConnectDialog is the access form: the rights first, then where the key comes from, the address and the
 // fields. The key goes to the core only; the answer says at once whether it works.
-function ConnectDialog({ item, onClose, connect }: { item: IntegrationItem | null; onClose: () => void; connect: IntegrationActions["connect"] }) {
+export function ConnectDialog({ item, onClose, connect }: { item: IntegrationItem | null; onClose: () => void; connect: IntegrationActions["connect"] }) {
   const t = useT();
   const u = t.integrations;
   const [url, setUrl] = useState("");

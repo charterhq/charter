@@ -58,8 +58,9 @@ const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s ==
 
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
 // and what it changes there, and the way to connect, agree or take it back. links: the keys are of the person for
-// reading links, no agent works with them.
-export function Systems({ items, actions, bare, links, when }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean; links?: boolean; when?: Record<string, string> }) {
+// reading links, no agent works with them. bare – no title of the section; inside – a row of another list opened: its
+// name, state and the way to connect stand there.
+export function Systems({ items, actions, bare, links, when }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean | "inside"; links?: boolean; when?: Record<string, string> }) {
   const t = useT();
   const u = t.systems;
   const [open, setOpen] = useState<string>();
@@ -92,14 +93,14 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
           const said = note[it.name];
           return (
             <li key={it.name} className="space-y-2.5 px-4 py-3.5">
-              <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+              {bare !== "inside" && <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <Plug size={16} className="shrink-0 text-muted-foreground" aria-hidden />
                 <span className="text-item font-medium">{it.title}</span>
                 {it.address && <span className="min-w-0 truncate text-ui text-muted-foreground">{it.address.replace(/^https?:\/\//, "")}</span>}
                 <Badge tone={tone[state]} size="sm" className="sm:ml-auto">
                   {u.state[state]}
                 </Badge>
-              </div>
+              </div>}
               {it.stopped !== undefined && <p className="text-ui">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
               {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
@@ -118,7 +119,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                       {u.modes}
                     </Button>
                   )}
-                  {state !== "ok" && state !== "stopped" && !it.unused && (
+                  {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && (
                     <Button size="sm" onClick={() => setOpen(it.name)}>
                       <KeyRound size={14} /> {state === "refused" || state === "revoked" || links ? u.reconnect : state === "no_access" ? u.connect : u.review}
                     </Button>

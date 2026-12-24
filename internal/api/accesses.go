@@ -230,6 +230,7 @@ func (s *Server) putAccess(w http.ResponseWriter, r *http.Request) {
 		s.accessErr(w, err)
 		return
 	}
+	s.connected(r, body.Object, run.ConnectAccess, t.Integration.Name, true)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -285,6 +286,7 @@ func (s *Server) checkAccess(w http.ResponseWriter, r *http.Request) {
 		s.accessErr(w, err)
 		return
 	}
+	s.connected(r, r.URL.Query().Get("object"), run.ConnectAccess, t.Integration.Name, true)
 	writeJSON(w, http.StatusOK, res)
 }
 
@@ -308,5 +310,6 @@ func (s *Server) consentAccess(w http.ResponseWriter, r *http.Request) {
 		s.accessErr(w, err)
 		return
 	}
+	s.connected(r, body.Object, run.ConnectAccess, t.Integration.Name, true)
 	w.WriteHeader(http.StatusNoContent)
 }

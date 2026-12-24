@@ -49,7 +49,7 @@ Calls for drafts of agents are in [Drafts of agents](/agent-drafts/#all-calls), 
 | `POST` | `/v1/objects/{id}/conversations` | `{title}` → the conversation and its first message |
 | `PATCH` | `/v1/objects/{id}/conversations/{cid}` | `{title, archived}` |
 | `GET` | `/v1/objects/{id}/conversations/{cid}/messages?before=&after=&limit=` | the messages |
-| `POST` | `/v1/objects/{id}/conversations/{cid}/messages` | `{message_id, text, parts}` → 202 `{run_id, seq, duplicate}`. With `parts` the text may be empty |
+| `POST` | `/v1/objects/{id}/conversations/{cid}/messages` | `{message_id, text, parts}` → 202 `{run_id, seq, duplicate}`. With `parts` the text may be empty. A `message_id` that starts with `connected:` is refused: the core writes such messages |
 | `POST` | `/v1/objects/{id}/conversations/{cid}/files?name=` | the file as the body → 201 `{id, name, kind, media_type, size}`, a draft of the caller |
 | `GET` | `/v1/objects/{id}/files/{fid}` | the file. A draft only to its uploader |
 | `DELETE` | `/v1/objects/{id}/files/{fid}` | deletes a draft, for its uploader |

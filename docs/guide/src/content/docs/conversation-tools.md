@@ -56,6 +56,15 @@ A page has a `text`. A folder has `items` and `item_url`. The states a case may 
 
 The model learns only the state and how the last events were read. What waits for the owner is also in its input, as `object.connections`: `[{kind, name, state}]`.
 
+When a person has connected the last system and access one answer asked for, the agent gets its turn by itself, on behalf of that person. Its message is `[Charter: connected: tracker, chat]` with a part `{type: data, name: connected}`, once for an answer. Nothing begins when:
+
+- the person has already written the next message
+- the draft is being prepared
+- the draft or the conversation is archived
+- a token made the connection
+
+An event of a webhook does not wake the agent: another system sends it.
+
 - An agent that works on an object with a draft asks for the connections of the draft. Any other agent asks for its own.
 - When the person who writes owns the connection, the model also gets the latest event with its long values cut. That read is in the audit log.
 - A key pasted into the conversation of such an agent is hidden from the model.

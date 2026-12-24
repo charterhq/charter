@@ -9,8 +9,9 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import { Boat } from "../Mascot";
-import { Approvals, Confirm, holds, Move, next } from "./Decisions";
-import { needed, PrepareCard, shown as preparing } from "./Prepare";
+import { Approvals, Confirm, Move } from "./Decisions";
+import { holds, needed, next, offeredBefore } from "./next";
+import { PrepareCard, shown as preparing } from "./Prepare";
 import { ModeMenu, type Mode } from "./ModeMenu";
 import { Rail, small, type RailItem, type RailThread } from "./Rail";
 import { AgentPanel, DraftPanel, type AgentTab, type Tab } from "./SidePanel";
@@ -198,7 +199,7 @@ export default function Workspace() {
               <span className="tabular-nums">{t.ws.changes.count(d.work.files.length)}</span>
             </button>
           )}
-          {!isNew && !published && !side && tr && !wait && !preparing(d) && (needed(d) || !holds(d, t)) && (
+          {!isNew && !published && !side && tr && !wait && !preparing(d) && (needed(d) ? offeredBefore(d) : !holds(d, t)) && (
             <span className={cn(!needed(d) && "hidden sm:block")}>
               <Move d={d} />
             </span>

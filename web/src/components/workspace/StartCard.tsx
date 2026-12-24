@@ -4,16 +4,13 @@ import { Button } from "../arc/button/button";
 import { Shimmer } from "../blocks/Shimmer";
 import { useT } from "@/i18n";
 import { startOffered, useDraft } from "@/lib/store";
-import { PREPARE, PrepareRow } from "./Prepare";
-
-// START_TOOL is the part of an answer that started a scenario over the object, on the word of the person: the
-// core writes it with the run it made, or with why it made none, and adds the status when that run ends.
-// Without either the answer only offers it: the button starts it.
-export const START_TOOL = "charter.start_action";
+import { PREPARE, startable, stepNow } from "./next";
+import { PrepareRow } from "./Prepare";
 
 // StartCard shows a scenario started from the conversation while it runs and how it ended. onDone goes on with
-// its result: the agent reads it with the next message.
-export function StartCard({ args, result, error, answer, onDone, went }: { args: unknown; result: unknown; error?: string; answer?: string; onDone?: (label: string) => void; went: (label: string) => boolean }) {
+// its result: the agent reads it with the next message. An offer has its button while it stands in the last answer
+// (fresh): the talk that went on made it a line of the past.
+export function StartCard({ id, fresh: latest, args, result, error, answer, onDone, went }: { id: string; fresh: boolean; args: unknown; result: unknown; error?: string; answer?: string; onDone?: (label: string) => void; went: (label: string) => boolean }) {
   const u = useT().start;
   const { scenario = "", label = "" } = (args ?? {}) as { scenario?: string; label?: string };
   const run = result as { status?: string; error?: string } | undefined;
@@ -21,12 +18,17 @@ export function StartCard({ args, result, error, answer, onDone, went }: { args:
   const live = d.actions.find((a) => a.scenario === scenario);
   const name = live?.label || label || scenario;
   const [pressed, setPressed] = useState(false);
+  const step = stepNow(d);
+  const main = step.kind === "offer" && step.id === id;
+  // while a decision waits or the agent is prepared nothing else starts
+  const busy = step.kind === "confirm" || step.kind === "preparing" || step.kind === "answering";
+  const canStart = !!answer && latest && !busy;
   // an offer nobody took here may have been taken by the word of the person or on the panel
   const offered = !run && !error && !live?.running && !pressed;
   const fresh = offered && !!live && live.ran > 0 && !live.stale;
   const held = offered && !fresh ? live?.problems?.[0] : undefined;
   if (scenario === PREPARE)
-    return <PrepareRow d={d} id={(result as { preparation?: string } | undefined)?.preparation} error={error} label={label} onStart={answer ? () => startOffered(scenario, answer) : undefined} />;
+    return <PrepareRow d={d} id={(result as { preparation?: string } | undefined)?.preparation} error={error} label={label} main={main} onStart={canStart ? () => startOffered(scenario, answer!) : undefined} />;
   const press = async () => {
     setPressed(true);
     await startOffered(scenario, answer!);
@@ -43,7 +45,7 @@ export function StartCard({ args, result, error, answer, onDone, went }: { args:
           <h4 className="truncate text-item font-medium">{name}</h4>
           <p className="flex items-center gap-1.5 text-ui text-muted-foreground">
             {offered && !fresh ? (
-              <span className="line-clamp-2 [overflow-wrap:anywhere]">{held ? u.held(held) : u.offered}</span>
+              <span className="line-clamp-2 [overflow-wrap:anywhere]">{!latest ? u.past : held ? u.held(held) : u.offered}</span>
             ) : failed ? (
               <>
                 <CircleAlert size={13} className="shrink-0 text-destructive" aria-hidden />
@@ -65,13 +67,13 @@ export function StartCard({ args, result, error, answer, onDone, went }: { args:
             )}
           </p>
         </div>
-        {offered && !fresh && answer && (
-          <Button size="sm" disabled={!!held} onClick={() => void press()}>
+        {offered && !fresh && canStart && startable(d, scenario) && (
+          <Button size="sm" variant={main ? "primary" : "secondary"} onClick={() => void press()}>
             <Play size={13} aria-hidden /> {u.start}
           </Button>
         )}
-        {done && !fresh && onDone && !went(name) && (
-          <Button size="sm" onClick={() => onDone(name)}>
+        {done && !fresh && onDone && !busy && !went(name) && (
+          <Button size="sm" variant={main ? "primary" : "secondary"} onClick={() => onDone(name)}>
             {u.next} <ArrowRight size={14} />
           </Button>
         )}

@@ -62,13 +62,16 @@ func saveUserMessage(ctx context.Context, tx pgx.Tx, agent string, env Envelope,
 		agent, env.Connection, c.ID, c.Author, c.Text, runID, c.MessageID).Scan(&m.Seq, &m.At); err != nil {
 		return "", err
 	}
-	if len(c.Files) > 0 || len(c.Links) > 0 || c.Quote != nil {
+	if len(c.Files) > 0 || len(c.Links) > 0 || c.Quote != nil || len(c.Connected) > 0 {
 		parts, err := bindFiles(ctx, tx, c, m.Seq)
 		if err != nil {
 			return "", err
 		}
 		if c.Quote != nil {
 			parts = append(parts, Part{Type: "quote", ID: c.Quote.RunID, Quote: c.Quote})
+		}
+		if len(c.Connected) > 0 {
+			parts = append(parts, connectedData(c.Connected))
 		}
 		b, err := json.Marshal(parts)
 		if err != nil {

@@ -9,7 +9,7 @@
     "build": "tsc --noEmit && vite build",
     "typecheck": "tsc --noEmit",
     "preview": "vite preview",
-    "test": "node --test \"src/lib/palette/*.test.ts\" src/lib/learn.test.ts"
+    "test": "node --test \"src/lib/palette/*.test.ts\" src/lib/learn.test.ts src/lib/step.test.ts"
   },
   "dependencies": {
     "@assistant-ui/react": "^0.15.38",

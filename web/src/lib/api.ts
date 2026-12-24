@@ -182,7 +182,7 @@ export type Member = { person: string; role: "owner" | "member" };
 // A move to the next stage a person starts; people in approvers confirm its parameters.
 // label is the button that starts it, hint what happens once it is confirmed – both from the package.
 // problems: what keeps it from starting now, by the package's checks.
-export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; label?: string; hint?: string; problems?: string[]; prepare?: PrepareSpec; notes?: string[] };
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; on?: "message"; label?: string; hint?: string; problems?: string[]; prepare?: PrepareSpec; notes?: string[] };
 // What the core runs before a transition on one command, one step after another; notes of the transition are
 // what could be better and holds nothing.
 export type PrepareSpec = { label: string; steps: { scenario: string; label: string }[]; repair?: string };

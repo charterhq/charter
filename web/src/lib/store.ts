@@ -121,6 +121,8 @@ export type Draft = {
   // The latest preparation of a transition, and one asked for that the core has not answered yet.
   preparation?: Preparation;
   preparing?: string;
+  // What the cards of the last answers know of the connections they ask for: "<run> <kind> <name>" – made or not.
+  connects?: Record<string, boolean>;
   rooms: Room[];
   room: string;
   live: boolean;

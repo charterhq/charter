@@ -1268,6 +1268,8 @@ type Attachments struct {
 	Token        bool
 	Files, Links []string
 	Quote        *QuoteRef
+	// connected: the core writes the message, all that was asked for is connected.
+	connected []ConnectedItem
 }
 
 func accountText(id uuid.UUID) string {
@@ -1324,7 +1326,7 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 	}
 	id, dup, err := e.converse(ctx, nil, driver.Incoming{Agent: o.Agent, Connection: o.Connection, Source: source,
 		Conversation: c.ID, MessageID: messageID, Author: author, Account: accountText(att.Account), Token: att.Token, Groups: groups, Text: text,
-		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()}, quote)
+		Files: att.Files, Links: att.Links}, Object{Key: o.Key, ID: o.ID.String()}, shown{quote: quote, connected: att.connected})
 	if err != nil {
 		return "", 0, false, err
 	}

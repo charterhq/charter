@@ -660,7 +660,7 @@ func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool,
 	if err != nil {
 		return "", false, err
 	}
-	run, dup, err := e.converse(ctx, nil, m, Object{}, nil)
+	run, dup, err := e.converse(ctx, nil, m, Object{}, shown{})
 	if errors.Is(err, driver.ErrForbidden) && m.MessageID != "" {
 		// every core hears the message: one of them tells the person
 		tag, werr := e.pool.Exec(ctx, `INSERT INTO chat_refusals (agent, source, message_id) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING`, m.Agent, m.Source, m.MessageID)
@@ -672,9 +672,16 @@ func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool,
 	return run, dup, err
 }
 
+// shown is what a message of the UI has beside its text: an answer of the published agent, or what the person has
+// just connected.
+type shown struct {
+	quote     *Quote
+	connected []ConnectedItem
+}
+
 // converse takes a message; obj is the business object a conversation is about, or nothing: then
-// the conversation is the object (a chat thread). quote is what the message shows with its text.
-func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object, quote *Quote) (string, bool, error) {
+// the conversation is the object (a chat thread). with is what the message shows beside its text.
+func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, obj Object, with shown) (string, bool, error) {
 	scenarios, ct, err := e.Route(ctx, m.Agent, m.Connection, "message", m.Source)
 	if err != nil {
 		return "", false, err
@@ -709,7 +716,7 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 		Connection:   m.Connection,
 		Object:       obj,
 		Initiator:    Initiator{Kind: "human", ID: m.Author, Account: m.Account, Token: m.Token},
-		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links, Quote: quote},
+		Conversation: &Conversation{ID: m.Conversation, MessageID: m.MessageID, Author: m.Author, Text: m.Text, Files: m.Files, Links: m.Links, Quote: with.quote, Connected: with.connected},
 		Payload:      payload,
 		Trace:        telemetry.New(""),
 		Intake:       in,
