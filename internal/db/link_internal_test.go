@@ -29,15 +29,22 @@ func TestWatcher(t *testing.T) {
 	} {
 		var w watcher
 		for i, l := range c.looks {
-			if got := w.after(l, at.Add(time.Duration(i)*lookEvery)) != ""; got != c.cuts[i] {
-				t.Errorf("%s: look %d cuts %v", name, i+1, got)
+			if why, _ := w.after(l, at.Add(time.Duration(i)*lookEvery)); (why != "") != c.cuts[i] {
+				t.Errorf("%s: look %d: %q", name, i+1, why)
 			}
+		}
+	}
+	// what was connected after the last look that found nobody is connected to the new server, and stays
+	next := watcher{}
+	for i, l := range []look{one, timeout, two} {
+		if why, before := next.after(l, at.Add(time.Duration(i)*lookEvery)); why != "" && !before.Equal(at.Add(lookEvery)) {
+			t.Errorf("connections made before %s are cut", before.Sub(at))
 		}
 	}
 	var w watcher
 	cuts := 0
 	for s := 0; s < 300; s += 3 {
-		if w.after(timeout, at.Add(time.Duration(s)*time.Second)) != "" {
+		if why, _ := w.after(timeout, at.Add(time.Duration(s)*time.Second)); why != "" {
 			cuts++
 		}
 	}

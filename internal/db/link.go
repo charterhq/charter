@@ -36,7 +36,8 @@ type Link struct {
 
 type linked struct {
 	net.Conn
-	l *Link
+	l    *Link
+	made time.Time
 }
 
 func (c *linked) Close() error {
@@ -51,7 +52,7 @@ func (l *Link) dial(ctx context.Context, network, addr string) (net.Conn, error)
 	if err != nil {
 		return nil, err
 	}
-	c := &linked{Conn: conn, l: l}
+	c := &linked{Conn: conn, l: l, made: time.Now()}
 	l.mu.Lock()
 	if l.conns == nil {
 		l.conns = map[*linked]struct{}{}
@@ -61,12 +62,15 @@ func (l *Link) dial(ctx context.Context, network, addr string) (net.Conn, error)
 	return c, nil
 }
 
-// Cut closes every connection: what waits for an answer fails now, and new connections look for a server that writes.
-func (l *Link) Cut() int {
+// Cut closes the connections made before a moment: what waits for an answer fails now, and new connections look for a
+// server that writes.
+func (l *Link) Cut(before time.Time) int {
 	l.mu.Lock()
 	conns := make([]*linked, 0, len(l.conns))
 	for c := range l.conns {
-		conns = append(conns, c)
+		if c.made.Before(before) {
+			conns = append(conns, c)
+		}
 	}
 	l.mu.Unlock()
 	for _, c := range conns {
@@ -105,6 +109,7 @@ type look struct {
 // watcher decides from the looks when the connections are to be cut.
 type watcher struct {
 	server string
+	missed time.Time // when the last look found nobody; what is connected after it is connected to who is there now
 	silent int       // looks in a row nobody answered
 	pause  time.Time // no cut for silence before it: a server that is only slow gets time to do what it has
 	wait   time.Duration
@@ -117,30 +122,37 @@ const (
 	firstWait, longestWait = 30 * time.Second, 5 * time.Minute
 )
 
-// after says why the connections are to be cut after a look; "" – they are not.
-func (w *watcher) after(l look, now time.Time) string {
+// after says why the connections are to be cut after a look, and which: those made before a moment. "" – none.
+func (w *watcher) after(l look, now time.Time) (string, time.Time) {
 	var pg *pgconn.PgError
 	switch {
 	case l.err == nil:
 		was := w.server
 		w.server, w.silent, w.wait, w.pause = l.server, 0, 0, time.Time{}
 		if was != "" && was != l.server {
-			return "another server takes the writes"
+			before := w.missed
+			w.missed = time.Time{}
+			if before.IsZero() {
+				before = now // it was there at the look before: nobody knows when it changed
+			}
+			return "another server takes the writes", before
 		}
-		return ""
+		w.missed = time.Time{}
+		return "", now
 	case errors.Is(l.err, outage.ErrReadOnly):
 		w.silent = 0
-		return "the server takes no writes any more"
+		return "the server takes no writes any more", now
 	case errors.As(l.err, &pg):
 		w.silent = 0 // it refuses, so it is there: its connections end by themselves
-		return ""
+		return "", now
 	}
+	w.missed = now
 	if w.silent++; w.silent < silentLooks || now.Before(w.pause) {
-		return ""
+		return "", now
 	}
 	w.wait = min(max(firstWait, 2*w.wait), longestWait)
 	w.pause = now.Add(w.wait)
-	return "the server does not answer"
+	return "the server does not answer", now
 }
 
 // Watch looks at the database until ctx ends and cuts the link when the server is silent, is another one, or no
@@ -158,8 +170,8 @@ func (l *Link) Watch(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) 
 		if ctx.Err() != nil {
 			return
 		}
-		if why := w.after(seen, time.Now()); why != "" {
-			log.Warn("the connections to the database are cut", "why", why, "connections", l.Cut(), "err", seen.err)
+		if why, before := w.after(seen, time.Now()); why != "" {
+			log.Warn("the connections to the database are cut", "why", why, "connections", l.Cut(before), "err", seen.err)
 		}
 		select {
 		case <-ctx.Done():
