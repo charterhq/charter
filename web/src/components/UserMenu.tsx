@@ -1,13 +1,15 @@
-import { Command, LogOut, Settings } from "lucide-react";
+import { BookOpen, Bug, Command, Info, LogOut, MessagesSquare, Settings } from "lucide-react";
 import { lazy, Suspense, useRef } from "react";
 import { DropdownMenu, type DropdownItem } from "./arc/dropdown-menu/dropdown-menu";
 import { useT } from "@/i18n";
+import { closeAbout, LINKS, openAbout, openLink, useAboutOpen } from "@/lib/about";
 import { logout } from "@/lib/api";
 import { closeProfile, openProfile, useProfileOpen } from "@/lib/profile-dialog";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 const ProfileDialog = lazy(() => import("./ProfileDialog"));
+const AboutDialog = lazy(() => import("./AboutDialog"));
 
 // The signed-in person comes from GET /v1/me.
 export function useUser() {
@@ -37,6 +39,7 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
   const user = useUser();
   // The dialog mounts on first open and stays, so it can animate out; the palette opens it too.
   const settings = useProfileOpen();
+  const about = useAboutOpen();
   const button = useRef<HTMLButtonElement>(null);
   const extra = props.extra ?? [];
 
@@ -56,6 +59,10 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
       hint: <kbd className="font-mono">{isMac ? "⌘K" : "Ctrl K"}</kbd>,
       onSelect: props.onPalette,
     },
+    { key: "docs", label: t.about.docs, icon: <BookOpen size={15} />, separatorBefore: true, onSelect: () => openLink(LINKS.docs) },
+    { key: "community", label: t.about.community, icon: <MessagesSquare size={15} />, hint: "Discord", onSelect: () => openLink(LINKS.community) },
+    { key: "issue", label: t.about.report, icon: <Bug size={15} />, hint: "GitHub", onSelect: () => openLink(LINKS.issues) },
+    { key: "about", label: t.about.title, icon: <Info size={15} />, onSelect: openAbout },
     { key: "logout", label: t.user.signOut, icon: <LogOut size={15} />, separatorBefore: true, onSelect: () => void logout() },
   ];
 
@@ -84,6 +91,11 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
       {settings !== undefined && (
         <Suspense>
           <ProfileDialog open={settings} onClose={closeProfile} returnFocus={button} {...props} />
+        </Suspense>
+      )}
+      {about !== undefined && (
+        <Suspense>
+          <AboutDialog open={about} onClose={closeAbout} returnFocus={button} />
         </Suspense>
       )}
     </>

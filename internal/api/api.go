@@ -71,7 +71,7 @@ type Server struct {
 	PlatformGroup string
 	// Builder is the agent that writes agents, for the chat (CHARTER_BUILDER); nil – the chat has none.
 	Builder *Builder
-	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status.
+	// Version of the core, Status of its drivers and RetentionDays of the journal, for GET /v1/status; the version is in GET /v1/me too.
 	Version       string
 	Status        func() driver.Status
 	RetentionDays int
@@ -901,9 +901,13 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 		}
 		org = map[string]any{"id": c.Org, "name": name, "role": role}
 	}
+	version := s.Version
+	if version == "" {
+		version = "dev"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"person": c.Name, "account": acct, "kind": c.Kind, "groups": c.Groups,
 		"platform": operator, "operator": operator, "organizations": orgs,
-		"organization": org, "role": nilIfEmpty(role), "learn_media": s.LearnMedia})
+		"organization": org, "role": nilIfEmpty(role), "learn_media": s.LearnMedia, "version": version})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

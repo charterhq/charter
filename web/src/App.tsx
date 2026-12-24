@@ -8,8 +8,9 @@ import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
 import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
-import { Activity, BarChart3, Boxes, Gauge, GraduationCap, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Boxes, Bug, Gauge, GraduationCap, Info, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
+import { LINKS, openAbout, openLink } from "./lib/about";
 import { openProfile } from "./lib/profile-dialog";
 import { openDraft } from "./lib/nav";
 import { NoOrganization } from "./components/NoOrganization";
@@ -275,6 +276,10 @@ export default function App() {
       run: () => setReduceMotion(!reduceMotion),
     },
     { id: "cmd:profile", group: cmd, title: t.palette.profile, keywords: ["profile", "профиль", "settings", "настройки"], icon: tile(<UserRound />), run: openProfile },
+    { id: "help:docs", group: cmd, title: t.about.docs, keywords: ["docs", "help", "документация", "помощь", "справка"], icon: tile(<BookOpen />), searchOnly: true, run: () => openLink(LINKS.docs) },
+    { id: "help:community", group: cmd, title: t.about.community, keywords: ["discord", "дискорд", "help", "помощь", "community"], icon: tile(<MessagesSquare />), searchOnly: true, run: () => openLink(LINKS.community) },
+    { id: "help:issue", group: cmd, title: t.about.report, keywords: ["bug", "issue", "баг", "github", "help", "помощь"], icon: tile(<Bug />), searchOnly: true, run: () => openLink(LINKS.issues) },
+    { id: "help:about", group: cmd, title: t.about.title, keywords: ["about", "version", "версия", "help", "помощь"], icon: tile(<Info />), searchOnly: true, run: openAbout },
     { id: "cmd:signout", group: cmd, title: t.palette.signOut, keywords: ["logout", "sign out", "выход", "выйти"], icon: tile(<LogOut />), run: () => void logout() },
     // the person's drafts, to open one (only on a search: the empty palette has the recent ones)
     ...d.drafts.map((o) => ({ id: `draft:${o.id}`, group: goTo, title: o.title || t.store.newAgent, subtitle: t.palette.draft, icon: tile(<Wand2 />), searchOnly: true, run: () => openDraft(o.id) })),

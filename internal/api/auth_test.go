@@ -224,6 +224,9 @@ func TestOIDCLogin(t *testing.T) {
 		acct["name"] != "JANE.DOE" || acct["username"] != "jane.doe" || acct["email"] != "jane.doe@example.com" || acct["id"] == "" || len(me["groups"].([]any)) != 1 || me["groups"].([]any)[0] != "agent-builders" {
 		t.Fatalf("me: %d %v", code, me)
 	}
+	if me["version"] != "dev" { // anyone signed in sees what the installation runs
+		t.Fatalf("version: %v", me["version"])
+	}
 	var stored string
 	_ = e.pool.QueryRow(tenant.Background(), `SELECT id FROM sessions WHERE person = 'jane.doe'`).Scan(&stored)
 	for _, c := range jane.c.Jar.Cookies(mustURL(e.srv.URL)) {

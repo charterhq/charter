@@ -66,6 +66,8 @@ export type Me = {
   role: "admin" | "member" | null;
   // where the films of the lessons are; empty – they are off
   learn_media?: string;
+  // the version of the core
+  version?: string;
 };
 
 // AccountRow is an account in the list of the platform (GET /v1/accounts): idle_days is null for the
