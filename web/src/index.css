@@ -482,3 +482,26 @@
     display: none;
   }
 }
+
+/* The text of an agent (blocks/Prose): the space between the parts of an answer and the marks inside it. */
+.prose-answer > * + * { margin-top: 0.75em; }
+.prose-answer :is(h1, h2, h3, h4, h5, h6) { font-weight: 600; line-height: 1.35; }
+.prose-answer > :is(h1, h2, h3, h4, h5, h6):not(:first-child) { margin-top: 1.35em; }
+.prose-answer :is(h1, h2) { font-size: var(--text-heading); }
+.prose-answer :is(h3, h4, h5, h6) { font-size: var(--text-body); }
+.prose-answer > :is(h1, h2, h3, h4, h5, h6) + * { margin-top: 0.4em; }
+.prose-answer :is(ul, ol) { padding-left: 1.5em; }
+.prose-answer ul { list-style: disc; }
+.prose-answer ol { list-style: decimal; }
+.prose-answer li + li, .prose-answer li > * + * { margin-top: 0.3em; }
+.prose-answer li::marker { color: var(--muted-foreground); font-variant-numeric: tabular-nums; }
+.prose-answer .contains-task-list { padding-left: 0; list-style: none; }
+.prose-answer .task-list-item > input { margin-right: 0.5em; vertical-align: -0.1em; }
+.prose-answer strong { font-weight: 600; }
+.prose-answer blockquote { padding-left: 0.9em; border-left: 2px solid var(--border-strong); color: var(--muted-foreground); }
+.prose-answer hr { border-color: var(--border); }
+.prose-answer :not(pre) > code { padding: 0.1em 0.35em; border-radius: 5px; background: var(--surface); font-family: var(--font-mono); font-size: 0.875em; }
+.prose-answer table { width: 100%; font-size: var(--text-ui); line-height: 1.45; overflow-wrap: normal; }
+.prose-answer :is(th, td) { min-width: 7rem; padding: 0.55rem 0.875rem; text-align: left; vertical-align: top; }
+.prose-answer th { font-weight: 500; color: var(--muted-foreground); }
+.prose-answer td { border-top: 1px solid var(--border); }

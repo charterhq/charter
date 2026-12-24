@@ -1,3 +1,4 @@
+import { Prose } from "@/components/blocks/Prose";
 import {
   AssistantRuntimeProvider,
   AuiIf,
@@ -235,7 +236,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
           case "indicator":
             return <Thinking run={run} asked={asked} />;
           case "text":
-            return part.text ? <div className="text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] [.ws-calls+&]:mt-3">{part.text}</div> : <></>;
+            return part.text ? <Prose text={part.text} className="[.ws-calls+&]:mt-3" /> : <></>;
           case "group-reasoning":
             return <Thought running={part.status.type === "running"}>{children}</Thought>;
           case "reasoning":
