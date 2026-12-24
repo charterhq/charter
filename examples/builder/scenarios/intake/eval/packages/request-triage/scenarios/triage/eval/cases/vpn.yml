@@ -1,0 +1,3 @@
+id: vpn
+input: {issue_key: "OPS-12", description: "We need a VPN"}
+expected: {decision: needs_info}

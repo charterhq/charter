@@ -139,4 +139,14 @@ func TestCaseCalled(t *testing.T) {
 	if r := c.AssertCalled(nil); len(r) != 1 || r[0].Pass {
 		t.Errorf("not called: %+v", r)
 	}
+	var no pkg.Case
+	if err := json.Unmarshal([]byte(`{"id": "a", "checks": [{"not_called": "charter.files"}]}`), &no); err != nil {
+		t.Fatal(err)
+	}
+	if r := no.AssertCalled([]string{"charter.links"}); len(r) != 1 || !r[0].Pass || len(no.Assert(json.RawMessage(`{}`), false, nil)) != 0 {
+		t.Errorf("must not call, did not: %+v", r)
+	}
+	if r := no.AssertCalled([]string{"charter.files"}); len(r) != 1 || r[0].Pass {
+		t.Errorf("must not call, called: %+v", r)
+	}
 }

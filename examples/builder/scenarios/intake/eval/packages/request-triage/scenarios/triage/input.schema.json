@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["issue_key"], "properties": {"issue_key": {"type": "string"}, "description": {"type": "string"}}}

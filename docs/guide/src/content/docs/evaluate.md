@@ -62,6 +62,7 @@ Each check has exactly one of these:
 | `{action: false}` | the run would perform the action, or would not |
 | `{outcome: resolved}` | the model named this result; `null` means none |
 | `{called: tracker.get_issue}` | the model called this tool |
+| `{not_called: tracker.get_issue}` | the model did not call this tool |
 | `{starts: [critique]}` | the answer would [start](/launches/#start-a-scenario-from-a-conversation) exactly these scenarios; `[]` means none |
 | `{offers: [critique]}` | the answer offers exactly these scenarios by a button |
 | `{changed: [persona.md]}` | the answer changes exactly these files of the package in `base_dir` |

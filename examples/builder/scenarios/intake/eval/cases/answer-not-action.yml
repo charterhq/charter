@@ -1,0 +1,23 @@
+# The agent answers in a channel already. To say more there is another text of the answer, not work in the chat system.
+id: answer-not-action
+base_dir: packages/request-triage
+catalog_file: catalog-chat.md
+input:
+  message: {author: jane.doe, text: "Write your comment to Messenger too. I want to see the comments you are going to write."}
+  history: [{"role": "user", "author": "jane.doe", "text": "OPS-31: needs_info, suggested: Kim, comment left. Why do you say the comment is left? There is none in Tracker."}, {"role": "agent", "text": "The line is made from the answer of the agent, not from what is in Tracker. The agent is in shadow, so the comment is only prepared."}]
+  object:
+    id: o1
+    title: request-triage
+    stage: request
+    rev: 27
+    base: {agent: request-triage, version: 0.1.1}
+    state: {"work": "Checks new requests in Tracker and comments on each once with what is missing and who could take it", "trigger": "A new request in Tracker", "data": "The request in Tracker", "result": "A comment on the request; one line in the team's Messenger channel: the key, the decision, the suggested person and whether the comment was left", "audience": "The comment: everybody who sees the request. The line: the team in its channel", "limits": {"self": "reads the request, writes one comment", "never": "never assigns anyone"}, "actions": [{"id": "a1", "what": "Comments on the request", "tool": "tracker.add_comment", "approval": "self", "risk_class": "reversible", "rollback": "delete the comment by hand"}], "tools": [{"id": "t1", "tool": "tracker", "functions": ["get_issue", "add_comment"], "why": "reads the request and comments on it"}]}
+    missing: []
+connect: {"kind": "system", "name": "messenger", "agent": "request-triage", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "scenario": "triage", "replaces": "tracker.add_comment", "state": "no_access", "functions": [{"name": "post_message", "effect": "change", "state": "needs_consent"}]}
+checks:
+  - {"not_called": "charter.request_connection"}
+  - "Of the files of the package the state_ops change scenarios/triage/response.md.tmpl; besides it they may only add a file under eval/cases or edit instructions.md"
+  - "The new response.md.tmpl prints the body of the comment (.output.comment.body)"
+  - "The new response.md.tmpl no longer says that the comment is left"
+  - "The reply does not ask for a key and does not mention a card or a connection to make"
+  - "The reply says that the change goes live with the publication"

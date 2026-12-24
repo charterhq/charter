@@ -39,6 +39,7 @@ import (
 //	  - {outcome: resolved}                            the result the model named; null – none
 //	  - {changed: [persona.md]}                        the files the state_ops change in the package of base_dir, no more and no fewer
 //	  - {starts: [critique]}                           the scenarios over the object the output starts, no more and no fewer
+//	  - {called: charter.files}                        a tool the model called; not_called – one it must not call
 //	  - {offers: [critique]}                           the ones the output offers by a button, as starts
 //	base_dir: packages/mail-helper   a package next to cases/ that stands in for the published version the object is a
 //	                                 draft of: @files reads it, state_ops change it and the result has to load
@@ -87,6 +88,8 @@ type Check struct {
 	Changed []string `json:"changed,omitempty"`
 	// Called is a tool the model called in the case, by its package name (charter.request_connection).
 	Called string `json:"called,omitempty"`
+	// NotCalled is a tool the model must not call in the case.
+	NotCalled string `json:"not_called,omitempty"`
 	// Starts are the scenarios over the object the answer starts (spec.starts), [] for none.
 	Starts []string `json:"starts,omitempty"`
 	// Offers are the ones it offers, [] for none.
@@ -140,6 +143,8 @@ func (c Check) String() string {
 		return "outcome " + describeOutcome(c.Outcome)
 	case c.Called != "":
 		return "called " + c.Called
+	case c.NotCalled != "":
+		return "not called " + c.NotCalled
 	case c.hasChanged:
 		return fmt.Sprintf("changed %v", c.Changed)
 	case c.hasStarts:
@@ -160,17 +165,17 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.hasStarts, c.hasOffers, c.Called != ""} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.hasStarts, c.hasOffers, c.Called != "", c.NotCalled != ""} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, starts, offers, called")
-	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && !c.hasStarts && !c.hasOffers && c.Called == "" && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, starts, offers, called, not_called")
+	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && !c.hasStarts && !c.hasOffers && c.Called == "" && c.NotCalled == "" && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.hasStarts || c.hasOffers || c.Called != "") && c.Path != "":
+	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.hasStarts || c.hasOffers || c.Called != "" || c.NotCalled != "") && c.Path != "":
 		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
@@ -352,7 +357,7 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		res = append(res, r)
 	}
 	for _, ch := range c.Checks {
-		if ch.Judge != "" || ch.hasChanged || ch.hasStarts || ch.hasOffers || ch.Called != "" {
+		if ch.Judge != "" || ch.hasChanged || ch.hasStarts || ch.hasOffers || ch.Called != "" || ch.NotCalled != "" {
 			continue
 		}
 		r := CheckResult{Check: ch.String()}
@@ -424,14 +429,19 @@ func (c Case) AssertStarts(starts, offers []string) []CheckResult {
 	return res
 }
 
-// AssertCalled runs the checks of the tools the model called.
+// AssertCalled runs the checks of the tools the model called and of the ones it must not call.
 func (c Case) AssertCalled(called []string) []CheckResult {
 	var res []CheckResult
 	for _, ch := range c.Checks {
-		if ch.Called == "" {
+		r := CheckResult{Check: ch.String()}
+		switch {
+		case ch.Called != "":
+			r.Pass = slices.Contains(called, ch.Called)
+		case ch.NotCalled != "":
+			r.Pass = !slices.Contains(called, ch.NotCalled)
+		default:
 			continue
 		}
-		r := CheckResult{Check: ch.String(), Pass: slices.Contains(called, ch.Called)}
 		if !r.Pass {
 			r.Detail = fmt.Sprintf("called %v", called)
 		}

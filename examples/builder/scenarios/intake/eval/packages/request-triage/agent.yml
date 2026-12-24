@@ -1,0 +1,30 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: request-triage
+  team: support
+  owner: jane.doe
+  version: 0.1.1
+  status: shadow
+spec:
+  description: checks that a new request says enough to start and names who could take it
+  goals:
+    - the author of a request learns within minutes what is missing
+  duties:
+    - reads the request and comments on it once with what is missing
+    - answers in the chat with one line
+  not_duties:
+    - does not assign anyone
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0.1}
+  data_classes: [internal]
+  tools:
+    - {ref: tracker, functions: [get_issue, add_comment]}
+  budgets: {timeout: 60s, max_steps: 4, max_tokens_per_run: 20000, max_runs_per_day: 50, concurrency: 5}
+  memory: none
+  scenarios:
+    - name: triage
+  fallback: the lead of the team reads the request by hand
+  review_every_days: 90

@@ -1,0 +1,4 @@
+{{ .output.issue_key }}: {{ .output.decision }}{{ if .output.assignee }}, suggested: {{ .output.assignee }}{{ end }}{{ if .output.comment }}, comment left{{ else }}, no comment{{ end }}
+{{- define "failed" -}}
+The request was not checked, the lead has to look.
+{{- end }}
