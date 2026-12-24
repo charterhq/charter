@@ -124,6 +124,17 @@ The site and the docs share these tokens. The site is dark only; the docs have a
 
 IBM Plex Sans for everything, IBM Plex Mono for code and commands – the same pair as in the app. Headings are weight 500 with tight negative tracking; never bold 700. The second line of a big heading may be muted to give it rhythm.
 
+The name is not set in Plex: it is a drawing, see Logo.
+
+## Logo
+
+The boat and the name "Charter", files in `brand/logo/`: horizontal, stacked and the name alone, each for a light and a dark background. The name is Funnel Display 600 (SIL Open Font License) turned into outlines, with the pair "rt" opened by hand, so no page loads the font.
+
+- Both stand on one grid: capitals are 7 pixels of the boat high, the letters stand on the bottom of the hull, the gap is 2.6 pixels.
+- Always with a capital C. In a running sentence the name is plain text in the font around it.
+- Keep 2 pixels of the boat clear on every side. The logo is at least 20 px high; smaller than that, use the boat alone.
+- Don't type the name in Funnel Display or another font in place of the drawing, and don't use Funnel Display for headings.
+
 ## Layout
 
 Content sits in 1200 px with 24 px gutters. Sections are separated by dashed rails at the edges of the content and a hatched band with dots at the crossings. A product frame may span the full content width.

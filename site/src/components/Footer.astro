@@ -1,9 +1,24 @@
 ---
+import wordmark from '../../../brand/wordmark.json'
 import { footer } from '../content/copy'
+
+// the light runs across the whole name, a letter shows its part of it
+const light = [[0, '#22357a'], [18, '#cf6f6a'], [34, '#f1e3d3'], [48, '#c6dcf1'], [62, '#5b9bd5'], [78, '#8f74dc'], [96, '#cf6f6a']]
 ---
 
 <footer class="foot">
-  <div class="wordmark" data-wordmark aria-hidden="true">{[...footer.wordmark].map((c, i) => <span style={`--i: ${i}`}>{c}</span>)}</div>
+  <svg class="wordmark-light" width="0" height="0" aria-hidden="true">
+    <linearGradient id="wordmark-light" gradientUnits="userSpaceOnUse" x1="0" x2={wordmark.width}>
+      {light.map(([at, color]) => <stop offset={`${at}%`} stop-color={color} />)}
+    </linearGradient>
+  </svg>
+  <div class="wordmark" data-wordmark aria-hidden="true">
+    {wordmark.letters.map((l) => (
+      <span style={`--w: ${l.w}`}>
+        <svg viewBox={`${l.x} 2.7 ${l.w} 7.5`}><path fill="url(#wordmark-light)" d={l.d} /></svg>
+      </span>
+    ))}
+  </div>
   <div class="foot-row">
     <span>{footer.note}</span>
     <nav aria-label="Footer">{footer.links.map((l) => <a href={l.href}>{l.label}</a>)}</nav>

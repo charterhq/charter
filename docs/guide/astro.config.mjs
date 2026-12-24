@@ -9,6 +9,7 @@ export default defineConfig({
   integrations: [
     starlight({
       title: 'Charter',
+      logo: { dark: '../../brand/logo/charter-horizontal-dark.svg', light: '../../brand/logo/charter-horizontal-light.svg', alt: 'Charter', replacesTitle: true },
       description: 'Documentation for Charter, a self-hosted platform for AI agents you can trust with real work.',
       social: [{ icon: 'github', label: 'GitHub', href: 'https://github.com/charterhq/charter' }],
       editLink: { baseUrl: 'https://github.com/charterhq/charter/edit/main/docs/guide/' },

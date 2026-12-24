@@ -1,0 +1,13 @@
+---
+// The logo: the boat without its water and the name, on one pixel grid (brand/DESIGN.md, Logo).
+import wordmark from '../../../brand/wordmark.json'
+import { cells } from '../content/boat'
+const { pixel } = Astro.props
+const gap = 2.6
+const width = 12 + gap + wordmark.width
+---
+
+<svg class="logo" viewBox={`0 0 ${width} 10.2`} width={width * pixel} height={10.2 * pixel} role="img" aria-label="Charter">
+  {cells.map(({ c, x, y }) => <rect class={`b-${c}`} x={x} y={y} width="1" height="1" rx="0.2" />)}
+  <path transform={`translate(${12 + gap} 0)`} fill="currentColor" d={wordmark.letters.map((l) => l.d).join('')} />
+</svg>

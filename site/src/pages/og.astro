@@ -3,19 +3,14 @@
 // (site/scripts/check.mjs --og, site/scripts/demo/shoot.mjs). Not in the sitemap, not indexed.
 import Base from '../layouts/Base.astro'
 import Cube from '../components/Cube.astro'
-import { cells } from '../content/boat'
+import Logo from '../components/Logo.astro'
 import { hero } from '../content/copy'
 ---
 
 <Base noindex>
   <div class="og">
     <div class="og-light" aria-hidden="true"></div>
-    <div class="og-brand">
-      <svg viewBox="0 0 12 10" width="72" height="60" aria-hidden="true">
-        {cells.map(({ c, x, y }) => <rect class={`b-${c}`} x={x} y={y} width="1" height="1" rx="0.2" />)}
-      </svg>
-      <span>Charter</span>
-    </div>
+    <div class="og-brand"><Logo pixel={6} /></div>
     <h1>{hero.title}<br /><span class="dim">{hero.titleDim}</span></h1>
     <div class="og-cubes">
       <Cube color="teal" size="lg" />

@@ -28,9 +28,9 @@ const BOAT = [
 // The boat assembles itself cell by cell, from the sea up to the sail tip: the greeting plays it once.
 const revealDelay = (x: number, y: number) => (11 - y) * 55 + x * 12;
 
-// Below 24px a cell is under two pixels: square cells stay crisp, rounded ones blur.
+// Up to 24px a cell is two pixels or less: square cells stay crisp, rounded ones blur.
 export function Boat({ size = 20, bob = false, reveal = false }: { size?: number; bob?: boolean; reveal?: boolean }) {
-  const rx = size < 24 ? 0 : 0.28;
+  const rx = size <= 24 ? 0 : 0.28;
   return (
     <svg
       width={size}

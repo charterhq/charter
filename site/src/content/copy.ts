@@ -14,7 +14,6 @@ export const meta = {
 }
 
 export const nav = {
-  brand: 'Charter',
   links: [
     { label: 'Product', href: '/#product' },
     { label: 'Features', href: '/#features' },
@@ -93,7 +92,6 @@ export const cta = {
 }
 
 export const footer = {
-  wordmark: 'charter',
   note: '© 2026 Charter · AGPL-3.0',
   links: [
     { label: 'Learn', href: '/learn/' },

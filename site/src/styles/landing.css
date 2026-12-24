@@ -70,11 +70,10 @@ pre,
   backdrop-filter: blur(18px) saturate(1.4);
 }
 .brand {
-  display: flex;
-  align-items: center;
-  gap: 0.6rem;
-  font-weight: 500;
-  letter-spacing: -0.01em;
+  flex: none;
+}
+.logo {
+  display: block;
 }
 .nav nav {
   display: flex;
@@ -960,31 +959,33 @@ h2 {
   background: #0a0c10;
   border-top: 1px solid var(--line);
 }
+.wordmark-light {
+  position: absolute;
+}
+/* --u is one pixel of the name (brand/wordmark.json); the bottom of the letters goes into the ground */
 .wordmark {
+  --u: clamp(8px, 2.35vw, 34px);
   position: relative;
   display: flex;
   justify-content: center;
-  height: 0.74em;
-  padding-top: 0.08em;
+  height: calc(var(--u) * 7.4);
+  padding-top: calc(var(--u) * 0.8);
   overflow: hidden;
   perspective: 900px;
-  font-size: clamp(5rem, 23vw, 21rem);
-  font-weight: 500;
-  line-height: 0.9;
-  letter-spacing: -0.055em;
   user-select: none;
 }
 .wordmark span {
-  display: inline-block;
-  padding: 0 0.02em;
+  flex: none;
+  width: calc(var(--u) * var(--w));
+  height: calc(var(--u) * 7.5);
   transform-origin: 50% 100%;
-  background: linear-gradient(90deg, #22357a 0%, #cf6f6a 18%, #f1e3d3 34%, #c6dcf1 48%, #5b9bd5 62%, #8f74dc 78%, #cf6f6a 96%);
-  background-size: 700% 100%;
-  background-position: calc(var(--i) * 100% / 6) 0;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
   will-change: transform;
+}
+.wordmark svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
 }
 .wordmark::after {
   content: '';
@@ -1118,11 +1119,6 @@ h2 {
 }
 .og-brand {
   position: relative;
-  display: flex;
-  align-items: center;
-  gap: 16px;
-  font-size: 34px;
-  font-weight: 500;
 }
 .og h1 {
   position: relative;

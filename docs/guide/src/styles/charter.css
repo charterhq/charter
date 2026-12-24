@@ -66,3 +66,8 @@ h6 {
     flex-direction: column;
   }
 }
+
+/* the logo: 2.5 px a pixel of the boat, the header is not a poster */
+.site-title img {
+  height: 30px;
+}

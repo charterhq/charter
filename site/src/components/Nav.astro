@@ -1,15 +1,10 @@
 ---
-import { cells } from '../content/boat'
+import Logo from './Logo.astro'
 import { nav } from '../content/copy'
 ---
 
 <header class="nav">
-  <a class="brand" href="/">
-    <svg viewBox="0 0 12 10" width="24" height="20" aria-hidden="true">
-      {cells.map(({ c, x, y }) => <rect class={`b-${c}`} x={x} y={y} width="1" height="1" rx="0.2" />)}
-    </svg>
-    {nav.brand}
-  </a>
+  <a class="brand" href="/"><Logo pixel={2} /></a>
   <nav aria-label="Main">
     {nav.links.map((l) => <a href={l.href} class:list={[l.narrow && 'narrow']}>{l.label}</a>)}
   </nav>

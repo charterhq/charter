@@ -1,6 +1,6 @@
 import { Moon, Search, Sun, TriangleAlert } from "lucide-react";
 import { useLayoutEffect, useRef, useState, useSyncExternalStore } from "react";
-import { Boat } from "./Mascot";
+import { Logo } from "./Logo";
 import { UserMenu, type Prefs } from "./UserMenu";
 import { DropdownMenu } from "./arc/dropdown-menu/dropdown-menu";
 import { orgHref, useOrgs } from "@/lib/org";
@@ -67,10 +67,7 @@ export function TopBar(
   return (
     <>
       <header className="flex items-center gap-2 border-b px-3 py-2.5 sm:gap-4 sm:px-5 sm:py-3">
-        <div className="flex shrink-0 items-center gap-2 text-heading font-bold tracking-[-0.03em]">
-          <Boat />
-          <span className="hidden sm:inline">charter</span>
-        </div>
+        <Logo />
         {props.signedIn && <OrgSwitcher />}
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
         {props.signedIn && <span className="min-w-0 truncate text-body font-semibold lg:hidden">{navLabel(t, props.view)}</span>}
