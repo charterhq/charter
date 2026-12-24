@@ -223,15 +223,16 @@ func (s *Server) holderOf(w http.ResponseWriter, r *http.Request) (run.Holder, b
 // /channels/confirm. 200 with confirmed is a right the agent has already, or gets with no code: the direct messages
 // of a person who proved them once.
 //
-//	POST /v1/agents/{name}/channels   {"channel": "..."}
+//	POST /v1/agents/{name}/channels   {"channel": "...", "check": true}
 //
-// channel is a link to the channel, its name or its id; channelMe is the direct messages of the bot with the caller.
+// With check nothing is sent: 200 says which channel it is and whether a code sent before still waits. channel is a link to the channel, its name or its id; channelMe is the direct messages of the bot with the caller.
 const channelMe = "@me"
 
 func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 	h, ok := s.holderOf(w, r)
 	var req struct {
 		Channel string `json:"channel"`
+		Check   bool   `json:"check"`
 	}
 	if !ok || !readJSON(w, r, &req) {
 		return
@@ -282,6 +283,15 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 			title = s.Engine.PlaceTitle(r.Context(), req.Channel)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"channel": req.Channel, "title": title, "confirmed": true})
+		return
+	}
+	if req.Check {
+		waits, err := s.Engine.PlaceWaits(r.Context(), h, req.Channel)
+		if err != nil {
+			s.settingsFailed(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"channel": req.Channel, "title": title, "confirmed": false, "waiting": waits})
 		return
 	}
 	switch err := s.Engine.SendPlaceCode(r.Context(), h, req.Channel); {

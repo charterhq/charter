@@ -4,7 +4,7 @@ import { Button } from "../arc/button/button";
 import { Input } from "../arc/input/input";
 import { Collapse } from "../blocks/Collapse";
 import { locale, useT, type Messages } from "@/i18n";
-import { ApiError, confirmPlace, sendPlaceCode, type PublishPlace, type PublishSummary, type Wait } from "@/lib/api";
+import { ApiError, confirmPlace, lookPlace, sendPlaceCode, type PlaceAsked, type PublishPlace, type PublishSummary, type Wait } from "@/lib/api";
 import { whenOf } from "@/lib/cron";
 import { startTransition, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -110,7 +110,7 @@ export function Folded({ label, children }: { label: string; children: ReactNode
   );
 }
 
-type Step = "me" | "channel" | "code";
+type Step = "channel" | "send" | "code";
 
 // Places asks where the answers of a new agent go while it is in shadow. A choice is a part of what people confirm:
 // the core closes the confirmation that is open and opens one with the channel in it.
@@ -124,7 +124,7 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
   const u = t.publish;
   const [step, setStep] = useState<Step>();
   const [ref, setRef] = useState("");
-  const [asked, setAsked] = useState<{ channel: string; title: string }>();
+  const [asked, setAsked] = useState<PlaceAsked>();
   const [code, setCode] = useState("");
   const [working, setBusy] = useState(false);
   const busy = working || (!!d.moving && !!d.replacing);
@@ -135,7 +135,7 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
     return () => void (alive.current = false);
   }, []);
   const mineNow = place.title?.startsWith("@");
-  const at = step === "code" ? (asked?.title.startsWith("@") ? "me" : "channel") : (step ?? (!place.channel ? "journal" : mineNow ? "me" : "channel"));
+  const at = step === "code" || step === "send" ? (asked?.title.startsWith("@") ? "me" : "channel") : (step ?? (!place.channel ? "journal" : mineNow ? "me" : "channel"));
   const doing = async (f: () => Promise<void>) => {
     setBusy(true);
     setError(undefined);
@@ -143,7 +143,7 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
       await f();
     } catch (e) {
       const bot = e instanceof ApiError && typeof e.body.bot === "string" ? e.body.bot : "";
-      if (alive.current) setError(e instanceof ApiError ? (e.code === "channel_not_found" ? u.notFound(bot) : (t.settings.error[e.code] ?? e.message)) : String(e));
+      if (alive.current) setError(e instanceof ApiError ? (e.code === "channel_not_found" ? u.notFound(bot) : (u.error[e.code] ?? t.settings.error[e.code] ?? e.message)) : String(e));
     }
     if (alive.current) setBusy(false);
   };
@@ -153,11 +153,19 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
     await startTransition(wait.to!, places);
     if (alive.current) setStep(undefined);
   };
-  const ask = (channel: string) =>
+  // look finds the place and sends nothing: a code goes only by its own button, and one sent before is still good
+  const look = (channel: string) =>
     doing(async () => {
-      const r = await sendPlaceCode("draft", channel, d.id);
+      const r = await lookPlace("draft", channel, d.id);
       if (r.confirmed) return choose(r.channel);
       setAsked(r);
+      setCode("");
+      setStep(r.waiting ? "code" : "send");
+    });
+  const send = () =>
+    doing(async () => {
+      const r = await sendPlaceCode("draft", asked!.channel, d.id);
+      if (r.confirmed) return choose(r.channel);
       setCode("");
       setStep("code");
     });
@@ -169,8 +177,8 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
       <h4 className="text-item font-medium">{many ? u.whereOf(place.connection) : u.where}</h4>
       <p className="mt-0.5 text-ui text-muted-foreground">{reply ? u.whereReply(reply) : u.whereText}</p>
       <div role="group" aria-label={u.where} className="mt-2.5 flex flex-wrap gap-1.5">
-        <button type="button" aria-pressed={at === "me"} disabled={!mine || busy} onClick={() => at !== "me" && void ask("@me")} className={chip(at === "me")}>
-          {mineNow ? u.toMe(place.title!) : u.toMe(step === "code" && asked?.title.startsWith("@") ? asked.title : "")}
+        <button type="button" aria-pressed={at === "me"} disabled={!mine || busy} onClick={() => at !== "me" && void look("@me")} className={chip(at === "me")}>
+          {mineNow ? u.toMe(place.title!) : u.toMe(at === "me" && asked ? asked.title : "")}
         </button>
         <button type="button" aria-pressed={at === "channel"} disabled={!mine || busy} onClick={() => (setStep("channel"), setError(undefined))} className={chip(at === "channel")}>
           {place.channel && !mineNow ? u.toThis(place.title || place.channel) : u.toChannel}
@@ -184,7 +192,7 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
           className="mt-2.5 flex items-start gap-2"
           onSubmit={(e) => {
             e.preventDefault();
-            if (ref.trim()) void ask(ref.trim());
+            if (ref.trim()) void look(ref.trim());
           }}
         >
           <div className="min-w-0 flex-1">
@@ -194,6 +202,14 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
             {u.find}
           </Button>
         </form>
+      )}
+      {step === "send" && asked && (
+        <div className="mt-2.5 flex flex-wrap items-center gap-x-3 gap-y-2">
+          <p className="min-w-0 flex-1 basis-64 text-ui text-muted-foreground [overflow-wrap:anywhere]">{asked.title.startsWith("@") ? u.sendMe(asked.title) : u.sendIn(asked.title || asked.channel)}</p>
+          <Button variant="secondary" size="sm" disabled={busy} loading={busy} onClick={() => void send()}>
+            {u.send}
+          </Button>
+        </div>
       )}
       {step === "code" && asked && (
         <form
@@ -207,12 +223,15 @@ function Place({ d, wait, place, many, mine }: { d: Draft; wait: Wait; place: Pu
           }}
         >
           <p className="mb-2 text-ui text-muted-foreground">{asked.title.startsWith("@") ? u.codeMe(asked.title) : u.codeIn(asked.title || asked.channel)}</p>
-          <div className="flex items-start gap-2">
+          <div className="flex flex-wrap items-start gap-2">
             <div className="w-32">
               <Input label={u.code} hideLabel autoFocus placeholder={u.code} inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             </div>
             <Button type="submit" variant="secondary" disabled={busy || code.length !== 6} loading={busy}>
               {u.confirm}
+            </Button>
+            <Button type="button" variant="ghost" disabled={busy} onClick={() => void send()}>
+              {u.sendAgain}
             </Button>
           </div>
         </form>

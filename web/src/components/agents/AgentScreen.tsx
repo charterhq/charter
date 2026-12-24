@@ -27,6 +27,7 @@ import {
   waits as listWaits,
   agentSettings,
   confirmPlace,
+  lookPlace,
   previewSettings,
   saveSettings,
   sendPlaceCode,
@@ -238,6 +239,7 @@ export function AgentScreen({
           refreshPage();
           refreshAgents();
         }),
+      find: (ch) => lookPlace(name, ch),
       sendCode: (ch) => sendPlaceCode(name, ch),
       confirm: (ch, code) => confirmPlace(name, ch, code),
     }),

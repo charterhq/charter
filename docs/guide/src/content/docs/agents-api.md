@@ -88,6 +88,8 @@ The bot finds a channel by a link or a name only where it is a member. A closed 
 
 A channel is proved for each agent by its code. The direct messages of a person are proved once: the next agent of the same person gets them without a code, and the audit log says so. A token always needs a code.
 
+With `check: true` the call sends nothing. It answers 200 `{channel, title, confirmed, waiting}`: which channel it is, whether the right is there, and whether a code sent before still waits.
+
 `?object=<id>` on both calls means the draft of an agent instead of the agent.
 
 ## Approvals

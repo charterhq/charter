@@ -14,6 +14,8 @@ import { cn } from "@/lib/utils";
 export type SettingsActions = {
   preview: (base: string, changes: SettingChange[]) => Promise<SettingsPlan>;
   save: (base: string, changes: SettingChange[], digest: string) => Promise<{ version: string | null; problem: { code: string; message: string } | null }>;
+  // find says which channel it is and sends nothing
+  find: (channel: string) => Promise<PlaceAsked>;
   sendCode: (channel: string) => Promise<PlaceAsked>;
   confirm: (channel: string, code: string) => Promise<void>;
 };
@@ -127,7 +129,7 @@ function ChangeDialog({
 }) {
   const u = useT().settings;
   const [plan, setPlan] = useState<SettingsPlan>();
-  const [step, setStep] = useState<"channel" | "code" | "plan">("plan");
+  const [step, setStep] = useState<"channel" | "send" | "code" | "plan">("plan");
   const [channel, setChannel] = useState("");
   const [named, setNamed] = useState(""); // the name of the channel the code went to
   const [code, setCode] = useState("");
@@ -146,15 +148,15 @@ function ChangeDialog({
     await f().catch(say);
     setBusy(false);
   };
-  // askFor finds the channel by a link, a name or an id: with the right to it the change is shown, else a code goes there
+  // askFor finds the channel by a link, a name or an id: with the right to it the change is shown, else a code is needed. It goes by its own button
   const askFor = async (ref: string) => {
     const mine = turn.current;
-    const r = await actions.sendCode(ref);
+    const r = await actions.find(ref);
     if (mine !== turn.current) return;
     setChannel(r.channel);
     setNamed(r.title);
     if (r.confirmed) await look(r.channel);
-    else setStep("code");
+    else setStep(r.waiting ? "code" : "send");
   };
   const look = async (ch?: string) => {
     const mine = turn.current;
@@ -196,7 +198,7 @@ function ChangeDialog({
   const can = asked.kind === "off" || (!!plan && !problem);
   const git = problem?.code === "source_git" || problem?.code === "no_files" || problem?.code === "edit_unsupported";
   const title = stopped ? u.stopped : step === "code" ? u.codeTitle : u.dialog[asked.kind].title(asked.connection);
-  const text = stopped ? stopped : step === "code" ? u.codeText(named || channel) : u.dialog[asked.kind].text;
+  const text = stopped ? stopped : step === "send" ? u.sendText(named || channel) : step === "code" ? u.codeText(named || channel) : u.dialog[asked.kind].text;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={title} description={text}>
@@ -218,6 +220,21 @@ function ChangeDialog({
             <Input label={u.channel} description={u.channelHint} autoComplete="off" value={channel} onChange={(e) => setChannel(e.target.value)} />
             <Failure text={error} />
             <Buttons busy={busy} label={u.next} disabled={!channel.trim() || channel.trim() === current?.shadow_channel?.value} onClose={onClose} />
+          </form>
+        ) : step === "send" ? (
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void doing(async () => {
+                const r = await actions.sendCode(channel);
+                if (r.confirmed) await look(r.channel);
+                else setStep("code");
+              });
+            }}
+          >
+            <Failure text={error} />
+            <Buttons busy={busy} label={u.send} disabled={false} onClose={onClose} />
           </form>
         ) : step === "code" ? (
           <form

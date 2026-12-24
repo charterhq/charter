@@ -650,6 +650,20 @@ func TestSettingsFindChannel(t *testing.T) {
 		t.Errorf("a closed channel for who is in it: %d %v", code, out)
 	}
 
+	// a look sends nothing, and says whether a code is on its way
+	look := func(ch string) (int, map[string]any) {
+		return e.jane.do(t, "POST", channels, map[string]any{"channel": ch, "check": true}, true)
+	}
+	sent := e.ch.PostCount()
+	if code, out := look("@me"); code != http.StatusOK || out["confirmed"] != false || out["waiting"] != false || out["title"] == "" || e.ch.PostCount() != sent {
+		t.Fatalf("a look: %d %v", code, out)
+	}
+	if code, out := look("#team"); code != http.StatusOK || out["waiting"] != true || e.ch.PostCount() != sent {
+		t.Errorf("a look at a channel with a code: %d %v", code, out)
+	}
+	if code, _ := look("#missing"); code != http.StatusNotFound {
+		t.Errorf("a look at nothing: %d", code)
+	}
 	code, out := ask(e.jane, "@me")
 	if code != http.StatusAccepted || out["title"] == "" {
 		t.Fatalf("the first time: %d %v", code, out)

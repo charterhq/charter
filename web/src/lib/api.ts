@@ -762,9 +762,12 @@ export const saveSettings = (name: string, base: string, changes: SettingChange[
   api<{ version: string | null; problem: { code: string; message: string } | null }>("POST", `${agentPath(name)}/settings`, { base, changes, digest });
 // The channel the code went to: "@me" asks for the direct messages with the caller, whose id comes back.
 // channel is a link, a name, an id or "@me"; confirmed – the right is there already and no code went out. object: of a draft.
-export type PlaceAsked = { channel: string; title: string; confirmed?: boolean };
+// waiting – a code sent before is still good.
+export type PlaceAsked = { channel: string; title: string; confirmed?: boolean; waiting?: boolean };
 const ofDraft = (object?: string) => (object ? `?object=${object}` : "");
 export const sendPlaceCode = (name: string, channel: string, object?: string) => api<PlaceAsked>("POST", `${agentPath(name)}/channels${ofDraft(object)}`, { channel });
+// lookPlace says what a link or a name leads to and sends nothing.
+export const lookPlace = (name: string, channel: string, object?: string) => api<PlaceAsked>("POST", `${agentPath(name)}/channels${ofDraft(object)}`, { channel, check: true });
 export const confirmPlace = (name: string, channel: string, code: string, object?: string) => api<unknown>("POST", `${agentPath(name)}/channels/confirm${ofDraft(object)}`, { channel, code }).then(() => undefined);
 
 // Integrations of an agent (019): the systems its package reads, with the access the owner entered.

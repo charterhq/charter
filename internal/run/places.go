@@ -195,6 +195,16 @@ func (e *Engine) HasPlace(ctx context.Context, h Holder, channel string, direct 
 	return true, tx.Commit(ctx)
 }
 
+// PlaceWaits says whether a code sent to the channel still waits for an answer.
+func (e *Engine) PlaceWaits(ctx context.Context, h Holder, channel string) (bool, error) {
+	agent, object := h.of()
+	var waits bool
+	err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM connection_places
+		WHERE `+ofHolder+` AND channel = $3 AND code_hash IS NOT NULL AND expires_at > now() AND attempts < $4)`,
+		agent, object, channel, placeCodeAttempts).Scan(&waits)
+	return waits, err
+}
+
 // SendPlaceCode sends a code to a channel as the common bot of the installation: whoever reads it back
 // sees the channel. The answer never says whether the channel exists for others.
 func (e *Engine) SendPlaceCode(ctx context.Context, h Holder, channel string) error {
