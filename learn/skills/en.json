@@ -1,5 +1,50 @@
 {
   "title": "A skill: teach it once",
   "lead": "Instructions for one kind of work, written in a file. They have a version, and several agents can share them.",
-  "cover": "Skills"
+  "cover": "Skills",
+  "summary": "A skill is a file with the rules of one kind of work. The model gets it along with every task and does the work the way you do it. Several agents can share one skill, and a new version of it reaches an agent with a new version of the agent itself.",
+  "chapters": [
+    {
+      "title": "One task",
+      "text": "A customer asks for a refund: $42, the size is wrong. Let's see how an agent answers this ticket without a skill and with one."
+    },
+    {
+      "title": "Without your rules the answer is vague",
+      "text": "The model can write a letter, but it doesn't know how many days you allow for a return or who approves it. So the customer gets a polite answer with no amount and no date."
+    },
+    {
+      "title": "A colleague knows the rules",
+      "text": "The person who handles refunds every day knows them by heart: no more than 14 days, a manager decides on anything over $100, and the reply states the amount and the date."
+    },
+    {
+      "title": "A skill is the rules in a file",
+      "text": "The same three rules are written as plain text in a file, SKILL.md. The file has a name and a version, so you can always see which rules the agent worked by."
+    },
+    {
+      "title": "The model gets it with every task",
+      "text": "The skill reaches the model together with the description of the agent, its instructions, its knowledge and the ticket. Nobody has to repeat the rules in the chat."
+    },
+    {
+      "title": "The same ticket, answered by the rules",
+      "text": "The agent checks the date and the amount, then writes to the customer: we will refund $42 to your card by December 27. Each step comes from a rule in the file."
+    },
+    {
+      "title": "One skill, several agents",
+      "text": "Customers ask about refunds in support and in the site chat, and quality control checks the answers. All three can work by one file, so their rules stay the same."
+    },
+    {
+      "title": "New rules, a new version",
+      "text": "A line about gift cards was added to the skill, and it became version 1.5. Support got it with its own new version. The other agents work by 1.4 until they are updated too."
+    },
+    {
+      "title": "A skill, knowledge, a tool",
+      "text": "A skill explains how to do the work. Knowledge is facts, such as the list of stores. A tool is what the agent acts with: it finds an order or sends a letter. A refund takes all three."
+    }
+  ],
+  "links": [
+    {
+      "label": "How to add a skill to an agent, for developers",
+      "href": "https://docs.charterhq.io/knowledge/#add-a-skill"
+    }
+  ]
 }
