@@ -56,7 +56,7 @@ A page has a `text`. A folder has `items` and `item_url`. The states a case may 
 
 The model learns only the state and how the last events were read. What waits for the owner is also in its input, as `object.connections`: `[{kind, name, state}]`.
 
-When a person has connected the last system and access one answer asked for, the agent gets its turn by itself, on behalf of that person. Its message is `[Charter: connected: tracker, chat]` with a part `{type: data, name: connected}`, once for an answer. Nothing begins when:
+When a person has connected the last system and access one answer asked for, the agent gets its turn by itself, on behalf of that person. Its message is `[Charter: connected: tracker, chat. …]`, with the words for the model to go on, and a part `{type: data, name: connected}`, once for an answer. Nothing begins when:
 
 - the person has already written the next message
 - the draft is being prepared

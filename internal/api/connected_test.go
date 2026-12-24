@@ -119,13 +119,13 @@ func TestConnectedGoesOn(t *testing.T) {
 	}
 	id := b.one(t, `SELECT run_id::text FROM conversation_messages WHERE message_id = 'connected:' || $1`, b.asked)
 	b.done(t, id)
-	if got := b.one(t, `SELECT author || ' ' || text || ' ' || (parts -> 0 ->> 'name') || ' ' || (parts -> 0 -> 'data' -> 'items' -> 1 ->> 'title') FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id); got != `alice [Charter: connected: tracker, board] connected Board` {
+	if got := b.one(t, `SELECT author || ' ' || text || ' ' || (parts -> 0 ->> 'name') || ' ' || (parts -> 0 -> 'data' -> 'items' -> 1 ->> 'title') FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id); got != `alice [Charter: connected: tracker, board. All you asked for is there and allowed, do not ask for it again: say so in one sentence and go on with the next step.] connected Board` {
 		t.Errorf("the message: %s", got)
 	}
 	if got := b.one(t, `SELECT envelope -> 'initiator' ->> 'account' FROM runs WHERE id = $1`, id); got != b.alice.String() {
 		t.Errorf("on whose behalf: %s", got)
 	}
-	if in := string(b.model.Inputs[len(b.model.Inputs)-1]); !strings.Contains(in, "[Charter: connected: tracker, board]") {
+	if in := string(b.model.Inputs[len(b.model.Inputs)-1]); !strings.Contains(in, "[Charter: connected: tracker, board.") {
 		t.Errorf("the model is not told: %s", in)
 	}
 	// looked at again: nothing new to go on with

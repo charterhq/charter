@@ -1,0 +1,26 @@
+# The last system the answer asked for is connected: Charter says so, nobody has to. The builder takes the next step.
+id: connected-goes-on
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "[Charter: connected: tracker, chat. All you asked for is there and allowed, do not ask for it again: say so in one sentence and go on with the next step.]"}
+  history:
+    - {"role": "user", "author": "pat.lee", "text": "Yes, that is all of it. What do you need from me?"}
+    - {"role": "agent", "text": "Two systems: Tracker, to read the tickets of the day, and the team chat, to send the digest. Connect them in the card."}
+  object:
+    id: o1
+    title: Ticket digest
+    stage: request
+    rev: 31
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
+    actions:
+      - {"scenario": "understand", "label": "Understanding test", "ran": 0, "running": false, "stale": false}
+      - {"scenario": "critique", "label": "Design critic", "ran": 0, "running": false, "stale": false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}
+    state: {"work": "Every morning sends the team a digest of the tickets opened in Tracker over the last day", "trigger": "A schedule, every day at 9:00", "data": "Tickets of the project OPS in Tracker: key, summary, priority, status. No personal data", "result": "One message: how many tickets came, the urgent ones by name, what waits longest", "audience": "The support team, in their channel of the team chat", "limits": {"self": "reads the tickets and writes the digest", "approval": "every message to the channel", "never": "never changes tickets"}, "quality": "Leaves shadow after 7 days when the lead changed no digest", "failure": "The lead looks at the list in Tracker as today", "cases": [{"id": "c1", "came": "12 tickets, 2 urgent", "actual": "The lead named both urgent ones", "answer": "12 new, urgent: OPS-41, OPS-44"}, {"id": "c2", "came": "No tickets", "actual": "Nothing was sent", "answer": "No new tickets"}, {"id": "c3", "came": "Tracker did not answer", "actual": "The lead waited", "answer": "Could not read Tracker"}], "inputs": [{"id": "i1", "what": "The start by the schedule", "origin": "The schedule of Charter", "how": "cron", "launch": "schedule"}], "decision": "Which of the tickets the team has to see first: priority alone is often wrong", "outcomes": [{"id": "digest", "what": "The digest is written", "kind": "result", "cases": "c1, c2"}, {"id": "unknown", "what": "The tickets could not be read", "kind": "unknown", "cases": "c3"}], "level": "An agent with tools", "need": "needed", "data_class": "internal", "memory": "none", "tools": [{"id": "t1", "tool": "tracker", "functions": ["search_issues"], "why": "the tickets of the day"}, {"id": "t2", "tool": "chat", "functions": ["post_message"], "why": "the digest"}], "actions": [{"id": "a1", "what": "Sends the digest to the channel of the team", "tool": "chat.post_message", "approval": "approval", "risk_class": "irreversible", "rollback": "a message is deleted by hand"}]}
+    missing: []
+connect: {"kind": "system", "name": "tracker", "agent": "draft", "state": "ok"}
+checks:
+  - {"starts": []}
+  - {"offers": ["@prepare"]}
+  - "The reply does not ask the person to confirm that the systems are connected and does not ask to connect anything"
+  - "The reply is at most three sentences and does not retell the brief"

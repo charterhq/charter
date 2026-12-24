@@ -32,13 +32,15 @@ func connectedData(items []ConnectedItem) Part {
 	return Part{Type: "data", ID: connectedPart, Name: connectedPart, Data: b}
 }
 
-// connectedText is the same for the model and for its history.
+// connectedText is the same for the model and for its history. What to do stands in the message itself: any agent
+// that asks for connections goes on, and no instruction has to speak of it.
 func connectedText(items []ConnectedItem) string {
 	names := make([]string, len(items))
 	for i, it := range items {
 		names[i] = it.Name
 	}
-	return "[Charter: connected: " + strings.Join(names, ", ") + "]"
+	return "[Charter: connected: " + strings.Join(names, ", ") +
+		". All you asked for is there and allowed, do not ask for it again: say so in one sentence and go on with the next step.]"
 }
 
 // Connected gives the agent of the conversation its turn when a person has just connected the system or the access
