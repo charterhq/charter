@@ -428,6 +428,8 @@ type TransitionView struct {
 	Prepare *PrepareSpec `json:"prepare,omitempty"`
 	// Notes are what could be better and holds nothing, in the snapshot.
 	Notes []string `json:"notes,omitempty"`
+	// Questions are what only a person can answer before the preparation goes on, in the snapshot.
+	Questions []Question `json:"questions,omitempty"`
 }
 
 // Stage is a stage of an object and the artifacts it produces.

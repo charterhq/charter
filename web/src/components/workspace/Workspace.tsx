@@ -12,6 +12,7 @@ import { Boat } from "../Mascot";
 import { Approvals, Confirm, Move } from "./Decisions";
 import { holds, needed, next, offeredBefore } from "./next";
 import { PrepareCard, shown as preparing } from "./Prepare";
+import { QuestionCard } from "./Questions";
 import { ModeMenu, type Mode } from "./ModeMenu";
 import { Rail, small, type RailItem, type RailThread } from "./Rail";
 import { AgentPanel, DraftPanel, type AgentTab, type Tab } from "./SidePanel";
@@ -226,7 +227,7 @@ export default function Workspace() {
           <Talk
             key={isNew ? "new" : `${talking ?? d.id}:${d.room}`}
             room={room}
-            above={!isNew && (talking ? <Approvals d={d} /> : <><Confirm d={d} />{own && !wait && <PrepareCard d={d} move={side ? undefined : <Move d={d} />} />}{own && live && d.stage > 0 && !wait && <AnswerPlace key={live.name} name={live.name} version={live.version} />}</>)}
+            above={!isNew && (talking ? <Approvals d={d} /> : <><Confirm d={d} />{own && !wait && <QuestionCard key={d.id} d={d} />}{own && !wait && <PrepareCard d={d} move={side ? undefined : <Move d={d} />} />}{own && live && d.stage > 0 && !wait && <AnswerPlace key={live.name} name={live.name} version={live.version} />}</>)}
             closed={closedNow}
             tools={mode}
             suggestions={isNew && !whyNot ? t.ws.starters.map((s) => ({ id: s, label: s })) : undefined}

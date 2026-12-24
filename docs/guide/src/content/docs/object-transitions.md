@@ -120,10 +120,37 @@ When every step is done and `checks` still write something, `repair` runs once m
 | `once: true` on a step | one good run is enough, whatever changed since. Use it for a review that asks people questions |
 | `repair` | the step that runs again. It cannot have `once` |
 | `notes` | a template like `checks`, but its lines hold nothing. The snapshot lists them in `transitions[].notes` |
+| `questions` | a template of JSON: [what only a person can answer](#ask-the-person) before the preparation goes on |
 
 If a person or a conversation changes a field the steps read or write, the preparation stops. The step under way then writes nothing.
 
 When a preparation of an agent is ready, the core [tries the agent on real inputs](/try-agent/#on-real-inputs).
+
+### Ask the person
+
+A step may find out that it lacks something only a person knows. `checks` of the next step then hold the preparation, and `questions` lets the person answer on a card, without a message to the agent. The template sees what `checks` see and writes a JSON array:
+
+```yaml
+[{{$sep := ""}}{{range .state.remarks}}{{if and .ask (eq .status "open")}}{{$sep}}{{$sep = ","}}
+{"id": {{json .id}}, "text": {{json .ask}}, "hint": {{json .why}},
+ "options": [{"label": "In English", "suggested": true}, {"label": "In German"}],
+ "write": {"field": "remarks", "id": {{json .id}}, "answer": "answer", "set": {"status": "closed"}}}
+{{end}}{{end}}]
+```
+
+| Field of a question | What |
+|---|---|
+| `id`, `text` | which question it is, and its words, up to 300 characters |
+| `hint` | one line: what the answer changes |
+| `options` | up to 4 ready answers: `label`, `suggested`, and `set` with fields of the state the choice settles |
+| `own` | `false` takes only an option. Without options a person always answers in their own words |
+| `about` | the field the answer makes more exact. The panel shows the answer under it |
+| `answer` | what was answered already. The question is open while it is empty |
+| `write` | where the answer goes: `field` of text, or `field`, `id` and `answer` for a property of an item of a collection. `set` are other properties of that item. The snapshot does not show it |
+
+The snapshot has them in `transitions[].questions`, 10 open ones at most. `POST /v1/objects/{id}/answers` writes the answers as the words of the person. When none is left open, the preparation goes on by itself; `refused` says why it did not, and the answers stay. If a question was answered or changed after the `rev` of the caller, nothing is written: the answer is 409 `question_closed` with the questions of now.
+
+Name the step that asks with `once: true`, or it asks again after every answer. Let the scenarios after it read the field the answers go to.
 
 ### See how it goes
 

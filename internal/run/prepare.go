@@ -45,6 +45,8 @@ type PrepareSpec struct {
 	Repair string `json:"repair,omitempty"`
 	// Notes is the template of what could be better and holds nothing, a line each; the snapshot does not show it.
 	Notes string `json:"notes,omitempty"`
+	// Questions is the template of what only a person can answer before it goes on; the snapshot does not show it.
+	Questions string `json:"questions,omitempty"`
 }
 
 // PrepareStep is a scenario over the object with the words for it while it runs.

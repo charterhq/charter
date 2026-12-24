@@ -539,10 +539,11 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 		if t.From == o.Stage {
 			v.Transitions[i].Problems = transitionProblems(o, t, cc)
 			v.Transitions[i].Notes = transitionNotes(o, t, cc)
+			v.Transitions[i].Questions = shownQuestions(e.questionsOf(o, t, cc))
 		}
 		if t.Prepare != nil {
 			shown := *t.Prepare
-			shown.Notes = ""
+			shown.Notes, shown.Questions = "", ""
 			v.Transitions[i].Prepare = &shown
 		}
 		v.Transitions[i].Checks = ""

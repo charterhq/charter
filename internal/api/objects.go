@@ -37,7 +37,12 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	var refused *run.PublishError
 	var member *run.MemberError
 	var closed *run.TalkClosedError
+	var question *run.QuestionClosedError
 	switch {
+	case errors.As(err, &question):
+		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "question_closed", "questions": question.Questions})
+	case errors.Is(err, run.ErrNoRole):
+		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.As(err, &closed):
 		code := "no_talk"
 		if closed.Reason == run.TalkPaused || closed.Reason == run.TalkStopped {
@@ -442,6 +447,29 @@ func (s *Server) stopPrepare(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, p)
+}
+
+// answerQuestions: POST /v1/objects/{id}/answers {"to", "rev", "answers": {"<id>": {"option"} or {"text"}}} – a person
+// with a role on the object answers questions of the preparation; it goes on when none is left.
+func (s *Server) answerQuestions(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		To      string                `json:"to"`
+		Rev     int64                 `json:"rev"`
+		Answers map[string]run.Answer `json:"answers"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.To == "" {
+		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	out, err := s.Engine.AnswerQuestions(r.Context(), chi.URLParam(r, "id"), req.To, req.Rev, req.Answers, actor(r.Context()))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, out)
 }
 
 // setMembers: PUT /v1/objects/{id}/members [{"person", "role"}] – owners and the platform only.

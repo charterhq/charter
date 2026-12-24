@@ -36,6 +36,7 @@ If the stream needs events that are no longer kept, it sends `reset`. Read the s
 | `POST` | `/v1/objects/{id}/transitions` | `{to, rev}` → 202 `{run_id}`, or 200 `{stage}` for a transition without an action |
 | `POST` | `/v1/objects/{id}/prepare` | `{to}` → 202 with the preparation that began, 200 when it goes on already or nothing is left to do |
 | `DELETE` | `/v1/objects/{id}/prepare` | stops the preparation. The step that runs is cut and writes nothing |
+| `POST` | `/v1/objects/{id}/answers` | `{to, rev, answers: {id: {option} or {text}}}` → 200 `{preparation, left, refused}`. Answers the [questions of a preparation](/object-transitions/#ask-the-person), for people with a role on the object |
 | `GET` | `/v1/objects/{id}/events?after=` | server-sent events from `after` or `Last-Event-ID` |
 
 The snapshot has the state, fields, `missing`, sources, stages, transitions, `actions`, views, `preparation`, artifacts, open waits, members, conversations and `last_seq`.

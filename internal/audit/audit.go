@@ -123,7 +123,9 @@ const (
 	// ObjectPrepare and ObjectPrepareStop: the preparation of a transition began or was stopped by a person.
 	ObjectPrepare     Action = "object.prepare"
 	ObjectPrepareStop Action = "object.prepare_stop"
-	RunCancel         Action = "run.cancel"
+	// ObjectAnswer: a person answered questions of a preparation; which ones, never what was said.
+	ObjectAnswer Action = "object.answer"
+	RunCancel    Action = "run.cancel"
 	// DraftOpen and DraftRebase are of the draft of a published agent: opened, moved to a newer version.
 	DraftOpen   Action = "draft.open"
 	DraftRebase Action = "draft.rebase"
@@ -148,7 +150,7 @@ var Actions = []Action{
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ChannelConfirm, OrganizationSettings,
 	WebhookKeySet, WebhookKeyRevoke, WebhookBody, WebhookReplay, WebhookClear,
-	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, ObjectPrepare, ObjectPrepareStop, RunCancel,
+	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, ObjectPrepare, ObjectPrepareStop, ObjectAnswer, RunCancel,
 	DraftOpen, DraftRebase,
 	ConversationRead, JournalBody, JournalContext, ScriptsEval, EvalRun,
 }

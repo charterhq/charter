@@ -57,6 +57,8 @@ type Package struct {
 	TransitionChecks map[string]string
 	// TransitionNotes are the notes templates of their preparations, read, by target stage.
 	TransitionNotes map[string]string
+	// TransitionQuestions are the questions templates of their preparations, read, by target stage.
+	TransitionQuestions map[string]string
 	// scriptFiles are the folders of the scripts of spec.functions, by function.
 	scriptFiles map[string][]driver.ScriptFile
 }
@@ -155,6 +157,8 @@ type Prepare struct {
 	Steps  []run.PrepareStep `json:"steps"`
 	Repair string            `json:"repair,omitempty"`
 	Notes  string            `json:"notes,omitempty"`
+	// Questions is the path of a template that writes, as JSON, what only a person can answer before it goes on.
+	Questions string `json:"questions,omitempty"`
 }
 
 // View is a read-only rendering of the object: a template over it, drawn as preformatted text. A line

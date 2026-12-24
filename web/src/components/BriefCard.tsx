@@ -6,6 +6,7 @@ import { formatTime, useT } from "@/i18n";
 import type { Field } from "@/lib/api";
 import { draft, editField, label, partTitles, question, showRoom, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
+import { clearedBy } from "./workspace/next";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
@@ -78,6 +79,7 @@ export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?
     setEditing(false);
   };
   const name = label(d, f.name);
+  const cleared = clearedBy(d, f.name);
   const ask = question(d, f.name);
 
   return (
@@ -132,7 +134,14 @@ export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?
           </div>
         </div>
       ) : filled ? (
-        <Value d={d} field={f} value={value} />
+        <>
+          <Value d={d} field={f} value={value} />
+          {cleared.map((q) => (
+            <p key={q.id} title={q.text} className="mt-1.5 border-l-2 border-border-strong pl-2.5 text-body [overflow-wrap:anywhere]">
+              <span className="text-muted-foreground">{t.canvas.cleared}</span> {q.answer}
+            </p>
+          ))}
+        </>
       ) : (
         <p className="text-item italic text-faint">
           {ask || t.canvas.empty}

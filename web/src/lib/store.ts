@@ -45,6 +45,8 @@ import {
   type ObjectViewText,
   type Transition,
   type Wait,
+  type Answered,
+  type Question,
 } from "./api";
 
 // The draft agent is a business object of the builder agent in the core; the brief is its state.
@@ -121,6 +123,8 @@ export type Draft = {
   // The latest preparation of a transition, and one asked for that the core has not answered yet.
   preparation?: Preparation;
   preparing?: string;
+  // the revision the transitions, with their questions, were read at
+  readAt: number;
   // What the cards of the last answers know of the connections they ask for: "<run> <kind> <name>" – made or not.
   connects?: Record<string, boolean>;
   rooms: Room[];
@@ -163,6 +167,7 @@ const empty: Draft = {
   sources: {},
   missing: [],
   rev: 0,
+  readAt: 0,
   stages: defaultStages(),
   stage: 0,
   transitions: [],
@@ -267,6 +272,7 @@ function fromSnapshot(o: ObjectView): Partial<Draft> {
     sources: o.sources,
     missing: o.missing,
     rev: o.rev,
+    readAt: o.rev,
     stages,
     stage: Math.max(0, stages.findIndex((s) => s.id === o.stage)),
     transitions: o.transitions ?? [],
@@ -782,7 +788,7 @@ export function refreshViews() {
     api<ObjectView>("GET", `/objects/${state.id}`)
       .then(async (o) => {
         const work = o.base ? await agentDraft(o.id).catch(() => state.work) : undefined;
-        if (state.id === o.id) draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], preparation: o.preparation, actions: o.actions ?? [], work });
+        if (state.id === o.id) draft.set({ views: o.views ?? [], transitions: o.transitions ?? [], readAt: o.rev, preparation: o.preparation, actions: o.actions ?? [], work });
       })
       .catch(() => undefined); // they keep their last value
   }, 300);
@@ -885,6 +891,31 @@ export async function startPrepare(to: string) {
   } catch (e) {
     const why = e instanceof ApiError && Array.isArray(e.body.problems) ? (e.body.problems as string[]).join("; ") : e instanceof Error ? e.message : String(e);
     set({ preparing: undefined, notice: t().prepare.refused(why) });
+  }
+}
+
+// answerQuestions writes what the person said to the questions of the preparation: the core goes on with it when none is
+// left. true – they are written.
+export async function answerQuestions(to: string, answers: Record<string, { option?: string; text?: string }>): Promise<boolean> {
+  const id = state.id;
+  const set = (x: Parameters<typeof draft.set>[0]) => state.id === id && draft.set(x);
+  try {
+    const a = await api<Answered>("POST", `/objects/${id}/answers`, { to, rev: state.readAt, answers });
+    set((s) => ({
+      transitions: s.transitions.map((x) => (x.to === to ? { ...x, questions: x.questions?.map((q) => (answers[q.id] ? { ...q, answer: answers[q.id].option ?? answers[q.id].text } : q)) } : x)),
+      preparation: !a.preparation || s.preparation?.id === a.preparation.id ? s.preparation : a.preparation,
+      notice: a.refused ? t().prepare.keptNotGoing(a.refused) : s.notice,
+    }));
+    if (state.id === id) refreshViews();
+    return true;
+  } catch (e) {
+    const closed = e instanceof ApiError && e.code === "question_closed";
+    set((s) => ({
+      notice: closed ? t().prepare.questionsChanged : e instanceof Error ? e.message : String(e),
+      transitions: closed ? s.transitions.map((x) => (x.to === to ? { ...x, questions: e.body.questions as Question[] } : x)) : s.transitions,
+    }));
+    if (closed && state.id === id) refreshViews();
+    return false;
   }
 }
 

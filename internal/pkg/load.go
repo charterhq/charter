@@ -586,22 +586,41 @@ func checkPrepare(fsys fs.FS, p *Package, tr Transition, at string, ps *Problems
 	if pr.Repair != "" && !seen[pr.Repair] {
 		ps.add("agent.yml", "%s: prepare: repair %q is not one of the steps", at, pr.Repair)
 	}
-	if pr.Notes == "" {
-		return
+	if text, ok := prepareTemplate(fsys, pr.Notes, "notes", ps); ok {
+		if p.TransitionNotes == nil {
+			p.TransitionNotes = map[string]string{}
+		}
+		p.TransitionNotes[tr.To] = text
 	}
-	b, err := fs.ReadFile(fsys, pr.Notes)
+	if text, ok := prepareTemplate(fsys, pr.Questions, "questions", ps); ok {
+		// over an object with nothing in it: a comma too many shows before anybody is asked
+		if out, err := object.RenderView(pr.Questions, text, object.ParamsData{}); err == nil {
+			if err := run.CheckQuestions(out); err != nil {
+				ps.add(pr.Questions, "%v", err)
+			}
+		}
+		if p.TransitionQuestions == nil {
+			p.TransitionQuestions = map[string]string{}
+		}
+		p.TransitionQuestions[tr.To] = text
+	}
+}
+
+// prepareTemplate reads a template of a preparation; false – it names none, or it does not parse.
+func prepareTemplate(fsys fs.FS, path, what string, ps *Problems) (string, bool) {
+	if path == "" {
+		return "", false
+	}
+	b, err := fs.ReadFile(fsys, path)
 	if err != nil {
-		ps.add(pr.Notes, "notes template is missing")
-		return
+		ps.add(path, "%s template is missing", what)
+		return "", false
 	}
-	if _, err := object.ParseView(pr.Notes, string(b)); err != nil {
-		ps.add(pr.Notes, "notes template does not parse: %v", err)
-		return
+	if _, err := object.ParseView(path, string(b)); err != nil {
+		ps.add(path, "%s template does not parse: %v", what, err)
+		return "", false
 	}
-	if p.TransitionNotes == nil {
-		p.TransitionNotes = map[string]string{}
-	}
-	p.TransitionNotes[tr.To] = string(b)
+	return string(b), true
 }
 
 // transitionAction checks the action of a transition and reads its parameters; false – a problem that

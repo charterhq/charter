@@ -3,18 +3,19 @@ import { test } from "node:test";
 import type { Message } from "./api.ts";
 import { callsOf, lastAnswer, stepOf, type StepFacts } from "./step.ts";
 
-const all: StepFacts = { waits: true, preparing: true, answering: true, connect: "system jira", offer: "c1", blocked: true, open: true };
+const all: StepFacts = { waits: true, preparing: true, questions: true, answering: true, connect: "system jira", offer: "c1", blocked: true, open: true };
 
 test("one step at a time, in this order", () => {
   const rest = { ...all };
   const seen = [stepOf(rest)];
-  for (const [k, off] of [["waits", false], ["preparing", false], ["connect", undefined], ["answering", false], ["offer", undefined], ["blocked", false], ["open", false]] as const) {
+  for (const [k, off] of [["waits", false], ["preparing", false], ["questions", false], ["connect", undefined], ["answering", false], ["offer", undefined], ["blocked", false], ["open", false]] as const) {
     Object.assign(rest, { [k]: off });
     seen.push(stepOf(rest));
   }
   assert.deepEqual(seen, [
     { kind: "confirm" },
     { kind: "preparing" },
+    { kind: "answering" },
     { kind: "connect", id: "system jira" },
     { kind: "answering" },
     { kind: "offer", id: "c1" },
@@ -22,6 +23,10 @@ test("one step at a time, in this order", () => {
     { kind: "move" },
     { kind: "none" },
   ]);
+});
+
+test("the questions of the preparation come before what the answer offers", () => {
+  assert.deepEqual(stepOf({ ...all, waits: false, preparing: false, answering: false }), { kind: "questions" });
 });
 
 const m = (role: "user" | "agent", parts: unknown[] = []) => ({ role, parts }) as unknown as Message;

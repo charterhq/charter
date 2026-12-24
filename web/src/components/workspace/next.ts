@@ -1,4 +1,4 @@
-import type { Transition, Preparation, Message } from "@/lib/api";
+import type { Transition, Preparation, Message, Question } from "@/lib/api";
 import { t as words, type Messages } from "@/i18n";
 import type { Draft } from "@/lib/store";
 import { callsOf, lastAnswer, stepOf, type Step } from "@/lib/step";
@@ -52,6 +52,15 @@ export function wayOf(d: Draft): { tr: Transition; p?: Preparation; running: boo
   return { tr, p, running: p?.state === "running" };
 }
 
+// asksOf is what the preparation asks the person now: nothing while it goes, it reads the state then.
+export function asksOf(d: Draft): Question[] {
+  const w = wayOf(d);
+  return !w || w.running ? [] : (w.tr.questions ?? []).filter((q) => !q.answer);
+}
+
+// clearedBy is what a person answered about a field: it holds over the field, which stays as it was.
+export const clearedBy = (d: Draft, field: string) => d.transitions.flatMap((x) => x.questions ?? []).filter((q) => q.answer && q.about === field);
+
 // needed says the button is still "prepare": something holds the transition, or the steps are going.
 export const needed = (d: Draft) => {
   const w = wayOf(d);
@@ -87,7 +96,7 @@ const scenarioOf = (p: { input?: Record<string, unknown> }) => String(p.input?.s
 
 // startable says that the scenario of an offer can start now.
 export function startable(d: Draft, scenario: string): boolean {
-  if (scenario === PREPARE) return needed(d) && !wayOf(d)!.running && !early(d);
+  if (scenario === PREPARE) return needed(d) && !wayOf(d)!.running && !early(d) && !asksOf(d).length;
   const a = d.actions.find((x) => x.scenario === scenario);
   return !!a && !a.running && !a.problems?.length && (!a.ran || !!a.stale);
 }
@@ -111,6 +120,7 @@ export function stepNow(d: Draft): Step {
   return stepOf({
     waits: d.waits.length > 0 || !!d.moving,
     preparing: !!d.preparing || !!wayOf(d)?.running,
+    questions: asksOf(d).length > 0,
     answering: !!room?.running,
     connect: d.reading ? undefined : connectOf(d, last),
     offer: d.reading ? undefined : offerOf(d, last),

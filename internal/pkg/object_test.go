@@ -427,8 +427,9 @@ func TestPrepareOfTransition(t *testing.T) {
 	with := func(m fstest.MapFS) {
 		withReview(m)
 		replace(m, "agent.yml", "checks: object/checks.tmpl}",
-			"checks: object/checks.tmpl, prepare: {label: Prepare, steps: [{scenario: classify, label: Checking}], repair: classify, notes: object/notes.tmpl}}")
+			"checks: object/checks.tmpl, prepare: {label: Prepare, steps: [{scenario: classify, label: Checking}], repair: classify, notes: object/notes.tmpl, questions: object/questions.json.tmpl}}")
 		m["object/notes.tmpl"] = &fstest.MapFile{Data: []byte(`{{if .state.work}}a note{{end}}`)}
+		m["object/questions.json.tmpl"] = &fstest.MapFile{Data: []byte(`[{{if not .state.work}}{"id": "q1", "text": "What work?", "write": {"field": "work"}}{{end}}]`)}
 	}
 	m := example(t)
 	with(m)
@@ -445,7 +446,7 @@ func TestPrepareOfTransition(t *testing.T) {
 		t.Fatal(err)
 	}
 	if pr := st.Object.Transitions[0].Prepare; pr == nil || pr.Label != "Prepare" || pr.Repair != "classify" || len(pr.Steps) != 1 ||
-		pr.Steps[0].Label != "Checking" || !strings.Contains(pr.Notes, "a note") {
+		pr.Steps[0].Label != "Checking" || !strings.Contains(pr.Notes, "a note") || !strings.Contains(pr.Questions, "What work?") {
 		t.Fatalf("stored: %+v", pr)
 	}
 	for name, c := range map[string]struct {
@@ -459,9 +460,16 @@ func TestPrepareOfTransition(t *testing.T) {
 		"no steps": {func(m fstest.MapFS) {
 			replace(m, "agent.yml", "steps: [{scenario: classify, label: Checking}], repair: classify", "steps: []")
 		}, "prepare needs steps"},
-		"no label":      {func(m fstest.MapFS) { replace(m, "agent.yml", "prepare: {label: Prepare, ", "prepare: {") }, "prepare needs a label"},
-		"missing notes": {func(m fstest.MapFS) { delete(m, "object/notes.tmpl") }, "notes template is missing"},
-		"broken notes":  {func(m fstest.MapFS) { m["object/notes.tmpl"] = &fstest.MapFile{Data: []byte("{{if")} }, "notes template does not parse"},
+		"no label":          {func(m fstest.MapFS) { replace(m, "agent.yml", "prepare: {label: Prepare, ", "prepare: {") }, "prepare needs a label"},
+		"missing notes":     {func(m fstest.MapFS) { delete(m, "object/notes.tmpl") }, "notes template is missing"},
+		"broken notes":      {func(m fstest.MapFS) { m["object/notes.tmpl"] = &fstest.MapFile{Data: []byte("{{if")} }, "notes template does not parse"},
+		"missing questions": {func(m fstest.MapFS) { delete(m, "object/questions.json.tmpl") }, "questions template is missing"},
+		"questions not JSON": {func(m fstest.MapFS) {
+			m["object/questions.json.tmpl"] = &fstest.MapFile{Data: []byte(`[{"id": "q1"},]`)}
+		}, "questions are not a JSON array"},
+		"a question without a place": {func(m fstest.MapFS) {
+			m["object/questions.json.tmpl"] = &fstest.MapFile{Data: []byte(`[{"id": "q1", "text": "What work?"}]`)}
+		}, "needs id, text and write.field"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			m := example(t)

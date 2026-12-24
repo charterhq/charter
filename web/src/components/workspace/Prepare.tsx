@@ -6,7 +6,7 @@ import { Shimmer } from "../blocks/Shimmer";
 import { useT } from "@/i18n";
 import { say, startPrepare, stopPrepare, type Draft } from "@/lib/store";
 import { cn } from "@/lib/utils";
-import { early, needed, outcome, stepNow, wayOf } from "./next";
+import { asksOf, early, needed, outcome, PREPARE, startable, stepNow, wayOf } from "./next";
 import { Trials, useTrials } from "./Trials";
 
 // The preparation of a transition (spec 031): the core runs the steps of the package one after another, the
@@ -16,7 +16,7 @@ import { Trials, useTrials } from "./Trials";
 // main one: that stands in the answer that offers the preparation.
 export function PrepareButton({ d }: { d: Draft }) {
   const w = wayOf(d);
-  if (!w || early(d)) return null;
+  if (!w || early(d) || asksOf(d).length) return null;
   const busy = w.running || d.preparing === w.tr.to;
   return (
     <Button size="sm" variant="secondary" disabled={busy || (w.tr.requires === "complete" && !!d.missing.length)} loading={busy} onClick={() => void startPrepare(w.tr.to)}>
@@ -26,7 +26,7 @@ export function PrepareButton({ d }: { d: Draft }) {
 }
 
 // shown says the card is open: the header then leaves the button to it.
-export const shown = (d: Draft) => !!wayOf(d)?.running || !!outcome(d);
+export const shown = (d: Draft) => !!wayOf(d)?.running || !!outcome(d) || !!asksOf(d).length;
 
 // PrepareCard stands over the prompt box: the steps while it goes, then what came of it. act – the panel with
 // the button of the transition is closed, so the card has it.
@@ -35,7 +35,8 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
   const t = all.prepare;
   const w = wayOf(d);
   const room = d.rooms.find((r) => r.id === d.room);
-  const end = outcome(d);
+  // the questions stand on a card of their own, in the place of what they hold
+  const end = asksOf(d).length ? undefined : outcome(d);
   const open = !!w && (w.running || !!end);
   const [notes, setNotes] = useState(false);
   const listId = useId();
@@ -145,15 +146,16 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
 
 // PrepareRow is the preparation in the answer that started or offered it: one line, the card over the prompt
 // box tells the rest.
-export function PrepareRow({ d, id, error, label, main, onStart }: { d: Draft; id?: string; error?: string; label: string; main: boolean; onStart?: () => Promise<void> }) {
+export function PrepareRow({ d, id, error, label, main, last, onStart }: { d: Draft; id?: string; error?: string; label: string; main: boolean; last: boolean; onStart?: () => Promise<void> }) {
   const u = useT();
   const w = wayOf(d);
   const [pressed, setPressed] = useState(false);
   const name = w?.tr.prepare?.label || label;
-  const mine = !!id && w?.p?.id === id;
+  // the answers on the card go on with it under an id of its own: the last answer speaks of the one that goes now
+  const mine = !!id && !!w?.p && (last || w.p.id === id);
   const running = mine && w!.running;
   const offered = !id && !error;
-  const state = error ? `${u.start.refused}: ${error}` : running ? u.prepare.running : mine ? u.prepare[w!.p!.state === "running" ? "ready" : w!.p!.state] : offered ? (w && needed(d) ? (onStart ? u.start.offered : u.start.past) : u.start.done) : u.start.done;
+  const state = error ? `${u.start.refused}: ${error}` : running ? u.prepare.running : mine ? (asksOf(d).length ? u.prepare.questions(asksOf(d).length) : u.prepare[w!.p!.state === "running" ? "ready" : w!.p!.state]) : offered ? (w && needed(d) ? (onStart ? u.start.offered : u.start.past) : u.start.done) : u.start.done;
   return (
     <section aria-label={name} className="my-3 overflow-hidden rounded-xl border bg-card">
       <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
@@ -161,7 +163,7 @@ export function PrepareRow({ d, id, error, label, main, onStart }: { d: Draft; i
           <h4 className="truncate text-item font-medium">{name}</h4>
           <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{state}</p>
         </div>
-        {offered && onStart && needed(d) && !w!.running && !early(d) && (
+        {offered && onStart && startable(d, PREPARE) && (
           <Button
             size="sm"
             variant={main ? "primary" : "secondary"}

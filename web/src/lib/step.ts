@@ -4,7 +4,7 @@ import type { Message, MessagePart } from "./api";
 // draft on takes its looks from here, so two of them never call at once.
 
 export type Step =
-  | { kind: "confirm" | "preparing" | "answering" | "blocked" | "move" | "none" }
+  | { kind: "confirm" | "preparing" | "questions" | "answering" | "blocked" | "move" | "none" }
   // connect: the first connection of the last answer still to make; offer: what it offers to start or to look at
   | { kind: "connect" | "offer"; id: string };
 
@@ -12,6 +12,8 @@ export type StepFacts = {
   // a decision waits for people
   waits: boolean;
   preparing: boolean;
+  // the preparation asks what only the person knows
+  questions: boolean;
   // the agent writes its answer
   answering: boolean;
   // of the last answer of the thread, nobody wrote after it
@@ -26,6 +28,8 @@ export type StepFacts = {
 export function stepOf(f: StepFacts): Step {
   if (f.waits) return { kind: "confirm" };
   if (f.preparing) return { kind: "preparing" };
+  // what they write to the agent may be the answer: the card gives way until it is read
+  if (f.questions) return { kind: f.answering ? "answering" : "questions" };
   // the card of a connection stands before the words of the answer are written
   if (f.connect) return { kind: "connect", id: f.connect };
   if (f.answering) return { kind: "answering" };

@@ -361,7 +361,7 @@ func (s ObjectSpec) usesCatalog() bool {
 		}
 	}
 	for _, t := range s.Transitions {
-		if has(t.Checks) || t.Prepare != nil && has(t.Prepare.Notes) {
+		if has(t.Checks) || t.Prepare != nil && (has(t.Prepare.Notes) || has(t.Prepare.Questions)) {
 			return true
 		}
 	}

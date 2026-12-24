@@ -254,7 +254,8 @@ func prepareOf(p *Package, tr Transition) *run.PrepareSpec {
 	if tr.Prepare == nil {
 		return nil
 	}
-	return &run.PrepareSpec{Label: tr.Prepare.Label, Steps: tr.Prepare.Steps, Repair: tr.Prepare.Repair, Notes: p.TransitionNotes[tr.To]}
+	return &run.PrepareSpec{Label: tr.Prepare.Label, Steps: tr.Prepare.Steps, Repair: tr.Prepare.Repair, Notes: p.TransitionNotes[tr.To],
+		Questions: p.TransitionQuestions[tr.To]}
 }
 
 // prepareStart is the preparation among what a conversation may start: its words are those of the first one.

@@ -294,6 +294,7 @@ func (s *Server) Handler() http.Handler {
 				r.Post("/v1/objects/{id}/runs", s.startObjectRun)
 				r.Post("/v1/objects/{id}/prepare", s.startPrepare)
 				r.Delete("/v1/objects/{id}/prepare", s.stopPrepare)
+				r.Post("/v1/objects/{id}/answers", s.answerQuestions)
 				r.Get("/v1/objects/{id}/events", s.objectEvents)
 				r.Post("/v1/objects/{id}/conversations", s.openConversation)
 				r.Patch("/v1/objects/{id}/conversations/{cid}", s.updateConversation)

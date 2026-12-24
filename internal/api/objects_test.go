@@ -335,3 +335,57 @@ func TestRateOverHTTP(t *testing.T) {
 		t.Fatalf("token: %d %v", code, out)
 	}
 }
+
+// Answers go through the API: a person with a role writes them, the platform without one sees the questions and
+// does not answer, whoever sees no object learns nothing of it.
+func TestAnswerQuestionsOverHTTP(t *testing.T) {
+	e, s := setupObjects(t)
+	p := run.Package{
+		Scenarios: map[string]run.Scenario{
+			"intake": {Name: "intake", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+				OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+				Triggers: []run.Trigger{{Type: "message", Source: "requests"}}},
+			"build": {Name: "build", Level: 2, ModelClass: "c", Autonomy: "advise", Memory: "object",
+				OutputSchema: json.RawMessage(`{"type":"object","required":["reply"]}`), Template: `{{.output.reply}}`,
+				Triggers: []run.Trigger{{Type: run.TriggerObject, Source: "review"}}, Object: &run.ScenarioObject{Label: "Build"}}},
+		Object: &run.ObjectSpec{Schema: briefSchema, Stages: []run.Stage{{ID: "request", Title: "Request"}, {ID: "done", Title: "Done"}},
+			Actions: []run.ObjectAction{{Scenario: "build", Label: "Build", Checks: "{{if not .state.trigger}}no trigger{{end}}"}},
+			Transitions: []run.TransitionView{{From: "request", To: "done", Checks: "{{if not .ran.build}}not built{{end}}",
+				Prepare: &run.PrepareSpec{Label: "Prepare", Steps: []run.PrepareStep{{Scenario: "build", Label: "Building"}},
+					Questions: `[{"id": "q1", "text": "What starts it?", "answer": {{json (or .state.trigger "")}}, "write": {"field": "trigger"}}]`}}}},
+		Connections: map[string]run.Connection{"platform": {Name: "platform", Scenarios: []string{"intake"}, Status: run.ConnActive,
+			Triggers: map[string]run.ConnectionTrigger{"requests": {Receiver: run.ReceiverWeb}}}},
+	}
+	b, _ := json.Marshal(p)
+	if _, err := registry.Apply(tenant.Background(), s.Pool, registry.Agent{Name: "builder", Team: "platform"}, "1.1.0", "sha2", b); err != nil {
+		t.Fatal(err)
+	}
+	code, obj := call(t, e, "POST", "/v1/agents/builder/objects", "alice-token", json.RawMessage(`{"connection":"platform","title":"a"}`))
+	if code != http.StatusCreated {
+		t.Fatalf("create: %d %v", code, obj)
+	}
+	path := "/v1/objects/" + obj["id"].(string) + "/answers"
+	body := `{"to":"done","rev":0,"answers":{"q1":{"text":"a new alert"}}}`
+	for name, c := range map[string]struct {
+		token, body string
+		code        int
+	}{
+		"another person":            {"bob-token", body, http.StatusNotFound},
+		"the platform, no role":     {"platform-token", body, http.StatusForbidden},
+		"no transition named":       {"alice-token", `{"rev":0}`, http.StatusBadRequest},
+		"nothing said":              {"alice-token", `{"to":"done","rev":0,"answers":{}}`, http.StatusUnprocessableEntity},
+		"a question of nobody":      {"alice-token", `{"to":"done","rev":0,"answers":{"q9":{"text":"x"}}}`, http.StatusConflict},
+		"a stage without questions": {"alice-token", `{"to":"request","rev":0,"answers":{"q1":{"text":"x"}}}`, http.StatusNotFound},
+	} {
+		if code, got := call(t, e, "POST", path, c.token, json.RawMessage(c.body)); code != c.code {
+			t.Errorf("%s: %d %v, want %d", name, code, got, c.code)
+		}
+	}
+	code, got := call(t, e, "POST", path, "alice-token", json.RawMessage(body))
+	if code != http.StatusOK || got["left"] != float64(0) || got["refused"] == nil {
+		t.Fatalf("answer: %d %v", code, got)
+	}
+	if code, got := call(t, e, "POST", path, "alice-token", json.RawMessage(body)); code != http.StatusConflict || got["code"] != "question_closed" || len(got["questions"].([]any)) != 1 {
+		t.Fatalf("again: %d %v", code, got)
+	}
+}

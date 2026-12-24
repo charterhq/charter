@@ -28,7 +28,7 @@ export function StartCard({ id, fresh: latest, args, result, error, answer, onDo
   const fresh = offered && !!live && live.ran > 0 && !live.stale;
   const held = offered && !fresh ? live?.problems?.[0] : undefined;
   if (scenario === PREPARE)
-    return <PrepareRow d={d} id={(result as { preparation?: string } | undefined)?.preparation} error={error} label={label} main={main} onStart={canStart ? () => startOffered(scenario, answer!) : undefined} />;
+    return <PrepareRow d={d} id={(result as { preparation?: string } | undefined)?.preparation} error={error} label={label} main={main} last={latest} onStart={canStart ? () => startOffered(scenario, answer!) : undefined} />;
   const press = async () => {
     setPressed(true);
     await startOffered(scenario, answer!);
