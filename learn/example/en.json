@@ -1,5 +1,62 @@
 {
   "title": "Show what good looks like",
   "lead": "Why one good example says more than asking for better answers.",
-  "cover": "Example"
+  "cover": "Example",
+  "summary": "Everyone reads \"warmer\" or \"shorter\" in their own way, and so does an agent. Write one answer yourself, point out what matters in it, and the agent will see what you expect. Then add an example for a different case and one of what not to do.",
+  "chapters": [
+    {
+      "title": "Polite, but empty",
+      "text": "The agent of a store answers reviews. A customer waited a week and got a crushed box, and the agent thanks them for getting in touch. The customer still doesn't know what to do about the parcel."
+    },
+    {
+      "title": "Warmer, shorter, properly",
+      "text": "Asked to make it warmer, the agent sends a hug. Asked to make it shorter, it says \"Sorry.\" Told to just write it properly, it goes back to the first answer. It is trying, but it doesn't know what you mean."
+    },
+    {
+      "title": "Write the answer yourself",
+      "text": "Answer this review the way you would without an agent. Three short sentences are enough: a week is a long wait, we're sorry; please check that the item is intact; if it isn't, we'll replace it for free."
+    },
+    {
+      "title": "Point out what matters",
+      "text": "Say what each sentence is for. The first admits the mistake, the second says what to do, the third offers a solution. Without these notes the agent may repeat your words and miss what makes the answer good."
+    },
+    {
+      "title": "Another review, the same approach",
+      "text": "A red item came instead of a blue one. The example didn't cover this, but the agent answered the same way: it admitted the mistake, asked for the order number and offered a replacement."
+    },
+    {
+      "title": "One example is not enough",
+      "text": "A customer wrote that it all came on time and said thank you. The agent apologized and offered a replacement, because it had no other example to follow."
+    },
+    {
+      "title": "An example for a different case",
+      "text": "Show how to answer praise: \"Thanks for writing! We're glad it all came on time.\" Two examples for different cases help more than five that look alike."
+    },
+    {
+      "title": "What not to do",
+      "text": "Give a bad example as well: \"Your opinion is very important to us\". Be sure to explain what is wrong with it: the person still doesn't know what to do."
+    },
+    {
+      "title": "Give the examples to the builder",
+      "text": "The builder puts the examples into the instructions of the agent together with your notes. The agent starts to answer the new way after you publish the new version."
+    },
+    {
+      "title": "Where to find examples",
+      "text": "You probably have good answers in your mail already. Before you give a message to the builder, take out names, phone numbers, addresses and other personal data."
+    },
+    {
+      "title": "Test it on new reviews",
+      "text": "Before you publish, take reviews that were not among the examples. When the courier was late, the agent apologized and said what to do; when praised, it said thank you. It knows nothing about gift wrapping, so it passed that question to a person, as its instructions say."
+    },
+    {
+      "title": "What to show the agent",
+      "text": "A good answer, the one you would write yourself. What makes it good. An example for a different case. And what not to do, with the reason why."
+    }
+  ],
+  "links": [
+    {
+      "label": "How to test an agent on cases, for developers",
+      "href": "https://docs.charterhq.io/evaluate/"
+    }
+  ]
 }
