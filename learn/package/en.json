@@ -1,5 +1,50 @@
 {
   "title": "What an agent is made of",
-  "lead": "What is in the package of an agent: instructions, knowledge, rights, tests and a version.",
-  "cover": "Package"
+  "lead": "What is in the package of an agent: instructions, knowledge, a card, test cases. And what is kept apart from it.",
+  "cover": "Package",
+  "summary": "An agent in Charter is a folder of files. You can open it, read it and change it, and every change comes out as a new version. Keys to systems and permissions are not in the folder.",
+  "chapters": [
+    {
+      "title": "One task",
+      "text": "A ticket comes to the support of a store: I was charged twice. The agent reads it and names the queue it belongs to: Billing. How it knows that can be seen inside."
+    },
+    {
+      "title": "Inside is a folder of files",
+      "text": "The package of the agent ticket-triage is a plain folder. One file says who it is, another how to do the work. Next to them are its knowledge, its card and the cases it is tested on."
+    },
+    {
+      "title": "Instructions are plain text",
+      "text": "persona.md says whom the agent helps and how it writes. instructions.md says what to do step by step: read the ticket, pick one queue, explain the choice. No programming is needed for that."
+    },
+    {
+      "title": "Knowledge is facts",
+      "text": "The file with the list of queues says that Billing handles charges, so a ticket about a double charge goes there. If a fact is not in the file, the agent has nothing to rely on."
+    },
+    {
+      "title": "The card of the agent",
+      "text": "agent.yml says which model it runs on, which tools it uses, how much time and how many runs it has. It also lists what the agent never does: answer the customer, for example."
+    },
+    {
+      "title": "Tested before a release",
+      "text": "A case is a ticket and the answer expected from the agent. Two cases passed, but \"Where is my order?\" went to Billing. The reason was easy to find: the knowledge had no Delivery queue."
+    },
+    {
+      "title": "A change and a new version",
+      "text": "A line about delivery was added to the file, and version 1.0 became 1.1. The cases were run again, and now all three pass."
+    },
+    {
+      "title": "Going back",
+      "text": "A published version never changes. If 1.2 makes more mistakes, you publish 1.1 again, and the agent works by it."
+    },
+    {
+      "title": "What is in the package and what is not",
+      "text": "The package holds instructions, knowledge, skills, the card and the cases. The keys to systems, the permissions to change things and the journal are kept elsewhere. So you can show a package to a colleague or put it in a repository without giving away access."
+    }
+  ],
+  "links": [
+    {
+      "label": "How the package of an agent works, for developers",
+      "href": "https://docs.charterhq.io/packages/"
+    }
+  ]
 }
