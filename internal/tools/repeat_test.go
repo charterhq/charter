@@ -78,6 +78,11 @@ func TestRepeat(t *testing.T) {
 	// the next attempt (the model failed with 5xx after the call): the same call gets the saved result
 	s2 := s
 	s2.Attempt, s2.StageSeq = 2, 2
+	openStage(t, w.pool, run, 2)
+	// the first attempt is over: another core has the step, and a call of it is not made
+	if _, err := call(s, "jira.create_issue", `{"s":"late"}`); !errors.Is(err, driver.ErrNotSent) || jira.Count("create_issue") != 2 {
+		t.Fatalf("a call under a closed stage: %v %v", err, jira.Calls())
+	}
 	out, err := call(s2, "jira.create_issue", `{ "s": "x" }`)
 	if err != nil || !strings.Contains(out, "already done in an earlier attempt, not called again") || jira.Count("create_issue") != 2 {
 		t.Fatalf("earlier attempt: %s %v %v", out, err, jira.Calls())

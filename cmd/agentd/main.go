@@ -206,7 +206,18 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		errc := make(chan error, 1)
 		go func() { errc <- srv.Serve(ln) }()
 		id := integration.ReplicaID() // one name of this core wherever it writes one
-		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: pool, Log: log}
+		// the beat has a connection of its own, and what looks after the cores two: the steps may hold every other one
+		beats, err := db.OpenSmall(ctx, url, 1)
+		if err != nil {
+			return err
+		}
+		defer beats.Close()
+		care, err := db.OpenSmall(ctx, url, 2)
+		if err != nil {
+			return err
+		}
+		defer care.Close()
+		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: beats, Spare: pool, Log: log}
 		if err := migrate(ctx, pool, url, core.Join); err != nil {
 			return err
 		}
@@ -413,7 +424,16 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			script = scriptCfg.Max.Timeout
 		}
 		core.Count(func() int { return eng.Running() + apiSrv.Evals() })
-		apiSrv.Leaving = core.Why
+		apiSrv.Leaving, apiSrv.Probe = core.Why, care
+		go core.Watch(ctx, func(ctx context.Context, lost []string) {
+			n, err := eng.TakeOver(ctx, care, id, lost)
+			if err != nil && ctx.Err() == nil {
+				log.Warn("the work of lost cores not taken over", "err", err)
+			}
+			if n > 0 {
+				log.Warn("the work of lost cores taken over", "cores", lost, "jobs", n)
+			}
+		}, func(ctx context.Context) { eng.CutTaken(ctx, care) })
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
 		gate.Open(apiSrv.Handler())
 		log.Info("agentd started", "listen", listen, "core", id, "workers", workers, "database_connections", pool.Config().MaxConns, "drain_timeout", drain.String(),

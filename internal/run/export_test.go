@@ -57,3 +57,6 @@ func CatalogText(c Catalog) string { return catalogText(c) }
 func HandSystems(ctx context.Context, e *Engine, tx pgx.Tx, object uuid.UUID, result json.RawMessage) error {
 	return e.handSystems(ctx, tx, object, result)
 }
+
+// SetPause holds the steps of an engine at the points "begun" and "done" of a stage.
+func SetPause(e *Engine, f func(state, point string)) { e.pauseHook = f }

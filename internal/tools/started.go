@@ -23,8 +23,10 @@ const (
 
 // StartedCall is a call of a function with side effects the model made in the loop (R6).
 type StartedCall struct {
-	ID             int64
-	RunID, State   string
+	ID           int64
+	RunID, State string
+	// StageSeq is the open row of the stage the call is made under; 0 – none is kept.
+	StageSeq       int64
 	Entry, Attempt int
 	Server         string
 	ServerFunction string
@@ -56,8 +58,12 @@ func (p PGStarted) Start(ctx context.Context, c StartedCall) (int64, error) {
 	err := p.Pool.QueryRow(ctx, `
 		WITH acting AS (`+webhook.Acting+`)
 		INSERT INTO tool_calls_started (run_id, state, entry, attempt, server, server_function, function, args_fp, args)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING id`,
-		c.RunID, c.State, c.Entry, -c.Attempt, c.Server, c.ServerFunction, c.Function, c.ArgsFP, c.Args).Scan(&id)
+		SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9
+		WHERE $10::bigint = 0 OR EXISTS (SELECT 1 FROM run_steps WHERE run_id = $1 AND seq = $10 AND status = 'running' FOR SHARE) RETURNING id`,
+		c.RunID, c.State, c.Entry, -c.Attempt, c.Server, c.ServerFunction, c.Function, c.ArgsFP, c.Args, c.StageSeq).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errors.New("the stage of the call is closed: the step is of another core, or the run was stopped")
+	}
 	return id, err
 }
 

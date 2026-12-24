@@ -96,6 +96,10 @@ func dispatchOne(ctx context.Context, pool *pgxpool.Pool, s Subscriber) error {
 	if len(events) == 0 {
 		return nil
 	}
+	// a subscriber may take its time while the transaction is idle
+	if _, err := tx.Exec(ctx, `SET LOCAL idle_in_transaction_session_timeout = '5min'`); err != nil {
+		return err
+	}
 	if derr := s.Deliver(ctx, events); derr != nil {
 		if _, err := tx.Exec(ctx, `UPDATE action_subscribers SET last_error = $2, updated_at = now() WHERE name = $1`,
 			s.Name(), derr.Error()); err != nil {

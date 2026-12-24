@@ -51,6 +51,9 @@ func (e *Engine) deliver(ctx context.Context, r runRow, w *stepWriter, m driver.
 			w.end(ctx, kindDelivery, "delivery", sys, stepInterrupted, driver.ErrHandover.Error(), time.Time{}, "")
 			return driver.ErrHandover // the other core posts the rest under the same message
 		}
+		if err := own(ctx, e.pool, r); err != nil {
+			return err
+		}
 		msg.Target = m.Target
 		if i > 0 {
 			msg.Data = nil

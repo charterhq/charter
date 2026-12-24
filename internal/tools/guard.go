@@ -334,7 +334,7 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 	var started int64
 	guarded := d.mutating && s.Via == driver.ViaLoop && s.RunID != "" && g.cfg.Started != nil
 	if guarded {
-		c := StartedCall{RunID: s.RunID, State: s.State, Entry: s.Entry, Attempt: s.Attempt, Server: d.srv.Name, ServerFunction: serverName,
+		c := StartedCall{RunID: s.RunID, State: s.State, StageSeq: s.StageSeq, Entry: s.Entry, Attempt: s.Attempt, Server: d.srv.Name, ServerFunction: serverName,
 			Function: tool, ArgsFP: argsFP(args), Args: clip(g.mask(ctx, string(args)), maxErrorText)}
 		done, err := g.cfg.Started.Earlier(ctx, c)
 		if err != nil {

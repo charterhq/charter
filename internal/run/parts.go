@@ -139,6 +139,9 @@ func (e *Engine) putPart(ctx context.Context, r runRow, p Part) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := own(ctx, tx, r); err != nil {
+		return err
+	}
 	if err := putPartTx(ctx, tx, r, p); err != nil {
 		return err
 	}
@@ -216,6 +219,9 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := own(ctx, tx, r); err != nil {
+		return err
+	}
 	// a connection the model asked for and the links it read stay: people see its card, and the next attempt, which knows what the
 	// call answered, does not make it again
 	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET parts = coalesce((SELECT jsonb_agg(p ORDER BY n)

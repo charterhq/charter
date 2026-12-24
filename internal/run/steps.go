@@ -262,12 +262,15 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 		return nil
 	}
 	r.JobAttempt = job.Attempt
-	if own, err := e.ownStage(ctx, r); err != nil {
+	open, err := e.ownStage(ctx, r, job.JobRow)
+	if err == nil && !open {
+		err = e.openStage(ctx, &r, job.JobRow)
+	}
+	if errors.Is(err, errTaken) {
+		return nil // another core has the step: the queue has finished this job
+	}
+	if err != nil {
 		return err
-	} else if !own {
-		if err := e.openStage(ctx, &r, job.Attempt); err != nil {
-			return err
-		}
 	}
 	ctx, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
@@ -279,7 +282,9 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 	}
 	started := e.now()
 	sw := e.newStepWriter(r)
+	e.pause(r, "begun")
 	out, stepErr := e.step(ctx, r, sw)
+	e.pause(r, "done")
 	dctx, drained := driver.Finish(ctx, stepWriteTimeout)
 	sw.drain(dctx) // the ends of the last steps, before anything settles the stage
 	drained()
@@ -287,6 +292,10 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 	if errors.As(stepErr, &snooze) {
 		sw.warnUnflushed()
 		return stepErr // waiting its turn is not a failed attempt
+	}
+	if errors.Is(stepErr, errTaken) {
+		e.closeStage(ctx, r, sw, stepErr) // people may have stopped the run: then it still pays for the calls
+		return nil
 	}
 	if stepErr != nil && driver.HandingOver(ctx) {
 		e.closeStage(ctx, r, sw, stepErr) // a row left open has begun, so nobody takes it for theirs
@@ -331,6 +340,16 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if r.State == Approving && out.status == StatusFailed {
+		if err := closeFailedWait(ctx, tx, r.ID); err != nil { // before the rows of the journal, as an answer takes them
+			return err
+		}
+	}
+	if err := own(ctx, tx, r); errors.Is(err, errTaken) {
+		return nil
+	} else if err != nil {
+		return err
+	}
 	if out.apply != nil {
 		if err := out.apply(ctx, tx); err != nil {
 			return err
@@ -353,18 +372,27 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 	return tx.Commit(ctx)
 }
 
+// pause is where a test holds a step: "begun" – the stage is open and nothing is done, "done" – everything is done
+// and not written.
+func (e *Engine) pause(r runRow, point string) {
+	if e.pauseHook != nil {
+		e.pauseHook(string(r.State), point)
+	}
+}
+
 // acts says a stage does something outside the database: asks the model, calls an action, posts an answer.
 func (s State) acts() bool { return s == Modeling || s == Executing || s == Responding }
 
 // ownStage says whether the open row of the stage is of this attempt: opened by the transition into the stage or by
 // an attempt that only waited its turn. In a stage that acts the row is taken once: what a core that died, or gave
-// the step away, did under it has to look like the past to whoever comes next.
-func (e *Engine) ownStage(ctx context.Context, r runRow) (bool, error) {
+// the step away, did under it has to look like the past to whoever comes next. errTaken – the job is not of this
+// core any more, and the row of another.
+func (e *Engine) ownStage(ctx context.Context, r runRow, job *rivertype.JobRow) (bool, error) {
 	if r.StageSeq == 0 || r.StageJob != r.JobAttempt {
 		return false, nil
 	}
-	if !r.State.acts() {
-		return true, nil
+	if err := ownJob(ctx, e.pool, job); err != nil || !r.State.acts() {
+		return err == nil, err
 	}
 	tag, err := e.pool.Exec(ctx, `UPDATE run_steps SET begun = true WHERE run_id = $1 AND seq = $2 AND status = 'running' AND NOT begun`, r.ID, r.StageSeq)
 	return tag.RowsAffected() > 0, err
@@ -374,12 +402,21 @@ func (e *Engine) ownStage(ctx context.Context, r runRow) (bool, error) {
 // the transition into it; a repeated attempt, or an attempt after a crashed process, gets a new row of
 // the same entry, and whatever the crashed attempt left open is interrupted. The row counts attempts by itself: the
 // number of the queue comes again after a handover, and a call made under the same number would not be seen.
-func (e *Engine) openStage(ctx context.Context, r *runRow, job int) error {
+func (e *Engine) openStage(ctx context.Context, r *runRow, job *rivertype.JobRow) error {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// held until the row is open: whoever takes the job over closes it after that
+	if err := ownJob(ctx, tx, job); err != nil {
+		return err
+	}
+	if later, err := laterJob(ctx, tx, r.ID, job.ID); err != nil {
+		return err
+	} else if later {
+		return errTaken // the step ended, and only the queue does not know: what is open is of the next one
+	}
 	if _, err := tx.Exec(ctx, `
 		UPDATE run_steps SET status = 'interrupted', finished_at = now(), updated_at = now()
 		WHERE run_id = $1 AND status = 'running'`, r.ID); err != nil {
@@ -391,18 +428,18 @@ func (e *Engine) openStage(ctx context.Context, r *runRow, job int) error {
 		INSERT INTO run_steps (run_id, state, attempt, job_attempt, begun, entry, status, started_at, finished_at)
 		SELECT $1, $2, (SELECT coalesce(max(s.attempt), 0) + 1 FROM run_steps s
 		                WHERE s.run_id = $1 AND s.kind = 'stage' AND s.state = $2 AND s.entry = e.entry), $3, $5, e.entry, 'running', now(), NULL
-		FROM e RETURNING seq, entry, attempt`, r.ID, r.State, job, r.StageEntry, r.State.acts()).Scan(&r.StageSeq, &r.StageEntry, &r.StageAttempt)
+		FROM e RETURNING seq, entry, attempt`, r.ID, r.State, job.Attempt, r.StageEntry, r.State.acts()).Scan(&r.StageSeq, &r.StageEntry, &r.StageAttempt)
 	if err != nil {
 		return err
 	}
-	r.StageJob = job
+	r.StageJob = job.Attempt
 	return tx.Commit(ctx)
 }
 
 // closeStage closes the row of the stage on an error River repeats: failed, interrupted when the
 // attempt was cancelled; no next stage. It writes even when the attempt was cancelled, within 2s, and
 // touches only its own stage and the steps under it: a stopped run may have opened the next stage already.
-// A stage cut to be handed over says so.
+// A stage cut to be handed over says so. A stage another core has taken over is paid for and closed already.
 func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepErr error) {
 	handed, text := driver.HandingOver(ctx), stepErr.Error()
 	if handed {
@@ -415,6 +452,11 @@ func (e *Engine) closeStage(ctx context.Context, r runRow, w *stepWriter, stepEr
 	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
 	defer cancel()
 	err := pgx.BeginFunc(wctx, e.pool, func(tx pgx.Tx) error {
+		var taken bool
+		if err := tx.QueryRow(wctx, `SELECT status <> 'running' AND coalesce(outcome, '') = '' FROM run_steps WHERE run_id = $1 AND seq = $2 FOR UPDATE`,
+			r.ID, r.StageSeq).Scan(&taken); err != nil && !errors.Is(err, pgx.ErrNoRows) || taken {
+			return err
+		}
 		var se *stepError
 		if errors.As(stepErr, &se) {
 			if err := e.reconcile(wctx, tx, r, w, se.usage, se.err); err != nil {
@@ -788,7 +830,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects || links) {
 		scope := e.toolScope(r, driver.ViaLoop)
-		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), attempt: r.StageAttempt}, e.sourcesMax
+		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), stage: r.StageSeq, attempt: r.StageAttempt}, e.sourcesMax
 		var port driver.ScopedTools = noTools{}
 		// a scenario with built-in functions alone has no tool to resolve: a made-up name is told to the model,
 		// it does not end the run
@@ -807,7 +849,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		if links {
 			port = newLinkPort(port, e.linkReader(r), scope, e.mask.JSON)
 		}
-		req.ToolPort = port
+		req.ToolPort = ownPort{ScopedTools: port, e: e, r: r}
 		// a new attempt knows what earlier ones read, without calling again
 		calls, err := e.readCalls(ctx, r.ID.String())
 		if err != nil {
@@ -1003,6 +1045,7 @@ func checkOutput(output, outputSchema json.RawMessage) string {
 }
 
 func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
+	var told bool
 	var waitID, draftID uuid.UUID
 	var fp string
 	var deadline time.Time
@@ -1010,9 +1053,9 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 		return out, err
 	}
 	err := e.pool.QueryRow(ctx, `
-		SELECT w.id, w.draft_id, d.fingerprint, w.deadline
+		SELECT w.id, w.draft_id, d.fingerprint, w.deadline, w.asked_at IS NOT NULL
 		FROM waits w JOIN drafts d ON d.id = w.draft_id
-		WHERE w.run_id = $1 AND w.state = 'open'`, r.ID).Scan(&waitID, &draftID, &fp, &deadline)
+		WHERE w.run_id = $1 AND w.state = 'open'`, r.ID).Scan(&waitID, &draftID, &fp, &deadline, &told)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		// the access may have been taken back since the check: no draft people would approve in vain
@@ -1066,6 +1109,10 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			return outcome{}, err
 		}
 		defer func() { _ = tx.Rollback(ctx) }()
+		// people may have answered another core meanwhile: a second wait would stay for ever
+		if err := own(ctx, tx, r); err != nil {
+			return outcome{}, err
+		}
 		if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, summary, access_id, bound) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
 			draftID, r.ID, []byte(e.mask.In(ctx).JSON(args)), fp, r.Env.Initiator.ID, summary, need.access(), need.bound()); err != nil {
 			return outcome{}, err
@@ -1111,18 +1158,26 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 	case err != nil:
 		return outcome{}, err
 	}
-	if told, err := e.tellOwner(ctx, r, draftID); told || err != nil {
-		return outcome{stay: err == nil}, err // the owner answers in the UI: a chat gets the link
+	if told {
+		return outcome{stay: true}, nil // an earlier attempt asked and was lost after it
+	}
+	if err := own(ctx, e.pool, r); err != nil {
+		return outcome{}, err
+	}
+	if told, err := e.tellOwner(ctx, r, draftID); err != nil {
+		return outcome{}, err
+	} else if told {
+		return e.asked(ctx, waitID), nil // the owner answers in the UI: a chat gets the link
 	}
 	if r.quiet() {
-		return outcome{stay: true}, nil // people answer in the talk or among the waits, no channel is asked
+		return e.asked(ctx, waitID), nil // people answer in the talk or among the waits, no channel is asked
 	}
 	var action json.RawMessage
 	if err := e.pool.QueryRow(ctx, `SELECT action FROM drafts WHERE id = $1`, draftID).Scan(&action); err != nil {
 		return outcome{}, err
 	}
 	if r.Scn.Transition != nil {
-		return outcome{stay: true}, nil // people answer in the UI of the object, there is no chat to ask in
+		return e.asked(ctx, waitID), nil // people answer in the UI of the object, there is no chat to ask in
 	}
 	if _, err := e.askApproval(ctx, driver.ApprovalRequest{
 		Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
@@ -1131,7 +1186,24 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 	}); err != nil {
 		return outcome{}, err
 	}
-	return outcome{stay: true}, nil
+	return e.asked(ctx, waitID), nil
+}
+
+// asked leaves the run to people and remembers that they were asked, also when the attempt was cut right after.
+func (e *Engine) asked(ctx context.Context, wait uuid.UUID) outcome {
+	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
+	defer cancel()
+	if _, err := e.pool.Exec(wctx, `UPDATE waits SET asked_at = now() WHERE id = $1`, wait); err != nil {
+		// the step ends all the same: done again for the mark alone, it would ask people twice
+		e.log.Warn("that people were asked is not remembered", "wait", wait, "err", err)
+	}
+	return outcome{stay: true}
+}
+
+// closeFailedWait closes the open wait of a run that fails while it waits: nobody could answer it any more.
+func closeFailedWait(ctx context.Context, tx pgx.Tx, id uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE waits SET state = 'cancelled', resolved_by = 'charter', resolved_at = now() WHERE run_id = $1 AND state = 'open'`, id)
+	return err
 }
 
 // execute calls the action at most once. The call is marked in the database before
@@ -1170,19 +1242,28 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if err != nil {
 			return outcome{}, err
 		}
-		d = draftRow{ID: uuid.New(), Action: args}
-		if _, err := e.pool.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator, called_at)
-			VALUES ($1, $2, $3, $4, $5, now())`, d.ID, r.ID, []byte(e.mask.In(ctx).JSON(args)), fp, r.Env.Initiator.ID); err != nil {
-			return outcome{}, err
+		// one id for every attempt of the run, as for a change of a system: two of them at once make one call
+		d = draftRow{ID: uuid.NewSHA1(r.ID, []byte("action")), Action: args, Fingerprint: fp}
+	}
+	var marked bool
+	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		if err := own(ctx, tx, r); err != nil {
+			return err
 		}
-	} else {
-		tag, err := e.pool.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
-		if err != nil {
-			return outcome{}, err
+		if !hasDraft {
+			if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator) VALUES ($1, $2, $3, $4, $5)
+				ON CONFLICT (id) DO NOTHING`, d.ID, r.ID, []byte(e.mask.In(ctx).JSON(d.Action)), d.Fingerprint, r.Env.Initiator.ID); err != nil {
+				return err
+			}
 		}
-		if tag.RowsAffected() == 0 {
-			return unknownOutcome("the previous attempt was interrupted"), nil
-		}
+		tag, err := tx.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
+		marked = tag.RowsAffected() > 0
+		return err
+	}); err != nil {
+		return outcome{}, err
+	}
+	if !marked {
+		return unknownOutcome("the previous attempt was interrupted"), nil
 	}
 	if err := e.acting(ctx, r); err != nil {
 		return outcome{}, err
@@ -1396,14 +1477,23 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 			return outcome{}, err
 		}
 	}
-	finished := e.now()
-	rec, err := json.Marshal(Record(r, status, finished))
+	write, err := e.recorded(ctx, r, status, notice)
 	if err != nil {
 		return outcome{}, err
 	}
+	return outcome{next: Done, status: status, apply: write}, nil
+}
+
+// recorded is what the transaction that ends run r with status writes besides the run itself.
+func (e *Engine) recorded(ctx context.Context, r runRow, status string, notice *failureNotice) (func(context.Context, pgx.Tx) error, error) {
+	finished := e.now()
+	rec, err := json.Marshal(Record(r, status, finished))
+	if err != nil {
+		return nil, err
+	}
 	rec = e.mask.In(ctx).JSON(rec)
 	e.exportTrace(ctx, r, status, finished)
-	return outcome{next: Done, status: status, apply: func(ctx context.Context, tx pgx.Tx) error {
+	return func(ctx context.Context, tx pgx.Tx) error {
 		// the outbox feeds ClickHouse only; without it the run itself is the journal
 		if e.drv.Journal != nil {
 			if _, err := tx.Exec(ctx, `INSERT INTO journal_outbox (run_id, record) VALUES ($1, $2) ON CONFLICT DO NOTHING`,
@@ -1438,7 +1528,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 			       failed_steps = (SELECT count(*) FROM run_steps WHERE run_id = $1 AND status IN ('failed', 'interrupted'))
 			WHERE id = $1`, r.ID)
 		return err
-	}}, nil
+	}, nil
 }
 
 // Record builds the run record.
@@ -1559,6 +1649,10 @@ func (w *shipWorker) Work(ctx context.Context, _ *river.Job[shipArgs]) error {
 		return err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	// the store may take its time while the transaction is idle
+	if _, err := tx.Exec(ctx, `SET LOCAL idle_in_transaction_session_timeout = '5min'`); err != nil {
+		return err
+	}
 	rows, err := tx.Query(ctx, `
 		SELECT run_id, record FROM journal_outbox WHERE shipped_at IS NULL
 		ORDER BY created_at LIMIT 500 FOR UPDATE SKIP LOCKED`)
@@ -1681,6 +1775,9 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *fa
 	}
 	if r.Stopped && r.UnknownCalls != "" {
 		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)
+	}
+	if err := own(ctx, e.pool, r); errors.Is(err, errTaken) {
+		return nil // whoever has the run now tells
 	}
 	if _, err := e.post(ctx, driver.Message{
 		RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities, Target: t, Text: text,

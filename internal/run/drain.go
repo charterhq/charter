@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"errors"
+	"maps"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -22,7 +23,8 @@ const (
 	handoverGrace = 30 * time.Second
 )
 
-// eventHandedOver is a step a stopping core gave back to the queue: {"reason": "drain", "state": S}.
+// eventHandedOver is a step that went to another core: {"reason": "drain", "state": S} – the core was stopping and
+// gave it back, {"reason": "lost", "state": S, "from": A, "to": B} – B found that A is gone.
 const eventHandedOver = "run.handed_over"
 
 // errStopped cuts a step whose run people stopped while the core finishes its work.
@@ -76,6 +78,23 @@ func (b *begun) track(r runRow, cut context.CancelCauseFunc) func() {
 	}
 }
 
+// cut ends the step of the stage seq with a cause.
+func (b *begun) cut(seq int64, cause error) {
+	b.mu.Lock()
+	s, ok := b.steps[seq]
+	b.mu.Unlock()
+	if ok {
+		s.cut(cause)
+	}
+}
+
+// list is the steps being done, by the row of the stage.
+func (b *begun) list() map[int64]begunStep {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return maps.Clone(b.steps)
+}
+
 // Running is how many jobs the engine is doing now.
 func (e *Engine) Running() int { return int(e.begun.jobs.Load()) }
 
@@ -104,13 +123,7 @@ func (e *Engine) watchStops(ctx context.Context) {
 		if err := e.cutStoppedOrgs(ctx); err != nil && ctx.Err() == nil {
 			e.log.Warn("stopping: the stopped organizations are not read", "err", err)
 		}
-		e.begun.mu.Lock()
-		steps := make(map[int64]begunStep, len(e.begun.steps))
-		for seq, s := range e.begun.steps {
-			steps[seq] = s
-		}
-		e.begun.mu.Unlock()
-		for seq, s := range steps {
+		for seq, s := range e.begun.list() {
 			var open bool
 			err := e.pool.QueryRow(tenant.With(ctx, s.org), `SELECT EXISTS (SELECT 1 FROM run_steps WHERE run_id = $1 AND seq = $2 AND status = 'running')`,
 				s.run, seq).Scan(&open)

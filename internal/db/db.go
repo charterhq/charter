@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -47,6 +48,7 @@ func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 		cfg.MaxConns = int32(atLeast)
 	}
 	Label(cfg)
+	cfg.AfterConnect = letGo
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
@@ -56,6 +58,35 @@ func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("ping database: %w", err)
 	}
 	return pool, nil
+}
+
+// OpenSmall is a pool of n connections apart from the main one, for work that must not wait for the steps.
+func OpenSmall(ctx context.Context, url string, n int32) (*pgxpool.Pool, error) {
+	cfg, err := pgxpool.ParseConfig(url)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	cfg.MaxConns, cfg.MinConns = n, min(cfg.MinConns, n)
+	cfg.MaxConnLifetime = 365 * 24 * time.Hour // one given up may not be had again when the server is full
+	Label(cfg)
+	cfg.AfterConnect = letGo
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("open database: %w", err)
+	}
+	return pool, nil
+}
+
+// letGo has the server end a session of a core that is gone: without a word the host may be off, or the process
+// asleep in the middle of a transaction, and its locks would stand for hours in the way of whoever takes its work
+// over. Set in the session: a pooler refuses parameters it does not know at the start of a connection.
+func letGo(ctx context.Context, conn *pgx.Conn) error {
+	_, err := conn.Exec(ctx, `SELECT set_config('idle_in_transaction_session_timeout', '30s', false), set_config('tcp_keepalives_idle', '10', false),
+		set_config('tcp_keepalives_interval', '5', false), set_config('tcp_keepalives_count', '3', false)`, pgx.QueryExecModeSimpleProtocol)
+	if err != nil {
+		return fmt.Errorf("set up the connection: %w", err)
+	}
+	return nil
 }
 
 // OpenJournal is the pool the screen of the journal reads through: up to 4 connections, so reading

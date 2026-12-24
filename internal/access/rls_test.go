@@ -108,7 +108,7 @@ func TestLabelOfConnection(t *testing.T) {
 	alpha, beta := orgs(t, owner)
 	var c testdb.Counter
 	cfg := app.Config().Copy()
-	cfg.MaxConns, cfg.ConnConfig.Tracer = 1, &c
+	cfg.MaxConns, cfg.ConnConfig.Tracer, cfg.AfterConnect = 1, &c, nil
 	one, err := pgxpool.NewWithConfig(tenant.Background(), cfg)
 	if err != nil {
 		t.Fatal(err)

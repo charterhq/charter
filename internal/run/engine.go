@@ -139,6 +139,7 @@ type Engine struct {
 	// hooks of tests (export_test.go); nil in production
 	stepWriteHook func(context.Context) error
 	callCloseHook func()
+	pauseHook     func(state, point string)
 }
 
 // ErrNoVersion means the agent has no applied package version.

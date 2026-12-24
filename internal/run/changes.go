@@ -310,6 +310,9 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 			!approved && ch.Recipient != "" && a.Recipient == nil:
 			return changed("a person has to look at it first")
 		}
+		if err := own(ctx, tx, r); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
 		if err != nil {
 			return err

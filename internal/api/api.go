@@ -110,7 +110,9 @@ type Server struct {
 
 	// Leaving says why the core takes no requests though it still answers them; nil or "" – it takes them.
 	Leaving func() string
-	evals   atomic.Int64
+	// Probe is the pool GET /readyz asks, apart from the one the steps may hold whole; nil – Pool.
+	Probe *pgxpool.Pool
+	evals atomic.Int64
 
 	serviceMu  sync.Mutex
 	service    uuid.UUID
@@ -133,7 +135,11 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx, cancel := context.WithTimeout(tenant.Infra(r.Context()), readyTimeout)
 	defer cancel()
-	if err := s.Pool.Ping(ctx); err != nil {
+	probe := s.Probe
+	if probe == nil {
+		probe = s.Pool
+	}
+	if err := probe.Ping(ctx); err != nil {
 		http.Error(w, replica.DatabaseUnavailable, http.StatusServiceUnavailable)
 		return
 	}

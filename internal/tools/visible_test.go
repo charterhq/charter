@@ -121,6 +121,18 @@ func fakeRun(t *testing.T, pool *pgxpool.Pool, id, agent string) {
 		SELECT $1::uuid, v.id, $2, 's', 'c', '{}', 'model', now() FROM v`, id, agent); err != nil {
 		t.Fatal(err)
 	}
+	openStage(t, pool, id, 1)
+}
+
+// openStage closes the stage the run is in and opens another, as an attempt does.
+func openStage(t *testing.T, pool *pgxpool.Pool, run string, seq int) {
+	t.Helper()
+	for _, q := range []string{`UPDATE run_steps SET status = 'interrupted', finished_at = now() WHERE run_id = $1 AND status = 'running' AND $2::bigint > 0`,
+		`INSERT INTO run_steps (run_id, seq, state, attempt, entry, status, started_at) OVERRIDING SYSTEM VALUE VALUES ($1, $2::bigint, 'model', $2::bigint::int, 1, 'running', now())`} {
+		if _, err := pool.Exec(tenant.Background(), q, run, seq); err != nil {
+			t.Fatal(err)
+		}
+	}
 }
 
 func registry(jira, grafana string) string {

@@ -334,6 +334,7 @@ export const en = {
         scriptClamped: (fn: string, limit: string) => `${fn}: its ${limit} limit is above the ceiling of the installation, the ceiling applies`,
       },
       handedOver: "Charter was being updated: the step went to another core and goes on there",
+      takenOver: "A core of Charter stopped answering: another one took its step and began it again",
       bodiesLimit: "Bodies of this run hit their limit: later steps are recorded without them",
       threadCut: (n: number) => `The answer had ${n} parts: the thread got the first 48, the rest is in the output of the run`,
       checks: {

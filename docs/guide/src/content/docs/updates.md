@@ -15,7 +15,7 @@ After a change of the settings alone run `./update.sh --force`. If the script wa
 
 ## Give the core time to stop
 
-Docker kills a container 10 seconds after the signal and Kubernetes after 30, unless told otherwise. A core killed in the middle of a step holds that step for `CHARTER_STEP_TIMEOUT` plus 5 minutes, so set a longer limit: `stop_grace_period` in Compose, `terminationGracePeriodSeconds` in Kubernetes.
+Docker kills a container 10 seconds after the signal and Kubernetes after 30, unless told otherwise. A core killed in the middle of a step has that step [done again](#when-a-core-is-lost) by another one, a minute later and at the price of its calls to the model. So set a longer limit: `stop_grace_period` in Compose, `terminationGracePeriodSeconds` in Kubernetes.
 
 The core logs the number it needs at the start as `stop_grace_period_at_least`. It is the sum of:
 
@@ -51,7 +51,7 @@ spec:
           livenessProbe: {httpGet: {path: /healthz, port: 8080}}
 ```
 
-Two cores take twice the connections to PostgreSQL: up to 35 each with the default [`CHARTER_WORKERS`](/settings/#steps-at-once). The default limit of the server is 100.
+Two cores take twice the connections to PostgreSQL: up to 38 each with the default [`CHARTER_WORKERS`](/settings/#steps-at-once). The default limit of the server is 100.
 
 ## Without a proxy
 
@@ -68,6 +68,17 @@ Two cores take twice the connections to PostgreSQL: up to 35 each with the defau
 4. The old core still waits for a change or a message that is on its way.
 
 A run handed over loses no attempt. Its journal has the event `run.handed_over`.
+
+## When a core is lost
+
+A core may end without a word: its host is off, or the process was killed. Another core takes its work over when it has not been heard of for a minute. Runs go on within two minutes, whatever `CHARTER_STEP_TIMEOUT` is. A single core does the same for itself once it is back.
+
+- The step begins again and the model is asked again. The calls of the lost core stay in the cost of the run and do not count in its limits.
+- A change in another system that was on its way is not made again. Such a run ends as failed and says to check by hand.
+- Each loss costs the run one of its 5 attempts. A run that takes the core with it every time ends as failed.
+- A core that was only silent and comes back leaves the run alone. If it fell silent in the very moment of posting a message, that message may come twice.
+
+The journal of the run has the event `run.handed_over` with the reason `lost` and the names of both cores. Work of a core before this release still waits for `CHARTER_STEP_TIMEOUT` plus 5 minutes.
 
 ## Go back to the release before
 

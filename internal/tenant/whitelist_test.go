@@ -39,6 +39,7 @@ var allowed = map[string][]string{
 		"internal/run/orgstate.go",       // Work: the organizations that are stopped
 		"internal/run/retention.go",      // Cleanup: old runs and bodies
 		"internal/run/schedule.go",       // Work: the agents of each organization
+		"internal/run/takeover.go",       // Work: the jobs of lost cores, of every organization
 		"internal/run/steps.go",          // Work: the outbox of the journal
 		"internal/scripts/listener.go",   // Work: a runner takes calls of every organization
 		"internal/replica/replica.go",    // Installation: the rows of the cores
@@ -68,6 +69,7 @@ var allowed = map[string][]string{
 		"internal/run/orgstate.go",  // a stopped organization is cut in its own context
 		"internal/run/schedule.go",  // the schedules of each organization are launched in it
 		"internal/run/webhook.go",   // a job of an event works in the organization of its webhook
+		"internal/run/takeover.go",  // a job of a lost core is taken over in the organization of its work
 		"internal/run/trials.go",    // a job of a trial works in the organization of its draft or version
 		"internal/scripts/proxy.go", // the proxy of a call writes in the organization of the call
 		"internal/testdb/testdb.go",

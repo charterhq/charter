@@ -113,6 +113,7 @@ func sourcesOf(rows []readRow) []quote.Source {
 type runSink struct {
 	e       *Engine
 	run     string
+	stage   int64
 	attempt int
 }
 
@@ -135,8 +136,9 @@ func (s runSink) Keep(ctx context.Context, call driver.ReadCall, text []byte, sh
 			FROM (SELECT coalesce(sum(octet_length(text)), 0) + octet_length($5) > $7 AS over,
 			             coalesce(max(n), 0) + 1 AS n
 			      FROM run_sources WHERE run_id = $1) f
+			WHERE $10::bigint = 0 OR EXISTS (SELECT 1 FROM run_steps WHERE run_id = $1 AND seq = $10 AND status = 'running' FOR SHARE)
 			RETURNING n, sha256 IS NOT NULL`,
-			s.run, s.attempt, call.Tool, nullJSON(call.Args), string(text), !whole && isCut(text), s.e.sourcesMax, sum, shownCol).Scan(&k.N, &kept)
+			s.run, s.attempt, call.Tool, nullJSON(call.Args), string(text), !whole && isCut(text), s.e.sourcesMax, sum, shownCol, s.stage).Scan(&k.N, &kept)
 		if err == nil {
 			if !kept {
 				k.SHA256 = nil

@@ -25,6 +25,10 @@ const (
 	LostAfter = time.Minute
 	// writeTimeout bounds one write of the row.
 	writeTimeout = 5 * time.Second
+	// maxGap is the longest pause between two written beats of a core that was there all the time: it misses one.
+	maxGap = 25 * time.Second
+	// watchEvery is how often a core looks for lost ones.
+	watchEvery = 15 * time.Second
 )
 
 // What a core that takes no requests says about itself (GET /readyz).
@@ -39,13 +43,19 @@ type Core struct {
 	ID, Version string
 	// Schema is the last migration the core knows.
 	Schema int64
-	Pool   *pgxpool.Pool
-	Log    *slog.Logger
+	// Pool is of the core alone: were it the one of the steps, a core with every connection at work would look lost.
+	Pool *pgxpool.Pool
+	// Spare writes a beat Pool could not: a server out of connections lets no new one in, while those of the steps
+	// go on. Nil – none.
+	Spare *pgxpool.Pool
+	Log   *slog.Logger
 
 	writes  sync.WaitGroup // what may still write the row
 	mu      sync.Mutex
 	running func() int // nil while the core starts
 	until   time.Time  // when the core stops waiting for its work; zero while it takes work
+	// since is when the beats began to come without a gap, last is the last one written
+	since, last time.Time
 }
 
 // Count says how much work the core has begun and not finished, from now on.
@@ -99,9 +109,73 @@ func (c *Core) Why() string {
 }
 
 func (c *Core) write(ctx context.Context) {
-	if err := c.put(tenant.System(ctx, tenant.Installation), c.Pool); err != nil && ctx.Err() == nil {
-		c.Log.Warn("the row of this core not written", "err", err)
+	ctx = tenant.System(ctx, tenant.Installation)
+	err := c.put(ctx, c.Pool)
+	if err != nil && c.Spare != nil {
+		err = c.put(ctx, c.Spare)
 	}
+	if err != nil && ctx.Err() == nil {
+		c.Log.Warn("the row of this core not written", "err", err)
+	} else if err == nil {
+		c.beaten(time.Now())
+	}
+}
+
+// beaten remembers a written beat; one after a gap starts the count again.
+func (c *Core) beaten(at time.Time) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.last.IsZero() || at.Sub(c.last) > maxGap {
+		c.since = at
+	}
+	c.last = at
+}
+
+// steady says the core may judge others: its own beats came for LostAfter without a gap. After an outage of the
+// database, or awake after a long sleep, it would take everybody for lost.
+func (c *Core) steady(now time.Time) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.last.IsZero() && now.Sub(c.last) <= maxGap && now.Sub(c.since) >= LostAfter
+}
+
+// Watch looks for lost cores until ctx ends: take gets those whose work may be taken over, awake is called instead
+// while the core may have been silent itself.
+func (c *Core) Watch(ctx context.Context, take func(ctx context.Context, lost []string), awake func(ctx context.Context)) {
+	t := time.NewTicker(watchEvery)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		if !c.steady(time.Now()) {
+			awake(ctx)
+			continue
+		}
+		lost, err := c.Lost(ctx)
+		if err != nil {
+			if ctx.Err() == nil {
+				c.Log.Warn("lost cores not read", "err", err)
+			}
+			continue
+		}
+		take(ctx, lost)
+	}
+}
+
+// Lost are the cores silent for LostAfter that let go of a step another one took. A core of a release that does not
+// is left alone: it may be alive and make a change a second time.
+func (c *Core) Lost(ctx context.Context) ([]string, error) {
+	ctx, cancel := context.WithTimeout(tenant.System(ctx, tenant.Installation), writeTimeout)
+	defer cancel()
+	rows, err := c.Pool.Query(ctx, `SELECT id FROM core_replicas WHERE hands_over AND id <> $1 AND seen_at < now() - $2 * interval '1 second' ORDER BY seen_at`,
+		c.ID, LostAfter.Seconds())
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 func (c *Core) put(ctx context.Context, db interface {
@@ -122,18 +196,20 @@ func (c *Core) put(ctx context.Context, db interface {
 	ctx, cancel := context.WithTimeout(ctx, writeTimeout)
 	defer cancel()
 	_, err := db.Exec(ctx, `
-		INSERT INTO core_replicas (id, host, version, schema, state, running, drain_until) VALUES ($1, $2, $3, $4, $5, $6, $7)
+		INSERT INTO core_replicas (id, host, version, schema, state, running, drain_until, hands_over) VALUES ($1, $2, $3, $4, $5, $6, $7, true)
 		ON CONFLICT (id) DO UPDATE SET state = $5, running = $6, drain_until = $7, seen_at = now()`,
 		c.ID, host, c.Version, c.Schema, state, running, until)
 	return err
 }
 
-// Leave deletes the row: the core has ended, and so has the context of Keep.
+// Leave deletes the row: the core has ended, and so has the context of Keep. With a job the queue still counts as its
+// own the row stays and grows old: that is how the others learn to take the job over.
 func (c *Core) Leave() {
 	c.writes.Wait()
 	ctx, cancel := context.WithTimeout(tenant.System(context.Background(), tenant.Installation), writeTimeout)
 	defer cancel()
-	if _, err := c.Pool.Exec(ctx, `DELETE FROM core_replicas WHERE id = $1`, c.ID); err != nil {
+	if _, err := c.Pool.Exec(ctx, `DELETE FROM core_replicas WHERE id = $1
+		AND NOT EXISTS (SELECT 1 FROM river_job WHERE state = 'running' AND attempted_by[cardinality(attempted_by)] = $1)`, c.ID); err != nil {
 		c.Log.Warn("the row of this core not deleted", "err", err)
 	}
 }

@@ -42,7 +42,7 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | `CHARTER_SCHEDULE_TZ` | UTC | the time zone of schedules without `CRON_TZ` |
 | `CHARTER_BUILDER` | none | `<agent>/<connection>`: the agent that writes agents |
 
-`CHARTER_STEP_TIMEOUT` covers the job of the step and, a minute less, a tool call (`call_timeout` of a server). Another core picks up the step of a core that died after that time plus 5 minutes.
+`CHARTER_STEP_TIMEOUT` covers the job of the step and, a minute less, a tool call (`call_timeout` of a server). The step of a core that died does not wait for it: [another one takes it over](/updates/#when-a-core-is-lost).
 
 ### Steps at once
 
@@ -50,9 +50,9 @@ A step waits for the model most of its time, and it holds its place while it wai
 
 | `CHARTER_WORKERS` | Memory of the core | Connections to PostgreSQL |
 |---|---|---|
-| `20` | 60 MB | 25 |
-| `100` | 100 MB | 40 |
-| `500` | 290 MB | 80 |
+| `20` | 60 MB | 32 |
+| `100` | 100 MB | 41 |
+| `500` | 280 MB | 81 |
 
 These are the peaks of one measurement with events of 30 KB and answers of 8 KB. Large files and long conversations take more memory, so leave room for them.
 
