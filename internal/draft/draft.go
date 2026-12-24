@@ -152,9 +152,10 @@ func Changes(base, files []File) ([]File, error) {
 }
 
 // Rebase carries the changes made on base over to current. A file only the draft changed stays; one only
-// current changed is current's; the same change on both sides goes. The paths both changed otherwise are
-// conflicts: their changes stay and a person or the agent that writes them decides. The number of the
-// version alone is no change of agent.yml: the core numbers versions itself.
+// current changed is current's; the same change on both sides goes. A text both changed in different places
+// has both changes. The paths they changed otherwise are conflicts: the changes of the draft stay and a person
+// or the agent that writes them decides. The number of the version alone is no change of agent.yml: the core
+// numbers versions itself.
 func Rebase(base, current, changes []File) (kept []File, conflicts []string, err error) {
 	b, err := index(base)
 	if err != nil {
@@ -175,10 +176,18 @@ func Rebase(base, current, changes []File) (kept []File, conflicts []string, err
 		if f.Deleted && !hadC || !f.Deleted && hadC && Same(f.Path, now.Content, f.Content) {
 			continue // current is there already
 		}
-		kept = append(kept, f)
 		if hadB != hadC || hadB && !Same(f.Path, was.Content, now.Content) {
-			conflicts = append(conflicts, f.Path)
+			text, ok := "", false
+			if hadB && hadC && !f.Deleted {
+				text, ok = merge(f.Path, was.Content, now.Content, f.Content)
+			}
+			if ok {
+				f.Content = text
+			} else {
+				conflicts = append(conflicts, f.Path)
+			}
 		}
+		kept = append(kept, f)
 	}
 	return kept, conflicts, nil
 }

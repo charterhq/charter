@@ -20,6 +20,11 @@ export function Changes({ d, work, wide }: { d: Draft; work: AgentDraft; wide: b
   useEffect(() => {
     if (only) setOpen(only);
   }, [only]);
+  // a move to a newer version met a conflict: what is to be decided opens
+  const conflict = work.conflicts[0];
+  useEffect(() => {
+    if (conflict) setOpen(conflict);
+  }, [conflict]);
   const tries = work.files.length > 0 && !work.problems.length && !work.conflicts.length && !d.stage;
   const trials = useTrials(d.id, tries, String(d.rev));
   if (!work.files.length)
@@ -116,6 +121,8 @@ function FileChange({ object, rev, base, f, conflict, closed, open, onToggle }: 
       {conflict && (
         <div className="border-t bg-warning/10 px-3.5 py-2.5">
           <p className="text-small">{c.conflict}</p>
+          {/* the place is kept while the file is read */}
+          <p className="mt-0.5 min-h-[1lh] text-small text-muted-foreground">{c.loses(plus, minus)}</p>
           <div className="mt-2 flex justify-end gap-2">
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(takeSide(f.path, "base"))}>
             {c.theirs}

@@ -212,9 +212,19 @@ func (e *Engine) place(ctx context.Context, o objectRow, w draftWork, y *integra
 	if e.pkgs == nil {
 		return nil, nil, ErrPublishOff
 	}
-	stored, err := e.pkgs.Compiled(ctx, files, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount, Base: w.link.Base, BaseAgent: w.link.Agent, BaseFiles: w.base}, false)
+	pub := Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount, Base: w.link.Base, BaseAgent: w.link.Agent, BaseFiles: w.base}
+	stored, err := e.pkgs.Compiled(ctx, files, pub, false)
 	if err != nil {
-		return nil, nil, invalidDraft(err)
+		// agent.yml may have lost what a scenario still uses: with the wish in it the draft may load again
+		mended, derr := draft.Declare(files, y.Name, wish.Functions)
+		if derr != nil || len(wish.Functions) == 0 {
+			return nil, nil, invalidDraft(err)
+		}
+		again, merr := e.pkgs.Compiled(ctx, mended, pub, false)
+		if merr != nil {
+			return nil, nil, invalidDraft(err)
+		}
+		stored = again
 	}
 	var p struct {
 		Scenarios map[string]Scenario `json:"scenarios"`

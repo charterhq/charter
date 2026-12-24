@@ -68,6 +68,18 @@ func connectEnvWith(t *testing.T, fix func(path, content string) string, model *
 	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
+	e.publishTriage(t, "1.0.0", fix)
+	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "builder", "platform", audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return e, id
+}
+
+// publishTriage applies a version of the example ticket-triage as an agent of alice.
+func (e systemEnv) publishTriage(t *testing.T, version string, fix func(path, content string) string) {
+	t.Helper()
+	ctx := tenant.Background()
 	dir := fstest.MapFS{}
 	src := os.DirFS("../../examples/ticket-triage")
 	if err := fs.WalkDir(src, ".", func(p string, d fs.DirEntry, err error) error {
@@ -89,16 +101,11 @@ func connectEnvWith(t *testing.T, fix func(path, content string) string, model *
 		t.Fatalf("%v %v", problems, err)
 	}
 	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		_, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: "ticket-triage", Team: "support", OwnerID: e.alice}, "1.0.0", "", l.Source, l.Stored, registry.Origin{Files: l.Files, PublishedBy: "alice"})
+		_, err := registry.ApplySourceTx(ctx, tx, registry.Agent{Name: "ticket-triage", Team: "support", OwnerID: e.alice}, version, "", l.Source, l.Stored, registry.Origin{Files: l.Files, PublishedBy: "alice"})
 		return err
 	}); err != nil {
 		t.Fatal(err)
 	}
-	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "builder", "platform", audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return e, id
 }
 
 func (e systemEnv) draftOf(t *testing.T, id string) run.AgentDraft {
@@ -171,6 +178,62 @@ func TestConnectToDraft(t *testing.T) {
 	}
 	if n := e.one(t, `SELECT count(*)::text FROM runs`); n != "0" {
 		t.Errorf("%s runs on the way", n)
+	}
+}
+
+// The agent goes live in its settings while its draft has a system: the move to the new version keeps both. A
+// declaration lost by hand is written again by the card, though the draft does not load without it.
+func TestConnectSurvivesNewVersion(t *testing.T) {
+	const agentFile, scenarioFile = "agent.yml", "scenarios/classify/scenario.yml"
+	e, id := connectEnv(t, nil)
+	ctx := tenant.Background()
+	alice := audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}
+	at := "ticket-triage/systems/tracker"
+	connect := func(functions string, choices map[string]any) {
+		t.Helper()
+		q := "?object=" + id + "&functions=" + functions
+		code, v, raw := e.do(t, "GET", at+q, "alice", nil)
+		if code == 200 && v.Digest == "" {
+			code, v, raw = e.do(t, "PUT", at+q, "alice", key(annaKey))
+		}
+		if code != 200 {
+			t.Fatalf("the card: %d %s", code, raw)
+		}
+		if code, _, raw := e.do(t, "POST", at+"/consent"+q, "alice", map[string]any{"digest": v.Digest, "functions": choices}); code != 200 {
+			t.Fatalf("the word: %d %s", code, raw)
+		}
+	}
+	has := func(path, text string) bool {
+		t.Helper()
+		f, err := e.s.Engine.GetDraftFile(ctx, id, path)
+		if err != nil || f.Draft == nil {
+			t.Fatalf("%s: %+v %v", path, f, err)
+		}
+		return strings.Contains(*f.Draft, text)
+	}
+	both := map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval", "when": "When the category is certain"}}
+	connect("get_issue,assign_issue", both)
+
+	e.publishTriage(t, "1.0.1", func(p, c string) string {
+		if p == agentFile {
+			return strings.Replace(strings.Replace(c, "version: 1.0.0", "version: 1.0.1", 1), "status: shadow", "status: active", 1)
+		}
+		return c
+	})
+	d, err := e.s.Engine.RebaseDraft(ctx, id, alice)
+	if err != nil || d.Stale || len(d.Conflicts) != 0 || len(d.Problems) != 0 || len(d.Files) != 3 {
+		t.Fatalf("moved: %+v %v", d, err)
+	}
+	if !has(agentFile, "status: active") || !has(agentFile, "assign_issue") {
+		t.Fatal("agent.yml lost a side")
+	}
+
+	if d, err = e.s.Engine.ResetDraft(ctx, id, agentFile, alice); err != nil || len(d.Problems) == 0 {
+		t.Fatalf("the draft without the declaration loads: %+v %v", d, err)
+	}
+	connect("get_issue,assign_issue", both)
+	if d = e.draftOf(t, id); len(d.Problems) != 0 || !has(agentFile, "get_issue") || !has(scenarioFile, "tracker.assign_issue") {
+		t.Fatalf("mended: %+v", d)
 	}
 }
 

@@ -2,6 +2,7 @@ package draft
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 )
@@ -93,6 +94,62 @@ func TestRebase(t *testing.T) {
 		kept, conflicts, err := Rebase(base, c.current, c.changes)
 		if err != nil || show(kept) != c.kept || fmt.Sprint(conflicts) != c.conflicts {
 			t.Errorf("%s: kept %q, conflicts %v, %v", c.name, show(kept), conflicts, err)
+		}
+	}
+}
+
+// Both sides changed one file in different places: neither change is lost and nobody is asked. An agent went live
+// in its settings while the draft got a function of a system.
+func TestRebaseMerges(t *testing.T) {
+	text := func(version, status, functions, more string) string {
+		return "metadata:\n  name: a\n  version: " + version + "\n  status: " + status + "\nspec:\n  persona: persona.md\n  tools:\n    - {ref: jira, functions: [" + functions + "]}\n" + more
+	}
+	at := AgentFile
+	for _, c := range []struct {
+		name, path, base, current, mine string
+		want                            string // "" – a conflict, the draft keeps its own
+	}{
+		{"other lines", at, text("0.1.3", "shadow", "get", ""), text("0.1.4", "active", "get", ""), text("0.1.3", "shadow", "get, search", ""), text("0.1.4", "active", "get, search", "")},
+		{"one line", at, text("0.1.3", "shadow", "get", ""), text("0.1.4", "shadow", "get, assign", ""), text("0.1.3", "shadow", "get, search", ""), ""},
+		{"lines side by side", "a.md", "1\n2\n3\n", "one\n2\n3\n", "1\ntwo\n3\n", ""},
+		{"a line between them", "a.md", "1\n2\n3\n", "one\n2\n3\n", "1\n2\nthree\n", "one\n2\nthree\n"},
+		{"added and taken away", "a.md", "1\n2\n3\n4\n5\n", "0\n1\n2\n3\n4\n5\n", "1\n2\n3\n4\n", "0\n1\n2\n3\n4\n"},
+		{"added in one place", "a.md", "1\n2\n", "1\nx\n2\n", "1\ny\n2\n", ""},
+		{"one change on both sides and one of each", "a.md", "1\n2\n3\n4\n5\n", "one\n2\n3\n4\nfive\n", "one\n2\nthree\n4\n5\n", "one\n2\nthree\n4\nfive\n"},
+		{"no end of the last line", "a.md", "1\n2\n3", "one\n2\n3", "1\n2\nthree", "one\n2\nthree"},
+		{"a key both added", at, text("0.1.3", "shadow", "get", ""), text("0.1.4", "shadow", "get", "x: 1\n"), "x: 2\n" + text("0.1.3", "shadow", "get", ""), ""},
+		{"not a text", "a.bin", "1\n2\n\xff\n", "one\n2\n\xff\n", "1\n2\n\xfe\n", ""},
+	} {
+		kept, conflicts, err := Rebase([]File{f(c.path, c.base)}, []File{f(c.path, c.current)}, []File{f(c.path, c.mine)})
+		want, open := c.want, 0
+		if want == "" {
+			want, open = c.mine, 1
+		}
+		if err != nil || len(conflicts) != open || show(kept) != c.path+"="+want {
+			t.Errorf("%s: kept %q, conflicts %v, %v", c.name, show(kept), conflicts, err)
+		}
+	}
+}
+
+// Where one side alone changed a text, the merge is that side, whatever the change.
+func TestMergeOneSide(t *testing.T) {
+	r := rand.New(rand.NewPCG(1, 2))
+	text := func() string {
+		var b strings.Builder
+		for range r.IntN(8) {
+			b.WriteString(string(rune('a'+r.IntN(3))) + "\n")
+		}
+		if r.IntN(3) == 0 {
+			b.WriteString("end")
+		}
+		return b.String()
+	}
+	for range 5000 {
+		base, x := text(), text()
+		for _, sides := range [][2]string{{x, base}, {base, x}, {x, x}} {
+			if got, ok := merge("a.md", base, sides[0], sides[1]); !ok || got != x {
+				t.Fatalf("%q, %q: %q %v", base, sides, got, ok)
+			}
 		}
 	}
 }

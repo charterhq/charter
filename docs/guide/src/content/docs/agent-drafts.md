@@ -42,7 +42,7 @@ An input and an output are up to 8 KiB each. Only the person of the talk may quo
 | `stale` | a version came after the base |
 | `next_version` | the number a publication gets |
 | `files` | the changed files: `path`, and `status` A (added), M (modified) or D (deleted) |
-| `conflicts` | files both sides changed, not decided yet |
+| `conflicts` | files both sides changed in the same or neighboring lines, not decided yet |
 | `problems` | what keeps the package from loading |
 
 The core numbers the next version itself: the first free patch, or the number in `agent.yml` when it is above every version.
@@ -139,7 +139,7 @@ checks:
 | `POST /v1/agents/{name}/draft` | 201 a new draft, 200 the one there is |
 | `GET /v1/objects/{id}/draft` | what the draft changes |
 | `GET /v1/objects/{id}/draft/files?path=` | the text on both sides, `base` and `draft`. A binary file has `binary` and no text |
-| `POST /v1/objects/{id}/draft/rebase` | moves the changes to the current version. What both sides changed is in `conflicts` |
+| `POST /v1/objects/{id}/draft/rebase` | moves the changes to the current version. Changes of one text in different places are put together, the others are in `conflicts` |
 | `POST /v1/objects/{id}/draft/resolve` | `{"path", "take": "draft"}` or `{"path", "take": "base"}` decides a conflict |
 | `POST /v1/objects/{id}/draft/reset` | `{"path"}` forgets the change of a file. Without it all changes are forgotten |
 

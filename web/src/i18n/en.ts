@@ -1439,7 +1439,9 @@ export const en = {
       stale: (v: string) => `Version ${v} came out after this draft was opened`,
       move: "Move the changes to it",
       decide: (n: number) => (n === 1 ? "Decide the conflict first" : `Decide the conflicts first: ${n}`),
-      conflict: "The new version changed this file too",
+      conflict: "The new version changed the same place of this file",
+      loses: (plus: number, minus: number) =>
+        [plus && `"Take the new one" drops the lines with + (${plus}).`, minus && `"Keep mine" drops the lines with − (${minus}).`].filter(Boolean).join(" "),
       mine: "Keep mine",
       theirs: "Take the new one",
       forget: (p: string) => `Undo the change of ${p}`,

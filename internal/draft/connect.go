@@ -120,6 +120,24 @@ func Connect(files []File, c Connection) ([]File, error) {
 	return out, nil
 }
 
+// Declare names functions of a system in agent.yml alone and leaves the scenarios as they are. The files come
+// back whole.
+func Declare(files []File, system string, functions []string) ([]File, error) {
+	out := slices.Clone(files)
+	for i, f := range out {
+		if f.Path != AgentFile || f.Deleted {
+			continue
+		}
+		text, err := declare(f.Content, system, functions)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", AgentFile, err)
+		}
+		out[i] = File{Path: f.Path, Content: text, Base: f.Base && text == f.Content}
+		return out, nil
+	}
+	return nil, fmt.Errorf("the package has no %s", AgentFile)
+}
+
 // declare names the system with its functions among the tools of the agent.
 func declare(content, system string, functions []string) (string, error) {
 	values, _, err := decode(content)

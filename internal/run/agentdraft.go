@@ -261,12 +261,18 @@ func (e *Engine) linkPublished(ctx context.Context, tx pgx.Tx, objectID uuid.UUI
 	if o, err = e.loadObject(ctx, tx, objectID.String(), true); err != nil {
 		return err
 	}
-	return e.keepChanges(ctx, tx, o, files, by)
+	return e.keepChanges(ctx, tx, o, files, nil, by)
 }
 
-// keepChanges leaves in the state of a draft only what differs from files, the files of its base.
-func (e *Engine) keepChanges(ctx context.Context, tx pgx.Tx, o objectRow, base []PublishFile, by string) error {
-	have := map[string]string{}
+// keepChanges leaves in the state of a draft only what differs from files, the files of its base. moved are the
+// changes as they are over that base, for a text both sides changed.
+func (e *Engine) keepChanges(ctx context.Context, tx pgx.Tx, o objectRow, base, moved []PublishFile, by string) error {
+	have, now := map[string]string{}, map[string]string{}
+	for _, f := range moved {
+		if !f.Deleted {
+			now[f.Path] = f.Content
+		}
+	}
 	for _, f := range base {
 		have[f.Path] = f.Content
 	}
@@ -280,6 +286,11 @@ func (e *Engine) keepChanges(ctx context.Context, tx pgx.Tx, o objectRow, base [
 			f := fileOf(it)
 			name, err := draft.Clean(f.Path)
 			was, there := have[name]
+			if text, ok := now[name]; ok && err == nil && !f.Deleted && text != f.Content {
+				it = maps.Clone(it)
+				it["content"], f.Content = text, text
+				changed = append(changed, field.Name+"/"+fmt.Sprint(it["id"]))
+			}
 			if err == nil && (f.Deleted && !there || !f.Deleted && there && draft.Same(name, was, f.Content)) {
 				changed = append(changed, field.Name+"/"+fmt.Sprint(it["id"]))
 				continue
@@ -550,7 +561,7 @@ func (e *Engine) adoptFiles(ctx context.Context, tx pgx.Tx, o objectRow, base []
 		}
 		break // the first collection of files takes them
 	}
-	return e.keepChanges(ctx, tx, o, base, by)
+	return e.keepChanges(ctx, tx, o, base, nil, by)
 }
 
 // dropChanges takes changes of files out of the state: of the paths named, of all without them.
@@ -781,8 +792,8 @@ func (e *Engine) changeDraft(ctx context.Context, objectID string, f func(tx pgx
 	return e.GetAgentDraft(ctx, objectID)
 }
 
-// RebaseDraft moves the changes of a draft to the current version. What both changed waits for a decision
-// by file; the rest goes over as it is.
+// RebaseDraft moves the changes of a draft to the current version. Changes of one text in different places are
+// put together; what cannot be waits for a decision by file, the rest goes over as it is.
 func (e *Engine) RebaseDraft(ctx context.Context, objectID string, who audit.Actor) (AgentDraft, error) {
 	return e.changeDraft(ctx, objectID, func(tx pgx.Tx, o objectRow, w draftWork) error {
 		cur, err := currentOf(ctx, tx, w.link.Agent)
@@ -813,7 +824,7 @@ func (e *Engine) RebaseDraft(ctx context.Context, objectID string, who audit.Act
 		if _, err := tx.Exec(ctx, `UPDATE agent_drafts SET base_version_id = $2, conflicts = $3 WHERE object_id = $1`, o.ID, cur.ID, open); err != nil {
 			return err
 		}
-		if err := e.keepChanges(ctx, tx, o, now, who.Name); err != nil {
+		if err := e.keepChanges(ctx, tx, o, now, kept, who.Name); err != nil {
 			return err
 		}
 		if err := e.supersedeTransitions(ctx, tx, o.ID); err != nil {
