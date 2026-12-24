@@ -53,6 +53,7 @@ var allowed = map[string][]string{
 	"Infra": {
 		"internal/db/db.go",           // Ping at open, the checks and grants of migrations
 		"internal/db/enter.go",        // the lock of the schema and the row of a core that starts
+		"internal/db/link.go",         // the look whether the database is there
 		"internal/api/api.go",         // /readyz pings the pool
 		"internal/api/events.go",      // LISTEN of the events of objects
 		"internal/scripts/service.go", // LISTEN of the calls of scripts

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -107,8 +108,9 @@ func posted(channelType string, p wsPost) string {
 }
 
 type fakeInbox struct {
-	mu  sync.Mutex
-	got []driver.Incoming
+	mu   sync.Mutex
+	got  []driver.Incoming
+	away int // how many times the core cannot take a message
 }
 
 func (i *fakeInbox) Listeners(context.Context) ([]driver.Listener, error) {
@@ -124,8 +126,12 @@ func (i *fakeInbox) Converse(_ context.Context, m driver.Incoming) (string, bool
 		return "", m.MessageID == "p8b", driver.ErrForbidden // another core heard p8b first and told them
 	}
 	i.mu.Lock()
+	defer i.mu.Unlock()
+	if i.away > 0 {
+		i.away--
+		return "", false, fmt.Errorf("%w: no database", driver.ErrAway)
+	}
 	i.got = append(i.got, m)
-	i.mu.Unlock()
 	return "run-" + m.MessageID, false, nil
 }
 
@@ -213,6 +219,35 @@ func TestReceive(t *testing.T) {
 	waitUntil(t, "reconnect", func() bool { f.mu.Lock(); defer f.mu.Unlock(); return f.dials >= 2 })
 	f.events <- posted("O", wsPost{ID: "p9", UserID: "u-alice", ChannelID: "c1", Message: "@sre-manager снова"})
 	waitUntil(t, "after reconnect", func() bool { return inbox.count() == 6 })
+}
+
+// Messages that come while the core cannot take them wait for it in their order, and the socket stays: its pings are
+// answered meanwhile.
+func TestMessagesWaitForTheCore(t *testing.T) {
+	f := &fakeMM{events: make(chan string, 16), drop: make(chan struct{})}
+	srv := httptest.NewServer(f.handler(t))
+	defer srv.Close()
+	c := New(Config{URL: srv.URL, Token: "core-token", Bots: map[string]string{"sre-manager": "bot-token"}, PingInterval: 100 * time.Millisecond, RefreshInterval: time.Hour})
+	inbox := &fakeInbox{away: 1}
+	ctx, cancel := context.WithCancel(tenant.Background())
+	defer cancel()
+	go func() { _ = c.Receive(ctx, inbox) }()
+	for _, id := range []string{"p1", "p2", "p3"} {
+		f.events <- posted("O", wsPost{ID: id, UserID: "u-alice", ChannelID: "c1", Message: "@sre-manager " + id})
+	}
+	waitUntil(t, "the messages are taken", func() bool { return inbox.count() == 3 })
+	inbox.mu.Lock()
+	defer inbox.mu.Unlock()
+	for i, m := range inbox.got {
+		if want := []string{"p1", "p2", "p3"}[i]; m.MessageID != want {
+			t.Errorf("message %d is %s, want %s", i, m.MessageID, want)
+		}
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.dials != 1 {
+		t.Errorf("the socket was opened %d times", f.dials)
+	}
 }
 
 func TestPostAsAgentBot(t *testing.T) {

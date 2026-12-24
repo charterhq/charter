@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/outage"
 )
 
 // maxMessages is how many messages one answer posts: the main one, 48 parts of its thread and a last
@@ -140,11 +141,12 @@ func (e *Engine) postedMessages(ctx context.Context, r runRow) (map[int]postedMe
 // rememberMessage writes that the channel took message part, on its own and even when the attempt was
 // cut right after the post: a lost row is a message posted twice.
 func (e *Engine) rememberMessage(ctx context.Context, r runRow, part int, system, id string) error {
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
-	defer cancel()
-	_, err := e.pool.Exec(wctx, `
-		INSERT INTO run_messages (run_id, part, system, message_id) VALUES ($1, $2, $3, $4)
-		ON CONFLICT (run_id, part) DO NOTHING`, r.ID, part, system, id)
+	err := outage.Patiently(context.WithoutCancel(ctx), outage.Patience, stepWriteTimeout, func(ctx context.Context) error {
+		_, err := e.pool.Exec(ctx, `
+			INSERT INTO run_messages (run_id, part, system, message_id) VALUES ($1, $2, $3, $4)
+			ON CONFLICT (run_id, part) DO NOTHING`, r.ID, part, system, id)
+		return err
+	})
 	if err != nil {
 		return fmt.Errorf("remember the posted message: %w", err)
 	}

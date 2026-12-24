@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/tools"
 )
 
@@ -373,16 +374,29 @@ func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string
 	return snap.With(r.Systems).Systems[name], snap.Owners, nil
 }
 
+// keep writes what has happened outside, whatever became of the step, and waits for a database that is away.
+func (e *Engine) keep(ctx context.Context, write func(ctx context.Context) error) error {
+	return outage.Patiently(context.WithoutCancel(ctx), outage.Patience, finalWriteTimeout, write)
+}
+
+// uncall says a draft was not called after all: nothing left the core.
+func (e *Engine) uncall(ctx context.Context, draft uuid.UUID) error {
+	return e.keep(ctx, func(ctx context.Context) error {
+		_, err := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, draft)
+		return err
+	})
+}
+
 // unmark takes back the mark of a change that never left.
 func (e *Engine) unmark(ctx context.Context, d draftRow) error {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
-	defer cancel()
-	return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1`, d.ID, ChangeNotSent); err != nil {
+	return e.keep(ctx, func(ctx context.Context) error {
+		return pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(ctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1`, d.ID, ChangeNotSent); err != nil {
+				return err
+			}
+			_, err := tx.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID)
 			return err
-		}
-		_, err := tx.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID)
-		return err
+		})
 	})
 }
 
@@ -394,9 +408,10 @@ func (e *Engine) unknownChange(ctx context.Context, r runRow, d draftRow, why st
 
 // settle keeps what became of a change that left and is not done for sure.
 func (e *Engine) settle(ctx context.Context, r runRow, d draftRow, outcome string) {
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
-	defer cancel()
-	if _, err := e.pool.Exec(wctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1 AND outcome = ''`, d.ID, outcome); err != nil {
+	if err := e.keep(ctx, func(ctx context.Context) error {
+		_, err := e.pool.Exec(ctx, `UPDATE tool_changes SET outcome = $2, finished_at = now() WHERE draft_id = $1 AND outcome = ''`, d.ID, outcome)
+		return err
+	}); err != nil {
 		e.log.Warn("the outcome of a change not kept", "run_id", r.ID, "err", err)
 	}
 	e.changeEvent(ctx, r, d.Bound, d, outcome)

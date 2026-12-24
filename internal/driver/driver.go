@@ -592,6 +592,9 @@ type Listener struct {
 	Places []string
 }
 
+// ErrAway means the core cannot take the message now and will be able to: the driver keeps it and gives it again.
+var ErrAway = errors.New("the core cannot take the message now")
+
 // ErrForbidden means the author may not talk to the agent through this connection.
 var ErrForbidden = errors.New("author may not talk to the agent through this connection")
 

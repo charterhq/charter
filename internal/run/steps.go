@@ -17,6 +17,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/schema"
 	"github.com/charterhq/charter/internal/tenant"
@@ -326,54 +327,68 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 		sw.warnUnflushed()
 		return nil
 	}
-	// the step is done: what it came to is written, also when the time of the core is over at this moment
-	ctx, written := driver.Finish(ctx, finalWriteTimeout)
-	defer written()
-	if ctx.Err() != nil {
-		// the step limit ended the job's context: the outcome is still written, or River would repeat
-		var cancel context.CancelFunc
-		ctx, cancel = context.WithTimeout(context.WithoutCancel(ctx), finalWriteTimeout)
-		defer cancel()
-	}
-	tx, err := e.pool.Begin(ctx)
-	if err != nil {
+	// the step is done: what it came to is written, also when the time of the core is over at this moment. While the
+	// database is away it is kept here: done again, the step would ask the model again, or not know of its change
+	ctx = context.WithoutCancel(ctx)
+	kept, settled, tries := sw.counts(), false, 0
+	err = outage.Patiently(ctx, outage.Patience, finalWriteTimeout, func(ctx context.Context) error {
+		sw.setCounts(kept)
+		tries++
+		var err error
+		settled, err = e.settleStep(ctx, r, sw, out, started, job.Attempt)
 		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if r.State == Approving && out.status == StatusFailed {
-		if err := closeFailedWait(ctx, tx, r.ID); err != nil { // before the rows of the journal, as an answer takes them
-			return err
+	})
+	if err == nil && !settled && tries > 1 {
+		// an attempt before may have gone through, and only its answer was lost
+		if qerr := e.pool.QueryRow(ctx, `SELECT outcome = $3 FROM run_steps WHERE run_id = $1 AND seq = $2`, r.ID, r.StageSeq, string(out.next)).Scan(&settled); qerr != nil {
+			settled = false
 		}
 	}
-	if err := own(ctx, tx, r); errors.Is(err, errTaken) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if out.apply != nil {
-		if err := out.apply(ctx, tx); err != nil {
-			return err
-		}
-	}
-	if out.usage != nil {
-		if err := e.reconcile(ctx, tx, r, sw, out.usage.usage, out.usage.err); err != nil {
-			return err
-		}
-	}
-	if err := sw.flush(ctx, tx); err != nil {
-		return err
-	}
-	if err := e.transition(ctx, tx, r.ID, r.State, out.next, out.status, out.errText, started, job.Attempt); err != nil {
-		if errors.Is(err, errStale) {
-			return nil
-		}
-		return err
-	}
-	if err := tx.Commit(ctx); err != nil {
+	if err != nil || !settled {
 		return err
 	}
 	e.countRun(ctx, r, out.next)
 	return nil
+}
+
+// settleStep writes what a step came to and moves the run on, in one transaction. false – the step is not of this
+// core any more, the run was stopped, or an earlier attempt to write it went through and only its answer was lost.
+func (e *Engine) settleStep(ctx context.Context, r runRow, sw *stepWriter, out outcome, started time.Time, attempt int) (bool, error) {
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if r.State == Approving && out.status == StatusFailed {
+		if err := closeFailedWait(ctx, tx, r.ID); err != nil { // before the rows of the journal, as an answer takes them
+			return false, err
+		}
+	}
+	if err := own(ctx, tx, r); errors.Is(err, errTaken) {
+		return false, nil
+	} else if err != nil {
+		return false, err
+	}
+	if out.apply != nil {
+		if err := out.apply(ctx, tx); err != nil {
+			return false, err
+		}
+	}
+	if out.usage != nil {
+		if err := e.reconcile(ctx, tx, r, sw, out.usage.usage, out.usage.err); err != nil {
+			return false, err
+		}
+	}
+	if err := sw.flush(ctx, tx); err != nil {
+		return false, err
+	}
+	if err := e.transition(ctx, tx, r.ID, r.State, out.next, out.status, out.errText, started, attempt); err != nil {
+		if errors.Is(err, errStale) {
+			return false, nil
+		}
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 // countRun tells the metrics that run r began or ended with the step that is written now.
@@ -1216,9 +1231,11 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 
 // asked leaves the run to people and remembers that they were asked, also when the attempt was cut right after.
 func (e *Engine) asked(ctx context.Context, wait uuid.UUID) outcome {
-	wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stepWriteTimeout)
-	defer cancel()
-	if _, err := e.pool.Exec(wctx, `UPDATE waits SET asked_at = now() WHERE id = $1`, wait); err != nil {
+	err := outage.Patiently(context.WithoutCancel(ctx), outage.Patience, stepWriteTimeout, func(ctx context.Context) error {
+		_, err := e.pool.Exec(ctx, `UPDATE waits SET asked_at = now() WHERE id = $1`, wait)
+		return err
+	})
+	if err != nil {
 		// the step ends all the same: done again for the mark alone, it would ask people twice
 		e.log.Warn("that people were asked is not remembered", "wait", wait, "err", err)
 	}
@@ -1305,7 +1322,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepOK, "", time.Time{}, string(res))
 	case errors.Is(err, driver.ErrDenied), errors.Is(err, driver.ErrNotConnected), errors.As(err, &nc):
 		// refused before anything left the core: final, the draft is not called
-		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
+		if uerr := e.uncall(ctx, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
 		out := outcome{next: Recording, status: StatusFailed, errText: "not done: " + err.Error()}
@@ -1313,7 +1330,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		return out, nil
 	case errors.Is(err, driver.ErrNotSent):
 		w.end(ctx, kindAction, "action", r.Scn.Action, stepFailed, err.Error(), time.Time{}, err.Error())
-		if _, uerr := e.pool.Exec(ctx, `UPDATE drafts SET called_at = NULL WHERE id = $1`, d.ID); uerr != nil {
+		if uerr := e.uncall(ctx, d.ID); uerr != nil {
 			return outcome{}, uerr
 		}
 		if errors.Is(err, driver.ErrKeyRefused) && r.JobAttempt >= 2 {

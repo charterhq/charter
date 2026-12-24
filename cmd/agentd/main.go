@@ -94,7 +94,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 	}
-	pool, err := db.Open(ctx, url, run.PoolSize(workers))
+	link := new(db.Link)
+	pool, err := link.Open(ctx, url, run.PoolSize(workers))
 	if err != nil {
 		return err
 	}
@@ -222,12 +223,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		go func() { errc <- srv.Serve(ln) }()
 		id := integration.ReplicaID() // one name of this core wherever it writes one
 		// the beat has a connection of its own, and what looks after the cores two: the steps may hold every other one
-		beats, err := db.OpenSmall(ctx, url, 1)
+		beats, err := link.OpenSmall(ctx, url, 1)
 		if err != nil {
 			return err
 		}
 		defer beats.Close()
-		care, err := db.OpenSmall(ctx, url, 2)
+		care, err := link.OpenSmall(ctx, url, 2)
 		if err != nil {
 			return err
 		}
@@ -395,7 +396,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 				callbacks = append(callbacks, cb)
 			}
 		}
-		journalPool, err := db.OpenJournal(ctx, url)
+		journalPool, err := link.OpenJournal(ctx, url)
 		if err != nil {
 			return err
 		}
@@ -446,6 +447,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		core.Count(func() int { return eng.Running() + apiSrv.Evals() })
 		apiSrv.Leaving, apiSrv.Probe = core.Why, care
+		looks, err := link.OpenSmall(ctx, url, 1)
+		if err != nil {
+			return err
+		}
+		defer looks.Close()
+		go link.Watch(ctx, looks, log)
 		go core.Watch(ctx, func(ctx context.Context, lost []string) {
 			n, err := eng.TakeOver(ctx, care, id, lost)
 			if err != nil && ctx.Err() == nil {
@@ -453,6 +460,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			}
 			if n > 0 {
 				log.Warn("the work of lost cores taken over", "cores", lost, "jobs", n)
+			}
+			if n, err = eng.TakeOrphans(ctx, care, id); err != nil && ctx.Err() == nil {
+				log.Warn("jobs nobody does not put back", "err", err)
+			} else if n > 0 {
+				log.Warn("jobs of this core nobody did are back in the queue", "jobs", n)
 			}
 		}, func(ctx context.Context) { eng.CutTaken(ctx, care) })
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout

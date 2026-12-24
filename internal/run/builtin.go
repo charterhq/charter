@@ -219,8 +219,10 @@ type Packages interface {
 	// Accesses are the states of the accesses to the integrations of a compiled package, by integration:
 	// no_access, needs_consent, refused, ok.
 	Accesses(ctx context.Context, agent string, owner uuid.UUID, stored json.RawMessage) (map[string]string, error)
-	// Publish writes the version in tx; the result is the answer of the action with its artifacts.
-	Publish(ctx context.Context, tx pgx.Tx, files []PublishFile, p Publication) (json.RawMessage, error)
+	// Ready fetches what the version takes from elsewhere and gives the publication itself: it writes the version in
+	// the transaction it gets and may be done again when that did not go through. Its result is the answer of the
+	// action with its artifacts.
+	Ready(ctx context.Context, files []PublishFile, p Publication) (func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error), error)
 }
 
 // ErrPublishOff means the installation has no publishing of packages from objects.
@@ -309,11 +311,18 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		return outcome{next: Recording, status: StatusFailed, errText: (&PublishError{Code: "name_taken",
 			Msg: "agent " + now.Agent + " appeared after the publication was confirmed: confirm it again"}).Error()}, nil
 	}
+	// the skills come from a git server: not in the transaction that keeps the step
+	publish, err := e.pkgs.Ready(ctx, files, pub)
+	if out, refused := publishRefused(err); refused {
+		return out, nil
+	} else if err != nil {
+		return outcome{}, err
+	}
 	w.start(ctx, kindAction, "action", ActionPublish, time.Time{}, fmt.Sprintf("%s %s, %d files", now.Agent, now.Version, len(files)))
 	sum, _ := json.Marshal(now)
 	w.end(ctx, kindAction, "action", ActionPublish, stepOK, "", time.Time{}, string(sum))
 	return outcome{next: Responding, apply: func(ctx context.Context, tx pgx.Tx) error {
-		res, err := e.pkgs.Publish(ctx, tx, files, pub)
+		res, err := publish(ctx, tx)
 		if err != nil {
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}

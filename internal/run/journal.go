@@ -395,6 +395,32 @@ func (w *stepWriter) flush(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
+// stepCounts are what flush writes and forgets: a transaction that did not go through needs them again.
+type stepCounts struct {
+	dropped, truncated int
+	truncCost          float64
+	warn               bool
+	threadCut          int
+}
+
+func (w *stepWriter) counts() stepCounts {
+	if w == nil {
+		return stepCounts{}
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return stepCounts{w.dropped, w.truncated, w.truncCost, w.warn, w.threadCut}
+}
+
+func (w *stepWriter) setCounts(c stepCounts) {
+	if w == nil {
+		return
+	}
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.dropped, w.truncated, w.truncCost, w.warn, w.threadCut = c.dropped, c.truncated, c.truncCost, c.warn, c.threadCut
+}
+
 // warnUnflushed reports what an attempt that ends without a transaction (a deferred turn) could not
 // record: there is nowhere to write it.
 func (w *stepWriter) warnUnflushed() {

@@ -55,7 +55,7 @@ func (e *Engine) TakeOver(ctx context.Context, pool *pgxpool.Pool, me string, lo
 	}
 	n := 0
 	for _, j := range jobs {
-		took, err := e.takeJob(ctx, pool, me, j)
+		took, err := e.takeJob(ctx, pool, me, "lost", j)
 		if err != nil {
 			if ctx.Err() != nil {
 				return n, err
@@ -72,9 +72,41 @@ func (e *Engine) TakeOver(ctx context.Context, pool *pgxpool.Pool, me string, lo
 	return n, nil
 }
 
+// TakeOrphans puts back into the queue the jobs it counts as of this core and nobody does: the answer to a fetch or
+// the word of an end got lost with a connection. Call it at intervals; a job counts after two looks.
+func (e *Engine) TakeOrphans(ctx context.Context, pool *pgxpool.Pool, me string) (int, error) {
+	rows, err := pool.Query(tenant.System(ctx, tenant.Work), `
+		SELECT id, kind, args, attempt, max_attempts, attempted_by[cardinality(attempted_by)] FROM river_job
+		WHERE state = 'running' AND attempted_by[cardinality(attempted_by)] = $1 ORDER BY id`, me)
+	if err != nil {
+		return 0, err
+	}
+	jobs, err := pgx.CollectRows(rows, pgx.RowToStructByPos[lostJob])
+	if err != nil {
+		return 0, err
+	}
+	held := map[int64]lostJob{}
+	ids := make([]int64, len(jobs))
+	for i, j := range jobs {
+		held[j.ID], ids[i] = j, j.ID
+	}
+	n := 0
+	for _, id := range e.begun.orphans(ids) {
+		took, err := e.takeJob(ctx, pool, me, "orphan", held[id])
+		if err != nil {
+			return n, err
+		}
+		if took {
+			n++
+		}
+	}
+	e.metrics.TakenOver(n)
+	return n, nil
+}
+
 // takeJob ends a job of a lost core and puts another with the same arguments and the attempts already spent into
 // the queue. The job itself does not go back: the lost core, awake again, would finish the work of the other one.
-func (e *Engine) takeJob(ctx context.Context, pool *pgxpool.Pool, me string, j lostJob) (bool, error) {
+func (e *Engine) takeJob(ctx context.Context, pool *pgxpool.Pool, me, why string, j lostJob) (bool, error) {
 	var in struct {
 		RunID uuid.UUID `json:"run_id"`
 		Org   uuid.UUID `json:"org"`
@@ -93,16 +125,16 @@ func (e *Engine) takeJob(ctx context.Context, pool *pgxpool.Pool, me string, j l
 	}
 	tag, err := tx.Exec(ctx, `
 		UPDATE river_job SET state = 'discarded', finalized_at = now(),
-		       errors = array_append(errors, jsonb_build_object('at', now(), 'attempt', attempt, 'error', 'the core was lost', 'trace', ''))
+		       errors = array_append(errors, jsonb_build_object('at', now(), 'attempt', attempt, 'error', $4::text, 'trace', ''))
 		WHERE id = (SELECT id FROM river_job WHERE id = $1 AND state = 'running' AND attempt = $2
-		            AND attempted_by[cardinality(attempted_by)] = $3 FOR UPDATE SKIP LOCKED)`, j.ID, j.Attempt, j.Core)
+		            AND attempted_by[cardinality(attempted_by)] = $3 FOR UPDATE SKIP LOCKED)`, j.ID, j.Attempt, j.Core, map[string]string{"lost": "the core was lost", "orphan": "the core lost the job"}[why])
 	if err != nil || tag.RowsAffected() == 0 {
 		return false, err
 	}
 	again := false
 	switch j.Kind {
 	case stepArgs{}.Kind():
-		if again, err = e.takeStep(ctx, tx, me, j, in.RunID); err != nil {
+		if again, err = e.takeStep(ctx, tx, me, why, j, in.RunID); err != nil {
 			return false, err
 		}
 	case webhookArgs{}.Kind(), deadlineArgs{}.Kind():
@@ -125,7 +157,7 @@ func (e *Engine) takeJob(ctx context.Context, pool *pgxpool.Pool, me string, j l
 }
 
 // takeStep closes the stage a lost core left open; again says the step is done once more.
-func (e *Engine) takeStep(ctx context.Context, tx pgx.Tx, me string, j lostJob, id uuid.UUID) (again bool, err error) {
+func (e *Engine) takeStep(ctx context.Context, tx pgx.Tx, me, why string, j lostJob, id uuid.UUID) (again bool, err error) {
 	// the order of an answer of people: its wait, then the rows of the journal. A transition on its way ends before,
 	// and then there is a later job
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM waits WHERE run_id = $1 AND state = 'open' FOR UPDATE`, id); err != nil {
@@ -173,7 +205,7 @@ func (e *Engine) takeStep(ctx context.Context, tx pgx.Tx, me string, j lostJob, 
 		return false, err
 	}
 	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventHandedOver, RunID: &id, StepSeq: stage, Agent: agent, Scenario: scenario,
-		Data: map[string]string{"reason": "lost", "state": string(state), "from": j.Core, "to": me}}); err != nil {
+		Data: map[string]string{"reason": why, "state": string(state), "from": j.Core, "to": me}}); err != nil {
 		return false, err
 	}
 	if j.Attempt >= j.Max {

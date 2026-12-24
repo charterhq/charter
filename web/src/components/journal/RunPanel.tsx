@@ -29,6 +29,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
   if (e.kind === "run.cancelled") return t.journal.event.cancelled(String(e.data.by ?? ""), String(e.data.reason ?? ""));
   if (e.kind === "run.failure_notice")
     return e.data.delivered ? t.journal.event.failureNotice : t.journal.event.failureNoticeLost(String(e.data.error ?? ""));
+  if (e.kind === "run.handed_over" && e.data.reason === "orphan") return t.journal.event.orphan;
   if (e.kind === "run.handed_over") return e.data.reason === "lost" ? t.journal.event.takenOver : t.journal.event.handedOver;
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;
   if (e.kind === "run.warning" && e.data.reason === "thread_truncated") return t.journal.event.threadCut(Number(e.data.parts));

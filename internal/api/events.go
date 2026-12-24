@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 )
@@ -179,7 +180,7 @@ func (s *Server) streamEvents(w http.ResponseWriter, r *http.Request,
 			if ctx.Err() == nil {
 				s.Log.Error("events", "of", id, "err", err)
 			}
-			return
+			return // the client comes back with the last event it has
 		}
 		if after+1 < oldest {
 			_, _ = fmt.Fprintf(w, "event: reset\ndata: {\"oldest\":%d}\n\n", oldest)
@@ -234,10 +235,13 @@ func (s *Server) stillVisible(r *http.Request, id string, visible func(ctx conte
 			return false
 		}
 		org := c.Org // the stream stays in its organization: a person no more its member sees nothing
-		if c, err = sessionLookup(ctx, s.Pool, s.OIDC, s.Log, ck.Value, &org, func(time.Duration) {}); err != nil || c.notMember {
+		if c, err = sessionLookup(ctx, s.Pool, s.OIDC, s.Log, ck.Value, &org, func(time.Duration) {}); outage.Down(err) {
+			return true // nobody can say now, and nothing can be read either: the next beat asks again
+		} else if err != nil || c.notMember {
 			return false
 		}
 		ctx = context.WithValue(ctx, ctxKey{}, c)
 	}
-	return visible(ctx, id) == nil
+	err := visible(ctx, id)
+	return err == nil || outage.Down(err)
 }

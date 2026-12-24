@@ -51,7 +51,7 @@ spec:
           livenessProbe: {httpGet: {path: /healthz, port: 8080}}
 ```
 
-Two cores take twice the connections to PostgreSQL: up to 38 each with the default [`CHARTER_WORKERS`](/settings/#steps-at-once). The default limit of the server is 100.
+Two cores take twice the connections to PostgreSQL: up to 39 each with the default [`CHARTER_WORKERS`](/settings/#steps-at-once). The default limit of the server is 100.
 
 ## Without a proxy
 
@@ -79,6 +79,28 @@ A core may end without a word: its host is off, or the process was killed. Anoth
 - A core that was only silent and comes back leaves the run alone. If it fell silent in the very moment of posting a message, that message may come twice.
 
 The journal of the run has the event `run.handed_over` with the reason `lost` and the names of both cores. Work of a core before this release still waits for `CHARTER_STEP_TIMEOUT` plus 5 minutes.
+
+## When the database goes away
+
+PostgreSQL may restart, or a standby may become the primary. The cores need no restart: they go on within half a minute after a server takes writes again.
+
+Name every server in the address, and a core finds the one that takes writes:
+
+```sh
+CHARTER_DATABASE_URL=postgres://charter_app:change-me@db-1,db-2,db-3:5432/charter?sslmode=require
+```
+
+One address that always leads to the primary works as well. Then the half minute begins when the address leads to the new one. Charter does not promote a standby and does not switch off the old primary: that is the work of the tool that runs your cluster.
+
+- While there is no database, events are refused with 503 and `Retry-After`. What was answered with 202 is kept.
+- A step that is done waits up to 5 minutes for the database to keep its result, so the model is not asked again.
+- Messages of a chat wait up to 10 minutes in the core that heard them.
+- Schedules and deadlines go on within a minute and a half. A schedule missed by more than 10 minutes is skipped.
+- `GET /readyz` says `database_unavailable`, also when the server only reads.
+
+What the primary confirmed and no standby had is lost with it. To lose nothing, have the primary wait for a standby (`synchronous_standby_names`). With one standby its loss then stops every write, so run two and wait for any one of them. A standby is not a backup: keep an archive you can go back in, and try the restore.
+
+A pooler between the core and PostgreSQL has to keep a session for each connection, like PgBouncer with `pool_mode = session`.
 
 ## Go back to the release before
 

@@ -32,7 +32,7 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | Variable | Default | What |
 |---|---|---|
 | `CHARTER_LISTEN` | `:8080` | the address of the API |
-| `CHARTER_DATABASE_URL` | none, required | PostgreSQL, with the role the core works under |
+| `CHARTER_DATABASE_URL` | none, required | PostgreSQL, with the role the core works under. It may name [several servers](/updates/#when-the-database-goes-away) |
 | `CHARTER_MIGRATE_DATABASE_URL` | none | the owner of the schema, for migrations |
 | `CHARTER_PUBLIC_URL` | none | where the browser reaches the core: [Log in](/login/) |
 | `CHARTER_LEARN_MEDIA` | `https://media.charterhq.io/learn` | where browsers take the films of the lessons from: an address or a path on the host of the core. `off` leaves the lessons as texts, and browsers ask no other host for them |

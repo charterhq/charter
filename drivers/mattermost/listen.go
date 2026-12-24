@@ -52,7 +52,7 @@ func (c *Channel) Receive(ctx context.Context, inbox driver.Inbox) error {
 					}
 					continue
 				}
-				b = &bot{c: c, account: acc, token: token, inbox: inbox, users: map[string]user{}}
+				b = &bot{c: c, account: acc, token: token, inbox: inbox, users: map[string]user{}, frames: make(chan []byte, waitingFrames)}
 				bots[acc] = b
 				go b.run(ctx)
 			}
@@ -96,6 +96,9 @@ type bot struct {
 	account string
 	token   string
 	inbox   driver.Inbox
+	// frames are read from the socket and wait to be handled: a message waits for a core whose database is away,
+	// and neither the pongs nor a new socket may wait with it
+	frames chan []byte
 
 	mu     sync.Mutex
 	routes []driver.Listener
@@ -132,6 +135,16 @@ func (b *bot) route(channel string) (driver.Listener, bool) {
 
 // run keeps the websocket up: a session ends on any error, the next one starts after a backoff.
 func (b *bot) run(ctx context.Context) {
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case data := <-b.frames:
+				b.handle(ctx, data)
+			}
+		}
+	}()
 	backoff := time.Second
 	for ctx.Err() == nil {
 		started := time.Now()
@@ -202,7 +215,38 @@ func (b *bot) session(ctx context.Context) error {
 			}
 			return err
 		}
-		b.handle(ctx, data)
+		if !b.concerns(data) {
+			continue // typing, reactions and talk of others must not fill the queue
+		}
+		select {
+		case b.frames <- data:
+		default:
+			b.c.log().Warn("mattermost: too many messages wait, one is dropped", "account", b.account)
+		}
+	}
+}
+
+const (
+	// waitingFrames is how many frames of a bot wait while the core cannot take a message.
+	waitingFrames = 10000
+	// awayPause and awayLimit are how often and how long a message is given to a core that cannot take it.
+	awayPause = 2 * time.Second
+	awayLimit = 10 * time.Minute
+)
+
+// converse gives a message to the core, again while the core is away: the number of the message keeps it from being
+// taken twice.
+func (b *bot) converse(ctx context.Context, m driver.Incoming) (bool, error) {
+	for end := time.Now().Add(awayLimit); ; {
+		_, dup, err := b.inbox.Converse(ctx, m)
+		if !errors.Is(err, driver.ErrAway) || time.Now().After(end) {
+			return dup, err
+		}
+		select {
+		case <-ctx.Done():
+			return dup, err
+		case <-time.After(awayPause):
+		}
 	}
 }
 
@@ -221,6 +265,19 @@ type wsPost struct {
 	RootID    string `json:"root_id"`
 	Message   string `json:"message"`
 	Type      string `json:"type"`
+}
+
+// concerns says a frame is a post that may be for the bot, or its own.
+func (b *bot) concerns(data []byte) bool {
+	var ev event
+	if json.Unmarshal(data, &ev) != nil || ev.Event != "posted" {
+		return false
+	}
+	var p wsPost
+	if json.Unmarshal([]byte(ev.Data.Post), &p) != nil {
+		return false
+	}
+	return p.UserID == b.me.ID || ev.Data.ChannelType == "D" || strings.Contains(strings.ToLower(p.Message), "@"+strings.ToLower(b.me.Username))
 }
 
 // handle passes a post on when it is addressed to the bot. Posts are handled in the order they
@@ -267,7 +324,7 @@ func (b *bot) handle(ctx context.Context, data []byte) {
 	case conv == "":
 		conv, thread = p.ID, p.ID
 	}
-	_, dup, err := b.inbox.Converse(ctx, driver.Incoming{
+	dup, err := b.converse(ctx, driver.Incoming{
 		Agent: l.Agent, Connection: l.Connection, Source: l.Source, Org: l.Org,
 		Conversation: conv, MessageID: p.ID, Author: author.Username, Text: text,
 		Reply: driver.Target{System: b.c.cfg.System, Channel: p.ChannelID, Thread: thread},

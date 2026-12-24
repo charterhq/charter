@@ -74,6 +74,18 @@ jobs:
         with:
           go-version-file: go.mod
       - run: .github/neighbor.sh ${{ matrix.what }} ${{ matrix.release }}
+  failover:
+    # the primary is killed or goes silent, a standby takes over, a single server restarts
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CHARTER_TEST_FAILOVER: 1
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test -count=1 -v -run TestDatabaseFailover ./cmd/agentd
   ee:
     # the commercial build (spec 021): it builds and passes its tests; the default build links none of
     # it and no third-party copyleft module is linked with it

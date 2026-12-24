@@ -22,6 +22,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/metrics"
+	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tenant"
@@ -667,6 +668,14 @@ func hasTrigger(p Package, c Connection, typ, source string) bool {
 // Converse takes a message for an agent: the connection must bind the source, the author must be
 // allowed, the source must start exactly one scenario.
 func (e *Engine) Converse(ctx context.Context, m driver.Incoming) (string, bool, error) {
+	id, dup, err := e.converseIn(ctx, m)
+	if outage.Down(err) {
+		err = fmt.Errorf("%w: %w", driver.ErrAway, err)
+	}
+	return id, dup, err
+}
+
+func (e *Engine) converseIn(ctx context.Context, m driver.Incoming) (string, bool, error) {
 	if org, err := uuid.Parse(m.Org); err == nil {
 		ctx = tenant.With(ctx, org) // the listener said whose agent it is
 	}

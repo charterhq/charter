@@ -11,6 +11,7 @@ import (
 	"github.com/riverqueue/river/rivertype"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/outage"
 )
 
 // A step has one owner, and the database says who: the open row of its stage. A core that was silent for so long
@@ -55,7 +56,8 @@ type ownPort struct {
 }
 
 func (p ownPort) Call(ctx context.Context, tool string, args json.RawMessage) (json.RawMessage, error) {
-	switch err := own(ctx, p.e.pool, p.r); {
+	// while the database is away the call waits: the model, told of it, would answer without what it asked for
+	switch err := outage.Patiently(ctx, outage.Patience, finalWriteTimeout, func(ctx context.Context) error { return own(ctx, p.e.pool, p.r) }); {
 	case errors.Is(err, errTaken):
 		p.e.begun.cut(p.r.StageSeq, errTaken)
 		return nil, err

@@ -312,3 +312,32 @@ func TestTakeoverOfOtherJobs(t *testing.T) {
 		t.Fatalf("%d jobs again: %v", n, err)
 	}
 }
+
+// A job the queue counts as of this core and nobody does goes back after two looks; one that is being done stays.
+func TestOrphans(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	ctx, g := tenant.Background(), newGate()
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}
+	drv, _, _, _ := stub.Set(model)
+	drv.Model = gatedModel{Model: model, g: g}
+	eng, _ := namedCore(t, pool, "one", drv, "", "")
+	busy, _, _ := eng.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
+	g.came(t)
+	exec(t, pool, `INSERT INTO river_job (kind, args, state, attempt, max_attempts, attempted_at, attempted_by) VALUES ('charter_wait_deadline', '{}', 'running', 1, 25, now(), '{one}')`)
+	waitFor(t, "the queue knows of the steps that ended", func() bool {
+		return count(t, pool, `SELECT count(*) FROM river_job WHERE state = 'running' AND $1 <> ''`, busy) == 2
+	})
+	for look, want := range []int{0, 1, 0} {
+		if n, err := eng.TakeOrphans(context.Background(), pool, "one"); err != nil || n != want {
+			t.Fatalf("look %d: %d jobs, want %d: %v", look+1, n, want, err)
+		}
+	}
+	close(g.out)
+	if status := waitDone(t, pool, busy); status != run.StatusOK {
+		t.Fatalf("status %q", status)
+	}
+	if model.CallCount() != 1 {
+		t.Fatalf("a step that was being done was taken: %d calls", model.CallCount())
+	}
+}

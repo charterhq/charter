@@ -8,27 +8,16 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/charterhq/charter/internal/entitlement"
-	"io"
-	"log/slog"
-	"net/http"
-	"slices"
-	"strings"
-	"sync"
-	"sync/atomic"
-	"time"
-
-	"github.com/go-chi/chi/v5"
-	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/replica"
@@ -39,6 +28,17 @@ import (
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/webui"
+	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"io"
+	"log/slog"
+	"net/http"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
 )
 
 // Server serves /v1.
@@ -139,7 +139,7 @@ func (s *Server) ready(w http.ResponseWriter, r *http.Request) {
 	if probe == nil {
 		probe = s.Pool
 	}
-	if err := probe.Ping(ctx); err != nil {
+	if err := outage.Writable(ctx, probe); err != nil { // a standby answers a ping
 		http.Error(w, replica.DatabaseUnavailable, http.StatusServiceUnavailable)
 		return
 	}
@@ -459,7 +459,7 @@ func (s *Server) auth(next http.Handler) http.Handler {
 					if s.Pool != nil {
 						if err := s.tokenCaller(r.Context(), &c, want); err != nil {
 							s.Log.Error("token caller", "token", name, "err", err)
-							writeErrCode(w, http.StatusServiceUnavailable, "unavailable", "cannot check the caller now")
+							writeAway(w, "cannot check the caller now")
 							return
 						}
 					}
@@ -929,13 +929,21 @@ func writeNotFound(w http.ResponseWriter) {
 	writeErrCode(w, http.StatusNotFound, "not_found", "not found")
 }
 
+// writeAway answers while the database is away: nothing was kept, and the same asked again may do.
+func writeAway(w http.ResponseWriter, what string) {
+	w.Header().Set("Retry-After", "5")
+	writeErrCode(w, http.StatusServiceUnavailable, "unavailable", what)
+}
+
 // writeAcceptErr answers an error of Accept or Route: what names a missing agent, connection,
 // scenario or source is the canonical 404.
 func writeAcceptErr(w http.ResponseWriter, err error) {
 	if writeDenied(w, err) {
 		return
 	}
-	if st := acceptStatus(err); st == http.StatusNotFound {
+	if outage.Down(err) {
+		writeAway(w, "the event is not taken, deliver it again")
+	} else if st := acceptStatus(err); st == http.StatusNotFound {
 		writeNotFound(w)
 	} else {
 		writeErr(w, st, err.Error())

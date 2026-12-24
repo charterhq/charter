@@ -40,15 +40,18 @@ func Unlabeled() int64 { return unlabeled.Load() }
 // unless the URL sets pool_max_conns; 0 keeps the default of pgxpool. A connection carries the
 // organization of the context of its work (Label).
 func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig(url)
+	return new(Link).Open(ctx, url, atLeast)
+}
+
+// Open is Open over the link.
+func (l *Link) Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
+	cfg, err := l.config(url)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	if !strings.Contains(url, "pool_max_conns") && int32(atLeast) > cfg.MaxConns {
 		cfg.MaxConns = int32(atLeast)
 	}
-	Label(cfg)
-	cfg.AfterConnect = letGo
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
@@ -61,15 +64,13 @@ func Open(ctx context.Context, url string, atLeast int) (*pgxpool.Pool, error) {
 }
 
 // OpenSmall is a pool of n connections apart from the main one, for work that must not wait for the steps.
-func OpenSmall(ctx context.Context, url string, n int32) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig(url)
+func (l *Link) OpenSmall(ctx context.Context, url string, n int32) (*pgxpool.Pool, error) {
+	cfg, err := l.config(url)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	cfg.MaxConns, cfg.MinConns = n, min(cfg.MinConns, n)
 	cfg.MaxConnLifetime = 365 * 24 * time.Hour // one given up may not be had again when the server is full
-	Label(cfg)
-	cfg.AfterConnect = letGo
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
@@ -92,12 +93,16 @@ func letGo(ctx context.Context, conn *pgx.Conn) error {
 // OpenJournal is the pool the screen of the journal reads through: up to 4 connections, so reading
 // the journal never takes connections from runs. Each read sets its own statement timeout.
 func OpenJournal(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	cfg, err := pgxpool.ParseConfig(url)
+	return new(Link).OpenJournal(ctx, url)
+}
+
+// OpenJournal is OpenJournal over the link.
+func (l *Link) OpenJournal(ctx context.Context, url string) (*pgxpool.Pool, error) {
+	cfg, err := l.config(url)
 	if err != nil {
 		return nil, fmt.Errorf("open journal pool: %w", err)
 	}
 	cfg.MaxConns = 4
-	Label(cfg)
 	pool, err := pgxpool.NewWithConfig(ctx, cfg)
 	if err != nil {
 		return nil, fmt.Errorf("open journal pool: %w", err)

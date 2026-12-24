@@ -525,25 +525,27 @@ func (p *Publisher) Prepare(ctx context.Context, files []run.PublishFile, pub ru
 	return p.check(ctx, tx, l, pub)
 }
 
-// Publish stores the version in tx, under a lock of the agent's row: two publications of one name do
-// not pass each other. The team and the owner of an existing agent stay; a new one is owned by
-// pub.Owner (the service account without one).
-func (p *Publisher) Publish(ctx context.Context, tx pgx.Tx, files []run.PublishFile, pub run.Publication) (json.RawMessage, error) {
-	// the files are read without skills first: a name of someone else is refused before any git is read
-	head, err := p.load(ctx, files, FetchNone, uuid.Nil, pub)
+// Ready fetches what the version takes from elsewhere, its skills, and gives the publication itself: that one only
+// writes, in the transaction it gets, and may be done again when the transaction did not go through. Prepare comes
+// first: it has refused a name of someone else.
+func (p *Publisher) Ready(ctx context.Context, files []run.PublishFile, pub run.Publication) (func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error), error) {
+	l, err := p.load(ctx, files, FetchKeep, pub.Owner, pub)
 	if err != nil {
 		return nil, err
 	}
-	m := head.Package.Agent.Metadata
+	return func(ctx context.Context, tx pgx.Tx) (json.RawMessage, error) { return p.publish(ctx, tx, l, pub) }, nil
+}
+
+// publish stores the version in tx, under a lock of the agent's row: two publications of one name do
+// not pass each other. The team and the owner of an existing agent stay; a new one is owned by
+// pub.Owner (the service account without one).
+func (p *Publisher) publish(ctx context.Context, tx pgx.Tx, l Loaded, pub run.Publication) (json.RawMessage, error) {
+	m := l.Package.Agent.Metadata
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE name = $1 FOR UPDATE`, m.Name); err != nil {
 		return nil, err
 	}
 	if _, err := registry.CheckName(ctx, tx, m.Name, pub.Owner, pub.Platform, nil); err != nil {
 		return nil, NameError(err)
-	}
-	l, err := p.load(ctx, files, FetchKeep, pub.Owner, pub)
-	if err != nil {
-		return nil, err
 	}
 	objectID, by := pub.ObjectID, pub.By
 	s, err := p.check(ctx, tx, l, pub)

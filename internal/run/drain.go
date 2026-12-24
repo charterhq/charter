@@ -24,7 +24,8 @@ const (
 )
 
 // eventHandedOver is a step that went to another core: {"reason": "drain", "state": S} – the core was stopping and
-// gave it back, {"reason": "lost", "state": S, "from": A, "to": B} – B found that A is gone.
+// gave it back, {"reason": "lost", "state": S, "from": A, "to": B} – B found that A is gone,
+// {"reason": "orphan", …} – the core itself found that the queue counts a step as its own and nobody does it.
 const eventHandedOver = "run.handed_over"
 
 // errStopped cuts a step whose run people stopped while the core finishes its work.
@@ -39,6 +40,8 @@ type begun struct {
 
 	mu    sync.Mutex
 	steps map[int64]begunStep // by the row of the stage
+	ids   map[int64]bool      // the jobs of the queue being done
+	alone map[int64]bool      // the jobs the queue counts as of this core that it does not do, as of the last look
 }
 
 type begunStep struct {
@@ -47,7 +50,7 @@ type begunStep struct {
 }
 
 func newBegun() *begun {
-	b := &begun{steps: map[int64]begunStep{}}
+	b := &begun{steps: map[int64]begunStep{}, ids: map[int64]bool{}}
 	b.expired, b.expire = context.WithCancel(context.Background())
 	return b
 }
@@ -57,9 +60,10 @@ type jobWatch struct{ b *begun }
 
 func (jobWatch) IsMiddleware() bool { return true }
 
-func (w jobWatch) Work(ctx context.Context, _ *rivertype.JobRow, next func(context.Context) error) error {
+func (w jobWatch) Work(ctx context.Context, job *rivertype.JobRow, next func(context.Context) error) error {
 	w.b.jobs.Add(1)
 	defer w.b.jobs.Add(-1)
+	defer w.b.doing(job.ID)()
 	ctx, cut := context.WithCancelCause(ctx)
 	defer cut(nil)
 	defer context.AfterFunc(w.b.expired, func() { cut(driver.ErrHandover) })()
@@ -76,6 +80,36 @@ func (b *begun) track(r runRow, cut context.CancelCauseFunc) func() {
 		delete(b.steps, r.StageSeq)
 		b.mu.Unlock()
 	}
+}
+
+// doing remembers that a job is being done; the func forgets it.
+func (b *begun) doing(id int64) func() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.ids[id] = true
+	return func() {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		delete(b.ids, id)
+	}
+}
+
+// orphans are the jobs of held this core does not do, now and at the last look: one look may come between the fetch
+// of a job and its start, or between its end and the word of it to the queue.
+func (b *begun) orphans(held []int64) []int64 {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	alone, out := map[int64]bool{}, []int64{}
+	for _, id := range held {
+		if b.ids[id] {
+			continue
+		}
+		if alone[id] = true; b.alone[id] {
+			out = append(out, id)
+		}
+	}
+	b.alone = alone
+	return out
 }
 
 // cut ends the step of the stage seq with a cause.

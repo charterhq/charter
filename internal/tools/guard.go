@@ -7,17 +7,18 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/outage"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/google/uuid"
 	"log/slog"
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/charterhq/charter/internal/driver"
-	"github.com/charterhq/charter/internal/integration"
-	"github.com/charterhq/charter/internal/secret"
 )
 
 // missing is what turns the tools port on.
@@ -359,9 +360,10 @@ func (g *Guard) Call(ctx context.Context, s driver.ToolScope, tool string, args 
 		if !guarded {
 			return
 		}
-		wctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 2*time.Second)
-		defer cancel()
-		if err := g.cfg.Started.Finish(wctx, started, outcome, result); err != nil {
+		// the change is made: that it was is worth the wait for a database that is away
+		if err := outage.Patiently(context.WithoutCancel(ctx), outage.Patience, 2*time.Second, func(ctx context.Context) error {
+			return g.cfg.Started.Finish(ctx, started, outcome, result)
+		}); err != nil {
 			g.cfg.Log.Warn("outcome of a started call not written: the next attempt fails the run", "run_id", s.RunID, "tool", tool, "err", err)
 		}
 	}
