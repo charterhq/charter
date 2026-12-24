@@ -1,0 +1,70 @@
+{
+  "title": "The agent got it wrong",
+  "lead": "How to find the cause of a bad answer and explain to an agent what you expect.",
+  "cover": "Answer",
+  "summary": "An agent does what its instructions say and relies only on what it was told. If you don't like an answer, don't assume the agent is broken. Show the answer to the builder, the Charter agent that makes and changes other agents. Say what the answer should be and why, and find the cause together.",
+  "chapters": [
+    {
+      "title": "A curt answer",
+      "text": "A person asks for access to the sales reports, and the agent replies with one word: \"Rejected\". Why it was refused, and what to do now, is not clear."
+    },
+    {
+      "title": "A complaint with no details",
+      "text": "The owner of the agent writes to the builder: \"It's dumb, fix it\". The builder can't guess either, so it asks what exactly is wrong and what the answer should be."
+    },
+    {
+      "title": "The \"Fix this\" button",
+      "text": "If the agent is yours, you will find it under its answers in the chat. Press it, and a conversation with the builder opens with the question and the answer attached. If the agent answered somewhere else, copy the question and the answer yourself or attach a screenshot."
+    },
+    {
+      "title": "What to write to the builder",
+      "text": "Say what is wrong, what you want and who the answer is for. Here it takes three lines: the person didn't understand the refusal, the answer needs a reason and a next step, and the people who write are newcomers who don't know the rules. Then ask directly: why did it answer like that?"
+    },
+    {
+      "title": "The cause",
+      "text": "The builder opened the instructions of the agent. The third line says: answer in one word, approved or rejected. The agent works fine, it did what is written there."
+    },
+    {
+      "title": "Where that line came from",
+      "text": "A month ago the owner asked for one-word answers with nothing extra. The builder wrote that down. Nobody thought about refusals then."
+    },
+    {
+      "title": "An agent can't read your mind",
+      "text": "The owner had more in mind: be brief but polite, explain a refusal, say what to do next, remember the newcomers. None of it was said out loud, so the agent read a single sentence."
+    },
+    {
+      "title": "One line instead of a rebuild",
+      "text": "The old line was replaced: when you refuse, give the reason and the next step. The reason is written next to it: the people who write are newcomers and don't know the rules. With that explanation the agent is more likely to do the right thing in a case you didn't describe."
+    },
+    {
+      "title": "Tested before publishing",
+      "text": "The same request was run again, and the answer was checked against a list: it gives the reason, it gives the next step, it is three sentences at most. That shows the change worked."
+    },
+    {
+      "title": "Same request, different answer",
+      "text": "Now the person knows that only the sales team sees the reports, and that their manager has to write to the agent. There is no access yet, but it is clear how to get it."
+    },
+    {
+      "title": "Where else to look",
+      "text": "The instructions are not always the cause. A fact may be missing from the knowledge or out of date: ask the builder about that too. If data did not come from another system, or there is no access to it, the owner of the agent will see that in the journal, in the record of the run."
+    },
+    {
+      "title": "More context, better answers",
+      "text": "Asked to \"write to Marina about access\", the agent replies in general terms. Add that access opens tomorrow at 10, and it names the time. Say that Marina has a report at noon and is worried, and it reassures her. Stick to what matters for the task: too many extra details bury the important part."
+    },
+    {
+      "title": "Like a new colleague",
+      "text": "Imagine explaining the task to someone on their first day. Say what happened, what it should be, who it is for and why, and what to avoid. An example of a good answer helps more than a request to write better."
+    }
+  ],
+  "links": [
+    {
+      "label": "How to test an agent on cases, for developers",
+      "href": "https://docs.charterhq.io/evaluate/"
+    },
+    {
+      "label": "What the journal shows",
+      "href": "https://docs.charterhq.io/journal/"
+    }
+  ]
+}

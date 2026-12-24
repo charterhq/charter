@@ -103,9 +103,13 @@ export const footer = {
 }
 
 export const learn = {
-  title: 'Learn how AI agents work',
-  lead: 'Short films with a text under each: what an agent is, how it gets access to your systems and what stays under your control.',
-  description: 'Short lessons about AI agents: how an agent differs from a chat, how MCP connects it to your systems, and who decides what it may do.',
+  title: 'Learn to work with AI agents',
+  lead: 'Short films with a text under each: how to get good answers from an agent, how it is built and what stays under your control.',
+  sections: [
+    { id: 'work', title: 'Working with agents', lead: 'How to talk to an agent, find out why it answers the way it does, and make it better.' },
+    { id: 'basics', title: "What's what", lead: 'Agent, MCP, skill, package, team, standards: one short lesson about each.' },
+  ],
+  description: 'Short lessons about AI agents: what to do when an agent gets it wrong, how an agent differs from a chat, how MCP connects it to your systems, and who decides what it may do.',
   crumb: 'Learn',
   soon: 'Soon',
   chapters: 'Chapters',
@@ -113,7 +117,7 @@ export const learn = {
   from: (time: string) => `Watch from ${time}`,
   broken: 'The film did not load. The whole lesson is in the text below.',
   deeper: 'Go deeper',
-  tryIt: { title: 'Build an agent like this', text: 'Charter is open source and runs on your servers. Describe the job, and it drafts the agent with tests, limits and approvals.' },
+  tryIt: { title: 'Build your own agent', text: 'Charter is open source and runs on your servers. Describe the job, and it drafts the agent with tests, limits and approvals.' },
 }
 
 export const notFound = {

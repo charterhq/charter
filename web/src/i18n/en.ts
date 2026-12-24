@@ -17,7 +17,11 @@ export const en = {
   },
   learn: {
     title: "Learn",
-    lead: "How agents work, how to connect systems to them and what stays under your control.",
+    lead: "How to work with agents, how they are built and what stays under your control.",
+    sections: {
+      work: { title: "Working with agents", lead: "How to talk to an agent, find out why it answers the way it does, and make it better." },
+      basics: { title: "What's what", lead: "Agent, MCP, skill, package, team, standards: one short lesson about each." },
+    },
     soon: "Soon",
     home: "All lessons",
     others: "Other lessons",

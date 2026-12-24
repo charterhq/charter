@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { test } from "node:test";
-import { LESSONS, mediaOf, pick, type Words } from "./learn.ts";
+import { LESSONS, mediaOf, nextTo, pick, SECTIONS, type Lesson, type Words } from "./learn.ts";
 
 const root = new URL("../../../learn/", import.meta.url);
 const words = (id: string, lang: string) => JSON.parse(readFileSync(new URL(`${id}/${lang}.json`, root), "utf8")) as Words;
@@ -21,6 +21,18 @@ test("every lesson has its English words, and every other language the same part
   }
 });
 
+test("every lesson is in a section, and a section stays together", () => {
+  for (const l of LESSONS) assert.ok(SECTIONS.includes(l.section), l.id);
+  assert.deepEqual(LESSONS.map((l) => l.section).filter((s, i, all) => s !== all[i - 1]), [...SECTIONS]);
+});
+
+test("beside a lesson its own section goes first and the coming lessons last", () => {
+  const film = { version: 1, published: "2026-12-24", languages: ["en"], seconds: 5, chapters: [0] };
+  const l = (id: string, section: Lesson["section"], ready = true): Lesson => ({ id, section, color: "sky", film: ready ? film : undefined });
+  const all = [l("a", "work"), l("b", "work", false), l("c", "basics"), l("d", "basics")];
+  assert.deepEqual(nextTo(all[2], all).map((x) => x.id), ["d", "a", "b"]);
+});
+
 test("chapters go in order and inside the film", () => {
   for (const { id, film } of LESSONS) {
     if (!film) continue;
@@ -31,7 +43,7 @@ test("chapters go in order and inside the film", () => {
 });
 
 test("a language without its own film or words gets the English one", () => {
-  const l = { id: "mcp", color: "sky", film: { version: 2, published: "2026-12-24", languages: ["en", "ru"], seconds: 5, chapters: [0] } };
+  const l: Lesson = { id: "mcp", section: "basics", color: "sky", film: { version: 2, published: "2026-12-24", languages: ["en", "ru"], seconds: 5, chapters: [0] } };
   assert.equal(mediaOf("https://m.example.com/learn", l, "ru")?.film, "https://m.example.com/learn/mcp/2/ru.mp4");
   assert.equal(mediaOf("https://m.example.com/learn", l, "de")?.picture(0), "https://m.example.com/learn/mcp/2/en-1.webp");
   assert.equal(mediaOf("", l, "en"), undefined);

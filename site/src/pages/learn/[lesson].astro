@@ -5,7 +5,7 @@ import Nav from '../../components/Nav.astro'
 import Footer from '../../components/Footer.astro'
 import LessonCover from '../../components/LessonCover.astro'
 import { learn, cta } from '../../content/copy'
-import { clock, lessons, type Lesson } from '../../content/lessons'
+import { clock, lessons, nextTo, type Lesson } from '../../content/lessons'
 import '../../styles/learn.css'
 
 export const getStaticPaths = () => lessons.filter((l) => l.film).map((l) => ({ params: { lesson: l.id }, props: { lesson: l } }))
@@ -97,7 +97,7 @@ const about = [
       <h2>{learn.others}</h2>
       <ul>
         {
-          lessons.filter((l) => l.id !== id).map((l) => (
+          nextTo(lesson).map((l) => (
             <li>
               {l.film ? (
                 <a href={`/learn/${l.id}/`}><LessonCover lesson={l} small /><b>{l.words.title}</b></a>

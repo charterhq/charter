@@ -1,8 +1,11 @@
 [
-  {"id": "agent", "color": "teal", "film": {"version": 2, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 57, "chapters": [0, 4.1, 10.4, 18.2, 24.9, 30.4, 37.5, 43.1, 47.2]}},
-  {"id": "mcp", "color": "sky", "film": {"version": 2, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 56, "chapters": [0, 6, 12, 18.4, 24.8, 31, 38.4, 47.8]}, "practice": true},
-  {"id": "skills", "color": "violet", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 60, "chapters": [0, 4, 10.6, 16.5, 22.5, 29, 38.6, 44.3, 51]}},
-  {"id": "package", "color": "amber", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 62, "chapters": [0, 5.9, 11, 17.2, 23.2, 28.9, 36, 43.5, 51.7]}},
-  {"id": "team", "color": "rose", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 63, "chapters": [0, 5.6, 11.3, 17.4, 24.3, 30.3, 36.7, 45.9, 52.2]}},
-  {"id": "standards", "color": "green", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 65, "chapters": [0, 5.8, 11.8, 17.9, 25, 31.5, 38.3, 45.9, 53.9]}}
+  {"id": "answer", "section": "work", "color": "orchid", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 120, "chapters": [0.0, 7.0, 13.9, 19.8, 33.7, 41.7, 50.3, 60.3, 69.2, 78.3, 84.3, 93.7, 107.3]}},
+  {"id": "ask", "section": "work", "color": "teal"},
+  {"id": "example", "section": "work", "color": "sky"},
+  {"id": "agent", "section": "basics", "color": "teal", "film": {"version": 2, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 57, "chapters": [0, 4.1, 10.4, 18.2, 24.9, 30.4, 37.5, 43.1, 47.2]}},
+  {"id": "mcp", "section": "basics", "color": "sky", "film": {"version": 2, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 56, "chapters": [0, 6, 12, 18.4, 24.8, 31, 38.4, 47.8]}, "practice": true},
+  {"id": "skills", "section": "basics", "color": "violet", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 60, "chapters": [0, 4, 10.6, 16.5, 22.5, 29, 38.6, 44.3, 51]}},
+  {"id": "package", "section": "basics", "color": "amber", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 62, "chapters": [0, 5.9, 11, 17.2, 23.2, 28.9, 36, 43.5, 51.7]}},
+  {"id": "team", "section": "basics", "color": "rose", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 63, "chapters": [0, 5.6, 11.3, 17.4, 24.3, 30.3, 36.7, 45.9, 52.2]}},
+  {"id": "standards", "section": "basics", "color": "green", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 65, "chapters": [0, 5.8, 11.8, 17.9, 25, 31.5, 38.3, 45.9, 53.9]}}
 ]

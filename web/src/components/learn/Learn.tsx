@@ -3,7 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from 
 import { Button } from "../arc/button/button";
 import { Cube } from "../agents/Cube";
 import { useLang, useT } from "@/i18n";
-import { clock, LESSONS, mediaOf, pick, type Lesson, type Words } from "@/lib/learn";
+import { clock, LESSONS, mediaOf, nextTo, pick, SECTIONS, type Lesson, type Words } from "@/lib/learn";
 import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
 import "./watch.css";
@@ -51,29 +51,35 @@ function Home() {
     <div className="mx-auto w-full max-w-[1320px] px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
       <h1 className="text-[30px] font-medium leading-tight tracking-[-0.035em] sm:text-[40px]">{u.title}</h1>
       <p className="mt-2 max-w-[560px] text-body leading-relaxed text-muted-foreground sm:text-body">{u.lead}</p>
-      <ul className="mt-8 grid gap-x-5 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
-        {LESSONS.map((l) => {
-          const w = words(l);
-          const body = (
-            <>
-              <Cover lesson={l} size="lg" />
-              <span className="mt-3 block text-body font-medium leading-snug">{w.title}</span>
-              <span className="mt-1 block text-item leading-relaxed text-muted-foreground">{w.lead}</span>
-            </>
-          );
-          return (
-            <li key={l.id}>
-              {l.film ? (
-                <button type="button" className="watch-card block w-full text-left" onClick={() => open(l.id)}>
-                  {body}
-                </button>
-              ) : (
-                body
-              )}
-            </li>
-          );
-        })}
-      </ul>
+      {SECTIONS.map((s) => (
+        <section key={s} aria-labelledby={`learn-${s}`} className="mt-12 first-of-type:mt-9">
+          <h2 id={`learn-${s}`} className="text-title font-medium tracking-[-0.02em]">{u.sections[s].title}</h2>
+          <p className="mt-1 max-w-[560px] text-item leading-relaxed text-muted-foreground">{u.sections[s].lead}</p>
+          <ul className="mt-5 grid gap-x-5 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
+            {LESSONS.filter((l) => l.section === s).map((l) => {
+              const w = words(l);
+              const body = (
+                <>
+                  <Cover lesson={l} size="lg" />
+                  <span className="mt-3 block text-body font-medium leading-snug">{w.title}</span>
+                  <span className="mt-1 block text-item leading-relaxed text-muted-foreground">{w.lead}</span>
+                </>
+              );
+              return (
+                <li key={l.id}>
+                  {l.film ? (
+                    <button type="button" className="watch-card block w-full text-left" onClick={() => open(l.id)}>
+                      {body}
+                    </button>
+                  ) : (
+                    body
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
     </div>
   );
 }
@@ -221,7 +227,7 @@ function Watch({ lesson }: { lesson: Lesson }) {
       <aside className="max-lg:mt-12 lg:col-start-2 lg:row-span-2 lg:row-start-2">
         <h2 className="mb-3 text-item font-medium">{u.others}</h2>
         <ul className="grid gap-3">
-          {LESSONS.filter((l) => l.id !== lesson.id).map((l) => {
+          {nextTo(lesson).map((l) => {
             const body = (
               <>
                 <Cover lesson={l} size="sm" />
