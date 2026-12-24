@@ -374,6 +374,9 @@ func (e *Engine) evalStateOps(ctx context.Context, scn Scenario, objectSchema, i
 	if ps := twice(fields, res.State); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
+	if ps := falseMaps(fields, in.Object.State, res.State, work.text, caseEvents(opts.Connect)); len(ps) > 0 {
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
 	if len(base) > 0 {
 		changes := changesOf(objectRow{Fields: fields, State: res.State})
 		files, err := draft.Merge(base, changes)

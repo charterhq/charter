@@ -71,6 +71,7 @@ triggers:
 
 - Conditions are `in`, `not_in` and `exists`.
 - A path gives one value, or many with `list: true`. `null` and an empty string count as no value.
+- When an agent writes the map in a [conversation](/conversation-tools/), the core looks the paths up in the last 5 events of the source. A path that is in none of them goes back to the model with the place where the field really is. This is done only for the owner, and names of fields are all it tells.
 - The parts of `object_key` and `delivery_id` are joined with `/`.
 - Paths are JSONPath (RFC 9535) up to 256 characters. They have no `..`, no filter inside a filter, no `$` inside a filter and no lists of selectors.
 

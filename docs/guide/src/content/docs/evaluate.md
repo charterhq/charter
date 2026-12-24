@@ -84,4 +84,4 @@ An evaluation has no person and starts nothing. These fields stand in for what a
 |---|---|
 | `input.object.actions` | the state of the scenarios a conversation may start |
 | `links` | what [links people send](/conversation-tools/#links-in-an-evaluation) give |
-| `connect` | the answer of [`charter.request_connection`](/conversation-tools/#ask-for-a-key-or-a-webhook) |
+| `connect` | the answer of [`charter.request_connection`](/conversation-tools/#ask-for-a-key-or-a-webhook). An event map the answer writes for its `name` is checked by its `sample` |

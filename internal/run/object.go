@@ -1605,6 +1605,9 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 	if ps := e.fieldChecks(ctx, o.Fields, res.State, opFields(ops), o.CreatedAccount, &o); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
+	if ps := falseMaps(o.Fields, o.State, res.State, w.text, e.draftEvents(ctx, r, o, w)); len(ps) > 0 {
+		return nil, "state after state_ops: " + strings.Join(ps, "; ")
+	}
 	o.State = res.State
 	return &o, ""
 }
