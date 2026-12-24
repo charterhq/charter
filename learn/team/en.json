@@ -1,5 +1,50 @@
 {
   "title": "When one agent is not enough",
-  "lead": "When to split work between agents, and what it costs to keep them in step.",
-  "cover": "Team"
+  "lead": "When to split work between two agents, how they hand it over, and what that costs.",
+  "cover": "Team",
+  "summary": "One agent does one job well. Give it several different jobs and their rules get in the way of each other, while its access grows too wide. That is the time to split the work, though a handover between agents has a price too.",
+  "chapters": [
+    {
+      "title": "One job",
+      "text": "A customer writes that the order arrived broken. The agent reads the ticket and sets the queue: Refunds. That is its whole job, and it does it well."
+    },
+    {
+      "title": "Then it got four more",
+      "text": "The agent was asked to refund money, answer customers, check answers and prepare the report. Each request is small on its own, but now it has five different jobs."
+    },
+    {
+      "title": "The rules get in the way",
+      "text": "When it sorts tickets, the agent should answer at once: the customer is waiting. When it refunds money, it must not answer until a manager decides. With both rules in one agent, it can apply the wrong one."
+    },
+    {
+      "title": "Access to everything at once",
+      "text": "The agent was allowed to refund money because refunds need it. But the same agent sorts tickets, and it keeps that permission even when the ticket has nothing to do with money."
+    },
+    {
+      "title": "Two agents instead of one",
+      "text": "The first sorts tickets and has no access to money. The second handles refunds: it reads the order and refunds money only when a person agrees. Each has its own rules."
+    },
+    {
+      "title": "The ticket carries the work",
+      "text": "The agents do not talk to each other directly. The first sets the queue in the ticket to Refunds, the support system sends an event about it, and the event starts the second."
+    },
+    {
+      "title": "The second knows only what is written",
+      "text": "The first had not written the order number in the ticket, so the second agent stopped and asked. The first was given a new rule: write down the order number. Then the second found the order, a manager agreed, and the customer got $39 back."
+    },
+    {
+      "title": "What a second agent costs",
+      "text": "A refund ticket now takes two runs instead of one, with a handover between them where something can get lost. There are two packages as well, each with its own tests."
+    },
+    {
+      "title": "When to split",
+      "text": "Split when the rules contradict each other, when different access is needed, or when different people own the work. If these are steps of one job with the same rules and access, one agent is enough."
+    }
+  ],
+  "links": [
+    {
+      "label": "How an event starts an agent, for developers",
+      "href": "https://docs.charterhq.io/launches/"
+    }
+  ]
 }

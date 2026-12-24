@@ -3,6 +3,6 @@
   {"id": "mcp", "color": "sky", "film": {"version": 2, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 56, "chapters": [0, 6, 12, 18.4, 24.8, 31, 38.4, 47.8]}, "practice": true},
   {"id": "skills", "color": "violet", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 60, "chapters": [0, 4, 10.6, 16.5, 22.5, 29, 38.6, 44.3, 51]}},
   {"id": "package", "color": "amber", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 62, "chapters": [0, 5.9, 11, 17.2, 23.2, 28.9, 36, 43.5, 51.7]}},
-  {"id": "team", "color": "rose"},
+  {"id": "team", "color": "rose", "film": {"version": 1, "published": "2026-12-24", "languages": ["en", "ru"], "seconds": 63, "chapters": [0, 5.6, 11.3, 17.4, 24.3, 30.3, 36.7, 45.9, 52.2]}},
   {"id": "standards", "color": "green"}
 ]
