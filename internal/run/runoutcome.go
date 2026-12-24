@@ -168,8 +168,8 @@ func takeOutcome(s Scenario, output json.RawMessage) (json.RawMessage, *string) 
 	if !s.saysOutcome() {
 		return output, nil
 	}
-	var obj map[string]json.RawMessage
-	if json.Unmarshal(output, &obj) != nil {
+	obj := answered(output)
+	if obj == nil {
 		return output, nil
 	}
 	v, ok := obj[OutcomeField]

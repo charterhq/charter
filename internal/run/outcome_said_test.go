@@ -78,3 +78,11 @@ func TestTakeOutcome(t *testing.T) {
 		}
 	}
 }
+
+// A name of the core with a space before it is the field all the same; one of the package stays as it was written.
+func TestNamesOfTheCoreWithSpaces(t *testing.T) {
+	rest, s := takeSaid(json.RawMessage(`{"reply":"ok"," _charter_title":"Digest","_charter_offer":[]," _charter_offer":["x"]," mine":1}`))
+	if string(rest) != `{" mine":1,"reply":"ok"}` || string(s[TitleField]) != `"Digest"` || string(s[OfferField]) != `[]` {
+		t.Errorf("%s %s", rest, s)
+	}
+}

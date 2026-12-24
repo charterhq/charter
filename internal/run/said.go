@@ -158,10 +158,30 @@ func (a asked) instructions(text string) string {
 // said is what the model answered in the fields of the core, by field.
 type said map[string]json.RawMessage
 
-// takeSaid takes the fields out of the output, asked for or not: none of them is of the package; the result of the run has a way of its own (takeOutcome).
-func takeSaid(output json.RawMessage) (json.RawMessage, said) {
+// answered are the fields of an output; nil when it is no object. A model writes a name of the core with a space
+// before it now and then: it means the field, and an answer is not turned down for that.
+func answered(output json.RawMessage) map[string]json.RawMessage {
 	var obj map[string]json.RawMessage
 	if json.Unmarshal(output, &obj) != nil {
+		return nil
+	}
+	for k, v := range obj {
+		name := strings.TrimSpace(k)
+		if name == k || !strings.HasPrefix(name, ReservedPrefix) {
+			continue
+		}
+		delete(obj, k)
+		if _, ok := obj[name]; !ok {
+			obj[name] = v
+		}
+	}
+	return obj
+}
+
+// takeSaid takes the fields out of the output, asked for or not: none of them is of the package; the result of the run has a way of its own (takeOutcome).
+func takeSaid(output json.RawMessage) (json.RawMessage, said) {
+	obj := answered(output)
+	if obj == nil {
 		return output, nil
 	}
 	var s said
