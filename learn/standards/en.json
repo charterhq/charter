@@ -1,5 +1,54 @@
 {
   "title": "Why an agent needs standards",
   "lead": "What to check before an agent goes live and what to watch after.",
-  "cover": "Standards"
+  "cover": "Standards",
+  "summary": "One right answer at a demo says little about how an agent will do with customers. A standard is a short list of questions you answer before launch. Charter has no ready-made list: your team writes its own, and Charter helps you answer the questions with test cases, work in shadow and a journal.",
+  "chapters": [
+    {
+      "title": "A good demo",
+      "text": "The agent helps the support team of a store. At the demo it was asked how many days a customer has to return an order, and it answered right: 30 days after delivery."
+    },
+    {
+      "title": "A question nobody expected",
+      "text": "Then a customer asked about something bought on sale, and the agent said with confidence that sale items cannot be returned. That was wrong, and nobody had tested the question."
+    },
+    {
+      "title": "A list of questions",
+      "text": "To keep this from happening again, the team agrees on what to ask before every launch. What the agent is for, who owns it, what it may do, what it was tested on, how it did in shadow, and who reads the journal."
+    },
+    {
+      "title": "A goal and an owner",
+      "text": "The goal is written so that it can be checked: customers wait an hour for an answer now, and should wait 5 minutes at most. The owner is a particular person. Anna from support fixes the mistakes of the agent and decides when to stop it."
+    },
+    {
+      "title": "What it may do by itself",
+      "text": "The agent can read the order and draft an answer by itself. It can send the answer to the customer only after a person approves it."
+    },
+    {
+      "title": "Hard questions",
+      "text": "The test cases include what the agent already got wrong and what it cannot know. It now gets the sale question right. When it does not know the answer, it says so and passes the question to a person."
+    },
+    {
+      "title": "Work in shadow",
+      "text": "A person still answers the customer. The agent drafts its own answer to the same question, but only the team sees it. This compares the agent with people on real tickets, at no risk to the customer."
+    },
+    {
+      "title": "The journal after launch",
+      "text": "The journal shows how many runs there were, what they cost and how people rated the answers. Bad ratings reached 9 in one day, and Anna paused the agent: the store had changed its return rules, but the agent still had the old ones in its knowledge."
+    },
+    {
+      "title": "The same questions for every agent",
+      "text": "The next agent goes through the same list. Before launch, you answer the questions about its goal, access, test cases and work in shadow. After launch, you watch errors, ratings and cost, and you know who can stop the agent."
+    }
+  ],
+  "links": [
+    {
+      "label": "How to test an agent on cases, for developers",
+      "href": "https://docs.charterhq.io/evaluate/"
+    },
+    {
+      "label": "What the journal shows",
+      "href": "https://docs.charterhq.io/journal/"
+    }
+  ]
 }
