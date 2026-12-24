@@ -33,24 +33,24 @@ colors:
     muted: "#5b6b7c"
 typography:
   display:
-    fontFamily: Geist Variable
+    fontFamily: IBM Plex Sans Variable
     fontSize: 72px
     fontWeight: 500
     lineHeight: 1
-    letterSpacing: -0.045em
+    letterSpacing: -0.035em
   h2:
-    fontFamily: Geist Variable
+    fontFamily: IBM Plex Sans Variable
     fontSize: 54px
     fontWeight: 500
     lineHeight: 1.05
-    letterSpacing: -0.04em
+    letterSpacing: -0.03em
   body:
-    fontFamily: Geist Variable
+    fontFamily: IBM Plex Sans Variable
     fontSize: 16px
     fontWeight: 400
     lineHeight: 1.55
   mono:
-    fontFamily: Geist Mono Variable
+    fontFamily: IBM Plex Mono
     fontSize: 14px
     fontWeight: 400
     lineHeight: 1.6
@@ -122,7 +122,7 @@ The site and the docs share these tokens. The site is dark only; the docs have a
 
 ## Typography
 
-Geist for everything, Geist Mono for code, commands and numbers in tables. Headings are weight 500 with tight negative tracking; never bold 700. The second line of a big heading may be muted to give it rhythm.
+IBM Plex Sans for everything, IBM Plex Mono for code and commands – the same pair as in the app. Headings are weight 500 with tight negative tracking; never bold 700. The second line of a big heading may be muted to give it rhythm.
 
 ## Layout
 

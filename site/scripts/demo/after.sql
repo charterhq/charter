@@ -6,7 +6,8 @@
 UPDATE runs SET scenario = 'classify', connection = 'support';
 
 -- no stuck runs: what is not finished is done and ok
-UPDATE runs SET state = 'done', status = 'ok', finished_at = coalesce(started_at, received_at) + interval '2.4 seconds'
+UPDATE runs SET state = 'done', status = 'ok', started_at = coalesce(started_at, received_at),
+  finished_at = coalesce(started_at, received_at) + make_interval(secs => 4 + abs(hashtext(id::text)) % 210 / 10.0)
 WHERE state <> 'done';
 
 -- versions: not all at 1.0.0
@@ -50,3 +51,22 @@ UPDATE run_steps SET model = 'fast' WHERE kind = 'model_call';
 UPDATE runs SET status = 'ok', error = ''
 WHERE id IN (SELECT DISTINCT ON (agent) id FROM runs WHERE state = 'done' ORDER BY agent, received_at DESC)
   AND status <> 'ok';
+
+-- steps follow one another along their run: the stages share its time, the calls share the time of the
+-- model stage
+CREATE FUNCTION pg_temp.lay(calls boolean) RETURNS void LANGUAGE sql AS $$
+  WITH box AS (
+    SELECT s.run_id, s.seq, coalesce(p.started_at, r.started_at) AS from_at,
+           coalesce(p.finished_at, r.finished_at) - coalesce(p.started_at, r.started_at) AS total,
+           CASE WHEN s.kind = 'model_call' THEN 6 WHEN s.kind <> 'stage' THEN 1 + abs(hashtext(s.name)) % 5
+                ELSE CASE s.state WHEN 'model' THEN 80 WHEN 'preparing' THEN 5 WHEN 'checking' THEN 9 WHEN 'responding' THEN 3 ELSE 1 END END AS w
+    FROM run_steps s JOIN runs r ON r.id = s.run_id LEFT JOIN run_steps p ON p.run_id = s.run_id AND p.seq = s.parent_seq
+    WHERE r.state = 'done' AND (s.parent_seq IS NOT NULL) = calls),
+  laid AS (
+    SELECT *, sum(w) OVER (PARTITION BY run_id ORDER BY seq) AS upto, sum(w) OVER (PARTITION BY run_id) AS whole FROM box)
+  UPDATE run_steps s SET started_at = l.from_at + l.total * ((l.upto - l.w)::float8 / l.whole),
+                         finished_at = l.from_at + l.total * (l.upto::float8 / l.whole)
+  FROM laid l WHERE s.run_id = l.run_id AND s.seq = l.seq
+$$;
+SELECT pg_temp.lay(false);
+SELECT pg_temp.lay(true);

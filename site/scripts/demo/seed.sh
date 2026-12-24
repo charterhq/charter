@@ -43,6 +43,18 @@ docker run -d --name charter-demo --restart unless-stopped -p 127.0.0.1:8096:808
   -e CHARTER_MIGRATE_DATABASE_URL="postgres://charter:charter@host.docker.internal:55432/charter_demo?sslmode=disable" \
   -e CHARTER_API_TOKENS="ops:ops-token-0123456789" -e CHARTER_PLATFORM=ops -e CHARTER_LISTEN=:8080 \
   -e CHARTER_PUBLIC_URL=http://127.0.0.1:8096/ \
+  -e CHARTER_BUILDER=builder/platform \
   -e CHARTER_MODEL_URL=http://127.0.0.1:9/v1 -e CHARTER_MODEL_KEY=demo -e CHARTER_MODEL=demo-model \
   "$image" >/dev/null
+
+# a draft in the middle of a conversation with the builder; there is no model, so its words are ours
+api() { curl -fsS -X "$1" "http://127.0.0.1:8096/v1$2" -H 'Authorization: Bearer ops-token-0123456789' -H 'Content-Type: application/json' -d "$3"; }
+for _ in $(seq 30); do curl -fs http://127.0.0.1:8096/v1/auth/config >/dev/null && break; sleep 1; done
+draft=$(api POST /agents/builder/objects '{"connection": "platform", "title": "On-call helper"}' | sed -E 's/.*"id":"([0-9a-f-]{36})".*/\1/')
+talk=$(api POST "/objects/$draft/conversations" '{}' | sed -E 's/.*"conversation":\{[^}]*"id":"([0-9a-f-]{36})".*/\1/')
+api PATCH "/objects/$draft/state" '{"fields": {
+  "work": {"value": "Reads a new alert and tells the engineer on call where to start", "rev": 0},
+  "trigger": {"value": "A new alert from Alertmanager", "rev": 0},
+  "data": {"value": "Metrics of the last hour, the list of releases", "rev": 0}}}' >/dev/null
+pg -d charter_demo -v talk="$talk" < "$here/builder.sql"
 echo "demo: http://127.0.0.1:8096/ui/ (token ops-token-0123456789)"

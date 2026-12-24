@@ -23,7 +23,7 @@ The agent cube is drawn by `src/scripts/cube-geometry.ts`, the same geometry as 
 ## Check the page
 
 ```sh
-npm run build && npx astro preview --port 4321
+npm run build && npx astro preview --host 127.0.0.1 --port 4321
 node scripts/check.mjs http://127.0.0.1:4321/ /tmp/charter-check
 ```
 
@@ -39,7 +39,7 @@ You need Docker, Go and Google Chrome (or `npx playwright install chromium`). Fr
 docker compose -f deploy/compose/dev.yml up -d postgres   # Postgres on :55432
 docker build -t charter:demo .                             # agentd from this checkout
 site/scripts/demo/seed.sh                                  # demo base and agentd on http://127.0.0.1:8096/ui/
-(cd site && npm run build && npx astro preview --port 4321 &)
+(cd site && npm run build && npx astro preview --host 127.0.0.1 --port 4321 &)
 node site/scripts/demo/shoot.mjs                           # public/shots/*.webp and public/og.png
 ```
 

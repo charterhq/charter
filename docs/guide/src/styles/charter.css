@@ -39,7 +39,7 @@ h4,
 h5,
 h6 {
   font-weight: 500;
-  letter-spacing: -0.02em;
+  letter-spacing: -0.01em;
 }
 
 .charter-title-row {
@@ -53,7 +53,7 @@ h6 {
   font-size: var(--sl-text-h1);
   line-height: var(--sl-line-height-headings);
   font-weight: 500;
-  letter-spacing: -0.03em;
+  letter-spacing: -0.02em;
   color: var(--sl-color-white);
 }
 .charter-lead {

@@ -45,11 +45,11 @@ try {
   await page.getByRole('button', { name: /Sign in/ }).click()
   await page.waitForTimeout(2500)
 
-  // the builder: a fresh draft shows the greeting of the builder and the map of the brief
+  // the builder: the draft of the demo with its conversation and the brief beside it
   // the UI keeps a live connection, so the network never goes idle: wait for the DOM and a beat
   const view = (q) => page.goto(new URL(q, ui).href, { waitUntil: 'domcontentloaded' })
   await view('./')
-  await page.getByRole('button', { name: /Create an agent/ }).click().catch(() => {})
+  await page.getByText('On-call helper').first().click()
   await page.waitForTimeout(2500)
   await screen(page, 'builder')
 

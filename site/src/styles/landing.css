@@ -186,7 +186,7 @@ h1 {
   margin: 0;
   font-size: clamp(2.6rem, 6vw, 4.6rem);
   line-height: 1;
-  letter-spacing: -0.045em;
+  letter-spacing: -0.035em;
   font-weight: 500;
   text-shadow: 0 2px 30px rgba(0, 0, 0, 0.45);
 }
@@ -459,7 +459,7 @@ h2 {
   text-align: center;
   font-size: clamp(2rem, 4.4vw, 3.4rem);
   line-height: 1.05;
-  letter-spacing: -0.04em;
+  letter-spacing: -0.03em;
   font-weight: 500;
 }
 .sub {
@@ -756,7 +756,7 @@ h2 {
 /* tree demo */
 .tree {
   padding: 16px 18px;
-  font-family: 'Geist Mono Variable', monospace;
+  font-family: var(--charter-font-mono);
 }
 .tree div {
   display: flex;
