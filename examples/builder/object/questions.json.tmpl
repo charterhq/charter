@@ -1,0 +1,25 @@
+{{- /* The open remarks of the review that stop describe, the condition of its checks, and those answered on the card. */ -}}
+[
+{{- if not .base}}
+{{- $sep := ""}}{{$class := false}}{{$classes := .catalog.data_classes}}
+{{- range .state.remarks}}
+{{- $holds := and (eq .priority "gap") (eq .status "open") (ne .to "platform") (or (not .assume) (eq .about "actions") (eq .about "data_class") (eq .about "need"))}}
+{{- if or .answer $holds}}{{$sep}}{{$sep = ","}}
+{"id": {{json .id}}, "about": {{json (or .about "")}}, "answer": {{json (or .answer "")}},
+ "write": {"field": "remarks", "id": {{json .id}}, "answer": "answer", "set": {"status": "closed"}},
+{{- if and (eq .about "data_class") (not .answer) (not $class) (has $classes "internal")}}{{$class = true}}
+ "text": "What will the agent see in its work?", "hint": "It decides which models may read it", "own": {{not (has $classes "personal")}},
+ "options": [{"label": "Work data, nothing about people", "set": {"data_class": "internal"}}
+  {{- if has $classes "personal"}}, {"label": "Names, contacts or other data about people", "set": {"data_class": "personal"}}{{end}}
+  {{- if has $classes "confidential"}}, {"label": "Trade secrets", "set": {"data_class": "confidential"}}{{end}}
+  {{- if has $classes "public"}}, {"label": "Only what anybody may see", "set": {"data_class": "public"}}{{end}}]}
+{{- else if and (eq .about "need") (not .answer)}}
+ "text": "A plain rule may be enough here. Build the agent anyway?", "hint": {{json (or .why "")}},
+ "options": [{"label": "Yes, build the agent"}, {"label": "No, do without an agent", "set": {"need": "not_needed"}}]}
+{{- else}}
+ "text": {{json (or .ask .text)}}, "hint": {{json (or .why "")}}, "options": {{json (or .options (lines ""))}}}
+{{- end}}
+{{- end}}
+{{- end}}
+{{- end}}
+]

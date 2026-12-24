@@ -285,6 +285,10 @@ func TestBuilderReviewStops(t *testing.T) {
 		if notes, err := object.RenderView("notes", p.TransitionNotes["published"], d); err != nil || strings.TrimSpace(notes) != c.note {
 			t.Errorf("%s: note %q, want %q: %v", name, strings.TrimSpace(notes), c.note, err)
 		}
+		// what stops is what the card asks, and nothing else is
+		if qs := builderQuestions(t, p, d); (len(qs) == 1) != c.stops {
+			t.Errorf("%s: questions %+v, stops %v", name, qs, c.stops)
+		}
 	}
 	// the class of the data is asked by code: a model overlooks it, and the package would take "internal" in silence
 	for _, name := range []string{"critique", "describe"} {
@@ -297,5 +301,97 @@ func TestBuilderReviewStops(t *testing.T) {
 				t.Errorf("%s with class %q: %q %v", name, class, strings.TrimSpace(got), err)
 			}
 		}
+	}
+}
+
+type builderQuestion struct {
+	ID, Text, Hint, About, Answer string
+	Own                           *bool
+	Options                       []struct {
+		Label     string
+		Suggested bool
+		Set       map[string]any
+	}
+	Write struct {
+		Field, ID, Answer string
+		Set               map[string]any
+	}
+}
+
+func builderQuestions(t *testing.T, p *pkg.Package, d object.ParamsData) []builderQuestion {
+	t.Helper()
+	text, err := object.RenderView("questions", p.TransitionQuestions["published"], d)
+	if err == nil {
+		err = run.CheckQuestions(text)
+	}
+	var qs []builderQuestion
+	if err == nil {
+		err = json.Unmarshal([]byte(text), &qs)
+	}
+	if err != nil {
+		t.Fatalf("%v:\n%s", err, text)
+	}
+	return qs
+}
+
+// The questions of the review on the card: the words of the critic for the person, the class of the data and
+// the need as choices that settle their field, an answered one with its answer.
+func TestBuilderQuestions(t *testing.T) {
+	p, problems := pkg.Load(os.DirFS("../../examples/builder"))
+	if problems != nil {
+		t.Fatal(problems)
+	}
+	gap := func(id string, over map[string]any) any {
+		r := map[string]any{"id": id, "priority": "gap", "status": "open", "to": "person", "about": "audience", "text": "for the builder"}
+		for k, v := range over {
+			r[k] = v
+		}
+		return r
+	}
+	classes := map[string]any{"data_classes": []any{"public", "internal", "confidential", "personal"}}
+	d := object.ParamsData{Catalog: classes, State: map[string]any{"remarks": []any{
+		gap("r1", map[string]any{"ask": "Say \"hello\"\nin which language?", "why": "the author reads it", "options": []any{map[string]any{"label": "The ticket's", "suggested": true}, map[string]any{"label": "English"}}}),
+		gap("r2", nil),
+		gap("r3", map[string]any{"about": "data_class", "ask": "May a ticket hold names?"}),
+		gap("r4", map[string]any{"about": "data_class", "ask": "And phones?"}),
+		gap("r5", map[string]any{"about": "need", "ask": "A rule does it. Build it still?"}),
+		gap("r6", map[string]any{"status": "closed", "ask": "Who reads it?", "answer": "the \"on-call\" engineer"}),
+		gap("r7", map[string]any{"status": "closed"}),
+	}}}
+	qs := builderQuestions(t, p, d)
+	if len(qs) != 6 {
+		t.Fatalf("%d questions: %+v", len(qs), qs)
+	}
+	if q := qs[0]; q.Text != "Say \"hello\"\nin which language?" || q.Hint != "the author reads it" || len(q.Options) != 2 || !q.Options[0].Suggested || q.About != "audience" ||
+		q.Write.Field != "remarks" || q.Write.ID != "r1" || q.Write.Answer != "answer" || q.Write.Set["status"] != "closed" {
+		t.Errorf("the critic's: %+v", q)
+	}
+	if qs[1].Text != "for the builder" {
+		t.Errorf("a remark of an earlier version: %+v", qs[1])
+	}
+	set := []any{}
+	for _, o := range qs[2].Options {
+		set = append(set, o.Set["data_class"])
+	}
+	if !slices.Equal(set, []any{"internal", "personal", "confidential", "public"}) || qs[2].Own == nil || *qs[2].Own {
+		t.Errorf("the class: %v %+v", set, qs[2])
+	}
+	if qs[3].Text != "And phones?" || len(qs[3].Options) != 0 {
+		t.Errorf("the class is asked once: %+v", qs[3])
+	}
+	if o := qs[4].Options; len(o) != 2 || o[0].Set != nil || o[1].Set["need"] != "not_needed" {
+		t.Errorf("the need: %+v", o)
+	}
+	if qs[5].Answer != "the \"on-call\" engineer" {
+		t.Errorf("answered: %+v", qs[5])
+	}
+	// what this installation cannot take is not offered, own words are taken instead
+	d.Catalog = map[string]any{"data_classes": []any{"internal"}}
+	if q := builderQuestions(t, p, d)[2]; len(q.Options) != 1 || !*q.Own {
+		t.Errorf("one class: %+v", q)
+	}
+	d.Base = map[string]any{"agent": "a"}
+	if qs := builderQuestions(t, p, d); len(qs) != 0 {
+		t.Errorf("a published agent: %+v", qs)
 	}
 }

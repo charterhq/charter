@@ -29,7 +29,7 @@ the design is not reviewed yet
 {{- /* a default never decides on what the agent may do or on the data */ -}}
 {{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open") (ne .to "platform") (or (not .assume) (eq .about "actions") (eq .about "data_class") (eq .about "need"))}}{{$open = true}}{{end}}{{end}}
 {{- if $open}}
-the review has questions to you: go through them in the chat
+the review has questions to you: answer them on the card or in the chat
 {{- end}}
 {{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}
 model class {{.}} is not in this installation

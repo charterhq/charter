@@ -20,12 +20,20 @@ A remark is only about a real problem, do not write "fine". Priority:
 - no rule, and a careful person would take the obvious answer (the language of the ticket, the thread the event came from) – give that answer;
 - leave `assume` out when no agent is needed at all, because a rule or a script does the whole work – then `about` is `need`; when the agent cannot work without the answer (what to look at, how to tell one outcome from another), when it would act on its own on something that costs, or when personal data or secrets are in question. A rule without a `default` never gets one.
 
+**What the person reads.** An open "gap" to the person that stops the preparation is shown to them on a card, and they answer it there. `text` is for the builder of the agent, the person does not see it. So give such a remark, beside `text`:
+
+- `ask` – the question: one thought, up to 15 words, in the words of their work. Two unknowns are two remarks, each with its own `ask`: not "Where are the logs, and may they hold names?" but one remark about where the logs are and another about the names. No word of the design or of Charter: not "outcome", "data class", "internal", "risk class", "approval mode", "shadow", "gap", no name of a field. Ask what happens with people and things and not which setting to take: not "What is the mode of the restart action?" but "May it restart the service at night without asking anybody?";
+- `why` – one short line: what the agent will do differently with the answer;
+- `options` – two or three ready answers, each a whole answer up to 8 words, the one you would take with `suggested: true`. Leave them out only when nobody can guess the answer: a list of names, the points of a checklist.
+
+A remark with `answer` is settled: this is what the person said on that card, later than the brief. The answer is a part of the design and holds over the field it is about. Leave that remark out of `state_ops` and find nothing wrong with the design where the answer settles it.
+
 The answer of the agent – the message it writes in the thread, the chat or the channel it works for – is its result and not an action: it has no risk class, no way to undo it and nobody to approve it, do not ask for them. Ask about an answer only when it shows sensitive data to people who may not see them, and then it is about `audience`.
 
 What the brief states is an answer: do not ask the person to confirm it, and do not ask how Charter works – which thread an event answers in, how a repeated event is told – your knowledge says that.
 
 `to` says who can answer: "person" – the one who needs the agent knows it (their work, their data, their cases); "platform" – the people who run Charter decide it (a missing source, tool, access or data class).
 
-Each remark is `{"op":"put","field":"remarks","id":"rN","value":{"priority":"...","about":"<field>","rule":"<rule id or empty>","to":"person|platform","assume":"<or left out>","text":"<what is wrong and what to ask>","status":"open"}}`. Return an earlier remark that is fixed in the brief or the design with the same id and status "closed"; leave a remark with status "compromise" alone. Do not repeat a recorded remark under a new id. No more than 7 open remarks. When you have to cut, keep in this order: broken "must" rules, other gaps, broken "should" rules, other doubts – a remark with a rule id is never dropped for one without it of the same priority.
+Each remark is `{"op":"put","field":"remarks","id":"rN","value":{"priority":"...","about":"<field>","rule":"<rule id or empty>","to":"person|platform","assume":"<or left out>","ask":"<or left out>","why":"<or left out>","options":[{"label":"...","suggested":true},{"label":"..."}],"text":"<what is wrong and what to ask>","status":"open"}}`. Return an earlier remark that is fixed in the brief or the design with the same id and status "closed"; leave a remark with status "compromise" alone. Do not repeat a recorded remark under a new id. No more than 7 open remarks. When you have to cut, keep in this order: broken "must" rules, other gaps, broken "should" rules, other doubts – a remark with a rule id is never dropped for one without it of the same priority.
 
 Write the remarks in the language the brief is written in; never name rules by id in `text`. In `reply` – one sentence: how many gaps and doubts.

@@ -76,6 +76,39 @@
                 "pattern": "\\S",
                 "description": "What holds until the person says otherwise; left out when only the person can decide"
               },
+              "ask": {
+                "type": "string",
+                "pattern": "^\\s*\\S+(\\s+\\S+){1,24}\\s*$",
+                "description": "The question the person reads on a card: one thought, up to 15 words, no terms of the design"
+              },
+              "why": {
+                "type": "string",
+                "maxLength": 160,
+                "description": "One short line for the person: what changes in the work of the agent with the answer"
+              },
+              "options": {
+                "type": "array",
+                "minItems": 2,
+                "maxItems": 3,
+                "description": "Ready answers to `ask`, the one you would take with suggested: true",
+                "items": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "label"
+                  ],
+                  "properties": {
+                    "label": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 120
+                    },
+                    "suggested": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              },
               "to": {
                 "enum": [
                   "person",

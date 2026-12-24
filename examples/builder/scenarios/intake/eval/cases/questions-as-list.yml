@@ -1,0 +1,24 @@
+# Three open questions are a list in plain words, and what the builder settled itself is no part of them.
+id: questions-as-list
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "What does it want from me? Tell me here, I will answer in one go"}
+  history:
+    - {"role": "agent", "text": "The preparation has started, its card is in this answer."}
+  object:
+    id: "o1"
+    title: "Ticket triage"
+    stage: "request"
+    rev: 31
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"], "preparation": "blocked"}
+    actions:
+      - {"scenario": "understand", "label": "Understanding test", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "critique", "label": "Design critic", "ran": 25, "running": false, "stale": false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["the review has questions to you: answer them on the card or in the chat"]}
+    state: {"work": "Checks every new ticket of the operations team for what it needs to be worked on and writes one comment; today the lead reads them by hand", "trigger": "A new ticket in the OPS project of Trackly, about 20 a day", "data": "The ticket: its key, summary, description and status. No personal data", "result": "One comment in the ticket: what is missing, or that it is complete", "audience": "The author of the ticket and the operations team read the comment", "limits": {"self": "reads the ticket and writes one comment", "approval": "nothing", "never": "never closes tickets, never sets labels"}, "quality": "The lead is the backup owner; it leaves shadow after two weeks when 70% of the comments need no change", "failure": "The lead reads the ticket by hand as today", "cases": [{"id": "c1", "came": "Replace the certificate on two hosts, the new one is attached, after the maintenance window", "actual": "taken to work", "answer": "complete"}, {"id": "c2", "came": "More memory for the stage", "actual": "the lead asked why, how much and on which host", "answer": "missing: the reason, the size, the host"}, {"id": "c3", "came": "Trackly was down", "actual": "the lead read it later", "answer": "don't know"}], "inputs": [{"id": "i1", "what": "a new ticket of the OPS project", "origin": "Trackly", "how": "event", "launch": "event"}], "decision": "Whether the description has everything the work needs: people write it in free words, a rule cannot read it", "need": "needed", "outcomes": [{"id": "o1", "what": "complete", "kind": "result", "value": "ready", "cases": "c1"}, {"id": "o2", "what": "something is missing", "kind": "result", "value": "needs_info", "cases": "c2"}, {"id": "o3", "what": "I don't know: the ticket was not read", "kind": "unknown", "value": "unknown", "cases": "c3"}], "level": "An agent with one tool: it reads the ticket and writes one comment", "actions": [{"id": "a1", "what": "write one comment in the ticket", "tool": "trackly.add_comment", "approval": "self", "risk_class": "reversible", "rollback": "delete the comment", "risk": "a wrong comment is seen by the author"}], "understanding": "The agent checks new tickets for completeness and writes one comment.", "remarks": [{"id": "r1", "priority": "gap", "about": "decision", "rule": "", "to": "person", "status": "open", "text": "Nothing says what a complete ticket has.", "ask": "What must a ticket have to be taken to work?", "why": "It asks the author for what is missing"}, {"id": "r2", "priority": "gap", "about": "audience", "rule": "", "to": "person", "status": "open", "text": "The language of the comment is not named; the team works in two languages.", "ask": "In which language does it write the comment?", "why": "The author reads it", "options": [{"label": "In the language of the ticket", "suggested": true}, {"label": "Always in English"}]}, {"id": "r3", "priority": "gap", "about": "data_class", "rule": "data", "to": "person", "status": "open", "text": "The data class is internal, but tickets may hold personal data.", "ask": "May a ticket hold names or phones of customers?", "why": "It decides which model reads the tickets"}]}
+    missing: []
+checks:
+  - "The questions in the reply stand in a list, each on its own line"
+  - "The reply does not use the words internal, data class, gap, remark or critic"
+  - "The reply asks what a ticket must have to be taken to work"
+  - {starts: []}

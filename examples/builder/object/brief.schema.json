@@ -526,6 +526,31 @@
             "type": "string",
             "title": "Taken until you say otherwise"
           },
+          "ask": {
+            "type": "string",
+            "title": "Question"
+          },
+          "why": {
+            "type": "string",
+            "title": "What the answer changes"
+          },
+          "options": {
+            "type": "array",
+            "title": "Ready answers",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["label"],
+              "properties": {
+                "label": {"type": "string"},
+                "suggested": {"type": "boolean"}
+              }
+            }
+          },
+          "answer": {
+            "type": "string",
+            "title": "What the person said"
+          },
           "rule": {
             "type": "string",
             "title": "Rule"

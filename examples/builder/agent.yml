@@ -4,7 +4,7 @@ metadata:
   name: builder
   team: platform
   owner: platform
-  version: 0.21.2
+  version: 0.22.0
   status: active
 spec:
   description: designs an agent together with the person who needs it – a brief and a design of how it works
@@ -54,6 +54,7 @@ spec:
             - {scenario: conform, label: Checking it}
           repair: describe
           notes: object/publish-notes.tmpl
+          questions: object/questions.json.tmpl
         label: Publish
         hint: The agent goes to this installation in shadow and becomes yours; you or the platform confirm it.
       - from: published
