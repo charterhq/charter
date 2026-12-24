@@ -398,15 +398,19 @@ function loginRefused(): string | undefined {
   return param("login_error") === "entitlement_denied" ? t().entitlements.loginRefused : undefined;
 }
 
+// loginReason is what the login screen says. A session ends only for a person who was in: the first
+// requests of a page opened without one are refused too, and that is not news.
+const loginReason = () => loginRefused() ?? (draft.get().me ? t().store.sessionEnded : undefined);
+
 onSessionEnd(() => {
   unsubscribe?.();
   unsubscribe = undefined;
-  draft.set({ status: "login", error: loginRefused() ?? t().store.sessionEnded });
+  draft.set({ status: "login", error: loginReason() });
 });
 
 function fail(e: unknown) {
   if (e instanceof ApiError && e.status === 401) {
-    draft.set({ status: "login", error: loginRefused() ?? (draft.get().me ? t().store.sessionEnded : undefined) });
+    draft.set({ status: "login", error: loginReason() });
     return;
   }
   draft.set({ status: "error", error: e instanceof Error ? e.message : String(e) });
