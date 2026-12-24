@@ -1,0 +1,66 @@
+{
+  "title": "One change, then a check",
+  "lead": "How to make an agent better without breaking what already works.",
+  "cover": "Check",
+  "summary": "If you change several things in an agent at once and it gets worse, you can't tell why. Change one thing at a time, and after each change check the agent on the same examples. You can take your time: until you publish a new version, people get answers from the old one.",
+  "chapters": [
+    {
+      "title": "It works, but could be better",
+      "text": "The agent writes up meetings: who took on what. The summaries are right, but long, and they have no deadlines."
+    },
+    {
+      "title": "Four changes at once",
+      "text": "The owner asks the builder to add deadlines, make it shorter, remove the names and skip the introductions. Each request makes sense on its own."
+    },
+    {
+      "title": "It got worse",
+      "text": "The summary now says \"Report by Friday\", and nobody knows who does it. There were four changes, and you can't tell at a glance which one spoiled it."
+    },
+    {
+      "title": "Put it back and change one at a time",
+      "text": "Ask the builder to put everything back. Changes are kept in a draft, so the published agent has been working as before all this time, and nobody noticed a thing."
+    },
+    {
+      "title": "Collect examples",
+      "text": "An example is what comes to the agent and what you expect in return. Take a few different meetings and write down one requirement for each: the summary shows who does what; it has the deadlines; it is three lines at most. Give them to the builder, and it will add them to the draft."
+    },
+    {
+      "title": "One change, one run",
+      "text": "Ask for deadlines, then run the examples. Ask for shorter text, then run them again. The chat with the draft has an Examples tab for this. Each example is started separately there. Charter checks some of the requirements itself and marks them, and where there is no mark, you decide."
+    },
+    {
+      "title": "The last change is to blame",
+      "text": "After \"Remove the names\", the team meeting example no longer passes: it doesn't show who does what. There was only one change, so there was no need to search."
+    },
+    {
+      "title": "Undo it or make it precise",
+      "text": "You can undo a change, or you can say it more precisely. \"Names only next to tasks\" removes what is not needed and keeps the people responsible. Then run all the examples again, not only the one that broke."
+    },
+    {
+      "title": "On to the next one",
+      "text": "The last change removed the introduction, and all the examples passed. The summary is short now and has both the deadlines and the names."
+    },
+    {
+      "title": "A new mistake, a new example",
+      "text": "A meeting ended with no decisions, and the agent made up a task. The owner added this meeting to the examples and asked: if there are no decisions, say so. If the mistake comes back, the next check will show it."
+    },
+    {
+      "title": "Publishing",
+      "text": "When everything passes, publish the draft. It becomes a new version, and from then on that version answers people."
+    },
+    {
+      "title": "How to change an agent",
+      "text": "One change. A run on every example. If something broke, undo this change or make it precise. Add a new mistake to the examples."
+    }
+  ],
+  "links": [
+    {
+      "label": "How to try an agent on examples, for developers",
+      "href": "https://docs.charterhq.io/try-agent/"
+    },
+    {
+      "label": "How to change an agent in a draft, for developers",
+      "href": "https://docs.charterhq.io/agent-drafts/"
+    }
+  ]
+}
