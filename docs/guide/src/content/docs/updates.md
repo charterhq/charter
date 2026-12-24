@@ -98,7 +98,7 @@ One address that always leads to the primary works as well. Then the half minute
 - Schedules and deadlines go on within a minute and a half. A schedule missed by more than 10 minutes is skipped.
 - `GET /readyz` says `database_unavailable`, also when the server only reads.
 
-What the primary confirmed and no standby had is lost with it. To lose nothing, have the primary wait for a standby (`synchronous_standby_names`). With one standby its loss then stops every write, so run two and wait for any one of them. A standby is not a backup: keep an archive you can go back in, and try the restore.
+What the primary confirmed and no standby had is lost with it. To lose nothing, have the primary wait for a standby (`synchronous_standby_names`). With one standby its loss then stops every write, so run two and wait for any one of them. A standby is not a backup. The whole installation is on [High availability](/high-availability/).
 
 A pooler between the core and PostgreSQL has to keep a session for each connection, like PgBouncer with `pool_mode = session`.
 

@@ -51,7 +51,7 @@ A step waits for the model most of its time, and it holds its place while it wai
 
 | `CHARTER_WORKERS` | Memory of the core | Connections to PostgreSQL |
 |---|---|---|
-| `20` | 60 MB | 32 |
+| `20` | 60 MB | 33 |
 | `100` | 100 MB | 41 |
 | `500` | 280 MB | 81 |
 
