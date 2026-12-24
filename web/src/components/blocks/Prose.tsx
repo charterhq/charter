@@ -1,5 +1,5 @@
 import { memo, type ReactNode } from "react";
-import Markdown, { type Components } from "react-markdown";
+import Markdown, { type Components, type Options } from "react-markdown";
 import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { cn } from "@/lib/utils";
@@ -33,7 +33,8 @@ const parts: Components = {
     return <AnswerCode lang={lang} code={words(code).replace(/\n$/, "")} />;
   },
 };
-const plugins = [remarkGfm, remarkBreaks];
+// "~5 minutes, ~10 at most" is about, not struck out: only ~~two~~ strike
+const plugins: Options["remarkPlugins"] = [[remarkGfm, { singleTilde: false }], remarkBreaks];
 
 export const Prose = memo(function Prose({ text, className }: { text: string; className?: string }) {
   return (
