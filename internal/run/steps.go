@@ -1020,7 +1020,7 @@ func (e *Engine) approve(ctx context.Context, r runRow) (outcome, error) {
 			return out, err
 		}
 		// waits.create: an installation that does not let agents ask people ends the run here
-		if d, err := e.waitAllowed(ctx, r.Agent); err != nil {
+		if d, err := e.waitAllowed(ctx, r); err != nil {
 			return outcome{}, err
 		} else if d != nil {
 			return outcome{next: Recording, status: StatusSuspended, errText: d.Error()}, nil

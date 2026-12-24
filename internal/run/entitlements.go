@@ -9,13 +9,14 @@ import (
 	"github.com/charterhq/charter/internal/entitlement"
 )
 
-// agentSubject is the subject an action of agent acts as: the organization and the owner of the
-// agent, whether the owner administers the organization (spec 022: the role of a member).
+// agentSubject is the subject an action of agent acts as: the organization of the work, the owner of the
+// agent, whether the owner administers the organization (spec 022: the role of a member). An agent shared with
+// the installation acts in the organization that runs it, as load reads it.
 func agentSubject(ctx context.Context, q Querier, agent string) (entitlement.Subject, error) {
 	s := entitlement.Subject{Agent: agent}
-	err := q.QueryRow(ctx, `SELECT a.org_id, a.owner_id,
-		       EXISTS (SELECT 1 FROM organization_members m WHERE m.account_id = a.owner_id AND m.org_id = a.org_id AND m.role = 'admin')
-		FROM agents a WHERE a.name = $1 AND a.org_id = charter_org()`, agent).Scan(&s.Org, &s.Account, &s.Admin)
+	err := q.QueryRow(ctx, `SELECT charter_org(), a.owner_id,
+		       EXISTS (SELECT 1 FROM organization_members m WHERE m.account_id = a.owner_id AND m.org_id = charter_org() AND m.role = 'admin')
+		FROM agents a WHERE a.name = $1 AND (a.org_id = charter_org() OR a.visible_to = 'installation')`, agent).Scan(&s.Org, &s.Account, &s.Admin)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return s, ErrAgentNotFound
 	}
@@ -65,15 +66,12 @@ func (e *Engine) startAllowedAs(ctx context.Context, tx pgx.Tx, s entitlement.Su
 	return nil, nil
 }
 
-// waitAllowed asks waits.create for a wait of agent: nil when the run may ask people.
-func (e *Engine) waitAllowed(ctx context.Context, agent string) (*entitlement.Denied, error) {
+// waitAllowed asks waits.create for a wait of run r: nil when the run may ask people.
+func (e *Engine) waitAllowed(ctx context.Context, r runRow) (*entitlement.Denied, error) {
 	if !e.points.Checks() {
 		return nil, nil
 	}
-	s, err := agentSubject(ctx, e.pool, agent)
-	if err != nil {
-		return nil, err
-	}
+	s := entitlement.Subject{Org: r.Org, Account: r.Owner, Admin: r.OwnerAdmin, Agent: r.Agent}
 	var d *entitlement.Denied
 	if err := e.points.Allowed(ctx, entitlement.WaitsCreate, s); errors.As(err, &d) {
 		return d, nil

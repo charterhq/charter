@@ -198,7 +198,7 @@ func (e *Engine) closeHeld(ctx context.Context, agents []TalkAgent) error {
 	}
 	org := ""
 	if e.points.Holds() && len(agents) > 0 {
-		id, err := agentOrg(ctx, e.pool, agents[0].Name)
+		id, err := workOrg(ctx, e.pool)
 		if err != nil {
 			return err
 		}

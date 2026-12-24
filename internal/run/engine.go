@@ -954,12 +954,12 @@ func (e *Engine) CancelRunning(ctx context.Context, agent, connection string, wh
 	return e.cancelRunning(ctx, []string{agent}, connection, who, "agent stopped: "+reason, false)
 }
 
-// cancelRunning is CancelRunning for a set of agents in one query; why is the reason in the journal. live
+// cancelRunning is CancelRunning for a set of agents in one query, nil – for the organization of ctx whole; why is the reason in the journal. live
 // leaves the runs in shadow alone: a talk of an owner may be in shadow over a live connection.
 func (e *Engine) cancelRunning(ctx context.Context, agents []string, connection string, who audit.Actor, why string, live bool) (int, error) {
 	rows, err := e.pool.Query(ctx, `
 		SELECT r.id FROM runs r
-		WHERE r.agent = ANY($1) AND ($2 = '' OR r.connection = $2) AND r.state = $3
+		WHERE (r.agent = ANY($1) OR ($1::text[] IS NULL AND r.org_id = charter_org())) AND ($2 = '' OR r.connection = $2) AND r.state = $3
 		  AND (NOT $4 OR (r.envelope->>'shadow')::boolean IS NOT TRUE)
 		  AND EXISTS (SELECT 1 FROM river_job j WHERE j.kind = 'charter_run_step' AND j.state = 'running'
 		              AND j.args @> jsonb_build_object('run_id', r.id::text))`, agents, connection, string(Modeling), live)
@@ -1008,11 +1008,11 @@ func (e *Engine) CancelSystemWaits(ctx context.Context, agent, system, by string
 	return e.closeWaits(ctx, ids, by, "the owner took the connection to "+system+" back")
 }
 
-// cancelWaits is CancelWaits for a set of agents in one query; why is the reason in the journal.
+// cancelWaits is CancelWaits for a set of agents in one query, nil – for the organization of ctx whole; why is the reason in the journal.
 func (e *Engine) cancelWaits(ctx context.Context, agents []string, connection, by, why string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
 		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id
-		WHERE w.state = 'open' AND r.agent = ANY($1) AND ($2 = '' OR r.connection = $2)`, agents, connection)
+		WHERE w.state = 'open' AND (r.agent = ANY($1) OR ($1::text[] IS NULL AND r.org_id = charter_org())) AND ($2 = '' OR r.connection = $2)`, agents, connection)
 	if err != nil {
 		return 0, err
 	}

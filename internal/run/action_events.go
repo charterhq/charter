@@ -38,8 +38,8 @@ func (e *Engine) emitRunDone(ctx context.Context, tx pgx.Tx, id uuid.UUID) error
 		return nil
 	}
 	_, err := tx.Exec(ctx, `
-		WITH r AS (SELECT r.id, r.agent, r.object_id, r.status, r.tokens_in, r.tokens_out, r.cost, r.tool_calls, a.org_id, a.owner_id
-		           FROM runs r JOIN agents a ON a.name = r.agent WHERE r.id = $1)
+		WITH r AS (SELECT r.id, r.agent, r.object_id, r.status, r.tokens_in, r.tokens_out, r.cost, r.tool_calls, r.org_id, a.owner_id
+		           FROM runs r JOIN agents a ON a.name = r.agent AND (a.org_id = r.org_id OR a.visible_to = 'installation') WHERE r.id = $1)
 		INSERT INTO action_events (key, org_id, action, actor_account, agent, object_id, run_id, quantities, attrs)
 		SELECT 'step:' || s.run_id || ':' || s.seq, r.org_id, 'models.call', r.owner_id, r.agent, r.object_id, r.id,
 		       jsonb_build_object('tokens_in', s.tokens_in, 'tokens_out', s.tokens_out, 'cost', s.cost, 'n', 1), jsonb_build_object('model', s.model)

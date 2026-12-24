@@ -83,10 +83,10 @@ func (e *Engine) CanaryTick(ctx context.Context) (int, error) {
 	defer func() { _ = tx.Rollback(ctx) }()
 	rows, err := tx.Query(ctx, `
 		UPDATE integration_canaries c SET next_at = now() + $1 * interval '1 second'
-		FROM (SELECT agent, integration FROM integration_canaries WHERE next_at <= now()
+		FROM (SELECT agent, integration, org_id FROM integration_canaries WHERE next_at <= now()
 		      ORDER BY next_at LIMIT $2 FOR UPDATE SKIP LOCKED) due
-		WHERE c.agent = due.agent AND c.integration = due.integration
-		RETURNING c.agent, c.integration, (SELECT a.org_id FROM agents a WHERE a.name = c.agent)`, int64(canaryLease/time.Second), canaryBatch)
+		WHERE c.agent = due.agent AND c.integration = due.integration AND c.org_id = due.org_id
+		RETURNING c.agent, c.integration, c.org_id`, int64(canaryLease/time.Second), canaryBatch)
 	if err != nil {
 		return 0, err
 	}
