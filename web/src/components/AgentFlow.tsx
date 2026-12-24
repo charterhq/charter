@@ -363,8 +363,8 @@ export function AgentFlow({ d, panel = false }: { d: Draft; panel?: boolean }) {
                     className={cn("absolute z-[1] grid min-w-0 rounded-md text-center", g.stacked && "text-left")}
                     style={{ left: g.caption.x, top: g.caption.y, width: g.caption.w }}
                   >
-                    <span className="truncate text-[14px] font-semibold">{d.name || core.short || label(d, core.name)}</span>
-                    <span className={cn("line-clamp-2 text-[12px] leading-snug", filled(core.name) ? "text-muted-foreground" : "italic text-faint")}>
+                    <span className="truncate text-item font-semibold">{d.name || core.short || label(d, core.name)}</span>
+                    <span className={cn("line-clamp-2 text-small leading-snug", filled(core.name) ? "text-muted-foreground" : "italic text-faint")}>
                       {filled(core.name) ? String(d.brief[core.name]) : question(d, core.name) || label(d, core.name)}
                     </span>
                   </button>
@@ -394,7 +394,7 @@ export function AgentFlow({ d, panel = false }: { d: Draft; panel?: boolean }) {
 
         {(shelf.length > 0 || notes.length > 0) && (
           <fieldset className={cn("rounded-2xl border border-dashed border-border-strong/70 p-3 pt-1.5", panel ? "mt-5" : "mt-8")}>
-            <legend className="flex items-center gap-1.5 px-1.5 text-[12px] font-medium text-faint">
+            <legend className="flex items-center gap-1.5 px-1.5 text-small font-medium text-faint">
               <FlaskConical size={12} aria-hidden />
               {t.graph.check}
             </legend>
@@ -497,14 +497,14 @@ function Chip(props: {
       </span>
       <span className={cn("grid min-w-0", stacked ? "w-full justify-items-center" : "flex-1")}>
         <span className="flex min-w-0 items-center gap-1.5">
-          <span className={cn("truncate font-medium", stacked ? "text-[12px] leading-4" : "text-[13px]", full ? "text-foreground" : "text-muted-foreground")}>{name}</span>
+          <span className={cn("truncate font-medium", stacked ? "text-small leading-4" : "text-ui", full ? "text-foreground" : "text-muted-foreground")}>{name}</span>
           {(missing || (note && full)) && <span className="size-1.5 shrink-0 rounded-full bg-warning" title={t.graph.required} />}
         </span>
         {!stacked &&
           (list ? (
             <Count n={Array.isArray(value) ? value.length : 0} of={f.min_items ?? 0} />
           ) : (
-            <span className={cn("truncate text-[12px]", full ? "text-faint" : "italic text-faint")}>{full ? preview(d, f) : question(d, f.name) || label(d, f.name)}</span>
+            <span className={cn("truncate text-small", full ? "text-faint" : "italic text-faint")}>{full ? preview(d, f) : question(d, f.name) || label(d, f.name)}</span>
           ))}
       </span>
     </button>
@@ -522,7 +522,7 @@ function Count({ n, of }: { n: number; of: number }) {
           <span key={i} className={cn("h-1 w-3 rounded-full", i < n ? (n >= of ? "bg-success" : "bg-muted-foreground") : "bg-border-strong")} />
         ))}
       </span>
-      <span className="text-[12px] tabular-nums text-faint">{t.graph.count(n, of)}</span>
+      <span className="text-small tabular-nums text-faint">{t.graph.count(n, of)}</span>
     </span>
   );
 }
@@ -551,7 +551,7 @@ function Limits({ d, f, box, compact, active, onOpen, onHover }: { d: Draft; f: 
         borderColor: `color-mix(in oklab, var(--primary) calc(var(--hit, 0) * 45% + ${active ? 50 : 0}%), ${full ? "var(--border)" : "var(--border-strong)"})`,
       }}
       className={cn(
-        "absolute z-[1] flex items-center justify-center gap-2 rounded-full border px-3 text-[12px] transition-[background-color,box-shadow] duration-200",
+        "absolute z-[1] flex items-center justify-center gap-2 rounded-full border px-3 text-small transition-[background-color,box-shadow] duration-200",
         full ? "bg-card shadow-resting" : "border-dashed bg-card/60",
         active && "shadow-[0_0_0_3px_color-mix(in_oklab,var(--primary)_14%,transparent)]",
       )}
@@ -593,13 +593,13 @@ function Inspector({ d, name, panel, onClose }: { d: Draft; name?: string; panel
         <>
           <header className="flex items-center gap-2.5 border-b px-4 py-3">
             {f.node === "subject" ? <Boat size={22} /> : <Icon size={15} aria-hidden className="text-muted-foreground" />}
-            <span className="min-w-0 flex-1 truncate text-[14px] font-semibold">{f.short || label(d, f.name)}</span>
+            <span className="min-w-0 flex-1 truncate text-item font-semibold">{f.short || label(d, f.name)}</span>
             <button type="button" onClick={onClose} aria-label={t.graph.close} className="grid size-7 place-items-center rounded-md text-faint hover:bg-surface hover:text-foreground">
               <X size={15} />
             </button>
           </header>
           <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            {d.stage > 0 && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{d.labels.frozen || t.canvas.frozen}</p>}
+            {d.stage > 0 && <p className="mb-3 rounded-lg bg-surface px-3 py-2 text-small text-muted-foreground">{d.labels.frozen || t.canvas.frozen}</p>}
             <BriefCard key={f.name} d={d} field={f} bare />
           </div>
         </>

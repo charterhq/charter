@@ -19,9 +19,9 @@ const parse = (text: string): Line[] =>
 
 export function StateView({ d, view }: { d: Draft; view: ObjectViewText }) {
   const t = useT();
-  if (view.error) return <p className="px-3.5 py-3 text-[13px] text-destructive">{t.view.failed(view.error)}</p>;
+  if (view.error) return <p className="px-3.5 py-3 text-ui text-destructive">{t.view.failed(view.error)}</p>;
   return (
-    <pre className="whitespace-pre-wrap py-2 font-mono text-[12.5px] leading-[1.7] [overflow-wrap:anywhere]">
+    <pre className="whitespace-pre-wrap py-2 font-mono text-small leading-[1.7] [overflow-wrap:anywhere]">
       {parse(view.text).map((l, i) => (
         <ViewLine key={i} line={l} name={l.field ? label(d, l.field) : ""} filled={!!l.field && !d.missing.includes(l.field)} />
       ))}
@@ -38,7 +38,7 @@ function ViewLine({ line, name, filled }: { line: Line; name: string; filled: bo
   const body = (
     <>
       <span className={cn(comment ? "text-faint" : "text-foreground")}>{line.text}</span>
-      {line.field && <span className="ml-3 hidden rounded bg-card px-1.5 font-sans text-[11px] text-muted-foreground group-hover:inline">{name}</span>}
+      {line.field && <span className="ml-3 hidden rounded bg-card px-1.5 font-sans text-caption text-muted-foreground group-hover:inline">{name}</span>}
     </>
   );
   if (!line.field) return <div style={style} className="pr-4">{body}</div>;

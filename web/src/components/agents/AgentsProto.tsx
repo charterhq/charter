@@ -55,7 +55,7 @@ export default function AgentsProto() {
 
   return (
     <div className="flex min-h-dvh flex-col bg-background text-foreground">
-      <div data-proto-bar className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-[12px]">
+      <div data-proto-bar className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-4 py-2 text-small">
         <span className="font-medium text-muted-foreground">Mockup · Agents</span>
         <SegmentedControl
           label="Data"
@@ -81,7 +81,7 @@ export default function AgentsProto() {
         <div className="grid gap-6 p-8">
           {CUBE_STATES.map((s) => (
             <div key={s} className="flex items-end gap-6">
-              <span className="w-20 text-[13px] text-muted-foreground">{s}</span>
+              <span className="w-20 text-ui text-muted-foreground">{s}</span>
               {[24, 32, 40, 64, 160].map((n) => (
                 <Cube key={n} name="demo" color="graphite" state={s} size={n} />
               ))}

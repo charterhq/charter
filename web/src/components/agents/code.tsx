@@ -21,7 +21,7 @@ export const Code = memo(function Code({ path, text }: { path: string; text: str
   const body = text.replace(/\n$/, "");
   return (
     <div ref={fadeY} className="scroll-fade-y max-h-[70vh] min-h-0 overflow-auto overscroll-contain [scrollbar-gutter:stable] lg:max-h-none lg:flex-1">
-      <table className="w-full border-collapse font-mono text-[12.5px] leading-[1.6]">
+      <table className="w-full border-collapse font-mono text-small leading-[1.6]">
         {mod ? (
           <mod.Lines path={path} text={body} />
         ) : (

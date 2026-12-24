@@ -21,7 +21,7 @@ const preloadFonts: Plugin = {
   apply: "build",
   transformIndexHtml(_html, ctx) {
     return Object.keys(ctx.bundle ?? {})
-      .filter((f) => /\/(inter|geist)-(latin|cyrillic)-wght-normal-[\w-]+\.woff2$/.test(f))
+      .filter((f) => /\/ibm-plex-sans-(latin|cyrillic)-wght-normal-[\w-]+\.woff2$/.test(f))
       .map((f) => ({ tag: "link", attrs: { rel: "preload", as: "font", type: "font/woff2", href: `./${f}`, crossorigin: "" }, injectTo: "head" as const }));
   },
 };

@@ -138,8 +138,8 @@ function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun)
   const by = n.v?.by;
   const head = (
     <>
-      <div className="truncate text-[13px] font-medium">{by ? p.neighborsBy(by.kind, by.key) : p.neighbors}</div>
-      <div className="mb-2 text-[12px] text-faint">{p.neighborsHint}</div>
+      <div className="truncate text-ui font-medium">{by ? p.neighborsBy(by.kind, by.key) : p.neighbors}</div>
+      <div className="mb-2 text-small text-faint">{p.neighborsHint}</div>
     </>
   );
   if (!n.id)
@@ -156,19 +156,19 @@ function NeighborList({ id, onOpen, now }: { id: string; onOpen: (r: JournalRun)
       {body}
     </div>
   );
-  if (n.failed) return wrap(<div className="text-[13px] text-destructive">{p.neighborsFailed}</div>);
-  if (!n.v!.before.length && !n.v!.after.length) return wrap(<div className="text-[13px] text-faint">{p.noNeighbors}</div>);
+  if (n.failed) return wrap(<div className="text-ui text-destructive">{p.neighborsFailed}</div>);
+  if (!n.v!.before.length && !n.v!.after.length) return wrap(<div className="text-ui text-faint">{p.noNeighbors}</div>);
   const list = (title: string, runs: JournalRun[]) =>
     runs.length > 0 && (
       <div>
-        <div className="mb-1 text-[11px] text-faint">{title}</div>
+        <div className="mb-1 text-caption text-faint">{title}</div>
         <ul>
           {runs.map((r) => (
             <li key={r.id}>
               <button
                 type="button"
                 onClick={() => onOpen(r)}
-                className="grid w-full grid-cols-[minmax(84px,auto)_minmax(0,1fr)_64px] items-center gap-2 rounded-md px-2 py-1 text-left text-[13px] hover:bg-surface"
+                className="grid w-full grid-cols-[minmax(84px,auto)_minmax(0,1fr)_64px] items-center gap-2 rounded-md px-2 py-1 text-left text-ui hover:bg-surface"
               >
                 <StatusBadge s={shown(r)} />
                 <span className="truncate text-muted-foreground">{when(r.received_at)}</span>
@@ -196,8 +196,8 @@ function OutcomeBlock({ outcome, history }: { outcome: OutcomeView | null; histo
   const p = t.journal.panel;
   const words = (o: OutcomeView) => o.label ?? o.id;
   return (
-    <div className="border-b px-4 py-3 text-[13px]">
-      <div className="mb-1 text-[11px] text-faint">{p.outcome}</div>
+    <div className="border-b px-4 py-3 text-ui">
+      <div className="mb-1 text-caption text-faint">{p.outcome}</div>
       {outcome ? (
         <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
           <span className={cn("size-2 rounded-full", POLARITY_DOT[outcome.polarity])} />
@@ -212,10 +212,10 @@ function OutcomeBlock({ outcome, history }: { outcome: OutcomeView | null; histo
       )}
       {history.length > 1 && (
         <details className="mt-1.5">
-          <summary className="cursor-pointer select-none text-[12px] text-muted-foreground">{p.history}</summary>
+          <summary className="cursor-pointer select-none text-small text-muted-foreground">{p.history}</summary>
           <ul className="mt-1 space-y-0.5">
             {history.map((h, i) => (
-              <li key={i} className={cn("flex items-center gap-2 text-[12px]", !h.accepted && "text-faint")}>
+              <li key={i} className={cn("flex items-center gap-2 text-small", !h.accepted && "text-faint")}>
                 <span className={cn("size-1.5 rounded-full", POLARITY_DOT[h.polarity])} />
                 <span className="truncate" title={h.id}>
                   {words(h)}
@@ -246,8 +246,8 @@ function RatingsBlock({ ratings }: { ratings: RatingView[] }) {
     ) : null;
   const shown = [...current.values()].filter((r) => r.value);
   return (
-    <div className="border-b px-4 py-3 text-[13px]">
-      <div className="mb-1 text-[11px] text-faint" title={p.ratingsHint}>
+    <div className="border-b px-4 py-3 text-ui">
+      <div className="mb-1 text-caption text-faint" title={p.ratingsHint}>
         {p.ratings}
       </div>
       {shown.length > 0 ? (
@@ -264,10 +264,10 @@ function RatingsBlock({ ratings }: { ratings: RatingView[] }) {
       )}
       {ratings.length > 1 && (
         <details className="mt-1.5">
-          <summary className="cursor-pointer select-none text-[12px] text-muted-foreground">{p.ratingsHistory}</summary>
+          <summary className="cursor-pointer select-none text-small text-muted-foreground">{p.ratingsHistory}</summary>
           <ul className="mt-1 space-y-0.5">
             {ratings.map((r, i) => (
-              <li key={i} className={cn("flex items-center gap-2 text-[12px]", r.revoked && "text-faint")}>
+              <li key={i} className={cn("flex items-center gap-2 text-small", r.revoked && "text-faint")}>
                 {thumb(r.value)}
                 <span className="truncate">{r.person}</span>
                 {r.revoked && <span className="text-faint">{p.revoked}</span>}
@@ -294,7 +294,7 @@ function OpenWait({ id, own, text }: { id: string; own: boolean; text: string })
       live = false;
     };
   }, [id, own]);
-  if (!wait || done) return <div className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{text}</div>;
+  if (!wait || done) return <div className="border-b px-4 py-2.5 text-ui text-muted-foreground">{text}</div>;
   return (
     <div className="border-b px-4 py-3">
       <Approval wait={wait} onAnswer={(yes) => answerWait(wait, yes).then(() => setDone(true))} className="shadow-none" />
@@ -432,7 +432,7 @@ export function RunPanel({
         </div>
       </header>
       <div className="no-scrollbar relative min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-[13px] sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-ui sm:grid-cols-4">
           {[
             [p.agent, `${r.agent} · ${r.scenario}`],
             [p.trigger, r.trigger || "–"],
@@ -440,7 +440,7 @@ export function RunPanel({
             [p.usage, `${tokens(r.tokens_in + r.tokens_out) || 0} · ${money(r.cost, r.cost_unknown)}`],
           ].map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <div className="text-[11px] text-faint">{k}</div>
+              <div className="text-caption text-faint">{k}</div>
               <div className="truncate">{v}</div>
             </div>
           ))}
@@ -456,8 +456,8 @@ export function RunPanel({
           {detail && (detail.outcome || detail.outcome_history.length > 0) && <OutcomeBlock outcome={detail.outcome} history={detail.outcome_history} />}
           {/* a run nobody sent and whose answer went to nobody: without the word it looks like work done */}
           {detail?.run.shadow && detail.run.state === "done" && detail.run.status === "ok" && !detail.run.talk && !detail.run.object_id && !detail.legacy && !detail.steps_truncated && !detail.steps.some((s) => s.kind === "delivery") && (
-            <div className="border-b px-4 py-3 text-[13px]">
-              <div className="mb-1 text-[11px] text-faint">{p.answer}</div>
+            <div className="border-b px-4 py-3 text-ui">
+              <div className="mb-1 text-caption text-faint">{p.answer}</div>
               <p>
                 {p.answerKept}{" "}
                 <button type="button" onClick={() => openAgent(r.agent, "settings")} className="font-medium underline-offset-2 hover:underline">
@@ -468,14 +468,14 @@ export function RunPanel({
           )}
           {detail && detail.ratings.length > 0 && <RatingsBlock ratings={detail.ratings} />}
           {detail?.run.error && (
-            <div className="border-b px-4 py-3 text-[13px]">
-              <div className="mb-1 text-[11px] text-faint">{p.error}</div>
-              <pre className="whitespace-pre-wrap break-words font-mono text-[12px] text-destructive">{detail.run.error}</pre>
+            <div className="border-b px-4 py-3 text-ui">
+              <div className="mb-1 text-caption text-faint">{p.error}</div>
+              <pre className="whitespace-pre-wrap break-words font-mono text-small text-destructive">{detail.run.error}</pre>
             </div>
           )}
           {detail && (detail.run.skills?.length ?? 0) > 0 && (
-            <div className="border-b px-4 py-3 text-[13px]">
-              <div className="mb-1 text-[11px] text-faint">{p.skills}</div>
+            <div className="border-b px-4 py-3 text-ui">
+              <div className="mb-1 text-caption text-faint">{p.skills}</div>
               {detail.run.skills!.map((s) => (
                 <div key={s.name} className="flex min-w-0 gap-2">
                   <span className="shrink-0">{s.name}</span>
@@ -493,7 +493,7 @@ export function RunPanel({
               ))}
             </div>
           )}
-          {detail?.run.content_closed && <p className="border-b px-4 py-2.5 text-[13px] text-muted-foreground">{t.journal.closed}</p>}
+          {detail?.run.content_closed && <p className="border-b px-4 py-2.5 text-ui text-muted-foreground">{t.journal.closed}</p>}
           {detail?.run.talk && !detail.run.content_closed && r.conversation_id && (
             <div className="border-b px-4 py-2">
               <Button size="sm" variant="ghost" className="-ml-2" onClick={() => openThread(r.conversation_id!)}>
@@ -508,25 +508,25 @@ export function RunPanel({
           aria-busy={dim}
         >
           <div className="mb-2 flex items-center gap-2">
-            <span className="text-[13px] font-medium">{p.steps}</span>
-            {repeated.length > 0 && <span className="ml-auto text-[12px] text-faint">{repeated.map(([s, n]) => p.attempts(s, n)).join(" · ")}</span>}
-            <span className={cn("hidden text-[11px] text-faint lg:inline", repeated.length === 0 && "ml-auto")}>{p.keys}</span>
+            <span className="text-ui font-medium">{p.steps}</span>
+            {repeated.length > 0 && <span className="ml-auto text-small text-faint">{repeated.map(([s, n]) => p.attempts(s, n)).join(" · ")}</span>}
+            <span className={cn("hidden text-caption text-faint lg:inline", repeated.length === 0 && "ml-auto")}>{p.keys}</span>
           </div>
           {failed ? (
-            <div className="text-[13px] text-destructive">{t.journal.failed}</div>
+            <div className="text-ui text-destructive">{t.journal.failed}</div>
           ) : !detail ? (
             // a quick answer lands in one frame; the skeleton comes only when the wait lasts
             <div className="min-h-[9rem]">{slow && <Skeleton lines={6} label={p.steps} />}</div>
           ) : (
             <>
               {detail.legacy && (
-                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">
+                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-small text-muted-foreground">
                   <span className="font-medium text-foreground">{p.legacy}.</span> {p.legacyHint}
                 </div>
               )}
-              {noSteps && <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.noSteps}</div>}
+              {noSteps && <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-small text-muted-foreground">{p.noSteps}</div>}
               {detail.steps_truncated && (
-                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-[12px] text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
+                <div className="mb-2 rounded-lg bg-surface px-3 py-2 text-small text-muted-foreground">{p.shown(detail.steps.length, detail.steps_total)}</div>
               )}
               <StepTree key={detail.run.id} steps={detail.steps} events={detail.events} selected={seq} onSelect={setSel} onRun={onStep} now={now} view={view} onView={onView} />
             </>
@@ -534,12 +534,12 @@ export function RunPanel({
         </div>
         {detail && (
           <div className="border-t px-4 py-3">
-            {step ? <StepDetail runId={detail.run.id} step={step} events={detail.events} now={now} onOpenStep={setSel} /> : <div className="text-[13px] text-faint">{p.select}</div>}
+            {step ? <StepDetail runId={detail.run.id} step={step} events={detail.events} now={now} onOpenStep={setSel} /> : <div className="text-ui text-faint">{p.select}</div>}
           </div>
         )}
         {detail && detail.events.length > 0 && (
-          <div className="border-t px-4 py-3 text-[13px]">
-            <div className="mb-1.5 text-[11px] text-faint">{p.events}</div>
+          <div className="border-t px-4 py-3 text-ui">
+            <div className="mb-1.5 text-caption text-faint">{p.events}</div>
             <ul className="space-y-1">
               {detail.events.map((e) => (
                 <li key={e.id} className="text-muted-foreground">
@@ -628,7 +628,7 @@ function CopyId({ id }: { id: string }) {
       title={done ? t.blocks.copied : t.blocks.copy}
       aria-label={`${done ? t.blocks.copied : t.blocks.copy}: ${id}`}
       onClick={() => void navigator.clipboard?.writeText(id).then(() => setDone(true), () => undefined)}
-      className="group/id -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground"
+      className="group/id -mx-1 flex min-w-0 items-center gap-1.5 rounded-md px-1 py-0.5 font-mono text-ui text-muted-foreground hover:bg-surface hover:text-foreground"
     >
       <span className="min-w-0 truncate">{id}</span>
       {done ? (

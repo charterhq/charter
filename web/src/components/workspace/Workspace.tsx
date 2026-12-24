@@ -182,7 +182,7 @@ export default function Workspace() {
               <PanelLeft size={16} aria-hidden />
             </button>
           )}
-          {isNew ? <h1 className="px-1 text-[13px] font-medium">{d.builder ? t.ws.newAgent : t.ws.agents}</h1> : published ? <h1 className="min-w-0 truncate px-1 text-[13px] font-medium">{title}</h1> : <Title d={d} title={title} talking={talking} thread={room ? room.title || t.ws.untitled : t.ws.newThread} own={own} inRoom={!!room} canCreate={!whyNot} />}
+          {isNew ? <h1 className="px-1 text-ui font-medium">{d.builder ? t.ws.newAgent : t.ws.agents}</h1> : published ? <h1 className="min-w-0 truncate px-1 text-ui font-medium">{title}</h1> : <Title d={d} title={title} talking={talking} thread={room ? room.title || t.ws.untitled : t.ws.newThread} own={own} inRoom={!!room} canCreate={!whyNot} />}
           <span className="flex-1" />
           {!isNew && !published && !d.live && <Offline />}
           {!isNew && !published && !side && !!d.work?.files.length && !wait && (
@@ -192,7 +192,7 @@ export default function Workspace() {
                 setTab("changes");
                 setSide(true);
               }}
-              className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2 text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+              className="flex h-[30px] shrink-0 items-center gap-1.5 rounded-lg px-2 text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
             >
               <Wrench size={13} aria-hidden />
               <span className="tabular-nums">{t.ws.changes.count(d.work.files.length)}</span>
@@ -218,8 +218,8 @@ export default function Workspace() {
           // nobody makes agents here: the published ones are in the list, and no question is asked in vain
           <div className="ws-in m-auto flex max-w-[460px] flex-col items-center px-4 pb-[12vh] text-center">
             <Boat size={56} bob />
-            <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance">{t.ws.pick}</h2>
-            <p className="mt-2 text-[14px] text-muted-foreground">{t.ws.noBuilder}</p>
+            <h2 className="mt-4 text-headline font-semibold tracking-tight text-balance">{t.ws.pick}</h2>
+            <p className="mt-2 text-item text-muted-foreground">{t.ws.noBuilder}</p>
           </div>
         ) : (
           <Talk
@@ -254,8 +254,8 @@ export default function Workspace() {
             start={
               <div className="mb-6 flex flex-col items-center text-center">
                 {isNew ? <Boat size={56} bob /> : <Cube name={talker?.name ?? live?.name ?? d.id} color={talker ? talker.color : live?.color} state="idle" size={64} />}
-                <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : talker ? t.ws.startWork(title) : own ? (d.work ? t.ws.startChange(title) : t.ws.startEdit(title)) : title}</h2>
-                {(isNew || talker) && <p className="mt-1 min-h-5 text-[13.5px] text-balance text-faint">{isNew ? t.ws.startNewHint : place?.talk.why && t.ws.shadowWhy[place.talk.why]}</p>}
+                <h2 className="mt-4 text-headline font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{isNew ? t.ws.startNew : talker ? t.ws.startWork(title) : own ? (d.work ? t.ws.startChange(title) : t.ws.startEdit(title)) : title}</h2>
+                {(isNew || talker) && <p className="mt-1 min-h-5 text-ui text-balance text-faint">{isNew ? t.ws.startNewHint : place?.talk.why && t.ws.shadowWhy[place.talk.why]}</p>}
               </div>
             }
           />
@@ -343,7 +343,7 @@ function Title({ d, title, talking, thread, own, inRoom, canCreate }: { d: Draft
   if (renaming) return <Rename name={d.name} onDone={() => setRenaming(false)} />;
   return (
     <>
-      <div className="flex min-w-0 items-center gap-2 px-1 text-[13px]">
+      <div className="flex min-w-0 items-center gap-2 px-1 text-ui">
         <span className="min-w-0 shrink-[2] truncate text-faint">{title}</span>
         <span aria-hidden className="text-faint">
           /
@@ -418,7 +418,7 @@ function Rename({ name, onDone }: { name: string; onDone: () => void }) {
           e.currentTarget.blur();
         }
       }}
-      className="h-8 min-w-0 max-w-sm flex-1 rounded-lg border bg-surface px-2 text-[13px] font-medium outline-none focus:border-primary"
+      className="h-8 min-w-0 max-w-sm flex-1 rounded-lg border bg-surface px-2 text-ui font-medium outline-none focus:border-primary"
     />
   );
 }
@@ -433,7 +433,7 @@ function Offline() {
   }, []);
   if (!late) return null;
   return (
-    <span role="status" title={t.chat.offline} className="flex shrink-0 items-center gap-1.5 text-[12.5px] text-faint">
+    <span role="status" title={t.chat.offline} className="flex shrink-0 items-center gap-1.5 text-small text-faint">
       <span aria-hidden className="size-1.5 rounded-full bg-warning" />
       <span className="hidden sm:inline">{t.ws.offline}</span>
     </span>
@@ -450,10 +450,10 @@ function Published({ row, canChange, why: closed, onTry }: { row: AgentRow; canC
     <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto px-4">
       <div className="ws-in my-auto flex w-full max-w-[520px] flex-col items-center pt-4 pb-[12vh] text-center">
         <Cube name={row.name} color={row.color} state={row.state} size={64} />
-        <h2 className="mt-4 text-[22px] font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{row.alias || row.name}</h2>
-        {row.description && <p className="mt-2 text-[14px] text-muted-foreground [overflow-wrap:anywhere]">{row.description}</p>}
-        <p className="mt-2 text-[13px] text-faint">{t.ws.published(row.version, row.owner.name)}</p>
-        {(closed === "no_talk" || closed === "object") && <p className="mt-1 text-[13px] text-faint">{t.ws.noTalk[closed]}</p>}
+        <h2 className="mt-4 text-headline font-semibold tracking-tight text-balance [overflow-wrap:anywhere]">{row.alias || row.name}</h2>
+        {row.description && <p className="mt-2 text-item text-muted-foreground [overflow-wrap:anywhere]">{row.description}</p>}
+        <p className="mt-2 text-ui text-faint">{t.ws.published(row.version, row.owner.name)}</p>
+        {(closed === "no_talk" || closed === "object") && <p className="mt-1 text-ui text-faint">{t.ws.noTalk[closed]}</p>}
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           {canChange && !why && (
             <Button
@@ -477,7 +477,7 @@ function Published({ row, canChange, why: closed, onTry }: { row: AgentRow; canC
           </Button>
         </div>
         {why && (
-          <p role="status" className="ws-in mt-5 rounded-xl border bg-surface/60 px-4 py-3 text-[13.5px] text-muted-foreground">
+          <p role="status" className="ws-in mt-5 rounded-xl border bg-surface/60 px-4 py-3 text-ui text-muted-foreground">
             {t.ws.noChange[why] ?? t.ws.noChange.invalid}
           </p>
         )}

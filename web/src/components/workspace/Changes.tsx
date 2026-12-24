@@ -28,14 +28,14 @@ export function Changes({ d, work, wide }: { d: Draft; work: AgentDraft; wide: b
         <span className="grid size-10 place-items-center rounded-xl border bg-surface text-muted-foreground">
           <PencilLine size={18} aria-hidden />
         </span>
-        <p className="mt-3 text-[13.5px] font-medium">{t.ws.changes.none}</p>
-        <p className="mt-1 text-[12.5px] text-faint">{t.ws.changes.noneHint}</p>
+        <p className="mt-3 text-ui font-medium">{t.ws.changes.none}</p>
+        <p className="mt-1 text-small text-faint">{t.ws.changes.noneHint}</p>
       </div>
     );
   return (
     <>
       {work.problems.length > 0 && (
-        <ul className="mb-3 space-y-1 rounded-xl border border-destructive/40 px-3.5 py-2.5 text-[12.5px] text-destructive">
+        <ul className="mb-3 space-y-1 rounded-xl border border-destructive/40 px-3.5 py-2.5 text-small text-destructive">
           {work.problems.map((p) => (
             <li key={p} className="[overflow-wrap:anywhere]">
               {p}
@@ -96,13 +96,13 @@ function FileChange({ object, rev, base, f, conflict, closed, open, onToggle }: 
         <button type="button" aria-expanded={open} onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-2.5 py-2.5 pl-3.5 text-left">
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline gap-2">
-              <span className="truncate text-[13.5px] font-medium">{name(f.path)}</span>
-              {c.status[f.status] && <span className="shrink-0 text-[11.5px] text-faint">{c.status[f.status]}</span>}
+              <span className="truncate text-ui font-medium">{name(f.path)}</span>
+              {c.status[f.status] && <span className="shrink-0 text-caption text-faint">{c.status[f.status]}</span>}
             </span>
-            {f.path.includes("/") && <span className="block truncate font-mono text-[11.5px] text-faint">{f.path}</span>}
+            {f.path.includes("/") && <span className="block truncate font-mono text-caption text-faint">{f.path}</span>}
           </span>
           {/* the place of the counts is kept while the file is read */}
-          <span className="min-w-12 shrink-0 text-right font-mono text-[12px] tabular-nums">
+          <span className="min-w-12 shrink-0 text-right font-mono text-small tabular-nums">
             {plus > 0 && <span className="text-success">+{plus}</span>} {minus > 0 && <span className="text-destructive">−{minus}</span>}
           </span>
           <ChevronDown size={15} aria-hidden className={cn("shrink-0 text-faint transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
@@ -115,7 +115,7 @@ function FileChange({ object, rev, base, f, conflict, closed, open, onToggle }: 
       </div>
       {conflict && (
         <div className="border-t bg-warning/10 px-3.5 py-2.5">
-          <p className="text-[12.5px]">{c.conflict}</p>
+          <p className="text-small">{c.conflict}</p>
           <div className="mt-2 flex justify-end gap-2">
           <Button size="sm" variant="secondary" disabled={busy} onClick={() => run(takeSide(f.path, "base"))}>
             {c.theirs}
@@ -127,12 +127,12 @@ function FileChange({ object, rev, base, f, conflict, closed, open, onToggle }: 
         </div>
       )}
       <Collapse open={open}>
-        <div className="border-t py-1.5 font-mono text-[12px] leading-[1.6]">
-          {file === "failed" && <p className="px-3.5 py-1 font-sans text-[12.5px] text-destructive">{c.failed}</p>}
-          {file && file !== "failed" && file.binary && <p className="px-3.5 py-1 font-sans text-[12.5px] text-faint">{c.binary}</p>}
+        <div className="border-t py-1.5 font-mono text-small leading-[1.6]">
+          {file === "failed" && <p className="px-3.5 py-1 font-sans text-small text-destructive">{c.failed}</p>}
+          {file && file !== "failed" && file.binary && <p className="px-3.5 py-1 font-sans text-small text-faint">{c.binary}</p>}
           {lines?.map((l, i) =>
             l.k === "…" ? (
-              <p key={i} className="my-1 border-y border-dashed bg-surface/40 px-3.5 font-sans text-[11.5px] text-faint">
+              <p key={i} className="my-1 border-y border-dashed bg-surface/40 px-3.5 font-sans text-caption text-faint">
                 {c.same(l.n)}
               </p>
             ) : (

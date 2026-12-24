@@ -46,12 +46,12 @@
   --arc-duration-considered: var(--duration-considered);
 
   --arc-font-body: var(--font-sans);
-  --arc-text-xs: 0.75rem;
-  --arc-text-sm: 0.8125rem;
-  --arc-text-base: 0.875rem;
-  --arc-text-lg: 1.0625rem;
-  --arc-text-field: 0.875rem;
-  --arc-tracking-body: -0.01em;
+  --arc-text-xs: var(--text-small);
+  --arc-text-sm: var(--text-ui);
+  --arc-text-base: var(--text-item);
+  --arc-text-lg: var(--text-heading);
+  --arc-text-field: var(--text-item);
+  --arc-tracking-body: 0;
   --arc-leading-body: 1.4;
 
   --arc-space-1: 0.25rem;

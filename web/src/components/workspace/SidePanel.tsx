@@ -36,8 +36,8 @@ function Head({ cube, title, badge, wide, onWide, onClose }: Frame & { cube: Rea
   return (
     <header className="flex h-12 shrink-0 items-center gap-2 border-b pr-2 pl-3">
       {cube}
-      <h2 className="min-w-0 truncate text-[13.5px] font-medium">{title}</h2>
-      {badge && <span className="shrink-0 rounded-full border px-1.5 text-[11.5px] leading-[18px] text-faint">{badge}</span>}
+      <h2 className="min-w-0 truncate text-ui font-medium">{title}</h2>
+      {badge && <span className="shrink-0 rounded-full border px-1.5 text-caption leading-[18px] text-faint">{badge}</span>}
       <span className="flex-1" />
       <button type="button" onClick={() => onWide(!wide)} aria-label={wide ? t.ws.shrink : t.ws.expand} title={wide ? t.ws.shrink : t.ws.expand} className={cn(small, "max-[1179px]:hidden")}>
         {wide ? <Minimize2 size={15} aria-hidden /> : <Maximize2 size={15} aria-hidden />}
@@ -97,7 +97,7 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
           {at === "views" && <Views d={d} wide={frame.wide} />}
           {at === "examples" && <Examples of={{ object: d.id }} rev={d.rev} wide={frame.wide} />}
           {(team || owners.length > 0 || made.length > 0) && (
-            <p className="mt-5 text-[12px] text-faint [overflow-wrap:anywhere]">
+            <p className="mt-5 text-small text-faint [overflow-wrap:anywhere]">
               {[team && t.canvas.team(team), owners.length && t.canvas.owner(owners.join(", "))].filter(Boolean).join(" · ")}
               {made.map((a) => (
                 <span key={a.system + a.ref}>
@@ -132,7 +132,7 @@ function Foot({ d }: { d: Draft }) {
   if (w?.stale)
     return (
       <footer className="flex min-h-[53px] shrink-0 items-center gap-3 border-t px-4 py-2.5">
-        <span className="min-w-0 flex-1 text-[12.5px] leading-snug text-muted-foreground">{t.ws.changes.stale(w.current)}</span>
+        <span className="min-w-0 flex-1 text-small leading-snug text-muted-foreground">{t.ws.changes.stale(w.current)}</span>
         <MoveChanges />
       </footer>
     );
@@ -151,7 +151,7 @@ function Foot({ d }: { d: Draft }) {
           : t.canvas.ready;
   return (
     <footer className="flex min-h-[53px] shrink-0 items-center gap-3 border-t px-4 py-2.5">
-      <span title={text} className="line-clamp-2 min-w-0 flex-1 text-[12.5px] leading-snug text-muted-foreground">
+      <span title={text} className="line-clamp-2 min-w-0 flex-1 text-small leading-snug text-muted-foreground">
         {text}
       </span>
       <Move d={d} />
@@ -166,7 +166,7 @@ function Stages({ d }: { d: Draft }) {
       {d.stages.map((s, i) => (
         <li key={s.id} aria-current={i === d.stage ? "step" : undefined} className="min-w-0 flex-1">
           <span className={cn("block h-1 rounded-full transition-colors duration-500", i < d.stage ? "bg-primary" : i === d.stage ? "bg-primary/45" : "bg-accent")} />
-          <span className={cn("mt-1.5 block truncate text-[11.5px]", i === d.stage ? "font-medium text-foreground" : "text-faint")}>{s.title}</span>
+          <span className={cn("mt-1.5 block truncate text-caption", i === d.stage ? "font-medium text-foreground" : "text-faint")}>{s.title}</span>
         </li>
       ))}
     </ol>
@@ -188,8 +188,8 @@ function Views({ d, wide }: { d: Draft; wide: boolean }) {
         <li key={v.id} className="overflow-hidden rounded-xl border">
           <button type="button" aria-expanded={open === v.id} onClick={() => setOpen(open === v.id ? undefined : v.id)} className="flex w-full items-center gap-2.5 px-3.5 py-2.5 text-left transition-colors hover:bg-surface/60">
             <FileText size={15} aria-hidden className="shrink-0 text-muted-foreground" />
-            <span className="min-w-0 flex-1 truncate text-[13.5px] font-medium">{v.title}</span>
-            {early(v.id) && <span className="shrink-0 rounded-full border border-dashed border-border-strong px-1.5 text-[11.5px] leading-[18px] text-faint">{t.view.draft}</span>}
+            <span className="min-w-0 flex-1 truncate text-ui font-medium">{v.title}</span>
+            {early(v.id) && <span className="shrink-0 rounded-full border border-dashed border-border-strong px-1.5 text-caption leading-[18px] text-faint">{t.view.draft}</span>}
             <ChevronDown size={15} aria-hidden className={cn("shrink-0 text-faint transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open === v.id && "rotate-180")} />
           </button>
           <Collapse open={open === v.id}>
@@ -233,7 +233,7 @@ export function AgentPanel({ row, agent, room, tab, onTab, ...frame }: Frame & {
         ) : at === "examples" ? (
           <Examples of={{ agent: agent.name }} wide={frame.wide} />
         ) : s === "failed" ? (
-          <p className="py-10 text-center text-[13px] text-faint">{t.ws.noScheme}</p>
+          <p className="py-10 text-center text-ui text-faint">{t.ws.noScheme}</p>
         ) : (
           s && row && <Crew key={`${s.topo.digest}:${frame.wide}`} agent={row} topo={s.topo} nodes={s.nodes} access={s.access} column={!frame.wide} />
         )}
@@ -248,7 +248,7 @@ function Deeds({ room }: { room?: Room }) {
   const calls = (room?.messages ?? []).flatMap((m) => (m.parts ?? []).flatMap((p) => (p.type === "tool-call" ? [{ ...p, key: `${m.seq}:${p.id}`, live: m.status === "running" }] : [])));
   if (!calls.length)
     return (
-      <div className="px-4 py-10 text-center text-[13px]">
+      <div className="px-4 py-10 text-center text-ui">
         <p className="font-medium text-muted-foreground">{t.ws.noDeeds}</p>
         <p className="mt-1 text-faint">{t.ws.noDeedsHint}</p>
       </div>

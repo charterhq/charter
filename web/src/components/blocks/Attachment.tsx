@@ -35,7 +35,7 @@ const CODE = /\.(js|ts|tsx|jsx|go|py|rb|rs|java|kt|c|h|cpp|cs|sh|sql|ya?ml|json|
 
 function TypeIcon({ kind, name }: { kind: ChipKind; name: string }) {
   if (kind === "link") return <Link2 size={16} aria-hidden />;
-  if (kind === "pdf") return <span className="text-[10px] font-semibold tracking-wide">PDF</span>;
+  if (kind === "pdf") return <span className="text-micro font-semibold tracking-wide">PDF</span>;
   if (CODE.test(name)) return <FileCode2 size={16} aria-hidden />;
   if (kind === "text") return <FileText size={16} aria-hidden />;
   return <FileIcon size={16} aria-hidden />;
@@ -47,7 +47,7 @@ function Name({ name }: { name: string }) {
   const ext = dot > 0 && name.length - dot <= 8 ? name.slice(dot) : "";
   const base = ext ? name.slice(0, -ext.length) : name;
   return (
-    <span className="flex min-w-0 max-w-full text-[13px] font-medium text-foreground" title={name}>
+    <span className="flex min-w-0 max-w-full text-ui font-medium text-foreground" title={name}>
       <span className="truncate">{base}</span>
       <span className="shrink-0">{ext}</span>
     </span>
@@ -76,7 +76,7 @@ export function AttachmentChip(p: AttachmentChipProps) {
       </span>
       <span className="flex min-w-0 flex-1 flex-col leading-tight">
         <Name name={p.name} />
-        {sub && <span className={cn("max-w-full truncate text-[12px] text-faint", failed && "text-destructive")}>{sub}</span>}
+        {sub && <span className={cn("max-w-full truncate text-small text-faint", failed && "text-destructive")}>{sub}</span>}
       </span>
     </>
   );

@@ -107,7 +107,7 @@ export function Bar({ step, sc, now, heavy }: { step: Step; sc: Scale; now: numb
 export function Axis({ sc }: { sc: Scale }) {
   const t = useT();
   return (
-    <span className="relative block h-full w-full text-[10px] tabular-nums text-faint">
+    <span className="relative block h-full w-full text-micro tabular-nums text-faint">
       <span className="absolute left-0 top-1/2 -translate-y-1/2">0</span>
       {sc.segments
         .filter((g) => g.gap)

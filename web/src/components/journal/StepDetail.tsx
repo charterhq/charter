@@ -41,7 +41,7 @@ export function StepDetail({
   }
   const own = events.filter((e) => e.step_seq === s.seq);
   return (
-    <div className="space-y-3 text-[13px]">
+    <div className="space-y-3 text-ui">
       <div className="font-medium">{stepLabel(s, t)}</div>
       <dl className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-4 gap-y-1.5">
         {rows.map(([k, v]) => (
@@ -52,10 +52,10 @@ export function StepDetail({
         ))}
       </dl>
       {s.error && (
-        <pre className={cn("whitespace-pre-wrap break-words rounded-lg bg-destructive/10 px-3 py-2 font-mono text-[12px] text-destructive")}>{s.error}</pre>
+        <pre className={cn("whitespace-pre-wrap break-words rounded-lg bg-destructive/10 px-3 py-2 font-mono text-small text-destructive")}>{s.error}</pre>
       )}
       {own.map((e) => (
-        <div key={e.id} className="rounded-lg bg-warning/10 px-3 py-2 text-[12px] text-warning">
+        <div key={e.id} className="rounded-lg bg-warning/10 px-3 py-2 text-small text-warning">
           {eventText(e, t)}
         </div>
       ))}

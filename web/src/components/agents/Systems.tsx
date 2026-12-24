@@ -82,8 +82,8 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
     <section className="space-y-3">
       {!bare && (
         <div>
-          <h3 className="text-[15px] font-semibold">{u.title}</h3>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
+          <h3 className="text-body font-semibold">{u.title}</h3>
+          <p className="mt-0.5 text-ui text-muted-foreground">{u.intro}</p>
         </div>
       )}
       <ul className={cn("divide-y overflow-hidden", !bare && "rounded-xl border bg-card shadow-panel")}>
@@ -94,23 +94,23 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
             <li key={it.name} className="space-y-2.5 px-4 py-3.5">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                 <Plug size={16} className="shrink-0 text-muted-foreground" aria-hidden />
-                <span className="text-[14px] font-medium">{it.title}</span>
-                {it.address && <span className="min-w-0 truncate text-[13px] text-muted-foreground">{it.address.replace(/^https?:\/\//, "")}</span>}
+                <span className="text-item font-medium">{it.title}</span>
+                {it.address && <span className="min-w-0 truncate text-ui text-muted-foreground">{it.address.replace(/^https?:\/\//, "")}</span>}
                 <Badge tone={tone[state]} size="sm" className="sm:ml-auto">
                   {u.state[state]}
                 </Badge>
               </div>
-              {it.stopped !== undefined && <p className="text-[13px]">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
-              {it.waits && <p className="text-[13px] text-muted-foreground">{u.waits}</p>}
-              {it.unused && <p className="text-[13px] text-muted-foreground">{u.unused}</p>}
+              {it.stopped !== undefined && <p className="text-ui">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
+              {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
+              {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
               {it.functions.length > 0 && <Functions items={it.functions} />}
               {!keyless(state) && (
-                <p className="text-[12px] text-muted-foreground">
+                <p className="text-small text-muted-foreground">
                   {it.acts_as ? (links ? t.links.keyOf(it.acts_as) : u.actsAs(it.acts_as)) : u.actsUnknown}
                   {it.checked_at && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
                 </p>
               )}
-              {said?.text && <p className={cn("text-[12px]", said.good ? "text-success" : "text-destructive")}>{said.text}</p>}
+              {said?.text && <p className={cn("text-small", said.good ? "text-success" : "text-destructive")}>{said.text}</p>}
               {actions && (
                 <div className="flex flex-wrap gap-2 pt-0.5">
                   {state === "ok" && it.functions.some((f) => f.effect === "change" && f.state === "ok") && (
@@ -163,7 +163,7 @@ export function Functions({ items }: { items: SystemFunction[] }) {
     [u.closed, Lock, items.filter((f) => f.state === "forbidden")],
   ];
   return (
-    <dl className="space-y-1.5 text-[13px]">
+    <dl className="space-y-1.5 text-ui">
       {lists.map(
         ([label, Icon, fns]) =>
           fns.length > 0 && (
@@ -193,7 +193,7 @@ export function Functions({ items }: { items: SystemFunction[] }) {
   );
 }
 
-const Mark = ({ text }: { text: string }) => <span className="ml-1.5 text-[11px] font-medium uppercase text-warning">{text}</span>;
+const Mark = ({ text }: { text: string }) => <span className="ml-1.5 text-caption font-medium uppercase text-warning">{text}</span>;
 
 // SystemDialog connects a system in two steps in one place: the key, checked at once, then the word of the owner
 // to what the agent will do. The key goes to the core alone. when is what the agent proposes for its changes.
@@ -277,7 +277,7 @@ export function SystemDialog({
             }}
           >
             {!asksKey && (
-              <p className="flex items-start gap-2 text-[13px]">
+              <p className="flex items-start gap-2 text-ui">
                 <CircleCheck size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
                 {it.acts_as ? u.worksAs(it.acts_as) : u.works}
               </p>
@@ -293,7 +293,7 @@ export function SystemDialog({
                 return (
                   <div key={f.name} className="space-y-2">
                     <div className="flex flex-wrap items-center justify-between gap-2">
-                      <span className="min-w-0 text-[13px] font-medium [overflow-wrap:anywhere]">{f.title}</span>
+                      <span className="min-w-0 text-ui font-medium [overflow-wrap:anywhere]">{f.title}</span>
                       {f.auto_allowed ? (
                         <SegmentedControl
                           label={u.modeOf(f.title)}
@@ -305,7 +305,7 @@ export function SystemDialog({
                           ]}
                         />
                       ) : (
-                        <span className="text-[13px] text-muted-foreground">{u.alwaysAsks}</span>
+                        <span className="text-ui text-muted-foreground">{u.alwaysAsks}</span>
                       )}
                     </div>
                     {c.mode === "auto" && f.needs_recipient && (
@@ -325,12 +325,12 @@ export function SystemDialog({
                         onChange={(e) => setChosen((v) => ({ ...v, [f.name]: { ...v[f.name], when: e.target.value } }))}
                       />
                     )}
-                    <p className="text-[12px] text-muted-foreground">{f.auto_reason === "no_target" ? u.noTarget : c.mode !== "auto" ? u.askNote : f.needs_recipient ? u.autoNoteTo : u.autoNote}</p>
+                    <p className="text-small text-muted-foreground">{f.auto_reason === "no_target" ? u.noTarget : c.mode !== "auto" ? u.askNote : f.needs_recipient ? u.autoNoteTo : u.autoNote}</p>
                   </div>
                 );
               })}
             {!asksKey && it.placement?.replaces && (
-              <p className="flex items-start gap-2 text-[13px]">
+              <p className="flex items-start gap-2 text-ui">
                 <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
                 {u.replaces(it.placement.replaces)}
               </p>
@@ -339,24 +339,24 @@ export function SystemDialog({
               <>
                 {it.hint?.trim() && (
                   <div>
-                    <div className="text-[13px] font-medium">{u.howKey}</div>
-                    <p className="mt-1 whitespace-pre-line text-[13px] text-muted-foreground">{it.hint.trim()}</p>
+                    <div className="text-ui font-medium">{u.howKey}</div>
+                    <p className="mt-1 whitespace-pre-line text-ui text-muted-foreground">{it.hint.trim()}</p>
                   </div>
                 )}
                 {it.own_address ? (
                   <Input label={u.address} description={u.addressHint} placeholder="https://" inputMode="url" value={where} onChange={(e) => setAddress(e.target.value)} />
                 ) : it.addresses.length > 1 ? (
                   <fieldset className="space-y-1.5">
-                    <legend className="text-[13px] font-medium">{u.address}</legend>
+                    <legend className="text-ui font-medium">{u.address}</legend>
                     {it.addresses.map((a) => (
-                      <label key={a} className="flex items-center gap-2 text-[13px]">
+                      <label key={a} className="flex items-center gap-2 text-ui">
                         <input type="radio" name="address" className="accent-[var(--primary)]" checked={where === a} onChange={() => setAddress(a)} />
                         <span className="[overflow-wrap:anywhere]">{a}</span>
                       </label>
                     ))}
                   </fieldset>
                 ) : (
-                  where && <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{u.goesTo(where)}</p>
+                  where && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{u.goesTo(where)}</p>
                 )}
                 {it.fields.map((f) => (
                   <Input
@@ -368,7 +368,7 @@ export function SystemDialog({
                     onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
                   />
                 ))}
-                <p className="flex items-start gap-2 text-[12px] text-muted-foreground">
+                <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                   <span>
                     {links ? t.links.personal : u.personal}
@@ -378,7 +378,7 @@ export function SystemDialog({
               </>
             )}
             {error && (
-              <p role="alert" className="text-[13px] text-destructive [overflow-wrap:anywhere]">
+              <p role="alert" className="text-ui text-destructive [overflow-wrap:anywhere]">
                 {error}
               </p>
             )}

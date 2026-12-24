@@ -67,7 +67,7 @@ export function Examples({ of, rev, wide }: { of: { agent: string } | { object: 
   };
   return (
     <div className={cn(wide && "mx-auto max-w-[820px]")}>
-      <p className="mb-3 flex items-start gap-2 text-[12.5px] leading-snug text-muted-foreground">
+      <p className="mb-3 flex items-start gap-2 text-small leading-snug text-muted-foreground">
         <FlaskConical size={14} aria-hidden className="mt-px shrink-0" />
         <span>{data.can_try ? (isDraft ? e.safeDraft : e.safe) : e.notYours}</span>
       </p>
@@ -95,10 +95,10 @@ function Item({ x, open, onToggle, onRun, busy }: { x: Example; open: boolean; o
           </span>
           <span className="min-w-0 flex-1">
             <span className="flex items-baseline gap-2">
-              <span className="truncate text-[13.5px] font-medium">{x.case}</span>
-              {last?.stale && <span className="shrink-0 text-[11.5px] text-faint">{e.stale}</span>}
+              <span className="truncate text-ui font-medium">{x.case}</span>
+              {last?.stale && <span className="shrink-0 text-caption text-faint">{e.stale}</span>}
             </span>
-            <span className="block truncate text-[12px] text-faint">{x.title || x.scenario}</span>
+            <span className="block truncate text-small text-faint">{x.title || x.scenario}</span>
           </span>
           <ChevronDown size={15} aria-hidden className={cn("shrink-0 text-faint transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
         </button>
@@ -110,25 +110,25 @@ function Item({ x, open, onToggle, onRun, busy }: { x: Example; open: boolean; o
       </div>
       <Collapse open={open}>
         <div className="space-y-3.5 border-t bg-surface/40 px-3.5 py-3">
-          {x.unfit && <p className="text-[12.5px] text-muted-foreground">{e.unfit}</p>}
+          {x.unfit && <p className="text-small text-muted-foreground">{e.unfit}</p>}
           <Block label={e.input}>
             <Text v={words(x.input)} />
           </Block>
           {last && (
             <Block label={e.result}>
               {!over ? (
-                <p role="status" className="text-[13px] text-muted-foreground">{last.state === "queued" ? e.queued : e.running}</p>
+                <p role="status" className="text-ui text-muted-foreground">{last.state === "queued" ? e.queued : e.running}</p>
               ) : last.state === "failed" ? (
-                <p className="text-[13px] text-destructive [overflow-wrap:anywhere]">{[e.failed[last.reason ?? ""] ?? e.failed.model, last.detail].filter(Boolean).join(": ")}</p>
+                <p className="text-ui text-destructive [overflow-wrap:anywhere]">{[e.failed[last.reason ?? ""] ?? e.failed.model, last.detail].filter(Boolean).join(": ")}</p>
               ) : problem ? (
-                <p className="text-[13px] text-destructive [overflow-wrap:anywhere]">{e.problem}: {problem}</p>
+                <p className="text-ui text-destructive [overflow-wrap:anywhere]">{e.problem}: {problem}</p>
               ) : (
                 <>
                   <Text v={last.answer || show(last.result?.output)} />
                   {last.tool && (
                     <div className="mt-2 rounded-lg border bg-card px-3 py-2">
-                      <p className="text-[12.5px] text-muted-foreground">{e.would(last.tool)}</p>
-                      {last.result?.action_args !== undefined && <pre className="mt-1 max-h-48 overflow-auto font-mono text-[12px] whitespace-pre-wrap [overflow-wrap:anywhere]">{show(last.result.action_args)}</pre>}
+                      <p className="text-small text-muted-foreground">{e.would(last.tool)}</p>
+                      {last.result?.action_args !== undefined && <pre className="mt-1 max-h-48 overflow-auto font-mono text-small whitespace-pre-wrap [overflow-wrap:anywhere]">{show(last.result.action_args)}</pre>}
                     </div>
                   )}
                 </>
@@ -139,18 +139,18 @@ function Item({ x, open, onToggle, onRun, busy }: { x: Example; open: boolean; o
             <Block label={e.expects}>
               <ul className="space-y-1.5">
                 {x.expects.map((c, i) => (
-                  <li key={i} className="flex items-start gap-2 text-[13px] leading-snug">
+                  <li key={i} className="flex items-start gap-2 text-ui leading-snug">
                     <span className="mt-px grid size-4 shrink-0 place-items-center">
                       <StatusIcon status={c.pass === undefined ? "todo" : c.pass ? "done" : "error"} />
                     </span>
                     <span className="min-w-0 [overflow-wrap:anywhere]">
                       {c.check}
-                      {c.pass === false && c.detail && <span className="block text-[12px] text-muted-foreground">{c.detail}</span>}
+                      {c.pass === false && c.detail && <span className="block text-small text-muted-foreground">{c.detail}</span>}
                     </span>
                   </li>
                 ))}
               </ul>
-              {over && !problem && last.state === "done" && x.expects.some((c) => c.pass === undefined) && <p className="mt-2 text-[12px] text-faint">{e.judge}</p>}
+              {over && !problem && last.state === "done" && x.expects.some((c) => c.pass === undefined) && <p className="mt-2 text-small text-faint">{e.judge}</p>}
             </Block>
           )}
         </div>
@@ -162,17 +162,17 @@ function Item({ x, open, onToggle, onRun, busy }: { x: Example; open: boolean; o
 function Block({ label, children }: { label: string; children: ReactNode }) {
   return (
     <section>
-      <h3 className="mb-1 text-[12px] text-faint">{label}</h3>
+      <h3 className="mb-1 text-small text-faint">{label}</h3>
       {children}
     </section>
   );
 }
 
-const Text = ({ v }: { v: string }) => <div className="max-h-72 overflow-y-auto text-[13px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</div>;
+const Text = ({ v }: { v: string }) => <div className="max-h-72 overflow-y-auto text-ui leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</div>;
 
 function Empty({ title, text }: { title: string; text: string }) {
   return (
-    <div className="px-4 py-10 text-center text-[13px]">
+    <div className="px-4 py-10 text-center text-ui">
       <p className="font-medium text-muted-foreground">{title}</p>
       <p className="mt-1 text-faint">{text}</p>
     </div>

@@ -51,10 +51,10 @@ export function Facets({
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold">{t.journal.filters.title}</span>
+        <span className="text-ui font-semibold">{t.journal.filters.title}</span>
         <span className="flex items-center gap-1">
           {picked(query) > 0 && (
-            <button onClick={() => onQuery({ ...query, keep: {}, drop: {} })} className="rounded-md px-1.5 py-0.5 text-[12px] text-muted-foreground hover:bg-surface hover:text-foreground">
+            <button onClick={() => onQuery({ ...query, keep: {}, drop: {} })} className="rounded-md px-1.5 py-0.5 text-small text-muted-foreground hover:bg-surface hover:text-foreground">
               {t.journal.filters.reset}
             </button>
           )}
@@ -79,7 +79,7 @@ export function Facets({
             <button
               onClick={() => setShut({ ...shut, [f]: !shut[f] })}
               aria-expanded={!shut[f]}
-              className="mb-1 flex w-full items-center justify-between text-[12px] font-medium text-muted-foreground"
+              className="mb-1 flex w-full items-center justify-between text-small font-medium text-muted-foreground"
             >
               {t.journal.filters.field[f]}
               <ChevronDown size={13} className={cn("transition-transform", shut[f] && "-rotate-90")} />
@@ -92,10 +92,10 @@ export function Facets({
                     onChange={(e) => setSearch({ ...search, [f]: e.target.value })}
                     placeholder={t.journal.filters.search}
                     aria-label={t.journal.filters.search}
-                    className="mb-1 h-7 w-full rounded-md border bg-transparent px-2 text-[12px] outline-none placeholder:text-faint focus:border-border-strong"
+                    className="mb-1 h-7 w-full rounded-md border bg-transparent px-2 text-small outline-none placeholder:text-faint focus:border-border-strong"
                   />
                 )}
-                {!facet && <div className="px-1.5 py-1 text-[12px] text-faint">…</div>}
+                {!facet && <div className="px-1.5 py-1 text-small text-faint">…</div>}
                 {values.map((v) => {
                   const on = query.keep[f]?.includes(v.value);
                   const off = query.drop[f]?.includes(v.value);
@@ -107,7 +107,7 @@ export function Facets({
                         role="checkbox"
                         aria-checked={!!on}
                         onClick={() => toggle(f, v.value, false)}
-                        className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2 pl-1.5 text-left text-[13px]"
+                        className="flex min-w-0 flex-1 items-center gap-2 py-1 pr-2 pl-1.5 text-left text-ui"
                       >
                         <span className={cn("grid size-3.5 shrink-0 place-items-center rounded border", on ? "border-primary bg-primary" : off ? "border-destructive" : "border-border-strong")}>
                           {on && <span className="size-1.5 rounded-sm bg-primary-foreground" />}
@@ -118,7 +118,7 @@ export function Facets({
                         </span>
                         <span
                           className={cn(
-                            "text-[12px] tabular-nums text-faint transition-[margin] duration-150",
+                            "text-small tabular-nums text-faint transition-[margin] duration-150",
                             f !== "error" && "group-focus-within:mr-6 group-hover:mr-6 group-hover:delay-150",
                           )}
                         >
@@ -137,7 +137,7 @@ export function Facets({
                     </div>
                   );
                 })}
-                {(facet?.other ?? 0) > 0 && <div className="px-1.5 py-0.5 text-[12px] text-faint">{t.journal.filters.other(facet!.other)}</div>}
+                {(facet?.other ?? 0) > 0 && <div className="px-1.5 py-0.5 text-small text-faint">{t.journal.filters.other(facet!.other)}</div>}
               </>
             )}
           </div>
@@ -157,7 +157,7 @@ export function FacetsRail({ count, onOpen }: { count: number; onOpen: () => voi
       className="hidden min-h-0 flex-col items-center gap-3 rounded-md border bg-card px-2 py-3 text-muted-foreground shadow-panel hover:text-foreground lg:flex"
     >
       <PanelLeftOpen size={15} />
-      <span className="rotate-180 text-[13px] font-medium [writing-mode:vertical-rl]">
+      <span className="rotate-180 text-ui font-medium [writing-mode:vertical-rl]">
         {t.journal.filters.title}
         {count > 0 ? ` · ${count}` : ""}
       </span>

@@ -72,7 +72,7 @@ export default function Entitlements() {
   if (!data && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {t.entitlements.screen.failed}
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             {t.entitlements.screen.retry}
@@ -83,7 +83,7 @@ export default function Entitlements() {
   }
   if (!data) {
     return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+      <main className="grid flex-1 place-items-center p-4 text-body text-faint">
         <Boat size={48} bob />
       </main>
     );
@@ -92,8 +92,8 @@ export default function Entitlements() {
   return (
     <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto w-full max-w-4xl px-4 py-5 md:px-6 md:py-8">
-        <h1 className="text-xl font-semibold tracking-tight">{s.title}</h1>
-        <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{s.hint}</p>
+        <h1 className="text-title font-semibold tracking-tight">{s.title}</h1>
+        <p className="mt-1 max-w-3xl text-item text-muted-foreground">{s.hint}</p>
         <ul className="mt-5 divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
           {data.list.map((e) => (
             <Row
@@ -150,8 +150,8 @@ function Row(props: {
     <li className="px-4 py-4">
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="text-[14px] font-medium">{name.title}</span>
-          <span className="font-mono text-[12px] text-faint">{e.name}</span>
+          <span className="text-item font-medium">{name.title}</span>
+          <span className="font-mono text-small text-faint">{e.name}</span>
           {offByInstallation && (
             <Badge size="sm" tone="warning">
               {s.offByInstallation}
@@ -163,9 +163,9 @@ function Row(props: {
             </Badge>
           )}
         </div>
-        {name.hint && <p className="mt-1 text-[13px] text-muted-foreground">{name.hint}</p>}
+        {name.hint && <p className="mt-1 text-ui text-muted-foreground">{name.hint}</p>}
         {e.kind !== "switch" && (
-          <ul className="mt-2 flex flex-col gap-1 text-[13px]">
+          <ul className="mt-2 flex flex-col gap-1 text-ui">
             {installed.map((l, i) => (
               <li key={"r" + i} className="text-muted-foreground">
                 {describe(t, l)} <span className="text-faint">· {s.byInstallation}</span>

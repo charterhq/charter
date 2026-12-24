@@ -47,8 +47,8 @@ export function ConnectCard({ asked, note, fresh, onDone }: { asked: Asked; note
       <header className="flex items-start gap-3 border-b px-4 py-3">
         <Icon size={18} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <h4 className="text-[14px] font-medium">{asked.agent === "draft" ? u.newAgent : u[asked.kind](asked.agent)}</h4>
-          {note && <p className="mt-0.5 text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{u.says(note)}</p>}
+          <h4 className="text-item font-medium">{asked.agent === "draft" ? u.newAgent : u[asked.kind](asked.agent)}</h4>
+          {note && <p className="mt-0.5 text-ui text-muted-foreground [overflow-wrap:anywhere]">{u.says(note)}</p>}
         </div>
       </header>
       {asked.kind === "webhook" ? <Hook asked={asked} fresh={fresh} onDone={onDone} /> : asked.kind === "system" ? <System asked={asked} fresh={fresh} onDone={onDone} /> : <Access asked={asked} fresh={fresh} onDone={onDone} />}
@@ -139,7 +139,7 @@ function System({ asked, fresh, onDone }: { asked: Asked; fresh: boolean; onDone
 function Unknown({ gone, failed }: { gone: boolean; failed: boolean }) {
   const u = useT().connect;
   return (
-    <p className="flex min-h-[62px] items-center px-4 text-[13px] text-muted-foreground" aria-busy={!gone && !failed}>
+    <p className="flex min-h-[62px] items-center px-4 text-ui text-muted-foreground" aria-busy={!gone && !failed}>
       {gone ? u.notYours : failed ? u.failed : ""}
     </p>
   );
@@ -148,7 +148,7 @@ function Unknown({ gone, failed }: { gone: boolean; failed: boolean }) {
 function Next({ text, ready, onDone }: { text: string; ready: boolean; onDone: () => void }) {
   const u = useT().connect;
   return (
-    <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-[13px]">
+    <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-ui">
       <span className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-muted-foreground">
         {ready && <Check size={15} className="shrink-0 text-success" aria-hidden />}
         {text}

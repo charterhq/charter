@@ -67,13 +67,13 @@ export function TopBar(
   return (
     <>
       <header className="flex items-center gap-2 border-b px-3 py-2.5 sm:gap-4 sm:px-5 sm:py-3">
-        <div className="flex shrink-0 items-center gap-2 font-display text-[17px] font-bold tracking-[-0.03em]">
+        <div className="flex shrink-0 items-center gap-2 text-heading font-bold tracking-[-0.03em]">
           <Boat />
           <span className="hidden sm:inline">charter</span>
         </div>
         {props.signedIn && <OrgSwitcher />}
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
-        {props.signedIn && <span className="min-w-0 truncate text-[15px] font-semibold lg:hidden">{navLabel(t, props.view)}</span>}
+        {props.signedIn && <span className="min-w-0 truncate text-body font-semibold lg:hidden">{navLabel(t, props.view)}</span>}
         {props.signedIn && (
           <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 lg:ml-2 lg:flex">
             {pill && (
@@ -92,7 +92,7 @@ export function TopBar(
                 onClick={() => props.onView(n)}
                 aria-current={props.view === n ? "page" : undefined}
                 className={cn(
-                  "relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-[14px] font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground sm:px-3",
+                  "relative shrink-0 whitespace-nowrap rounded-md px-2.5 py-1.5 text-item font-medium text-muted-foreground transition-colors duration-300 hover:text-foreground sm:px-3",
                   props.view === n && "text-foreground",
                 )}
               >
@@ -104,12 +104,12 @@ export function TopBar(
         {props.signedIn && (
           <button
             onClick={props.onPalette}
-            className="ml-auto hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-[13px] text-faint hover:border-border-strong sm:flex sm:max-lg:min-w-56 xl:min-w-56"
+            className="ml-auto hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-ui text-faint hover:border-border-strong sm:flex sm:max-lg:min-w-56 xl:min-w-56"
             aria-label={t.nav.search}
           >
             <Search size={14} aria-hidden className="lg:max-xl:block hidden" />
             <span className="lg:max-xl:hidden">{t.nav.search}</span>
-            <kbd className="ml-auto rounded border border-border-strong px-1.5 font-mono text-[12px] text-muted-foreground">
+            <kbd className="ml-auto rounded border border-border-strong px-1.5 font-mono text-small text-muted-foreground">
               {isMac ? "⌘K" : "Ctrl\u00a0K"}
             </kbd>
           </button>
@@ -138,20 +138,20 @@ export function TopBar(
       </header>
       {props.signedIn && <OrgBanner />}
       {props.signedIn && props.poolUnsafe && (
-        <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-[13px] text-foreground sm:px-5">
+        <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-ui text-foreground sm:px-5">
           <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
           <p className="min-w-0 [overflow-wrap:anywhere]">{t.nav.poolUnsafe}</p>
         </div>
       )}
       {props.signedIn && props.modelMissing && (
-        <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-[13px] text-foreground sm:px-5">
+        <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-ui text-foreground sm:px-5">
           <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
           <p className="min-w-0 [overflow-wrap:anywhere]">
             {t.nav.modelOff}{" "}
             {props.modelMissing.map((m, i) => (
               <span key={m}>
                 {i > 0 && ", "}
-                <code className="rounded bg-surface px-1 font-mono text-[12px]">{m}</code>
+                <code className="rounded bg-surface px-1 font-mono text-small">{m}</code>
               </span>
             ))}
           </p>
@@ -169,7 +169,7 @@ function OrgBanner() {
   if (!org || org.effective_state === "active") return null;
   const b = t.entitlements.orgBanner;
   return (
-    <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-[13px] text-foreground sm:px-5">
+    <div role="status" className="flex items-start gap-2 border-b bg-warning/10 px-3 py-2 text-ui text-foreground sm:px-5">
       <TriangleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
       <p className="min-w-0 [overflow-wrap:anywhere]">
         {b[org.effective_state]}
@@ -190,7 +190,7 @@ function OrgSwitcher() {
       <DropdownMenu
         label={current.name}
         align="start"
-        header={<span className="px-2 text-[12px] text-faint">{t.orgs.switcher}</span>}
+        header={<span className="px-2 text-small text-faint">{t.orgs.switcher}</span>}
         items={orgs.map((o) => ({
           key: o.id,
           label: o.name,

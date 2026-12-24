@@ -69,9 +69,9 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
           <div className="flex items-center gap-3">
             <Avatar size="lg" />
             <div className="min-w-0">
-              <div className="truncate text-[14px] font-semibold">{user.name || user.login}</div>
-              {user.name && <div className="truncate font-mono text-[13px] text-faint">{user.login}</div>}
-              {user.email && <div className="truncate text-[13px] text-faint">{user.email}</div>}
+              <div className="truncate text-item font-semibold">{user.name || user.login}</div>
+              {user.name && <div className="truncate font-mono text-ui text-faint">{user.login}</div>}
+              {user.email && <div className="truncate text-ui text-faint">{user.email}</div>}
             </div>
           </div>
         }
@@ -97,7 +97,7 @@ export function Avatar({ size = "md" }: { size?: "md" | "lg" }) {
       aria-hidden
       className={cn(
         "grid shrink-0 place-items-center rounded-full bg-primary font-semibold text-primary-foreground shadow-[0_0_0_2px_var(--card),0_0_0_3px_var(--border-strong)]",
-        size === "md" ? "size-7 text-[12px]" : "size-10 text-[14px]",
+        size === "md" ? "size-7 text-small" : "size-10 text-item",
       )}
     >
       {initials(user.login) || "?"}

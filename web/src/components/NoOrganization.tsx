@@ -18,7 +18,7 @@ export function NoOrganization() {
           orgs.length ? (
             <div className="flex flex-wrap justify-center gap-2">
               {orgs.map((o) => (
-                <a key={o.id} href={orgHref(o.slug)} className="rounded-md border px-3 py-1.5 text-[14px] hover:border-border-strong">
+                <a key={o.id} href={orgHref(o.slug)} className="rounded-md border px-3 py-1.5 text-item hover:border-border-strong">
                   {o.name}
                 </a>
               ))}

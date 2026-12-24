@@ -82,15 +82,15 @@ export function AgentPlan(props: AgentPlanProps) {
     <section className="overflow-hidden rounded-xl border bg-card shadow-panel">
       <header className="relative flex items-start gap-3 border-b py-3 pl-4 pr-4">
         <div className="min-w-0 flex-1">
-          <div className="text-[13px] text-muted-foreground">
+          <div className="text-ui text-muted-foreground">
             <span className="font-semibold text-foreground">{t.blocks.plan}</span> · {t.blocks.steps(steps.length)}
           </div>
-          <h3 className="mt-0.5 text-[14px] text-foreground">{goal}</h3>
+          <h3 className="mt-0.5 text-item text-foreground">{goal}</h3>
         </div>
         {draft ? (
-          author && <div className="flex shrink-0 items-center gap-1.5 text-[12px] text-faint">{author}</div>
+          author && <div className="flex shrink-0 items-center gap-1.5 text-small text-faint">{author}</div>
         ) : (
-          <div className="shrink-0 text-[12px] tabular-nums text-faint">{t.blocks.ofTotal(done, steps.length)}</div>
+          <div className="shrink-0 text-small tabular-nums text-faint">{t.blocks.ofTotal(done, steps.length)}</div>
         )}
         {!draft && (
           <div
@@ -130,7 +130,7 @@ export function AgentPlan(props: AgentPlanProps) {
             ))
           : steps.map((s, i) => <LiveRow key={s.id} step={s} index={i} draft={draft} paused={paused} onRetry={onRetryStep} onSkip={onSkipStep} />)}
         {editable && (
-          <li className="flex min-h-9 items-center gap-2 px-1 text-[14px]">
+          <li className="flex min-h-9 items-center gap-2 px-1 text-item">
             <Plus size={15} aria-hidden className="mx-1.5 shrink-0 text-faint" />
             <input
               value={adding}
@@ -160,7 +160,7 @@ export function AgentPlan(props: AgentPlanProps) {
         </footer>
       )}
       {!draft && finished && (
-        <footer className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t px-4 py-3 text-[13px] leading-5 text-muted-foreground">
+        <footer className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2 border-t px-4 py-3 text-ui leading-5 text-muted-foreground">
           <p role="status" className="min-w-0 flex-1 basis-60">
             <strong className="font-semibold text-foreground">{elapsed ? t.blocks.planDoneIn(elapsed) : t.blocks.planDone}</strong>
             {summary != null && <> {typeof summary === "string" ? <Reveal text={summary} /> : summary}</>}
@@ -173,7 +173,7 @@ export function AgentPlan(props: AgentPlanProps) {
         </footer>
       )}
       {!draft && !finished && (current >= 0 || failed >= 0 || onPause || onResume) && (
-        <footer className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-[13px] text-muted-foreground">
+        <footer className="flex min-h-14 flex-wrap items-center justify-between gap-2 border-t px-4 py-2.5 text-ui text-muted-foreground">
           <span role="status">
             {failed >= 0 ? t.blocks.stepFailed(failed + 1) : paused ? t.blocks.planPaused : current >= 0 ? t.blocks.workingOnStep(current + 1) : null}
           </span>
@@ -242,10 +242,10 @@ function LiveRow({
 }) {
   const t = useT();
   return (
-    <li className="px-2 py-1.5 text-[14px]">
+    <li className="px-2 py-1.5 text-item">
       <div className="flex items-start gap-3 leading-5">
         {draft ? (
-          <span aria-hidden className="w-4 shrink-0 text-center text-[12px] leading-5 tabular-nums text-faint">
+          <span aria-hidden className="w-4 shrink-0 text-center text-small leading-5 tabular-nums text-faint">
             {index + 1}
           </span>
         ) : (
@@ -268,18 +268,18 @@ function LiveRow({
           <Shimmer active={s.status === "running" && !paused}>{s.title}</Shimmer>
         </span>
         {s.status === "skipped" ? (
-          <span aria-hidden className="shrink-0 animate-[fade-in_.15s_ease-out] text-[12px] leading-5 text-faint">
+          <span aria-hidden className="shrink-0 animate-[fade-in_.15s_ease-out] text-small leading-5 text-faint">
             {t.blocks.status.skipped}
           </span>
         ) : (
-          s.meta && <span className="shrink-0 animate-[fade-in_.15s_ease-out] text-[12px] leading-5 tabular-nums text-faint">{s.meta}</span>
+          s.meta && <span className="shrink-0 animate-[fade-in_.15s_ease-out] text-small leading-5 tabular-nums text-faint">{s.meta}</span>
         )}
       </div>
-      {s.note && <div className="mt-0.5 flex items-center gap-1.5 pl-7 text-[12px] text-faint">{s.note}</div>}
+      {s.note && <div className="mt-0.5 flex items-center gap-1.5 pl-7 text-small text-faint">{s.note}</div>}
       {s.activity && (
         <Collapse open={(s.status === "running" || s.status === "error") && s.activity.length > 0}>
           {/* Lines come one by one: Collapse grows the row on a spring, each line fades in. */}
-          <ul aria-label={t.blocks.stepActivity} className="space-y-1 pb-0.5 pl-7 pt-1.5 text-[13px] text-muted-foreground">
+          <ul aria-label={t.blocks.stepActivity} className="space-y-1 pb-0.5 pl-7 pt-1.5 text-ui text-muted-foreground">
             {s.activity.map((a, i) => (
               <li key={a.id ?? i} className="flex animate-[fade-in_.15s_cubic-bezier(.16,1,.3,1)] items-center gap-2 leading-5">
                 {a.icon && (
@@ -294,7 +294,7 @@ function LiveRow({
         </Collapse>
       )}
       <Collapse open={s.status === "error"}>
-        <div className="space-y-2 pb-1 pl-7 pt-1.5 text-[13px] leading-5">
+        <div className="space-y-2 pb-1 pl-7 pt-1.5 text-ui leading-5">
           <p className="text-muted-foreground">
             <span className="font-medium text-destructive">{t.blocks.status.error}</span> {s.error ?? t.blocks.stepDidNotFinish}
           </p>
@@ -365,7 +365,7 @@ function DraftRow({
         if (y.get() > h / 2 && index < count - 1) onMove(1);
         else if (y.get() < -h / 2 && index > 0) onMove(-1);
       }}
-      className={cn("group relative flex min-h-9 items-center gap-2 rounded-lg px-1 text-[14px]", dragging && "z-10 bg-card shadow-[var(--elevation-raised)]")}
+      className={cn("group relative flex min-h-9 items-center gap-2 rounded-lg px-1 text-item", dragging && "z-10 bg-card shadow-[var(--elevation-raised)]")}
     >
       <button
         type="button"

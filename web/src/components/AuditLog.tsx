@@ -89,7 +89,7 @@ export default function AuditLog() {
   if (!view && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {a.failed}
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             {a.retry}
@@ -100,7 +100,7 @@ export default function AuditLog() {
   }
   if (!view) {
     return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+      <main className="grid flex-1 place-items-center p-4 text-body text-faint">
         <Boat size={48} bob />
       </main>
     );
@@ -127,7 +127,7 @@ export default function AuditLog() {
         {a.denied}
       </Badge>
     ) : (
-      <span className="text-[12px] text-faint">{a.sources[r.source]}</span>
+      <span className="text-small text-faint">{a.sources[r.source]}</span>
     );
 
   return (
@@ -135,8 +135,8 @@ export default function AuditLog() {
       <div className="mx-auto w-full max-w-4xl px-4 py-5 md:px-6 md:py-8">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight">{a.title}</h1>
-            <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{a.hint}</p>
+            <h1 className="text-title font-semibold tracking-tight">{a.title}</h1>
+            <p className="mt-1 max-w-3xl text-item text-muted-foreground">{a.hint}</p>
           </div>
           <Button size="sm" variant="secondary" onClick={() => window.location.assign(auditExport(filter()))}>
             <Download size={16} />
@@ -162,7 +162,7 @@ export default function AuditLog() {
           />
         </div>
         <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <div className="hidden gap-3 border-b px-4 py-2 text-[12px] text-faint md:grid" style={template}>
+          <div className="hidden gap-3 border-b px-4 py-2 text-small text-faint md:grid" style={template}>
             <span>{a.when}</span>
             <span>{a.who}</span>
             <span>{a.action}</span>
@@ -170,30 +170,30 @@ export default function AuditLog() {
             <span />
           </div>
           {view.items.length === 0 ? (
-            <div className="px-4 py-10 text-center text-[14px] text-faint">{a.empty}</div>
+            <div className="px-4 py-10 text-center text-item text-faint">{a.empty}</div>
           ) : (
             <ul className="divide-y">
               {view.items.map((r) => (
                 <li key={r.id}>
-                  <div className="hidden min-h-11 items-center gap-3 px-4 py-2 text-[13px] md:grid" style={template}>
+                  <div className="hidden min-h-11 items-center gap-3 px-4 py-2 text-ui md:grid" style={template}>
                     <span className="tabular-nums text-muted-foreground">{formatDateTime(r.at)}</span>
                     <span className="truncate font-medium">{who(r)}</span>
                     <span className="truncate">{what(r)}</span>
-                    <span className="truncate font-mono text-[12px] text-faint" title={r.target}>
+                    <span className="truncate font-mono text-small text-faint" title={r.target}>
                       {r.target}
                     </span>
                     <span className="justify-self-end">{outcomeBadge(r)}</span>
                   </div>
                   <div className="flex flex-col gap-1 px-4 py-3 md:hidden">
                     <div className="flex items-center gap-2">
-                      <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{what(r)}</span>
+                      <span className="min-w-0 flex-1 truncate text-item font-medium">{what(r)}</span>
                       <span className="shrink-0">{outcomeBadge(r)}</span>
                     </div>
-                    <div className="flex items-center gap-2 text-[12px] text-faint">
+                    <div className="flex items-center gap-2 text-small text-faint">
                       <span className="min-w-0 truncate">{who(r)}</span>
                       <span className="ml-auto shrink-0 whitespace-nowrap tabular-nums">{formatDateTime(r.at)}</span>
                     </div>
-                    {r.target && <span className="truncate font-mono text-[12px] text-faint">{r.target}</span>}
+                    {r.target && <span className="truncate font-mono text-small text-faint">{r.target}</span>}
                   </div>
                 </li>
               ))}

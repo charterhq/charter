@@ -323,7 +323,7 @@ export default function App() {
         ) : view === "settings" && d.admin ? (
           EntitlementsScreen ? <EntitlementsScreen /> : <Loading />
         ) : view !== "accounts" ? (
-          <main className="grid flex-1 place-items-center p-4 text-center text-[15px] text-faint">
+          <main className="grid flex-1 place-items-center p-4 text-center text-body text-faint">
             {t.placeholder[view]}
           </main>
         ) : null}
@@ -386,8 +386,8 @@ function Gate({ draft }: { draft?: boolean }) {
         }}
       >
         <Boat size={36} />
-        <h1 className="mt-3 text-lg font-semibold">{t.app.coreDown}</h1>
-        <p className="mt-1 text-[14px] text-faint [overflow-wrap:anywhere]">{d.error}</p>
+        <h1 className="mt-3 text-heading font-semibold">{t.app.coreDown}</h1>
+        <p className="mt-1 text-item text-faint [overflow-wrap:anywhere]">{d.error}</p>
         <Button type="submit" className="mt-4 w-full">
           {t.app.retry}
         </Button>
@@ -414,23 +414,23 @@ function Login({ error }: { error?: string }) {
     <main className="grid flex-1 place-items-center p-4">
       <div className="w-full max-w-sm rounded-xl border bg-card p-5 shadow-panel">
         <Boat size={36} />
-        <h1 className="mt-3 text-lg font-semibold">{t.login.title}</h1>
-        {cfg && !cfg.oidc && !cfg.token && <p className="mt-1 text-[14px] text-faint">{t.login.off}</p>}
+        <h1 className="mt-3 text-heading font-semibold">{t.login.title}</h1>
+        {cfg && !cfg.oidc && !cfg.token && <p className="mt-1 text-item text-faint">{t.login.off}</p>}
         {cfg?.missing && cfg.missing.length > 0 && (
-          <p className="mt-2 text-[14px] text-faint">
+          <p className="mt-2 text-item text-faint">
             {t.login.missing}{" "}
             {cfg.missing.map((m, i) => (
               <span key={m}>
                 {i > 0 && ", "}
-                <code className="rounded bg-surface px-1 font-mono text-[13px] text-foreground">{m}</code>
+                <code className="rounded bg-surface px-1 font-mono text-ui text-foreground">{m}</code>
               </span>
             ))}
           </p>
         )}
-        {error && <p className="mt-2 text-[13px] text-destructive">{error}</p>}
+        {error && <p className="mt-2 text-ui text-destructive">{error}</p>}
         {cfg?.oidc && (
           <>
-            <p className="mt-1 text-[14px] text-faint">{t.login.sso}</p>
+            <p className="mt-1 text-item text-faint">{t.login.sso}</p>
             <Button autoFocus onClick={login} className="mt-4 w-full">
               {t.login.signIn}
             </Button>

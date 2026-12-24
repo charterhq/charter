@@ -26,17 +26,17 @@ export function Value({ d, field, value }: { d: Draft; field: Field; value: unkn
           <span className="text-muted-foreground">{titles[k] ?? k}:</span> {typeof v === "string" ? v : JSON.stringify(v)}
         </div>
       ));
-  if (typeof value === "string") return <p className="whitespace-pre-wrap text-[15px] text-foreground [overflow-wrap:anywhere]">{value}</p>;
+  if (typeof value === "string") return <p className="whitespace-pre-wrap text-body text-foreground [overflow-wrap:anywhere]">{value}</p>;
   if (Array.isArray(value))
     return (
-      <ol className="list-decimal space-y-1.5 pl-5 text-[15px] [overflow-wrap:anywhere]">
+      <ol className="list-decimal space-y-1.5 pl-5 text-body [overflow-wrap:anywhere]">
         {value.map((it, i) => (
           <li key={(it as { id?: string })?.id ?? i}>{it && typeof it === "object" ? parts(it as Record<string, unknown>) : String(it)}</li>
         ))}
       </ol>
     );
-  if (value && typeof value === "object") return <div className="space-y-0.5 text-[15px] [overflow-wrap:anywhere]">{parts(value as Record<string, unknown>)}</div>;
-  return <p className="text-[15px]">{String(value)}</p>;
+  if (value && typeof value === "object") return <div className="space-y-0.5 text-body [overflow-wrap:anywhere]">{parts(value as Record<string, unknown>)}</div>;
+  return <p className="text-body">{String(value)}</p>;
 }
 
 export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?: boolean }) {
@@ -92,7 +92,7 @@ export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?
         !bare && pulse > 0 && "animate-[flash_1.6s_ease-out]",
       )}
     >
-      <div className="mb-1 flex items-center gap-2 text-[13px] font-semibold text-muted-foreground">
+      <div className="mb-1 flex items-center gap-2 text-ui font-semibold text-muted-foreground">
         <span className={cn("size-1.5 rounded-full", filled ? "bg-success" : "bg-border-strong")} />
         {name}
         {!editing && editable && (
@@ -128,19 +128,19 @@ export function BriefCard({ field: f, d, bare }: { field: Field; d: Draft; bare?
             <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>
               {t.canvas.cancel}
             </Button>
-            <span className="ml-auto hidden text-[12px] text-faint sm:inline">{isMac ? "⌘" : "Ctrl"}+Enter · Esc</span>
+            <span className="ml-auto hidden text-small text-faint sm:inline">{isMac ? "⌘" : "Ctrl"}+Enter · Esc</span>
           </div>
         </div>
       ) : filled ? (
         <Value d={d} field={f} value={value} />
       ) : (
-        <p className="text-[14px] italic text-faint">
+        <p className="text-item italic text-faint">
           {ask || t.canvas.empty}
           {!editable && <span className="not-italic">{t.canvas.fromChat}</span>}
         </p>
       )}
       {source && !editing && (
-        <div className="mt-2 flex items-center gap-1.5 text-[12px] text-faint">
+        <div className="mt-2 flex items-center gap-1.5 text-small text-faint">
           {source.source === "conversation" ? (
             <button
               type="button"

@@ -218,7 +218,7 @@ export function StepTree({
         </div>
       )}
       <div ref={box} className="no-scrollbar max-h-[min(55vh,520px)] overflow-y-auto overscroll-contain">
-        <div role="tree" aria-label={p.steps} onKeyDown={onKey} className="relative text-[13px]" style={{ height: list.getTotalSize() }}>
+        <div role="tree" aria-label={p.steps} onKeyDown={onKey} className="relative text-ui" style={{ height: list.getTotalSize() }}>
           {list.getVirtualItems().map((v) => {
             const { step: s, depth } = rows[v.index];
             const sel = selected === s.seq;
@@ -262,8 +262,8 @@ export function StepTree({
                   )}
                   <span className="grid size-4 shrink-0 place-items-center">{KIND_ICON[s.kind]}</span>
                   <span className={cn("truncate", s.kind === "stage" ? "text-muted-foreground" : "font-medium", STATUS_TEXT[s.status])}>{stepLabel(s, t)}</span>
-                  {showTree && s.status !== "ok" && <span className={cn("shrink-0 text-[11px]", STATUS_TEXT[s.status])}>{t.journal.stepStatus[s.status]}</span>}
-                  {kids > 0 && !opened && showTree && <span className="shrink-0 text-[11px] text-faint">{p.children(kids)}</span>}
+                  {showTree && s.status !== "ok" && <span className={cn("shrink-0 text-caption", STATUS_TEXT[s.status])}>{t.journal.stepStatus[s.status]}</span>}
+                  {kids > 0 && !opened && showTree && <span className="shrink-0 text-caption text-faint">{p.children(kids)}</span>}
                   {kids > 0 && !opened && fold.failedUnder.has(s.seq) && (
                     <span className="size-1.5 shrink-0 rounded-full bg-destructive" title={p.childFailed} aria-label={p.childFailed} />
                   )}

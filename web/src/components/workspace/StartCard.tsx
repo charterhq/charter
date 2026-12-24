@@ -40,8 +40,8 @@ export function StartCard({ args, result, error, answer, onDone, went }: { args:
       <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
         <ScanSearch size={18} className="shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1" role="status">
-          <h4 className="truncate text-[14px] font-medium">{name}</h4>
-          <p className="flex items-center gap-1.5 text-[13px] text-muted-foreground">
+          <h4 className="truncate text-item font-medium">{name}</h4>
+          <p className="flex items-center gap-1.5 text-ui text-muted-foreground">
             {offered && !fresh ? (
               <span className="line-clamp-2 [overflow-wrap:anywhere]">{held ? u.held(held) : u.offered}</span>
             ) : failed ? (

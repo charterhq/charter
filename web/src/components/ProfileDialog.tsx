@@ -26,21 +26,21 @@ export default function ProfileDialog(
       >
         <div className="space-y-6">
           <section>
-            <h3 className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-faint">{t.user.profile}</h3>
+            <h3 className="mb-3 text-small font-semibold uppercase tracking-wider text-faint">{t.user.profile}</h3>
             <div className="flex items-center gap-3">
               <Avatar size="lg" />
-              <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-[14px]">
+              <dl className="grid min-w-0 grid-cols-[auto_1fr] gap-x-4 gap-y-0.5 text-item">
                 <dt className="text-faint">{t.user.login}</dt>
-                <dd className="truncate font-mono text-[13px]">{user.login}</dd>
+                <dd className="truncate font-mono text-ui">{user.login}</dd>
                 <dt className="text-faint">{t.user.name}</dt>
                 <dd className="truncate">{user.name || "–"}</dd>
               </dl>
             </div>
-            <p className="mt-3 text-[13px] text-faint">{t.user.profileHint}</p>
+            <p className="mt-3 text-ui text-faint">{t.user.profileHint}</p>
           </section>
 
           <section>
-            <h3 className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-faint">{t.user.appearance}</h3>
+            <h3 className="mb-3 text-small font-semibold uppercase tracking-wider text-faint">{t.user.appearance}</h3>
             <Row label={t.user.language}>
               <SegmentedControl
                 label={t.user.language}
@@ -76,8 +76,8 @@ function Row({ label, hint, children }: { label: string; hint?: string; children
   return (
     <div className="flex items-center gap-4 py-2">
       <div className="min-w-0 flex-1">
-        <div className="text-[14px]">{label}</div>
-        {hint && <div className="text-[13px] text-faint">{hint}</div>}
+        <div className="text-item">{label}</div>
+        {hint && <div className="text-ui text-faint">{hint}</div>}
       </div>
       <div className="shrink-0">{children}</div>
     </div>

@@ -95,7 +95,7 @@ function pretty(text: string): string {
 
 function Text({ children, mono }: { children: string; mono?: boolean }) {
   return (
-    <div className={mono ? "max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-[12px]" : "max-h-64 overflow-auto whitespace-pre-wrap break-words"}>
+    <div className={mono ? "max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-small" : "max-h-64 overflow-auto whitespace-pre-wrap break-words"}>
       {children}
     </div>
   );
@@ -112,7 +112,7 @@ function Bubble({ label, tone, children }: { label: string; tone?: "model" | "wa
             : "space-y-1.5 rounded-lg bg-surface px-3 py-2"
       }
     >
-      <div className="text-[11px] font-medium text-faint">{label}</div>
+      <div className="text-caption font-medium text-faint">{label}</div>
       {children}
     </div>
   );
@@ -131,10 +131,10 @@ function Message({ m, ctx, onOpenStep }: { m: Message; ctx?: CallContext; onOpen
         ) : (
           <>
             <Text mono>{pretty(ctx.input)}</Text>
-            {ctx.input_truncated && <div className="text-[12px] text-warning">{b.inputClipped}</div>}
+            {ctx.input_truncated && <div className="text-small text-warning">{b.inputClipped}</div>}
           </>
         )}
-        {m.files && m.files.length > 0 && <div className="text-[12px] text-faint">{b.files(m.files.length) + m.files.map((f) => f.name).join(", ")}</div>}
+        {m.files && m.files.length > 0 && <div className="text-small text-faint">{b.files(m.files.length) + m.files.map((f) => f.name).join(", ")}</div>}
       </Bubble>
     );
   }
@@ -150,7 +150,7 @@ function Message({ m, ctx, onOpenStep }: { m: Message; ctx?: CallContext; onOpen
           <Text mono>{pretty(m.text)}</Text>
         )}
         {onOpenStep && (
-          <button type="button" onClick={() => onOpenStep(seq)} className="text-[12px] text-muted-foreground underline underline-offset-2 hover:text-foreground">
+          <button type="button" onClick={() => onOpenStep(seq)} className="text-small text-muted-foreground underline underline-offset-2 hover:text-foreground">
             {b.open}
           </button>
         )}
@@ -161,7 +161,7 @@ function Message({ m, ctx, onOpenStep }: { m: Message; ctx?: CallContext; onOpen
   return (
     <Bubble label={b.role[role] ?? role} tone={role === "assistant" ? "model" : role === "feedback" ? "warn" : undefined}>
       {m.reasoning && (
-        <details className="text-[12px] text-muted-foreground">
+        <details className="text-small text-muted-foreground">
           <summary className="cursor-pointer select-none">{b.reasoning}</summary>
           <Text>{m.reasoning}</Text>
         </details>
@@ -169,16 +169,16 @@ function Message({ m, ctx, onOpenStep }: { m: Message; ctx?: CallContext; onOpen
       {m.text && <Text>{m.text}</Text>}
       {m.tool_calls && m.tool_calls.length > 0 && (
         <div className="space-y-1">
-          <div className="text-[11px] text-faint">{b.calls}</div>
+          <div className="text-caption text-faint">{b.calls}</div>
           {m.tool_calls.map((c) => (
-            <div key={c.id} className="rounded-md border bg-surface px-2 py-1 font-mono text-[12px]">
+            <div key={c.id} className="rounded-md border bg-surface px-2 py-1 font-mono text-small">
               <span className="font-medium text-tone-teal">{c.tool}</span>
               {c.input !== undefined && <Text mono>{JSON.stringify(c.input, null, 2)}</Text>}
             </div>
           ))}
         </div>
       )}
-      {m.files && m.files.length > 0 && <div className="text-[12px] text-faint">{b.files(m.files.length) + m.files.map((f) => f.name).join(", ")}</div>}
+      {m.files && m.files.length > 0 && <div className="text-small text-faint">{b.files(m.files.length) + m.files.map((f) => f.name).join(", ")}</div>}
     </Bubble>
   );
 }
@@ -193,7 +193,7 @@ export function ChatBody({ runId, step, doc, onOpenStep }: { runId: string; step
   if (!input && !out) return null;
   const filled = c?.ctx ? (messages(c.ctx.calls.find((x) => x.seq === step.seq)?.input ?? null) ?? input) : input;
   return (
-    <div className="space-y-2 text-[13px]">
+    <div className="space-y-2 text-ui">
       {filled?.map((m, i) => <Message key={i} m={m} ctx={c?.ctx} onOpenStep={onOpenStep} />)}
       {out && <Message m={out} onOpenStep={onOpenStep} />}
       {c?.failed && <ContextFailed />}
@@ -203,7 +203,7 @@ export function ChatBody({ runId, step, doc, onOpenStep }: { runId: string; step
 
 function ContextFailed() {
   const t = useT();
-  return <div className="text-[12px] text-destructive">{t.journal.body.contextFailed}</div>;
+  return <div className="text-small text-destructive">{t.journal.body.contextFailed}</div>;
 }
 
 // WholeContext is what the call saw, as far as the journal keeps it, with what it cannot show.
@@ -218,7 +218,7 @@ export function WholeContext({ runId, step, onOpenStep }: { runId: string; step:
         type="button"
         aria-expanded={open}
         onClick={() => setOpen(!open)}
-        className="rounded-md border px-2 py-1 text-[12px] text-muted-foreground hover:bg-surface hover:text-foreground"
+        className="rounded-md border px-2 py-1 text-small text-muted-foreground hover:bg-surface hover:text-foreground"
       >
         {open ? b.contextHide : b.context}
       </button>
@@ -228,16 +228,16 @@ export function WholeContext({ runId, step, onOpenStep }: { runId: string; step:
         ) : !c?.ctx ? (
           <Skeleton lines={4} label={b.loading} />
         ) : (
-          <div className="space-y-2 text-[13px]">
-            <div className="rounded-lg bg-info/10 px-3 py-2 text-[12px] text-muted-foreground">{b.partial}</div>
+          <div className="space-y-2 text-ui">
+            <div className="rounded-lg bg-info/10 px-3 py-2 text-small text-muted-foreground">{b.partial}</div>
             <Bubble label={b.instructions}>
               {c.ctx.instructions === null ? <div className="text-faint">{b.instructionsGone}</div> : <Text>{c.ctx.instructions}</Text>}
             </Bubble>
-            {c.ctx.dropped > 0 && <div className="text-[12px] text-warning">{b.dropped(c.ctx.dropped)}</div>}
+            {c.ctx.dropped > 0 && <div className="text-small text-warning">{b.dropped(c.ctx.dropped)}</div>}
             {c.ctx.calls.map((call) => (
               <div key={call.seq} className="space-y-2 border-l-2 pl-2">
-                <div className="text-[11px] font-medium text-faint">{b.call(call.seq)}</div>
-                {call.truncated && <div className="text-[12px] text-warning">{b.cut}</div>}
+                <div className="text-caption font-medium text-faint">{b.call(call.seq)}</div>
+                {call.truncated && <div className="text-small text-warning">{b.cut}</div>}
                 {(messages(call.input) ?? (call.input ? [{ role: "user", text: call.input }] : [])).map((m, i) => (
                   <Message key={i} m={m} ctx={c.ctx} onOpenStep={onOpenStep} />
                 ))}

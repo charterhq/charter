@@ -22,8 +22,8 @@ export function NodeRail({ node, access, fallback, onAccess, onJournal }: { node
   const r = t.rail;
   return (
     <div>
-      <div className="pr-8 text-[16px] font-semibold">{node.label || node.name}</div>
-      {node.description && <p className="mt-0.5 text-[13px] text-muted-foreground">{node.description}</p>}
+      <div className="pr-8 text-body font-semibold">{node.label || node.name}</div>
+      {node.description && <p className="mt-0.5 text-ui text-muted-foreground">{node.description}</p>}
 
       <ol className="relative mt-5 before:absolute before:top-3 before:bottom-3 before:left-[11px] before:w-px before:bg-border">
         {node.rail.map((s, i) => {
@@ -41,8 +41,8 @@ export function NodeRail({ node, access, fallback, onAccess, onJournal }: { node
               </span>
               <div className="min-w-0 flex-1 pt-0.5">
                 <div className="flex items-baseline gap-2">
-                  <span className="text-[13px] font-medium">{r.step[s.step]}</span>
-                  {s.by !== "core" && <span className={cn("text-[11px]", s.by === "model" ? "text-[var(--rail-model)]" : "text-warning")}>{r.by[s.by]}</span>}
+                  <span className="text-ui font-medium">{r.step[s.step]}</span>
+                  {s.by !== "core" && <span className={cn("text-caption", s.by === "model" ? "text-[var(--rail-model)]" : "text-warning")}>{r.by[s.by]}</span>}
                 </div>
                 <Meta s={s} access={access} onAccess={onAccess} />
               </div>
@@ -51,7 +51,7 @@ export function NodeRail({ node, access, fallback, onAccess, onJournal }: { node
         })}
       </ol>
 
-      <div className="mt-4 flex gap-3 rounded-[10px] bg-muted/60 px-3 py-2.5 text-[12px]">
+      <div className="mt-4 flex gap-3 rounded-[10px] bg-muted/60 px-3 py-2.5 text-small">
         <CircleAlert size={14} className="mt-px shrink-0 text-faint" />
         <span className="text-muted-foreground">
           {r.failure}: {fallback ?? r.failureCore}
@@ -59,7 +59,7 @@ export function NodeRail({ node, access, fallback, onAccess, onJournal }: { node
       </div>
 
       {onJournal && (
-        <button type="button" onClick={onJournal} className="mt-4 text-[13px] text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+        <button type="button" onClick={onJournal} className="mt-4 text-ui text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
           {r.journal}
         </button>
       )}
@@ -72,7 +72,7 @@ const names = (f: { name: string; title?: string }[]) => f.map((x) => x.title ||
 function Meta({ s, access, onAccess }: { s: RailStep; access?: ScenarioAccess; onAccess?: (fn: string) => void }) {
   const t = useT();
   const r = t.rail;
-  const line = (text: string) => <div className="truncate text-[12px] text-faint">{text}</div>;
+  const line = (text: string) => <div className="truncate text-small text-faint">{text}</div>;
   switch (s.step) {
     case "preparing":
       return line(s.fields.length ? names(s.fields) : r.noFields);
@@ -83,7 +83,7 @@ function Meta({ s, access, onAccess }: { s: RailStep; access?: ScenarioAccess; o
     case "approving":
       return line([s.approvers.join(", "), s.distinct_approver && r.distinct, s.timeout && r.timeout(s.timeout)].filter(Boolean).join(" · "));
     case "executing":
-      return <div className="truncate font-mono text-[12px] text-faint">{s.function}</div>;
+      return <div className="truncate font-mono text-small text-faint">{s.function}</div>;
     case "responding":
       return line(r.respondingShort);
     case "model":
@@ -104,7 +104,7 @@ function Meta({ s, access, onAccess }: { s: RailStep; access?: ScenarioAccess; o
                     onClick={() => onAccess?.(tool.name)}
                     title={r.tool[kind]}
                     className={cn(
-                      "flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-[11px]",
+                      "flex items-center gap-1 rounded-md border px-1.5 py-0.5 font-mono text-caption",
                       kind === "missing" ? "border-destructive/40 text-destructive hover:bg-destructive/10" : "cursor-default text-muted-foreground",
                     )}
                   >

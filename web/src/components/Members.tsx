@@ -54,7 +54,7 @@ export default function Members() {
   if (!rows && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {m.failed}
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             {m.retry}
@@ -65,7 +65,7 @@ export default function Members() {
   }
   if (!rows) {
     return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+      <main className="grid flex-1 place-items-center p-4 text-body text-faint">
         <Boat size={48} bob />
       </main>
     );
@@ -79,8 +79,8 @@ export default function Members() {
       <div className="mx-auto w-full max-w-4xl px-4 py-5 md:px-6 md:py-8">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight">{m.title}</h1>
-            <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{m.hint}</p>
+            <h1 className="text-title font-semibold tracking-tight">{m.title}</h1>
+            <p className="mt-1 max-w-3xl text-item text-muted-foreground">{m.hint}</p>
           </div>
           <Button size="sm" onClick={() => setAdding(true)}>
             <Plus size={16} />
@@ -88,7 +88,7 @@ export default function Members() {
           </Button>
         </div>
         <div className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <div className="hidden gap-3 border-b px-4 py-2 text-[12px] text-faint md:grid" style={template}>
+          <div className="hidden gap-3 border-b px-4 py-2 text-small text-faint md:grid" style={template}>
             <span>{m.person}</span>
             <span>{m.role}</span>
             <span>{m.joined}</span>
@@ -126,7 +126,7 @@ export default function Members() {
               );
               return (
                 <li key={r.account}>
-                  <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-[13px] md:grid" style={template}>
+                  <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-ui md:grid" style={template}>
                     <Person r={r} />
                     {role}
                     <span className="tabular-nums text-muted-foreground">{formatDateTime(r.joined_at)}</span>
@@ -162,8 +162,8 @@ export default function Members() {
 function Person({ r }: { r: Member }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-[14px] font-medium">{r.name || r.username}</span>
-      {r.name && <span className="truncate font-mono text-[12px] text-faint">{r.username}</span>}
+      <span className="truncate text-item font-medium">{r.name || r.username}</span>
+      {r.name && <span className="truncate font-mono text-small text-faint">{r.username}</span>}
     </span>
   );
 }

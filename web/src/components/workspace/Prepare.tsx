@@ -102,9 +102,9 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             <CircleAlert size={18} className={cn("shrink-0", end === "stopped" ? "text-muted-foreground" : "text-destructive")} aria-hidden />
           )}
           <div className={cn("min-w-0 flex-1", end === "blocked" && "max-sm:basis-[calc(100%-40px)]")} role="status">
-            <h4 className="text-[14px] font-medium [overflow-wrap:anywhere]">{w?.running ? <Shimmer active>{title}</Shimmer> : title}</h4>
+            <h4 className="text-item font-medium [overflow-wrap:anywhere]">{w?.running ? <Shimmer active>{title}</Shimmer> : title}</h4>
             {w?.running ? (
-              <ol className="mt-0.5 flex flex-wrap gap-x-3 text-[13px] text-muted-foreground">
+              <ol className="mt-0.5 flex flex-wrap gap-x-3 text-ui text-muted-foreground">
                 {steps.map((s, i) => (
                   <li key={s.scenario} aria-current={i === at ? "step" : undefined} className={cn("flex items-center gap-1", i === at && "text-foreground")}>
                     {i < at ? <Check size={12} className="text-success" aria-label={t.stepDone} /> : <CircleDashed size={12} aria-hidden />}
@@ -113,7 +113,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
                 ))}
               </ol>
             ) : (
-              <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">
+              <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">
                 {why ?? t.readyText}
                 {end === "failed" && p?.detail && (
                   <button type="button" aria-expanded={notes} aria-controls={listId} onClick={() => setNotes(!notes)} className="ml-1.5 underline underline-offset-2 hover:text-foreground">
@@ -148,14 +148,14 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
         </div>
         {end === "failed" && p?.detail && (
           <Collapse open={notes} id={listId}>
-            <p className="max-h-48 overflow-y-auto border-t px-4 py-3 font-mono text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{p.detail}</p>
+            <p className="max-h-48 overflow-y-auto border-t px-4 py-3 font-mono text-small text-muted-foreground [overflow-wrap:anywhere]">{p.detail}</p>
           </Collapse>
         )}
         {end === "ready" &&
           (trials.data?.can_try ? (
             <Trials object={d.id} data={trials.data} load={() => void trials.load()} held={p?.trials_held} />
           ) : (
-            trials.data && !!p?.trials?.total && <p className="border-t px-4 py-2 text-[13px] text-muted-foreground">{t.tried(p.trials.done, p.trials.total)}</p>
+            trials.data && !!p?.trials?.total && <p className="border-t px-4 py-2 text-ui text-muted-foreground">{t.tried(p.trials.done, p.trials.total)}</p>
           ))}
         {end === "ready" && list.length > 0 && (
           <div className="border-t">
@@ -164,13 +164,13 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
               aria-expanded={notes}
               aria-controls={listId}
               onClick={() => setNotes(!notes)}
-              className="flex w-full items-center gap-1.5 px-4 py-2 text-left text-[13px] text-muted-foreground hover:text-foreground"
+              className="flex w-full items-center gap-1.5 px-4 py-2 text-left text-ui text-muted-foreground hover:text-foreground"
             >
               {t.notes(list.length)}
               <ChevronDown size={14} className={cn("transition-transform", notes && "rotate-180")} aria-hidden />
             </button>
             <Collapse open={notes} id={listId}>
-              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pb-3 pl-8 pr-4 text-[13px] text-muted-foreground">
+              <ul className="max-h-48 list-disc space-y-1 overflow-y-auto pb-3 pl-8 pr-4 text-ui text-muted-foreground">
                 {list.map((n) => (
                   <li key={n} className="[overflow-wrap:anywhere]">
                     {n}
@@ -200,8 +200,8 @@ export function PrepareRow({ d, id, error, label, onStart }: { d: Draft; id?: st
     <section aria-label={name} className="my-3 overflow-hidden rounded-xl border bg-card">
       <div className="flex min-h-[58px] items-center gap-3 px-4 py-2.5">
         <div className="min-w-0 flex-1" role="status">
-          <h4 className="truncate text-[14px] font-medium">{name}</h4>
-          <p className="text-[13px] text-muted-foreground [overflow-wrap:anywhere]">{state}</p>
+          <h4 className="truncate text-item font-medium">{name}</h4>
+          <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{state}</p>
         </div>
         {offered && onStart && needed(d) && !w!.running && !early(d) && (
           <Button

@@ -35,7 +35,7 @@ export const STATE_TONE: Record<AgentState, BadgeTone> = {
 const MODE_TONE: Record<Exclude<AgentMode, "">, BadgeTone> = { live: "success", shadow: "neutral", awaiting_grant: "warning", mixed: "neutral" };
 
 // One height and radius for the controls of a row (UI rule: steady controls).
-const CONTROL = "h-9 rounded-[10px] border bg-card text-[13px]";
+const CONTROL = "h-9 rounded-[10px] border bg-card text-ui";
 
 export function AgentsView({
   agents,
@@ -108,7 +108,7 @@ export function AgentsView({
   if (!agents && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {v.failed_}
           <Button variant="secondary" size="sm" onClick={onRetry}>
             {v.retry}
@@ -126,12 +126,12 @@ export function AgentsView({
       <main className="grid flex-1 place-items-center p-4 text-center">
         <div className="flex max-w-sm flex-col items-center gap-3">
           <Cube name="empty" color="graphite" state="idle" size={72} />
-          <h1 className="text-[17px] font-semibold">{v.empty}</h1>
-          <p className="text-[14px] text-muted-foreground">{v.emptyText}</p>
+          <h1 className="text-heading font-semibold">{v.empty}</h1>
+          <p className="text-item text-muted-foreground">{v.emptyText}</p>
           <Button size="sm" onClick={onCreate} disabled={!create.allowed}>
             {v.create}
           </Button>
-          <p className="min-h-5 text-[13px] text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}
+          <p className="min-h-5 text-ui text-muted-foreground">{create.allowed ? "" : t.entitlements.reason[create.reason ?? "disabled"]}
           {!create.allowed && create.limit?.used != null && ` · ${t.entitlements.used(create.limit.used, create.limit.limit)}`}</p>
         </div>
       </main>
@@ -142,10 +142,10 @@ export function AgentsView({
   return (
     <main className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
-        <h1 className="text-xl font-semibold tracking-tight">{v.title}</h1>
-        <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{platform ? v.hintPlatform : v.hint}</p>
+        <h1 className="text-title font-semibold tracking-tight">{v.title}</h1>
+        <p className="mt-1 max-w-3xl text-item text-muted-foreground">{platform ? v.hintPlatform : v.hint}</p>
         {stale && (
-          <p role="status" className="mt-4 flex items-center gap-2 rounded-[10px] bg-warning/10 px-3 py-2 text-[13px] text-warning">
+          <p role="status" className="mt-4 flex items-center gap-2 rounded-[10px] bg-warning/10 px-3 py-2 text-ui text-warning">
             <CircleAlert size={14} className="shrink-0" />
             {v.stale(stale)}
           </p>
@@ -194,7 +194,7 @@ export function AgentsView({
         </div>
 
         {shown.length === 0 ? (
-          <div className="mt-10 flex flex-col items-center gap-3 text-center text-[14px] text-faint">
+          <div className="mt-10 flex flex-col items-center gap-3 text-center text-item text-faint">
             {v.nothingFound}
             {filtered && (
               <Button
@@ -291,8 +291,8 @@ function AgentCard({
       <div className="flex w-full items-start gap-3">
         <Cube name={a.name} color={a.color} state={cube} size={48} className="-my-1" />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[15px] font-medium">{a.alias || a.name}</div>
-          <div className="truncate font-mono text-[12px] text-faint">
+          <div className="truncate text-body font-medium">{a.alias || a.name}</div>
+          <div className="truncate font-mono text-small text-faint">
             {a.alias ? `${a.name} · ` : ""}
             {a.version}
           </div>
@@ -308,7 +308,7 @@ function AgentCard({
 
       <StatusLine a={a} off={off} />
 
-      <div className="mt-auto flex w-full items-center gap-3 border-t pt-3 text-[12px] text-muted-foreground">
+      <div className="mt-auto flex w-full items-center gap-3 border-t pt-3 text-small text-muted-foreground">
         {a.day ? (
           <span className="tabular-nums">
             <span className="text-foreground">{a.day.runs}</span> {v.runs(a.day.runs)}
@@ -360,13 +360,13 @@ function StatusLine({ a, off }: { a: AgentRow; off: number }) {
   else if (a.last_run_at) text = v.lastRun(ago(a.last_run_at, v));
   else text = v.neverRan;
   return (
-    <div className="flex w-full min-w-0 items-center gap-2 text-[13px]" title={a.description}>
+    <div className="flex w-full min-w-0 items-center gap-2 text-ui" title={a.description}>
       <span className="flex shrink-0 items-center gap-1.5 font-medium" title={v.stateHint[a.state]}>
         <Dot state={a.state} />
         <span className={cn(a.state === "broken" && "text-destructive", a.state === "idle" && "text-muted-foreground")}>{v.states[a.state]}</span>
       </span>
       <span className="min-w-0 truncate text-muted-foreground">{text}</span>
-      {off > 0 && a.state !== "stopped" && <span className="ml-auto shrink-0 text-[12px] text-faint">{v.connectionOff(off)}</span>}
+      {off > 0 && a.state !== "stopped" && <span className="ml-auto shrink-0 text-small text-faint">{v.connectionOff(off)}</span>}
     </div>
   );
 }
@@ -380,8 +380,8 @@ function Waits({ waits, total, onOpen, onMore }: { waits: WaitRow[]; total: numb
     <section className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">
       <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} className="flex w-full items-center gap-2 px-4 py-3 text-left">
         <span className="size-2 rounded-full bg-warning" aria-hidden />
-        <span className="text-[14px] font-medium">{v.waitsTitle}</span>
-        <span className="tabular-nums text-[14px] text-muted-foreground">{Math.max(total, waits.length)}</span>
+        <span className="text-item font-medium">{v.waitsTitle}</span>
+        <span className="tabular-nums text-item text-muted-foreground">{Math.max(total, waits.length)}</span>
         <ChevronDown size={16} className={cn("ml-auto text-faint transition-transform", open && "rotate-180")} />
       </button>
       {open && (
@@ -395,14 +395,14 @@ function Waits({ waits, total, onOpen, onMore }: { waits: WaitRow[]; total: numb
               >
                 <span className="flex min-w-0 items-center gap-2 sm:w-56 sm:shrink-0">
                   <Cube name={w.agent.name} color={w.agent.color} state="waiting" size={22} still />
-                  <span className="truncate text-[13px] font-medium">{w.agent.alias || w.agent.name}</span>
+                  <span className="truncate text-ui font-medium">{w.agent.alias || w.agent.name}</span>
                 </span>
-                <span className="flex min-w-0 flex-1 items-center gap-2 text-[13px]">
+                <span className="flex min-w-0 flex-1 items-center gap-2 text-ui">
                   <Badge size="sm">{v.waitKind[w.kind]}</Badge>
                   <span className="truncate">{w.label}</span>
                   <span className="hidden truncate text-muted-foreground md:inline">· {w.object ? w.object.title : v.noObject}</span>
                 </span>
-                <span className="flex shrink-0 items-center gap-2 text-[12px] text-faint">
+                <span className="flex shrink-0 items-center gap-2 text-small text-faint">
                   <span className="truncate md:hidden">{w.object ? w.object.title : v.noObject} ·</span>
                   {v.initiator(w.initiator)}
                   <span className="tabular-nums text-warning">{waited(w.since, v)}</span>
@@ -411,7 +411,7 @@ function Waits({ waits, total, onOpen, onMore }: { waits: WaitRow[]; total: numb
             </li>
           ))}
           {total > waits.length && (
-            <li className="flex items-center gap-3 px-4 py-2 text-[12px] text-faint">
+            <li className="flex items-center gap-3 px-4 py-2 text-small text-faint">
               {v.waitsMore(total - waits.length)}
               <Button size="sm" variant="ghost" className="ml-auto" disabled={!onMore} onClick={onMore}>
                 {v.waitsShowMore}

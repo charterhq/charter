@@ -49,16 +49,16 @@ function Home() {
   const words = useWords();
   return (
     <div className="mx-auto w-full max-w-[1320px] px-4 pb-20 pt-8 sm:px-6 sm:pt-10">
-      <h1 className="font-display text-[30px] font-medium leading-tight tracking-[-0.035em] sm:text-[40px]">{u.title}</h1>
-      <p className="mt-2 max-w-[560px] text-[15px] leading-relaxed text-muted-foreground sm:text-[16px]">{u.lead}</p>
+      <h1 className="text-[30px] font-medium leading-tight tracking-[-0.035em] sm:text-[40px]">{u.title}</h1>
+      <p className="mt-2 max-w-[560px] text-body leading-relaxed text-muted-foreground sm:text-body">{u.lead}</p>
       <ul className="mt-8 grid gap-x-5 gap-y-9 sm:grid-cols-2 lg:grid-cols-3">
         {LESSONS.map((l) => {
           const w = words(l);
           const body = (
             <>
               <Cover lesson={l} size="lg" />
-              <span className="mt-3 block text-[16px] font-medium leading-snug">{w.title}</span>
-              <span className="mt-1 block text-[14px] leading-relaxed text-muted-foreground">{w.lead}</span>
+              <span className="mt-3 block text-body font-medium leading-snug">{w.title}</span>
+              <span className="mt-1 block text-item leading-relaxed text-muted-foreground">{w.lead}</span>
             </>
           );
           return (
@@ -126,7 +126,7 @@ function Watch({ lesson }: { lesson: Lesson }) {
   const chapters = w.chapters ?? [];
   return (
     <div className="mx-auto grid w-full max-w-[1320px] gap-x-8 px-4 pb-24 pt-4 sm:px-6 lg:grid-cols-[minmax(0,1fr)_320px]">
-      <button type="button" onClick={() => open(null)} className="watch-link mb-3 justify-self-start text-[13px] text-muted-foreground hover:text-foreground lg:col-span-2">
+      <button type="button" onClick={() => open(null)} className="watch-link mb-3 justify-self-start text-ui text-muted-foreground hover:text-foreground lg:col-span-2">
         <ArrowLeft size={14} aria-hidden /> {u.home}
       </button>
       {media ? (
@@ -147,14 +147,14 @@ function Watch({ lesson }: { lesson: Lesson }) {
           />
         </div>
       ) : (
-        <p role="status" className="flex items-center gap-2.5 rounded-[10px] border bg-card px-4 py-3 text-[14px] text-muted-foreground lg:col-start-1">
+        <p role="status" className="flex items-center gap-2.5 rounded-[10px] border bg-card px-4 py-3 text-item text-muted-foreground lg:col-start-1">
           <VideoOff size={16} className="shrink-0" aria-hidden /> {base ? u.noFilm : u.filmsOff}
         </p>
       )}
 
       <div className="min-w-0 lg:col-start-1">
-        <h1 className="mt-5 font-display text-[26px] font-medium leading-tight tracking-[-0.03em] sm:text-[32px]">{w.title}</h1>
-        <p className="mt-1.5 text-[15px] leading-relaxed text-muted-foreground sm:text-[16px]">{w.lead}</p>
+        <h1 className="mt-5 text-[26px] font-medium leading-tight tracking-[-0.03em] sm:text-[32px]">{w.title}</h1>
+        <p className="mt-1.5 text-body leading-relaxed text-muted-foreground sm:text-body">{w.lead}</p>
 
         {media && (
           <ol ref={strip} aria-label={u.chapters} className="watch-chapters">
@@ -219,15 +219,15 @@ function Watch({ lesson }: { lesson: Lesson }) {
       </div>
 
       <aside className="max-lg:mt-12 lg:col-start-2 lg:row-span-2 lg:row-start-2">
-        <h2 className="mb-3 text-[14px] font-medium">{u.others}</h2>
+        <h2 className="mb-3 text-item font-medium">{u.others}</h2>
         <ul className="grid gap-3">
           {LESSONS.filter((l) => l.id !== lesson.id).map((l) => {
             const body = (
               <>
                 <Cover lesson={l} size="sm" />
                 <span className="min-w-0 pt-0.5">
-                  <span className="block text-[14px] font-medium leading-snug">{words(l).title}</span>
-                  {!l.film && <span className="mt-0.5 block text-[12.5px] text-faint">{u.soon}</span>}
+                  <span className="block text-item font-medium leading-snug">{words(l).title}</span>
+                  {!l.film && <span className="mt-0.5 block text-small text-faint">{u.soon}</span>}
                 </span>
               </>
             );

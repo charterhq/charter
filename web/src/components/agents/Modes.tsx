@@ -35,11 +35,11 @@ export function Modes({ settings, off, actions }: { settings: AgentSettings; off
   return (
     <section className="space-y-3">
       <div>
-        <h3 className="text-[15px] font-semibold">{u.title}</h3>
-        <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
+        <h3 className="text-body font-semibold">{u.title}</h3>
+        <p className="mt-0.5 text-ui text-muted-foreground">{u.intro}</p>
       </div>
       {settings.editable && (
-        <p className="flex items-start gap-2 text-[13px] text-muted-foreground">
+        <p className="flex items-start gap-2 text-ui text-muted-foreground">
           <GitBranch size={15} className="mt-0.5 shrink-0" aria-hidden /> {u.editable[settings.editable.code] ?? settings.editable.message}
         </p>
       )}
@@ -76,8 +76,8 @@ export function ShadowPlace({ settings, name, actions, onLater }: { settings: Ag
       {c && (
         <section aria-label={u.silentTitle(name)} className="mx-auto mb-4 flex w-full max-w-[680px] flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border bg-card px-4 py-3 shadow-[var(--elevation-raised)]">
           <div className="min-w-0 flex-1 basis-64">
-            <h3 className="text-[14px] font-medium [overflow-wrap:anywhere]">{u.silentTitle(name)}</h3>
-            <p className="mt-0.5 text-[13px] text-muted-foreground">{u.silentText}</p>
+            <h3 className="text-item font-medium [overflow-wrap:anywhere]">{u.silentTitle(name)}</h3>
+            <p className="mt-0.5 text-ui text-muted-foreground">{u.silentText}</p>
           </div>
           <div className="flex shrink-0 gap-1.5">
             <Button size="sm" variant="ghost" onClick={onLater}>
@@ -116,7 +116,7 @@ function Row({ c, latest, off, onAsk }: { c: SettingsConnection; latest: string;
       <div className="flex min-h-[38px] items-center gap-3">
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-center gap-2">
-            <span className="truncate text-[14px] font-medium">{c.name}</span>
+            <span className="truncate text-item font-medium">{c.name}</span>
             <Badge size="sm" tone={live ? "success" : "neutral"}>
               {paused ? u.paused : live ? t.agentsView.modes.live : t.agentsView.modes.shadow}
             </Badge>
@@ -126,12 +126,12 @@ function Row({ c, latest, off, onAsk }: { c: SettingsConnection; latest: string;
               </Badge>
             )}
           </div>
-          <p className="mt-0.5 text-[12px] text-muted-foreground">{paused ? u.pausedText : live ? u.liveText : c.off_by_owner ? u.offText : u.shadowText}</p>
+          <p className="mt-0.5 text-small text-muted-foreground">{paused ? u.pausedText : live ? u.liveText : c.off_by_owner ? u.offText : u.shadowText}</p>
         </div>
         <Switch aria-label={u.switch(c.name)} checked={live} disabled={paused} onCheckedChange={(on) => onAsk(on ? "on" : "off")} />
       </div>
       {waits.length > 0 && (
-        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/50 px-3 py-2 text-[13px]">
+        <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg bg-muted/50 px-3 py-2 text-ui">
           <span className="min-w-0 flex-1 basis-52">{u.waits(latest, c.version ?? "", waits.map((f) => u.takes[f] ?? f).join(", "))}</span>
           <Button size="sm" variant="secondary" onClick={() => onAsk("on")}>
             {u.look}
@@ -139,9 +139,9 @@ function Row({ c, latest, off, onAsk }: { c: SettingsConnection; latest: string;
         </div>
       )}
       {!paused && (
-        <div className="mt-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-muted-foreground">
+        <div className="mt-2 flex min-h-8 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted-foreground">
           <span>{u.place}</span>
-          {place ? <code className="max-w-full truncate font-mono text-[12px] text-foreground">{place.value}</code> : <span className={live ? undefined : "text-warning"}>{u.noPlace}</span>}
+          {place ? <code className="max-w-full truncate font-mono text-small text-foreground">{place.value}</code> : <span className={live ? undefined : "text-warning"}>{u.noPlace}</span>}
           {place && !place.allowed && <span className="text-warning">{u.notAllowed}</span>}
           <button type="button" onClick={() => onAsk("channel")} className="h-8 rounded-md font-medium text-foreground underline-offset-2 hover:underline">
             {place ? u.change : u.choose}
@@ -311,7 +311,7 @@ function Buttons({ busy, label, disabled, onClose }: { busy: boolean; label: str
 
 function Failure({ text }: { text?: string }) {
   return text ? (
-    <p role="alert" className="text-[13px] text-destructive">
+    <p role="alert" className="text-ui text-destructive">
       {text}
     </p>
   ) : null;
@@ -324,7 +324,7 @@ function Plan({ plan, kind, git }: { plan: SettingsPlan; kind: Asked["kind"]; gi
   return (
     <>
       {problem && (
-        <p className={cn("flex items-start gap-2 text-[13px]", kind === "off" ? "text-muted-foreground" : "text-warning")}>
+        <p className={cn("flex items-start gap-2 text-ui", kind === "off" ? "text-muted-foreground" : "text-warning")}>
           <CircleAlert size={15} className="mt-0.5 shrink-0" aria-hidden />
           <span>
             {kind === "off" && `${u.offAnyway} `}
@@ -333,23 +333,23 @@ function Plan({ plan, kind, git }: { plan: SettingsPlan; kind: Asked["kind"]; gi
         </p>
       )}
       {plan.needs.length > 0 && (
-        <ul className="divide-y rounded-lg border text-[13px]">
+        <ul className="divide-y rounded-lg border text-ui">
           {plan.needs.map((n) => (
             <li key={`${n.connection} ${n.kind} ${n.name}`} className="px-3 py-2">
               <div>
-                {u.need[n.kind] ?? n.kind} <code className="break-all font-mono text-[12px]">{n.name}</code>
+                {u.need[n.kind] ?? n.kind} <code className="break-all font-mono text-small">{n.name}</code>
               </div>
-              <div className="text-[12px] text-muted-foreground">{u.who[n.kind] ?? u.who.other}</div>
+              <div className="text-small text-muted-foreground">{u.who[n.kind] ?? u.who.other}</div>
             </li>
           ))}
         </ul>
       )}
       {plan.files.length > 0 && (!problem || git) && (
         <div className="space-y-2">
-          <p className="text-[13px]">{plan.version && !problem ? u.newVersion(plan.version) : u.byHand}</p>
+          <p className="text-ui">{plan.version && !problem ? u.newVersion(plan.version) : u.byHand}</p>
           <ul className="overflow-hidden rounded-lg border bg-muted/30">
             {plan.files.map((f) => (
-              <li key={`${f.path}:${f.line}`} className="border-b px-3 py-2 font-mono text-[12px] last:border-b-0">
+              <li key={`${f.path}:${f.line}`} className="border-b px-3 py-2 font-mono text-small last:border-b-0">
                 <div className="truncate text-muted-foreground">
                   {f.path}
                   {f.line > 0 && `:${f.line}`}
@@ -371,11 +371,11 @@ function Plan({ plan, kind, git }: { plan: SettingsPlan; kind: Asked["kind"]; gi
           </ul>
         </div>
       )}
-      {!problem && plan.files.length === 0 && <p className="text-[13px] text-muted-foreground">{u.noVersion}</p>}
-      {!problem && takes.length > 0 && <p className="text-[13px]">{u.takesLine(takes.map((f) => u.takes[f] ?? f).join(", "))}</p>}
+      {!problem && plan.files.length === 0 && <p className="text-ui text-muted-foreground">{u.noVersion}</p>}
+      {!problem && takes.length > 0 && <p className="text-ui">{u.takesLine(takes.map((f) => u.takes[f] ?? f).join(", "))}</p>}
       {!problem &&
         plan.warnings.map((w) => (
-          <p key={w} className="text-[12px] text-warning">
+          <p key={w} className="text-small text-warning">
             {w}
           </p>
         ))}

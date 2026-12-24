@@ -14,28 +14,32 @@ import { money, runMs, seconds, shown, when } from "./format";
 
 // the width of each column of a wide feed; the time and the outcome always show
 const WIDTH: Record<"time" | "status" | Column, string> = {
-  time: "minmax(84px,auto)",
-  status: "104px",
-  outcome: "minmax(0,1fr)",
-  category: "minmax(0,1fr)",
-  agent: "minmax(0,1.2fr)",
+  time: "108px", // fits the longest month, "20 нояб., 07:52"
+  status: "96px",
+  outcome: "minmax(0,0.9fr)",
+  category: "minmax(0,1.2fr)",
+  agent: "minmax(0,1.35fr)",
   owner: "minmax(0,0.9fr)",
   scenario: "minmax(0,1fr)",
   trigger: "minmax(0,0.8fr)",
-  duration: "72px",
-  cost: "80px",
+  duration: "86px",
+  cost: "68px",
 };
+// beside an open run; on a narrow window the name of the agent takes the place of the numbers – the
+// panel has them
 const COMPACT_SHOWN: Column[] = ["agent", "duration", "cost"];
+const NARROW_SHOWN: Column[] = ["agent"];
 
-const wideQuery = typeof window !== "undefined" ? window.matchMedia("(min-width: 768px)") : null;
-const useWide = () =>
-  useSyncExternalStore(
-    (f) => {
-      wideQuery?.addEventListener("change", f);
-      return () => wideQuery?.removeEventListener("change", f);
-    },
-    () => wideQuery?.matches ?? true,
-  );
+const media = (q: string) => {
+  const m = typeof window !== "undefined" ? window.matchMedia(q) : null;
+  const listen = (f: () => void) => {
+    m?.addEventListener("change", f);
+    return () => m?.removeEventListener("change", f);
+  };
+  return () => useSyncExternalStore(listen, () => m?.matches ?? true);
+};
+const useWide = media("(min-width: 768px)");
+const useRoomy = media("(min-width: 1400px)");
 
 export function Feed({
   runs,
@@ -71,6 +75,7 @@ export function Feed({
   // the owner of the agent is the platform's column: an owner sees only their own agents
   const platform = !!useDraft().platform;
   const wide = useWide();
+  const roomy = useRoomy();
   const box = useRef<HTMLDivElement>(null);
   const rows = useVirtualizer({
     count: runs.length,
@@ -84,7 +89,7 @@ export function Feed({
   useEffect(() => {
     if (more && !loadingMore && runs.length > 0 && last >= runs.length - 8) onMore();
   }, [last, more, loadingMore, runs.length, onMore]);
-  const show = (c: Column) => (c !== "owner" || platform) && !hidden.includes(c) && (!compact || COMPACT_SHOWN.includes(c));
+  const show = (c: Column) => (c !== "owner" || platform) && !hidden.includes(c) && (!compact || (roomy ? COMPACT_SHOWN : NARROW_SHOWN).includes(c));
   const shownCols = (["time", "status", "outcome", "category", "agent", "owner", "scenario", "trigger", "duration", "cost"] as const).filter(
     (c) => c === "time" || c === "status" || show(c),
   );
@@ -95,7 +100,7 @@ export function Feed({
       ref={box}
       onScroll={(e) => onAtTop?.(e.currentTarget.scrollTop < 8)}
       className="no-scrollbar relative h-[calc(100dvh-148px)] min-h-80 overflow-y-auto overscroll-contain lg:h-auto lg:min-h-0 lg:flex-1">
-      <div className="sticky top-0 z-10 hidden gap-3 border-b bg-card px-3 py-2 text-[12px] text-faint md:grid" style={template}>
+      <div className="sticky top-0 z-10 hidden gap-3 border-b bg-card px-3 py-2 text-small text-faint md:grid" style={template}>
         {shownCols.map((k) => (
           <span key={k} className={k === "duration" || k === "cost" ? "text-right" : undefined}>
             {c[k]}
@@ -110,7 +115,7 @@ export function Feed({
         }}
         disabled={refreshing}
         className={cn(
-          "flex w-full items-center justify-center gap-2 border-b py-2 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground",
+          "flex w-full items-center justify-center gap-2 border-b py-2 text-ui text-muted-foreground hover:bg-surface hover:text-foreground",
           newer > 0 && "font-medium text-info",
         )}
       >
@@ -135,8 +140,8 @@ export function Feed({
               style={{ transform: `translateY(${it.start}px)` }}
             >
               {wide ? (
-                <div className="grid h-9 items-center gap-3 px-3 text-[13px]" style={template}>
-                  <span className="tabular-nums text-muted-foreground">{when(r.received_at)}</span>
+                <div className="grid h-9 items-center gap-3 px-3 text-ui" style={template}>
+                  <span className="truncate tabular-nums text-muted-foreground">{when(r.received_at)}</span>
                   <StatusBadge s={shown(r)} />
                   {show("outcome") && <Outcome r={r} />}
                   {show("category") && <span className={cn("truncate", stuck ? "text-warning" : "text-muted-foreground")}>{t.journal.category[r.category]}</span>}
@@ -149,12 +154,12 @@ export function Feed({
                 </div>
               ) : (
                 <div className="px-3 py-2.5">
-                  <div className="flex items-center gap-2 text-[14px]">
+                  <div className="flex items-center gap-2 text-item">
                     <StatusBadge s={shown(r)} />
                     <span className="min-w-0 flex-1 truncate font-medium">{r.agent}</span>
                     <span className="tabular-nums text-muted-foreground">{money(r.cost, r.cost_unknown)}</span>
                   </div>
-                  <div className="mt-0.5 flex items-center gap-2 text-[12px] text-faint">
+                  <div className="mt-0.5 flex items-center gap-2 text-small text-faint">
                     <span className="shrink-0 tabular-nums">{when(r.received_at)}</span>
                     <span className={cn("min-w-0 truncate", stuck && "text-warning")}>
                       {stuck ? t.journal.category.stuck : `${r.scenario} · ${r.trigger}`}
@@ -167,7 +172,7 @@ export function Feed({
           );
         })}
       </div>
-      <div className="flex items-center justify-center gap-2 py-3 text-[12px] text-faint">
+      <div className="flex items-center justify-center gap-2 py-3 text-small text-faint">
         {more || loadingMore ? (
           <>
             <Loader2 size={13} className="animate-spin" /> {t.journal.older}

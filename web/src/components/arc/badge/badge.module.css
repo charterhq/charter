@@ -49,7 +49,7 @@
 :global(:root[data-theme="dark"]) .outline { --arc-badge-border: color-mix(in oklab, var(--arc-badge-tone) 22%, var(--arc-border)); }
 
 /* Sizes on the four point grid. The leading edge tightens beside a mark so the visual padding matches the trailing edge. */
-.sm { --arc-badge-height: 20px; --arc-badge-radius: 5px; --arc-badge-pad: 8px; --arc-badge-gap: 4px; --arc-badge-icon: 12px; --arc-badge-dot: 5px; font-size: 11px; }
+.sm { --arc-badge-height: 20px; --arc-badge-radius: 5px; --arc-badge-pad: 8px; --arc-badge-gap: 4px; --arc-badge-icon: 12px; --arc-badge-dot: 5px; font-size: var(--text-caption); }
 .md { --arc-badge-height: 24px; --arc-badge-radius: 6px; --arc-badge-pad: 10px; --arc-badge-gap: 5px; --arc-badge-icon: 14px; --arc-badge-dot: 6px; }
 .lg { --arc-badge-height: 28px; --arc-badge-radius: 7px; --arc-badge-pad: 12px; --arc-badge-gap: 6px; --arc-badge-icon: 16px; --arc-badge-dot: 7px; font-size: var(--arc-text-sm); }
 /* Full round ends, the original look. Declared after the sizes so it wins over their radius. */

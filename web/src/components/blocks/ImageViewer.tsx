@@ -18,7 +18,7 @@ export function ImageViewer({ image, onClose }: { image?: { src: string; name: s
             className="dark fixed inset-0 z-50 flex flex-col items-center gap-3 p-3 text-foreground outline-none animate-[fade-in_.12s_ease-out] sm:px-6 sm:pb-6"
           >
             <div className="flex w-full shrink-0 items-center gap-3">
-              <Dialog.Title className="min-w-0 flex-1 truncate text-[13px] text-muted-foreground">{image.name}</Dialog.Title>
+              <Dialog.Title className="min-w-0 flex-1 truncate text-ui text-muted-foreground">{image.name}</Dialog.Title>
               <Dialog.Close
                 aria-label={t.attach.close}
                 className="grid size-10 shrink-0 place-items-center rounded-full text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"

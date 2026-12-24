@@ -69,7 +69,7 @@ export function ToolCall(p: ToolCallProps) {
   const toggle = body || onOpen;
   return (
     <li className="list-none">
-      <div className={cn("relative flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-2 px-3.5 py-2 text-[13px]", toggle && "transition-colors has-[>button:hover]:bg-surface/60")}>
+      <div className={cn("relative flex min-h-11 flex-wrap items-center gap-x-2.5 gap-y-2 px-3.5 py-2 text-ui", toggle && "transition-colors has-[>button:hover]:bg-surface/60")}>
         {icon && (
           <span aria-hidden className="grid size-4 shrink-0 place-items-center self-start pt-[3px] text-muted-foreground">
             {icon}
@@ -77,12 +77,12 @@ export function ToolCall(p: ToolCallProps) {
         )}
         <div className="order-1 min-w-0 flex-1">
           <div className={cn("truncate", status === "running" ? "text-muted-foreground" : "text-foreground")}>{title}</div>
-          {message != null && <div className="mt-0.5 text-[12px] text-muted-foreground [overflow-wrap:anywhere]">{message}</div>}
+          {message != null && <div className="mt-0.5 text-small text-muted-foreground [overflow-wrap:anywhere]">{message}</div>}
         </div>
         {actions ? (
           <span className="relative z-10 order-2 flex shrink-0 gap-1.5 max-sm:order-5 max-sm:basis-full max-sm:pl-[26px]">{actions}</span>
         ) : (
-          meta && <span className="order-2 hidden shrink-0 text-[12px] tabular-nums text-faint sm:inline">{meta}</span>
+          meta && <span className="order-2 hidden shrink-0 text-small tabular-nums text-faint sm:inline">{meta}</span>
         )}
         <span className="order-3 inline-grid">
           <StatusIcon status={status} />
@@ -119,7 +119,7 @@ export function ToolCall(p: ToolCallProps) {
             )}
             {failed && message != null ? (
               <Section label={t.blocks.callError} copy={typeof message === "string" ? message : undefined}>
-                <p className="font-sans text-[13px] text-foreground">{message}</p>
+                <p className="font-sans text-ui text-foreground">{message}</p>
               </Section>
             ) : (
               output != null && (
@@ -139,11 +139,11 @@ function Section({ label, copy, children }: { label: string; copy?: string; chil
   const t = useT();
   return (
     <div role="group" aria-label={label}>
-      <div className="mb-1.5 flex min-h-6 items-center justify-between text-[12px] text-muted-foreground">
+      <div className="mb-1.5 flex min-h-6 items-center justify-between text-small text-muted-foreground">
         <span aria-hidden>{label}</span>
         {copy !== undefined && <CopyButton small text={copy} label={t.blocks.copySection(label)} />}
       </div>
-      <div className="overflow-x-auto rounded-lg bg-surface px-3 py-2.5 font-mono text-[12px] leading-5 [contain:inline-size]">{children}</div>
+      <div className="overflow-x-auto rounded-lg bg-surface px-3 py-2.5 font-mono text-small leading-5 [contain:inline-size]">{children}</div>
     </div>
   );
 }
@@ -173,7 +173,7 @@ export function ToolCallGroup({
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen(!open)}
-        className="flex min-h-11 w-full items-center gap-2.5 px-3.5 text-[13px] text-muted-foreground transition-colors hover:bg-surface/60 hover:text-foreground"
+        className="flex min-h-11 w-full items-center gap-2.5 px-3.5 text-ui text-muted-foreground transition-colors hover:bg-surface/60 hover:text-foreground"
       >
         {icons.length > 0 && (
           <span aria-hidden className="flex shrink-0 -space-x-1">
@@ -185,7 +185,7 @@ export function ToolCallGroup({
           </span>
         )}
         <span className="min-w-0 flex-1 truncate text-left">{title}</span>
-        {failed > 0 && <span className="shrink-0 text-[12px] text-destructive">{t.blocks.failedCount(failed)}</span>}
+        {failed > 0 && <span className="shrink-0 text-small text-destructive">{t.blocks.failedCount(failed)}</span>}
         <ChevronDown size={15} aria-hidden className={cn("shrink-0 text-faint transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
       </button>
       <Collapse id={id} open={open}>

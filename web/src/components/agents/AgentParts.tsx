@@ -75,7 +75,7 @@ export function ObjectsTab({
   const t = useT();
   const u = t.agentUi;
   const o = u.flow;
-  if (topo && !topo.object) return <p className="py-10 text-center text-[14px] text-faint">{u.noObject}</p>;
+  if (topo && !topo.object) return <p className="py-10 text-center text-item text-faint">{u.noObject}</p>;
   // the graph, the funnel and the list come in one frame: until all three answered, their place waits
   if (failed && topo?.object) return <LoadFailed onRetry={onRetry} className="min-h-[24rem]" />;
   if (!topo?.object || !objects || !stats) return <div className="min-h-[24rem]" aria-busy="true" />;
@@ -86,9 +86,9 @@ export function ObjectsTab({
       {/* objects without stages have no life to draw: the list says it all */}
       {topo.object.stages.length > 0 && <ObjectFlow topo={topo} nodes={nodes} stats={stats} onPeriod={onPeriod} stage={stage} onStage={onStage} />}
       {stage && (
-        <div className="flex items-center gap-2 text-[13px] text-muted-foreground">
+        <div className="flex items-center gap-2 text-ui text-muted-foreground">
           {o.only(title(stage) ?? stage)}
-          <button type="button" onClick={() => onStage(undefined)} className="rounded-md px-1.5 py-0.5 text-[12px] hover:bg-accent hover:text-foreground">
+          <button type="button" onClick={() => onStage(undefined)} className="rounded-md px-1.5 py-0.5 text-small hover:bg-accent hover:text-foreground">
             {o.all(objects.length)}
           </button>
         </div>
@@ -97,8 +97,8 @@ export function ObjectsTab({
         {shown.map((o) => (
           <li key={o.id}>
             <button type="button" onClick={() => onObject?.(o.id)} className="flex w-full flex-col gap-1 px-4 py-3 text-left hover:bg-accent/50 sm:flex-row sm:items-center sm:gap-4">
-              <span className="min-w-0 flex-1 truncate text-[14px]">{o.title}</span>
-              <span className="flex shrink-0 items-center gap-2 text-[12px] text-muted-foreground">
+              <span className="min-w-0 flex-1 truncate text-item">{o.title}</span>
+              <span className="flex shrink-0 items-center gap-2 text-small text-muted-foreground">
                 {(o.waiting ?? 0) > 0 && (
                   <Badge size="sm" tone="warning" dot>
                     {o.waiting} {t.agentsView.waits}
@@ -129,11 +129,11 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
   const copied = state === "copied" ? activeKey : null;
   const missing = access.reduce((n, a) => n + a.missing.length, 0);
   // an agent that declares no function reaches no system: say so instead of an empty frame
-  if (!access.some((a) => a.declared.length)) return <p className="text-[13px] text-muted-foreground">{u.noFunctions}</p>;
+  if (!access.some((a) => a.declared.length)) return <p className="text-ui text-muted-foreground">{u.noFunctions}</p>;
   return (
     <div className="space-y-3">
       {missing > 0 && (
-        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-[13px]">
+        <div className="flex items-start gap-2 rounded-xl border border-destructive/30 bg-destructive/5 px-4 py-3 text-ui">
           <CircleAlert size={16} className="mt-0.5 shrink-0 text-destructive" />
           <span>{u.missingTotal(missing)}</span>
         </div>
@@ -143,7 +143,7 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
           .filter((a) => a.declared.length)
           .map((a) => (
             <li key={a.scenario} className="px-4 py-3">
-              <div className="text-[14px] font-medium">{label(a.scenario)}</div>
+              <div className="text-item font-medium">{label(a.scenario)}</div>
               <ul className="mt-2 space-y-1.5">
                 {a.declared.map((fn) => {
                   const miss = a.missing.find((m) => m.function === fn);
@@ -151,8 +151,8 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
                   const seen = pattern ? a.visible.filter((v) => v.startsWith(fn.slice(0, -1))) : [];
                   return (
                     <li key={fn} className={cn("flex flex-col gap-0.5 rounded-lg px-2 py-1.5 sm:flex-row sm:items-center sm:gap-3", focus === fn && "bg-destructive/10 ring-1 ring-destructive/30")}>
-                      <span className="font-mono text-[12px]">{fn}</span>
-                      <span className="text-[12px] text-muted-foreground sm:ml-auto">
+                      <span className="font-mono text-small">{fn}</span>
+                      <span className="text-small text-muted-foreground sm:ml-auto">
                         {miss ? (
                           // the hint is often a line to paste into the registry: behind a tooltip, a click copies it
                           miss.hint ? (
@@ -254,16 +254,16 @@ export function AgentDialogs({
       setError(status === 404 ? u.failed.not_found : code in u.failed && code !== "other" ? (u.failed[code as keyof typeof u.failed] as string) : u.failed.other((e as Error).message));
     }
   };
-  const failure = error && <p role="alert" className="mt-3 rounded-[10px] bg-destructive/10 px-3 py-2 text-[12px] text-destructive">{error}</p>;
+  const failure = error && <p role="alert" className="mt-3 rounded-[10px] bg-destructive/10 px-3 py-2 text-small text-destructive">{error}</p>;
   const reasonField = (
     <>
-      <label className="mt-3 block text-[13px] font-medium">{u.reason}</label>
+      <label className="mt-3 block text-ui font-medium">{u.reason}</label>
       <textarea
         value={reason}
         onChange={(e) => setReason(e.target.value)}
         rows={3}
         placeholder={u.reasonPlaceholder}
-        className="mt-1.5 w-full resize-none rounded-[10px] border bg-card px-3 py-2 text-[14px] outline-none focus:ring-2 focus:ring-ring/40"
+        className="mt-1.5 w-full resize-none rounded-[10px] border bg-card px-3 py-2 text-item outline-none focus:ring-2 focus:ring-ring/40"
       />
     </>
   );
@@ -273,7 +273,7 @@ export function AgentDialogs({
       <Dialog open={open("stop")} onOpenChange={set}>
         <DialogContent title={u.stopTitle(name)} description={u.stopText}>
           {reasonField}
-          <p className="mt-2 text-[12px] text-muted-foreground">{u.stopWaits(agent.open?.waiting ?? 0)}</p>
+          <p className="mt-2 text-small text-muted-foreground">{u.stopWaits(agent.open?.waiting ?? 0)}</p>
           {failure}
           <div className="flex justify-end gap-2 pt-4">
             <DialogClose asChild>
@@ -338,15 +338,15 @@ export function AgentDialogs({
               .filter((a) => a.username !== agent.owner.name)
               .map((a) => (
                 <li key={a.id}>
-                  <button type="button" onClick={() => setTo(a.id)} className={cn("flex w-full items-center gap-2 px-3 py-2 text-left text-[13px] hover:bg-accent/60", to === a.id && "bg-accent")}>
+                  <button type="button" onClick={() => setTo(a.id)} className={cn("flex w-full items-center gap-2 px-3 py-2 text-left text-ui hover:bg-accent/60", to === a.id && "bg-accent")}>
                     <span className={cn("size-3.5 rounded-full border", to === a.id && "border-4 border-foreground")} />
                     <span className="font-medium">{a.name}</span>
-                    <span className="font-mono text-[12px] text-faint">{a.username}</span>
+                    <span className="font-mono text-small text-faint">{a.username}</span>
                   </button>
                 </li>
               ))}
           </ul>
-          <div className="mt-3 rounded-[10px] bg-muted/60 px-3 py-2 text-[12px] text-muted-foreground">{u.transferGoes}</div>
+          <div className="mt-3 rounded-[10px] bg-muted/60 px-3 py-2 text-small text-muted-foreground">{u.transferGoes}</div>
           {failure}
           <div className="flex justify-end gap-2 pt-4">
             <DialogClose asChild>
@@ -364,21 +364,21 @@ export function AgentDialogs({
           <div className="mt-3 flex items-center gap-4">
             <Cube name={agent.name} color={color} state="idle" size={64} still />
             <div className="min-w-0 flex-1">
-              <label className="block text-[13px] font-medium">{u.alias}</label>
+              <label className="block text-ui font-medium">{u.alias}</label>
               <input
                 value={alias}
                 maxLength={40}
                 onChange={(e) => setAlias(e.target.value)}
                 placeholder={agent.name}
-                className="mt-1.5 h-9 w-full rounded-[10px] border bg-card px-3 text-[14px] outline-none focus:ring-2 focus:ring-ring/40"
+                className="mt-1.5 h-9 w-full rounded-[10px] border bg-card px-3 text-item outline-none focus:ring-2 focus:ring-ring/40"
               />
-              <div className="mt-1 text-[12px] text-faint">
+              <div className="mt-1 text-small text-faint">
                 {u.aliasHint(agent.name)} · {alias.length}/40
               </div>
               {failure}
             </div>
           </div>
-          <div className="mt-4 text-[13px] font-medium">{u.color}</div>
+          <div className="mt-4 text-ui font-medium">{u.color}</div>
           <div className="mt-2 flex flex-wrap gap-2">
             {CUBE_COLORS.map((c) => (
               <button key={c} type="button" aria-label={c} aria-pressed={color === c} onClick={() => setColor(c)} className={cn("rounded-[10px] border p-1", color === c ? "border-foreground/50 ring-2 ring-ring/30" : "border-transparent hover:border-border")}>

@@ -49,9 +49,9 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
           <PanelLeft size={16} aria-hidden />
         </button>
       </div>
-      <p className="mt-4 px-1.5 pb-1 text-[12.5px] text-faint">{t.ws.agents}</p>
+      <p className="mt-4 px-1.5 pb-1 text-small text-faint">{t.ws.agents}</p>
       <nav aria-label={t.ws.agents} className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-3">
-        {!items.length && <p className="px-1.5 py-1 text-[13px] text-faint">{t.ws.noAgents}</p>}
+        {!items.length && <p className="px-1.5 py-1 text-ui text-faint">{t.ws.noAgents}</p>}
         <ul className="space-y-0.5">
           {items.map((a) => {
             const isOpen = open.has(a.key);
@@ -80,7 +80,7 @@ export function Rail({ items, open, current, item, creating, canCreate, whyNot, 
                     <span className="min-w-0 flex-1 truncate font-medium">{a.title}</span>
                     {/* the place of the badge and, under the pointer, of "+" */}
                     <span className="flex min-w-7 shrink-0 justify-end transition-opacity group-hover:opacity-0 [@media(hover:none)]:pr-7 [@media(hover:none)]:opacity-100">
-                      {!a.agent && <span className="rounded-full border px-1.5 text-[11px] leading-4 text-faint">{t.ws.draft}</span>}
+                      {!a.agent && <span className="rounded-full border px-1.5 text-caption leading-4 text-faint">{t.ws.draft}</span>}
                     </span>
                   </button>
                   <button
@@ -156,5 +156,5 @@ function ThreadLine({ x, current, onClick }: { x: RailThread; current: boolean; 
   );
 }
 
-const line = "flex h-[30px] items-center gap-2 rounded-md px-1.5 text-left text-[13px] text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
+const line = "flex h-[30px] items-center gap-2 rounded-md px-1.5 text-left text-ui text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";
 export const small = "grid size-[30px] shrink-0 place-items-center rounded-lg text-muted-foreground transition-colors hover:bg-accent hover:text-foreground";

@@ -32,7 +32,7 @@ export default function Accounts() {
   if (!rows && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {t.accounts.failed}
           <Button variant="secondary" size="sm" onClick={load}>
             {t.accounts.retry}
@@ -43,7 +43,7 @@ export default function Accounts() {
   }
   if (!rows) {
     return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+      <main className="grid flex-1 place-items-center p-4 text-body text-faint">
         <Boat size={48} bob />
       </main>
     );
@@ -51,21 +51,21 @@ export default function Accounts() {
   return (
     <main className="flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
-        <h1 className="text-xl font-semibold tracking-tight">{t.accounts.title}</h1>
-        <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{t.accounts.hint}</p>
+        <h1 className="text-title font-semibold tracking-tight">{t.accounts.title}</h1>
+        <p className="mt-1 max-w-3xl text-item text-muted-foreground">{t.accounts.hint}</p>
         <div className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <div className="hidden gap-3 border-b px-4 py-2 text-[12px] text-faint md:grid" style={template}>
+          <div className="hidden gap-3 border-b px-4 py-2 text-small text-faint md:grid" style={template}>
             <span>{t.accounts.user}</span>
             <span>{t.accounts.email}</span>
             <span>{t.accounts.role}</span>
             <span className="text-right">{t.accounts.agents}</span>
             <span>{t.accounts.lastLogin}</span>
           </div>
-          {rows.length === 0 && <div className="px-4 py-6 text-center text-[14px] text-faint">{t.accounts.empty}</div>}
+          {rows.length === 0 && <div className="px-4 py-6 text-center text-item text-faint">{t.accounts.empty}</div>}
           <ul className="divide-y">
             {rows.map((a) => (
               <li key={a.id}>
-                <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-[13px] md:grid" style={template}>
+                <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-ui md:grid" style={template}>
                   <Person a={a} />
                   <span className="truncate text-muted-foreground">{a.email || "–"}</span>
                   <Role a={a} />
@@ -79,8 +79,8 @@ export default function Accounts() {
                       <Role a={a} />
                     </span>
                   </div>
-                  {a.email && <div className="mt-1 truncate text-[13px] text-muted-foreground">{a.email}</div>}
-                  <div className="mt-1 flex items-center gap-2 text-[12px] text-faint">
+                  {a.email && <div className="mt-1 truncate text-ui text-muted-foreground">{a.email}</div>}
+                  <div className="mt-1 flex items-center gap-2 text-small text-faint">
                     <LastLogin a={a} />
                     <span className="ml-auto shrink-0 tabular-nums">
                       {t.accounts.agents}: {a.agents}
@@ -99,8 +99,8 @@ export default function Accounts() {
 function Person({ a }: { a: AccountRow }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-[14px] font-medium">{a.name || a.username || "–"}</span>
-      {a.name && a.username && <span className="truncate font-mono text-[12px] text-faint">{a.username}</span>}
+      <span className="truncate text-item font-medium">{a.name || a.username || "–"}</span>
+      {a.name && a.username && <span className="truncate font-mono text-small text-faint">{a.username}</span>}
     </span>
   );
 }

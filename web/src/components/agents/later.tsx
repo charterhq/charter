@@ -18,7 +18,7 @@ export function LoadFailed({ onRetry, className = "min-h-[16rem]" }: { onRetry?:
   const u = useT().agentUi;
   return (
     <div role="alert" className={`grid place-items-center text-center ${className}`}>
-      <div className="flex flex-col items-center gap-3 text-[14px] text-faint">
+      <div className="flex flex-col items-center gap-3 text-item text-faint">
         {u.loadFailed}
         {onRetry && (
           <Button variant="secondary" size="sm" onClick={onRetry}>

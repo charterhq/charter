@@ -432,7 +432,7 @@ export default function Journal() {
           />
           <section className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card shadow-panel lg:flex lg:h-auto lg:min-h-0 lg:flex-1 lg:flex-col">
             {error ? (
-              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-[14px] text-muted-foreground">
+              <div className="flex flex-col items-center gap-3 px-4 py-10 text-center text-item text-muted-foreground">
                 {error}
                 <Button variant="secondary" size="sm" onClick={load}>
                   {t.journal.retry}

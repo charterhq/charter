@@ -32,16 +32,16 @@ export function Quote({ title, question, answer, calls = [], onOmit, onRemove, n
   const piece = (key: string, label: string, body: ReactNode) => (
     <div key={key} className="flex min-w-0 items-start gap-1 px-3 py-1.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[12px] text-faint">{label}</div>
+        <div className="text-small text-faint">{label}</div>
         {body}
       </div>
       {onOmit && <Away label={t.blocks.quote.omit(label)} onClick={() => onOmit(key)} />}
     </div>
   );
-  const text = (v: string) => <div className="text-[13px] leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</div>;
+  const text = (v: string) => <div className="text-ui leading-[1.5] whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</div>;
   return (
     <section aria-label={title} className="w-full min-w-0 overflow-hidden rounded-xl border bg-surface/60 text-left">
-      <div className="flex h-9 items-center gap-2 pr-1.5 pl-3 text-[13px]">
+      <div className="flex h-9 items-center gap-2 pr-1.5 pl-3 text-ui">
         <Mark size={13} aria-hidden className="shrink-0 text-muted-foreground" />
         {edited ? (
           <span className="min-w-0 flex-1 truncate font-medium">{title}</span>
@@ -78,7 +78,7 @@ export function Quote({ title, question, answer, calls = [], onOmit, onRemove, n
           ))}
         </div>
       </Collapse>
-      {note && <p className="border-t px-3 py-2 text-[12.5px] text-muted-foreground">{note}</p>}
+      {note && <p className="border-t px-3 py-2 text-small text-muted-foreground">{note}</p>}
     </section>
   );
 }

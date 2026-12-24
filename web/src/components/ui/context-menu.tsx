@@ -19,7 +19,7 @@ export type MenuEntry = {
   items?: MenuEntry[];
 };
 
-const panel = "z-50 min-w-52 overflow-hidden rounded-[10px] border bg-popover p-1 text-[13px] text-popover-foreground shadow-floating animate-[fade-in_.12s_ease-out]";
+const panel = "z-50 min-w-52 overflow-hidden rounded-[10px] border bg-popover p-1 text-ui text-popover-foreground shadow-floating animate-[fade-in_.12s_ease-out]";
 const row =
   "flex h-8 cursor-default select-none items-center gap-2 rounded-[7px] px-2.5 outline-none data-[disabled]:pointer-events-none data-[disabled]:opacity-50 data-[highlighted]:bg-surface data-[state=open]:bg-surface";
 
@@ -39,7 +39,7 @@ function Entries({ items, narrow }: { items: MenuEntry[]; narrow: boolean }) {
       {e.items && narrow ? (
         <Menu.Group>
           <Menu.Separator className="-mx-1 my-1 h-px bg-border" />
-          <Menu.Label className="flex h-7 items-center gap-2 px-2.5 text-[12px] text-muted-foreground">
+          <Menu.Label className="flex h-7 items-center gap-2 px-2.5 text-small text-muted-foreground">
             {e.icon && <span className="grid size-4 place-items-center">{e.icon}</span>}
             {e.label}
           </Menu.Label>

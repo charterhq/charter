@@ -48,7 +48,7 @@ export function StatusIcon({ status, size = 14, disc }: { status: StepStatus; si
           <Check size={size} draw={changed} />
         ) : status === "error" && disc ? (
           <span
-            className="grid place-items-center rounded-full bg-destructive text-[11px] font-bold leading-none text-background"
+            className="grid place-items-center rounded-full bg-destructive text-caption font-bold leading-none text-background"
             style={{ width: size, height: size }}
             aria-hidden
           >

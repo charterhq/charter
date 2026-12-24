@@ -32,7 +32,7 @@ export type PaletteRow = {
 
 export function Kbd({ children }: { children: ReactNode }) {
   return (
-    <kbd className="inline-grid h-5 min-w-5 place-items-center rounded-[5px] px-1.5 font-sans text-[11px] font-medium text-faint shadow-[inset_0_0_0_0.5px_var(--border)]">
+    <kbd className="inline-grid h-5 min-w-5 place-items-center rounded-[5px] px-1.5 font-sans text-caption font-medium text-faint shadow-[inset_0_0_0_0.5px_var(--border)]">
       {children}
     </kbd>
   );
@@ -77,14 +77,14 @@ export function Row({ row, query, onMore, moreLabel }: { row: PaletteRow; query:
     <Command.Item
       value={row.id}
       onSelect={row.run}
-      className="group/row flex h-9 cursor-pointer select-none items-center gap-2.5 rounded-[6px] px-2 text-[13px] text-foreground/90 outline-none data-[selected=true]:bg-surface"
+      className="group/row flex h-9 cursor-pointer select-none items-center gap-2.5 rounded-[6px] px-2 text-ui text-foreground/90 outline-none data-[selected=true]:bg-surface"
     >
       {row.icon}
       <span className="min-w-0 flex-1 truncate">
         <Marked text={row.title} query={query} />
         {row.subtitle && <span className="ml-2 text-faint">{row.subtitle}</span>}
       </span>
-      {row.meta && <span className="shrink-0 text-[12px] text-faint">{row.meta}</span>}
+      {row.meta && <span className="shrink-0 text-small text-faint">{row.meta}</span>}
       {row.keys && (
         <span aria-hidden className="hidden shrink-0 items-center gap-1 sm:flex">
           {row.keys.map((k) => (

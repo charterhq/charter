@@ -54,7 +54,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   const prev = files.find((f) => f.path === last);
   const view = file?.content !== undefined ? file : prev?.content !== undefined ? prev : file;
   const fit = useFit(files.length > 0);
-  if (!files.length) return <p className="text-[13px] text-muted-foreground">{p.empty}</p>;
+  if (!files.length) return <p className="text-ui text-muted-foreground">{p.empty}</p>;
 
   const row = (n: Node, depth: number) => (
     <li key={n.path}>
@@ -73,7 +73,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
         onPointerEnter={n.dir ? undefined : () => onRead?.(n.path)}
         onFocus={n.dir ? undefined : () => onRead?.(n.path)}
         className={cn(
-          "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-[13px] hover:bg-accent",
+          "flex w-full items-center gap-1.5 rounded-md py-1 pr-2 text-left text-ui hover:bg-accent",
           !n.dir && open === n.path ? "bg-accent text-foreground" : "text-muted-foreground",
         )}
         style={{ paddingLeft: `${0.5 + depth * 0.9}rem` }}
@@ -86,7 +86,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
         ) : (
           <FileIcon path={n.path} className="ml-[19px]" />
         )}
-        <span className="truncate font-mono text-[12.5px]">{n.name}</span>
+        <span className="truncate font-mono text-small">{n.name}</span>
       </button>
       {n.dir && !shut.has(n.path) && <ul>{n.children.map((c) => row(c, depth + 1))}</ul>}
     </li>
@@ -95,7 +95,7 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
   return (
     <div ref={fit} className="grid gap-4 lg:h-[var(--fit)] lg:grid-cols-[16rem_minmax(0,1fr)] lg:grid-rows-[minmax(0,1fr)]">
       <nav aria-label={p.files} className="flex min-h-0 min-w-0 flex-col rounded-xl border bg-card p-2 shadow-panel">
-        <div className="flex shrink-0 items-center justify-between px-2 pt-1 pb-2 text-[12px] text-faint">
+        <div className="flex shrink-0 items-center justify-between px-2 pt-1 pb-2 text-small text-faint">
           <span>{p.files}</span>
           <span className="font-mono">{version}</span>
         </div>
@@ -104,23 +104,23 @@ export function PackageTab({ files, version, start, onRead }: { files: PackageFi
       {view && (
         <section className="flex min-h-0 min-w-0 flex-col overflow-hidden rounded-xl border bg-card shadow-panel">
           <header className="flex shrink-0 items-center gap-3 border-b px-4 py-2.5">
-            <span className="min-w-0 flex-1 truncate font-mono text-[13px]">{view.path}</span>
+            <span className="min-w-0 flex-1 truncate font-mono text-ui">{view.path}</span>
             {typeof view.content === "string" && (
               <>
-                <span className="shrink-0 text-[12px] text-faint tabular-nums">{p.lines(view.content.replace(/\n$/, "").split("\n").length)}</span>
+                <span className="shrink-0 text-small text-faint tabular-nums">{p.lines(view.content.replace(/\n$/, "").split("\n").length)}</span>
                 <CopyButton text={view.content} small />
               </>
             )}
           </header>
           {view.content === undefined ? (
             <Later>
-              <p className="px-4 py-3 text-[13px] text-faint">{p.loading}</p>
+              <p className="px-4 py-3 text-ui text-faint">{p.loading}</p>
             </Later>
           ) : view.content === null ? (
-            <p className="px-4 py-3 text-[13px] text-muted-foreground">{p.binary(bytes(view.size ?? 0))}</p>
+            <p className="px-4 py-3 text-ui text-muted-foreground">{p.binary(bytes(view.size ?? 0))}</p>
           ) : (
             <>
-              {view.truncated && <p className="shrink-0 border-b px-4 py-2 text-[12px] text-warning">{p.truncated(bytes(view.size ?? 0))}</p>}
+              {view.truncated && <p className="shrink-0 border-b px-4 py-2 text-small text-warning">{p.truncated(bytes(view.size ?? 0))}</p>}
               <Code key={view.path} path={view.path} text={view.content} />
             </>
           )}
@@ -159,7 +159,7 @@ export function VersionsTab({ versions, onFile }: { versions: VersionRow[]; onFi
   const p = t.agentPage.pkg;
   const [openAt, setOpenAt] = useState<string | undefined>(versions.find((v) => v.current)?.version);
   const when = (iso: string) => new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
-  if (!versions.length) return <p className="text-[13px] text-muted-foreground">{p.noVersions}</p>;
+  if (!versions.length) return <p className="text-ui text-muted-foreground">{p.noVersions}</p>;
   return (
     <ol className="relative grid gap-3 before:absolute before:top-3 before:bottom-3 before:left-[11px] before:w-px before:bg-border">
       {versions.map((v) => {
@@ -171,18 +171,18 @@ export function VersionsTab({ versions, onFile }: { versions: VersionRow[]; onFi
             </span>
             <div className={cn("rounded-xl border bg-card shadow-panel", v.current && "border-info/40")}>
               <button type="button" onClick={() => setOpenAt(expanded ? undefined : v.version)} className="flex w-full flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-3 text-left">
-                <span className="font-mono text-[14px] font-medium">{v.version}</span>
-                {v.current && <span className="rounded-md bg-info/10 px-1.5 py-0.5 text-[12px] text-info">{p.current}</span>}
-                {v.from_draft && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">{p.fromDraft}</span>}
-                {v.git_sha.startsWith("settings:") && <span className="rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">{p.fromSettings}</span>}
-                <span className="text-[12px] text-faint">{p.published(when(v.created_at), v.published_by)}</span>
-                <span className="ml-auto font-mono text-[12px] text-faint">{p.sha[v.git_sha] ?? (/^(object|settings):/.test(v.git_sha) ? "" : v.git_sha.slice(0, 7))}</span>
+                <span className="font-mono text-item font-medium">{v.version}</span>
+                {v.current && <span className="rounded-md bg-info/10 px-1.5 py-0.5 text-small text-info">{p.current}</span>}
+                {v.from_draft && <span className="rounded-md bg-muted px-1.5 py-0.5 text-small text-muted-foreground">{p.fromDraft}</span>}
+                {v.git_sha.startsWith("settings:") && <span className="rounded-md bg-muted px-1.5 py-0.5 text-small text-muted-foreground">{p.fromSettings}</span>}
+                <span className="text-small text-faint">{p.published(when(v.created_at), v.published_by)}</span>
+                <span className="ml-auto font-mono text-small text-faint">{p.sha[v.git_sha] ?? (/^(object|settings):/.test(v.git_sha) ? "" : v.git_sha.slice(0, 7))}</span>
               </button>
               {expanded && v.changed.length > 0 && (
                 <ul className="grid gap-0.5 border-t px-4 py-2.5">
-                  <li className="pb-1 text-[12px] text-faint">{p.changed(v.changed.length)}</li>
+                  <li className="pb-1 text-small text-faint">{p.changed(v.changed.length)}</li>
                   {v.changed.map((c) => (
-                    <li key={c.path} className="flex items-center gap-2 font-mono text-[12.5px]">
+                    <li key={c.path} className="flex items-center gap-2 font-mono text-small">
                       <span className={cn("w-3 shrink-0 text-center font-semibold", MARK[c.status])}>{c.status}</span>
                       {v.current && c.status !== "D" && onFile ? (
                         <button type="button" onClick={() => onFile(c.path)} className="truncate text-left text-muted-foreground underline-offset-2 hover:text-foreground hover:underline">

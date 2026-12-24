@@ -17,7 +17,7 @@ export function ModeMenu({ mode, locked, started, onPick }: { mode: Mode; locked
   return (
     <PopoverPrimitive.Root open={open} onOpenChange={setOpen}>
       <PopoverPrimitive.Trigger asChild>
-        <button type="button" title={t.ws.modeAsk} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground data-[state=open]:bg-surface data-[state=open]:text-foreground">
+        <button type="button" title={t.ws.modeAsk} className="flex h-8 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-ui text-muted-foreground transition-colors hover:bg-surface hover:text-foreground data-[state=open]:bg-surface data-[state=open]:text-foreground">
           <Icon size={15} aria-hidden />
           {t.ws.mode[mode]}
           <ChevronDown size={13} aria-hidden className={cn("text-faint transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
@@ -25,7 +25,7 @@ export function ModeMenu({ mode, locked, started, onPick }: { mode: Mode; locked
       </PopoverPrimitive.Trigger>
       <PopoverPrimitive.Portal>
         <PopoverPrimitive.Content side="top" align="start" sideOffset={6} collisionPadding={10} aria-label={t.ws.modeAsk} className="ws-menu z-50 w-[min(24rem,calc(100vw-20px))] rounded-xl border bg-popover p-1.5 shadow-floating outline-none">
-          <p className="px-2 pt-1 pb-1.5 text-[12.5px] text-faint">{t.ws.modeAsk}</p>
+          <p className="px-2 pt-1 pb-1.5 text-small text-faint">{t.ws.modeAsk}</p>
           {(["work", "edit"] as const).map((id) => {
             const Row = modeIcon[id];
             return (
@@ -42,14 +42,14 @@ export function ModeMenu({ mode, locked, started, onPick }: { mode: Mode; locked
               >
                 <Row size={15} aria-hidden className="mt-[3px] shrink-0 text-muted-foreground" />
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px] text-foreground">{t.ws.mode[id]}</span>
-                  <span className="block text-[12.5px] text-faint">{locked[id] ?? t.ws.modeHint[id]}</span>
+                  <span className="block text-ui text-foreground">{t.ws.mode[id]}</span>
+                  <span className="block text-small text-faint">{locked[id] ?? t.ws.modeHint[id]}</span>
                 </span>
                 {mode === id && <Check size={15} aria-hidden className="mt-[3px] shrink-0" />}
               </button>
             );
           })}
-          {started && <p className="mt-1 border-t px-2 pt-2 pb-1 text-[12px] text-faint">{t.ws.opensNew}</p>}
+          {started && <p className="mt-1 border-t px-2 pt-2 pb-1 text-small text-faint">{t.ws.opensNew}</p>}
         </PopoverPrimitive.Content>
       </PopoverPrimitive.Portal>
     </PopoverPrimitive.Root>

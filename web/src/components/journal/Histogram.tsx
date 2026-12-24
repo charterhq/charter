@@ -1,9 +1,10 @@
 import { Filter, RotateCcw, ZoomIn } from "lucide-react";
 import { useEffect, useRef, useState, type PointerEvent } from "react";
 import { ContextMenu, type MenuEntry } from "@/components/ui/context-menu";
-import { formatDateTime, formatTime, locale, useT } from "@/i18n";
+import { locale, useT } from "@/i18n";
 import type { Histogram as Data } from "@/lib/journal";
 import { cn } from "@/lib/utils";
+import { clock, dayClock } from "./format";
 
 // The runs of the window by time, a column per bucket stacked by outcome. Dragging over the columns
 // picks a stretch: the window becomes absolute and live updates stop; the legend filters by outcome;
@@ -71,7 +72,7 @@ export function Histogram({
   const totals = buckets.map((b) => Object.values(b.by).reduce((x, y) => x + y, 0));
   const max = Math.max(1, ...totals);
   const present = ORDER.filter((s) => buckets.some((b) => b.by[s]));
-  const label = (iso: string) => ((data?.bucket ?? 0) >= 86400 ? new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : n > 0 && Date.parse(buckets[n - 1].t) - Date.parse(buckets[0].t) >= 12 * 36e5 ? formatDateTime(iso) : formatTime(iso));
+  const label = (iso: string) => ((data?.bucket ?? 0) >= 86400 ? new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" }) : n > 0 && Date.parse(buckets[n - 1].t) - Date.parse(buckets[0].t) >= 12 * 36e5 ? dayClock(iso) : clock(iso));
   const at = (e: { clientX: number }) => {
     const r = box.current!.getBoundingClientRect();
     return Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / Math.max(1, r.width)) * n)));
@@ -121,7 +122,7 @@ export function Histogram({
   }
   return (
     <section aria-label={h.title} className="rounded-xl border bg-card px-3 pb-2 pt-2.5 shadow-panel">
-      <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[12px]">
+      <div className="mb-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-small">
         <span className="font-medium">{h.title}</span>
         <span className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
           {present.map((s) => (
@@ -196,7 +197,7 @@ export function Histogram({
         {tip && (
           <div
             role="tooltip"
-            className="pointer-events-none absolute bottom-full z-10 mb-1 min-w-32 -translate-x-1/2 rounded-lg border bg-popover px-2.5 py-1.5 text-[12px] shadow-floating"
+            className="pointer-events-none absolute bottom-full z-10 mb-1 min-w-32 -translate-x-1/2 rounded-lg border bg-popover px-2.5 py-1.5 text-small shadow-floating"
             style={{ left: Math.min(Math.max((hover! + 0.5) * bw, 64), Math.max(64, width - 64)) }}
           >
             <div className="mb-0.5 font-medium tabular-nums">{label(tip.t)}</div>
@@ -212,7 +213,7 @@ export function Histogram({
         )}
       </div>
       {n > 0 && (
-        <div className="mt-1 flex justify-between text-[11px] tabular-nums text-faint">
+        <div className="mt-1 flex justify-between text-caption tabular-nums text-faint">
           <span>{label(buckets[0].t)}</span>
           <span>{label(buckets[n - 1].t)}</span>
         </div>

@@ -81,7 +81,7 @@ export function Actions({ d }: { d: Draft }) {
             aria-expanded={a.problems?.length ? held === a : undefined}
             onClick={() => (a.problems?.length ? setAsked(held === a ? undefined : a.scenario) : void startAction(a.scenario))}
             title={`${a.label}: ${state}`}
-            className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-[12px] text-muted-foreground hover:text-foreground disabled:opacity-70"
+            className="flex items-center gap-1.5 rounded-full border bg-card px-2.5 py-1 text-small text-muted-foreground hover:text-foreground disabled:opacity-70"
           >
             {a.running ? (
               <RefreshCw size={12} className="animate-spin" aria-hidden />
@@ -96,7 +96,7 @@ export function Actions({ d }: { d: Draft }) {
       })}
     </div>
     {held && (
-      <div role="region" aria-label={held.label} className="mt-2 rounded-xl border bg-surface/50 px-3.5 py-3 text-[12.5px]">
+      <div role="region" aria-label={held.label} className="mt-2 rounded-xl border bg-surface/50 px-3.5 py-3 text-small">
         <ul className="max-h-48 space-y-1.5 overflow-y-auto text-muted-foreground">
           {held.problems!.map((p) => (
             <li key={p} className="line-clamp-3 [overflow-wrap:anywhere]">{p}</li>
@@ -139,12 +139,12 @@ export function Confirm({ d }: { d: Draft }) {
     <Collapse open={!!wait}>
       {w && (
         <div className="mx-auto mb-4 max-h-[52vh] w-full max-w-[680px] overflow-y-auto rounded-xl border bg-card px-4 py-4 shadow-[var(--elevation-raised)]" role="region" aria-label={title}>
-          <h3 className="text-[15px] font-semibold [overflow-wrap:anywhere]">{title}</h3>
-          <p className="mt-0.5 text-[13px] text-faint">
+          <h3 className="text-body font-semibold [overflow-wrap:anywhere]">{title}</h3>
+          <p className="mt-0.5 text-ui text-faint">
             {w.summary ? t.canvas.publishWhat : t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
           </p>
           {/* the publish summary is a few rows and is read whole; raw action arguments may be long */}
-          <dl className={cn("mt-3 space-y-1.5 rounded-lg border bg-surface/60 px-3.5 py-3 text-[13px]", !w.summary && "max-h-56 overflow-y-auto")}>
+          <dl className={cn("mt-3 space-y-1.5 rounded-lg border bg-surface/60 px-3.5 py-3 text-ui", !w.summary && "max-h-56 overflow-y-auto")}>
             {(w.summary ? summaryRows(w.summary, t) : Object.entries(w.action ?? {})).map(([k, v]) => (
               // a phone has no room for two columns: the name goes above its value
               <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:gap-3">
@@ -154,8 +154,8 @@ export function Confirm({ d }: { d: Draft }) {
             ))}
           </dl>
           {d.work && w.summary && (
-            <p className="mt-2 px-1 text-[12.5px] text-faint">
-              {t.ws.changes.publishes(d.work.files.length)}: <span className="font-mono text-[12px] text-muted-foreground">{d.work.files.map((f) => f.path).join(", ")}</span>
+            <p className="mt-2 px-1 text-small text-faint">
+              {t.ws.changes.publishes(d.work.files.length)}: <span className="font-mono text-small text-muted-foreground">{d.work.files.map((f) => f.path).join(", ")}</span>
             </p>
           )}
           {w.summary?.integrations && <PublishIntegrations items={w.summary.integrations} />}
@@ -170,7 +170,7 @@ export function Confirm({ d }: { d: Draft }) {
                 </Button>
               </>
             ) : (
-              <span className="text-[13px] text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
+              <span className="text-ui text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
             )}
           </div>
         </div>

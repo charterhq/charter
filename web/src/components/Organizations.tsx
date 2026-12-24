@@ -51,7 +51,7 @@ export default function Organizations() {
   if (!rows && failed) {
     return (
       <main className="grid flex-1 place-items-center p-4 text-center">
-        <div className="flex flex-col items-center gap-3 text-[15px] text-faint">
+        <div className="flex flex-col items-center gap-3 text-body text-faint">
           {o.failed}
           <Button variant="secondary" size="sm" onClick={() => void load()}>
             {o.retry}
@@ -62,7 +62,7 @@ export default function Organizations() {
   }
   if (!rows) {
     return (
-      <main className="grid flex-1 place-items-center p-4 text-[15px] text-faint">
+      <main className="grid flex-1 place-items-center p-4 text-body text-faint">
         <Boat size={48} bob />
       </main>
     );
@@ -72,8 +72,8 @@ export default function Organizations() {
       <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
-            <h1 className="text-xl font-semibold tracking-tight">{o.title}</h1>
-            <p className="mt-1 max-w-3xl text-[14px] text-muted-foreground">{o.hint}</p>
+            <h1 className="text-title font-semibold tracking-tight">{o.title}</h1>
+            <p className="mt-1 max-w-3xl text-item text-muted-foreground">{o.hint}</p>
           </div>
           <Button size="sm" onClick={() => setCreating(true)}>
             <Plus size={16} />
@@ -81,7 +81,7 @@ export default function Organizations() {
           </Button>
         </div>
         <div className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">
-          <div className="hidden gap-3 border-b px-4 py-2 text-[12px] text-faint md:grid" style={template}>
+          <div className="hidden gap-3 border-b px-4 py-2 text-small text-faint md:grid" style={template}>
             <span>{o.name}</span>
             <span>{o.state}</span>
             <span className="text-right">{o.members}</span>
@@ -92,7 +92,7 @@ export default function Organizations() {
           <ul className="divide-y">
             {rows.map((r) => (
               <li key={r.id}>
-                <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-[13px] md:grid" style={template}>
+                <div className="hidden min-h-12 items-center gap-3 px-4 py-2 text-ui md:grid" style={template}>
                   <Name r={r} />
                   <State r={r} />
                   <span className="text-right tabular-nums">{r.members}</span>
@@ -111,7 +111,7 @@ export default function Organizations() {
                       <State r={r} />
                     </span>
                   </div>
-                  <div className="mt-2 flex items-center gap-3 text-[12px] text-faint">
+                  <div className="mt-2 flex items-center gap-3 text-small text-faint">
                     <div className="flex min-w-0 flex-wrap gap-x-3 gap-y-1">
                       <span className="whitespace-nowrap tabular-nums">
                         {o.members}: {r.members}
@@ -157,8 +157,8 @@ export default function Organizations() {
 function Name({ r }: { r: OrgRow }) {
   return (
     <span className="flex min-w-0 flex-col">
-      <span className="truncate text-[14px] font-medium">{r.name}</span>
-      <span className="truncate font-mono text-[12px] text-faint">{r.slug}</span>
+      <span className="truncate text-item font-medium">{r.name}</span>
+      <span className="truncate font-mono text-small text-faint">{r.slug}</span>
     </span>
   );
 }

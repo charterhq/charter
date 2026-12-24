@@ -22,7 +22,7 @@
 /* the key is carried over the locks */
 .learn-scene[data-step="2"] .learn-talk { z-index: 5; }
 .learn-slot { position: relative; width: 100%; min-height: 280px; padding-top: 18px; }
-.learn-bubble { max-width: 340px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; background: var(--card); font-size: 15px; line-height: 1.45; text-align: left; }
+.learn-bubble { max-width: 340px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 14px 14px 14px 4px; background: var(--card); font-size: var(--text-body); line-height: 1.45; text-align: left; }
 .learn-bubble-mine { border-color: transparent; border-radius: 14px 14px 4px 14px; background: var(--primary); color: var(--primary-foreground); }
 
 /* the systems */
@@ -31,13 +31,13 @@
 .learn-system[data-far] { opacity: 0.45; }
 .learn-system-body { display: block; width: 100%; padding: 14px 16px 14px 30px; border-radius: inherit; text-align: left; }
 button.learn-system-body { cursor: pointer; }
-.learn-ticket { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); font-size: 13px; transition: box-shadow 200ms ease; }
+.learn-ticket { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 6px 10px; border-radius: 8px; background: var(--surface); font-size: var(--text-ui); transition: box-shadow 200ms ease; }
 .learn-ticket[data-hot] { box-shadow: 0 0 0 1.5px var(--wire); }
 /* the list of actions unfolds from the entrance that brought it */
 .learn-fns { display: grid; grid-template-rows: 0fr; opacity: 0; transition: grid-template-rows 480ms cubic-bezier(0.23, 1, 0.32, 1), opacity 300ms ease; }
 .learn-fns[data-open] { grid-template-rows: 1fr; opacity: 1; }
 .learn-fns > span { display: flex; flex-wrap: wrap; gap: 6px; padding-left: 1px; min-height: 0; overflow: hidden; }
-.learn-fn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted-foreground); font-size: 12.5px; transition: background 200ms ease, color 200ms ease, border-color 200ms ease; }
+.learn-fn { display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border: 1px solid var(--border); border-radius: 7px; color: var(--muted-foreground); font-size: var(--text-small); transition: background 200ms ease, color 200ms ease, border-color 200ms ease; }
 .learn-fns > span::before { content: ""; flex: 0 0 100%; height: 4px; }
 .learn-fn[data-hot] { border-color: var(--wire); background: color-mix(in oklab, var(--wire), transparent 82%); color: var(--foreground); }
 
@@ -59,17 +59,17 @@ button.learn-system-body { cursor: pointer; }
 .learn-lock[data-wrong] { animation: learn-no 400ms ease; }
 @keyframes learn-no { 25% { transform: translateX(-5px); } 50% { transform: translateX(4px); } 75% { transform: translateX(-2px); } }
 
-.learn-key { position: relative; z-index: 6; display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 16px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font-size: 14px; font-weight: 500; cursor: grab; touch-action: none; }
+.learn-key { position: relative; z-index: 6; display: inline-flex; align-items: center; gap: 9px; height: 42px; padding: 0 16px; border-radius: 10px; background: var(--primary); color: var(--primary-foreground); font-size: var(--text-item); font-weight: 500; cursor: grab; touch-action: none; }
 
 .learn-capsule-at { position: absolute; top: 0; left: 0; z-index: 4; }
-.learn-capsule { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--wire); color: var(--background); font-size: 13px; font-weight: 500; white-space: nowrap; box-shadow: var(--elevation-raised); }
+.learn-capsule { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; background: var(--wire); color: var(--background); font-size: var(--text-ui); font-weight: 500; white-space: nowrap; box-shadow: var(--elevation-raised); }
 .learn-capsule[data-kind="answer"] { background: var(--foreground); }
 
 .learn-touch:focus-visible, .learn-dot:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (hover: hover) { button.learn-system-body:hover:not(:disabled) { background: var(--accent); } }
 
 /* what to do now */
-.learn-todo { position: absolute; left: 50%; bottom: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: 13px; white-space: nowrap; translate: -50% 0; transition: opacity 250ms ease; }
+.learn-todo { position: absolute; left: 50%; bottom: 28px; display: flex; align-items: center; gap: 8px; color: var(--muted-foreground); font-size: var(--text-ui); white-space: nowrap; translate: -50% 0; transition: opacity 250ms ease; }
 .learn-todo i { width: 7px; height: 7px; border-radius: 50%; background: var(--wire); }
 .learn-todo[data-hidden] { opacity: 0; }
 

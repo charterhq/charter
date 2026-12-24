@@ -71,7 +71,7 @@ export function Toolbar({
   const periods: Period[] = ["1h", "24h", "7d", "30d", "90d"];
   return (
     <div className="flex flex-wrap items-center gap-2 border-b px-3 py-2.5 sm:px-4">
-      <h1 className="mr-1 text-[15px] font-semibold">{t.journal.title}</h1>
+      <h1 className="mr-1 text-body font-semibold">{t.journal.title}</h1>
       <span className="lg:hidden">
         <Button variant="secondary" size="sm" onClick={onFilters}>
           <Filter size={14} /> {t.journal.filters.title}
@@ -86,7 +86,7 @@ export function Toolbar({
           title={b.liveHint}
           onClick={() => onLive(!live)}
           className={cn(
-            "flex h-9 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40",
+            "flex h-9 items-center gap-1.5 rounded-md border px-3 text-ui font-medium text-muted-foreground hover:bg-surface hover:text-foreground disabled:opacity-40",
             live && "border-info/40 text-foreground",
           )}
         >
@@ -98,7 +98,7 @@ export function Toolbar({
             type="button"
             aria-pressed={paused}
             onClick={() => onPause(!paused)}
-            className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-[13px] font-medium text-muted-foreground tabular-nums hover:bg-surface hover:text-foreground"
+            className="flex h-9 items-center gap-1.5 rounded-md border px-3 text-ui font-medium text-muted-foreground tabular-nums hover:bg-surface hover:text-foreground"
           >
             {paused ? <Play size={13} /> : <Pause size={13} />}
             {paused ? b.paused(pending) : b.pause}

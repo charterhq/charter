@@ -77,8 +77,8 @@ export function DropZone({
           <span className="grid size-11 place-items-center rounded-full border bg-surface text-foreground shadow-[var(--elevation-raised)]">
             <Upload size={18} aria-hidden />
           </span>
-          <span className="text-[15px] font-medium text-foreground">{label}</span>
-          {hint && <span className="text-[13px] text-muted-foreground">{hint}</span>}
+          <span className="text-body font-medium text-foreground">{label}</span>
+          {hint && <span className="text-ui text-muted-foreground">{hint}</span>}
         </div>
       </div>
     </div>

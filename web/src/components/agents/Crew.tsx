@@ -318,7 +318,7 @@ export function Crew({
   let n = 0; // the order cards come in
   return (
     <div className="crew" data-peek={peek ? "" : undefined}>
-      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px]">
+      <div className="mb-5 flex flex-wrap items-center gap-x-3 gap-y-1 text-ui">
         {working > 0 && <span className="text-info">{c.working(working)}</span>}
         {waiting > 0 && <span className="text-warning">{c.needYou(waiting)}</span>}
         <span className="text-faint">{c.scenarios(scenarios.length)}</span>
@@ -638,12 +638,12 @@ function Card({
           {icon}
         </span>
         <div className="min-w-0 flex-1">
-          <div className={cn("truncate font-medium", small ? "text-[13px]" : "text-[14px]")}>{title}</div>
-          {sub && <div className="truncate text-[12px] text-faint">{sub}</div>}
+          <div className={cn("truncate font-medium", small ? "text-ui" : "text-item")}>{title}</div>
+          {sub && <div className="truncate text-small text-faint">{sub}</div>}
         </div>
         <Chip status={status} compact={small} tag={tag} />
       </div>
-      <div key={doing} className={cn("crew-doing relative truncate text-muted-foreground", small ? "text-[12px]" : "text-[13px]", status === "working" && "text-foreground")}>
+      <div key={doing} className={cn("crew-doing relative truncate text-muted-foreground", small ? "text-small" : "text-ui", status === "working" && "text-foreground")}>
         <Shimmer active={status === "working" && !small}>{doing}</Shimmer>
       </div>
       {bar && (
@@ -651,7 +651,7 @@ function Card({
           <span className={cn("h-1 flex-1 overflow-hidden rounded-full bg-muted transition-opacity duration-300", bar.quiet && !bar.value && "opacity-0")}>
             <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${Math.max(0.02, Math.min(1, bar.value / bar.max))})` }} />
           </span>
-          <span className="shrink-0 text-[12px] text-faint tabular-nums">{bar.label}</span>
+          <span className="shrink-0 text-small text-faint tabular-nums">{bar.label}</span>
         </div>
       )}
       {!small && (
@@ -680,33 +680,33 @@ function Chip({ status, compact, tag }: { status: Status; compact?: boolean; tag
   const c = t.crew;
   if (status === "working")
     return (
-      <span className="flex shrink-0 items-center gap-1 rounded-md bg-info/10 px-1.5 py-0.5 text-[12px] text-info">
+      <span className="flex shrink-0 items-center gap-1 rounded-md bg-info/10 px-1.5 py-0.5 text-small text-info">
         <span className="crew-spin size-3 rounded-full border-[1.5px] border-current border-r-transparent" />
         {!compact && c.status.working}
       </span>
     );
   if (status === "waiting")
-    return <span className="shrink-0 rounded-md bg-warning/15 px-1.5 py-0.5 text-[12px] text-warning">{c.status.waiting}</span>;
+    return <span className="shrink-0 rounded-md bg-warning/15 px-1.5 py-0.5 text-small text-warning">{c.status.waiting}</span>;
   if (status === "failed")
     return (
-      <span className="flex shrink-0 items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-[12px] text-destructive">
+      <span className="flex shrink-0 items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-small text-destructive">
         <CircleAlert size={12} /> {!compact && c.status.failed}
       </span>
     );
   if (status === "missing")
     return (
-      <span className="flex shrink-0 items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-[12px] text-destructive">
+      <span className="flex shrink-0 items-center gap-1 rounded-md bg-destructive/10 px-1.5 py-0.5 text-small text-destructive">
         <CircleAlert size={12} /> {tag}
       </span>
     );
   if (tag)
     return (
-      <span className="flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">
+      <span className="flex shrink-0 items-center gap-1 rounded-md bg-muted px-1.5 py-0.5 text-small text-muted-foreground">
         <Check size={12} /> {tag}
       </span>
     );
   return (
-    <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-muted px-1.5 py-0.5 text-[12px] text-muted-foreground">
+    <span className="flex shrink-0 items-center gap-1.5 rounded-md bg-muted px-1.5 py-0.5 text-small text-muted-foreground">
       <span className="size-1.5 rounded-full bg-current" />
       {!compact && c.status.idle}
     </span>
@@ -715,7 +715,7 @@ function Chip({ status, compact, tag }: { status: Status; compact?: boolean; tag
 
 function Handoff({ to, what }: { to: string; what: string }) {
   return (
-    <div key={to + what} className="crew-doing flex min-w-0 items-center gap-1.5 border-t pt-2 text-[12px]">
+    <div key={to + what} className="crew-doing flex min-w-0 items-center gap-1.5 border-t pt-2 text-small">
       <CornerDownRight size={13} className="shrink-0 text-faint" />
       <span className="shrink-0 font-medium">{to}</span>
       <span className="truncate text-faint">{what}</span>

@@ -63,12 +63,12 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
   return (
     <section className="space-y-1.5">
       <div className="flex items-center justify-between gap-2">
-        <h4 className="text-[12px] font-medium text-muted-foreground">{title}</h4>
+        <h4 className="text-small font-medium text-muted-foreground">{title}</h4>
         {text && (
           <button
             type="button"
             onClick={() => download(text, name)}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-faint hover:bg-accent hover:text-foreground"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-small text-faint hover:bg-accent hover:text-foreground"
             aria-label={`${b.download}: ${title}`}
           >
             <Download size={12} aria-hidden="true" />
@@ -77,15 +77,15 @@ function Side({ title, text, bytes, clipped, name }: { title: string; text: stri
         )}
       </div>
       {!text ? (
-        <div className="text-[12px] text-faint">{b.empty}</div>
+        <div className="text-small text-faint">{b.empty}</div>
       ) : parsed && V ? (
         <V key={name} className="[&_[role=tree]]:no-scrollbar" strings={b.json} data={parsed.json} label={title} rootName={name.endsWith("input") ? "input" : "output"} maxHeight={320} defaultExpandDepth={2} showPath={false} />
       ) : parsed ? (
         <Skeleton className="h-24 w-full" />
       ) : (
-        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-surface px-3 py-2 font-mono text-[12px]">{text}</pre>
+        <pre className="max-h-80 overflow-auto whitespace-pre-wrap break-words rounded-lg border bg-surface px-3 py-2 font-mono text-small">{text}</pre>
       )}
-      {clipped && <div className="text-[12px] text-warning">{b.clipped(size(text?.length ?? 0), size(bytes))}</div>}
+      {clipped && <div className="text-small text-warning">{b.clipped(size(text?.length ?? 0), size(bytes))}</div>}
     </section>
   );
 }
@@ -120,11 +120,11 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
     if (step.body === "stored" && !(cached && step.status !== "running")) load();
   }, [load, step.body, step.status, cached]);
 
-  if (step.body === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
-  if (step.body === "none") return <div className="text-[12px] text-faint">{b.none}</div>;
+  if (step.body === "expired") return <div className="text-small text-faint">{b.expired}</div>;
+  if (step.body === "none") return <div className="text-small text-faint">{b.none}</div>;
   if (failed === key)
     return (
-      <div className="flex items-center gap-2 text-[12px] text-destructive">
+      <div className="flex items-center gap-2 text-small text-destructive">
         {b.failed}
         <button type="button" className="underline" onClick={load}>
           {b.retry}
@@ -144,7 +144,7 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
         </Later>
       </div>
     );
-  if (doc.state === "expired") return <div className="text-[12px] text-faint">{b.expired}</div>;
+  if (doc.state === "expired") return <div className="text-small text-faint">{b.expired}</div>;
   const [inTitle, outTitle] = b.sides[shown.kind] ?? b.sides.stage;
   const call = shown.kind === "model_call";
   const chat = call && view === "chat" ? <ChatBody runId={runId} step={shown} doc={doc} onOpenStep={onOpenStep} /> : null;
@@ -168,7 +168,7 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
           <button
             type="button"
             onClick={() => download([doc.input, doc.output].filter(Boolean).join("\n\n"), `step-${shown.seq}.txt`)}
-            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-faint hover:bg-accent hover:text-foreground"
+            className="flex items-center gap-1 rounded-md px-1.5 py-0.5 text-small text-faint hover:bg-accent hover:text-foreground"
           >
             <Download size={12} aria-hidden="true" />
             {b.download}
@@ -177,7 +177,7 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
       )}
       {call && view === "chat" && chat}
       {call && view === "chat" && (doc.input_truncated || doc.output_truncated) && (
-        <div className="text-[12px] text-warning">
+        <div className="text-small text-warning">
           {b.clipped(size((doc.input?.length ?? 0) + (doc.output?.length ?? 0)), size(doc.input_bytes + doc.output_bytes))}
         </div>
       )}
@@ -186,7 +186,7 @@ export function StepBody({ runId, step, onOpenStep }: { runId: string; step: Ste
       <Side title={inTitle} text={doc.input} bytes={doc.input_bytes} clipped={doc.input_truncated} name={`step-${shown.seq}-input`} />
       <Side title={outTitle} text={doc.output} bytes={doc.output_bytes} clipped={doc.output_truncated} name={`step-${shown.seq}-output`} />
       </>}
-      <div className="text-[11px] text-faint">{b.masked}</div>
+      <div className="text-caption text-faint">{b.masked}</div>
     </div>
   );
 }

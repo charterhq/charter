@@ -56,13 +56,13 @@ export function Trials({ object, data, load, held, real, className = "border-t" 
   };
   return (
     <div className={className}>
-      <h5 className="px-4 pb-1 pt-2.5 text-[13px] text-muted-foreground">{fresh.length ? t.title : none ? t.none : t.before}</h5>
+      <h5 className="px-4 pb-1 pt-2.5 text-ui text-muted-foreground">{fresh.length ? t.title : none ? t.none : t.before}</h5>
       <ul className="max-h-[26vh] overflow-y-auto">
         {fresh.map((x) => (
           <Row key={x.id} x={x} />
         ))}
       </ul>
-      {why && <p className="px-4 py-1.5 text-[12.5px] text-muted-foreground">{t.held[why as keyof typeof t.held] ?? t.held.error}</p>}
+      {why && <p className="px-4 py-1.5 text-small text-muted-foreground">{t.held[why as keyof typeof t.held] ?? t.held.error}</p>}
       {again && (
         <div className="px-4 py-1.5">
           <Button size="sm" variant="secondary" loading={busy} disabled={busy} onClick={() => void start()}>
@@ -72,7 +72,7 @@ export function Trials({ object, data, load, held, real, className = "border-t" 
       )}
       {data.takes.length > 0 && (
         <div className="px-4 pb-3 pt-1.5">
-          <button type="button" aria-expanded={give} onClick={() => setGive(!give)} className="text-[13px] underline-offset-2 hover:underline">
+          <button type="button" aria-expanded={give} onClick={() => setGive(!give)} className="text-ui underline-offset-2 hover:underline">
             {t.give}
           </button>
           <Collapse open={give}>{give && <Give object={object} takes={data.takes} after={() => (setGive(false), load())} />}</Collapse>
@@ -104,8 +104,8 @@ function Row({ x }: { x: InputTrial }) {
           )}
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block truncate text-[13.5px]">{x.title || formatDateTime(x.at)}</span>
-          <span className="line-clamp-2 text-[12.5px] text-muted-foreground [overflow-wrap:anywhere]">
+          <span className="block truncate text-ui">{x.title || formatDateTime(x.at)}</span>
+          <span className="line-clamp-2 text-small text-muted-foreground [overflow-wrap:anywhere]">
             {says}
             {does && ` · ${does}`}
           </span>
@@ -114,7 +114,7 @@ function Row({ x }: { x: InputTrial }) {
       </button>
       <Collapse open={open} id={id}>
         {open && (
-          <div className="space-y-2.5 px-4 pb-3 pl-[42px] text-[13px]">
+          <div className="space-y-2.5 px-4 pb-3 pl-[42px] text-ui">
             {x.detail && <p className="text-muted-foreground [overflow-wrap:anywhere]">{x.detail}</p>}
             {x.answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plain(x.answer)}</p>}
             {x.tool && (
@@ -123,7 +123,7 @@ function Row({ x }: { x: InputTrial }) {
                 <dl className="mt-1 space-y-1 rounded-lg border bg-surface/60 px-3 py-2">
                   {Object.entries(x.args ?? {}).map(([k, v]) => (
                     <div key={k}>
-                      <dt className="text-[12px] text-muted-foreground">{k}</dt>
+                      <dt className="text-small text-muted-foreground">{k}</dt>
                       <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
                     </div>
                   ))}
@@ -172,7 +172,7 @@ function Give({ object, takes, after }: { object: string; takes: InputTrials["ta
   return (
     <div className="space-y-2 pt-2">
       {takes.length > 1 && (
-        <select value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label={t.what} className="h-8 rounded-lg border bg-card px-2 text-[13px]">
+        <select value={at} onChange={(e) => setAt(Number(e.target.value))} aria-label={t.what} className="h-8 rounded-lg border bg-card px-2 text-ui">
           {takes.map((x, i) => (
             <option key={x.scenario} value={i}>
               {x.title || x.scenario}
@@ -180,12 +180,12 @@ function Give({ object, takes, after }: { object: string; takes: InputTrials["ta
           ))}
         </select>
       )}
-      <label htmlFor={id} className="block text-[12.5px] text-muted-foreground">
+      <label htmlFor={id} className="block text-small text-muted-foreground">
         {s.text ? t.text : t.json(fields(s.schema))}
       </label>
-      <textarea id={id} rows={4} value={value} onChange={(e) => setValue(e.target.value)} className={cn("w-full rounded-lg border bg-card px-3 py-2 text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring", !s.text && "font-mono text-[12px]")} />
+      <textarea id={id} rows={4} value={value} onChange={(e) => setValue(e.target.value)} className={cn("w-full rounded-lg border bg-card px-3 py-2 text-ui outline-none focus-visible:ring-2 focus-visible:ring-ring", !s.text && "font-mono text-small")} />
       {error && (
-        <p role="alert" className="text-[12.5px] text-destructive [overflow-wrap:anywhere]">
+        <p role="alert" className="text-small text-destructive [overflow-wrap:anywhere]">
           {error}
         </p>
       )}

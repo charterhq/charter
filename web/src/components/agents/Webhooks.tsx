@@ -88,8 +88,8 @@ export function Webhooks({
     <section className="space-y-3">
       {!bare && (
         <div>
-          <h3 className="text-[15px] font-semibold">{u.title}</h3>
-          <p className="mt-0.5 text-[13px] text-muted-foreground">{u.intro}</p>
+          <h3 className="text-body font-semibold">{u.title}</h3>
+          <p className="mt-0.5 text-ui text-muted-foreground">{u.intro}</p>
         </div>
       )}
       <ul className={cn("divide-y overflow-hidden", !bare && "rounded-xl border bg-card shadow-panel")}>
@@ -161,9 +161,9 @@ function Row({
       <div className="flex min-h-[62px] items-center gap-3 px-4 py-2.5">
         <WebhookIcon size={18} className="shrink-0 text-muted-foreground" aria-hidden />
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-medium">{name}</div>
+          <div className="truncate text-item font-medium">{name}</div>
           {/* on a phone the state is under the name: next to it there is no room for both */}
-          <p className="text-[12px] text-muted-foreground sm:truncate">
+          <p className="text-small text-muted-foreground sm:truncate">
             {w.key && <span className="sm:hidden">{state}. </span>}
             {line}
           </p>
@@ -175,7 +175,7 @@ function Row({
             aria-expanded={open}
             aria-controls={id}
             onClick={onToggle}
-            className="-mr-2 flex h-9 shrink-0 items-center gap-2 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
+            className="-mr-2 flex h-9 shrink-0 items-center gap-2 rounded-md px-2 text-ui text-muted-foreground transition-colors hover:bg-surface hover:text-foreground"
           >
             <StateMark state={w.state} fresh={unread(w)} />
             <span className="hidden sm:inline">{state}</span>
@@ -239,16 +239,16 @@ function Details({
   const refused = w.last_refused_at && (!key.last_used_at || w.last_refused_at > key.last_used_at) ? w.last_refused_at : undefined;
   return (
     <div className="space-y-4 border-t bg-muted/30 px-4 py-4">
-      <div className="space-y-1.5 text-[13px]">
+      <div className="space-y-1.5 text-ui">
         {w.url ? <Field label={u.address} value={w.url} /> : <p className="text-muted-foreground">{u.addressSecret}</p>}
         <p className="text-muted-foreground">
           {u.keyLine(u.mode[key.mode].label, key.set_by ?? "", formatDateTime(key.set_at))}
         </p>
       </div>
-      {unread(w) && <p className="text-[13px]">{u.unreadText}</p>}
-      {w.state === "rejected" && w.event && <p className="text-[13px]">{u.readNow}</p>}
+      {unread(w) && <p className="text-ui">{u.unreadText}</p>}
+      {w.state === "rejected" && w.event && <p className="text-ui">{u.readNow}</p>}
       {(refused || w.dropped_at || w.warnings.length > 0) && (
-        <ul className="space-y-1 text-[12px] text-warning">
+        <ul className="space-y-1 text-small text-warning">
           {refused && <li>{u.refused(formatDateTime(refused))}</li>}
           {w.dropped_at && <li>{u.dropped(formatDateTime(w.dropped_at))}</li>}
           {w.warnings.map((x) => u.warning[x] && <li key={x}>{u.warning[x]}</li>)}
@@ -261,8 +261,8 @@ function Details({
           ))}
         </ul>
       )}
-      {events?.length === 0 && <p className="text-[13px] text-muted-foreground">{u.noEvents}</p>}
-      {failed && <p className="text-[12px] text-destructive">{failed}</p>}
+      {events?.length === 0 && <p className="text-ui text-muted-foreground">{u.noEvents}</p>}
+      {failed && <p className="text-small text-destructive">{failed}</p>}
       <div className="flex flex-wrap gap-2">
         <Button size="sm" variant="secondary" onClick={onConnect}>
           {u.newKey}
@@ -325,7 +325,7 @@ function EventRow({
   const early = fresh && ev.outcome === "rejected" && ev.reason !== "not_json";
   const why = field ? u.missingField(field) : ev.reason ? (u.reason[ev.reason] ?? ev.reason) : "";
   return (
-    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
+    <li className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-ui">
       <span className="w-[132px] shrink-0 whitespace-nowrap tabular-nums text-muted-foreground">{formatDateTime(ev.at)}</span>
       <span className="order-3 min-w-0 basis-full sm:order-none sm:flex-1 sm:basis-0">
         <span className="flex flex-wrap items-baseline gap-x-2">
@@ -335,9 +335,9 @@ function EventRow({
             {!early && why && `: ${why}`}
           </span>
         </span>
-        {ev.reason === "not_json" && <span className="block text-[12px] text-muted-foreground">{u.notJsonHint}</span>}
+        {ev.reason === "not_json" && <span className="block text-small text-muted-foreground">{u.notJsonHint}</span>}
         {rest && (
-          <details className="text-[12px] text-muted-foreground">
+          <details className="text-small text-muted-foreground">
             <summary className="cursor-pointer select-none">{u.details}</summary>
             <span className="block break-words font-mono">{rest}</span>
           </details>
@@ -397,7 +397,7 @@ function Tried({ read }: { read: () => Promise<TrialResult[]> }) {
     };
   }, [turn, going]);
   return (
-    <div className="order-4 basis-full space-y-2 rounded-md bg-muted/50 px-3 py-2 text-[13px]" aria-busy={going}>
+    <div className="order-4 basis-full space-y-2 rounded-md bg-muted/50 px-3 py-2 text-ui" aria-busy={going}>
       {going && <p className="text-muted-foreground">{u.trying}</p>}
       {list?.length === 0 && <p className="text-muted-foreground">{u.trialGone}</p>}
       {!going &&
@@ -422,9 +422,9 @@ function Tried({ read }: { read: () => Promise<TrialResult[]> }) {
 function Field({ label, value }: { label: string; value: string }) {
   return (
     <div>
-      <div className="text-[12px] text-muted-foreground">{label}</div>
+      <div className="text-small text-muted-foreground">{label}</div>
       <div className="mt-1 flex h-9 items-center gap-1 rounded-md border bg-card pl-3 pr-1">
-        <code className="min-w-0 flex-1 truncate font-mono text-[12px]">{value}</code>
+        <code className="min-w-0 flex-1 truncate font-mono text-small">{value}</code>
         <CopyButton text={value} label={label} small />
       </div>
     </div>
@@ -486,7 +486,7 @@ function ConnectDialog({
             )}
             {issued.key && issued.mode === "signature" && <Field label={u.secret} value={issued.key} />}
             {item.event ? (
-              <p className="text-[13px] text-muted-foreground">{u.takes(fields.join(", "))}</p>
+              <p className="text-ui text-muted-foreground">{u.takes(fields.join(", "))}</p>
             ) : (
               <Field label={u.body} value={sample(item.input_schema)} />
             )}
@@ -503,12 +503,12 @@ function ConnectDialog({
               onValueChange={(v) => setMode(v as WebhookMode)}
               options={modes.map((m) => ({ value: m, label: u.mode[m].label }))}
             />
-            <p className="min-h-[60px] text-[13px] sm:min-h-[40px] text-muted-foreground">{u.mode[mode].text}</p>
+            <p className="min-h-[60px] text-ui sm:min-h-[40px] text-muted-foreground">{u.mode[mode].text}</p>
             {mode === "signature" && (
               <Input label={u.ownSecret} description={u.ownSecretHint} type="password" autoComplete="off" value={secret} onChange={(e) => setSecret(e.target.value)} />
             )}
-            {item.key && <p className="text-[13px] text-warning">{u.replaces}</p>}
-            {error && <p className="text-[13px] text-destructive">{error}</p>}
+            {item.key && <p className="text-ui text-warning">{u.replaces}</p>}
+            {error && <p className="text-ui text-destructive">{error}</p>}
             <div className="flex justify-end gap-2 pt-1">
               <Button variant="ghost" onClick={onClose}>
                 {u.cancel}

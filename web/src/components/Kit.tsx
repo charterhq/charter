@@ -156,7 +156,7 @@ export default function Kit() {
     return (
       <main className="mx-auto max-w-2xl p-4 sm:p-8">
         <div className="rounded-xl border bg-popover px-4 py-4 shadow-floating">
-          <h3 className="text-[15px] font-semibold">Move to "Published"</h3>
+          <h3 className="text-body font-semibold">Move to "Published"</h3>
           <PublishIntegrations items={publishSystems} />
         </div>
       </main>
@@ -218,7 +218,7 @@ function KitBody() {
   return (
     <main className="mx-auto max-w-5xl space-y-6 p-8">
       <header className="flex items-center justify-between">
-        <h1 className="text-[22px] font-semibold">Базовые компоненты</h1>
+        <h1 className="text-headline font-semibold">Базовые компоненты</h1>
         <Button variant="secondary" size="sm" onClick={toggleTheme}>
           {dark ? "Светлая тема" : "Темная тема"}
         </Button>
@@ -287,7 +287,7 @@ function KitBody() {
             <Button variant="secondary">Поповер</Button>
           </PopoverTrigger>
           <PopoverContent>
-            <p className="max-w-56 text-[14px]">Значение пришло из беседы "Первый разговор", 11:10.</p>
+            <p className="max-w-56 text-item">Значение пришло из беседы "Первый разговор", 11:10.</p>
           </PopoverContent>
         </Popover>
         <Tooltip content="Откроет бриф">
@@ -313,13 +313,13 @@ function KitBody() {
             <TabsTrigger value="eval">Проверка</TabsTrigger>
           </TabsList>
           <TabsContent value="brief">
-            <p className="pt-3 text-[14px] text-muted-foreground">Что агент должен делать.</p>
+            <p className="pt-3 text-item text-muted-foreground">Что агент должен делать.</p>
           </TabsContent>
           <TabsContent value="package">
-            <p className="pt-3 text-[14px] text-muted-foreground">agent.yml и промпты.</p>
+            <p className="pt-3 text-item text-muted-foreground">agent.yml и промпты.</p>
           </TabsContent>
           <TabsContent value="eval">
-            <p className="pt-3 text-[14px] text-muted-foreground">Набор проверки.</p>
+            <p className="pt-3 text-item text-muted-foreground">Набор проверки.</p>
           </TabsContent>
         </Tabs>
       </Section>
@@ -356,7 +356,7 @@ function KitBody() {
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
     <section className="rounded-xl border bg-card p-5 shadow-panel">
-      <h2 className="mb-4 text-[13px] font-medium text-muted-foreground">{title}</h2>
+      <h2 className="mb-4 text-ui font-medium text-muted-foreground">{title}</h2>
       <div className="flex flex-wrap items-center gap-3">{children}</div>
     </section>
   );

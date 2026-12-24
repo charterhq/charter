@@ -55,13 +55,13 @@ export function AgentRun({ title, agent, state, elapsed, steps, result, actions,
     <span
       key={state}
       role="status"
-      className={cn("ml-auto flex shrink-0 items-center gap-1.5 text-[13px] text-muted-foreground", enter, state === "failed" && "text-destructive", state === "waiting" && "text-warning")}
+      className={cn("ml-auto flex shrink-0 items-center gap-1.5 text-ui text-muted-foreground", enter, state === "failed" && "text-destructive", state === "waiting" && "text-warning")}
     >
       {live && state !== "waiting" ? <Spinner size={13} /> : <StatusIcon size={13} status={state === "done" ? "done" : state === "failed" ? "error" : "waiting"} />}
       {t.blocks.run[state]}
     </span>
   );
-  const time = elapsed && <span className="shrink-0 text-[13px] tabular-nums text-faint">{elapsed}</span>;
+  const time = elapsed && <span className="shrink-0 text-ui tabular-nums text-faint">{elapsed}</span>;
 
   return (
     <section
@@ -70,7 +70,7 @@ export function AgentRun({ title, agent, state, elapsed, steps, result, actions,
     >
       <header className={cn("grid grid-cols-[minmax(0,1fr)] gap-0.5", compact ? "pb-2" : "border-b py-3 pl-4 pr-3")}>
         <div className="flex min-h-8 items-center gap-3">
-          <h3 className="min-w-0 flex-1 truncate text-[14px] font-semibold">{title}</h3>
+          <h3 className="min-w-0 flex-1 truncate text-item font-semibold">{title}</h3>
           {!agent && status}
           {!agent && time}
           {onRetry && !live && (
@@ -86,7 +86,7 @@ export function AgentRun({ title, agent, state, elapsed, steps, result, actions,
           )}
         </div>
         {agent && (
-          <div className={cn("flex min-w-0 items-center gap-3 text-[13px] text-muted-foreground", !compact && "pr-2")}>
+          <div className={cn("flex min-w-0 items-center gap-3 text-ui text-muted-foreground", !compact && "pr-2")}>
             <span className="flex min-w-0 items-center gap-1.5 truncate">{agent}</span>
             {status}
             {time}
@@ -102,7 +102,7 @@ export function AgentRun({ title, agent, state, elapsed, steps, result, actions,
               aria-expanded={!folded}
               aria-controls={listId}
               onClick={() => setFolded(!folded)}
-              className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg text-left text-[13px] text-muted-foreground transition-colors", !compact && "px-2 hover:bg-surface")}
+              className={cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg text-left text-ui text-muted-foreground transition-colors", !compact && "px-2 hover:bg-surface")}
             >
               <ListChecks size={15} aria-hidden className="shrink-0 text-faint" />
               <span className="min-w-0 flex-1 truncate">
@@ -122,7 +122,7 @@ export function AgentRun({ title, agent, state, elapsed, steps, result, actions,
         </div>
       )}
       <Collapse>
-        {result && <div className={cn("text-[13px]", enter, compact ? "pt-2" : "border-t px-4 py-3")}>{result}</div>}
+        {result && <div className={cn("text-ui", enter, compact ? "pt-2" : "border-t px-4 py-3")}>{result}</div>}
         {actions && <footer className={cn("flex flex-wrap justify-end gap-2", enter, compact ? "pt-2" : "border-t px-4 py-3")}>{actions}</footer>}
       </Collapse>
     </section>
@@ -157,12 +157,12 @@ function Step({ step: s, chevron, compact }: { step: RunStep; chevron: boolean; 
       >
         {s.title}
       </span>
-      {s.meta && <span className="shrink-0 text-[12px] tabular-nums text-faint">{s.meta}</span>}
+      {s.meta && <span className="shrink-0 text-small tabular-nums text-faint">{s.meta}</span>}
       <StatusIcon status={s.status} />
       {chevron && (s.details ? <Chevron open={open} /> : <span aria-hidden className="w-[15px] shrink-0" />)}
     </>
   );
-  const row = cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg text-left text-[13px]", !compact && "px-2");
+  const row = cn("flex min-h-9 w-full items-center gap-2.5 rounded-lg text-left text-ui", !compact && "px-2");
   return (
     <li className={enter}>
       {s.details ? (
@@ -171,7 +171,7 @@ function Step({ step: s, chevron, compact }: { step: RunStep; chevron: boolean; 
             {head}
           </button>
           <Collapse id={id} open={open}>
-            <div className={cn("pb-2 pt-0.5 text-[13px]", !compact && "px-2", s.icon && (compact ? "pl-[26px]" : "pl-[34px]"))}>{s.details}</div>
+            <div className={cn("pb-2 pt-0.5 text-ui", !compact && "px-2", s.icon && (compact ? "pl-[26px]" : "pl-[34px]"))}>{s.details}</div>
           </Collapse>
         </>
       ) : (
@@ -185,7 +185,7 @@ function Step({ step: s, chevron, compact }: { step: RunStep; chevron: boolean; 
 // Long lines scroll inside it and never widen the card.
 export function RunOutput({ call, children }: { call: ReactNode; children?: ReactNode }) {
   return (
-    <div className="overflow-hidden rounded-lg border bg-surface font-mono text-[12px] [contain:inline-size]">
+    <div className="overflow-hidden rounded-lg border bg-surface font-mono text-small [contain:inline-size]">
       <div className={cn("truncate px-3 py-2 text-foreground", children != null && "border-b")}>{call}</div>
       {children != null && <pre className="overflow-x-auto whitespace-pre px-3 py-2 leading-5 text-muted-foreground">{children}</pre>}
     </div>

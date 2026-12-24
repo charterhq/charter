@@ -112,7 +112,7 @@ function money(v: number | null) {
 
 function StatusBadge({ s }: { s: Status }) {
   return (
-    <span className={cn("inline-flex items-center gap-1.5 text-[13px] font-medium", STATUS_TONE[s])}>
+    <span className={cn("inline-flex items-center gap-1.5 text-ui font-medium", STATUS_TONE[s])}>
       <span className={cn("size-1.5 rounded-full bg-current", s === "running" && "animate-pulse")} />
       {s}
     </span>
@@ -138,14 +138,14 @@ function NumberStrip() {
       {NUMBERS.map((n, i) => (
         // nine numbers: the last one spans the row of two on a phone
         <div key={n.label} className={cn("bg-card px-3 py-2.5", i === NUMBERS.length - 1 && "max-sm:col-span-2")}>
-          <div className="flex items-center gap-1 text-[12px] text-faint">
+          <div className="flex items-center gap-1 text-small text-faint">
             {n.label}
-            {n.later && <span className="rounded bg-surface px-1 text-[10px]">S3a</span>}
+            {n.later && <span className="rounded bg-surface px-1 text-micro">S3a</span>}
           </div>
           <div className="mt-0.5 flex items-baseline gap-1.5">
-            <span className="text-[17px] font-semibold tabular-nums">{n.value}</span>
+            <span className="text-heading font-semibold tabular-nums">{n.value}</span>
             {n.delta && (
-              <span className={cn("text-[12px] tabular-nums", n.good === undefined ? "text-faint" : n.good ? "text-success" : "text-destructive")}>
+              <span className={cn("text-small tabular-nums", n.good === undefined ? "text-faint" : n.good ? "text-success" : "text-destructive")}>
                 {n.delta}
               </span>
             )}
@@ -183,7 +183,7 @@ function Histogram() {
   const h = hover === undefined ? undefined : buckets[hover];
   return (
     <div className="rounded-xl border bg-card p-3">
-      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+      <div className="mb-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-small text-muted-foreground">
         <span className="font-medium text-foreground">Runs over time</span>
         {KINDS.map((k) => (
           <button key={k} className="inline-flex items-center gap-1.5 hover:text-foreground">
@@ -213,7 +213,7 @@ function Histogram() {
         </svg>
         {h && hover !== undefined && (
           <div
-            className="pointer-events-none absolute top-0 z-10 w-44 rounded-lg border bg-popover p-2.5 text-[12px] shadow-floating"
+            className="pointer-events-none absolute top-0 z-10 w-44 rounded-lg border bg-popover p-2.5 text-small shadow-floating"
             style={hover > buckets.length / 2 ? { right: `${100 - hover * W + 1}%` } : { left: `${(hover + 1) * W + 1}%` }}
           >
             <div className="mb-1.5 text-faint">{bucketTime(hover)}</div>
@@ -235,7 +235,7 @@ function Histogram() {
           </div>
         )}
       </div>
-      <div className="mt-1 flex justify-between text-[11px] tabular-nums text-faint">
+      <div className="mt-1 flex justify-between text-caption tabular-nums text-faint">
         <span>Nov 29 15:00</span>
         <span>21:00</span>
         <span>03:00</span>
@@ -258,25 +258,25 @@ function Facets({ onCollapse }: { onCollapse: () => void }) {
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <span className="text-[13px] font-semibold">Filters</span>
+        <span className="text-ui font-semibold">Filters</span>
         <button aria-label="Collapse filters" onClick={onCollapse} className="hidden rounded-md p-1 text-muted-foreground hover:bg-surface hover:text-foreground lg:block">
           <PanelLeftClose size={15} />
         </button>
       </div>
       {FACETS.map((f) => (
         <div key={f.title}>
-          <button className="mb-1 flex w-full items-center justify-between text-[12px] font-medium text-muted-foreground">
+          <button className="mb-1 flex w-full items-center justify-between text-small font-medium text-muted-foreground">
             {f.title}
             <ChevronDown size={13} />
           </button>
           {f.values.map(([v, n, on]) => (
-            <label key={v} className="group flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-[13px] hover:bg-surface">
+            <label key={v} className="group flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-1 text-ui hover:bg-surface">
               <span className={cn("grid size-3.5 place-items-center rounded border", on ? "border-primary bg-primary" : "border-border-strong")}>
                 {on && <span className="size-1.5 rounded-sm bg-primary-foreground" />}
               </span>
               <span className="min-w-0 flex-1 truncate">{v}</span>
-              <span className="hidden text-[11px] text-faint group-hover:inline">only · exclude</span>
-              <span className="text-[12px] tabular-nums text-faint group-hover:hidden">{n}</span>
+              <span className="hidden text-caption text-faint group-hover:inline">only · exclude</span>
+              <span className="text-small tabular-nums text-faint group-hover:hidden">{n}</span>
             </label>
           ))}
         </div>
@@ -294,7 +294,7 @@ function FacetsRail({ onOpen }: { onOpen: () => void }) {
       className="hidden h-fit flex-col items-center gap-3 rounded-xl border bg-card px-2 py-3 text-muted-foreground hover:text-foreground lg:flex"
     >
       <PanelLeftOpen size={15} />
-      <span className="text-[13px] font-medium [writing-mode:vertical-rl] rotate-180">Filters · 1</span>
+      <span className="text-ui font-medium [writing-mode:vertical-rl] rotate-180">Filters · 1</span>
     </button>
   );
 }
@@ -303,13 +303,13 @@ function Toolbar({ onFilters }: { onFilters: () => void }) {
   const [win, setWin] = useState("24h");
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <h1 className="mr-2 text-[17px] font-semibold">Journal</h1>
+      <h1 className="mr-2 text-heading font-semibold">Journal</h1>
       <span className="lg:hidden">
         <Button variant="secondary" size="sm" onClick={onFilters}>
           <Filter size={14} /> Filters · 1
         </Button>
       </span>
-      <label className="order-last flex h-9 w-full min-w-0 items-center gap-2 rounded-md border px-3 text-[13px] text-faint focus-within:border-border-strong sm:order-none sm:ml-2 sm:w-auto sm:flex-1 sm:max-w-md">
+      <label className="order-last flex h-9 w-full min-w-0 items-center gap-2 rounded-md border px-3 text-ui text-faint focus-within:border-border-strong sm:order-none sm:ml-2 sm:w-auto sm:flex-1 sm:max-w-md">
         <Search size={14} className="shrink-0" />
         <input
           className="min-w-0 flex-1 bg-transparent text-foreground outline-none placeholder:text-faint"
@@ -328,7 +328,7 @@ function Toolbar({ onFilters }: { onFilters: () => void }) {
             { value: "30d", label: "30 d" },
           ]}
         />
-        <button className="hidden items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-[13px] sm:inline-flex">
+        <button className="hidden items-center gap-1.5 rounded-md border px-2.5 py-1.5 text-ui sm:inline-flex">
           <span className="size-1.5 rounded-full bg-success" /> Live
         </button>
         <button aria-label="Pause" className="hidden rounded-md border p-1.5 text-muted-foreground sm:block">
@@ -383,7 +383,7 @@ function Feed({
   return (
     <div className="h-fit min-w-0 overflow-hidden rounded-xl border bg-card">
       {/* wide: a table */}
-      <div className={cn("hidden gap-3 border-b px-3 py-2 text-[12px] text-faint md:grid", cols)}>
+      <div className={cn("hidden gap-3 border-b px-3 py-2 text-small text-faint md:grid", cols)}>
         <span>Time</span>
         <span>Status</span>
         {!compact && <span>Category</span>}
@@ -400,7 +400,7 @@ function Feed({
           setSpin(true);
           window.setTimeout(() => setSpin(false), 700);
         }}
-        className="flex w-full items-center justify-center gap-2 border-b py-2 text-[13px] text-muted-foreground hover:bg-surface hover:text-foreground"
+        className="flex w-full items-center justify-center gap-2 border-b py-2 text-ui text-muted-foreground hover:bg-surface hover:text-foreground"
       >
         <RefreshCw size={14} className={cn(spin && "animate-spin")} /> Refresh
       </button>
@@ -414,7 +414,7 @@ function Feed({
             r.stuck && "bg-warning/10",
           )}
         >
-          <div className={cn("hidden items-center gap-3 px-3 py-2 text-[13px] md:grid", cols)}>
+          <div className={cn("hidden items-center gap-3 px-3 py-2 text-ui md:grid", cols)}>
             <span className="tabular-nums text-muted-foreground">{r.at}</span>
             <StatusBadge s={r.status} />
             {!compact && <span className="truncate text-muted-foreground">{r.stuck ? <span className="text-warning">stuck</span> : r.category}</span>}
@@ -430,12 +430,12 @@ function Feed({
           </div>
           {/* narrow: two lines a run */}
           <div className="px-3 py-2.5 md:hidden">
-            <div className="flex items-center gap-2 text-[14px]">
+            <div className="flex items-center gap-2 text-item">
               <StatusBadge s={r.status} />
               <span className="min-w-0 flex-1 truncate font-medium">{r.agent}</span>
               <span className="tabular-nums text-muted-foreground">{money(r.cost)}</span>
             </div>
-            <div className="mt-0.5 flex items-center gap-2 text-[12px] text-faint">
+            <div className="mt-0.5 flex items-center gap-2 text-small text-faint">
               <span className="tabular-nums">{r.at}</span>
               <span className="truncate">
                 {r.scenario} · {r.trigger}
@@ -445,7 +445,7 @@ function Feed({
           </div>
         </button>
       ))}
-      <div ref={end} className="flex items-center justify-center gap-2 py-3 text-[12px] text-faint">
+      <div ref={end} className="flex items-center justify-center gap-2 py-3 text-small text-faint">
         {more ? (
           <>
             <Loader2 size={13} className="animate-spin" /> loading older runs…
@@ -505,9 +505,9 @@ const KIND_ICON: Record<Step["kind"], ReactNode> = {
 
 function StepTree({ selected, onSelect, waterfall }: { selected: string; onSelect: (id: string) => void; waterfall: boolean }) {
   return (
-    <div className="text-[13px]">
+    <div className="text-ui">
       {waterfall && (
-        <div className="mb-1 ml-[45%] flex justify-between pr-1 text-[11px] tabular-nums text-faint">
+        <div className="mb-1 ml-[45%] flex justify-between pr-1 text-caption tabular-nums text-faint">
           <span>0 s</span>
           <span>5 s</span>
           <span>10 s</span>
@@ -533,7 +533,7 @@ function StepTree({ selected, onSelect, waterfall }: { selected: string; onSelec
                 <TriangleAlert size={12} />
               </span>
             )}
-            {s.heavy && <span className="shrink-0 rounded bg-warning/15 px-1 text-[10px] font-medium text-warning">49%</span>}
+            {s.heavy && <span className="shrink-0 rounded bg-warning/15 px-1 text-micro font-medium text-warning">49%</span>}
           </span>
           {waterfall ? (
             <span className="relative h-3 flex-1">
@@ -561,7 +561,7 @@ function StepTree({ selected, onSelect, waterfall }: { selected: string; onSelec
 function StepBody({ view }: { view: string }) {
   if (view === "json")
     return (
-      <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-[12px] leading-relaxed text-muted-foreground">
+      <pre className="overflow-x-auto rounded-lg bg-surface p-3 font-mono text-small leading-relaxed text-muted-foreground">
         {`{
   "model": "gpt-x-mini",
   "messages": [ … 4 earlier, see "whole context" … ],
@@ -575,22 +575,22 @@ function StepBody({ view }: { view: string }) {
       </pre>
     );
   return (
-    <div className="space-y-3 text-[13px]">
-      <div className="flex items-center gap-2 text-[12px] text-faint">
+    <div className="space-y-3 text-ui">
+      <div className="flex items-center gap-2 text-small text-faint">
         <span>new messages of this call</span>
         <button className="ml-auto underline-offset-2 hover:underline">whole context</button>
       </div>
       <div className="rounded-lg border px-3 py-2">
-        <div className="mb-1 text-[11px] font-medium text-tone-teal">tool · logs.search</div>
-        <div className="font-mono text-[12px] text-muted-foreground">12 lines: "upstream timeout payments-api" since 14:21</div>
+        <div className="mb-1 text-caption font-medium text-tone-teal">tool · logs.search</div>
+        <div className="font-mono text-small text-muted-foreground">12 lines: "upstream timeout payments-api" since 14:21</div>
       </div>
       <div className="rounded-lg bg-surface px-3 py-2">
-        <div className="mb-1 flex items-center gap-1.5 text-[11px] font-medium text-tone-violet">
+        <div className="mb-1 flex items-center gap-1.5 text-caption font-medium text-tone-violet">
           <Sparkles size={11} /> answer
         </div>
         p99 latency of checkout-api rose after release r-1042: the logs show upstream timeouts to payments-api. Verdict: incident; drafting a ticket.
       </div>
-      <div className="flex items-center gap-2 text-[12px] text-faint">
+      <div className="flex items-center gap-2 text-small text-faint">
         <CircleAlert size={12} /> stored 18 KB of 18 KB · masked: 1 field
       </div>
     </div>
@@ -605,7 +605,7 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
     <aside className="flex min-h-0 flex-col overflow-hidden border-l bg-card max-lg:fixed max-lg:inset-0 max-lg:z-20 max-lg:border-l-0 lg:sticky lg:top-3 lg:max-h-[calc(100vh-24px)] lg:rounded-xl lg:border">
       <header className="flex items-center gap-2 border-b px-4 py-3">
         <StatusBadge s={run.status} />
-        <span className="font-mono text-[13px] text-muted-foreground">{run.id}</span>
+        <span className="font-mono text-ui text-muted-foreground">{run.id}</span>
         <div className="ml-auto flex items-center gap-1">
           <button aria-label="Previous run" onClick={() => onStep(-1)} className="rounded-md p-1.5 text-muted-foreground hover:bg-surface">
             <ChevronLeft size={16} />
@@ -619,7 +619,7 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
         </div>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto">
-        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-[13px] sm:grid-cols-4">
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-ui sm:grid-cols-4">
           {[
             ["Agent", `${run.agent} · ${run.scenario}`],
             ["Trigger", run.trigger],
@@ -627,12 +627,12 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
             ["Tokens · cost", `14.6k · ${money(0.0124)}`],
           ].map(([k, v]) => (
             <div key={k} className="min-w-0">
-              <div className="text-[11px] text-faint">{k}</div>
+              <div className="text-caption text-faint">{k}</div>
               <div className="truncate">{v}</div>
             </div>
           ))}
         </div>
-        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-[13px]">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b px-4 py-2.5 text-ui">
           <span className="text-faint">Outcome</span>
           <span className="font-medium text-success">ticket created</span>
           <span className="text-faint">by action</span>
@@ -657,14 +657,14 @@ function RunPanel({ run, onClose, onStep }: { run: Run; onClose: () => void; onS
                 { value: "waterfall", label: "Waterfall" },
               ]}
             />
-            <span className="ml-auto text-[12px] text-faint">2 attempts of modeling</span>
+            <span className="ml-auto text-small text-faint">2 attempts of modeling</span>
           </div>
           <StepTree selected={step} onSelect={setStep} waterfall={mode === "waterfall"} />
         </div>
         <div className="border-t px-4 py-3">
           <div className="mb-2 flex items-center gap-2">
-            <span className="text-[13px] font-medium">gpt-x-mini · call 2</span>
-            <span className="text-[12px] text-faint">5.4 s · 8.2k tokens · {money(0.0081)}</span>
+            <span className="text-ui font-medium">gpt-x-mini · call 2</span>
+            <span className="text-small text-faint">5.4 s · 8.2k tokens · {money(0.0081)}</span>
             <div className="ml-auto">
               <SegmentedControl
                 label="Body"

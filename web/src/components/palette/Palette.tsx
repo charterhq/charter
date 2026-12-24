@@ -129,7 +129,7 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
             group: pt.groups.accounts,
             title: p.name || p.username,
             subtitle: p.name ? p.username : undefined,
-            icon: <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-[10px] font-semibold text-primary-foreground">{(p.name || p.username).slice(0, 1).toUpperCase()}</span>,
+            icon: <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-micro font-semibold text-primary-foreground">{(p.name || p.username).slice(0, 1).toUpperCase()}</span>,
             run: () => openAccounts(),
           }))
       : [];
@@ -284,10 +284,10 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
                   (page.kind === "results" ? setQuery : setFilter)(v);
                 }}
                 placeholder={page.kind === "results" ? pt.placeholder : page.kind === "runs" ? pt.filterRuns : pt.filterActions}
-                className="h-full min-w-0 flex-1 bg-transparent text-[14px] outline-none placeholder:text-faint"
+                className="h-full min-w-0 flex-1 bg-transparent text-item outline-none placeholder:text-faint"
               />
               {page.kind !== "results" && (
-                <span className="max-w-[40%] shrink-0 truncate text-[12px] text-faint">{page.kind === "runs" ? `${pt.runsOf} · ${page.row.title}` : page.row.title}</span>
+                <span className="max-w-[40%] shrink-0 truncate text-small text-faint">{page.kind === "runs" ? `${pt.runsOf} · ${page.row.title}` : page.row.title}</span>
               )}
               <span aria-hidden className="hidden sm:inline-flex">
                 <Kbd>
@@ -296,13 +296,13 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
               </span>
             </div>
             <Command.List className="max-h-[360px] overflow-y-auto overscroll-contain px-1 pb-1 [scrollbar-width:thin]">
-              {answered && <Command.Empty className="px-3 py-6 text-center text-[13px] text-faint">{pt.empty}</Command.Empty>}
+              {answered && <Command.Empty className="px-3 py-6 text-center text-ui text-faint">{pt.empty}</Command.Empty>}
               {page.kind === "results"
                 ? grouped.map(([group, list]) => (
                     <Command.Group
                       key={group}
                       heading={group || undefined}
-                      className="[&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-7 [&_[cmdk-group-heading]]:items-end [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-faint"
+                      className="[&_[cmdk-group-heading]]:flex [&_[cmdk-group-heading]]:h-7 [&_[cmdk-group-heading]]:items-end [&_[cmdk-group-heading]]:px-2 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-caption [&_[cmdk-group-heading]]:font-medium [&_[cmdk-group-heading]]:uppercase [&_[cmdk-group-heading]]:tracking-wide [&_[cmdk-group-heading]]:text-faint"
                     >
                       {list.map((r) => (
                         <Row key={r.id} row={{ ...r, run: () => run(r.run, r.stay) }} query={query} moreLabel={pt.more} onMore={() => openActions(r)} />
@@ -328,7 +328,7 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
                     </Command.Group>
                   )}
             </Command.List>
-            <footer aria-hidden className="hidden h-10 items-center gap-3 border-t px-3 text-[12px] text-faint sm:flex">
+            <footer aria-hidden className="hidden h-10 items-center gap-3 border-t px-3 text-small text-faint sm:flex">
               {page.kind === "results" ? (
                 <span className="flex items-center gap-1.5">
                   <Kbd>Tab</Kbd> {pt.footer.sections}

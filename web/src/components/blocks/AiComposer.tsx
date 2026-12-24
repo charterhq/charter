@@ -103,7 +103,7 @@ export function AiComposer(p: AiComposerProps) {
               send();
             }
           }}
-          className="block max-h-48 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-[15px] outline-none transition-[height] duration-150 ease-[cubic-bezier(.16,1,.3,1)] placeholder:text-faint"
+          className="block max-h-48 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-body outline-none transition-[height] duration-150 ease-[cubic-bezier(.16,1,.3,1)] placeholder:text-faint"
         />
         <p id={hint} className="sr-only">
           {t.blocks.composerHint}
@@ -150,7 +150,7 @@ export function AiComposer(p: AiComposerProps) {
         </div>
       </form>
       {p.notice && (
-        <p id={noticeId} role="alert" className="mt-1.5 px-2 text-[13px] text-destructive">
+        <p id={noticeId} role="alert" className="mt-1.5 px-2 text-ui text-destructive">
           {p.notice}
         </p>
       )}
@@ -164,7 +164,7 @@ export function AiComposer(p: AiComposerProps) {
                   p.onChange(s.label);
                   area.current?.focus();
                 }}
-                className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-[13px] text-muted-foreground hover:border-border-strong hover:text-foreground"
+                className="flex items-center gap-2 rounded-full border bg-card px-3 py-1.5 text-ui text-muted-foreground hover:border-border-strong hover:text-foreground"
               >
                 {s.icon && <span aria-hidden className="text-faint">{s.icon}</span>}
                 {s.label}
@@ -187,7 +187,7 @@ export function ToolToggle({ on, onToggle, icon, children }: { on: boolean; onTo
       aria-pressed={on}
       onClick={() => onToggle(!on)}
       className={cn(
-        "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-[13px] text-muted-foreground hover:text-foreground",
+        "flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border px-2.5 py-1 text-ui text-muted-foreground hover:text-foreground",
         on && "border-border-strong bg-surface text-foreground",
       )}
     >

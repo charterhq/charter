@@ -20,13 +20,13 @@ export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?:
   return (
     <div role="region" aria-label={title} className={cn("overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]", className)}>
       <div className="px-4 pt-3.5">
-        <h3 className="text-[14px] font-semibold [overflow-wrap:anywhere]">{title}</h3>
-        <p className="mt-0.5 text-[12.5px] text-faint">
+        <h3 className="text-item font-semibold [overflow-wrap:anywhere]">{title}</h3>
+        <p className="mt-0.5 text-small text-faint">
           {c ? t.blocks.changeHint : t.blocks.approveHint} · {t.canvas.confirmUntil(formatDateTime(wait.deadline))}
         </p>
       </div>
       {facts.length > 0 && (
-        <dl className="mx-4 mt-3 space-y-1 px-3.5 text-[13px]">
+        <dl className="mx-4 mt-3 space-y-1 px-3.5 text-ui">
           {facts.map(([k, v]) => (
             <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:gap-3">
               <dt className="truncate text-muted-foreground">{k}</dt>
@@ -35,8 +35,8 @@ export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?:
           ))}
         </dl>
       )}
-      {c && <p className="mx-4 mt-3 px-3.5 text-[12px] text-faint">{t.blocks.changeArgs}</p>}
-      <dl className="mx-4 mt-3 max-h-[34vh] space-y-1.5 overflow-y-auto rounded-lg border bg-surface/60 px-3.5 py-3 text-[13px]">
+      {c && <p className="mx-4 mt-3 px-3.5 text-small text-faint">{t.blocks.changeArgs}</p>}
+      <dl className="mx-4 mt-3 max-h-[34vh] space-y-1.5 overflow-y-auto rounded-lg border bg-surface/60 px-3.5 py-3 text-ui">
         {Object.entries(wait.action ?? {}).map(([k, v]) => (
           // a phone has no room for two columns: the name goes above its value
           <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:gap-3">
@@ -47,7 +47,7 @@ export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?:
       </dl>
       <div className="flex min-h-[52px] flex-wrap items-center justify-end gap-2 px-4 py-2.5">
         {why ? (
-          <span className="text-[13px] text-faint">{why}</span>
+          <span className="text-ui text-faint">{why}</span>
         ) : (
           <>
             <Button size="sm" variant="secondary" disabled={!!busy} loading={busy === "no"} onClick={() => answer(false)}>

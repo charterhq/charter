@@ -102,8 +102,8 @@ export function ObjectFlow({
               )}
               style={{ left: b.x, top: b.y, width: b.w, height: b.h, animationDelay: `${i * 50}ms` } as CSSProperties}
             >
-              <span className={cn("truncate text-[13px] font-medium", s.gone && "font-mono font-normal text-muted-foreground")}>{s.title}</span>
-              <span className="flex min-w-0 items-center gap-2 text-[11.5px] whitespace-nowrap tabular-nums">
+              <span className={cn("truncate text-ui font-medium", s.gone && "font-mono font-normal text-muted-foreground")}>{s.title}</span>
+              <span className="flex min-w-0 items-center gap-2 text-caption whitespace-nowrap tabular-nums">
                 <span className="shrink-0 text-muted-foreground">{f.objects(n)}</span>
                 {waits > 0 && <span className="text-warning">{f.waiting(waits)}</span>}
                 {s.gone && <span className="truncate text-faint">{f.dropped}</span>}
@@ -115,7 +115,7 @@ export function ObjectFlow({
           p.straight ? (
             <span
               key={`${p.edge.scenario}-label`}
-              className={cn("flow-label absolute truncate text-center text-[11.5px]", p.edge.waiting > 0 ? "text-warning" : p.edge.running > 0 ? "text-info" : "text-muted-foreground", stage && "opacity-50")}
+              className={cn("flow-label absolute truncate text-center text-caption", p.edge.waiting > 0 ? "text-warning" : p.edge.running > 0 ? "text-info" : "text-muted-foreground", stage && "opacity-50")}
               style={{ left: p.straight.x, top: p.straight.y, width: p.straight.w, textAlign: wide ? "center" : "left" }}
               title={p.edge.label}
             >
@@ -128,7 +128,7 @@ export function ObjectFlow({
             key={p.edge.scenario}
             title={p.edge.label}
             className={cn(
-              "flow-count absolute flex h-[20px] max-w-[11rem] -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border bg-card px-2 text-[11px] whitespace-nowrap shadow-panel",
+              "flow-count absolute flex h-[20px] max-w-[11rem] -translate-x-1/2 -translate-y-1/2 items-center gap-1 rounded-full border bg-card px-2 text-caption whitespace-nowrap shadow-panel",
               p.edge.running > 0 ? "text-info" : p.edge.waiting > 0 ? "text-warning" : p.edge.count ? "text-muted-foreground" : "text-faint",
               stage && "opacity-50",
             )}
@@ -268,8 +268,8 @@ function Funnel({
   return (
     <section className="rounded-xl border bg-card p-3 shadow-panel">
       <header className="mb-2 flex items-center gap-3 px-1">
-        <span className="text-[13px] font-medium">{f.funnel}</span>
-        <span className="text-[12px] text-faint">{f.funnelHint}</span>
+        <span className="text-ui font-medium">{f.funnel}</span>
+        <span className="text-small text-faint">{f.funnelHint}</span>
         <span role="radiogroup" className="ml-auto flex gap-0.5">
           {PERIODS.map((p) => (
             <button
@@ -282,7 +282,7 @@ function Funnel({
                 if (!has(p)) onPeriod?.(p);
               }}
               onPointerEnter={() => !has(p) && onPeriod?.(p)}
-              className={cn("h-6 rounded-md px-2 text-[11.5px] font-medium", period === p ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
+              className={cn("h-6 rounded-md px-2 text-caption font-medium", period === p ? "bg-accent text-foreground" : "text-muted-foreground hover:text-foreground")}
             >
               {f.period[p]}
             </button>
@@ -300,15 +300,15 @@ function Funnel({
             style={{ gridRowStart: i + 1 }}
           >
             <span className="grid min-w-0 pr-3">
-              <span className="truncate text-[12.5px]">{r.title}</span>
-              <span className="truncate text-[11.5px] text-faint">
+              <span className="truncate text-small">{r.title}</span>
+              <span className="truncate text-caption text-faint">
                 {[r.here ? f.here(r.here) : "", r.back ? f.back(r.back) : ""].filter(Boolean).join(" · ") || " "}
               </span>
             </span>
             <span />
             <span className="grid justify-items-end tabular-nums">
-              <span className="text-[12.5px] font-medium">{r.reached}</span>
-              <span className="text-[11px] text-faint">{Math.round((r.reached / first) * 100)}%</span>
+              <span className="text-small font-medium">{r.reached}</span>
+              <span className="text-caption text-faint">{Math.round((r.reached / first) * 100)}%</span>
             </span>
           </button>
         ))}

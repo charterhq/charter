@@ -69,7 +69,7 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
         <Plus size={14} /> {u.add}
       </Button>
       {done && (
-        <span className="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
+        <span className="flex flex-wrap items-center gap-2 text-ui text-muted-foreground">
           <Check size={15} className="text-success" aria-hidden /> {u.inDraft(done)}
           <Button size="sm" variant="ghost" onClick={onDraft}>
             {u.openDraft} <ArrowRight size={14} />
@@ -77,7 +77,7 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
         </span>
       )}
       {error && !open && (
-        <span role="alert" className="text-[13px] text-destructive [overflow-wrap:anywhere]">
+        <span role="alert" className="text-ui text-destructive [overflow-wrap:anywhere]">
           {error}
         </span>
       )}
@@ -87,12 +87,12 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
             <ul className="divide-y overflow-hidden rounded-[10px] border">
               {all?.map((s) => (
                 <li key={s.name}>
-                  <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-[14px] hover:bg-muted/50" onClick={() => pick(s)}>
+                  <button type="button" className="flex w-full items-center justify-between gap-3 px-3 py-2.5 text-left text-item hover:bg-muted/50" onClick={() => pick(s)}>
                     {s.title} <ArrowRight size={14} className="shrink-0 text-muted-foreground" aria-hidden />
                   </button>
                 </li>
               ))}
-              {all?.length === 0 && <li className="px-3 py-2.5 text-[13px] text-muted-foreground">{u.noSystems}</li>}
+              {all?.length === 0 && <li className="px-3 py-2.5 text-ui text-muted-foreground">{u.noSystems}</li>}
             </ul>
           ) : (
             <form
@@ -104,9 +104,9 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
             >
               {allowed("change").length > 0 && (
                 <fieldset className="space-y-1.5">
-                  <legend className="text-[13px] font-medium">{u.changes}</legend>
+                  <legend className="text-ui font-medium">{u.changes}</legend>
                   {[undefined, ...allowed("change")].map((f) => (
-                    <label key={f?.name ?? ""} className="flex items-start gap-2 text-[13px]">
+                    <label key={f?.name ?? ""} className="flex items-start gap-2 text-ui">
                       <input type="radio" name="change" className="mt-0.5 accent-[var(--primary)]" checked={change === f?.name} onChange={() => setChange(f?.name)} />
                       <span className="[overflow-wrap:anywhere]">{f?.title ?? u.nothing}</span>
                     </label>
@@ -115,9 +115,9 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
               )}
               {allowed("read").length > 0 && (
                 <fieldset className="space-y-1.5">
-                  <legend className="text-[13px] font-medium">{u.reads}</legend>
+                  <legend className="text-ui font-medium">{u.reads}</legend>
                   {allowed("read").map((f) => (
-                    <label key={f.name} className="flex items-start gap-2 text-[13px]">
+                    <label key={f.name} className="flex items-start gap-2 text-ui">
                       <input
                         type="checkbox"
                         className="mt-0.5 accent-[var(--primary)]"
@@ -131,9 +131,9 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
               )}
               {scenarios && (
                 <fieldset className="space-y-1.5">
-                  <legend className="text-[13px] font-medium">{u.pickScenario}</legend>
+                  <legend className="text-ui font-medium">{u.pickScenario}</legend>
                   {scenarios.map((s) => (
-                    <label key={s} className="flex items-center gap-2 text-[13px]">
+                    <label key={s} className="flex items-center gap-2 text-ui">
                       <input type="radio" name="scenario" className="accent-[var(--primary)]" checked={scenario === s} onChange={() => setScenario(s)} />
                       {s}
                     </label>
@@ -141,7 +141,7 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
                 </fieldset>
               )}
               {error && (
-                <p role="alert" className="text-[13px] text-destructive [overflow-wrap:anywhere]">
+                <p role="alert" className="text-ui text-destructive [overflow-wrap:anywhere]">
                   {error}
                 </p>
               )}

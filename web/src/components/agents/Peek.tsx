@@ -59,15 +59,15 @@ export function Peek({
   const p = t.crew.peek;
   const shown = waits.slice(0, 2);
   return (
-    <div className="grid gap-3 text-[13px]" style={{ "--hue": hue } as CSSProperties}>
+    <div className="grid gap-3 text-ui" style={{ "--hue": hue } as CSSProperties}>
       <div className="flex items-start gap-2.5">
         <span className="grid size-7 shrink-0 place-items-center rounded-md border bg-card text-[var(--hue)]">{icon}</span>
         <div className="min-w-0 flex-1">
-          <div className="truncate text-[14px] font-medium">{title}</div>
-          {sub && <div className="truncate text-[12px] text-faint">{sub}</div>}
+          <div className="truncate text-item font-medium">{title}</div>
+          {sub && <div className="truncate text-small text-faint">{sub}</div>}
         </div>
         {onHow && (
-          <button type="button" onClick={onHow} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-[12px] text-muted-foreground hover:bg-accent hover:text-foreground">
+          <button type="button" onClick={onHow} className="flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 text-small text-muted-foreground hover:bg-accent hover:text-foreground">
             <Workflow size={13} /> {p.how}
           </button>
         )}
@@ -80,14 +80,14 @@ export function Peek({
             <span className={cn("h-1 flex-1 overflow-hidden rounded-full bg-muted", !nearLimit(run.step, run.max) && "opacity-0")}>
               <span className="crew-bar block h-full rounded-full bg-[var(--hue)]" style={{ transform: `scaleX(${limitShare(run.step, run.max)})` }} />
             </span>
-            <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(run.step, nearLimit(run.step, run.max) ? run.max : undefined)}</span>
+            <span className="shrink-0 text-small text-faint tabular-nums">{t.crew.step(run.step, nearLimit(run.step, run.max) ? run.max : undefined)}</span>
           </div>
           <dl className="grid grid-cols-2 gap-2 pt-1">
             <Fact k={p.elapsed} v={run.elapsed === undefined ? "—" : p.seconds(run.elapsed)} />
             <Fact k={p.cost} v={run.cost === undefined ? "—" : `$${run.cost.toFixed(2)}`} />
           </dl>
           {run.call && (
-            <div className="flex min-w-0 items-center gap-1.5 border-t pt-2 text-[12px]">
+            <div className="flex min-w-0 items-center gap-1.5 border-t pt-2 text-small">
               <CornerDownRight size={13} className="shrink-0 text-faint" />
               <span className="shrink-0 font-medium">{run.call.system}</span>
               {run.call.what && <span className="truncate text-faint">{run.call.what}</span>}
@@ -108,7 +108,7 @@ export function Peek({
             >
               <div className="flex items-baseline justify-between gap-2">
                 <span className="truncate font-medium">{r.label}</span>
-                <span className="shrink-0 text-[12px] text-faint tabular-nums">{t.crew.step(r.step, nearLimit(r.step, r.max) ? r.max : undefined)}</span>
+                <span className="shrink-0 text-small text-faint tabular-nums">{t.crew.step(r.step, nearLimit(r.step, r.max) ? r.max : undefined)}</span>
               </div>
               <div className="truncate text-muted-foreground">{r.doing}</div>
               <span className={cn("h-1 overflow-hidden rounded-full bg-muted", !nearLimit(r.step, r.max) && "opacity-0")}>
@@ -121,12 +121,12 @@ export function Peek({
 
       {waiting > 0 && (
         <section className="grid gap-2">
-          <div className="text-[12px] font-medium text-warning">{p.waits(waiting)}</div>
+          <div className="text-small font-medium text-warning">{p.waits(waiting)}</div>
           {shown.map((w) => (
             <div key={w.id} className="grid gap-2 rounded-lg border border-warning/30 bg-warning/5 p-3">
               <div className="min-w-0">
                 <div className="truncate font-medium">{w.label}</div>
-                {w.object && <div className="truncate text-[12px] text-faint">{w.object.title}</div>}
+                {w.object && <div className="truncate text-small text-faint">{w.object.title}</div>}
               </div>
               {onDecide && (
                 <Button size="sm" variant="secondary" onClick={() => onDecide(w)}>
@@ -135,7 +135,7 @@ export function Peek({
               )}
             </div>
           ))}
-          {waiting > shown.length && <div className="text-[12px] text-faint">{p.more(waiting - shown.length)}</div>}
+          {waiting > shown.length && <div className="text-small text-faint">{p.more(waiting - shown.length)}</div>}
         </section>
       )}
 
@@ -163,7 +163,7 @@ export function Peek({
 function Fact({ k, v }: { k: string; v: string }) {
   return (
     <div className="min-w-0">
-      <dt className="text-[12px] text-faint">{k}</dt>
+      <dt className="text-small text-faint">{k}</dt>
       <dd className={cn("truncate tabular-nums")}>{v}</dd>
     </div>
   );

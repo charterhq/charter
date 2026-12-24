@@ -153,7 +153,7 @@ export function AgentPage({
   return (
     <main className="flex-1 overflow-y-auto">
       <div className={cn("mx-auto w-full max-w-6xl px-4 py-5 transition-[margin] duration-300 md:px-6 md:py-8", node && "xl:mr-[max(25rem,calc((100%-72rem)/2))] xl:w-[calc(100%-25rem)]")}>
-        <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 text-[13px] text-muted-foreground hover:text-foreground">
+        <button type="button" onClick={onBack} className="mb-4 flex items-center gap-1.5 text-ui text-muted-foreground hover:text-foreground">
           <ArrowLeft size={15} /> {av.title}
         </button>
 
@@ -161,7 +161,7 @@ export function AgentPage({
           <Cube name={agent.name} color={agent.color} state={cube} size={72} className="-my-2 -ml-1" />
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-2">
-              <h1 className="truncate text-xl font-semibold tracking-tight">{agent.alias || agent.name}</h1>
+              <h1 className="truncate text-title font-semibold tracking-tight">{agent.alias || agent.name}</h1>
               <Badge size="sm" tone={STATE_TONE[agent.state]} dot>
                 {av.states[agent.state]}
               </Badge>
@@ -171,7 +171,7 @@ export function AgentPage({
                 </span>
               )}
             </div>
-            <div className="mt-0.5 font-mono text-[12px] text-faint">
+            <div className="mt-0.5 font-mono text-small text-faint">
               {agent.alias ? `${agent.name} · ` : ""}
               {agent.version}
               {platform && (
@@ -181,9 +181,9 @@ export function AgentPage({
                 </span>
               )}
             </div>
-            {agent.description && <p className="mt-2 max-w-3xl text-[14px] text-muted-foreground">{agent.description}</p>}
+            {agent.description && <p className="mt-2 max-w-3xl text-item text-muted-foreground">{agent.description}</p>}
             {stopped && sw && (
-              <p className="mt-2 text-[13px] text-muted-foreground">
+              <p className="mt-2 text-ui text-muted-foreground">
                 {(hold === "paused" ? av.pausedBy : av.stoppedBy)(sw.changed_by ?? "–", "")}
                 {sw.reason ? ` – ${sw.reason}` : ""}
               </p>

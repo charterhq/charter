@@ -1,4 +1,4 @@
-import { formatDateTime, locale } from "@/i18n";
+import { locale } from "@/i18n";
 import type { JournalRun, Step } from "@/lib/journal";
 
 // Formats of the journal screen: money, tokens, durations, times.
@@ -11,8 +11,30 @@ export function money(v: number | null, unknown = false): string {
 
 export function tokens(n: number | null | undefined): string {
   if (!n) return "";
-  return n < 1000 ? String(n) : `${(n / 1000).toFixed(1)}k`;
+  if (n < 1000) return String(n);
+  return n < 999_950 ? `${(n / 1000).toFixed(1)}k` : `${(n / 1e6).toFixed(1)}M`;
 }
+
+// Short forms for a figure in a narrow cell: about three digits and one unit. The whole value goes
+// to the hint beside it.
+export const short = {
+  count(n: number): string {
+    if (n < 10_000) return String(n);
+    const [v, unit] = n < 999_500 ? [n / 1e3, "k"] : n < 999.5e6 ? [n / 1e6, "M"] : [n / 1e9, "B"];
+    return `${v.toFixed(v < 99.95 ? 1 : 0)}${unit}`;
+  },
+  money(v: number): string {
+    if (v < 1) return money(v);
+    if (v < 1000) return `$${v.toFixed(v < 99.995 ? 2 : 0)}`;
+    return v < 10_000 ? `$${(v / 1000).toFixed(1)}k` : `$${short.count(v)}`;
+  },
+  seconds(ms: number): string {
+    const s = ms / 1000;
+    if (s < 1) return `${s.toFixed(2)} s`;
+    const [v, unit] = s < 59.95 ? [s, "s"] : s < 3597 ? [s / 60, "m"] : s < 86_220 ? [s / 3600, "h"] : [s / 86_400, "d"];
+    return `${v.toFixed(v < 9.95 || unit !== "s" ? 1 : 0)} ${unit}`;
+  },
+};
 
 export function seconds(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "–";
@@ -37,10 +59,15 @@ export function runMs(r: JournalRun, now: number): number | null {
   return r.started_at ? Math.max(0, now - Date.parse(r.started_at)) : null;
 }
 
+// 24 hours in every language: a column of a log stays narrow and is compared by eye
+const TIME = { hour: "2-digit", minute: "2-digit", hourCycle: "h23" } as const;
+export const clock = (iso: string) => new Date(iso).toLocaleTimeString(locale(), TIME);
+export const dayClock = (iso: string) => new Date(iso).toLocaleString(locale(), { ...TIME, day: "numeric", month: "short" });
+
 export function when(iso: string): string {
   const d = new Date(iso);
   const today = new Date().toDateString() === d.toDateString();
-  return today ? d.toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit", second: "2-digit" }) : formatDateTime(iso);
+  return today ? d.toLocaleTimeString(locale(), { ...TIME, second: "2-digit" }) : dayClock(iso);
 }
 
 export type Shown = "running" | Exclude<JournalRun["status"], "">;

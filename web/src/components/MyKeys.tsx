@@ -23,8 +23,8 @@ export default function MyKeys() {
   if (!items?.length) return null;
   return (
     <section>
-      <h3 className="mb-1 text-[12px] font-semibold uppercase tracking-wider text-faint">{u.title}</h3>
-      <p className="mb-3 text-[13px] text-faint">{u.intro}</p>
+      <h3 className="mb-1 text-small font-semibold uppercase tracking-wider text-faint">{u.title}</h3>
+      <p className="mb-3 text-ui text-faint">{u.intro}</p>
       <div className="overflow-hidden rounded-xl border">
         <Systems bare links items={items} actions={actions} />
       </div>

@@ -35,7 +35,7 @@ export function OpenSystems({ object, agent, shown, beat }: { object: string; ag
       {rows.length > 0 && (
         <ul aria-label={u.open} className="mx-auto mb-2 w-full max-w-[680px] divide-y rounded-xl border bg-card shadow-panel">
           {rows.map((i) => (
-            <li key={i.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-[13px]">
+            <li key={i.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-ui">
               <Plug size={15} className="shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 flex-1 basis-40">
                 <span className="font-medium">{i.title}</span> <span className="text-muted-foreground">· {u.state[stateOf(i)]}</span>

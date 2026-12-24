@@ -39,7 +39,7 @@ export function Topology({
   return (
     <div className={cn("grid gap-6", topo.object && !narrow ? "lg:grid-cols-[minmax(0,15rem)_minmax(0,1fr)]" : "")}>
       <section>
-        <h3 className="mb-2 text-[12px] font-medium tracking-wide text-faint uppercase">{topo.object ? v.starts : v.scenarios}</h3>
+        <h3 className="mb-2 text-small font-medium tracking-wide text-faint uppercase">{topo.object ? v.starts : v.scenarios}</h3>
         <ul className={cn("grid gap-2", (!topo.object || narrow) && "sm:grid-cols-2", !topo.object && !narrow && "xl:grid-cols-3")}>
           {own.map((s) => (
             <li key={s.name}>
@@ -51,7 +51,7 @@ export function Topology({
 
       {topo.object && (
         <section className="min-w-0">
-          <h3 className="mb-2 text-[12px] font-medium tracking-wide text-faint uppercase">{v.stages}</h3>
+          <h3 className="mb-2 text-small font-medium tracking-wide text-faint uppercase">{v.stages}</h3>
           <ol className="flex flex-col md:flex-row md:items-center">
             {topo.object.stages.map((st, i) => {
               const next = topo.object!.stages[i + 1];
@@ -71,7 +71,7 @@ export function Topology({
             const other = topo.object!.transitions.filter((x) => st.indexOf(x.to) !== st.indexOf(x.from) + 1);
             const title = (id: string) => topo.object!.stages.find((x) => x.id === id)?.title ?? id;
             return other.length > 0 ? (
-              <div className="mt-3 flex flex-wrap items-center gap-2 text-[12px]">
+              <div className="mt-3 flex flex-wrap items-center gap-2 text-small">
                 <span className="text-faint">{v.otherTransitions}</span>
                 {other.map((x) => (
                   <button key={x.scenario} type="button" onClick={() => onScenario?.(x.scenario)} className={cn("rounded-[10px] border bg-card px-2.5 py-1 hover:border-foreground/25", selected === x.scenario && "border-foreground/40")}>
@@ -85,7 +85,7 @@ export function Topology({
           {gone.length > 0 && (
             <div className="mt-3 flex flex-wrap gap-2">
               {gone.map((g) => (
-                <button key={g.id} type="button" onClick={() => onStage?.(g.id)} className="rounded-[10px] border border-dashed px-3 py-1.5 text-[12px] text-faint hover:text-foreground">
+                <button key={g.id} type="button" onClick={() => onStage?.(g.id)} className="rounded-[10px] border border-dashed px-3 py-1.5 text-small text-faint hover:text-foreground">
                   <span className="font-mono">{g.id}</span> · {v.notInVersion} · {g.objects}
                 </button>
               ))}
@@ -93,7 +93,7 @@ export function Topology({
           )}
           {actions.length > 0 && (
             <>
-              <h3 className="mt-6 mb-2 text-[12px] font-medium tracking-wide text-faint uppercase">{v.overObject}</h3>
+              <h3 className="mt-6 mb-2 text-small font-medium tracking-wide text-faint uppercase">{v.overObject}</h3>
               <ul className="grid gap-2 sm:grid-cols-2">
                 {actions.map((s) => (
                   <li key={s.name}>
@@ -125,7 +125,7 @@ function ScenarioNode({ s, live, selected, onClick }: { s: TopoScenario; live?: 
         selected && "border-foreground/40 ring-2 ring-ring/25",
       )}
     >
-      <span className="flex items-center gap-1.5 text-[12px] text-faint">
+      <span className="flex items-center gap-1.5 text-small text-faint">
         {triggers.map((tr, i) => {
           const Icon = TRIGGER_ICON[tr.type] ?? Bot;
           return (
@@ -137,8 +137,8 @@ function ScenarioNode({ s, live, selected, onClick }: { s: TopoScenario; live?: 
           );
         })}
       </span>
-      <span className="truncate text-[14px] font-medium">{s.label || s.name}</span>
-      <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+      <span className="truncate text-item font-medium">{s.label || s.name}</span>
+      <span className="flex items-center gap-2 text-small text-muted-foreground">
         {running ? (
           <span className="flex items-center gap-1 text-info">
             <span className="size-1.5 rounded-full bg-info" /> {v.running(live!.running)}
@@ -170,8 +170,8 @@ function Stage({ title, objects, asleep, onClick }: { title: string; objects: nu
         asleep && "bg-muted/40",
       )}
     >
-      <span className="line-clamp-2 text-[14px] leading-snug font-medium break-words hyphens-auto">{title}</span>
-      <span className="text-[12px] text-muted-foreground tabular-nums">{t.agentPage.objects(objects)}</span>
+      <span className="line-clamp-2 text-item leading-snug font-medium break-words hyphens-auto">{title}</span>
+      <span className="text-small text-muted-foreground tabular-nums">{t.agentPage.objects(objects)}</span>
     </button>
   );
 }
@@ -191,7 +191,7 @@ function Edge({ label, running, waiting, selected, onClick }: { label?: string; 
         <span className="hidden h-px w-14 bg-current md:block" />
         <ArrowRight size={16} className="-ml-2 hidden md:block" />
       </span>
-      <span className={cn("line-clamp-2 max-w-full text-[12px] leading-snug text-muted-foreground group-hover:text-foreground md:text-center", selected && "font-medium text-foreground")}>{label}</span>
+      <span className={cn("line-clamp-2 max-w-full text-small leading-snug text-muted-foreground group-hover:text-foreground md:text-center", selected && "font-medium text-foreground")}>{label}</span>
       {waiting > 0 && (
         <Badge size="sm" tone="warning" dot>
           {waiting} {t.agentsView.waits}

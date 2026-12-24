@@ -52,19 +52,19 @@ export function AiAnswer(p: AiAnswerProps) {
   const chevron = (open: boolean) => <ChevronDown size={14} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />;
   return (
     <article className="min-w-0">
-      {question && <h3 className="mb-3 text-[20px] font-semibold tracking-tight">{question}</h3>}
+      {question && <h3 className="mb-3 text-title font-semibold tracking-tight">{question}</h3>}
       {thought &&
         (reasoning ? (
-          <button type="button" aria-expanded={why} aria-controls={whyId} onClick={() => setWhy(!why)} className="flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+          <button type="button" aria-expanded={why} aria-controls={whyId} onClick={() => setWhy(!why)} className="flex items-center gap-1 text-ui text-muted-foreground transition-colors hover:text-foreground">
             {t.blocks.thoughtFor(thought)}
             {chevron(why)}
           </button>
         ) : (
-          <span className="text-[13px] text-muted-foreground">{t.blocks.thoughtFor(thought)}</span>
+          <span className="text-ui text-muted-foreground">{t.blocks.thoughtFor(thought)}</span>
         ))}
       {reasoning && (
         <Collapse id={whyId} open={why}>
-          <div className="mt-2 space-y-2 border-l pl-3.5 text-[13px] leading-relaxed text-muted-foreground">{reasoning}</div>
+          <div className="mt-2 space-y-2 border-l pl-3.5 text-ui leading-relaxed text-muted-foreground">{reasoning}</div>
         </Collapse>
       )}
       {sources.length > 0 && (
@@ -74,11 +74,11 @@ export function AiAnswer(p: AiAnswerProps) {
             aria-expanded={list}
             aria-controls={listId}
             onClick={() => setList(!list)}
-            className="mt-3 flex items-center gap-2 rounded-full bg-surface px-2.5 py-1.5 text-[13px] text-muted-foreground transition-colors hover:text-foreground"
+            className="mt-3 flex items-center gap-2 rounded-full bg-surface px-2.5 py-1.5 text-ui text-muted-foreground transition-colors hover:text-foreground"
           >
             <span aria-hidden className="flex -space-x-1">
               {sources.slice(0, 4).map((s) => (
-                <span key={s.id} className="grid size-[18px] place-items-center rounded-full border border-surface bg-card text-[10px] font-semibold">
+                <span key={s.id} className="grid size-[18px] place-items-center rounded-full border border-surface bg-card text-micro font-semibold">
                   {s.mark ?? s.site[0]?.toUpperCase()}
                 </span>
               ))}
@@ -100,11 +100,11 @@ export function AiAnswer(p: AiAnswerProps) {
 
       <div
         className={cn(
-          "mt-5 space-y-3 text-[15px] leading-relaxed [overflow-wrap:anywhere]",
-          "[&_h4]:mt-6 [&_h4]:text-[16px] [&_h4]:font-semibold [&_h4]:tracking-tight",
+          "mt-5 space-y-3 text-body leading-relaxed [overflow-wrap:anywhere]",
+          "[&_h4]:mt-6 [&_h4]:text-body [&_h4]:font-semibold [&_h4]:tracking-tight",
           "[&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-6 [&_li]:pl-1 [&_li::marker]:text-muted-foreground",
-          "[&_strong]:font-semibold [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-surface [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-[13px]",
-          "[&_table]:w-full [&_table]:text-[13px] [&_table]:[overflow-wrap:normal] [&_td:first-child]:whitespace-nowrap [&_td]:border-t [&_td]:px-3.5 [&_td]:py-2.5 [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-normal [&_th]:text-muted-foreground [&_td:first-child]:text-muted-foreground",
+          "[&_strong]:font-semibold [&_:not(pre)>code]:rounded [&_:not(pre)>code]:bg-surface [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-ui",
+          "[&_table]:w-full [&_table]:text-ui [&_table]:[overflow-wrap:normal] [&_td:first-child]:whitespace-nowrap [&_td]:border-t [&_td]:px-3.5 [&_td]:py-2.5 [&_th]:px-3.5 [&_th]:py-2.5 [&_th]:text-left [&_th]:font-normal [&_th]:text-muted-foreground [&_td:first-child]:text-muted-foreground",
         )}
       >
         {children}
@@ -130,14 +130,14 @@ export function AiAnswer(p: AiAnswerProps) {
 
       {related.length > 0 && (
         <section className="mt-6">
-          <h4 className="mb-1 text-[13px] font-semibold">{t.blocks.related}</h4>
+          <h4 className="mb-1 text-ui font-semibold">{t.blocks.related}</h4>
           <ul>
             {related.map((q) => (
               <li key={q} className="border-t first:border-t-0">
                 <button
                   type="button"
                   onClick={() => onAsk?.(q)}
-                  className="group flex w-full items-center gap-3 py-2.5 text-left text-[14px] text-muted-foreground transition-colors hover:text-foreground"
+                  className="group flex w-full items-center gap-3 py-2.5 text-left text-item text-muted-foreground transition-colors hover:text-foreground"
                 >
                   <span className="min-w-0 flex-1">{q}</span>
                   <ArrowUpRight size={15} aria-hidden className="shrink-0 text-faint transition-transform duration-200 group-hover:-translate-y-0.5 group-hover:translate-x-0.5" />
@@ -152,13 +152,13 @@ export function AiAnswer(p: AiAnswerProps) {
 }
 
 
-const badge = "grid size-[18px] shrink-0 place-items-center rounded-full bg-surface text-[10px] tabular-nums text-muted-foreground";
+const badge = "grid size-[18px] shrink-0 place-items-center rounded-full bg-surface text-micro tabular-nums text-muted-foreground";
 
 function SourceCard({ source: s, n }: { source: AnswerSource; n: number }) {
   const t = useT();
   const inner = (
     <>
-      <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+      <span className="flex items-center gap-2 text-small text-muted-foreground">
         <span aria-hidden className="grid size-4 shrink-0 place-items-center">
           {s.mark ?? s.site[0]?.toUpperCase()}
         </span>
@@ -167,7 +167,7 @@ function SourceCard({ source: s, n }: { source: AnswerSource; n: number }) {
           {n}
         </span>
       </span>
-      <span className="mt-1 block truncate text-[13px] text-foreground">{s.title}</span>
+      <span className="mt-1 block truncate text-ui text-foreground">{s.title}</span>
     </>
   );
   const box = "block rounded-lg border bg-card px-3 py-2.5 transition-colors";
@@ -212,9 +212,9 @@ export function Cite({ n, source }: { n: number; source: AnswerSource }) {
             side="bottom"
             sideOffset={8}
             collisionPadding={12}
-            className="z-[90] w-72 rounded-xl border bg-card p-3.5 text-[13px] shadow-[var(--elevation-raised)] data-[state=closed]:animate-[fade-out_.1s_ease-in_forwards] data-[state=delayed-open]:animate-[pop-in_.15s_cubic-bezier(.16,1,.3,1)] data-[state=instant-open]:animate-[fade-in_.1s_ease-out]"
+            className="z-[90] w-72 rounded-xl border bg-card p-3.5 text-ui shadow-[var(--elevation-raised)] data-[state=closed]:animate-[fade-out_.1s_ease-in_forwards] data-[state=delayed-open]:animate-[pop-in_.15s_cubic-bezier(.16,1,.3,1)] data-[state=instant-open]:animate-[fade-in_.1s_ease-out]"
           >
-            <span className="flex items-center gap-2 text-[12px] text-muted-foreground">
+            <span className="flex items-center gap-2 text-small text-muted-foreground">
               <span aria-hidden className="grid size-4 shrink-0 place-items-center">
                 {source.mark ?? source.site[0]?.toUpperCase()}
               </span>
@@ -223,7 +223,7 @@ export function Cite({ n, source }: { n: number; source: AnswerSource }) {
             </span>
             <span className="mt-1.5 block font-semibold text-foreground">{source.title}</span>
             {source.snippet != null && <span className="mt-1 block text-muted-foreground">{source.snippet}</span>}
-            <span className="mt-2 flex items-center gap-1.5 text-[12px] text-faint">
+            <span className="mt-2 flex items-center gap-1.5 text-small text-faint">
               {source.site}
               {source.date && (
                 <>
@@ -253,12 +253,12 @@ export function AnswerCode({ file, lang, code }: { file?: string; lang?: string;
   const t = useT();
   return (
     <div className="overflow-hidden rounded-xl border bg-card [contain:inline-size]">
-      <div className="flex min-h-10 items-center gap-2 border-b pl-3.5 pr-1.5 text-[12px]">
+      <div className="flex min-h-10 items-center gap-2 border-b pl-3.5 pr-1.5 text-small">
         {file && <span className="font-mono text-foreground">{file}</span>}
         {lang && <span className="text-faint">{lang}</span>}
         <CopyButton text={code} label={t.blocks.codeCopy} small className="ml-auto" />
       </div>
-      <pre className="overflow-x-auto px-3.5 py-3 font-mono text-[12.5px] leading-6 text-foreground">
+      <pre className="overflow-x-auto px-3.5 py-3 font-mono text-small leading-6 text-foreground">
         <code>{code}</code>
       </pre>
     </div>

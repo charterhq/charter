@@ -79,13 +79,13 @@ export function LinkCard({ items, fresh, onDone }: { items: ReadItem[]; fresh: b
           return (
             <li key={`${i.url}:${n}`} className="flex items-start gap-3 px-4 py-3">
               <Icon size={16} className="mt-0.5 shrink-0 text-muted-foreground" aria-hidden />
-              <div className="min-w-0 flex-1 text-[13px]">
+              <div className="min-w-0 flex-1 text-ui">
                 {isWeb(i.url) ? (
-                  <a href={i.url} target="_blank" rel="noreferrer noopener" className="block truncate text-[14px] font-medium hover:underline">
+                  <a href={i.url} target="_blank" rel="noreferrer noopener" className="block truncate text-item font-medium hover:underline">
                     {i.title || short(i.url)}
                   </a>
                 ) : (
-                  <span className="block truncate text-[14px] font-medium">{i.title || i.url}</span>
+                  <span className="block truncate text-item font-medium">{i.title || i.url}</span>
                 )}
                 <p className="mt-0.5 text-muted-foreground [overflow-wrap:anywhere]">
                   {isRead(i)
@@ -115,7 +115,7 @@ function Key({ name, fresh, onDone }: { name: string; fresh: boolean; onDone?: (
   const actions = useMemo(() => linkActionsOf(refresh), [refresh]);
   if (!data)
     return (
-      <p className="flex min-h-[62px] items-center border-t px-4 text-[13px] text-muted-foreground" aria-busy={!error}>
+      <p className="flex min-h-[62px] items-center border-t px-4 text-ui text-muted-foreground" aria-busy={!error}>
         {error ? u.failed : ""}
       </p>
     );
@@ -123,7 +123,7 @@ function Key({ name, fresh, onDone }: { name: string; fresh: boolean; onDone?: (
     <div className="border-t">
       <Systems bare links items={[data]} actions={actions} />
       {stateOf(data) === "ok" && fresh && onDone && (
-        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-[13px]">
+        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-ui">
           <span className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-muted-foreground">
             <Check size={15} className="shrink-0 text-success" aria-hidden />
             {u.ready}

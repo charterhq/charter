@@ -156,9 +156,9 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   });
   const box = (
     <div className="mx-auto w-full max-w-[680px]">
-      <p className="mb-2 flex h-[22px] min-w-0 items-center gap-2 px-1 text-[13px] text-faint">{who}</p>
+      <p className="mb-2 flex h-[22px] min-w-0 items-center gap-2 px-1 text-ui text-faint">{who}</p>
       <Composer room={room} att={att} suggestions={suggestions} closed={closed} tools={tools} />
-      <p className="mt-2 text-center text-[12px] text-faint">{t.ws.aiNote}</p>
+      <p className="mt-2 text-center text-small text-faint">{t.ws.aiNote}</p>
     </div>
   );
   return (
@@ -175,7 +175,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                       <MessagePrimitive.Root className={cn("ws-msg flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
                         <SentAttachments objectId={d.id} />
                         {message.content.some((p) => p.type === "text" && p.text) && (
-                          <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-[14.5px] leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                          <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
                             <MessagePrimitive.Parts />
                           </div>
                         )}
@@ -235,7 +235,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
           case "indicator":
             return <Thinking run={run} asked={asked} />;
           case "text":
-            return part.text ? <div className="text-[14.5px] leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] [.ws-calls+&]:mt-3">{part.text}</div> : <></>;
+            return part.text ? <div className="text-body leading-[1.6] whitespace-pre-wrap [overflow-wrap:anywhere] [.ws-calls+&]:mt-3">{part.text}</div> : <></>;
           case "group-reasoning":
             return <Thought running={part.status.type === "running"}>{children}</Thought>;
           case "reasoning":
@@ -282,7 +282,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
 function Unsaved({ problem }: { problem: string }) {
   const u = useT().unsaved;
   return (
-    <div role="status" className="my-3 rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-[13px]">
+    <div role="status" className="my-3 rounded-xl border border-warning/40 bg-warning/5 px-4 py-3 text-ui">
       <p className="flex items-start gap-2 font-medium">
         <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
         {u.title}
@@ -291,7 +291,7 @@ function Unsaved({ problem }: { problem: string }) {
       {problem && (
         <details className="mt-2 text-muted-foreground">
           <summary className="cursor-pointer">{u.details}</summary>
-          <p className="mt-1 whitespace-pre-wrap font-mono text-[12px] [overflow-wrap:anywhere]">{problem}</p>
+          <p className="mt-1 whitespace-pre-wrap font-mono text-small [overflow-wrap:anywhere]">{problem}</p>
         </details>
       )}
     </div>
@@ -301,9 +301,9 @@ function Unsaved({ problem }: { problem: string }) {
 // Failure is why an answer did not come, in the words of the core: folded, it is of no use to most people.
 function Failure({ status, error }: { status: string; error?: string }) {
   return (
-    <details className="mt-1.5 text-[13px] text-muted-foreground">
+    <details className="mt-1.5 text-ui text-muted-foreground">
       <summary className="w-fit cursor-pointer hover:text-foreground">{useT().unsaved.details}</summary>
-      <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[12px] [overflow-wrap:anywhere]">{error ? `${status}: ${error}` : status}</p>
+      <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-small [overflow-wrap:anywhere]">{error ? `${status}: ${error}` : status}</p>
     </details>
   );
 }
@@ -335,12 +335,12 @@ function Thought({ running, children }: { running: boolean; children: ReactNode 
   const id = useId();
   return (
     <div className="mb-2 [&:not(:first-child)]:mt-3">
-      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-[13px] text-muted-foreground transition-colors hover:text-foreground">
+      <button type="button" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)} className="flex items-center gap-1 text-ui text-muted-foreground transition-colors hover:text-foreground">
         <Shimmer active={running}>{running ? t.chat.thinking : t.chat.thoughts}</Shimmer>
         <ChevronDown size={14} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
       </button>
       <Collapse id={id} open={open}>
-        <div className="mt-2 space-y-2 border-l pl-3.5 text-[13px] leading-relaxed text-muted-foreground">{children}</div>
+        <div className="mt-2 space-y-2 border-l pl-3.5 text-ui leading-relaxed text-muted-foreground">{children}</div>
       </Collapse>
     </div>
   );
@@ -373,9 +373,9 @@ function Thinking({ run, asked }: { run?: RoomRun; asked?: Message }) {
   const secs = Math.max(0, Math.floor((now - start) / 1000));
   const waiting = run?.phase === "waiting";
   return (
-    <div className="text-[14.5px]" role="status">
+    <div className="text-body" role="status">
       <Shimmer active={!waiting}>{waiting ? t.chat.waitingForPerson : t.chat.thinking}</Shimmer>
-      {secs >= 3 && <span className="ml-2 text-[13px] tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
+      {secs >= 3 && <span className="ml-2 text-ui tabular-nums text-faint">{t.chat.thinkingFor(secs)}</span>}
     </div>
   );
 }
@@ -501,7 +501,7 @@ function AnswerRating({ roomId, last }: { roomId: string; last: Set<number> }) {
     <div className="mt-2 -ml-1.5 flex items-center gap-0.5">
       <Feedback value={meta.rating} onChange={(v) => void rate(roomId, seq, v)} />
       {fixes && (
-        <button type="button" disabled={busy} onClick={() => void fix()} title={t.ws.fix.hint} className="flex h-8 items-center gap-1.5 rounded-md px-2 text-[13px] text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:pointer-events-none">
+        <button type="button" disabled={busy} onClick={() => void fix()} title={t.ws.fix.hint} className="flex h-8 items-center gap-1.5 rounded-md px-2 text-ui text-muted-foreground transition-colors hover:bg-surface hover:text-foreground disabled:pointer-events-none">
           {busy ? <LoaderCircle size={14} aria-hidden className="animate-spin" /> : <Wrench size={14} aria-hidden />} {t.ws.fix.action}
         </button>
       )}

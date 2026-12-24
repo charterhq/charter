@@ -1,7 +1,8 @@
 @import "tailwindcss";
-@import "@fontsource-variable/inter";
-@import "@fontsource-variable/geist";
-@import "@fontsource-variable/geist-mono";
+@import "@fontsource-variable/ibm-plex-sans";
+@import "@fontsource/ibm-plex-mono/400.css";
+@import "@fontsource/ibm-plex-mono/500.css";
+@import "@fontsource/ibm-plex-mono/600.css";
 @import "./components/arc/tokens.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
@@ -134,10 +135,26 @@
   --elevation-thumb: 0 0 0 0.5px oklch(0% 0 0 / 0.3), 0 1px 2px oklch(0% 0 0 / 0.35), 0 2px 6px oklch(0% 0 0 / 0.2);
 }
 
+/*
+ * The type scale: every text of the UI takes one of these by its role, not a size in px. A new name
+ * goes to lib/utils.ts too, or cn() takes it for a color.
+ */
+@theme static {
+  --text-micro: 0.6875rem; /* 11: axes of a chart, letters in a badge */
+  --text-caption: 0.75rem; /* 12: counters, keys, labels over a value */
+  --text-small: 0.8125rem; /* 13: hints, metadata, code in a panel */
+  --text-ui: 0.875rem; /* 14: controls, menus, tables */
+  --text-item: 0.9375rem; /* 15: the name of a row or a card, navigation */
+  --text-body: 1rem; /* 16: what is read – the chat, a lesson, an answer */
+  --text-heading: 1.125rem; /* 18: a section, a figure */
+  --text-title: 1.25rem; /* 20: a page */
+  --text-title--line-height: 1.4;
+  --text-headline: 1.5rem; /* 24: an empty screen */
+}
+
 @theme inline {
-  --font-sans: "Inter Variable", system-ui, sans-serif;
-  --font-display: "Geist Variable", "Inter Variable", system-ui, sans-serif;
-  --font-mono: "Geist Mono Variable", ui-monospace, monospace;
+  --font-sans: "IBM Plex Sans Variable", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
   --color-background: var(--background);
   --color-foreground: var(--foreground);
@@ -273,17 +290,14 @@
     background: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
-    font-size: 15px;
+    font-size: var(--text-body);
     line-height: 1.55;
-    letter-spacing: -0.01em;
     -webkit-font-smoothing: antialiased;
-    font-feature-settings: "cv11", "ss01";
   }
   h1,
   h2,
   h3 {
-    font-family: var(--font-display);
-    letter-spacing: -0.02em;
+    letter-spacing: -0.01em;
   }
 }
 

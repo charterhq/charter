@@ -58,7 +58,7 @@ export default function Scene({ onClose }: { onClose: () => void }) {
 
   return (
         <div className="learn flex min-h-full flex-col">
-          <button type="button" onClick={onClose} className="mx-auto flex w-full max-w-[1120px] items-center gap-1.5 px-4 pb-1 pt-4 text-[13px] text-muted-foreground hover:text-foreground sm:px-6">
+          <button type="button" onClick={onClose} className="mx-auto flex w-full max-w-[1120px] items-center gap-1.5 px-4 pb-1 pt-4 text-ui text-muted-foreground hover:text-foreground sm:px-6">
             <ArrowLeft size={14} aria-hidden /> {c.lesson}
           </button>
 
@@ -66,8 +66,8 @@ export default function Scene({ onClose }: { onClose: () => void }) {
             <div aria-live="polite" className="learn-head">
               <AnimatePresence mode="wait" initial={false}>
                 <m.div key={`${step}${lang}`} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6, transition: { duration: 0.14 } }} transition={{ duration: 0.5, ease: OUT }}>
-                  <h1 className="font-display text-[30px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[44px]">{s.title}</h1>
-                  <p className="mt-3 max-w-[680px] text-pretty text-[15px] leading-relaxed text-muted-foreground sm:text-[17px]">{s.text}</p>
+                  <h1 className="text-[30px] font-medium leading-[1.08] tracking-[-0.035em] sm:text-[44px]">{s.title}</h1>
+                  <p className="mt-3 max-w-[680px] text-pretty text-body leading-relaxed text-muted-foreground sm:text-heading">{s.text}</p>
                 </m.div>
               </AnimatePresence>
             </div>
@@ -500,20 +500,20 @@ function Stage({ step, done, onDone, c }: { step: number; done: boolean; onDone:
                 : [{ id: "page", text: c.fns.page }];
           const body = (
             <>
-              <span className="flex items-center gap-2 text-[14px] font-medium">
+              <span className="flex items-center gap-2 text-item font-medium">
                 <Icon size={16} className="text-muted-foreground" aria-hidden /> {c.systems[k]}
               </span>
               {k === "tracker" ? (
                 <span className="learn-ticket" data-hot={hot !== undefined || undefined}>
                   <i className="size-1.5 shrink-0 rounded-full bg-destructive" />
-                  <span className="font-mono text-[12px]">OPS-311</span>
+                  <span className="font-mono text-small">OPS-311</span>
                   <span className="min-w-0 truncate">{c.ticket}</span>
-                  <span className={cn("learn-who ml-auto shrink-0 text-[12px]", step === 4 && answer === "yes" ? "font-medium text-success" : "text-faint")}>
+                  <span className={cn("learn-who ml-auto shrink-0 text-small", step === 4 && answer === "yes" ? "font-medium text-success" : "text-faint")}>
                     {step === 4 && answer === "yes" ? c.assignee : c.nobody}
                   </span>
                 </span>
               ) : (
-                <span className="mt-1 block text-[13px] text-muted-foreground">{c.inside[k]}</span>
+                <span className="mt-1 block text-ui text-muted-foreground">{c.inside[k]}</span>
               )}
               <span className="learn-fns" data-open={installed || undefined} style={{ transitionDelay: installed ? `${i * 110}ms` : "0ms" }}>
                 <span>
@@ -665,7 +665,7 @@ function KeyChip({ label, hint, target, drop, onOpen }: { label: string; hint: s
       >
         <KeyRound size={16} aria-hidden /> {label}
       </m.button>
-      <p className="text-[13px] text-faint">{hint}</p>
+      <p className="text-ui text-faint">{hint}</p>
     </>
   );
 }
@@ -712,15 +712,15 @@ function Landing({ c, ref }: { c: Copy; ref?: React.Ref<HTMLDivElement> }) {
           const Icon = icons[i];
           return (
             <m.li key={n.title} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5, ease: OUT, delay: 0.55 + i * 0.12 }}>
-              <h2 className="flex items-center gap-2 text-[14px] font-medium">
+              <h2 className="flex items-center gap-2 text-item font-medium">
                 <Icon size={15} className="text-[var(--tone-sky)]" aria-hidden /> {n.title}
               </h2>
-              <p className="mt-1 text-[13.5px] leading-relaxed text-muted-foreground">{n.text}</p>
+              <p className="mt-1 text-ui leading-relaxed text-muted-foreground">{n.text}</p>
             </m.li>
           );
         })}
       </ul>
-      <p className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-5 text-[13.5px]">
+      <p className="mt-10 flex flex-wrap items-center gap-x-5 gap-y-2 border-t pt-5 text-ui">
         <span className="text-faint">{c.deeper}</span>
         {c.links.map((l) => (
           <a key={l.href} href={l.href} target="_blank" rel="noreferrer" className="underline decoration-[var(--border-strong)] underline-offset-4 hover:decoration-current">
