@@ -98,7 +98,7 @@ func TestModelFamilies(t *testing.T) {
 			for k, v := range c.env {
 				t.Setenv(k, v)
 			}
-			set, _, err := Drivers(slog.New(&logLines{}), nil)
+			set, _, err := Drivers(slog.New(&logLines{}), nil, 20)
 			if c.err != "" {
 				if err == nil || !strings.Contains(err.Error(), c.err) {
 					t.Fatalf("err %v, want %q", err, c.err)
@@ -137,7 +137,7 @@ func TestDefaultModel(t *testing.T) {
 		t.Setenv("CHARTER_MODEL_KEY", "k")
 		t.Setenv("CHARTER_MODEL", "m")
 		t.Setenv("CHARTER_MODEL_CLASSES", c.classes)
-		set, _, err := Drivers(slog.New(&logLines{}), nil)
+		set, _, err := Drivers(slog.New(&logLines{}), nil, 20)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -160,7 +160,7 @@ func TestOldSettings(t *testing.T) {
 	t.Setenv("CHARTER_BIFROST_KEY", "k")
 	t.Setenv("CHARTER_MODEL_CLASSES", `{"fast":"a","balanced":"b"}`)
 	t.Setenv("CHARTER_CH_URL", "http://ch:8123")
-	set, journal, err := Drivers(slog.New(&logLines{}), nil)
+	set, journal, err := Drivers(slog.New(&logLines{}), nil, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -178,7 +178,7 @@ func TestOldSettings(t *testing.T) {
 func TestDriversOff(t *testing.T) {
 	clearDrivers(t)
 	logs := &logLines{}
-	set, journal, err := Drivers(slog.New(logs), nil)
+	set, journal, err := Drivers(slog.New(logs), nil, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -289,6 +289,24 @@ func TestStepTimeout(t *testing.T) {
 	}
 }
 
+func TestWorkers(t *testing.T) {
+	for _, c := range []struct {
+		env  string
+		want int
+		err  bool
+	}{{"", 20, false}, {"1", 1, false}, {" 100 ", 100, false}, {"500", 500, false},
+		{"0", 0, true}, {"-1", 0, true}, {"501", 0, true}, {"x", 0, true}} {
+		t.Setenv("CHARTER_WORKERS", c.env)
+		got, err := Workers(20, 500)
+		if (err != nil) != c.err || got != c.want {
+			t.Errorf("%q: %d %v", c.env, got, err)
+		}
+		if err != nil && !strings.Contains(err.Error(), "CHARTER_WORKERS must be a number from 1 to 500") {
+			t.Errorf("%q does not say what is allowed: %v", c.env, err)
+		}
+	}
+}
+
 // The idle limit of the installation reaches the model driver; a bad idle or step limit stops the start.
 func TestModelIdleTimeout(t *testing.T) {
 	for _, c := range []struct {
@@ -309,7 +327,7 @@ func TestModelIdleTimeout(t *testing.T) {
 	t.Setenv("CHARTER_MODEL_KEY", "k")
 	t.Setenv("CHARTER_MODEL", "m")
 	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "90s")
-	m, err := modelDriver(nil)
+	m, err := modelDriver(nil, 20)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -318,12 +336,12 @@ func TestModelIdleTimeout(t *testing.T) {
 		t.Fatalf("model driver %T, want a 90s idle limit", m)
 	}
 	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "5s")
-	if _, err := modelDriver(nil); err == nil || !strings.Contains(err.Error(), "CHARTER_MODEL_IDLE_TIMEOUT") {
+	if _, err := modelDriver(nil, 20); err == nil || !strings.Contains(err.Error(), "CHARTER_MODEL_IDLE_TIMEOUT") {
 		t.Fatalf("a bad idle limit must stop the start: %v", err)
 	}
 	t.Setenv("CHARTER_MODEL_IDLE_TIMEOUT", "")
 	t.Setenv("CHARTER_STEP_TIMEOUT", "5s")
-	if _, err := modelDriver(nil); err == nil || !strings.Contains(err.Error(), "CHARTER_STEP_TIMEOUT") {
+	if _, err := modelDriver(nil, 20); err == nil || !strings.Contains(err.Error(), "CHARTER_STEP_TIMEOUT") {
 		t.Fatalf("a bad step timeout must stop the start: %v", err)
 	}
 }

@@ -38,10 +38,25 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | `CHARTER_LEARN_MEDIA` | `https://media.charterhq.io/learn` | where browsers take the films of the lessons from: an address or a path on the host of the core. `off` leaves the lessons as texts, and browsers ask no other host for them |
 | `CHARTER_API_TOKENS` | none | `name:token` pairs, separated by commas or lines. A token has at least 16 characters |
 | `CHARTER_STEP_TIMEOUT` | `10m` | how long one step of a run may take, `1m` to `2h` |
+| `CHARTER_WORKERS` | `20` | how many steps of runs one core does at once, `1` to `500`: [Steps at once](#steps-at-once) |
 | `CHARTER_SCHEDULE_TZ` | UTC | the time zone of schedules without `CRON_TZ` |
 | `CHARTER_BUILDER` | none | `<agent>/<connection>`: the agent that writes agents |
 
 `CHARTER_STEP_TIMEOUT` covers the job of the step and, a minute less, a tool call (`call_timeout` of a server). Another core picks up the step of a core that died after that time plus 5 minutes.
+
+### Steps at once
+
+A step waits for the model most of its time, and it holds its place while it waits. When every place is taken, new runs wait in the queue. Raise `CHARTER_WORKERS` if that happens while the core and the database have little to do.
+
+| `CHARTER_WORKERS` | Memory of the core | Connections to PostgreSQL |
+|---|---|---|
+| `20` | 60 MB | 25 |
+| `100` | 100 MB | 40 |
+| `500` | 290 MB | 80 |
+
+These are the peaks of one measurement with events of 30 KB and answers of 8 KB. Large files and long conversations take more memory, so leave room for them.
+
+The number of connections grows with the setting. `pool_max_conns` in `CHARTER_DATABASE_URL` sets the main pool by hand. During an update two cores are connected, so `max_connections` of the server has to fit both. The provider of the model has limits of its own: with more steps at once it may refuse some calls.
 
 ## ClickHouse
 

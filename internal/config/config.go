@@ -90,6 +90,19 @@ func StepTimeout() (time.Duration, error) {
 	return d, nil
 }
 
+// Workers reads CHARTER_WORKERS: how many steps of runs the core does at once. Unset means def.
+func Workers(def, most int) (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_WORKERS"))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > most {
+		return 0, fmt.Errorf("CHARTER_WORKERS must be a number from 1 to %d, got %q", most, v)
+	}
+	return n, nil
+}
+
 // Drain reads how a core stops: CHARTER_DRAIN_TIMEOUT is how long it waits for the work it has begun before another
 // core takes it (the limit of a step when unset, 0 – not at all), CHARTER_DRAIN_NOTICE the least time from the signal
 // to the end of HTTP, for a proxy to see that the core is leaving (0 when unset).
@@ -213,11 +226,11 @@ func MMBots() (map[string]string, error) {
 // Drivers builds the driver set without the tools port: the core builds that over the registry of
 // integrations. A driver whose settings are missing is left out with one warning: a model driver that
 // fails every call with the missing settings, no channels, no journal store besides Postgres.
-func Drivers(log *slog.Logger, mask func(string) string) (driver.Set, *clickhouse.Journal, error) {
+func Drivers(log *slog.Logger, mask func(string) string, workers int) (driver.Set, *clickhouse.Journal, error) {
 	var set driver.Set
 	var journal *clickhouse.Journal
 
-	model, err := modelDriver(mask)
+	model, err := modelDriver(mask, workers)
 	if err != nil {
 		return set, nil, err
 	}
@@ -279,7 +292,7 @@ var (
 
 // modelDriver builds the model driver from one family of settings. Settings of both families stop the
 // start; without a URL or key the driver fails every step and names what is missing.
-func modelDriver(mask func(string) string) (driver.ModelStep, error) {
+func modelDriver(mask func(string) string, workers int) (driver.ModelStep, error) {
 	set := func(names []string) (vals []string, has bool, missing []string) {
 		for _, n := range names {
 			v := Env(n)
@@ -335,7 +348,7 @@ func modelDriver(mask func(string) string) (driver.ModelStep, error) {
 		}
 	}
 	return bifrost.New(bifrost.Config{URL: vals[0], Key: vals[1], Direct: isDirect, Classes: classes, Default: def,
-		Params: params, Prices: prices, Mask: mask, IdleTimeout: idle}), nil
+		Params: params, Prices: prices, Mask: mask, IdleTimeout: idle, Parallel: workers}), nil
 }
 
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a

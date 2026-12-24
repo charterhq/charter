@@ -82,9 +82,18 @@ type Config struct {
 	ID string
 }
 
-// DefaultWorkers is how many steps run at once by default; the main pool of the database is sized
-// for them.
-const DefaultWorkers = 20
+// DefaultWorkers is how many steps run at once by default, MaxWorkers the most an installation may set
+// (CHARTER_WORKERS).
+const (
+	DefaultWorkers = 20
+	MaxWorkers     = 500
+)
+
+// PoolSize is how many connections the main pool of the database needs for workers steps at once. A step
+// holds none while the model answers, so past the default one connection serves ten more steps.
+func PoolSize(workers int) int {
+	return DefaultWorkers + 6 + max(0, workers-DefaultWorkers+9)/10
+}
 
 // queueConns is the size of the pool of River: fetching, completing and the leader, not the steps.
 const queueConns = 4

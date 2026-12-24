@@ -85,7 +85,14 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 	endless := context.AfterFunc(sigs.first, end)
 
 	// the workers and the API share the pool; package scripts listen on one more connection
-	pool, err := db.Open(ctx, url, run.DefaultWorkers+6)
+	workers := run.DefaultWorkers
+	if args[0] == "serve" {
+		var err error
+		if workers, err = config.Workers(run.DefaultWorkers, run.MaxWorkers); err != nil {
+			return err
+		}
+	}
+	pool, err := db.Open(ctx, url, run.PoolSize(workers))
 	if err != nil {
 		return err
 	}
@@ -211,7 +218,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		go points.Orgs().Run(ctx)
-		drv, store, err := config.Drivers(log, masker.String)
+		drv, store, err := config.Drivers(log, masker.String, workers)
 		if err != nil {
 			return err
 		}
@@ -308,7 +315,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		readsLinks := func(agent string) bool { return live.Snapshot().ReadsLinks(agent, builder) }
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
 		pub.ReadsLinks = readsLinks
-		eng, err := run.New(pool, drv, run.Config{ID: id, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		eng, err := run.New(pool, drv, run.Config{ID: id, Workers: workers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {
@@ -409,7 +416,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		apiSrv.Leaving = core.Why
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
 		gate.Open(apiSrv.Handler())
-		log.Info("agentd started", "listen", listen, "core", id, "drain_timeout", drain.String(),
+		log.Info("agentd started", "listen", listen, "core", id, "workers", workers, "database_connections", pool.Config().MaxConns, "drain_timeout", drain.String(),
 			"stop_grace_period_at_least", (notice + drain + lastCall(live.Snapshot(), script)).String())
 		select {
 		case <-sigs.first.Done():

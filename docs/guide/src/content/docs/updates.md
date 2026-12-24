@@ -51,7 +51,7 @@ spec:
           livenessProbe: {httpGet: {path: /healthz, port: 8080}}
 ```
 
-Two cores take twice the connections to PostgreSQL: up to 35 each. The default limit of the server is 100.
+Two cores take twice the connections to PostgreSQL: up to 35 each with the default [`CHARTER_WORKERS`](/settings/#steps-at-once). The default limit of the server is 100.
 
 ## Without a proxy
 

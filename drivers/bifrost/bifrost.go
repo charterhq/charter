@@ -36,6 +36,8 @@ type Config struct {
 	// marked CostUnknown.
 	Prices map[string]Price
 	HTTP   *http.Client
+	// Parallel is how many calls go at once; it sizes the connections kept open when HTTP is not given.
+	Parallel int
 	// IdleTimeout bounds how long a streamed answer may go without a data part; zero means 120 seconds.
 	// The step's context bounds the whole call.
 	IdleTimeout time.Duration
@@ -102,7 +104,11 @@ func New(cfg Config) *Model {
 	}
 	if cfg.HTTP == nil {
 		// no whole-request timeout: a long answer streams for as long as parts keep coming
-		cfg.HTTP = &http.Client{}
+		// every step may ask the model at once, all at one address: their connections are kept for the next ask
+		t := http.DefaultTransport.(*http.Transport).Clone()
+		t.MaxIdleConnsPerHost = max(cfg.Parallel, http.DefaultMaxIdleConnsPerHost)
+		t.MaxIdleConns = max(cfg.Parallel, t.MaxIdleConns)
+		cfg.HTTP = &http.Client{Transport: t}
 	}
 	cfg.URL = strings.TrimRight(cfg.URL, "/")
 	return &Model{cfg: cfg}
