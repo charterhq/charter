@@ -622,3 +622,45 @@ func TestSettingsGrantOnSeen(t *testing.T) {
 		t.Errorf("the connection is %s", m)
 	}
 }
+
+// A channel is given by a link or a name; whatever keeps it from being found the answer is the same to the byte,
+// so nobody learns of a closed channel. A person proves their direct messages once.
+func TestSettingsFindChannel(t *testing.T) {
+	e := newSettings(t)
+	e.apply(t, triageFiles(t, "1.0.0", nil), "api", true)
+	const channels = "/v1/agents/ticket-triage/channels"
+	ask := func(b *browser, ch string) (int, map[string]any) {
+		return b.do(t, "POST", channels, map[string]string{"channel": ch}, true)
+	}
+	if code, out := ask(e.jane, "#team"); code != http.StatusAccepted || out["channel"] != "team" || out["title"] != "Name of team" {
+		t.Fatalf("by its name: %d %v", code, out)
+	}
+	if code, out := ask(e.jane, "#twins"); code != http.StatusConflict || out["code"] != "channel_ambiguous" {
+		t.Errorf("two of the name: %d %v", code, out)
+	}
+	missing, none := ask(e.jane, "#missing")
+	if missing != http.StatusNotFound || none["code"] != "channel_not_found" || none["bot"] != "charter" {
+		t.Fatalf("not there: %d %v", missing, none)
+	}
+	// a token stands for no person: a closed channel is not there for it, though its owner is in one
+	if code, out := call(t, e.env, "POST", channels, "cli-token", map[string]string{"channel": "#closed"}); code != missing || fmt.Sprint(out) != fmt.Sprint(none) {
+		t.Errorf("a closed channel for a token: %d %v", code, out)
+	}
+	if code, out := ask(e.jane, "#closed"); code != http.StatusAccepted || out["title"] != "Name of closed" {
+		t.Errorf("a closed channel for who is in it: %d %v", code, out)
+	}
+
+	code, out := ask(e.jane, "@me")
+	if code != http.StatusAccepted || out["title"] == "" {
+		t.Fatalf("the first time: %d %v", code, out)
+	}
+	dm := fmt.Sprint(out["channel"])
+	m, _ := e.ch.LastPost()
+	if code, out := e.jane.do(t, "POST", channels+"/confirm", map[string]string{"channel": dm, "code": sixDigits.FindString(m.Text)}, true); code != http.StatusOK {
+		t.Fatalf("confirm: %d %v", code, out)
+	}
+	posts := e.ch.PostCount()
+	if code, out := ask(e.jane, "@me"); code != http.StatusOK || out["confirmed"] != true || out["channel"] != dm || e.ch.PostCount() != posts {
+		t.Errorf("proved already: %d %v, %d messages", code, out, e.ch.PostCount()-posts)
+	}
+}

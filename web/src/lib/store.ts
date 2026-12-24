@@ -120,6 +120,8 @@ export type Draft = {
   waits: Wait[];
   // A transition asked for and not yet waiting: the run is preparing its parameters.
   moving?: string;
+  // the publication asked for takes the place of the one that waits: its card stays where it is
+  replacing?: boolean;
   // The latest preparation of a transition, and one asked for that the core has not answered yet.
   preparation?: Preparation;
   preparing?: string;
@@ -192,6 +194,7 @@ const empty: Draft = {
   schema: undefined,
   work: undefined,
   moving: undefined,
+  replacing: undefined,
   lastFilled: undefined,
   focus: undefined,
   words: undefined,
@@ -948,12 +951,16 @@ export async function editField(field: BriefField, value: unknown) {
 
 // startTransition asks the core to move the object on: the run prepares the parameters, people
 // confirm them when the wait opens.
-export async function startTransition(to: string) {
-  draft.set({ moving: to });
+// places: where the answers of a new agent go while it is in shadow; asked for again with others, the core puts a new
+// confirmation in the place of the open one. true – it is asked for.
+export async function startTransition(to: string, places?: Record<string, string>): Promise<boolean> {
+  draft.set((s) => ({ moving: to, replacing: s.waits.some((w) => w.to === to) }));
   try {
-    await api("POST", `/objects/${state.id}/transitions`, { to, rev: state.rev });
+    await api("POST", `/objects/${state.id}/transitions`, { to, rev: state.rev, places });
+    return true;
   } catch (e) {
     draft.set({ moving: undefined, notice: e instanceof Error ? e.message : String(e) });
+    return false;
   }
 }
 
@@ -1086,20 +1093,22 @@ function apply(e: ObjectEvent) {
         }),
       }));
       break;
-    case "run":
+    case "run": {
+      // a publication that gave way to another choice of the place says nothing: the next one is on its way
+      const gaveWay = d.status === "cancelled" && String(d.error ?? "").startsWith("superseded");
       // An action over the object: running until it is done, then what it changed is read again.
       if (d.scenario) {
         draft.set((s) => ({ actions: s.actions.map((a) => (a.scenario === d.scenario ? { ...a, running: d.state !== "done" } : a)) }));
         if (d.state === "done") {
           // a step of a preparation: its card says how it ended
           const step = state.transitions.some((x) => x.prepare?.steps.some((s) => s.scenario === d.scenario)) && !!state.preparation;
-          if (d.status && d.status !== "ok" && !step) draft.set({ notice: t().store.actionFailed(d.error ?? d.status) });
+          if (d.status && d.status !== "ok" && !step && !gaveWay) draft.set({ notice: t().store.actionFailed(d.error ?? d.status) });
           refreshViews();
         }
         break;
       }
       // A transition's run that ended before its wait opened: say why and free the button.
-      if (!d.conversation && d.state === "done")
+      if (!d.conversation && d.state === "done" && !gaveWay)
         draft.set((s) => (s.moving ? { moving: undefined, notice: d.status !== "ok" ? t().store.moveFailed(d.error ?? d.status ?? "") : s.notice } : {}));
       if (d.conversation)
         updateRoom(d.conversation, () => ({
@@ -1124,6 +1133,7 @@ function apply(e: ObjectEvent) {
         });
       }
       break;
+    }
     case "state": {
       const changed: string[] = d.changed ?? [];
       draft.set((s) => {

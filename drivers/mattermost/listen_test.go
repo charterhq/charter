@@ -3,6 +3,7 @@ package mattermost
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -348,5 +349,66 @@ func TestDirect(t *testing.T) {
 	}
 	if _, err := c.Direct(t.Context(), "nobody"); err == nil {
 		t.Fatal("a person the chat does not know")
+	}
+}
+
+// A channel is found by a link or a name, among those of the bot; a closed one only for who is in it, and every other
+// case is the same refusal.
+func TestFind(t *testing.T) {
+	mux := http.NewServeMux()
+	answer := func(path, body string) {
+		mux.HandleFunc("GET /chat/api/v4"+path, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	}
+	answer("/users/me", `{"id":"bot-id","username":"charter"}`)
+	answer("/users/me/teams", `[{"id":"t1","name":"ops"},{"id":"t2","name":"sales"}]`)
+	dm := `{"id":"dm","type":"D","name":"bot-id__u-jane"}`
+	answer("/users/me/teams/t1/channels", `[{"id":"open","type":"O","name":"test2","display_name":"Test Two"},{"id":"closed","type":"P","name":"secret","display_name":"Secret Ops"},{"id":"d1","type":"O","name":"daily","display_name":"Daily"},`+dm+`]`)
+	answer("/users/me/teams/t2/channels", `[{"id":"d2","type":"P","name":"daily","display_name":"Daily"},`+dm+`]`)
+	answer("/users/username/jane.doe", `{"id":"u-jane"}`)
+	answer("/users/username/john.roe", `{"id":"u-john"}`)
+	answer("/users/u-jane", `{"username":"jane.doe"}`)
+	answer("/channels/closed/members/u-jane", `{"user_id":"u-jane"}`)
+	answer("/channels/d2/members/u-jane", `{"user_id":"u-jane"}`)
+	answer("/channels/open", `{"id":"open","type":"O","display_name":"Test Two"}`)
+	answer("/channels/dm", dm)
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	base := srv.URL + "/chat"
+	c := New(Config{URL: base, Token: "bot-token"})
+	const id = "abcdefghijklmnopqrstuvwx12"
+	for _, x := range []struct {
+		ref, login, id string
+		err            error
+	}{
+		{"test2", "", "open", nil},
+		{"~Test2", "john.roe", "open", nil},
+		{"test two", "", "open", nil},
+		{base + "/ops/channels/test2", "", "open", nil},
+		{id, "john.roe", id, nil},
+		{"secret", "jane.doe", "closed", nil},
+		{base + "/ops/channels/secret", "jane.doe", "closed", nil},
+		{"daily", "john.roe", "d1", nil},
+		{"daily", "jane.doe", "", driver.ErrPlaceAmbiguous},
+		{base + "/sales/channels/daily", "jane.doe", "d2", nil},
+		{"secret", "john.roe", "", driver.ErrPlaceNotFound},
+		{"secret", "nobody", "", driver.ErrPlaceNotFound},
+		{"secret", "", "", driver.ErrPlaceNotFound},
+		{"nothing", "jane.doe", "", driver.ErrPlaceNotFound},
+		{"bot-id__u-jane", "jane.doe", "", driver.ErrPlaceNotFound},
+		{"https://elsewhere.example.com/chat/ops/channels/test2", "jane.doe", "", driver.ErrPlaceNotFound},
+		{base + "/ops/pl/postid", "jane.doe", "", driver.ErrPlaceNotFound},
+		{"#", "jane.doe", "", driver.ErrPlaceNotFound},
+	} {
+		if p, err := c.Find(t.Context(), x.ref, x.login); p.ID != x.id || !errors.Is(err, x.err) || err != nil && x.err == nil {
+			t.Errorf("%q for %q: %+v %v, want %q %v", x.ref, x.login, p, err, x.id, x.err)
+		}
+	}
+	for id, want := range map[string]string{"open": "Test Two", "dm": "@jane.doe"} {
+		if got, err := c.Title(t.Context(), id); err != nil || got != want {
+			t.Errorf("title of %s: %q %v", id, got, err)
+		}
+	}
+	if bot, err := c.Bot(t.Context()); err != nil || bot != "charter" {
+		t.Errorf("bot %q %v", bot, err)
 	}
 }

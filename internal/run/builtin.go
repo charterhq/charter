@@ -34,6 +34,9 @@ type PublishParams struct {
 	// Base is the version the files change, for the draft of a published agent; the core writes it, so
 	// what people confirm says what it stands on. Empty – the files are the whole package.
 	Base string `json:"base,omitempty"`
+	// Places are the channels of the answers of a new agent in shadow, by connection, as the person chose them
+	// with the command; the core writes them, a package names none.
+	Places map[string]string `json:"places,omitempty"`
 }
 
 // PublishSummary is what a publication will do, for the people who confirm it.
@@ -56,6 +59,13 @@ type PublishSummary struct {
 	// Integrations are what the agent will read through the accesses of its owner, with samples of the
 	// owner's data; only in the summary of a wait of a publication from an object (spec 019).
 	Integrations []PublishIntegration `json:"integrations,omitempty"`
+	// Schedules, Systems and Places say in words what Launches, Tools and Connections say in names; only in the
+	// summary of a wait.
+	Schedules []PublishSchedule `json:"schedules,omitempty"`
+	Systems   []PublishSystem   `json:"systems,omitempty"`
+	Places    []PublishPlace    `json:"places,omitempty"`
+	// Stored is the package as the publication would keep it; people do not see it.
+	Stored json.RawMessage `json:"-"`
 }
 
 // PublishIntegration is an integration of a publication as people confirm it: the rights built from its
@@ -180,6 +190,8 @@ type Publication struct {
 	Base      uuid.UUID
 	BaseAgent string
 	BaseFiles []PublishFile
+	// Drafted are the files as the draft has them, when the places of the command are written over them.
+	Drafted []PublishFile
 	// Settings: the version is made in the settings of BaseAgent, not from an object.
 	Settings bool
 	// By is who confirmed, for the version and the audit.
@@ -225,7 +237,7 @@ func publishFiles(params json.RawMessage) ([]PublishFile, error) {
 
 // checkPublishCommand renders the parameters on the revision of the command and checks them: a person
 // learns at once what keeps the package from being published.
-func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr TransitionView, by string) error {
+func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr TransitionView, places map[string]string, by string) error {
 	if e.pkgs == nil {
 		return ErrPublishOff
 	}
@@ -233,6 +245,11 @@ func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr Transi
 		Rev: o.Rev, Attrs: o.Attrs, State: o.State, From: tr.From, To: tr.To, Initiator: by})
 	if err != nil {
 		return &PublishError{Code: "invalid", Msg: "transition parameters: " + err.Error()}
+	}
+	if len(places) > 0 {
+		if params, err = e.withBase(ctx, o.ID, params, places); err != nil {
+			return err
+		}
 	}
 	files, pub, err := e.confirmed(ctx, params, Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount}, false)
 	if err != nil {
@@ -300,7 +317,11 @@ func (e *Engine) executePublish(ctx context.Context, r runRow, w *stepWriter) (o
 		if err != nil {
 			return err // rolled back; the repeated step checks again and refuses with the reason
 		}
-		if err := e.linkPublished(ctx, tx, objectID, res, files, d.By); err != nil {
+		drafted := files
+		if pub.Drafted != nil {
+			drafted = pub.Drafted // the place is of the command: the draft has no change to take it back
+		}
+		if err := e.linkPublished(ctx, tx, objectID, res, drafted, d.By); err != nil {
 			return err
 		}
 		if err := e.handWebhooks(ctx, tx, objectID, res); err != nil {
@@ -347,6 +368,9 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 		if s.Integrations, err = e.trials.Samples(ctx, files, pub.Owner); err != nil {
 			return nil, err
 		}
+	}
+	if err := e.tellPublication(ctx, &s, pub); err != nil {
+		return nil, err
 	}
 	return &s, nil
 }

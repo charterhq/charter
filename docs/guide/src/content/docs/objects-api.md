@@ -33,7 +33,7 @@ If the stream needs events that are no longer kept, it sends `reset`. Read the s
 | `PATCH` | `/v1/objects/{id}/state` | `{fields: {name: {value, rev}}}`. `value: null` clears the field |
 | `PUT` | `/v1/objects/{id}/members` | `[{person, role}]`, for owners |
 | `POST` | `/v1/objects/{id}/runs` | `{scenario, rev}` → 202 `{run_id}` |
-| `POST` | `/v1/objects/{id}/transitions` | `{to, rev}` → 202 `{run_id}`, or 200 `{stage}` for a transition without an action |
+| `POST` | `/v1/objects/{id}/transitions` | `{to, rev, places}` → 202 `{run_id}`, or 200 `{stage}` for a transition without an action. `places` is for [`@publish`](/publish-from-object/#choose-where-it-answers) |
 | `POST` | `/v1/objects/{id}/prepare` | `{to}` → 202 with the preparation that began, 200 when it goes on already or nothing is left to do |
 | `DELETE` | `/v1/objects/{id}/prepare` | stops the preparation. The step that runs is cut and writes nothing |
 | `POST` | `/v1/objects/{id}/answers` | `{to, rev, answers: {id: {option} or {text}}}` → 200 `{preparation, left, refused}`. Answers the [questions of a preparation](/object-transitions/#ask-the-person), for people with a role on the object |

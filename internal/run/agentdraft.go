@@ -15,6 +15,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+	"go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/draft"
@@ -183,17 +184,23 @@ func changeDigest(f PublishFile) string {
 }
 
 // withBase writes the base of the draft into the parameters of @publish: people confirm them, and the
-// fingerprint of what they confirm holds the version the files stand on.
-func (e *Engine) withBase(ctx context.Context, objectID uuid.UUID, params json.RawMessage) (json.RawMessage, error) {
+// fingerprint of what they confirm holds the version the files stand on and the places of the answers.
+func (e *Engine) withBase(ctx context.Context, objectID uuid.UUID, params json.RawMessage, places map[string]string) (json.RawMessage, error) {
 	link, err := linkOf(ctx, e.pool, objectID)
-	if err != nil || link == nil {
+	if err != nil {
 		return params, err
 	}
 	var m map[string]json.RawMessage
 	if err := json.Unmarshal(params, &m); err != nil {
 		return nil, &PublishError{Code: "invalid", Msg: "the parameters of @publish are not an object"}
 	}
-	m["base"], _ = json.Marshal(link.Base)
+	delete(m, "places") // of the command alone, a package names none
+	if link != nil {
+		m["base"], _ = json.Marshal(link.Base)
+	}
+	if len(places) > 0 {
+		m["places"], _ = json.Marshal(places)
+	}
 	return json.Marshal(m)
 }
 
@@ -232,7 +239,40 @@ func (e *Engine) confirmed(ctx context.Context, params json.RawMessage, pub Publ
 		pub.Base, pub.BaseAgent, pub.BaseFiles = w.link.Base, w.link.Agent, w.base
 	}
 	whole, err := w.whole(files)
+	if err != nil || len(p.Places) == 0 {
+		return whole, pub, err
+	}
+	if w.link != nil {
+		return nil, pub, &PublishError{Code: "invalid", Msg: "a published agent changes where its answers go in its settings"}
+	}
+	pub.Drafted = whole
+	whole, err = withPlaces(whole, p.Places)
 	return whole, pub, err
+}
+
+// withPlaces writes the channels of the answers in shadow into the connections of a package.
+func withPlaces(files []PublishFile, places map[string]string) ([]PublishFile, error) {
+	out := slices.Clone(files)
+	for _, conn := range sortedNames(places) {
+		i := slices.IndexFunc(out, func(f PublishFile) bool {
+			var c struct {
+				Kind     string `yaml:"kind"`
+				Metadata struct {
+					Name string `yaml:"name"`
+				} `yaml:"metadata"`
+			}
+			return strings.HasPrefix(f.Path, "connections/") && yaml.Unmarshal([]byte(f.Content), &c) == nil && c.Metadata.Name == conn
+		})
+		if i < 0 {
+			return nil, &PublishError{Code: "invalid", Msg: fmt.Sprintf("the package has no connection %q", conn)}
+		}
+		text, _, err := draft.SetField(out[i].Content, []string{"spec", "channels", "shadow"}, places[conn])
+		if err != nil {
+			return nil, &PublishError{Code: "invalid", Msg: out[i].Path + ": " + err.Error()}
+		}
+		out[i].Content, out[i].Base = text, false
+	}
+	return out, nil
 }
 
 // linkPublished makes the object the draft of the agent it published, on the version just written: the

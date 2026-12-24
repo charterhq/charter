@@ -367,7 +367,7 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 		return run.PublishSummary{}, err
 	}
 	s := run.PublishSummary{Agent: m.Name, Version: m.Version, New: !name.Exists, ModelClass: l.Package.Agent.Spec.Model.Class,
-		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{},
+		Launches: []string{}, Tools: []run.PublishTool{}, Identities: []string{}, Warnings: []string{}, Stored: l.Stored,
 		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, access.AgentOf(ctx, m.Name), inst)}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)

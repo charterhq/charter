@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -389,6 +391,39 @@ func (j *Journal) Write(_ context.Context, records []json.RawMessage) error {
 
 // Direct is the direct messages with a person: "dm-<login>".
 func (c *Channel) Direct(_ context.Context, login string) (string, error) { return "dm-" + login, nil }
+
+// Closed are the channels Find gives only to the logins named, by name; Twins are names of several channels.
+var (
+	Closed = map[string][]string{"closed": {"jane.doe", "alice"}}
+	Twins  = []string{"twins"}
+)
+
+// Find: "missing" is not there, a closed channel is there for its people, "#name" is the channel "name" with the
+// title "Name of name", anything else is an id.
+func (c *Channel) Find(_ context.Context, ref, login string) (driver.Place, error) {
+	name, named := strings.CutPrefix(ref, "#")
+	who, closed := Closed[name]
+	switch {
+	case !named:
+		return driver.Place{ID: ref}, nil
+	case name == "missing" || closed && !slices.Contains(who, login):
+		return driver.Place{}, driver.ErrPlaceNotFound
+	case slices.Contains(Twins, name):
+		return driver.Place{}, driver.ErrPlaceAmbiguous
+	}
+	return driver.Place{ID: name, Title: "Name of " + name}, nil
+}
+
+// Title is "@login" of direct messages, "Name of <id>" of a channel.
+func (c *Channel) Title(_ context.Context, id string) (string, error) {
+	if login, ok := strings.CutPrefix(id, "dm-"); ok {
+		return "@" + login, nil
+	}
+	return "Name of " + id, nil
+}
+
+// Bot is "charter".
+func (c *Channel) Bot(context.Context) (string, error) { return "charter", nil }
 
 // Set returns a full set of stub drivers.
 func Set(m *Model) (driver.Set, *Tools, *Channel, *Journal) {

@@ -527,6 +527,32 @@ type DirectChannel interface {
 	Direct(ctx context.Context, login string) (string, error)
 }
 
+// Place is a channel of a chat as people know it: Title is its name there, or the login of the person for direct
+// messages.
+type Place struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+}
+
+// PlaceFinder is a Channel that finds a channel by what people have at hand: a link to it or its name.
+type PlaceFinder interface {
+	// Find looks only where the common bot is. A channel that is not public is found only for a login that is in
+	// it; whatever else is wrong is ErrPlaceNotFound, so the answer never says that such a channel is there. The
+	// raw id of a channel comes back as it is, without a title: it is not looked up.
+	Find(ctx context.Context, ref, login string) (Place, error)
+	// Title is the name of a channel the caller has a right to already.
+	Title(ctx context.Context, id string) (string, error)
+	// Bot is the login of the common bot: whom people add to a channel.
+	Bot(ctx context.Context) (string, error)
+}
+
+var (
+	// ErrPlaceNotFound means the chat has no such channel for this person and the bot.
+	ErrPlaceNotFound = errors.New("no such channel, or the bot is not in it")
+	// ErrPlaceAmbiguous means several channels have this name: a link tells them apart.
+	ErrPlaceAmbiguous = errors.New("several channels have this name")
+)
+
 // Incoming is a message a channel driver received for an agent.
 type Incoming struct {
 	Agent, Connection, Source string

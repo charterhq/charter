@@ -80,9 +80,15 @@ The answer to `stop` counts `cancelled_waits` and `cancelled_runs`. What each do
 | `GET /v1/agents/{name}/settings` | how connections run, and in `needs` what is missing to go live and whom to ask |
 | `POST /v1/agents/{name}/settings/preview` | what a change does before it is saved, with a `digest` |
 | `POST /v1/agents/{name}/settings` | saves the change with the `digest` of the preview |
-| `POST /v1/agents/{name}/channels` | sends a code to a channel |
+| `POST /v1/agents/{name}/channels` | `{channel}`: a link to the channel, its name, its ID or `@me` for the direct messages of the caller. Sends a code there and answers 202 `{channel, title, expires_in}`, or 200 with `confirmed` when no code is needed |
 | `POST /v1/agents/{name}/channels/confirm` | takes the code back |
 | `PUT /v1/organization/settings` | `{"live_by": "admin"}` or `{"live_by": "owner"}`, for administrators |
+
+The bot finds a channel by a link or a name only where it is a member. A closed channel is found only for a person who is in it. In every other case the answer is the same 404 `channel_not_found`, with the login of the `bot` to add. Two channels of one name give 409 `channel_ambiguous`: send a link.
+
+A channel is proved for each agent by its code. The direct messages of a person are proved once: the next agent of the same person gets them without a code, and the audit log says so. A token always needs a code.
+
+`?object=<id>` on both calls means the draft of an agent instead of the agent.
 
 ## Approvals
 

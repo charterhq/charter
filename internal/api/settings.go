@@ -8,6 +8,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -218,11 +219,13 @@ func (s *Server) holderOf(w http.ResponseWriter, r *http.Request) (run.Holder, b
 	return run.Holder{Object: id}, ok
 }
 
-// sendPlaceCode sends a code to a channel the owner wants the agent to write to.
+// sendPlaceCode sends a code to a channel the owner wants the agent to write to: 202, and the code comes back to
+// /channels/confirm. 200 with confirmed is a right the agent has already, or gets with no code: the direct messages
+// of a person who proved them once.
 //
 //	POST /v1/agents/{name}/channels   {"channel": "..."}
 //
-// channelMe in place of the id of a channel is the direct messages of the bot with the caller.
+// channel is a link to the channel, its name or its id; channelMe is the direct messages of the bot with the caller.
 const channelMe = "@me"
 
 func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
@@ -234,24 +237,52 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Channel = strings.TrimSpace(req.Channel)
-	if req.Channel == "" || len(req.Channel) > 200 {
-		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_channel", "channel is the id of a channel")
+	if req.Channel == "" || len(req.Channel) > 500 {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_channel", "channel is a link to a channel, its name or its id")
 		return
 	}
-	if req.Channel == channelMe {
-		// only one's own: the login is the one of the session
-		c := who(r.Context())
-		login := ""
-		if c.Kind == KindPerson {
-			login = c.Name
-		}
+	// only one's own: the login is the one of the session, a token has none
+	c := who(r.Context())
+	login := ""
+	if c.Kind == KindPerson {
+		login = c.Name
+	}
+	direct, title := req.Channel == channelMe, ""
+	if direct {
 		ch, err := s.Engine.DirectPlace(r.Context(), login)
 		if err != nil {
 			s.Log.Warn("settings: no direct messages", "of", h.String(), "err", err)
 			writeErrCode(w, http.StatusConflict, "no_direct", "the bot cannot write to you directly: choose a channel")
 			return
 		}
-		req.Channel = ch
+		req.Channel, title = ch, s.Engine.PlaceTitle(r.Context(), ch)
+	} else {
+		p, err := s.Engine.FindPlace(r.Context(), req.Channel, login)
+		switch {
+		case errors.Is(err, driver.ErrPlaceNotFound):
+			// the same words whatever is wrong: a closed channel is not told from one that is not there
+			writeJSON(w, http.StatusNotFound, map[string]any{"code": "channel_not_found", "bot": s.Engine.ChatBot(r.Context()),
+				"error": "no such channel, or the bot is not in it: check the name and add the bot to the channel"})
+			return
+		case errors.Is(err, driver.ErrPlaceAmbiguous):
+			writeErrCode(w, http.StatusConflict, "channel_ambiguous", "several channels have this name: give a link to the channel")
+			return
+		case err != nil:
+			s.Log.Warn("settings: the chat did not find a channel", "of", h.String(), "err", err)
+			writeErrCode(w, http.StatusConflict, "not_delivered", "the chat does not answer: try again")
+			return
+		}
+		req.Channel, title = p.ID, p.Title
+	}
+	if has, err := s.Engine.HasPlace(r.Context(), h, req.Channel, direct && c.Kind == KindPerson, actor(r.Context())); err != nil {
+		s.settingsFailed(w, err)
+		return
+	} else if has {
+		if title == "" {
+			title = s.Engine.PlaceTitle(r.Context(), req.Channel)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"channel": req.Channel, "title": title, "confirmed": true})
+		return
 	}
 	switch err := s.Engine.SendPlaceCode(r.Context(), h, req.Channel); {
 	case errors.Is(err, run.ErrTooManyCodes):
@@ -263,7 +294,7 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 	case err != nil:
 		s.settingsFailed(w, err)
 	default:
-		writeJSON(w, http.StatusAccepted, map[string]any{"channel": req.Channel, "expires_in": int(run.PlaceCodeTTL.Seconds())})
+		writeJSON(w, http.StatusAccepted, map[string]any{"channel": req.Channel, "title": title, "expires_in": int(run.PlaceCodeTTL.Seconds())})
 	}
 }
 

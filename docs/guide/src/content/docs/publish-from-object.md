@@ -26,11 +26,22 @@ transitions:
 ## What happens
 
 1. A person asks for the transition. The core checks the files as `agentctl validate` does, and checks them again before the wait opens.
-2. The wait carries a `summary`: the agent and the version, whether it is new, its launches, the tools and functions it may call, its accounts, its connections and the model class.
+2. The wait carries a `summary`: the agent and the version, whether it is new, its launches, the tools and functions it may call, its accounts, its connections and the model class. `schedules`, `systems` and `places` say it in words: the timetable a connection really runs by, the titles of the systems and what each function reads or changes, and where the answers go.
 3. A person confirms.
 4. One transaction writes the version, its `package` artifact and the new stage.
 
 The version remembers the object and who published it. Its `git_sha` is `object:<id>@<rev>`.
+
+## Choose where it answers
+
+A new agent starts in shadow, and its answers stay in the journal until it has a channel for them. The channel may be chosen with the publication: `places` in `POST /v1/objects/{id}/transitions` is a map from a connection to the ID of a channel.
+
+- The draft proves the channel first with `POST /v1/agents/{name}/channels?object=<id>`. Otherwise the answer is 409 `not_confirmed`.
+- The channel is among the parameters people confirm, so it is in the fingerprint.
+- The same command with other `places` closes the wait that is open and opens a new one.
+- The core writes the channel into the version. The draft stays without changes.
+
+A published agent changes its channel in its [settings](/agents-api/#settings-of-an-agent).
 
 ## Who may publish
 

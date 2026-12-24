@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +47,8 @@ func (e *IncompleteError) Error() string {
 type transitionInput struct {
 	To  string `json:"to"`
 	Rev int64  `json:"rev"`
+	// Places are where the answers of a new agent go while it is in shadow, by connection: of @publish only.
+	Places map[string]string `json:"places,omitempty"`
 }
 
 // checkTransitionAction asks the tools port whether the action of a transition may be called, before the
@@ -84,6 +87,16 @@ func (e *Engine) checkTransitionAction(ctx context.Context, tx pgx.Tx, versionID
 // prepares the parameters and opens the wait; people see it as a wait.opened event. A transition
 // without an action moves the object at once and returns no run.
 func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev int64, who audit.Actor) (string, error) {
+	return e.StartTransitionWith(ctx, objectID, to, rev, nil, who)
+}
+
+// ErrPlaceNotConfirmed: nobody proved the right to a channel named for the answers.
+var ErrPlaceNotConfirmed = errors.New("the right to write to this channel is not confirmed")
+
+// StartTransitionWith is StartTransition with places: where the answers of a new agent go while it is in shadow, a
+// channel by connection. They are among what people confirm. Asked for again with other places, the wait that is
+// open closes and a new one opens.
+func (e *Engine) StartTransitionWith(ctx context.Context, objectID, to string, rev int64, places map[string]string, who audit.Actor) (string, error) {
 	by := who.Name
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
@@ -119,14 +132,29 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 			return "", &NotReadyError{Problems: ps}
 		}
 	}
+	if len(places) > 0 {
+		if tr.Action != ActionPublish {
+			return "", &InvalidError{Problems: []string{"places are of a publication"}}
+		}
+		for _, conn := range sortedNames(places) {
+			if ok, err := confirmedPlace(ctx, tx, Holder{Object: o.ID}, places[conn]); err != nil {
+				return "", err
+			} else if ok == nil {
+				return "", fmt.Errorf("%s: %w", conn, ErrPlaceNotConfirmed)
+			}
+		}
+	}
 	if tr.Action == ActionPublish {
-		if err := e.checkPublishCommand(ctx, o, tr, by); err != nil {
+		if err := e.checkPublishCommand(ctx, o, tr, places, by); err != nil {
+			return "", err
+		}
+		if err := e.supersedePlaces(ctx, tx, o.ID, places); err != nil {
 			return "", err
 		}
 	}
 	var busy bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario LIKE '@transition/%' AND state <> 'done')`,
-		o.ID).Scan(&busy); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM runs WHERE object_id = $1 AND scenario LIKE '@transition/%' AND state <> 'done'
+		AND NOT (state = 'recording' AND status = 'cancelled'))`, o.ID).Scan(&busy); err != nil {
 		return "", err
 	}
 	if busy {
@@ -144,7 +172,7 @@ func (e *Engine) StartTransition(ctx context.Context, objectID, to string, rev i
 	if err := e.checkTransitionAction(ctx, tx, versionID, o.Agent, to, tr.Action); err != nil {
 		return "", err
 	}
-	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev})
+	payload, _ := json.Marshal(transitionInput{To: to, Rev: rev, Places: places})
 	if d, err := e.startAllowed(ctx, tx, o.Agent); err != nil {
 		return "", err
 	} else if d != nil {
@@ -216,7 +244,7 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 		ferr := ErrPublishOff
 		if e.pkgs != nil {
 			// what people confirm names the version it stands on
-			if params, ferr = e.withBase(ctx, o.ID, params); ferr == nil {
+			if params, ferr = e.withBase(ctx, o.ID, params, in.Places); ferr == nil {
 				var files []PublishFile
 				var pub Publication
 				files, pub, ferr = e.confirmed(ctx, params, Publication{ObjectAgent: r.Agent, ObjectID: o.ID, Owner: o.CreatedAccount}, true)
@@ -237,9 +265,32 @@ func (e *Engine) prepareTransition(ctx context.Context, r runRow) (outcome, erro
 	}}, nil
 }
 
+// supersedePlaces closes the open wait of a publication asked for again with other places: what people would
+// confirm is another thing now. The same places leave it, and the command finds it under way.
+func (e *Engine) supersedePlaces(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, places map[string]string) error {
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT r.envelope -> 'payload' FROM waits w JOIN runs r ON r.id = w.run_id
+		WHERE r.object_id = $1 AND r.scenario LIKE '@transition/%' AND w.state = 'open' LIMIT 1`, objectID).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var was transitionInput
+	if err := json.Unmarshal(raw, &was); err != nil || maps.Equal(was.Places, places) {
+		return err
+	}
+	return e.supersedeWaits(ctx, tx, objectID, "superseded: another place for the answers")
+}
+
 // supersedeTransitions closes the open waits of the object's transitions after its state changed:
 // people confirmed parameters made of the old state. Part of the transaction that changed it.
 func (e *Engine) supersedeTransitions(ctx context.Context, tx pgx.Tx, objectID uuid.UUID) error {
+	return e.supersedeWaits(ctx, tx, objectID, "superseded: the state changed")
+}
+
+func (e *Engine) supersedeWaits(ctx context.Context, tx pgx.Tx, objectID uuid.UUID, why string) error {
 	// a wait somebody is answering right now is skipped: their answer stands, and the edit does not
 	// take the wait after the object while the answer takes the object after the wait
 	rows, err := tx.Query(ctx, `
@@ -273,7 +324,7 @@ func (e *Engine) supersedeTransitions(ctx context.Context, tx pgx.Tx, objectID u
 			p.wait); err != nil {
 			return err
 		}
-		err = e.transition(ctx, sp, p.run, Approving, Recording, StatusCancelled, "superseded: the state changed", e.now(), 1)
+		err = e.transition(ctx, sp, p.run, Approving, Recording, StatusCancelled, why, e.now(), 1)
 		if errors.Is(err, errStale) {
 			if err := sp.Rollback(ctx); err != nil {
 				return err

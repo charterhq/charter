@@ -334,3 +334,46 @@ func TestModelWritesNoSystem(t *testing.T) {
 		t.Errorf("the input: %s", in)
 	}
 }
+
+// The confirmation of a publication names a system as the installation does: its title, what each function does, and
+// whether a change asks each time.
+func TestPublishNamesSystems(t *testing.T) {
+	e, id := connectEnvWith(t, nil, &stub.Model{})
+	const wish = "&functions=get_issue,assign_issue"
+	card := "ticket-triage/systems/tracker"
+	code, v, raw := e.do(t, "PUT", card+"?object="+id+wish, "alice", key(annaKey))
+	if code != 200 {
+		t.Fatalf("the key: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "POST", card+"/consent?object="+id+wish, "alice", map[string]any{"digest": v.Digest,
+		"functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval", "when": "when it is clear who takes it"}}}); code != 200 {
+		t.Fatalf("the word: %d %s", code, raw)
+	}
+	ctx := tenant.Background()
+	obj, err := e.s.Engine.GetObject(ctx, id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.s.Engine.StartTransition(ctx, id, "published", obj.Rev, audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}); err != nil {
+		t.Fatal(err)
+	}
+	var s *run.PublishSummary
+	soon(t, "the confirmation", func() bool {
+		o, err := e.s.Engine.GetObject(ctx, id)
+		if err == nil && len(o.Waits) == 1 {
+			s = o.Waits[0].Summary
+		}
+		return s != nil
+	})
+	if len(s.Systems) != 1 || s.Systems[0].Name != "tracker" || s.Systems[0].Title != "Tracker" || len(s.Systems[0].Functions) != 2 {
+		t.Fatalf("systems: %+v", s.Systems)
+	}
+	for _, f := range s.Systems[0].Functions {
+		if f.Title == "" || f.Name == "get_issue" && f.Effect != "read" || f.Name == "assign_issue" && (f.Effect != "change" || f.Mode != "approval") {
+			t.Errorf("function: %+v", f)
+		}
+	}
+	if len(s.Places) != 1 || s.Places[0].Needed {
+		t.Errorf("a published agent changes its place in the settings: %+v", s.Places)
+	}
+}

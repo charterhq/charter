@@ -10,6 +10,7 @@ import { answerWait, say, startAction, startTransition, type Draft } from "@/lib
 import { cn } from "@/lib/utils";
 import { holds, needed, next, stepNow, wayOf } from "./next";
 import { PrepareButton } from "./Prepare";
+import { Does, Folded, Places } from "./Publish";
 
 // What people decide about an object: the way to its next stage, the checks they start over it, and the
 // card that asks to confirm. Every word about the object comes from the package.
@@ -92,7 +93,8 @@ export function Actions({ d }: { d: Draft }) {
 }
 
 // Confirm shows what the transition will do, exactly the parameters the core will send, and lets the
-// people in its approvers answer. It stands over the prompt box while the wait is open.
+// people in its approvers answer. It stands over the prompt box while the wait is open. A publication is told in
+// words, and the place of the answers is chosen in it.
 export function Confirm({ d }: { d: Draft }) {
   const t = useT();
   const { tr, wait } = next(d);
@@ -100,12 +102,17 @@ export function Confirm({ d }: { d: Draft }) {
   useEffect(() => {
     if (wait) setLast(wait);
   }, [wait]);
+  // another place was chosen: the confirmation with it is on its way, the card stays where it is
+  const changing = !!d.moving && !!d.replacing;
   const w = wait ?? last;
+  const s = w?.summary;
   const roles = w?.approvers ?? tr?.approvers ?? ["owner"];
   // a role by the approvers of the scenario; the platform answers any wait, and the core checks again
   const mine = d.members.some((m) => m.person === d.me && roles.includes(m.role)) || !!d.platform;
-  const to = d.stages.find((s) => s.id === w?.to)?.title ?? w?.to ?? "";
-  const title = w?.summary ? t.canvas.publishTitle(w.summary.agent, w.summary.version) : t.canvas.confirmTitle(to);
+  const to = d.stages.find((x) => x.id === w?.to)?.title ?? w?.to ?? "";
+  // a summary of an older core has names only
+  const words = !!s?.schedules || !!s?.systems || !!s?.places;
+  const title = s ? (words ? t.publish.title(d.name || s.agent, s.new) : t.canvas.publishTitle(s.agent, s.version)) : t.canvas.confirmTitle(to);
   const [busy, setBusy] = useState(false);
   const answer = async (approve: boolean) => {
     if (!w) return;
@@ -113,44 +120,72 @@ export function Confirm({ d }: { d: Draft }) {
     await answerWait(w, approve);
     setBusy(false);
   };
+  const live = !!s?.connections.some((c) => c.effective === "active");
+  const rows = (list: [string, string][]) =>
+    list.map(([k, v]) => (
+      // a phone has no room for two columns: the name goes above its value
+      <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:gap-3">
+        <dt className="truncate text-muted-foreground">{k}</dt>
+        <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</dd>
+      </div>
+    ));
+  const plain = "space-y-1.5 rounded-lg border bg-surface/60 px-3.5 py-3 text-ui";
   return (
-    <Collapse open={!!wait}>
+    <Collapse open={!!wait || changing}>
       {w && (
-        <div className="mx-auto mb-4 max-h-[52vh] w-full max-w-[680px] overflow-y-auto rounded-xl border bg-card px-4 py-4 shadow-[var(--elevation-raised)]" role="region" aria-label={title}>
-          <h3 className="text-body font-semibold [overflow-wrap:anywhere]">{title}</h3>
-          <p className="mt-0.5 text-ui text-faint">
-            {w.summary ? t.canvas.publishWhat : t.canvas.confirmWhat(w.tool ?? "")} · {t.canvas.confirmUntil(formatDateTime(w.deadline))}
-          </p>
-          {/* the publish summary is a few rows and is read whole; raw action arguments may be long */}
-          <dl className={cn("mt-3 space-y-1.5 rounded-lg border bg-surface/60 px-3.5 py-3 text-ui", !w.summary && "max-h-56 overflow-y-auto")}>
-            {(w.summary ? summaryRows(w.summary, t) : Object.entries(w.action ?? {})).map(([k, v]) => (
-              // a phone has no room for two columns: the name goes above its value
-              <div key={k} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,9rem)_minmax(0,1fr)] sm:gap-3">
-                <dt className="truncate text-muted-foreground">{k}</dt>
-                <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
+        <div className="mx-auto mb-4 flex max-h-[min(60dvh,620px)] w-full max-w-[680px] flex-col overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]" role="region" aria-label={title}>
+          <header className="shrink-0 px-4 py-3">
+            <h3 className="text-body font-semibold [overflow-wrap:anywhere]">{title}</h3>
+            <p className="mt-0.5 text-ui text-muted-foreground">{s ? (live ? t.publish.live : t.publish.shadow) : `${t.canvas.confirmWhat(w.tool ?? "")} · ${t.canvas.confirmUntil(formatDateTime(w.deadline))}`}</p>
+          </header>
+          <div className="min-h-0 flex-1 overflow-y-auto border-t">
+            {s && words ? (
+              <>
+                <div className="px-4 py-3">
+                  <Does s={s} />
+                </div>
+                {s.new && <Places d={d} wait={w} mine={mine} />}
+              </>
+            ) : (
+              // the publish summary is a few rows and is read whole; raw action arguments may be long
+              <div className="px-4 py-3">
+                <dl className={cn(plain, !s && "max-h-56 overflow-y-auto")}>{rows(s ? summaryRows(s, t) : Object.entries(w.action ?? {}).map(([k, v]) => [k, typeof v === "string" ? v : JSON.stringify(v, null, 2)]))}</dl>
               </div>
-            ))}
-          </dl>
-          {d.work && w.summary && (
-            <p className="mt-2 px-1 text-small text-faint">
-              {t.ws.changes.publishes(d.work.files.length)}: <span className="font-mono text-small text-muted-foreground">{d.work.files.map((f) => f.path).join(", ")}</span>
-            </p>
-          )}
-          {w.summary?.integrations && <PublishIntegrations items={w.summary.integrations} />}
-          <div className="mt-3 flex flex-wrap items-center justify-end gap-2">
+            )}
+            {d.work && s && (
+              <p className="border-t px-4 py-3 text-small text-muted-foreground">
+                {t.ws.changes.publishes(d.work.files.length)}: <span className="font-mono text-small">{d.work.files.map((f) => f.path).join(", ")}</span>
+              </p>
+            )}
+            {/* what it gets a right to is never folded */}
+            {!!s?.integrations?.length && (
+              <div className="border-t px-4 pb-3">
+                <PublishIntegrations items={s.integrations} />
+              </div>
+            )}
+            {s && words && s.connections.some((c) => c.effective !== "ungranted" && c.pending.length > 0) && (
+              <p className="border-t px-4 py-3 text-ui text-warning">{s.connections.filter((c) => c.effective !== "ungranted" && c.pending.length > 0).map((c) => `${c.name}: ${t.canvas.publishPending(c.pending)}`).join("; ")}</p>
+            )}
+            {s && words && (
+              <Folded label={t.publish.details}>
+                <dl className="space-y-1.5 text-small">{rows([...summaryRows(s, t).filter(([, v]) => v !== t.canvas.publishNone), ...(s.warnings?.length ? [[t.publish.warnings, s.warnings.join("\n")] as [string, string]] : []), [t.publish.until, formatDateTime(w.deadline)]])}</dl>
+              </Folded>
+            )}
+          </div>
+          <footer className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t px-4 py-2.5">
             {mine ? (
               <>
-                <Button variant="secondary" disabled={busy} onClick={() => void answer(false)}>
+                <Button size="sm" variant="secondary" disabled={busy || changing} onClick={() => void answer(false)}>
                   {t.canvas.cancel}
                 </Button>
-                <Button loading={busy} onClick={() => void answer(true)}>
-                  {(w.summary && tr?.label) || t.canvas.confirmSend}
+                <Button size="sm" loading={busy || changing} disabled={changing || !wait} onClick={() => void answer(true)}>
+                  {(s && tr?.label) || t.canvas.confirmSend}
                 </Button>
               </>
             ) : (
               <span className="text-ui text-faint">{t.canvas.confirmWaiting(roles.join(", "))}</span>
             )}
-          </div>
+          </footer>
         </div>
       )}
     </Collapse>

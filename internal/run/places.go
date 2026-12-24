@@ -106,6 +106,95 @@ func (e *Engine) DirectPlace(ctx context.Context, login string) (string, error) 
 	return ch, nil
 }
 
+// finder is the chat of the installation when it finds channels by a link or a name; nil without one.
+func (e *Engine) finder() driver.PlaceFinder {
+	c, err := e.channelFor(&driver.Message{})
+	if err != nil {
+		return nil
+	}
+	f, _ := c.(driver.PlaceFinder)
+	return f
+}
+
+// FindPlace is the channel a person means by a link, a name or an id; login is the one of who is signed in, "" for
+// a token: it finds public channels only. A chat that finds nothing takes the reference for an id.
+func (e *Engine) FindPlace(ctx context.Context, ref, login string) (driver.Place, error) {
+	f := e.finder()
+	if f == nil {
+		return driver.Place{ID: ref}, nil
+	}
+	p, err := f.Find(ctx, ref, login)
+	if err != nil && !errors.Is(err, driver.ErrPlaceNotFound) && !errors.Is(err, driver.ErrPlaceAmbiguous) {
+		return p, fmt.Errorf("%w: %w", ErrPlaceFailed, err)
+	}
+	return p, err
+}
+
+// ChatBot is the login of the bot people add to a channel; "" when the chat does not say.
+func (e *Engine) ChatBot(ctx context.Context) string {
+	if f := e.finder(); f != nil {
+		if name, err := f.Bot(ctx); err == nil {
+			return name
+		}
+	}
+	return ""
+}
+
+// PlaceTitle is the name of a channel the caller has a right to; "" when the chat does not say.
+func (e *Engine) PlaceTitle(ctx context.Context, channel string) string {
+	f := e.finder()
+	if f == nil || channel == "" {
+		return ""
+	}
+	title, err := f.Title(ctx, channel)
+	if err != nil {
+		e.log.Warn("the name of a channel is not known", "err", err)
+		return ""
+	}
+	return title
+}
+
+// HasPlace says whether the holder may write to the channel already. For direct, the direct messages of the bot
+// with who asks as the chat gives them now, it gives the right when the same account has proved this very channel
+// before: the direct messages are of a person and not of a login, so one code is enough for all their agents. A
+// login that went to somebody else has other direct messages, and they ask for a code again.
+func (e *Engine) HasPlace(ctx context.Context, h Holder, channel string, direct bool, who audit.Actor) (bool, error) {
+	if t, err := confirmedPlace(ctx, e.pool, h, channel); err != nil || t != nil {
+		return t != nil, err
+	}
+	if !direct || who.Account == uuid.Nil {
+		return false, nil
+	}
+	m := driver.Message{Target: driver.Target{Channel: channel}}
+	if _, err := e.channelFor(&m); err != nil {
+		return false, nil
+	}
+	tx, err := e.pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if err := h.lock(ctx, tx); err != nil {
+		return false, err
+	}
+	agent, object := h.of()
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO connection_places (agent, object_id, system, channel, confirmed_by, confirmed_at)
+		SELECT $1, $2, $3, $4, $5, now() WHERE EXISTS (SELECT 1 FROM connection_places
+			WHERE org_id = charter_org() AND system = $3 AND channel = $4 AND confirmed_by = $5 AND confirmed_at IS NOT NULL)
+		ON CONFLICT ON CONSTRAINT connection_places_key DO UPDATE SET code_hash = NULL, expires_at = NULL, attempts = 0,
+			confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at`,
+		agent, object, m.Target.System, channel, who.Account)
+	if err != nil || tag.RowsAffected() == 0 {
+		return false, err
+	}
+	if err := audit.Write(ctx, tx, who.Entry(audit.ChannelConfirm, h.String(),
+		map[string]any{"system": m.Target.System, "channel": channel, "by": "direct_proved"})); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
+}
+
 // SendPlaceCode sends a code to a channel as the common bot of the installation: whoever reads it back
 // sees the channel. The answer never says whether the channel exists for others.
 func (e *Engine) SendPlaceCode(ctx context.Context, h Holder, channel string) error {

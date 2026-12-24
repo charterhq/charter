@@ -41,6 +41,8 @@ func (s *Server) objectErr(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &question):
 		writeJSON(w, http.StatusConflict, map[string]any{"error": err.Error(), "code": "question_closed", "questions": question.Questions})
+	case errors.Is(err, run.ErrPlaceNotConfirmed):
+		writeErrCode(w, http.StatusConflict, "not_confirmed", err.Error())
 	case errors.Is(err, run.ErrNoRole):
 		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
 	case errors.As(err, &closed):
@@ -356,13 +358,15 @@ func (s *Server) editState(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, v)
 }
 
-// startTransition: POST /v1/objects/{id}/transitions {"to", "rev"} – a person with a role on the object
-// asks to move it to the next stage; the run opens a wait people answer with /v1/waits/{id}/resolve.
+// startTransition: POST /v1/objects/{id}/transitions {"to", "rev", "places"?} – a person with a role on the object
+// asks to move it to the next stage; the run opens a wait people answer with /v1/waits/{id}/resolve. places are the
+// channels of the answers of a new agent in shadow, by connection; other ones replace the wait that is open.
 func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
 	var req struct {
-		To  string `json:"to"`
-		Rev int64  `json:"rev"`
+		To     string            `json:"to"`
+		Rev    int64             `json:"rev"`
+		Places map[string]string `json:"places"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -371,7 +375,7 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "to is required")
 		return
 	}
-	runID, err := s.Engine.StartTransition(r.Context(), id, req.To, req.Rev, actor(r.Context()))
+	runID, err := s.Engine.StartTransitionWith(r.Context(), id, req.To, req.Rev, req.Places, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return

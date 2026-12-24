@@ -289,7 +289,16 @@ export type PublishSummary = {
   // Systems the agent will read with the owner's access (019): rights from the operations, who sees it,
   // samples of the owner's own data.
   integrations?: PublishIntegration[];
+  // The same in words (032); a wait opened by an older core has none of them.
+  schedules?: { scenario: string; connection: string; cron: string; tz: string }[];
+  // mode of a change: approval – it asks each time, auto – it goes by itself
+  systems?: { name: string; title: string; functions: { name: string; title: string; effect: "read" | "change"; mode?: string }[] }[];
+  places?: PublishPlace[];
+  warnings?: string[];
 };
+// Where a connection answers: channel in shadow (none – the journal alone), reply once it is live. A title is told of a
+// channel the draft has a right to; direct messages are "@login".
+export type PublishPlace = { connection: string; channel?: string; title?: string; needed: boolean; reply?: string; reply_title?: string };
 export type PublishIntegration = {
   name: string;
   title: string;
@@ -752,8 +761,11 @@ export const previewSettings = (name: string, base: string, changes: SettingChan
 export const saveSettings = (name: string, base: string, changes: SettingChange[], digest: string) =>
   api<{ version: string | null; problem: { code: string; message: string } | null }>("POST", `${agentPath(name)}/settings`, { base, changes, digest });
 // The channel the code went to: "@me" asks for the direct messages with the caller, whose id comes back.
-export const sendPlaceCode = (name: string, channel: string) => api<{ channel: string }>("POST", `${agentPath(name)}/channels`, { channel }).then((r) => r.channel);
-export const confirmPlace = (name: string, channel: string, code: string) => api<unknown>("POST", `${agentPath(name)}/channels/confirm`, { channel, code }).then(() => undefined);
+// channel is a link, a name, an id or "@me"; confirmed – the right is there already and no code went out. object: of a draft.
+export type PlaceAsked = { channel: string; title: string; confirmed?: boolean };
+const ofDraft = (object?: string) => (object ? `?object=${object}` : "");
+export const sendPlaceCode = (name: string, channel: string, object?: string) => api<PlaceAsked>("POST", `${agentPath(name)}/channels${ofDraft(object)}`, { channel });
+export const confirmPlace = (name: string, channel: string, code: string, object?: string) => api<unknown>("POST", `${agentPath(name)}/channels/confirm${ofDraft(object)}`, { channel, code }).then(() => undefined);
 
 // Integrations of an agent (019): the systems its package reads, with the access the owner entered.
 export type IntegrationRight = { host: string; path: string; text: string; label?: string; change?: "added" | "removed" };
