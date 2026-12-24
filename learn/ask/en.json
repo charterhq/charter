@@ -1,5 +1,70 @@
 {
   "title": "Ask the builder",
-  "lead": "How to work out with the builder why an agent answers the way it does, and what to tell it.",
-  "cover": "Question"
+  "lead": "How to work out with the builder why an agent answers the way it does, and what the builder needs from you.",
+  "cover": "Question",
+  "summary": "The builder is the Charter agent that makes and changes other agents. You can ask it why your agent answered the way it did. It knows the instructions and the knowledge of the agent, and you tell it what really happened. Which facts to bring depends on the mistake.",
+  "chapters": [
+    {
+      "title": "Mistakes differ",
+      "text": "The agent of a store got it wrong three times. It gave an old delivery price, it made up 12 blue mugs in stock, and it left a question about an order without an answer. The causes are different, so the builder needs different facts."
+    },
+    {
+      "title": "An old price: bring the right one",
+      "text": "Show the builder the question and the answer, give the right price and add a link to the page with the rates. The builder will try to read it. If it needs your key for that, it asks for it in a separate card. If the page doesn't open, paste the text into your message."
+    },
+    {
+      "title": "The cause",
+      "text": "The builder compared the price on the page with the one in the knowledge of the agent. The file there is from October. Delivery has gone up since, and nobody updated the file."
+    },
+    {
+      "title": "A question changes nothing",
+      "text": "Ask as much as you like: a question does not change the agent. When you ask for a fix, the change goes into a draft. The agent starts to answer the new way only after you publish the new version."
+    },
+    {
+      "title": "A made-up answer: say how things really are",
+      "text": "The agent confidently promised 12 mugs, and there are none in stock. Tell the builder how many there really are and where you looked. Then ask where the number came from."
+    },
+    {
+      "title": "Why agents make things up",
+      "text": "The agent can see the rates and the orders, but not the stock. Nobody told it what to say when data is missing. In such cases an agent may come up with an answer that sounds right."
+    },
+    {
+      "title": "A rule for such cases",
+      "text": "A line was added to the instructions: if there is no data, say so and never make it up. There will be fewer made-up answers. If people often ask about stock, it is better to connect the stock system to the agent."
+    },
+    {
+      "title": "The agent said nothing",
+      "text": "A customer asked about an order at 9:40 and got no answer. There is nothing to show the builder, so start with the journal."
+    },
+    {
+      "title": "What to look for in the journal",
+      "text": "The journal is the section of Charter that keeps every run of an agent. Find the run by its time. If there is a record, it shows the step where the agent stopped. If there is no record, the ticket never reached the agent, so check the link to the system the tickets come from."
+    },
+    {
+      "title": "A screenshot of the journal",
+      "text": "The builder does not open the journal itself. Take a screenshot of the error, attach it to your message and write the ticket number and the time. Before you send it, check that it shows no personal data that is not needed."
+    },
+    {
+      "title": "Ask again if it is not clear",
+      "text": "The builder may answer in terms that are too technical. Write: \"I don't get it. Say it simply\". Here it turned out that the key to the order system had been changed, and the agent could not get in."
+    },
+    {
+      "title": "The agent is fine",
+      "text": "The instructions don't need changing. Connect the order system again, and the agent will answer customers as before."
+    },
+    {
+      "title": "What to bring to the builder",
+      "text": "A wrong answer: the right data and a link to it. A made-up answer: how things really are and where you checked. No answer: the time, the ticket number and a screenshot of the journal."
+    }
+  ],
+  "links": [
+    {
+      "label": "What the journal shows",
+      "href": "https://docs.charterhq.io/journal/"
+    },
+    {
+      "label": "Which files you can attach, for developers",
+      "href": "https://docs.charterhq.io/attachments/"
+    }
+  ]
 }
