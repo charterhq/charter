@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/metrics"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
 	"github.com/charterhq/charter/internal/tenant"
@@ -78,6 +79,8 @@ type Config struct {
 	Catalog CatalogBase
 	// RetryPolicy is when River repeats a failed step; nil is the policy of River.
 	RetryPolicy river.ClientRetryPolicy
+	// Metrics counts runs and calls of models; nil counts nothing.
+	Metrics *metrics.Metrics
 	// ID names this core in the queue; "" – River makes one.
 	ID string
 }
@@ -140,6 +143,7 @@ type Engine struct {
 	stepWriteHook func(context.Context) error
 	callCloseHook func()
 	pauseHook     func(state, point string)
+	metrics       *metrics.Metrics
 }
 
 // ErrNoVersion means the agent has no applied package version.
@@ -205,7 +209,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	}
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
-		rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
+		metrics: cfg.Metrics, rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
 		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes

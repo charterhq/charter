@@ -68,6 +68,7 @@ func (e *Engine) TakeOver(ctx context.Context, pool *pgxpool.Pool, me string, lo
 			n++
 		}
 	}
+	e.metrics.TakenOver(n)
 	return n, nil
 }
 

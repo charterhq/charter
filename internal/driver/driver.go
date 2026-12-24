@@ -70,6 +70,8 @@ type StepEvent struct {
 	Input  json.RawMessage
 	Output json.RawMessage
 	Error  string
+	// Cause is the error itself on a failed model-call-ended, for the numbers of the core.
+	Cause error `json:"-"`
 	// Text is the reasoning the model shared.
 	Text string
 	// At is when it happened by the clock of the driver; zero lets the core stamp it.
@@ -189,6 +191,10 @@ var ErrRejected = errors.New("the request was refused")
 // started or went silent longer than the idle limit. A repeat of the same request is unlikely to help:
 // the core retries the step at most once.
 var ErrTimeout = errors.New("model timeout")
+
+// ErrRateLimited means the model turned the call away because of a limit of its own: too many calls or tokens at
+// once. The step is repeated like after any error of the other side.
+var ErrRateLimited = errors.New("the limit of the model is reached")
 
 // ErrNotConfigured means the installation has no driver for a port: the run cannot do this step at
 // all, so the core fails it at once instead of repeating, as with ErrRejected. Missing names the

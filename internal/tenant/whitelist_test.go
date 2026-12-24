@@ -20,33 +20,34 @@ var allowed = map[string][]string{
 		"internal/run/intake.go", // IntakeLookup: the organization of the agent a message or a button is for
 		"internal/api/status.go", // Installation: the number of organizations in the status
 		"internal/testdb/testdb.go",
-		"internal/account/members.go",    // Login, Installation: an account added by its administrator, the organizations of the operator
-		"internal/account/tokens.go",     // Login: the organizations of a caller
-		"internal/account/account.go",    // Installation: the platform role and its row of the audit log
-		"internal/api/auth.go",           // Login: the caller of a request and a login, before an organization
-		"internal/entitlement/orgs.go",   // Startup: the limits of every organization
-		"internal/accesses/systems.go",   // Installation: whether another owner of the installation has a system that takes one
-		"internal/integration/live.go",   // Startup: the registry with the accesses of every organization
-		"internal/integration/status.go", // Work: the checks of the registry
-		"internal/secret/db.go",          // Installation: values of the installation and of the organization
-		"internal/api/api.go",            // Installation: the secrets and the accounts of the installation
-		"internal/api/denied.go",         // Installation: a refusal of a caller of no organization
-		"internal/api/audit.go",          // Installation: the audit log of the installation, for the operator
-		"internal/run/action_events.go",  // Work: the events of every organization to their subscribers
-		"internal/run/canary.go",         // Work: the canaries that are due
-		"internal/run/engine.go",         // Cleanup: the outbox and the cursors at start
-		"internal/run/object.go",         // Cleanup: old events, idle objects, sessions
-		"internal/run/orgstate.go",       // Work: the organizations that are stopped
-		"internal/run/retention.go",      // Cleanup: old runs and bodies
-		"internal/run/schedule.go",       // Work: the agents of each organization
-		"internal/run/takeover.go",       // Work: the jobs of lost cores, of every organization
-		"internal/run/steps.go",          // Work: the outbox of the journal
-		"internal/scripts/listener.go",   // Work: a runner takes calls of every organization
-		"internal/replica/replica.go",    // Installation: the rows of the cores
-		"internal/scripts/service.go",    // Cleanup, Installation: old calls, the status of runners
-		"cmd/journalgen/main.go",         // Login, Installation: accounts of the measures, the organization of -org
-		"cmd/agentd/main.go",             // Installation: the organization of --org
-		"cmd/journalgen/objects.go",      // Login: the accounts of the measures of the search
+		"internal/account/members.go",      // Login, Installation: an account added by its administrator, the organizations of the operator
+		"internal/account/tokens.go",       // Login: the organizations of a caller
+		"internal/account/account.go",      // Installation: the platform role and its row of the audit log
+		"internal/api/auth.go",             // Login: the caller of a request and a login, before an organization
+		"internal/entitlement/orgs.go",     // Startup: the limits of every organization
+		"internal/accesses/systems.go",     // Installation: whether another owner of the installation has a system that takes one
+		"internal/integration/live.go",     // Startup: the registry with the accesses of every organization
+		"internal/integration/status.go",   // Work: the checks of the registry
+		"internal/secret/db.go",            // Installation: values of the installation and of the organization
+		"internal/api/api.go",              // Installation: the secrets and the accounts of the installation
+		"internal/api/denied.go",           // Installation: a refusal of a caller of no organization
+		"internal/api/audit.go",            // Installation: the audit log of the installation, for the operator
+		"internal/run/action_events.go",    // Work: the events of every organization to their subscribers
+		"internal/run/canary.go",           // Work: the canaries that are due
+		"internal/run/engine.go",           // Cleanup: the outbox and the cursors at start
+		"internal/run/object.go",           // Cleanup: old events, idle objects, sessions
+		"internal/run/orgstate.go",         // Work: the organizations that are stopped
+		"internal/run/retention.go",        // Cleanup: old runs and bodies
+		"internal/run/schedule.go",         // Work: the agents of each organization
+		"internal/run/takeover.go",         // Work: the jobs of lost cores, of every organization
+		"internal/run/steps.go",            // Work: the outbox of the journal
+		"internal/scripts/listener.go",     // Work: a runner takes calls of every organization
+		"internal/replica/replica.go",      // Installation: the rows of the cores
+		"internal/metrics/installation.go", // Installation: the queue, the cores and the runners, counted
+		"internal/scripts/service.go",      // Cleanup, Installation: old calls, the status of runners
+		"cmd/journalgen/main.go",           // Login, Installation: accounts of the measures, the organization of -org
+		"cmd/agentd/main.go",               // Installation: the organization of --org
+		"cmd/journalgen/objects.go",        // Login: the accounts of the measures of the search
 	},
 	"Keep": {},
 	"Infra": {

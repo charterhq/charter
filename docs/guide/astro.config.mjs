@@ -27,7 +27,7 @@ export default defineConfig({
         },
         { label: 'Objects and drafts', collapsed: true, items: ['objects', 'object-scenarios', 'object-transitions', 'agent-drafts', 'try-agent', 'publish-from-object', 'objects-api'] },
         { label: 'Journal', collapsed: true, items: ['journal', 'run-results', 'journal-api'] },
-        { label: 'Run Charter', collapsed: true, items: ['operations', 'model-provider', 'login', 'access', 'manage-agents', 'updates', 'settings', 'agents-api', 'architecture'] },
+        { label: 'Run Charter', collapsed: true, items: ['operations', 'model-provider', 'login', 'access', 'manage-agents', 'updates', 'monitoring', 'settings', 'agents-api', 'architecture'] },
       ],
     }),
   ],

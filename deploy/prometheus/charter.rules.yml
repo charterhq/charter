@@ -1,0 +1,52 @@
+# Example alerts of Charter, one for each way an installation breaks. The limits and the times are a start: set them
+# to what you promise people. charter_installation_* are the same on every core, so the rules take max over them.
+#   promtool check rules charter.rules.yml
+#   promtool test rules charter.rules.test.yml
+groups:
+  - name: charter
+    rules:
+      # Set the number to the cores you run: 1 finds an installation without any.
+      - alert: CharterCoreLost
+        expr: (count(charter_core_ready == 1) or vector(0)) < 1
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "Charter has {{ $value }} cores at work"
+          description: "A core does not answer or was told to stop. Its steps go to another core after a minute of silence."
+      - alert: CharterDatabaseUnreachable
+        expr: min(charter_database_up) == 0
+        for: 1m
+        labels: {severity: critical}
+        annotations:
+          summary: "A core of Charter does not reach its database"
+          description: "Without the database no event is taken and no run goes on."
+      - alert: CharterQueueWaits
+        expr: max(charter_installation_queue_oldest_seconds) > 60
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "Work of Charter waits {{ $value | humanizeDuration }} for a free place"
+          description: "Compare charter_steps_running with charter_steps_limit. When every place is taken, raise CHARTER_WORKERS or add a core."
+      - alert: CharterModelFails
+        expr: |
+          sum(rate(charter_model_calls_total{result!~"ok|cancelled"}[5m]))
+            / sum(rate(charter_model_calls_total{result!="cancelled"}[5m])) > 0.2
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "{{ $value | humanizePercentage }} of the calls of models fail"
+          description: "The label result says why. rate_limited is a limit of the provider."
+      - alert: CharterRunnersGone
+        expr: max by (pool) (charter_installation_runners) == 0
+        for: 2m
+        labels: {severity: warning}
+        annotations:
+          summary: "The pool {{ $labels.pool }} has no runner"
+          description: "Calls of scripts of this pool end with tool.script_busy."
+      - alert: CharterJournalLags
+        expr: max(charter_installation_journal_lag_seconds) > 120
+        for: 1m
+        labels: {severity: warning}
+        annotations:
+          summary: "The journal is {{ $value | humanizeDuration }} behind"
+          description: "ClickHouse does not take records, or every place of the cores is taken and the work that sends them waits as well: then CharterQueueWaits fires too. They wait in PostgreSQL and are not lost."

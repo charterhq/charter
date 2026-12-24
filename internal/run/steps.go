@@ -369,7 +369,32 @@ func (w *stepWorker) work(ctx context.Context, job *river.Job[stepArgs]) error {
 		}
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	e.countRun(ctx, r, out.next)
+	return nil
+}
+
+// countRun tells the metrics that run r began or ended with the step that is written now.
+func (e *Engine) countRun(ctx context.Context, r runRow, next State) {
+	if e.metrics == nil {
+		return
+	}
+	if r.State == Accepted {
+		e.metrics.RunStarted()
+	}
+	if next != Done {
+		return
+	}
+	var status string
+	var seconds float64
+	if err := e.pool.QueryRow(ctx, `SELECT status, coalesce(extract(epoch FROM finished_at - coalesce(started_at, received_at)) - wait_ms / 1000.0, 0)::float8
+		FROM runs WHERE id = $1`, r.ID).Scan(&status, &seconds); err != nil {
+		e.log.Warn("metrics: a finished run not counted", "run_id", r.ID, "err", err)
+		return
+	}
+	e.metrics.RunFinished(status, time.Duration(seconds*float64(time.Second)))
 }
 
 // pause is where a test holds a step: "begun" – the stage is open and nothing is done, "done" – everything is done
@@ -1677,6 +1702,7 @@ func (w *shipWorker) Work(ctx context.Context, _ *river.Job[shipArgs]) error {
 	}
 	if len(ids) > 0 {
 		if err := e.drv.Journal.Write(ctx, recs); err != nil {
+			e.metrics.ShipFailed()
 			return err
 		}
 		if _, err := tx.Exec(ctx, `UPDATE journal_outbox SET shipped_at = now() WHERE run_id = ANY($1)`, ids); err != nil {

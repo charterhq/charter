@@ -11,6 +11,7 @@ import (
 	"os"
 	"sort"
 	"strings"
+	"sync/atomic"
 	"time"
 	_ "time/tzdata" // CRON_TZ and CHARTER_SCHEDULE_TZ work in images without a zone database
 
@@ -30,6 +31,7 @@ import (
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
+	"github.com/charterhq/charter/internal/metrics"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/replica"
@@ -200,6 +202,19 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		var ready atomic.Bool // the port of the API has the handler of a core at work
+		var numbers *metrics.Metrics
+		if at := config.Env("CHARTER_METRICS_LISTEN"); at != "" {
+			classes, _ := config.ModelClasses()
+			numbers = metrics.New(version, workers, classes)
+			mln, err := net.Listen("tcp", at)
+			if err != nil {
+				return fmt.Errorf("CHARTER_METRICS_LISTEN: %w", err)
+			}
+			msrv := &http.Server{Handler: numbers.Handler(), ReadHeaderTimeout: 10 * time.Second}
+			defer func() { _ = msrv.Close() }()
+			go func() { _ = msrv.Serve(mln) }()
+		}
 		gate := &replica.Gate{}
 		srv := &http.Server{Handler: gate, ReadHeaderTimeout: 10 * time.Second}
 		defer func() { _ = srv.Close() }()
@@ -218,6 +233,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		defer care.Close()
 		core := &replica.Core{ID: id, Version: version, Schema: migrations.Last(), Pool: beats, Spare: pool, Log: log}
+		numbers.Gauge("charter_core_ready", "1 while this core takes work; 0 while it starts and once it is told to stop.", func() float64 {
+			if ready.Load() && core.Why() == "" {
+				return 1
+			}
+			return 0
+		})
 		if err := migrate(ctx, pool, url, core.Join); err != nil {
 			return err
 		}
@@ -326,7 +347,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		readsLinks := func(agent string) bool { return live.Snapshot().ReadsLinks(agent, builder) }
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
 		pub.ReadsLinks = readsLinks
-		eng, err := run.New(pool, drv, run.Config{ID: id, Workers: workers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		eng, err := run.New(pool, drv, run.Config{ID: id, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {
@@ -435,7 +456,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			}
 		}, func(ctx context.Context) { eng.CutTaken(ctx, care) })
 		srv.RegisterOnShutdown(apiSrv.StopStreams) // event streams would hold Shutdown for its whole timeout
+		numbers.Gauge("charter_steps_running", "Jobs this core does now: steps of runs and other work of the queue.", func() float64 { return float64(eng.Running()) })
+		numbers.Gauge("charter_database_connections_in_use", "Connections of the main pool this core uses now.", func() float64 { return float64(pool.Stat().AcquiredConns()) })
+		numbers.Gauge("charter_database_connections_limit", "The most connections the main pool of this core opens.", func() float64 { return float64(pool.Stat().MaxConns()) })
+		go numbers.Watch(ctx, care, drv.Journal != nil, log)
 		gate.Open(apiSrv.Handler())
+		ready.Store(true)
 		log.Info("agentd started", "listen", listen, "core", id, "workers", workers, "database_connections", pool.Config().MaxConns, "drain_timeout", drain.String(),
 			"stop_grace_period_at_least", (notice + drain + lastCall(live.Snapshot(), script)).String())
 		select {

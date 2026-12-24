@@ -31,6 +31,7 @@ jobs:
         with:
           go-version-file: go.mod
       - run: make lint
+      - run: docker run --rm -v ./deploy/prometheus:/rules -w /rules --entrypoint promtool prom/prometheus:v3.17.0 test rules charter.rules.test.yml
       # the tests work as charter_test_app, a role testdb makes: the policies of organizations hold it
       - run: make test
       - name: the owner migrates, the core works as charter_app (spec 022)

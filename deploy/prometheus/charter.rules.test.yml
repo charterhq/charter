@@ -1,0 +1,50 @@
+rule_files: [charter.rules.yml]
+evaluation_interval: 15s
+tests:
+  - name: a healthy installation is quiet
+    interval: 15s
+    input_series:
+      - {series: 'charter_core_ready{instance="a"}', values: "1x40"}
+      - {series: 'charter_core_ready{instance="b"}', values: "1x40"}
+      - {series: 'charter_database_up{instance="a"}', values: "1x40"}
+      - {series: 'charter_installation_queue_oldest_seconds{instance="a",kind="step"}', values: "2x40"}
+      - {series: 'charter_model_calls_total{instance="a",class="fast",result="ok"}', values: "0+10x40"}
+      - {series: 'charter_model_calls_total{instance="a",class="fast",result="error"}', values: "0+1x40"}
+      - {series: 'charter_model_calls_total{instance="a",class="fast",result="cancelled"}', values: "0+90x40"}
+      - {series: 'charter_installation_runners{instance="a",pool="default"}', values: "1x40"}
+      - {series: 'charter_installation_journal_lag_seconds{instance="a"}', values: "9x40"}
+    alert_rule_test:
+      - {eval_time: 9m, alertname: CharterCoreLost, exp_alerts: []}
+      - {eval_time: 9m, alertname: CharterDatabaseUnreachable, exp_alerts: []}
+      - {eval_time: 9m, alertname: CharterQueueWaits, exp_alerts: []}
+      - {eval_time: 9m, alertname: CharterModelFails, exp_alerts: []}
+      - {eval_time: 9m, alertname: CharterRunnersGone, exp_alerts: []}
+      - {eval_time: 9m, alertname: CharterJournalLags, exp_alerts: []}
+  - name: every core is gone
+    interval: 15s
+    input_series:
+      - {series: 'charter_core_ready{instance="a"}', values: "1x8 _x32"}
+    promql_expr_test:
+      - expr: count(ALERTS{alertname="CharterCoreLost",alertstate="firing"})
+        eval_time: 9m
+        exp_samples: [{labels: "{}", value: 1}]
+  - name: the database, the queue, the model, the runners and the journal break
+    interval: 15s
+    input_series:
+      - {series: 'charter_core_ready{instance="a"}', values: "1x40"}
+      - {series: 'charter_database_up{instance="a"}', values: "1x4 0x36"}
+      - {series: 'charter_database_up{instance="b"}', values: "1x40"}
+      - {series: 'charter_installation_queue_oldest_seconds{instance="a",kind="step"}', values: "0+15x40"}
+      - {series: 'charter_model_calls_total{instance="a",class="fast",result="ok"}', values: "0+5x40"}
+      - {series: 'charter_model_calls_total{instance="a",class="fast",result="rate_limited"}', values: "0+5x40"}
+      - {series: 'charter_installation_runners{instance="a",pool="default"}', values: "1x4 0x36"}
+      - {series: 'charter_installation_journal_lag_seconds{instance="a"}', values: "0+15x40"}
+    promql_expr_test:
+      - expr: count by (alertname) (ALERTS{alertstate="firing"})
+        eval_time: 9m
+        exp_samples:
+          - {labels: '{alertname="CharterDatabaseUnreachable"}', value: 1}
+          - {labels: '{alertname="CharterQueueWaits"}', value: 1}
+          - {labels: '{alertname="CharterModelFails"}', value: 1}
+          - {labels: '{alertname="CharterRunnersGone"}', value: 1}
+          - {labels: '{alertname="CharterJournalLags"}', value: 1}

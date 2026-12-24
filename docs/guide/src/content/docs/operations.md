@@ -12,6 +12,7 @@ This page is for whoever runs an installation of Charter: the first start, the e
 | Give people roles, hand agents over, issue tokens | [People and rights](/access/) |
 | <span id="agents"></span>Pause or stop an agent, stop a run, turn an agent live | [Control agents](/manage-agents/) |
 | <span id="updates"></span>Replace the core while agents work | [Updates](/updates/) |
+| Collect numbers and set alerts | [Monitoring](/monitoring/) |
 | <span id="drivers"></span>Look up a variable, or set how long runs are kept | [Settings](/settings/) |
 
 ## First run

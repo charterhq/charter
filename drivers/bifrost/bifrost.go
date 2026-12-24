@@ -279,7 +279,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 				addUsage(&usage, call)
 				ended.Usage = call
 			}
-			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), At: time.Now(), Call: ended})
+			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), Cause: err, At: time.Now(), Call: ended})
 			return driver.StepResult{Usage: usage}, err
 		}
 		call := m.callUsage(cr)
@@ -594,6 +594,8 @@ func statusError(code int, raw []byte) error {
 		return fmt.Errorf("bifrost: HTTP %d: %s: %w", code, msg, driver.ErrRejected)
 	case http.StatusGatewayTimeout:
 		return fmt.Errorf("bifrost: HTTP %d: %s: %w", code, msg, driver.ErrTimeout)
+	case http.StatusTooManyRequests:
+		return fmt.Errorf("bifrost: HTTP %d: %s: %w", code, msg, driver.ErrRateLimited)
 	}
 	return fmt.Errorf("bifrost: HTTP %d: %s", code, msg)
 }

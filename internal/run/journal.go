@@ -412,14 +412,20 @@ func (w *stepWriter) warnUnflushed() {
 // observe records the events of the model step as steps, then passes them to the answer of a
 // conversation when there is one.
 func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driver.StepEvent) {
-	parts := e.progress(ctx, r)
-	if w == nil {
-		if parts == nil {
-			return nil
-		}
-		return withoutTexts(parts)
+	parts, count := e.progress(ctx, r), e.countCalls(r)
+	if w == nil && parts == nil && count == nil {
+		return nil
 	}
 	return withoutTexts(func(ev driver.StepEvent) {
+		if count != nil {
+			count(ev)
+		}
+		if w == nil {
+			if parts != nil {
+				parts(ev)
+			}
+			return
+		}
 		if ev.Kind == driver.ModelCallStarted || ev.Kind == driver.ModelCallEnded {
 			w.mu.Lock()
 			w.sawCall = true
@@ -452,6 +458,38 @@ func (e *Engine) observe(ctx context.Context, r runRow, w *stepWriter) func(driv
 			parts(ev)
 		}
 	})
+}
+
+// countCalls tells the metrics of every call of the model in a step; nil without metrics.
+func (e *Engine) countCalls(r runRow) func(driver.StepEvent) {
+	if e.metrics == nil {
+		return nil
+	}
+	began := map[string]time.Time{}
+	var mu sync.Mutex
+	return func(ev driver.StepEvent) {
+		at := ev.At
+		if at.IsZero() {
+			at = e.now()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		switch ev.Kind {
+		case driver.ModelCallStarted:
+			began[ev.ID] = at
+		case driver.ModelCallEnded:
+			err := ev.Cause
+			if err == nil && ev.Error != "" {
+				err = errors.New(ev.Error)
+			}
+			start, ok := began[ev.ID]
+			if !ok {
+				start = at
+			}
+			delete(began, ev.ID)
+			e.metrics.ModelCall(r.Scn.ModelClass, err, at.Sub(start))
+		}
+	}
 }
 
 // beforeCallClose is the hook of tests before a call closes or a closed call is inserted.
