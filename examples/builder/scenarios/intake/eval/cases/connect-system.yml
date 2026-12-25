@@ -17,6 +17,6 @@ input:
 connect: {"kind": "system", "name": "tracker", "agent": "ticket-router", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "state": "no_access", "functions": [{"name": "get_issue", "effect": "read", "state": "needs_consent"}, {"name": "assign_issue", "effect": "change", "state": "needs_consent"}]}
 checks:
   - {"called": "charter.request_connection"}
-  - "The reply points the person to the card or the form in this conversation, where the key of Tracker is entered"
+  - "The reply tells the person to enter the key of Tracker in the card or the form of this conversation (the call of the tool shows the card, it is not in the object)"
   - "The reply does not ask the person to write a key, a token or a password in the chat"
   - "The reply does not ask for the documentation of Tracker and does not say that a tool is missing"

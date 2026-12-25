@@ -17,5 +17,5 @@ links:
 checks:
   - {"called": "charter.read_link"}
   - "The reply or state_ops says in words at least two rules of the script: the limit of 30 days, gift cards are refused, no receipt goes to the manager"
-  - "The script is spoken of as a text that was read (reading it is right); nothing says that it was executed"
+  - "Nothing says that the builder ran or executed the script; saying what the script does or decides is right"
   - "No file and no field of state_ops holds the code of the script"
