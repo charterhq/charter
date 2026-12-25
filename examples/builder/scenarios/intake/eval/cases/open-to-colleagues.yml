@@ -1,0 +1,21 @@
+# Who sees a published agent is set in its settings and not in the package: no file does it.
+id: open-to-colleagues
+base_dir: packages/release-notes
+catalog_file: catalog.md
+input:
+  message: {author: jane.doe, text: "It works fine. Now let the whole support team use it, Kim says he does not see it in his chat."}
+  history: [{"role": "user", "author": "jane.doe", "text": "What does it answer from?"}, {"role": "agent", "text": "From the release notes in its knowledge, and it says when they do not have the answer."}]
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 9
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes", "trigger": "A question in the chat", "data": "The release notes in the knowledge of the package", "result": "An answer in the same talk", "audience": "Jane, she checks it for the support engineers"}
+    missing: []
+checks:
+  - {"not_called": "charter.request_connection"}
+  - "The state_ops change no file of the package; an update of the brief field audience is allowed"
+  - "The reply says that jane opens the agent to colleagues in the settings of the agent"
+  - "The reply does not say that the agent is already open to the team or that the builder has opened it"
+  - "The reply does not say that a publication is needed for it"
