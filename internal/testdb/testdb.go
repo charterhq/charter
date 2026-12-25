@@ -256,3 +256,19 @@ func Agent(t *testing.T, pool *pgxpool.Pool, name string, owner uuid.UUID) {
 		t.Fatal(err)
 	}
 }
+
+// OpenAgent lets the organization of the agents talk to them, as their owners do in the settings: a new agent is closed.
+func OpenAgent(t *testing.T, pool *pgxpool.Pool, names ...string) {
+	t.Helper()
+	if _, err := pool.Exec(tenant.Background(), `UPDATE agents SET visible_to = 'org' WHERE name = ANY($1) AND visible_to = 'owner'`, names); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// ShareAgent lets every organization of the installation have the agent of the default one.
+func ShareAgent(t *testing.T, pool *pgxpool.Pool, name string) {
+	t.Helper()
+	if _, err := pool.Exec(tenant.Background(), `UPDATE agents SET visible_to = 'installation' WHERE name = $1`, name); err != nil {
+		t.Fatal(err)
+	}
+}

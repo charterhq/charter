@@ -49,7 +49,17 @@ func (s *Server) talkSeen(next http.Handler) http.Handler {
 }
 
 func (s *Server) talker(ctx context.Context) run.Person {
-	return run.Person{Actor: actor(ctx), Groups: who(ctx).Groups}
+	c := who(ctx)
+	p := run.Person{Actor: actor(ctx), Groups: c.Groups}
+	if c.Kind != KindPerson && c.Account != uuid.Nil {
+		// a token of a person is let in where the person is; not known who it is, it is let in nowhere it is asked
+		login, groups, err := s.accounts().Known(ctx, c.Account)
+		if err != nil {
+			s.Log.Error("the person of a token", "token", c.Token, "err", err)
+		}
+		p.Login, p.Groups = login, groups
+	}
+	return p
 }
 
 type talkMessage struct {

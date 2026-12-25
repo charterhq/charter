@@ -20,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // connectEnv is an installation with the system tracker, a builder and the agent ticket-triage of alice, which was
@@ -68,6 +69,7 @@ func connectEnvWith(t *testing.T, fix func(path, content string) string, model *
 	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
+	testdb.OpenAgent(t, e.pool, "builder")
 	e.publishTriage(t, "1.0.0", fix)
 	id, _, err := eng.OpenAgentDraft(ctx, "ticket-triage", "builder", "platform", audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson})
 	if err != nil {

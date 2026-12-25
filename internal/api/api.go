@@ -804,7 +804,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	}
 	// a token of the core answers as a system: an access with approval: required waits for a person
 	by := caller(r.Context())
-	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Admin()}
+	p := s.talker(r.Context())
+	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Admin(), Groups: p.Groups, Token: p.Token, Login: p.Login}
 	if req.Decision == "approve" {
 		// a publication of a package: the creator of the object or the platform confirms it, over an
 		// existing agent only its owner or the platform
@@ -840,6 +841,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusConflict, "same_approver", err.Error())
 	case errors.Is(err, run.ErrSuspended):
 		writeErrCode(w, http.StatusConflict, "suspended", err.Error())
+	case errors.Is(err, run.ErrAgentClosed):
+		writeErrCode(w, http.StatusForbidden, "agent_closed", err.Error())
 	case errors.Is(err, run.ErrNotApprover):
 		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
 	default:

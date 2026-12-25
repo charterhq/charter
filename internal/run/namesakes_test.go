@@ -17,6 +17,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // twoOrgs are two organizations besides the default one, each with an agent of the same name.
@@ -83,9 +84,7 @@ func TestCanariesOfNamesakes(t *testing.T) {
 func TestSharedAgentIsOfTheOrganizationOfTheRun(t *testing.T) {
 	pool := newDB(t)
 	applyAgent(t, pool, act)
-	if err := registry.SetShared(tenant.Background(), pool, "alert-triage", true, audit.System("test")); err != nil {
-		t.Fatal(err)
-	}
+	testdb.ShareAgent(t, pool, "alert-triage")
 	org := uuid.New()
 	if _, err := pool.Exec(tenant.System(context.Background(), tenant.Installation),
 		`INSERT INTO organizations (id, name, slug) VALUES ($1, 'alpha', 'alpha')`, org); err != nil {

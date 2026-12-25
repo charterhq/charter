@@ -56,7 +56,6 @@ const (
 	NeedShadowChannel = "shadow_channel"
 	NeedIdentity      = "identity"
 	NeedChat          = "chat"
-	NeedTalkers       = "talkers"
 	NeedBuiltin       = "builtin"
 )
 
@@ -556,19 +555,15 @@ func (p *Publisher) needs(ctx context.Context, q run.Querier, agent, conn string
 			add(NeedIdentity, id, "", "")
 		}
 	}
-	// chats and people: whatever goes past what an administrator let in
+	// chats: whatever goes past what an administrator let in
 	for _, src := range s.Sources {
-		if src.Kind != "chat" && src.Kind != run.ReceiverWeb {
-			continue // an event or a call: its owner holds the key
+		if src.Kind != "chat" {
+			continue // an event or a call: its owner holds the key; the UI: its owner opens the agent to people
 		}
 		within := s
 		within.Sources = []run.SurfaceSource{src}
 		if slices.Contains(run.Outside(within, was), "sources") {
-			kind := NeedChat
-			if src.Kind == run.ReceiverWeb {
-				kind = NeedTalkers
-			}
-			add(kind, src.Source, "", "")
+			add(NeedChat, src.Source, "", "")
 		}
 	}
 	slices.SortFunc(out, func(a, b Need) int { return strings.Compare(a.Kind+"\x00"+a.Name, b.Kind+"\x00"+b.Name) })

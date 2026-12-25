@@ -102,6 +102,7 @@ func isolationMatrix(t *testing.T) {
 	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "b-obj", Team: "t", OwnerID: johnID}, "1.0.0", "sha", objPkg); err != nil {
 		t.Fatal(err)
 	}
+	testdb.OpenAgent(t, e.pool, "b-obj")
 	code, obj := john.do(t, "POST", "/v1/agents/b-obj/objects", map[string]any{"connection": "platform", "title": "john's"}, true)
 	objID, _ := obj["id"].(string)
 	if code != http.StatusCreated || objID == "" {

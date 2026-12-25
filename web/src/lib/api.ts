@@ -265,6 +265,7 @@ export type Wait = {
 };
 // PublishSummary is what publishing a package from the object does in this installation.
 export type PublishSummary = {
+  access?: WebAccess;
   agent: string;
   version: string;
   new: boolean;
@@ -597,7 +598,7 @@ export const agentObjects = (agent: string, stage?: string) =>
 export const agentFlow = (agent: string, period: "24h" | "7d" | "30d") =>
   api<import("@/components/agents/topo-data").FlowData & { period: string }>("GET", `/agents/${encodeURIComponent(agent)}/flow?period=${period}`);
 
-export const patchAgent = (name: string, body: { alias?: string | null; color?: string | null }) =>
+export const patchAgent = (name: string, body: { alias?: string | null; color?: string | null; visible_to?: "owner" | "org" | "installation" }) =>
   api<import("@/components/agents/types").AgentRow>("PATCH", `/agents/${encodeURIComponent(name)}`, body);
 
 // The versions of an agent with what each changed, and the files of one: a list, or one with its content.
@@ -736,11 +737,20 @@ export type SettingsConnection = {
   granted: boolean;
   shadow_channel: { value: string; allowed: boolean } | null;
   needs: SettingsNeed[];
-  // what the connection may do, as the version says: here only what starts it
-  surface?: { sources: { source: string; kind: string }[]; schedules: { scenario: string; cron: string }[] } | null;
+  // what the connection may do, as the version says: what starts it and what it does
+  surface?: { actions: { function: string; approval: boolean; distinct_approver: boolean }[]; sources: { source: string; kind: string }[]; schedules: { scenario: string; cron: string }[] } | null;
 };
 export type SettingsNeed = { connection: string; kind: string; name: string; reason?: string; ask?: string };
+// who sees the agent in the chat besides its owner and the administrators; the people a source names narrow it
+export type WebAccess = {
+  visible_to: "owner" | "org" | "installation";
+  sources: { connection: string; source: string; users: string[]; groups: string[] }[];
+  // a connection with a chat was turned on: until then nobody but the owner sees the agent
+  live: boolean;
+};
 export type AgentSettings = {
+  // absent from an older core
+  access?: WebAccess;
   version: string;
   editable: { code: string; message: string } | null;
   live_by: "owner" | "admin";

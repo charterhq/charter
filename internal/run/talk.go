@@ -58,7 +58,7 @@ func (e *TalkClosedError) Error() string {
 
 // placeOf picks the connection of an agent a person talks through: live before shadow, then by name. ok is
 // false when none lets the person in and the person is not the owner.
-func placeOf(conns []batchConn, person string, groups []string, owns bool) (best TalkPlace, ok bool) {
+func placeOf(conns []batchConn, seenBy, person string, groups []string, owns bool) (best TalkPlace, ok bool) {
 	rank, object := 100, false
 	for _, c := range conns {
 		conn := c.cv.Package.Connections[c.connection]
@@ -69,7 +69,7 @@ func placeOf(conns []batchConn, person string, groups []string, owns bool) (best
 			}
 			p := TalkPlace{Connection: c.connection, scenario: m.scenario, source: m.source}
 			ct := conn.Triggers[m.source]
-			in := ct.Receiver == ReceiverWeb && ct.allows(person, groups) && c.cv.Mode != EffUngranted
+			in := ct.Receiver == ReceiverWeb && ct.webAllows(seenBy, person, groups, owns) && c.cv.Mode != EffUngranted
 			n := 0
 			switch {
 			case !in && !owns:
@@ -135,25 +135,27 @@ type TalkAgent struct {
 	// Own: the person owns the agent or administers the organization.
 	Own  bool      `json:"own"`
 	Talk TalkPlace `json:"talk"`
+
+	seenBy string
 }
 
 // TalkAgents are the agents the person sees in the chat, by name: those of the scope, and those of others
 // whose web message source lets the person in. A constant number of queries.
-func (e *Engine) TalkAgents(ctx context.Context, scope access.Scope, person string, groups []string) ([]TalkAgent, error) {
-	return e.talkAgents(ctx, scope, person, groups, "")
+func (e *Engine) TalkAgents(ctx context.Context, scope access.Scope, person Person) ([]TalkAgent, error) {
+	return e.talkAgents(ctx, scope, person.login(), person.Groups, "")
 }
 
 func (e *Engine) talkAgents(ctx context.Context, scope access.Scope, person string, groups []string, only string) ([]TalkAgent, error) {
 	var a access.Args
 	name, org := a.Arg(only), a.Arg(scope.Org())
-	rows, err := e.pool.Query(ctx, `SELECT a.name, a.alias, a.color, `+access.AgentSeen("a", a.Arg, scope)+` FROM agents a
+	rows, err := e.pool.Query(ctx, `SELECT a.name, a.alias, a.color, a.visible_to, `+access.AgentSeen("a", a.Arg, scope)+` FROM agents a
 		WHERE (`+name+` = '' OR a.name = `+name+`) AND (a.org_id = `+org+`::uuid OR a.visible_to = 'installation') ORDER BY a.name`, a...)
 	if err != nil {
 		return nil, err
 	}
 	all, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (TalkAgent, error) {
 		var t TalkAgent
-		return t, r.Scan(&t.Name, &t.Alias, &t.Color, &t.Own)
+		return t, r.Scan(&t.Name, &t.Alias, &t.Color, &t.seenBy, &t.Own)
 	})
 	out := []TalkAgent{}
 	if err != nil || len(all) == 0 {
@@ -168,7 +170,7 @@ func (e *Engine) talkAgents(ctx context.Context, scope access.Scope, person stri
 		return nil, err
 	}
 	for _, t := range all {
-		place, ok := placeOf(conns[t.Name], person, groups, t.Own)
+		place, ok := placeOf(conns[t.Name], t.seenBy, person, groups, t.Own)
 		if !ok {
 			continue
 		}
@@ -231,6 +233,16 @@ func (e *Engine) closeHeld(ctx context.Context, agents []TalkAgent) error {
 type Person struct {
 	audit.Actor
 	Groups []string
+	// Login is the username of the person when a token of theirs acts: it has a name of its own, and what lets people
+	// in names people.
+	Login string
+}
+
+func (p Person) login() string {
+	if p.Token != "" && p.Account != uuid.Nil {
+		return p.Login
+	}
+	return p.Name
 }
 
 // TalkView is a talk with its place now.
@@ -307,8 +319,9 @@ func (e *Engine) talkPlace(ctx context.Context, scope access.Scope, agent, conne
 	var a access.Args
 	name, org := a.Arg(agent), a.Arg(scope.Org())
 	var own bool
-	err := e.pool.QueryRow(ctx, `SELECT `+access.AgentSeen("a", a.Arg, scope)+` FROM agents a
-		WHERE a.name = `+name+` AND (a.org_id = `+org+`::uuid OR a.visible_to = 'installation')`, a...).Scan(&own)
+	var seenBy string
+	err := e.pool.QueryRow(ctx, `SELECT a.visible_to, `+access.AgentSeen("a", a.Arg, scope)+` FROM agents a
+		WHERE a.name = `+name+` AND (a.org_id = `+org+`::uuid OR a.visible_to = 'installation')`, a...).Scan(&seenBy, &own)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return TalkPlace{}, ErrAgentNotFound
 	}
@@ -323,7 +336,7 @@ func (e *Engine) talkPlace(ctx context.Context, scope access.Scope, agent, conne
 	if connection != "" {
 		of = slices.DeleteFunc(of, func(c batchConn) bool { return c.connection != connection })
 	}
-	place, ok := placeOf(of, who.Name, who.Groups, own)
+	place, ok := placeOf(of, seenBy, who.login(), who.Groups, own)
 	if !ok {
 		return TalkPlace{}, ErrAgentNotFound
 	}

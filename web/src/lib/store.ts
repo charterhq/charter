@@ -970,7 +970,7 @@ export async function answerWait(w: Wait, approve: boolean) {
   try {
     await api("POST", `/waits/${w.id}/resolve`, { decision: approve ? "approve" : "reject", fingerprint: w.fingerprint });
   } catch (e) {
-    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    draft.set({ notice: e instanceof ApiError && e.code === "agent_closed" ? t().store.agentClosed : e instanceof Error ? e.message : String(e) });
   }
 }
 

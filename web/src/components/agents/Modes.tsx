@@ -18,6 +18,8 @@ export type SettingsActions = {
   find: (channel: string) => Promise<PlaceAsked>;
   sendCode: (channel: string) => Promise<PlaceAsked>;
   confirm: (channel: string, code: string) => Promise<void>;
+  // see sets who sees the agent: at once, with no version
+  see: (to: "owner" | "org") => Promise<void>;
 };
 
 type Asked = { kind: "on" | "off" | "channel"; connection: string };

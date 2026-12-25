@@ -17,7 +17,7 @@ curl -H "Authorization: Bearer $CHARTER_TOKEN" "$CHARTER_URL/v1/agents/ticket-tr
 | `GET /v1/agents/{name}` | one agent, plus `nodes` |
 | `GET /v1/agents/{name}/topology` | the scheme of the latest version |
 | `GET /v1/agents/{name}/flow?period=24h\|7d\|30d` | how far objects get by their stages. `7d` by default |
-| `PATCH /v1/agents/{name}` | sets the alias and the colour |
+| `PATCH /v1/agents/{name}` | sets the alias, the colour and who sees it |
 
 An agent in the list has:
 
@@ -63,6 +63,20 @@ The flow counts how many objects reached each stage, stand on it and were sent b
 ### Alias and colour
 
 `PATCH /v1/agents/{name}` takes `{"alias", "color"}` from the owner or an administrator. A field left out stays, `null` or `""` clears it. An alias is unique in any case of letters (`409 alias_taken`). A new version and a transfer keep both.
+
+### Who sees it
+
+`visible_to` in the same request says who sees the agent in the chat besides its owner and the administrators. It works at once and makes no version. All fields of a request are written together or not at all.
+
+| `visible_to` | Who |
+|---|---|
+| `owner` | nobody else. Every new agent starts so |
+| `org` | everybody in its organization |
+| `installation` | every organization. Only the platform team sets it or takes it back, for an agent of the default organization |
+
+`GET /v1/agents/{name}/settings` gives it in `access`, with the web sources of the connections and the users and groups they name.
+
+People who come in this way get the chat and their own talks. Everything else of the agent stays `404` for them.
 
 ## Control
 

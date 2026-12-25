@@ -381,6 +381,9 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 	if s.Connections, err = run.PublishedStates(ctx, q, m.Name, l.Stored); err != nil {
 		return run.PublishSummary{}, err
 	}
+	if s.Access, err = run.PublishAccess(ctx, q, m.Name, name.Exists, l.Stored); err != nil {
+		return run.PublishSummary{}, err
+	}
 	for _, name := range sortedKeys(l.Package.Scenarios) {
 		for _, t := range l.Package.Scenarios[name].Spec.Triggers {
 			launch := t.Type + ":" + t.Source

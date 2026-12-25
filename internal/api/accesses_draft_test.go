@@ -15,6 +15,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // draftFiles is the package of testdata/deal-digest as files of an object, edited by fix.
@@ -92,6 +93,7 @@ func TestAccessOfDraft(t *testing.T) {
 	if _, err := registry.Apply(ctx, e.pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
+	testdb.OpenAgent(t, e.pool, "builder")
 
 	obj := draftObject(t, e, "alice", draftFiles(t, nil))
 	base := "/v1/accesses/deal-digest/crm"

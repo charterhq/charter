@@ -6,7 +6,6 @@ import (
 
 	"github.com/google/uuid"
 
-	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
@@ -26,9 +25,7 @@ func TestAccessOfSharedAgentElsewhere(t *testing.T) {
 	if _, err := registry.Apply(def, pool, registry.Agent{Name: "builder", Team: "t"}, "1.0.0", "s", []byte(`{}`)); err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.SetShared(def, pool, "builder", true, audit.Actor{Name: "ops"}); err != nil {
-		t.Fatal(err)
-	}
+	testdb.ShareAgent(t, pool, "builder")
 	try := func(ctx context.Context) error {
 		tx, err := pool.Begin(ctx)
 		if err != nil {

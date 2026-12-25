@@ -34,7 +34,7 @@ type settingsPlace struct {
 	Allowed bool `json:"allowed"`
 }
 
-// getSettings says how the connections of an agent run, what is changed here and what each lacks to go live.
+// getSettings says how the connections of an agent run, who sees it, what is changed here and what each lacks to go live.
 //
 //	GET /v1/agents/{name}/settings
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -64,7 +64,12 @@ func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
 		}
 		docs = append(docs, d)
 	}
-	out := map[string]any{"version": set.Version, "editable": nil, "live_by": set.LiveBy, "connections": docs}
+	seen, err := s.Engine.WebAccess(ctx, name)
+	if err != nil {
+		s.settingsFailed(w, err)
+		return
+	}
+	out := map[string]any{"version": set.Version, "editable": nil, "live_by": set.LiveBy, "connections": docs, "access": seen}
 	if set.Editable != nil {
 		out["editable"] = map[string]string{"code": set.Editable.Code, "message": set.Editable.Msg}
 	}

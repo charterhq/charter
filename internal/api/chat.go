@@ -64,8 +64,8 @@ func (s *Server) chat(w http.ResponseWriter, r *http.Request) {
 	}
 	talks := []run.ChatConversation{}
 	if f.Before == nil {
-		c, sc := who(r.Context()), s.scope(r.Context())
-		if out.Agents, err = s.Engine.TalkAgents(r.Context(), sc, c.Name, c.Groups); err != nil {
+		sc := s.scope(r.Context())
+		if out.Agents, err = s.Engine.TalkAgents(r.Context(), sc, s.talker(r.Context())); err != nil {
 			s.objectErr(w, err)
 			return
 		}
@@ -109,12 +109,12 @@ func (s *Server) builderOf(r *http.Request) (*Builder, error) {
 	if s.Builder == nil {
 		return nil, nil
 	}
-	c, b := who(r.Context()), *s.Builder
+	b := *s.Builder
 	owns, err := s.ownsAgent(r, b.Agent)
 	if err != nil {
 		return nil, err
 	}
-	err = s.Engine.MayTalk(r.Context(), b.Agent, b.Connection, c.Name, c.Groups)
+	err = s.Engine.MayTalk(r.Context(), b.Agent, b.Connection, s.talker(r.Context()))
 	switch {
 	case err == nil:
 		return &b, nil

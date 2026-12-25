@@ -156,6 +156,8 @@ var (
 	ErrFingerprint  = driver.ErrFingerprint
 	ErrSameApprover = driver.ErrSameApprover
 	ErrSuspended    = driver.ErrSuspended
+	// ErrAgentClosed means the person may no longer talk to the agent: they reject what waits for them and approve nothing.
+	ErrAgentClosed = errors.New("the owner of the agent closed it: the action can only be rejected")
 	// ErrNotApprover means the person has no role on the object that lets them answer the wait,
 	// or the wait is not about an object (those are answered in their chat).
 	ErrNotApprover = errors.New("only a person with an approving role on the object answers this wait")
@@ -714,6 +716,16 @@ func (e *Engine) converse(ctx context.Context, in *Intake, m driver.Incoming, ob
 		return "", false, fmt.Errorf("%s/%s binds no message source %s: %w", m.Agent, m.Connection, m.Source, ErrNotEnabled)
 	case len(scenarios) > 1:
 		return "", false, fmt.Errorf("message source %s starts several scenarios: %w", m.Source, ErrNotEnabled)
+	case obj.ID != "": // of the UI, about an object: MayTalk was asked
+	case ct.Receiver == ReceiverWeb:
+		// whom a system names is a person like any other: a name does not make them the owner
+		seenBy, err := seenByOf(ctx, e.pool, m.Agent)
+		if err != nil {
+			return "", false, err
+		}
+		if !ct.webAllows(seenBy, m.Author, m.Groups, false) {
+			return "", false, driver.ErrForbidden
+		}
 	case !ct.allows(m.Author, m.Groups):
 		return "", false, driver.ErrForbidden
 	}
@@ -840,6 +852,10 @@ type Approver struct {
 	Name     string
 	Account  uuid.UUID
 	Platform bool
+	// Groups, Token and Login are as of a Person: whether they may still talk to the agent.
+	Groups []string
+	Token  string
+	Login  string
 }
 
 // ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
@@ -903,6 +919,16 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		}
 	} else if owner && !isOwner {
 		return ErrNotApprover
+	} else if owner && approve {
+		// they answer by a role on the object or as the person of the talk: once the agent is closed to them they
+		// take the action back and start none. An agent nobody talks to in the UI is not closed so
+		err := mayTalk(ctx, tx, agent, connection, Person{Actor: audit.Actor{Name: a.Name, Account: account, Token: a.Token}, Groups: a.Groups, Login: a.Login})
+		if errors.Is(err, driver.ErrForbidden) {
+			return ErrAgentClosed
+		}
+		if err != nil && !errors.Is(err, ErrNoWebSource) && !errors.Is(err, ErrNoConnection) { // a connection that is gone: grantLost, below
+			return err
+		}
 	}
 	if approve && fingerprint != draftFP {
 		return ErrFingerprint

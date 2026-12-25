@@ -8,8 +8,6 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
-	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
@@ -139,42 +137,3 @@ func nameFree(ctx context.Context, tx pgx.Tx, name string, shared bool) error {
 
 // ErrShareDefault means only an agent of the default organization is shared with the installation.
 var ErrShareDefault = errors.New("only an agent of the default organization is shared with the installation")
-
-// SetShared shares agent name of the organization of the work with every organization of the
-// installation, or takes it back (visible_to): its versions are read everywhere, its runs are of the
-// organization that runs it. Shared only from the default organization and under a name no other
-// organization has.
-func SetShared(ctx context.Context, pool *pgxpool.Pool, name string, shared bool, by audit.Actor) error {
-	tx, err := pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-	if shared {
-		if err := nameFree(ctx, tx, name, true); err != nil {
-			return err
-		}
-	}
-	to := map[bool]string{true: "installation", false: "org"}[shared]
-	var org uuid.UUID
-	err = tx.QueryRow(ctx, `UPDATE agents SET visible_to = $2 WHERE name = $1 AND org_id = charter_org() RETURNING org_id`, name, to).Scan(&org)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	if err != nil {
-		var pg *pgconn.PgError
-		if errors.As(err, &pg) && pg.ConstraintName == "agents_visible_to_check" {
-			return ErrShareDefault
-		}
-		return err
-	}
-	if err := audit.Write(ctx, tx, by.Entry(audit.AgentVisibleTo, name, map[string]any{"visible_to": to})); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
-// SetShared is SetShared over the pool of the store; the platform asks it (the API checks the role).
-func (s *Store) SetShared(ctx context.Context, name string, shared bool, by audit.Actor) error {
-	return SetShared(ctx, s.Pool, name, shared, by)
-}

@@ -32,6 +32,8 @@ Names of agents are global: the first agent takes the name.
 | an administrator of the organization | every agent of the organization | change them, transfer them, grant connections |
 | the platform team | the same in the default organization, and the installation | also give the platform role, bind tokens, manage secrets and integrations |
 
+Colleagues talk to an agent once its owner [opens it](/manage-agents/#open-an-agent-to-colleagues). It gives them the chat and their own talks, and nothing else of this table.
+
 An owner does not see what other people said to the agent in their own talks.
 
 Someone else's agent, run, object or approval answers `404 not_found`, the same body as one that does not exist. This is checked before its state. A filter by someone else's agent gives an empty list.

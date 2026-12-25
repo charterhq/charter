@@ -54,7 +54,7 @@ For the owner, "allowed" means:
 
 - functions with side effects have access;
 - channels are granted or proved;
-- an administrator has granted its chat accounts, chats, people and built-in actions.
+- an administrator has granted its chat accounts, chats and built-in actions.
 
 To leave the decision to administrators only, send `PUT /v1/organization/settings` with `{"live_by": "admin"}`.
 
@@ -75,6 +75,22 @@ This needs no permission and no new version first: the agent goes to shadow at o
 ### An agent published from a repository
 
 If a version has a commit in `git_sha`, change the agent in its repository. The tab shows the file and the line. Turning the agent off works here all the same.
+
+## Open an agent to colleagues
+
+A new agent is seen by its owner and the administrators of the organization only. To let others use it, open the tab **Settings** of the agent and choose **Everyone in the organization**. Charter first shows what the agent reads and changes with your key, and what it does without asking.
+
+| What | Colleagues |
+|---|---|
+| see the agent in the chat and have their own talks with it | yes, once the agent was turned live for the first time |
+| see its settings, versions, journal, or change it | no |
+| see the talks of others | no |
+
+If the connection names `users` or `groups` at its [web source](/conversations/), only they come in.
+
+**Only me** closes the agent at once. Colleagues still read their old talks and can reject an action that waits for them, but cannot write, start or approve anything. Runs that have begun go on: stop them with **Stop**.
+
+This is not in the package and makes no version. A transfer keeps it, so the new owner sees a warning beside the keys of an open agent. Channels of the chat are not affected.
 
 ## Prove a channel
 

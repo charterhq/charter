@@ -471,9 +471,11 @@ func (s *Server) getFlow(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// patchAgent: PATCH /v1/agents/{name} {"alias"?, "color"?} – the settings of the agent in this
-// installation (spec 012, FR-040); a field not given stays, null or "" clears it. The owner and the
-// platform. The answer is the agent as GET /v1/agents/{name} gives it.
+// patchAgent: PATCH /v1/agents/{name} {"alias"?, "color"?, "visible_to"?} – the settings of the agent in this
+// installation (spec 012, FR-040); a field not given stays, null or "" clears the alias and the colour. visible_to is
+// who besides the owner and the administrators sees the agent and talks to it: "owner" – nobody, "org" – its
+// organization, "installation" – every organization, for the platform only (spec 022, 036). The owner and the
+// administrators. The answer is the agent as GET /v1/agents/{name} gives it.
 func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 	var body map[string]json.RawMessage
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<14)).Decode(&body); err != nil {
@@ -504,36 +506,13 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_color", registry.ErrInvalidColor.Error())
 		return
 	}
-	name := chi.URLParam(r, "name")
-	// visible_to: the platform shares an agent of the default organization with every organization of
-	// the installation, or takes it back (spec 022)
-	if raw, ok := body["visible_to"]; ok {
-		var to string
-		if json.Unmarshal(raw, &to) != nil || to != "org" && to != "installation" {
-			writeErrCode(w, http.StatusUnprocessableEntity, "invalid_visible_to", `visible_to is "org" or "installation"`)
-			return
-		}
-		if !s.platform(r.Context()) {
-			writeErrCode(w, http.StatusForbidden, "forbidden", "for the platform team")
-			return
-		}
-		switch err := s.agents().SetShared(r.Context(), name, to == "installation", actor(r.Context())); {
-		case errors.Is(err, registry.ErrNotFound):
-			writeNotFound(w)
-			return
-		case errors.Is(err, registry.ErrNameTaken):
-			writeErrCode(w, http.StatusConflict, "name_taken", "an agent of another organization has the name")
-			return
-		case errors.Is(err, registry.ErrShareDefault):
-			writeErrCode(w, http.StatusConflict, "share_default", err.Error())
-			return
-		case err != nil:
-			s.Log.Error("agent visibility", "agent", name, "err", err)
-			writeErr(w, http.StatusInternalServerError, "internal error")
-			return
-		}
+	seen, okV := field("visible_to")
+	if !okV {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_visible_to", registry.ErrInvalidVisibleTo.Error())
+		return
 	}
-	err := s.agents().Settings(r.Context(), s.scope(r.Context()), name, alias, color, actor(r.Context()))
+	name := chi.URLParam(r, "name")
+	err := s.agents().Settings(r.Context(), s.scope(r.Context()), name, registry.Change{Alias: alias, Color: color, VisibleTo: seen}, actor(r.Context()))
 	switch {
 	case errors.Is(err, registry.ErrNotFound):
 		writeNotFound(w)
@@ -541,6 +520,14 @@ func (s *Server) patchAgent(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_alias", err.Error())
 	case errors.Is(err, registry.ErrInvalidColor):
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_color", err.Error())
+	case errors.Is(err, registry.ErrInvalidVisibleTo):
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_visible_to", err.Error())
+	case errors.Is(err, registry.ErrShareOperator):
+		writeErrCode(w, http.StatusForbidden, "forbidden", err.Error())
+	case errors.Is(err, registry.ErrNameTaken):
+		writeErrCode(w, http.StatusConflict, "name_taken", "an agent of another organization has the name")
+	case errors.Is(err, registry.ErrShareDefault):
+		writeErrCode(w, http.StatusConflict, "share_default", err.Error())
 	case errors.Is(err, registry.ErrAliasTaken):
 		writeErrCode(w, http.StatusConflict, "alias_taken", err.Error())
 	case err != nil:

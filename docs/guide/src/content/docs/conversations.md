@@ -37,7 +37,9 @@ spec:
 | `groups` | OIDC groups of people, only with `receiver: web` |
 | `channels` | IDs of the channels this connection serves. Without it, every channel the bot is in |
 
-Without `users` and `groups` everybody may. Others get `403`, and the driver of the channel tells them.
+In a channel of the chat, everybody may when neither `users` nor `groups` is there. Others get `403`, and the driver of the channel tells them.
+
+In the UI only the owner of the agent and the administrators may, until the agent is [opened to others](/manage-agents/#open-an-agent-to-colleagues). `users` and `groups` then say who of them.
 
 ## What the agent gets
 
@@ -49,10 +51,10 @@ The core keeps the conversation in `conversation_messages` and answers its messa
 
 ## In the UI
 
-A person sees the agent in the chat when one of its connections has a source with `receiver: web` that lets them in. The agent needs no channel.
+A person sees the agent in the chat when it is [open to them](/manage-agents/#open-an-agent-to-colleagues) and one of its connections with a source `receiver: web` was turned live at least once. The agent needs no channel.
 
 - The talk goes on the version the connection runs on, by its grant: live, or in shadow. In shadow the agent answers and does nothing.
-- The owner of the agent and an administrator may always talk to it. Where the source does not let them in, the talk is in shadow.
+- The owner of the agent and an administrator may always talk to it, in the mode of the connection. Where it has no web source, the talk is in shadow.
 - An agent with `memory: object` is talked to about its objects, on [their screen](/objects/).
 - What the agent answers and asks stays in the talk. Nothing goes to `channels.reply`, and a channel driver cannot continue a talk by its ID.
 

@@ -34,7 +34,7 @@ func TestSettings(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			errs[i] = s.Settings(ctx, platform, name, set("Reviewer"), registry.Optional{}, by)
+			errs[i] = s.Settings(ctx, platform, name, registry.Change{Alias: set("Reviewer")}, by)
 		}()
 	}
 	wg.Wait()
@@ -54,18 +54,18 @@ func TestSettings(t *testing.T) {
 		winner = "b-demo"
 	}
 	other := map[string]string{"a-demo": "b-demo", "b-demo": "a-demo"}[winner]
-	if err := s.Settings(ctx, platform, other, set("REVIEWER "), registry.Optional{}, by); !errors.Is(err, registry.ErrAliasTaken) {
+	if err := s.Settings(ctx, platform, other, registry.Change{Alias: set("REVIEWER ")}, by); !errors.Is(err, registry.ErrAliasTaken) {
 		t.Fatalf("the same alias in another case: %v", err)
 	}
 	for _, bad := range []string{strings.Repeat("я", 41), "a\tb"} {
-		if err := s.Settings(ctx, platform, other, set(bad), registry.Optional{}, by); !errors.Is(err, registry.ErrInvalidAlias) {
+		if err := s.Settings(ctx, platform, other, registry.Change{Alias: set(bad)}, by); !errors.Is(err, registry.ErrInvalidAlias) {
 			t.Fatalf("alias %q: %v", bad, err)
 		}
 	}
-	if err := s.Settings(ctx, platform, other, registry.Optional{}, set("Violet"), by); !errors.Is(err, registry.ErrInvalidColor) {
+	if err := s.Settings(ctx, platform, other, registry.Change{Color: set("Violet")}, by); !errors.Is(err, registry.ErrInvalidColor) {
 		t.Fatalf("colour Violet: %v", err)
 	}
-	if err := s.Settings(ctx, platform, winner, registry.Optional{}, set("violet"), by); err != nil {
+	if err := s.Settings(ctx, platform, winner, registry.Change{Color: set("violet")}, by); err != nil {
 		t.Fatal(err)
 	}
 	// a new version and a transfer keep them
@@ -81,14 +81,14 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("after a version and a transfer: %+v %v", row, err)
 	}
 	// the new owner clears the alias, the colour stays; someone else does not see the agent
-	if err := s.Settings(ctx, access.ForAccount(alice), winner, set(""), registry.Optional{}, audit.Actor{Name: "alice"}); err != nil {
+	if err := s.Settings(ctx, access.ForAccount(alice), winner, registry.Change{Alias: set("")}, audit.Actor{Name: "alice"}); err != nil {
 		t.Fatal(err)
 	}
 	if row, _ = s.Get(ctx, platform, winner); row.Alias != "" || row.Color != "violet" {
 		t.Fatalf("cleared: %+v", row)
 	}
 	bob := testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
-	if err := s.Settings(ctx, access.ForAccount(bob), winner, set("x"), registry.Optional{}, audit.Actor{Name: "bob"}); !errors.Is(err, registry.ErrNotFound) {
+	if err := s.Settings(ctx, access.ForAccount(bob), winner, registry.Change{Alias: set("x")}, audit.Actor{Name: "bob"}); !errors.Is(err, registry.ErrNotFound) {
 		t.Fatalf("someone else: %v", err)
 	}
 	var n int

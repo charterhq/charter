@@ -169,6 +169,9 @@ func (s *Server) connected(r *http.Request, object, kind, name string, ok bool) 
 	if !ok || object == "" || object == uuid.Nil.String() || who(r.Context()).Kind != KindPerson {
 		return
 	}
+	if s.entersObject(r, object) != nil {
+		return
+	}
 	ctx := context.WithoutCancel(r.Context()) // the connection is written: a closed tab takes nothing back
 	if _, err := s.Engine.Connected(ctx, object, kind, name, actor(ctx), who(ctx).Groups); err != nil {
 		s.Log.Warn("the agent does not go on after a connection", "object", object, "kind", kind, "name", name, "err", err)

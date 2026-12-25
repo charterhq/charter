@@ -34,6 +34,7 @@ func mailer(t *testing.T, e env) {
 		if _, err := registry.Apply(tenant.Background(), e.pool, registry.Agent{Name: name, Team: "t", OwnerID: alice}, "1.0.0", "sha", pkg); err != nil {
 			t.Fatal(err)
 		}
+		testdb.OpenAgent(t, e.pool, name)
 		if code, out := call(t, e, "PUT", "/v1/agents/"+name+"/connections/team/live", "platform-token", map[string]any{"version": "1.0.0", "mode": "live"}); code != http.StatusOK {
 			t.Fatalf("grant %s: %d %v", name, code, out)
 		}
@@ -214,7 +215,7 @@ func TestTalkPlaces(t *testing.T) {
 		}
 	}
 	check("bob-token", "mailer", false, map[string]any{"connection": "team", "mode": "active"})
-	check("alice-token", "mailer", true, map[string]any{"connection": "team", "mode": "shadow", "why": "no_web"})
+	check("alice-token", "mailer", true, map[string]any{"connection": "team", "mode": "active"}) // its owner, whomever it names
 	check("alice-token", "channel-only", true, map[string]any{"connection": "team", "mode": "shadow", "why": "no_web"})
 	if a := place("bob-token", "channel-only"); a != nil {
 		t.Errorf("bob sees an agent of a channel: %v", a)
@@ -224,7 +225,7 @@ func TestTalkPlaces(t *testing.T) {
 	}
 
 	// the owner in shadow: the draft is said, nobody is asked and nothing is sent
-	id, r := startTalk(t, e, "mailer", "alice-token", "m1", "write to Ann")
+	id, r := startTalk(t, e, "channel-only", "alice-token", "m1", "write to Ann")
 	if st := waitStatus(t, e, r); st != run.StatusOK {
 		t.Fatalf("in shadow: %s", st)
 	}
@@ -236,8 +237,10 @@ func TestTalkPlaces(t *testing.T) {
 		t.Fatalf("%d messages went to the channel", n)
 	}
 
-	if code, out := call(t, e, "POST", "/v1/agents/mailer/pause", "alice-token", map[string]any{"reason": "test"}); code != http.StatusOK {
-		t.Fatalf("pause: %d %v", code, out)
+	for _, agent := range []string{"mailer", "channel-only"} {
+		if code, out := call(t, e, "POST", "/v1/agents/"+agent+"/pause", "alice-token", map[string]any{"reason": "test"}); code != http.StatusOK {
+			t.Fatalf("pause %s: %d %v", agent, code, out)
+		}
 	}
 	check("bob-token", "mailer", false, map[string]any{"connection": "team", "mode": "active", "closed": "paused"})
 	if code, out := call(t, e, "POST", "/v1/conversations/"+id+"/messages", "alice-token", map[string]any{"message_id": "m2", "text": "and?"}); code != http.StatusConflict || out["code"] != "agent_held" {

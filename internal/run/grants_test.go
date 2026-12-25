@@ -11,9 +11,11 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 // sre is a package with one connection sre that launches scn from the event source alerts.
@@ -245,7 +247,8 @@ func TestTransitionInShadow(t *testing.T) {
 }
 
 // Without a grant nobody but the owner talks to the agent: no chat listens, MayTalk refuses everyone
-// (the API lets the owner of the agent past it); with a grant both work as the package says.
+// (the API lets the owner of the agent past it); with a grant the chat
+// listens, and MayTalk lets people in once the agent is open.
 func TestUngrantedTalk(t *testing.T) {
 	pool := newDB(t)
 	ctx := tenant.Background()
@@ -264,7 +267,7 @@ func TestUngrantedTalk(t *testing.T) {
 	if err != nil || len(ls) != 0 {
 		t.Fatalf("listeners without a grant: %v %v", ls, err)
 	}
-	if err := eng.MayTalk(ctx, "alert-triage", "sre", "eve", nil); err == nil {
+	if err := eng.MayTalk(ctx, "alert-triage", "sre", talker("eve")); err == nil {
 		t.Fatal("eve talks to an agent without a grant")
 	}
 	if _, err := eng.GrantConnection(ctx, "alert-triage", "sre", run.GrantRequest{Version: "1.0.0"}, audit.Actor{Name: "ops"}); err != nil {
@@ -273,7 +276,11 @@ func TestUngrantedTalk(t *testing.T) {
 	if ls, _ = eng.Listeners(ctx); len(ls) != 1 || ls[0].Source != "chat" {
 		t.Fatalf("listeners with a grant: %v", ls)
 	}
-	if err := eng.MayTalk(ctx, "alert-triage", "sre", "eve", nil); err != nil {
-		t.Fatalf("eve with a grant: %v", err)
+	if err := eng.MayTalk(ctx, "alert-triage", "sre", talker("eve")); !errors.Is(err, driver.ErrForbidden) {
+		t.Fatalf("eve and a closed agent: %v", err)
+	}
+	testdb.OpenAgent(t, pool, "alert-triage")
+	if err := eng.MayTalk(ctx, "alert-triage", "sre", talker("eve")); err != nil {
+		t.Fatalf("eve with a grant and an open agent: %v", err)
 	}
 }

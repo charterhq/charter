@@ -13,6 +13,7 @@ import (
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testdb"
 )
 
 func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Package) {
@@ -25,6 +26,7 @@ func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Packag
 		registry.Agent{Name: "alert-triage", Team: "sre"}, version, "abc123", b); err != nil {
 		t.Fatal(err)
 	}
+	testdb.OpenAgent(t, pool, "alert-triage")
 }
 
 func withTriggers(s run.Scenario, ts ...run.Trigger) run.Scenario {

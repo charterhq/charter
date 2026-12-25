@@ -12,6 +12,7 @@ import { useCubeState } from "./done";
 import { Later, LoadFailed } from "./later";
 import { PackageTab, VersionsTab } from "./PackageTab";
 import { Integrations, type IntegrationActions } from "./Integrations";
+import { Access } from "./Access";
 import { Modes, type SettingsActions } from "./Modes";
 import { AddSystem } from "./AddSystem";
 import { stateOf, Systems, type SystemActions } from "./Systems";
@@ -29,7 +30,7 @@ import "./topo.css";
 
 export type Tab = "overview" | "objects" | "settings" | "package" | "versions";
 // what the core did not answer: the tab that needs it says so instead of waiting for ever
-export type Failed = Partial<Record<"topo" | "access" | "settings" | "flow" | "objects" | "versions" | "files", boolean>>;
+export type Failed = Partial<Record<"topo" | "access" | "systems" | "settings" | "flow" | "objects" | "versions" | "files", boolean>>;
 
 export function AgentPage({
   agent,
@@ -42,6 +43,7 @@ export function AgentPage({
   integrationActions,
   settings,
   settingsActions,
+  own = true,
   webhooks,
   webhooksFailed,
   webhookActions,
@@ -109,6 +111,8 @@ export function AgentPage({
   // how the connections run and what of it the owner changes (026)
   settings?: AgentSettings;
   settingsActions?: SettingsActions;
+  // the reader owns the agent; an administrator looks at the agents of others too
+  own?: boolean;
   // the addresses systems send events to (026); none – no section
   webhooks?: { items: WebhookItem[]; modes: WebhookMode[] };
   // the core did not answer for them: the tab does not wait
@@ -330,6 +334,11 @@ export function AgentPage({
           </TabsContent>
           <TabsContent value="settings" className="pt-5">
             <Whole ready={(!!settings || !!failed.settings) && (!!webhooks || !!webhooksFailed) && !!integrations && !!systems && (!!access || !!failed.access)}>
+              {settings && settingsActions && systems && !!settings.access?.sources.length && (
+                <div className="mb-8">
+                  <Access settings={settings} systems={systems} reads={failed.systems ? undefined : access?.flatMap((x) => x.read)} onRetry={onRetry} own={own} platform={platform} onSee={settingsActions.see} />
+                </div>
+              )}
               {settings && settingsActions ? <Modes settings={settings} off={connections} actions={settingsActions} /> : <Waiting failed={failed.settings} onRetry={onRetry} />}
               {settings && webhooks && webhooks.items.length > 0 && webhookActions && (
                 <div className="mt-8">
@@ -345,6 +354,8 @@ export function AgentPage({
               {settings && systems && (systems.length > 0 || onDraft) && (
                 <div className="mt-8 space-y-3">
                   <Systems items={systems} actions={systemActions} />
+                  {/* a new owner enters their keys into an agent others may already use */}
+                  {systems.length > 0 && !!settings.access?.sources.length && settings.access.visible_to !== "owner" && <p className="text-ui text-warning">{t.settings.access.keys}</p>}
                   {onDraft && systemActions && <AddSystem agent={agent.name} onDraft={onDraft} />}
                 </div>
               )}

@@ -64,6 +64,8 @@ type PublishSummary struct {
 	Schedules []PublishSchedule `json:"schedules,omitempty"`
 	Systems   []PublishSystem   `json:"systems,omitempty"`
 	Places    []PublishPlace    `json:"places,omitempty"`
+	// Access is who will see the agent in the chat of the UI.
+	Access *WebAccess `json:"access,omitempty"`
 	// Stored is the package as the publication would keep it; people do not see it.
 	Stored json.RawMessage `json:"-"`
 }

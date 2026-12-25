@@ -111,6 +111,13 @@ type Row struct {
 // lastGroups are the groups of the latest session of account a.id.
 const lastGroups = `(SELECT s.groups FROM sessions s WHERE s.account_id = a.id ORDER BY s.last_seen_at DESC LIMIT 1)`
 
+// Known is what is known of a person without a session of theirs: the username, and the groups of the latest session.
+// A token of the account is let in where the person is.
+func (s *Store) Known(ctx context.Context, id uuid.UUID) (username string, groups []string, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT a.username, coalesce(`+lastGroups+`, '{}') FROM accounts a WHERE a.id = $1`, id).Scan(&username, &groups)
+	return username, groups, err
+}
+
 // List is every account, the service account first, then by username. group is the provider's group
 // of the platform, empty without one.
 func (s *Store) List(ctx context.Context, group string) ([]Row, error) {

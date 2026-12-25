@@ -67,7 +67,7 @@ A script of the package that the draft leaves alone, with the way it is started,
 
 ## Set up the agent that changes others
 
-`CHARTER_BUILDER=<agent>/<connection>` names it, and it belongs to the service account. Its state schema marks the collections of files:
+`CHARTER_BUILDER=<agent>/<connection>` names it, and it belongs to the service account. A new agent is closed to everybody but administrators, so [open it](/manage-agents/#open-an-agent-to-colleagues) once: without that people have no "New agent" in the chat. Its state schema marks the collections of files:
 
 ```json
 {

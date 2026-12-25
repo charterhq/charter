@@ -80,6 +80,13 @@ export function Does({ s }: { s: PublishSummary }) {
             </Row>
           ),
       )}
+      {!!s.access?.sources.length && (
+        <Row label={u.sees}>
+          <p>{u.seen[s.access.visible_to]}</p>
+          {s.access.visible_to !== "owner" && s.access.sources.every((x) => x.users.length + x.groups.length > 0) && <p className="text-small text-muted-foreground">{u.seenNamed}</p>}
+          {s.access.visible_to === "owner" && <p className="text-small text-muted-foreground">{u.seenHow}</p>}
+        </Row>
+      )}
       {other.length > 0 && (
         <Row label={u.calls}>
           {other.map((x) => (

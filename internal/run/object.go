@@ -400,31 +400,64 @@ func (e *Engine) loadObject(ctx context.Context, q Querier, id string, forUpdate
 	return o, nil
 }
 
-// MayTalk says whether a person of the UI may talk to the agent through the connection: the web
-// message source of the connection lets them in by users or groups. Creating an object asks the same,
-// so nobody fills the database with drafts they could not talk about.
-func (e *Engine) MayTalk(ctx context.Context, agent, connection, person string, groups []string) error {
-	cv, err := ConnectionVersion(ctx, e.pool, agent, connection)
+// MayTalk says whether a person of the UI who does not own the agent may talk to it through the connection: nil,
+// driver.ErrForbidden, or ErrNoWebSource when nobody talks there. Creating an object and everything that starts a run
+// over it ask the same: a role on the object is not enough once the agent is closed. The owner of the agent and the
+// administrators are let in before it.
+func (e *Engine) MayTalk(ctx context.Context, agent, connection string, p Person) error {
+	return mayTalk(ctx, e.pool, agent, connection, p)
+}
+
+func mayTalk(ctx context.Context, q Querier, agent, connection string, p Person) error {
+	cv, err := ConnectionVersion(ctx, q, agent, connection)
 	if err != nil {
 		return err
 	}
-	pkg := cv.Package
-	if cv.Mode == EffUngranted {
-		return driver.ErrForbidden // without a grant only the owner of the agent talks to it
-	}
-	conn, ok := pkg.Connections[connection]
+	conn, ok := cv.Package.Connections[connection]
 	if !ok {
 		return fmt.Errorf("%s/%s: %w", agent, connection, ErrNoConnection)
 	}
-	for src, ct := range conn.Triggers {
-		if ct.Receiver == ReceiverWeb && hasTrigger(pkg, conn, "message", src) {
-			if !ct.allows(person, groups) {
-				return driver.ErrForbidden
-			}
+	sources := webSources(cv.Package, conn)
+	if len(sources) == 0 {
+		return fmt.Errorf("%s/%s: %w", agent, connection, ErrNoWebSource)
+	}
+	if cv.Mode == EffUngranted {
+		return driver.ErrForbidden // without a grant only the owner of the agent talks to it
+	}
+	seenBy, err := seenByOf(ctx, q, agent)
+	if errors.Is(err, ErrAgentNotFound) {
+		return driver.ErrForbidden // of another organization
+	}
+	if err != nil {
+		return err
+	}
+	for _, src := range sources {
+		if conn.Triggers[src].webAllows(seenBy, p.login(), p.Groups, false) {
 			return nil
 		}
 	}
-	return fmt.Errorf("%s/%s: %w", agent, connection, ErrNoWebSource)
+	return driver.ErrForbidden
+}
+
+// seenByOf reads who sees the agent besides its owner.
+func seenByOf(ctx context.Context, q Querier, agent string) (string, error) {
+	var seenBy string
+	err := q.QueryRow(ctx, `SELECT visible_to FROM agents WHERE name = $1 AND (org_id = charter_org() OR visible_to = 'installation')`, agent).Scan(&seenBy)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", ErrAgentNotFound
+	}
+	return seenBy, err
+}
+
+// webSources are the message sources of the connection people of the UI talk through, by name.
+func webSources(p Package, c Connection) []string {
+	var out []string
+	for _, src := range sortedNames(c.Triggers) {
+		if c.Triggers[src].Receiver == ReceiverWeb && hasTrigger(p, c, "message", src) {
+			out = append(out, src)
+		}
+	}
+	return out
 }
 
 // CreateObject starts a business object of an agent with memory: object. The creator becomes its owner
@@ -1266,7 +1299,9 @@ type Attachments struct {
 	// Account is of the person who sends them, when the core knows it: a name alone is not one.
 	Account uuid.UUID
 	// Token: a token of the account sends them.
-	Token        bool
+	Token bool
+	// Login is as of a Person.
+	Login        string
 	Files, Links []string
 	Quote        *QuoteRef
 	// connected: the core writes the message, all that was asked for is connected.
@@ -1281,7 +1316,8 @@ func accountText(id uuid.UUID) string {
 }
 
 // Say takes a person's message in a conversation about an object and starts the run that answers it.
-// A repeated message_id in the same conversation returns the run of the first one.
+// A repeated message_id in the same conversation returns the run of the first one. That the person may talk
+// to the agent is asked before (MayTalk).
 func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author string, groups []string, text string, att Attachments) (runID string, seq int64, dup bool, err error) {
 	o, err := e.loadObject(ctx, e.pool, objectID, false)
 	if err != nil {
@@ -1306,16 +1342,16 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 	if !ok {
 		return "", 0, false, fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoConnection)
 	}
-	source := ""
-	for src, ct := range conn.Triggers {
-		if ct.Receiver == ReceiverWeb && hasTrigger(pkg, conn, "message", src) {
-			source = src
-			break
-		}
-	}
-	if source == "" {
+	sources := webSources(pkg, conn)
+	if len(sources) == 0 {
 		return "", 0, false, fmt.Errorf("%s/%s: %w", o.Agent, o.Connection, ErrNoWebSource)
 	}
+	login := author
+	if att.Token {
+		login = att.Login
+	}
+	// the source that names the author, else the first: its owner is let in by any
+	source := sources[max(0, slices.IndexFunc(sources, func(src string) bool { return conn.Triggers[src].allows(login, groups) }))]
 	var quote *Quote
 	if att.Quote != nil {
 		if quote, err = e.quote(ctx, o.ID, *att.Quote); err != nil {

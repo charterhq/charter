@@ -17,9 +17,11 @@ import {
   agentObjects,
   agentPage,
   agentVersions,
+  ApiError,
   checkAccess,
   consentAccess,
   deleteAccess,
+  patchAgent,
   putAccess,
   topology,
   versionFile,
@@ -189,8 +191,16 @@ export function AgentScreen({
   useEffect(() => {
     let live = true;
     void systemsOf({ agent: name }).then(
-      (list) => live && setSystems((snap.systems = list)),
-      () => live && setSystems((snap.systems = [])),
+      (list) => {
+        if (!live) return;
+        setSystems((snap.systems = list));
+        fail("systems", false);
+      },
+      (e) => {
+        if (!live) return;
+        setSystems((snap.systems = []));
+        fail("systems", !(e instanceof ApiError && e.status < 500)); // a refusal is an older core or no systems here
+      },
     );
     return () => {
       live = false;
@@ -242,6 +252,10 @@ export function AgentScreen({
       find: (ch) => lookPlace(name, ch),
       sendCode: (ch) => sendPlaceCode(name, ch),
       confirm: (ch, code) => confirmPlace(name, ch, code),
+      see: async (to) => {
+        await patchAgent(name, { visible_to: to });
+        refreshSettings();
+      },
     }),
     [name, refreshSettings, refreshPage],
   );
@@ -389,6 +403,7 @@ export function AgentScreen({
       systemActions={systemActions}
       settings={settings}
       settingsActions={settingsActions}
+      own={agent.owner.name === me}
       webhooks={webhooks}
       webhooksFailed={!!hooks.error}
       webhookActions={webhookActions}

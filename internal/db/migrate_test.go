@@ -796,3 +796,51 @@ func TestMigrateObjectKeyConnection(t *testing.T) {
 		t.Fatalf("up again: %v", err)
 	}
 }
+
+// 00078 closes the agents of people and leaves those of the service account, the shared ones and those that named who may
+// talk as they were; a new
+// agent is closed. Down opens the closed ones.
+func TestMigrateAgentClosed(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	ctx := tenant.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 77); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	alice := testdb.Account(t, pool, "https://idp.example", "alice", "alice")
+	testdb.Agent(t, pool, "hers", alice)
+	testdb.Agent(t, pool, "shared", alice)
+	testdb.Agent(t, pool, "service", testdb.Service(t, pool))
+	for name, chat := range map[string]string{"hers": `{"receiver": "web"}`, "named": `{"receiver": "web", "users": ["bob"]}`, "channel": `{"users": ["bob"]}`} {
+		testdb.Agent(t, pool, name, alice)
+		if _, err := pool.Exec(ctx, `INSERT INTO agent_versions (id, agent, version, git_sha, digest, package, applied_at)
+			VALUES (gen_random_uuid(), $1, '1.0.0', 's', $1, jsonb_build_object('connections', jsonb_build_object('c', jsonb_build_object('triggers',
+				jsonb_build_object('chat', $2::jsonb)))), now())`, name, chat); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := pool.Exec(ctx, `UPDATE agents SET visible_to = 'installation' WHERE name = 'shared'`); err != nil {
+		t.Fatal(err)
+	}
+	see := func(when string, want map[string]string) {
+		t.Helper()
+		for name, to := range want {
+			var got string
+			if err := pool.QueryRow(ctx, `SELECT visible_to FROM agents WHERE name = $1`, name).Scan(&got); err != nil || got != to {
+				t.Fatalf("%s: %s is seen by %q, want %q (%v)", when, name, got, to, err)
+			}
+		}
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up: %v", err)
+	}
+	testdb.Agent(t, pool, "new", alice)
+	see("up", map[string]string{"hers": "owner", "named": "org", "channel": "owner", "shared": "installation", "service": "org", "new": "owner"})
+	if _, err := p.DownTo(ctx, 77); err != nil {
+		t.Fatalf("down: %v", err)
+	}
+	see("down", map[string]string{"hers": "org", "shared": "installation", "service": "org", "new": "org"})
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatalf("up again: %v", err)
+	}
+}

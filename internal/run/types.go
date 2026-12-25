@@ -480,8 +480,22 @@ func (d *Duration) UnmarshalJSON(b []byte) error {
 	return nil
 }
 
-// allows says whether an author may talk through a message source: anyone when the source names no
-// users and no groups, else a named user or a member of a named group.
+// Who sees an agent in the chat of the UI besides its owner and the administrators (agents.visible_to).
+const (
+	SeenByOwner        = "owner"
+	SeenByOrg          = "org"
+	SeenByInstallation = "installation"
+)
+
+// webAllows says whether a person of the UI may talk through a web source. The owner of the agent and the
+// administrators (owns) may always; others when the agent is open (seenBy), and of them only the users and the groups
+// the source names, if it names any. Whether the agent is of their organization the caller asks.
+func (ct ConnectionTrigger) webAllows(seenBy, author string, groups []string, owns bool) bool {
+	return owns || (seenBy == SeenByOrg || seenBy == SeenByInstallation) && ct.allows(author, groups)
+}
+
+// allows says whether an author may talk through a message source of a channel: anyone when the source names no
+// users and no groups, else a named user or a member of a named group. For the UI it is webAllows.
 func (ct ConnectionTrigger) allows(author string, groups []string) bool {
 	if len(ct.Users) == 0 && len(ct.Groups) == 0 {
 		return true

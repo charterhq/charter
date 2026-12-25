@@ -145,22 +145,40 @@ func (s *Server) ownsAgent(r *http.Request, agent string) (bool, error) {
 	return err == nil, err
 }
 
-// mayTalkOn says whether a person may talk about the object: a role on it is not enough when the web
-// source of the agent names users or groups. The platform and systems pass.
+// mayTalkOn says whether the caller may talk to the agent of the object: a role on it is not enough once the agent
+// is closed or its web source names others. The owner of the agent, the administrators and service tokens pass; a
+// token of a person may what the person may.
 func (s *Server) mayTalkOn(w http.ResponseWriter, r *http.Request, id string) bool {
-	c := who(r.Context())
-	if c.Kind != KindPerson || s.platform(r.Context()) {
+	return s.enters(w, r, id, false)
+}
+
+// mayRunOn is mayTalkOn for what starts a run over the object without a word: the members of an object of an agent
+// nobody talks to in the UI start it as well.
+func (s *Server) mayRunOn(w http.ResponseWriter, r *http.Request, id string) bool {
+	return s.enters(w, r, id, true)
+}
+
+func (s *Server) enters(w http.ResponseWriter, r *http.Request, id string, noChat bool) bool {
+	err := s.entersObject(r, id)
+	if err == nil || noChat && errors.Is(err, run.ErrNoWebSource) {
 		return true
 	}
+	s.objectErr(w, err)
+	return false
+}
+
+func (s *Server) entersObject(r *http.Request, id string) error {
+	if who(r.Context()).Account == uuid.Nil {
+		return nil
+	}
 	v, err := s.Engine.GetObject(r.Context(), id)
-	if err == nil {
-		err = s.Engine.MayTalk(r.Context(), v.Agent, v.Connection, c.Name, c.Groups)
-	}
 	if err != nil {
-		s.objectErr(w, err)
-		return false
+		return err
 	}
-	return true
+	if owns, err := s.ownsAgent(r, v.Agent); err != nil || owns {
+		return err
+	}
+	return s.Engine.MayTalk(r.Context(), v.Agent, v.Connection, s.talker(r.Context()))
 }
 
 // owner says whether the caller may change roles: an owner of the object by account, the owner of
@@ -207,8 +225,8 @@ func (s *Server) createObject(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// whoever may not talk to the agent does not learn it exists: the 404 of what is not there
-	if c.Kind == KindPerson && !owns {
-		if err := s.Engine.MayTalk(r.Context(), agent, req.Connection, c.Name, c.Groups); err != nil {
+	if c.Account != uuid.Nil && !owns {
+		if err := s.Engine.MayTalk(r.Context(), agent, req.Connection, s.talker(r.Context())); err != nil {
 			if errors.Is(err, driver.ErrForbidden) || errors.Is(err, run.ErrNoVersion) || errors.Is(err, run.ErrNoConnection) ||
 				errors.Is(err, run.ErrNoWebSource) {
 				writeNotFound(w)
@@ -375,6 +393,9 @@ func (s *Server) startTransition(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "to is required")
 		return
 	}
+	if !s.mayRunOn(w, r, id) {
+		return
+	}
 	runID, err := s.Engine.StartTransitionWith(r.Context(), id, req.To, req.Rev, req.Places, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
@@ -404,6 +425,9 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "scenario is required")
 		return
 	}
+	if !s.mayRunOn(w, r, id) {
+		return
+	}
 	var runID string
 	var err error
 	if req.Answer != "" {
@@ -429,6 +453,9 @@ func (s *Server) startPrepare(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.To == "" {
 		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	if !s.mayRunOn(w, r, chi.URLParam(r, "id")) {
 		return
 	}
 	p, started, err := s.Engine.StartPrepare(r.Context(), chi.URLParam(r, "id"), req.To, actor(r.Context()))
@@ -466,6 +493,9 @@ func (s *Server) answerQuestions(w http.ResponseWriter, r *http.Request) {
 	}
 	if req.To == "" {
 		writeErr(w, http.StatusBadRequest, "to is required")
+		return
+	}
+	if !s.mayRunOn(w, r, chi.URLParam(r, "id")) {
 		return
 	}
 	out, err := s.Engine.AnswerQuestions(r.Context(), chi.URLParam(r, "id"), req.To, req.Rev, req.Answers, actor(r.Context()))
@@ -648,11 +678,15 @@ func (s *Server) say(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "the parts of the message are wrong", "code": "invalid", "problems": problems})
 		return
 	}
-	att.Account, att.Token = who(r.Context()).Account, who(r.Context()).Kind != KindPerson
+	p := s.talker(r.Context())
+	att.Account, att.Token, att.Login = p.Account, who(r.Context()).Kind != KindPerson, p.Login
 	if att.Quote != nil {
 		att.Quote.Account = who(r.Context()).Account
 	}
-	runID, seq, dup, err := s.Engine.Say(r.Context(), id, chi.URLParam(r, "cid"), req.MessageID, caller(r.Context()), who(r.Context()).Groups, req.Text, att)
+	if !s.mayTalkOn(w, r, id) {
+		return
+	}
+	runID, seq, dup, err := s.Engine.Say(r.Context(), id, chi.URLParam(r, "cid"), req.MessageID, caller(r.Context()), p.Groups, req.Text, att)
 	if err != nil {
 		s.objectErr(w, err)
 		return

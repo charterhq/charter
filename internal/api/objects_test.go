@@ -45,6 +45,7 @@ func setupObjectsWith(t *testing.T, groups []string, outputs ...string) (env, *a
 	if _, err := registry.Apply(tenant.Background(), pool, registry.Agent{Name: "builder", Team: "platform"}, "1.0.0", "sha", b); err != nil {
 		t.Fatal(err)
 	}
+	testdb.OpenAgent(t, pool, "builder")
 	drv, _, ch, _ := stub.Set(&stub.Model{Outputs: outputs})
 	// the builder publishes packages of its objects (@publish), as in an installation
 	eng, err := run.New(pool, drv, run.Config{FetchPollInterval: 50 * time.Millisecond, FetchCooldown: 10 * time.Millisecond, ScheduleInterval: -1,

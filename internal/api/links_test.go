@@ -84,6 +84,7 @@ func newLinkEnv(t *testing.T, page string) *linkEnv {
 		if _, err := registry.Apply(ctx, pool, registry.Agent{Name: name, Team: "t", OwnerID: e.bob}, "1.0.0", "sha", b); err != nil {
 			t.Fatal(err)
 		}
+		testdb.OpenAgent(t, pool, name)
 	}
 	e.wiki = testmcp.Start(t, testmcp.Config{Read: []string{"whoami", "get_page", "get_tree"}, Header: "X-Key", Keys: map[string]string{"anna": annaKey, "boris": borisKey},
 		Answers: map[string]string{"whoami": `{"login":"{key}"}`, "get_page": page}})

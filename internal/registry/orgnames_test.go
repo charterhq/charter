@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/tenant"
@@ -51,13 +52,13 @@ func TestNamesOfOrganizations(t *testing.T) {
 	if err := apply(tenant.DefaultOrg, "builder"); err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.SetShared(in(tenant.DefaultOrg), app, "builder", true, audit.Actor{Name: "ops"}); err != nil {
+	if err := share(in(tenant.DefaultOrg), app, "builder", audit.Actor{Name: "ops"}); err != nil {
 		t.Fatal(err)
 	}
 	if err := apply(beta, "builder"); !errors.Is(err, registry.ErrNameTaken) {
 		t.Fatalf("builder in beta: %v", err)
 	}
-	if err := registry.SetShared(in(beta), app, "support", true, audit.Actor{Name: "ops"}); !errors.Is(err, registry.ErrNameTaken) &&
+	if err := share(in(beta), app, "support", audit.Actor{Name: "ops"}); !errors.Is(err, registry.ErrNameTaken) &&
 		!errors.Is(err, registry.ErrShareDefault) {
 		t.Fatalf("beta shares: %v", err)
 	}
@@ -65,7 +66,7 @@ func TestNamesOfOrganizations(t *testing.T) {
 	if err := apply(tenant.DefaultOrg, "support"); err != nil {
 		t.Fatal(err)
 	}
-	if err := registry.SetShared(in(tenant.DefaultOrg), app, "support", true, audit.Actor{Name: "ops"}); !errors.Is(err, registry.ErrNameTaken) {
+	if err := share(in(tenant.DefaultOrg), app, "support", audit.Actor{Name: "ops"}); !errors.Is(err, registry.ErrNameTaken) {
 		t.Fatalf("share a name of alpha and beta: %v", err)
 	}
 	// beta sees builder, not alpha's support
@@ -101,7 +102,7 @@ func TestSharedNameRace(t *testing.T) {
 		t.Fatal(err)
 	}
 	shared := make(chan error, 1)
-	go func() { shared <- registry.SetShared(def, app, "race", true, audit.Actor{Name: "ops"}) }()
+	go func() { shared <- share(def, app, "race", audit.Actor{Name: "ops"}) }()
 	select {
 	case err := <-shared:
 		t.Fatalf("shared while alpha holds the name: %v", err)
@@ -113,4 +114,10 @@ func TestSharedNameRace(t *testing.T) {
 	if err := <-shared; !errors.Is(err, registry.ErrNameTaken) {
 		t.Fatalf("shared after alpha took the name: %v", err)
 	}
+}
+
+// share is what the operator of the installation asks for in the organization of ctx.
+func share(ctx context.Context, pool *pgxpool.Pool, name string, by audit.Actor) error {
+	return (&registry.Store{Pool: pool}).Settings(ctx, access.ForAdmin(uuid.Nil).AsOperator().In(tenant.Org(ctx)), name,
+		registry.Change{VisibleTo: registry.Optional{Set: true, Value: "installation"}}, by)
 }
