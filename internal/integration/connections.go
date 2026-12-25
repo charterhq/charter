@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"regexp"
 	"slices"
 	"sort"
 	"strconv"
@@ -28,6 +29,8 @@ const (
 	ConnectionRevoked = "revoked"
 	// OwnerLeft is the check_reason of a connection taken back because its owner is no member any more.
 	OwnerLeft = "owner_left"
+	// OtherAccount is the held_reason of a connection whose key is of another account now.
+	OtherAccount = "other_account"
 )
 
 // Modes of a change an owner agrees to.
@@ -72,9 +75,14 @@ type SystemConnection struct {
 	Fields  map[string]string
 	// Secrets are the names of the secret fields that were entered.
 	Secrets []string
-	KeyRev  int
-	ActsAs  string
-	State   string
+	// KeyRev counts the values the connection worked with, whichever key they are of.
+	KeyRev int
+	// Key is the key of its owner it works with; "" – the value is of the connection alone. ValuesName is where it is.
+	Key, ValuesName string
+	// Held is why the agreement does not hold though the key works: the owner agrees anew.
+	Held   string
+	ActsAs string
+	State  string
 	// Functions are what is agreed and in force, by function.
 	Functions map[string]Agreed
 	// Seen are the digests the server showed last.
@@ -98,6 +106,26 @@ const ConnectionSecretPrefix = "sys-"
 // of the revision before never stands in for one that could not be read.
 func ConnectionSecretName(id string, rev int, field string) string {
 	return ConnectionSecretPrefix + id + "-" + strconv.Itoa(rev) + "-" + strings.ReplaceAll(field, "_", "-")
+}
+
+// KeySecretPrefix starts the names of the values of the keys people have.
+const KeySecretPrefix = "key-"
+
+var keySecretRe = regexp.MustCompile(`^key-[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-`)
+
+// IsKeySecret says whether a name in secret_values is of a key of a person; other names may begin with key- too.
+func IsKeySecret(name string) bool { return keySecretRe.MatchString(name) }
+
+// KeySecretName is the name of the value of a secret field of what is kept under valuesName.
+func KeySecretName(valuesName, field string) string {
+	return valuesName + "-" + strings.ReplaceAll(field, "_", "-")
+}
+
+func (c *SystemConnection) secretName(field string) string {
+	if c.ValuesName != "" {
+		return KeySecretName(c.ValuesName, field)
+	}
+	return ConnectionSecretName(c.ID, c.KeyRev, field)
 }
 
 // SystemOf is the system of the name when it is open to the organization of the agent, else nil.
@@ -185,6 +213,8 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 		return ReasonNotConnectedSystem
 	case c.State == ConnectionRevoked:
 		return ReasonRevoked
+	case c.Held != "":
+		return ReasonNeedsConsent
 	case c.State == ConnectionRefused:
 		return ReasonKeyRefused
 	}
@@ -233,11 +263,11 @@ func (y *System) secretFields() []string {
 func (s *Snapshot) connectionRefs() []secret.Ref {
 	var out []secret.Ref
 	for _, c := range s.SystemConnections {
-		if c.State == ConnectionRevoked {
+		if c.State == ConnectionRevoked || c.Key != "" {
 			continue
 		}
 		for _, f := range c.Secrets {
-			if r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, c.KeyRev, f)); err == nil {
+			if r, err := secret.ParseRef(secret.BackendDB + ":" + c.secretName(f)); err == nil {
 				out = append(out, r)
 			}
 		}
@@ -253,7 +283,7 @@ func (s *Snapshot) ConnectionValues(ctx context.Context, store *secret.Store, y 
 		out[k] = v
 	}
 	for _, f := range y.secretFields() {
-		r, err := secret.ParseRef(secret.BackendDB + ":" + ConnectionSecretName(c.ID, c.KeyRev, f))
+		r, err := secret.ParseRef(secret.BackendDB + ":" + c.secretName(f))
 		if err != nil {
 			return nil, err
 		}
@@ -411,8 +441,10 @@ func loadSystemOrgs(ctx context.Context, q querier) (map[uuid.UUID]string, error
 }
 
 func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemConnection, error) {
-	rows, err := q.Query(ctx, `SELECT id::text, agent, org_id, coalesce(object_id::text, ''), system, owner_account::text, address, fields, secrets,
-		key_rev, acts_as, state, functions, seen, draft FROM system_connections`)
+	rows, err := q.Query(ctx, `SELECT c.id::text, c.agent, c.org_id, coalesce(c.object_id::text, ''), c.system, c.owner_account::text, c.address,
+		coalesce(k.fields, c.fields), coalesce(k.secrets, c.secrets), c.key_rev, c.acts_as, c.state, c.functions, c.seen, c.draft,
+		coalesce(k.id::text, ''), coalesce(k.values_name, ''), c.held_reason
+		FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -421,7 +453,7 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 	for rows.Next() {
 		c := &SystemConnection{}
 		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.Secrets, &c.KeyRev, &c.ActsAs, &c.State,
-			&c.Functions, &c.Seen, &c.Draft); err != nil {
+			&c.Functions, &c.Seen, &c.Draft, &c.Key, &c.ValuesName, &c.Held); err != nil {
 			return nil, err
 		}
 		k := accessKeyOf(access.AgentKey{Org: c.Org, Name: c.Agent}, c.System)
@@ -429,6 +461,27 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 			k = draftKeyOf(c.Object, c.System)
 		}
 		out[k] = c
+	}
+	return out, rows.Err()
+}
+
+// loadKeyRefs are the references of every key people have, whether an agent works with it or not: the masker knows
+// the values of all of them.
+func loadKeyRefs(ctx context.Context, q querier) ([]secret.Ref, error) {
+	rows, err := q.Query(ctx, `SELECT values_name, unnest(secrets) FROM system_keys WHERE state <> 'revoked'`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []secret.Ref
+	for rows.Next() {
+		var name, field string
+		if err := rows.Scan(&name, &field); err != nil {
+			return nil, err
+		}
+		if r, err := secret.ParseRef(secret.BackendDB + ":" + KeySecretName(name, field)); err == nil {
+			out = append(out, r)
+		}
 	}
 	return out, rows.Err()
 }

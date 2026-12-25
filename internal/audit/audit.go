@@ -84,6 +84,14 @@ const (
 	LinkKeyRevoked Action = "link_key.revoked"
 	LinkRead       Action = "link.read"
 
+	// KeySet and the others are a key a person has for a system, whichever agents work with it.
+	KeySet      Action = "key.set"
+	KeyReplaced Action = "key.replaced"
+	KeyRenamed  Action = "key.renamed"
+	KeyChecked  Action = "key.checked"
+	KeyDeleted  Action = "key.deleted"
+	KeyRevoked  Action = "key.revoked"
+
 	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
 	SystemStop   Action = "system.stopped"
 	SystemResume Action = "system.resumed"
@@ -145,6 +153,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked,
 	LinkKeySet, LinkKeyChecked, LinkKeyRevoked, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

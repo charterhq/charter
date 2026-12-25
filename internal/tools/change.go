@@ -111,9 +111,9 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 	if n == nil || sys == nil || c == nil || n.Change.Access != c.ID || n.Change.KeyRev != c.KeyRev {
 		return nil, &SystemError{Tool: tool, Reason: integration.ReasonChanged, Text: "the connection to " + ref + " is not there any more"}
 	}
-	if g.cfg.Budget != nil && !g.cfg.Budget.Take(c.ID) {
+	if full := g.spend(sys, c); full != "" {
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": integration.ReasonRateLimited})
-		return nil, &SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: "too many calls of " + sys.Title + " in the last hour"}
+		return nil, &SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: full}
 	}
 	cl, release, err := g.client(ctx, snap, sys, c)
 	if err != nil {

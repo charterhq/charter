@@ -314,7 +314,7 @@ func TestChangeStoppedAtTheLastMoment(t *testing.T) {
 				t.Error(err)
 			}
 		},
-		"another key": func(t *testing.T, e *changeEnv) { e.do(t, "PUT", at, "alice", key(borisKey)) },
+		"another key": func(t *testing.T, e *changeEnv) { e.do(t, "PUT", at, "alice", another(borisKey)) },
 		"address closed": func(t *testing.T, e *changeEnv) {
 			if _, err := e.pool.Exec(ctx, `UPDATE integration_systems SET spec = jsonb_set(spec, '{addresses}', '["https://other.example.com"]')`); err != nil {
 				t.Error(err)
@@ -359,20 +359,24 @@ func TestChangeStoppedAtTheLastMoment(t *testing.T) {
 	})
 }
 
-// What was approved is what goes: a new key after the word of the owner asks for a new word.
+// A question about a change is about the key it would go with: another key closes it. What was approved is what goes.
 func TestChangeAfterApproval(t *testing.T) {
 	e := newChangeEnv(t, run.ConnActive, "OPS-1")
 	e.connect(t, "approval")
 	id := e.event(t, "OPS-1", origin)
 	w, fp := e.wait(t, id)
-	if code, _, _ := e.do(t, "PUT", at, "alice", key(borisKey)); code != 200 {
-		t.Fatal(code)
+	code, held, _ := e.do(t, "PUT", at, "alice", another(borisKey))
+	if code != 200 || held.of("assign_issue") != "needs_consent:" {
+		t.Fatalf("%d %+v", code, held)
 	}
-	if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
-		t.Fatalf("%d %s", code, raw)
+	if code, raw := e.answer(t, "alice", w, fp, "approve"); code < 400 {
+		t.Fatalf("a closed question is answered: %d %s", code, raw)
 	}
-	if st, text := e.done(t, id); st != "failed" || !strings.Contains(text, "changed since") || e.sent() != 0 {
+	if st, text := e.done(t, id); st == "ok" || e.sent() != 0 {
 		t.Errorf("%s %s, %d requests", st, text, e.sent())
+	}
+	if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": held.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval"}}}); code != 200 {
+		t.Fatalf("%d %s", code, raw)
 	}
 	// the owner lets it go without asking meanwhile: what they approved goes
 	id = e.event(t, "OPS-1", origin)
@@ -990,6 +994,12 @@ func TestIsolationTakenBack(t *testing.T) {
 	}
 	if code, _, _ := e.do(t, "DELETE", "helper/systems/tracker", "bob", nil); code != http.StatusNoContent {
 		t.Fatal(code)
+	}
+	if err := apply(); err == nil {
+		t.Fatal("the key bob keeps is not counted")
+	}
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/me/keys/"+e.one(t, `SELECT id::text FROM system_keys WHERE account_id = $1`, e.bob), "bob", nil); code != http.StatusNoContent {
+		t.Fatalf("%d %s", code, raw)
 	}
 	if err := apply(); err != nil {
 		t.Fatal(err)

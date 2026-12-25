@@ -715,15 +715,16 @@ func oneOwner(ctx context.Context, tx pgx.Tx, d *Desired) error {
 		return err
 	}
 	var taken []string
-	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(system), '{}') FROM (SELECT system FROM system_connections
-		WHERE system = ANY($1) AND state <> 'revoked' GROUP BY system HAVING count(DISTINCT owner_account) > 1) x`, names).Scan(&taken); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(system), '{}') FROM (SELECT system FROM (
+			SELECT system, owner_account FROM system_connections WHERE state <> 'revoked' UNION SELECT system, account_id FROM system_keys WHERE state <> 'revoked') o
+		WHERE system = ANY($1) GROUP BY system HAVING count(DISTINCT owner_account) > 1) x`, names).Scan(&taken); err != nil {
 		return err
 	}
 	if err := set(mode); err != nil {
 		return err
 	}
 	if len(taken) > 0 {
-		return refuse(http.StatusConflict, "several_owners", "several owners have "+strings.Join(taken, ", ")+" connected: a server that may mix their keys serves one, so all but one take theirs back first")
+		return refuse(http.StatusConflict, "several_owners", "several owners have "+strings.Join(taken, ", ")+" connected or keep a key for it: a server that may mix their keys serves one, so all but one delete theirs first")
 	}
 	return nil
 }

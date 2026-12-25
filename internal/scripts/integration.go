@@ -94,7 +94,7 @@ func (n *netCall) serveIntegration(f runnerproto.Frame) {
 	client := n.s.guarded(snap.Owners)
 	var resp *http.Response
 	for attempt := 0; attempt < 2; attempt++ {
-		if !n.s.budget().Take(a.ID) {
+		if !n.s.budget().Take(a.Org, a.ID) {
 			n.deny(f, DenyBudget)
 			return
 		}

@@ -191,7 +191,7 @@ func takeKeys(ctx context.Context, tx pgx.Tx, org, account uuid.UUID) ([]string,
 		WITH drafts AS (DELETE FROM system_connections WHERE org_id = $1 AND owner_account = $2 AND object_id IS NOT NULL
 		         RETURNING id::text, 'draft ' || object_id AS agent, system),
 		     agents AS (UPDATE system_connections SET state = 'revoked', check_reason = 'owner_left', functions = '{}', schemas = '{}',
-		             draft = NULL, waiting = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1
+		             draft = NULL, waiting = NULL, fields = '{}', acts_as = '', held_reason = '', key_id = NULL, key_rev = key_rev + 1
 		         WHERE org_id = $1 AND owner_account = $2 AND object_id IS NULL AND state <> 'revoked' RETURNING id::text, agent, system),
 		     gone AS (SELECT * FROM drafts UNION ALL SELECT * FROM agents),
 		     erased AS (DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone))

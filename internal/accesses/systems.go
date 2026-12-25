@@ -72,7 +72,11 @@ type SystemItem struct {
 	// Stopped is why people stopped the system here: nothing goes there, whatever the state says.
 	Stopped *string `json:"stopped,omitempty"`
 	// OwnerLeft: the owner was removed from the organization and the key was erased.
-	OwnerLeft bool     `json:"owner_left,omitempty"`
+	OwnerLeft bool `json:"owner_left,omitempty"`
+	// Held is why nothing goes there though the key works: other_account – the owner agrees anew.
+	Held string `json:"held_reason,omitempty"`
+	// Key is the key of the owner it works with; nil – the key is of this agent alone.
+	Key       *KeyRef  `json:"key,omitempty"`
 	ActsAs    string   `json:"acts_as,omitempty"`
 	Address   string   `json:"address,omitempty"`
 	Addresses []string `json:"addresses"`
@@ -128,6 +132,9 @@ type Choice struct {
 type connectionRow struct {
 	id, address, actsAs, state string
 	reason                     string // why it is in the state, as the core wrote it
+	held                       string // why the agreement does not hold though the key works
+	key                        *uuid.UUID
+	keyName, keyState          string
 	owner                      uuid.UUID
 	object                     *uuid.UUID
 	keyRev                     int
@@ -155,17 +162,18 @@ type modelSchema struct {
 const maxSchema = 32 << 10
 
 func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bool) (*connectionRow, error) {
-	where, of := `agent = $1 AND object_id IS NULL`, any(t.Agent)
+	where, of := `c.agent = $1 AND c.object_id IS NULL`, any(t.Agent)
 	if ofDraft(t) {
-		where, of = `object_id = $1`, t.Object
+		where, of = `c.object_id = $1`, t.Object
 	}
-	sql := `SELECT id::text, address, acts_as, state, check_reason, owner_account, object_id, key_rev, functions, draft, waiting, seen, checked_at
-		FROM system_connections WHERE ` + where + ` AND system = $2 AND org_id = charter_org()`
+	sql := `SELECT c.id::text, c.address, c.acts_as, c.state, c.check_reason, c.held_reason, c.key_id, coalesce(k.name, ''), coalesce(k.state, ''),
+			c.owner_account, c.object_id, c.key_rev, c.functions, c.draft, c.waiting, c.seen, c.checked_at
+		FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id WHERE ` + where + ` AND c.system = $2 AND c.org_id = charter_org()`
 	if lock {
-		sql += ` FOR UPDATE`
+		sql += ` FOR UPDATE OF c`
 	}
 	c := &connectionRow{}
-	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.reason, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
+	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.reason, &c.held, &c.key, &c.keyName, &c.keyState, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -181,6 +189,11 @@ func draftOf(t SystemTarget) string {
 		return ""
 	}
 	return t.Object.String()
+}
+
+// agreedBefore says whether somebody agreed to something for the connection that would hold with another key.
+func (c *connectionRow) agreedBefore() bool {
+	return c != nil && c.state != integration.ConnectionRevoked && (len(c.functions) > 0 || c.draft != nil || c.waiting != nil)
 }
 
 type pgxQuerier interface {
@@ -287,6 +300,12 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 	if mine {
 		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
 		it.Waits = c.waiting != nil && t.Object == uuid.Nil
+		if c.key != nil {
+			it.Key = &KeyRef{ID: c.key.String(), Name: c.keyName}
+		}
+		if c.held != "" {
+			it.Held, it.State = c.held, c.keyState // the key works or not; what is agreed does not hold
+		}
 		if c.state != integration.ConnectionRevoked {
 			it.ActsAs, it.Address = c.actsAs, c.address
 			it.Digest = shownDigest(y, t, c.address, c.keyRev, c.seen)
@@ -298,7 +317,7 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 	}
 	for _, n := range asked(y, t) {
 		var agreed *integration.Agreed
-		if mine {
+		if mine && c.held == "" {
 			if a, ok := c.agreed(t)[n]; ok {
 				agreed = &a
 			}
@@ -390,23 +409,21 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 	return "sha256:" + hex.EncodeToString(sum[:])
 }
 
-// Enter takes the key of the owner: it is proved by a call and only then kept, with what the server shows of
-// the functions. A key the system does not take changes nothing. The owner agrees to the functions after it.
+// Enter is Connect with the fields of a new key.
 func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, address string, values map[string]string) (SystemItem, error) {
-	y, err := s.system(ctx, t)
-	if err != nil {
-		return SystemItem{}, err
-	}
-	if s.Values == nil {
-		return SystemItem{}, refuse(http.StatusConflict, "backend_disabled", "%s", secret.ErrBackendOff.Error())
-	}
+	return s.Connect(ctx, by, byAccount, t, Given{Address: address, Values: values})
+}
+
+// addressOf is the address a key goes to: one the platform names, or one of the owner where the installation lets it.
+func (s *Systems) addressOf(ctx context.Context, y *integration.System, address string) (string, error) {
+	var err error
 	switch {
 	case address == "" && len(y.Addresses) == 1:
 		address = y.Addresses[0]
 	case len(y.Addresses) == 0 && address == "":
 	case slices.Contains(y.Addresses, address):
 	case !y.OwnAddress:
-		return SystemItem{}, refuse(http.StatusUnprocessableEntity, "address_unknown", "choose one of the addresses of %s", y.Title)
+		return "", refuse(http.StatusUnprocessableEntity, "address_unknown", "choose one of the addresses of %s", y.Title)
 	default:
 		// the network behind the name is looked at here to tell the owner at once, and again at every connection
 		if address, err = connector.Address(ctx, connector.PolicyOf(y, s.Live().Owners, ""), s.Resolver, address); err != nil {
@@ -414,11 +431,23 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 			if errors.Is(err, netguard.ErrPrivate) || errors.Is(err, netguard.ErrPort) {
 				code, text = "address_private", "the address leads into a network the core does not go to"
 			}
-			return SystemItem{}, refuse(http.StatusUnprocessableEntity, code, "%s", text)
+			return "", refuse(http.StatusUnprocessableEntity, code, "%s", text)
 		}
 		if !connector.Reachable(y, s.Live().Owners, address) {
-			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "address_denied", "this installation does not let agents work at this address")
+			return "", refuse(http.StatusUnprocessableEntity, "address_denied", "this installation does not let agents work at this address")
 		}
+	}
+	return address, nil
+}
+
+// enterOwn takes the key of a system the package of the agent describes. Nothing of a key that does not work is kept.
+func (s *Systems) enterOwn(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, y *integration.System, address string, values map[string]string) (SystemItem, error) {
+	if s.Values == nil {
+		return SystemItem{}, refuse(http.StatusConflict, "backend_disabled", "%s", secret.ErrBackendOff.Error())
+	}
+	address, err := s.addressOf(ctx, y, address)
+	if err != nil {
+		return SystemItem{}, err
 	}
 	secrets, plain, err := systemFields(y, values)
 	if err != nil {
@@ -570,7 +599,8 @@ func (s *Systems) others(ctx context.Context, tx pgx.Tx, system string, owner uu
 	}
 	var yes bool
 	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_connections
-		WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')`, system, owner).Scan(&yes); err != nil {
+		WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')
+		OR EXISTS (SELECT 1 FROM system_keys WHERE system = $1 AND account_id <> $2 AND state <> 'revoked')`, system, owner).Scan(&yes); err != nil {
 		return false, err
 	}
 	return yes, set(mode)
@@ -780,6 +810,9 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 	if err != nil {
 		return SystemItem{}, err
 	}
+	if c.Key != "" {
+		return s.recheckKey(ctx, by, t, y, c)
+	}
 	p, err := s.prove(ctx, y, c.Address, values)
 	state, reason := integration.ConnectionOK, ""
 	var e *Error
@@ -798,12 +831,36 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 	defer func() { _ = tx.Rollback(ctx) }()
 	seen, _ := json.Marshal(ofTarget(y, t, p.digests))
 	if _, err := tx.Exec(ctx, `UPDATE system_connections SET state = $3, check_reason = $4, checked_at = now(),
-		seen = CASE WHEN $3 = 'ok' THEN $5::jsonb ELSE seen END, acts_as = CASE WHEN $3 = 'ok' THEN $6 ELSE acts_as END
+		seen = CASE WHEN $3 = 'ok' THEN $5::jsonb ELSE seen END, acts_as = CASE WHEN $3 = 'ok' AND $6 <> '' THEN $6 ELSE acts_as END
 		WHERE id = $1 AND key_rev = $2 AND state <> 'revoked'`, c.ID, c.KeyRev, state, reason, seen, p.actsAs); err != nil {
 		return SystemItem{}, err
 	}
 	if err := s.commit(ctx, tx, by, audit.AccessChecked, t, map[string]any{"state": state}); err != nil {
 		return SystemItem{}, err
+	}
+	return s.Item(ctx, t)
+}
+
+// recheckKey is Recheck of a key several agents may work with: all of them learn whether it works, and this one what
+// the server shows of its functions.
+func (s *Systems) recheckKey(ctx context.Context, by audit.Actor, t SystemTarget, y *integration.System, c *integration.SystemConnection) (SystemItem, error) {
+	id, err := uuid.Parse(c.Key)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	k, err := s.key(ctx, s.Pool, t.Owner, id, false)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	state, p, err := s.proveKept(ctx, by, t.Owner, y, k)
+	if err != nil {
+		return SystemItem{}, err
+	}
+	if state == integration.ConnectionOK {
+		y = s.shown(ctx, y, p.defs)
+		if err := s.Seen(ctx, c.ID, c.KeyRev, ofTarget(y, t, p.digests)); err != nil {
+			return SystemItem{}, err
+		}
 	}
 	return s.Item(ctx, t)
 }
@@ -934,12 +991,22 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 		set = `functions = $2::jsonb -> 'functions', schemas = $2::jsonb -> 'schemas'`
 	case t.Object != uuid.Nil:
 		set, doc.Object = `draft = $2`, t.Object.String() // the agent works by its own agreement until its next version does
+		if row.held != "" {
+			set += `, functions = '{}', schemas = '{}', waiting = NULL` // that was for another account: the agent waits for its next version
+		}
 	default:
 		set = `waiting = $2` // and by the agreement to the latest one when all its connections run it
 		// less than before holds at once, for the version that works too: the owner said ask, and it asks
 		now := row.functions
 		if now == nil {
 			now = map[string]integration.Agreed{}
+		}
+		if row.held != "" {
+			for n := range now {
+				if !slices.Contains(want, n) {
+					delete(now, n) // agreed to for another account, and nobody was asked about it now
+				}
+			}
 		}
 		for _, n := range want {
 			if o, ok := now[n]; ok {
@@ -955,8 +1022,14 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 			return SystemItem{}, err
 		}
 	}
+	if row.key != nil {
+		// the system has just taken the key: that is so for the other agents with it too
+		if err := markKey(ctx, tx, *row.key, c.ValuesName, integration.ConnectionOK, "", p.actsAs); err != nil {
+			return SystemItem{}, err
+		}
+	}
 	raw, _ := json.Marshal(doc)
-	if _, err = tx.Exec(ctx, `UPDATE system_connections SET `+set+`, seen = $3, state = 'ok', check_reason = '' WHERE id = $1`, c.ID, raw, seen); err == nil && !ofDraft(t) {
+	if _, err = tx.Exec(ctx, `UPDATE system_connections SET `+set+`, seen = $3, state = 'ok', check_reason = '', held_reason = '' WHERE id = $1`, c.ID, raw, seen); err == nil && !ofDraft(t) {
 		err = run.PromoteSystems(ctx, tx, t.Agent)
 	}
 	if err != nil {
@@ -992,7 +1065,7 @@ func narrowed(o integration.Agreed, agreed map[string]integration.Agreed, name s
 	return o, true
 }
 
-// Revoke takes the key and the agreement away. A published agent keeps the row: without it the agent would go
+// Revoke takes the agreement away, and the key when it is of this agent alone; a key the owner has stays theirs. A published agent keeps the row: without it the agent would go
 // back to an access the platform gave it in the file, and the owner said no.
 func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) error {
 	tx, err := s.begin(ctx, t)
@@ -1010,7 +1083,7 @@ func (s *Systems) Revoke(ctx context.Context, by audit.Actor, t SystemTarget) er
 	if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1`, integration.ConnectionSecretPrefix+row.id+"-%"); err != nil {
 		return err
 	}
-	sql := `UPDATE system_connections SET state = 'revoked', functions = '{}', schemas = '{}', draft = NULL, waiting = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1 WHERE id = $1`
+	sql := `UPDATE system_connections SET state = 'revoked', functions = '{}', schemas = '{}', draft = NULL, waiting = NULL, fields = '{}', acts_as = '', held_reason = '', key_id = NULL, key_rev = key_rev + 1 WHERE id = $1`
 	if row.object != nil {
 		sql = `DELETE FROM system_connections WHERE id = $1`
 	}
@@ -1158,11 +1231,32 @@ func ofTarget(y *integration.System, t SystemTarget, digests map[string]string) 
 	return out
 }
 
-// Refused marks a key the system takes no more (tools.Connections).
+// Refused marks a key the system takes no more (tools.Connections): every agent with it stops. A connection that has
+// another value by now marks nothing.
 func (s *Systems) Refused(ctx context.Context, id string, keyRev int) error {
-	tag, err := s.Pool.Exec(ctx, `UPDATE system_connections SET state = 'refused', check_reason = 'not_accepted', checked_at = now()
-		WHERE id = $1 AND key_rev = $2 AND state = 'ok'`, id, keyRev)
-	if err != nil || tag.RowsAffected() == 0 {
+	marked := false
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+			return err
+		}
+		var key *uuid.UUID
+		var values *string
+		err := tx.QueryRow(ctx, `SELECT c.key_id, k.values_name FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id
+			WHERE c.id = $1 AND c.key_rev = $2 AND c.state = 'ok'`, id, keyRev).Scan(&key, &values)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		marked = true
+		if key != nil {
+			return markKey(ctx, tx, *key, *values, integration.ConnectionRefused, "not_accepted", "")
+		}
+		_, err = tx.Exec(ctx, `UPDATE system_connections SET state = 'refused', check_reason = 'not_accepted', checked_at = now() WHERE id = $1`, id)
+		return err
+	})
+	if err != nil || !marked {
 		return err
 	}
 	return s.raise(ctx)

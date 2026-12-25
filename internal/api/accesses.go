@@ -168,6 +168,14 @@ func (s *Server) previewAccess(w http.ResponseWriter, r *http.Request) {
 func (s *Server) accessErr(w http.ResponseWriter, err error) {
 	var e *accesses.Error
 	if errors.As(err, &e) {
+		if e.Data != nil {
+			out := map[string]any{"code": e.Code, "error": e.Msg}
+			for k, v := range e.Data {
+				out[k] = v
+			}
+			writeJSON(w, e.Status, out)
+			return
+		}
 		if e.Detail != "" {
 			writeJSON(w, e.Status, map[string]string{"code": e.Code, "error": e.Msg, "detail": e.Detail})
 			return

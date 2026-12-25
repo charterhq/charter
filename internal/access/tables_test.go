@@ -26,7 +26,7 @@ var tableKind = map[string]string{
 	"agent_drafts": "org", "conversation_events": "org",
 	"waits": "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
 	"script_calls": "org", "script_fair": "org", "tool_access": "org", "api_token_agents": "org",
-	"integration_accesses": "org", "system_connections": "org", "account_systems": "org", "tool_changes": "org", "integration_access_requests": "org", "integration_canaries": "org",
+	"integration_accesses": "org", "system_connections": "org", "system_keys": "org", "account_systems": "org", "tool_changes": "org", "integration_access_requests": "org", "integration_canaries": "org",
 	"webhooks": "org", "webhook_events": "org", "agent_acts": "org", "connection_places": "org", "trials": "org",
 
 	"agents": "org-shared", "agent_versions": "org-shared", "agent_version_files": "org-shared", "switches": "org-shared",
@@ -56,9 +56,10 @@ var sharedColumn = map[string]string{
 // keyExceptions are unique indexes of tables of an organization without org_id that start with no
 // uuid or identity: each says why it cannot hold rows of two organizations apart wrongly.
 var keyExceptions = map[string]string{
-	"run_sources_pkey":       "seq of a sequence: unique in the installation",
-	"action_events_pkey":     "seq of a sequence: unique in the installation",
-	"organizations_slug_key": "the address of an organization in the UI: unique in the installation",
+	"run_sources_pkey":            "seq of a sequence: unique in the installation",
+	"action_events_pkey":          "seq of a sequence: unique in the installation",
+	"system_keys_values_name_key": "a uuid of a connection or of the value itself is in it: unique in the installation",
+	"organizations_slug_key":      "the address of an organization in the UI: unique in the installation",
 }
 
 type tableInfo struct {

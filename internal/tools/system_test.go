@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/mcp"
 	"github.com/charterhq/charter/internal/access"
+	"github.com/charterhq/charter/internal/budget"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
@@ -55,11 +56,13 @@ type rate struct {
 	left int
 }
 
-func (r *rate) Take(string) bool {
+func (r *rate) TakeAll(uuid.UUID, ...budget.Limit) int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.left--
-	return r.left >= 0
+	if r.left--; r.left < 0 {
+		return 0
+	}
+	return -1
 }
 
 func issueSchema(def string, typ string) map[string]any {

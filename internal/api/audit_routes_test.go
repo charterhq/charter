@@ -81,6 +81,12 @@ var routeAudit = map[string]any{
 	"PUT /v1/me/systems/{system}":        audit.LinkKeySet,
 	"POST /v1/me/systems/{system}/check": audit.LinkKeyChecked,
 	"DELETE /v1/me/systems/{system}":     audit.LinkKeyRevoked,
+	"POST /v1/me/keys":                   audit.KeySet,
+	"PATCH /v1/me/keys/{id}":             audit.KeyRenamed,
+	"PUT /v1/me/keys/{id}":               audit.KeyReplaced,
+	"POST /v1/me/keys/{id}/check":        audit.KeyChecked,
+	"DELETE /v1/me/keys/{id}":            audit.KeyDeleted,
+	"DELETE /v1/organization/keys/{id}":  audit.KeyRevoked,
 
 	"PUT /v1/agents/{name}/systems/{system}":          audit.AccessSet,
 	"DELETE /v1/agents/{name}/systems/{system}":       audit.AccessRevoked,

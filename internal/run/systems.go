@@ -253,6 +253,9 @@ func PromoteSystems(ctx context.Context, tx pgx.Tx, agent string) error {
 			return nil
 		}
 	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = waiting -> 'functions', schemas = waiting -> 'schemas', waiting = NULL
 		WHERE agent = $1 AND org_id = charter_org() AND waiting IS NOT NULL`, agent); err != nil {
 		return err

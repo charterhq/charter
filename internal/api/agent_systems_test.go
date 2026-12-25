@@ -197,6 +197,11 @@ func (e systemEnv) read(agent string, owner uuid.UUID) (string, error) {
 
 func key(k string) map[string]any { return map[string]any{"fields": map[string]string{"key": k}} }
 
+// another is a key of another account, as its owner says.
+func another(k string) map[string]any {
+	return map[string]any{"fields": map[string]string{"key": k}, "account": "other"}
+}
+
 var both = map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "auto"}}
 
 // The owner enters a key, sees what the agent asks for, agrees, and the agent reads with that key. Before the
@@ -276,9 +281,25 @@ func TestAgentSystem(t *testing.T) {
 	if out, err := e.read("sorter", e.alice); err != nil || !strings.Contains(out, "anna") {
 		t.Fatalf("after a wrong key: %s %v", out, err)
 	}
-	// a new key keeps the agreement and is used at once
-	if c, x, _ := e.do(t, "PUT", at, "alice", key(borisKey)); c != 200 || x.of("get_issue") != "ok:" || x.ActsAs != "boris" {
+	// a key of another account is told before anything is written, and then waits for a new word of the owner
+	if c, x, raw := e.do(t, "PUT", at, "alice", key(borisKey)); c != http.StatusConflict || x.Code != "account_changed" || !strings.Contains(raw, `"was":"anna"`) || !strings.Contains(raw, `"now":"boris"`) {
+		t.Fatalf("another account: %d %+v %s", c, x, raw)
+	}
+	if out, err := e.read("sorter", e.alice); err != nil || !strings.Contains(out, "anna") {
+		t.Fatalf("after the question: %s %v", out, err)
+	}
+	c, x, raw := e.do(t, "PUT", at, "alice", another(borisKey))
+	if c != 200 || x.of("get_issue") != "needs_consent:" || x.ActsAs != "boris" || !strings.Contains(raw, `"held_reason":"other_account"`) {
 		t.Fatalf("new key: %d %+v", c, x)
+	}
+	if _, err := e.read("sorter", e.alice); err == nil {
+		t.Fatal("the agent goes with another account before its owner agrees")
+	}
+	if c, y, _ := e.do(t, "POST", at+"/check", "alice", nil); c != 200 || y.of("get_issue") != "needs_consent:" {
+		t.Fatalf("a check of the key gives the rights back: %d %+v", c, y)
+	}
+	if c, x = agree("alice", x.Digest, both); c != 200 || x.of("get_issue") != "ok:" {
+		t.Fatalf("agree anew: %d %+v", c, x)
 	}
 	if out, err := e.read("sorter", e.alice); err != nil || !strings.Contains(out, "boris") {
 		t.Fatalf("with a new key: %s %v", out, err)
@@ -295,8 +316,8 @@ func TestAgentSystem(t *testing.T) {
 		t.Errorf("revoked: %d %+v", c, x)
 	}
 	var left int
-	if err := e.pool.QueryRow(tenant.System(tenant.Background(), tenant.Installation), `SELECT count(*) FROM secret_values WHERE name LIKE 'sys-%'`).Scan(&left); err != nil || left != 0 {
-		t.Errorf("%d keys left %v", left, err)
+	if err := e.pool.QueryRow(tenant.System(tenant.Background(), tenant.Installation), `SELECT count(*) FROM secret_values WHERE name LIKE 'key-%'`).Scan(&left); err != nil || left != 2 {
+		t.Errorf("%d keys left %v: a key is of the person and not of the agent", left, err)
 	}
 	// the key is nowhere the core writes
 	var trail string
@@ -382,7 +403,7 @@ func TestAgentSystemOwnerLeaves(t *testing.T) {
 	if _, err := e.read("helper", e.bob); err != nil {
 		t.Errorf("the agent of another owner stopped: %v", err)
 	}
-	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'sys-%'`); n != "1" {
+	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'key-%'`); n != "1" {
 		t.Errorf("%s values left, want that of bob", n)
 	}
 	if n := e.one(t, `SELECT count(*)::text FROM system_connections WHERE object_id IS NOT NULL`); n != "0" {
@@ -420,6 +441,12 @@ func TestAgentSystemOneOwner(t *testing.T) {
 	}
 	if code, _, _ := e.do(t, "DELETE", "sorter/systems/tracker", "alice", nil); code != http.StatusNoContent {
 		t.Fatal("revoke")
+	}
+	if code, v, _ := e.do(t, "PUT", "helper/systems/tracker", "bob", key(borisKey)); code != http.StatusConflict || v.Code != "one_owner" {
+		t.Fatalf("a kept key of somebody else: %d %+v", code, v)
+	}
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/me/keys/"+e.one(t, `SELECT id::text FROM system_keys`), "alice", nil); code != http.StatusNoContent {
+		t.Fatalf("delete the key: %d %s", code, raw)
 	}
 	if code, v, _ := e.do(t, "PUT", "helper/systems/tracker", "bob", key(borisKey)); code != 200 {
 		t.Fatalf("after the first went: %d %+v", code, v)

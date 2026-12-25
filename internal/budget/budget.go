@@ -7,8 +7,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/charterhq/charter/internal/tenant"
 )
 
 // New is the counter of a replica: core is its name, per requests an hour, 0 – DefaultRate.
@@ -19,7 +22,7 @@ func New(pool *pgxpool.Pool, core string, per int, log *slog.Logger) *Budget {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Budget{pool: pool, core: core, log: log, per: per, used: map[string]*window{}, others: map[string]int{}}
+	return &Budget{pool: pool, core: core, log: log, per: per, used: map[string]*window{}, orgs: map[string]uuid.UUID{}, others: map[string]int{}}
 }
 
 // DefaultRate is CHARTER_ACCESS_RATE without a value: requests an hour.
@@ -37,6 +40,7 @@ type Budget struct {
 	log  *slog.Logger
 
 	per    int
+	orgs   map[string]uuid.UUID // whose an id is; none – of the installation the base says
 	mu     sync.Mutex
 	used   map[string]*window
 	others map[string]int // requests of the last hour the other replicas counted, by access
@@ -53,26 +57,43 @@ func (w *window) trim(now time.Time) {
 	w.times = w.times[cut:]
 }
 
-// Take counts one request of id; false when its hour is full.
-func (b *Budget) Take(id string) bool {
+// Limit is one of the bounds a request counts in: the hour of ID holds Times the rate.
+type Limit struct {
+	ID    string
+	Times int
+}
+
+// Take counts one request of id in the organization; false when its hour is full.
+func (b *Budget) Take(org uuid.UUID, id string) bool {
+	return b.TakeAll(org, Limit{ID: id, Times: 1}) < 0
+}
+
+// TakeAll counts one request in every limit, or in none: then it is the number of the first one that is full. -1 – counted.
+func (b *Budget) TakeAll(org uuid.UUID, limits ...Limit) int {
 	now := time.Now()
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	w := b.used[id]
-	if w == nil {
-		w = &window{}
-		b.used[id] = w
+	for i, l := range limits {
+		w := b.used[l.ID]
+		if w == nil {
+			w = &window{}
+			b.used[l.ID], b.orgs[l.ID] = w, org
+		}
+		w.trim(now)
+		if len(w.times)+b.others[l.ID] >= b.per*l.Times {
+			return i
+		}
 	}
-	w.trim(now)
-	if len(w.times)+b.others[id] >= b.per {
-		return false
+	for _, l := range limits {
+		w := b.used[l.ID]
+		w.times = append(w.times, now)
 	}
-	w.times = append(w.times, now)
-	return true
+	return -1
 }
 
 // minuteCount is the requests of one access in one minute as this replica counted them.
 type minuteCount struct {
+	org    uuid.UUID
 	access string
 	minute time.Time
 	count  int
@@ -88,6 +109,7 @@ func (b *Budget) counts() []minuteCount {
 		w.trim(now)
 		if len(w.times) == 0 {
 			delete(b.used, id)
+			delete(b.orgs, id)
 			continue
 		}
 		for _, t := range w.times {
@@ -96,7 +118,7 @@ func (b *Budget) counts() []minuteCount {
 				out[n-1].count++
 				continue
 			}
-			out = append(out, minuteCount{access: id, minute: m, count: 1})
+			out = append(out, minuteCount{org: b.orgs[id], access: id, minute: m, count: 1})
 		}
 	}
 	return out
@@ -105,11 +127,12 @@ func (b *Budget) counts() []minuteCount {
 // Sync writes the counts of this replica and reads those of the others; every replica runs it,
 // every statement is safe to repeat.
 func (b *Budget) Sync(ctx context.Context) error {
+	ctx = tenant.System(ctx, tenant.Work) // the counts are of every organization
 	counts := b.counts()
 	batch := &pgx.Batch{}
 	for _, c := range counts {
-		batch.Queue(`INSERT INTO integration_access_requests (access_id, minute, core, count) VALUES ($1, $2, $3, $4)
-			ON CONFLICT (access_id, minute, core) DO UPDATE SET count = EXCLUDED.count`, c.access, c.minute, b.core, c.count)
+		batch.Queue(`INSERT INTO integration_access_requests (access_id, minute, core, count, org_id) VALUES ($1, $2, $3, $4, $5)
+			ON CONFLICT (access_id, minute, core) DO UPDATE SET count = EXCLUDED.count`, c.access, c.minute, b.core, c.count, c.org)
 	}
 	batch.Queue(`DELETE FROM integration_access_requests WHERE minute < now() - interval '2 hours'`)
 	if err := b.pool.SendBatch(ctx, batch).Close(); err != nil {

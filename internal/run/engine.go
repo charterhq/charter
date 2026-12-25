@@ -1058,6 +1058,20 @@ func (e *Engine) CancelSystemWaits(ctx context.Context, agent, system, by string
 	return e.closeWaits(ctx, ids, by, "the owner took the connection to "+system+" back")
 }
 
+// CancelConnectionWaits closes the open waits of the changes that would go by the connections: their key is another one
+// now, or gone.
+func (e *Engine) CancelConnectionWaits(ctx context.Context, connections []string, by string) (int, error) {
+	rows, err := e.pool.Query(ctx, `SELECT w.id::text FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.state = 'open' AND d.access_id = ANY($1::uuid[])`, connections)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	return e.closeWaits(ctx, ids, by, "the key of the connection was changed or taken away")
+}
+
 // CancelLeaverWaits closes the open waits of the changes the agents of owner would make with keys that were erased when
 // owner was removed from the organization of ctx.
 func (e *Engine) CancelLeaverWaits(ctx context.Context, owner uuid.UUID, by string) (int, error) {

@@ -126,6 +126,12 @@ var routeTable = map[string]routeClass{
 	"PUT /v1/me/systems/{system}":        classOwn,
 	"POST /v1/me/systems/{system}/check": classOwn,
 	"DELETE /v1/me/systems/{system}":     classOwn,
+	"GET /v1/me/keys":                    classOwn,
+	"POST /v1/me/keys":                   classOwn,
+	"PATCH /v1/me/keys/{id}":             classOwn,
+	"PUT /v1/me/keys/{id}":               classOwn,
+	"POST /v1/me/keys/{id}/check":        classOwn,
+	"DELETE /v1/me/keys/{id}":            classOwn,
 	"POST /v1/systems/{name}/stop":       classOwn,
 	"POST /v1/systems/{name}/resume":     classOwn,
 
@@ -178,6 +184,8 @@ var routeTable = map[string]routeClass{
 	"POST /v1/organization/members":             classAdmin,
 	"PUT /v1/organization/members/{account}":    classAdmin,
 	"DELETE /v1/organization/members/{account}": classAdmin,
+	"GET /v1/organization/keys":                 classAdmin,
+	"DELETE /v1/organization/keys/{id}":         classAdmin,
 
 	"POST /v1/agents/{agent}/objects":                                classOwn,
 	"GET /v1/agents/{agent}/objects":                                 classOwn,

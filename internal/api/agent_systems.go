@@ -193,7 +193,7 @@ func (s *Server) listAgentSystems(w http.ResponseWriter, r *http.Request) {
 			s.accessErr(w, err)
 			return
 		}
-		items = append(items, it)
+		items = append(items, s.forCaller(r, u, it))
 	}
 	if t, ok := s.systemOwner(w, r); !ok {
 		return
@@ -207,7 +207,9 @@ func (s *Server) listAgentSystems(w http.ResponseWriter, r *http.Request) {
 			s.accessErr(w, err)
 			return
 		}
-		items = append(items, kept...)
+		for _, it := range kept {
+			items = append(items, s.forCaller(r, t, it))
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": items})
 }
@@ -221,29 +223,41 @@ func (s *Server) getAgentSystem(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	it, err := s.Systems.Item(r.Context(), u)
-	s.systemAnswer(w, it, err)
+	s.systemAnswer(w, s.forCaller(r, u, it), err)
 }
 
-// putAgentSystem takes the key of the owner. Neither the body nor an error of reading it is logged or answered.
+// putAgentSystem lets the agent work with a key of its owner: one they have, or a new one, which is theirs from then on.
 //
-//	PUT /v1/agents/{name}/systems/{system}   {"address": "...", "fields": {"key": "..."}}
+//	PUT /v1/agents/{name}/systems/{system}   {"key": "<id>"} or {"name": "...", "address": "...", "fields": {"key": "..."}};
+//	                                         "account": "same" | "other" after 409 account_changed
 func (s *Server) putAgentSystem(w http.ResponseWriter, r *http.Request) {
 	u, ok := s.systemUse(w, r)
 	if !ok || !s.ownerOnly(w, r, u) {
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
-	var body struct {
-		Address string            `json:"address"`
-		Fields  map[string]string `json:"fields"`
-	}
-	if err != nil || len(raw) > 64<<10 || json.Unmarshal(raw, &body) != nil {
-		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+	if _, ok := s.keyPerson(w, r); !ok {
 		return
 	}
-	it, err := s.Systems.Enter(r.Context(), actor(r.Context()), who(r.Context()).Account, u, body.Address, body.Fields)
+	_, g, ok := readKey(w, r)
+	if !ok {
+		return
+	}
+	it, err := s.Systems.Connect(r.Context(), actor(r.Context()), who(r.Context()).Account, u, g)
+	if err == nil && u.Object == uuid.Nil {
+		if _, err := s.Engine.CancelSystemWaits(r.Context(), u.Agent, u.System, caller(r.Context())); err != nil {
+			s.Log.Warn("the waits of a changed connection stay open", "agent", u.Agent, "system", u.System, "err", err)
+		}
+	}
 	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, err == nil && it.State == "ok")
-	s.systemAnswer(w, it, err)
+	s.systemAnswer(w, s.forCaller(r, u, it), err)
+}
+
+// forCaller leaves the name of a key to its owner: an administrator sees that there is one.
+func (s *Server) forCaller(r *http.Request, u run.SystemUse, it accesses.SystemItem) accesses.SystemItem {
+	if it.Key != nil && who(r.Context()).Account != u.Owner {
+		it.Key = nil
+	}
+	return it
 }
 
 // agreeAgentSystem is the word of the owner to what they were shown.
@@ -327,10 +341,11 @@ func (s *Server) onSystem(w http.ResponseWriter, r *http.Request, f func(context
 	}
 	it, err := f(r.Context(), u)
 	s.connected(r, u.Object.String(), run.ConnectSystem, u.System, err == nil && it.State == "ok")
-	s.systemAnswer(w, it, err)
+	s.systemAnswer(w, s.forCaller(r, u, it), err)
 }
 
-// deleteAgentSystem takes the key and the agreement away: the owner or an administrator, at once.
+// deleteAgentSystem takes the agent away from the system: the owner or an administrator, at once. A key the owner has
+// stays theirs.
 //
 //	DELETE /v1/agents/{name}/systems/{system}
 func (s *Server) deleteAgentSystem(w http.ResponseWriter, r *http.Request) {

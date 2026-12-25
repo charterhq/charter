@@ -10,6 +10,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/budget"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 )
@@ -33,8 +34,32 @@ type Connections interface {
 	Shown(ctx context.Context, sys *integration.System, defs []driver.ToolDef) error
 }
 
-// Budget counts calls: false when the hour of id is full.
-type Budget interface{ Take(id string) bool }
+// Budget counts calls: in every limit or in none, then the number of the full one; -1 – counted.
+type Budget interface {
+	TakeAll(org uuid.UUID, limits ...budget.Limit) int
+}
+
+// keyTimes is how many times the rate of one agent the agents of one key have together: one of them alone does not
+// take it all.
+const keyTimes = 5
+
+// spend counts a call of a connection; the text says which limit is full, "" – none.
+func (g *Guard) spend(sys *integration.System, c *integration.SystemConnection) string {
+	if g.cfg.Budget == nil {
+		return ""
+	}
+	limits := []budget.Limit{{ID: c.ID, Times: 1}}
+	if c.Key != "" {
+		limits = append(limits, budget.Limit{ID: c.Key, Times: keyTimes})
+	}
+	switch g.cfg.Budget.TakeAll(c.Org, limits...) {
+	case 0:
+		return "too many calls of " + sys.Title + " in the last hour: try later"
+	case 1:
+		return "too many calls of " + sys.Title + " in the last hour by all the agents with this key: try later"
+	}
+	return ""
+}
 
 // idleClient is how long a client of a connection lives without a call: its session holds the key at the
 // server of the system.
@@ -211,9 +236,9 @@ func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string,
 	if a := sys.Functions[fn].ClosedArg(args); a != "" {
 		return nil, &driver.ToolError{Text: "the argument " + a + " of " + tool + " is closed in this installation"}
 	}
-	if g.cfg.Budget != nil && !g.cfg.Budget.Take(c.ID) {
+	if full := g.spend(sys, c); full != "" {
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": integration.ReasonRateLimited})
-		return nil, soft(&SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: "too many calls of " + sys.Title + " in the last hour: try later"})
+		return nil, soft(&SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: full})
 	}
 	cl, release, err := g.client(ctx, snap, sys, c)
 	if err != nil {

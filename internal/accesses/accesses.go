@@ -35,6 +35,8 @@ type Error struct {
 	Msg    string
 	// Detail is what the system itself answered, without the key.
 	Detail string
+	// Data are facts for the one who has to choose, beside the code in the answer.
+	Data map[string]any
 }
 
 func (e *Error) Error() string { return e.Msg }
