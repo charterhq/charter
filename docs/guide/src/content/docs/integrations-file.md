@@ -117,7 +117,7 @@ For a folder or a repository write `list` in place of `read`:
 | `next` | the argument that takes the next page and where its value comes from |
 | `item` | the address of a file, with `{item}` for its path |
 
-The person gives the key once for all their drafts, in the card of the chat or in the profile. The core reads only addresses that person sent, and for a folder only the files in it. This is no connection of an agent, and no agent gets the key.
+The person gives the key once for all their drafts, in the card of the chat or on the screen **Integrations**. The core reads only addresses that person sent, and for a folder only the files in it. This is no connection of an agent, and no agent gets the key.
 
 `links_for: [builder]` at the top of the file names the agents that read links. Without it only the builder of the installation does (`CHARTER_BUILDER`). Each read is `link.read` in the audit, without the address.
 

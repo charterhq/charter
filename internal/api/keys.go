@@ -93,7 +93,12 @@ func (s *Server) listKeys(w http.ResponseWriter, r *http.Request) {
 		s.accessErr(w, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"items": items})
+	own, err := s.Systems.OwnKeys(r.Context(), account)
+	if err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "own": own})
 }
 
 // addKey keeps a new key of the caller; no agent works with it yet.

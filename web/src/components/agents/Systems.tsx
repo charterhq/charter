@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { BookOpenText, CircleAlert, CircleCheck, KeyRound, Lock, PencilLine, Plug } from "lucide-react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -6,13 +6,17 @@ import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystems, agreeSystem, ApiError, checkMySystem, checkSystem, deleteMySystem, deleteSystem, putMySystem, putSystem, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
+import { agentSystem, agentSystems, agreeSystem, checkMySystem, checkSystem, deleteMySystem, deleteSystem, putMySystem, putSystem, type KeyGiven, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
+import { keysOf, loadKeys, type Key } from "@/lib/keys";
 import { cn } from "@/lib/utils";
+import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, sure, useAccount, useKeyFields, useSay } from "./keys";
 
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
 // by its code.
 export type SystemActions = {
-  enter: (name: string, address: string, fields: Record<string, string>) => Promise<SystemItem>;
+  enter: (name: string, given: KeyGiven) => Promise<SystemItem>;
+  // look reads the connection anew: its key was changed beside it
+  look?: (name: string) => Promise<SystemItem>;
   agree: (it: SystemItem, choices: Record<string, SystemChoice>) => Promise<SystemItem>;
   recheck: (name: string) => Promise<SystemItem>;
   disconnect: (name: string) => Promise<void>;
@@ -21,7 +25,9 @@ export type SystemActions = {
 export function systemActionsOf(of: Of, after: () => void): SystemActions {
   const again = <T,>(p: Promise<T>) => p.finally(after);
   return {
-    enter: (name, address, fields) => again(putSystem(of, name, { address, fields })),
+    // the list of the keys knows the agents of each
+    enter: (name, given) => again(putSystem(of, name, given).finally(() => void loadKeys().catch(() => undefined))),
+    look: (name) => again(agentSystem(of, name)),
     agree: (it, choices) =>
       again(agreeSystem(of, it.name, { digest: it.digest ?? "", functions: Object.fromEntries(it.functions.filter((f) => f.state !== "forbidden").map((f) => [f.name, choices[f.name] ?? {}])) })),
     recheck: (name) => again(checkSystem(of, name)),
@@ -33,7 +39,7 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
 export function linkActionsOf(after: () => void): SystemActions {
   const again = <T,>(p: Promise<T>) => p.finally(after);
   return {
-    enter: (name, address, fields) => again(putMySystem(name, { address, fields })),
+    enter: (name, given) => again(putMySystem(name, "key" in given ? { address: "", fields: {} } : { address: given.address, fields: given.fields })),
     agree: (it) => Promise.resolve(it),
     recheck: (name) => again(checkMySystem(name)),
     disconnect: (name) => again(deleteMySystem(name)),
@@ -64,10 +70,26 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
   const t = useT();
   const u = t.systems;
   const [open, setOpen] = useState<string>();
+  // the open dialog gives the agent another key instead of asking about what it may do
+  const [another, setAnother] = useState(false);
+  const show = (name: string, pick = false) => {
+    setAnother(pick);
+    setOpen(name);
+  };
+  // a key the last agent has let go: it is still kept, and may hold the system for its owner
+  const [idle, setIdle] = useState<Key>();
+  const [deleting, setDeleting] = useState(false);
   const [busy, setBusy] = useState<string>();
   const [note, setNote] = useState<Record<string, { text: string; good?: boolean }>>({});
   const say = useSay();
-  if (!items.length) return null;
+  if (!items.length && !idle) return null;
+  const disconnect = async (it: SystemItem) => {
+    await actions?.disconnect(it.name);
+    if (!it.key) return;
+    const k = (await keysOf(it.name).catch(() => [])).find((x) => x.id === it.key?.id);
+    if (k && !k.agents.some((a) => a.state !== "revoked")) setIdle(k);
+    void loadKeys().catch(() => undefined);
+  };
   const act = (name: string, f: () => Promise<SystemItem | void>, good?: string) => async () => {
     setBusy(name);
     try {
@@ -102,6 +124,8 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                 </Badge>
               </div>}
               {it.stopped !== undefined && <p className="text-ui">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
+              {it.held_reason && <p className="text-ui">{t.keys.held}</p>}
+              {it.taken && keyless(state) && <p className="text-ui">{u.error.one_owner}</p>}
               {it.owner_left && <p className="text-ui">{u.ownerLeft}</p>}
               {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
@@ -109,6 +133,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
               {!keyless(state) && (
                 <p className="text-small text-muted-foreground">
                   {it.acts_as ? (links ? t.links.keyOf(it.acts_as) : u.actsAs(it.acts_as)) : u.actsUnknown}
+                  {it.key && <span> · {t.keys.named(it.key.name)}</span>}
                   {it.checked_at && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
                 </p>
               )}
@@ -116,12 +141,12 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
               {actions && (
                 <div className="flex flex-wrap gap-2 pt-0.5">
                   {state === "ok" && it.functions.some((f) => f.effect === "change" && f.state === "ok") && (
-                    <Button size="sm" variant="secondary" onClick={() => setOpen(it.name)}>
+                    <Button size="sm" variant="secondary" onClick={() => show(it.name)}>
                       {u.modes}
                     </Button>
                   )}
-                  {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && (
-                    <Button size="sm" onClick={() => setOpen(it.name)}>
+                  {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && !(it.taken && keyless(state)) && (
+                    <Button size="sm" onClick={() => show(it.name)}>
                       <KeyRound size={14} /> {state === "refused" || state === "revoked" || links ? u.reconnect : state === "no_access" ? u.connect : u.review}
                     </Button>
                   )}
@@ -130,8 +155,13 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                       {u.recheck}
                     </Button>
                   )}
+                  {it.key && !keyless(state) && state !== "stopped" && !it.unused && (
+                    <Button size="sm" variant="secondary" onClick={() => show(it.name, true)}>
+                      {t.keys.another}
+                    </Button>
+                  )}
                   {state !== "no_access" && state !== "revoked" && (
-                    <Button size="sm" variant="ghost" disabled={busy === it.name} onClick={act(it.name, () => actions.disconnect(it.name))}>
+                    <Button size="sm" variant="ghost" disabled={busy === it.name} onClick={act(it.name, () => disconnect(it))}>
                       {u.disconnect}
                     </Button>
                   )}
@@ -141,18 +171,30 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
           );
         })}
       </ul>
-      {actions && <SystemDialog item={items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={actions} links={links} when={when} />}
+      {idle && (
+        <div role="status" className={cn("flex flex-wrap items-center gap-x-3 gap-y-2 text-ui", bare && "border-t px-4 py-3")}>
+          <span className="min-w-0 flex-1 basis-60 text-muted-foreground [overflow-wrap:anywhere]">{t.keys.leftIdle(idle.name)}</span>
+          <Button size="sm" variant="ghost" onClick={() => setIdle(undefined)}>
+            {t.keys.keep}
+          </Button>
+          <Button size="sm" variant="secondary" onClick={() => setDeleting(true)}>
+            {t.keys.delete}
+          </Button>
+        </div>
+      )}
+      <DeleteKeyDialog
+        k={deleting ? idle : undefined}
+        keys={[]}
+        onClose={() => setDeleting(false)}
+        onDone={() => {
+          setDeleting(false);
+          setIdle(undefined);
+          void loadKeys().catch(() => undefined);
+        }}
+      />
+      {actions && <SystemDialog item={items.find((i) => i.name === open)} another={another} onClose={() => setOpen(undefined)} actions={actions} links={links} when={when} />}
     </section>
   );
-}
-
-function useSay() {
-  const u = useT().systems;
-  return (e: unknown) => {
-    if (!(e instanceof ApiError)) return String(e);
-    const text = u.error[e.code] ?? e.message;
-    return typeof e.body.detail === "string" && e.body.detail ? `${text} ${u.said(e.body.detail)}` : text;
-  };
 }
 
 // Functions are what the agent does in the system in two lists, by the words of the installation: reading is
@@ -218,8 +260,11 @@ export function SystemDialog({
   actions,
   links,
   when,
+  another,
 }: {
   item?: SystemItem;
+  // the agent has a key and gets another one
+  another?: boolean;
   onClose: () => void;
   onDone?: (it: SystemItem) => void;
   actions: SystemActions;
@@ -229,8 +274,13 @@ export function SystemDialog({
   const t = useT();
   const u = t.systems;
   const say = useSay();
-  const [address, setAddress] = useState<string>();
-  const [values, setValues] = useState<Record<string, string>>({});
+  const k = t.keys;
+  const account = useAccount();
+  // the keys of the person for this system; undefined – not known yet, the dialog waits for them to open whole
+  const [keys, setKeys] = useState<Key[]>();
+  const [picked, setPicked] = useState<string>();
+  const [name, setName] = useState<string>();
+  const [replacing, setReplacing] = useState<Key>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   // the answer of the core after a step: the list behind the dialog may lag
@@ -238,6 +288,7 @@ export function SystemDialog({
   const it = now && now.name === item?.name ? now : item;
   // how each change goes: what is chosen here, else what was agreed; a new one is asked about
   const [chosen, setChosen] = useState<Record<string, SystemChoice>>({});
+  const fields = useKeyFields(it, it?.address, account.clear);
   const changes = (it?.functions ?? []).filter((f) => f.effect === "change" && f.state !== "forbidden");
   const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? f.mode : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
   const whenOf = (f: SystemFunction) => chosen[f.name]?.when ?? when?.[f.name] ?? "";
@@ -252,8 +303,12 @@ export function SystemDialog({
   const named = timed && changes.every((f) => choices[f.name].mode !== "auto" || !f.needs_recipient || !!choices[f.name].recipient);
   const close = () => {
     setChosen({});
-    setAddress(undefined);
-    setValues({});
+    fields.clear();
+    account.clear();
+    setKeys(undefined);
+    setPicked(undefined);
+    setName(undefined);
+    setReplacing(undefined);
     setError(undefined);
     setNow(undefined);
     onClose();
@@ -263,31 +318,62 @@ export function SystemDialog({
     setError(undefined);
     try {
       const r = await f();
-      setValues({});
+      fields.clear();
+      account.clear();
       // the answer still tells of the files as they were before the word
       if (stateOf(r.placement && !keyless(r.state as SystemState) && r.functions.every((f) => f.state === "ok" || f.state === "forbidden") && !asksKey ? { ...r, placement: undefined } : r) === "ok") {
         close();
         onDone?.({ ...r, placement: undefined });
       } else setNow(r);
     } catch (e) {
-      setError(say(e));
+      if (!account.hear(e)) setError(say(e));
     } finally {
       setBusy(false);
     }
   };
-  const asksKey = !!it && keyless(stateOf(it));
-  const where = address ?? it?.address ?? it?.addresses[0] ?? "";
-  const filled = (it?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "") && (!it?.own_address || where.trim() !== "");
+  const asksKey = !!it && (keyless(stateOf(it)) || (!!another && !now));
+  // a key for links and one for a system of a package are of no list
+  const lists = !!item && !links && !item.own && asksKey;
+  const system = item?.name;
+  useEffect(() => {
+    if (!lists || !system) return;
+    let live = true;
+    keysOf(system).then(
+      (r) => live && setKeys(r),
+      () => live && setKeys([]),
+    );
+    return () => {
+      live = false;
+    };
+  }, [lists, system]);
+  const others = (keys ?? []).filter((x) => !another || x.id !== it?.key?.id);
+  const typing = !others.length || picked === NEW;
+  const calls = name ?? (it ? nextName(it.title, keys ?? []) : "");
+  const filled = !it?.taken && !account.due && (typing ? fields.filled : !!picked);
+  const give = (): KeyGiven => {
+    const word = account.given && { account: account.given };
+    if (!typing && picked) return { key: picked, ...word };
+    return { ...(lists && { name: calls.trim() }), ...fields.body(), ...word };
+  };
+  // the key is good again for every agent with it; this one goes on by it, or its owner chooses it here
+  const replaced = async (r: Key) => {
+    setReplacing(undefined);
+    setKeys((v) => v?.map((x) => (x.id === r.id ? r : x)));
+    void loadKeys().catch(() => undefined);
+    if (it?.key?.id === r.id && actions.look) await step(() => actions.look!(it.name));
+    else setPicked(r.id);
+  };
   return (
-    <Dialog open={!!item} onOpenChange={(o) => !o && close()}>
-      <DialogContent title={it ? (asksKey ? (links ? t.links.dialogTitle(it.title) : u.dialogTitle(it.title)) : u.agreeTitle) : ""} description={links ? t.links.dialogText : asksKey ? u.dialogText : u.agreeText}>
-        {it && (
+    <Dialog open={!!item && (!lists || !!keys)} onOpenChange={(o) => !o && close()}>
+      <DialogContent title={replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? (links ? t.links.dialogTitle(it.title) : u.dialogTitle(it.title)) : u.agreeTitle) : ""} description={replacing ? k.replaceText : links ? t.links.dialogText : asksKey ? u.dialogText : u.agreeText}>
+        {it && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
+        {it && !replacing && (
           <form
             className="space-y-4"
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || (asksKey ? !filled : !named)) return;
-              void step(() => (asksKey ? actions.enter(it.name, where.trim(), Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()]))) : actions.agree(it, choices)));
+              void step(() => (asksKey ? actions.enter(it.name, give()) : actions.agree(it, choices)));
             }}
           >
             {!asksKey && (
@@ -296,7 +382,13 @@ export function SystemDialog({
                 {it.acts_as ? u.worksAs(it.acts_as) : u.works}
               </p>
             )}
-            {it.functions.length > 0 && (
+            {!asksKey && it.held_reason && (
+              <p className="flex items-start gap-2 text-ui">
+                <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                {k.held}
+              </p>
+            )}
+            {it.functions.length > 0 && !(asksKey && another) && (
               <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
                 <Functions items={it.functions} />
               </div>
@@ -349,39 +441,24 @@ export function SystemDialog({
                 {u.replaces(it.placement.replaces)}
               </p>
             )}
-            {asksKey && (
+            {asksKey && it.taken && <Failed text={u.error.one_owner} />}
+            {asksKey && !it.taken && (
               <>
-                {it.hint?.trim() && (
-                  <div>
-                    <div className="text-ui font-medium">{u.howKey}</div>
-                    <p className="mt-1 whitespace-pre-line text-ui text-muted-foreground">{it.hint.trim()}</p>
-                  </div>
-                )}
-                {it.own_address ? (
-                  <Input label={u.address} description={u.addressHint} placeholder="https://" inputMode="url" value={where} onChange={(e) => setAddress(e.target.value)} />
-                ) : it.addresses.length > 1 ? (
-                  <fieldset className="space-y-1.5">
-                    <legend className="text-ui font-medium">{u.address}</legend>
-                    {it.addresses.map((a) => (
-                      <label key={a} className="flex items-center gap-2 text-ui">
-                        <input type="radio" name="address" className="accent-[var(--primary)]" checked={where === a} onChange={() => setAddress(a)} />
-                        <span className="[overflow-wrap:anywhere]">{a}</span>
-                      </label>
-                    ))}
-                  </fieldset>
-                ) : (
-                  where && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{u.goesTo(where)}</p>
-                )}
-                {it.fields.map((f) => (
-                  <Input
-                    key={f.name}
-                    label={f.label || u.field(f.name)}
-                    type={f.secret ? "password" : "text"}
-                    autoComplete="off"
-                    value={values[f.name] ?? ""}
-                    onChange={(e) => setValues((v) => ({ ...v, [f.name]: e.target.value }))}
+                {others.length > 0 && (
+                  <KeyChoice
+                    keys={others}
+                    value={picked}
+                    onReplace={setReplacing}
+                    onValue={(v) => {
+                      setPicked(v);
+                      account.clear();
+                      setError(undefined);
+                    }}
                   />
-                ))}
+                )}
+                {typing && <KeyFields form={it} state={fields} />}
+                {typing && lists && <Input label={k.name} description={k.nameHint} maxLength={80} value={calls} onChange={(e) => setName(e.target.value)} />}
+                {account.asked && <AccountQuestion asked={account.asked} word={account.word} onWord={account.setWord} />}
                 <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                   <span>
@@ -391,11 +468,7 @@ export function SystemDialog({
                 </p>
               </>
             )}
-            {error && (
-              <p role="alert" className="text-ui text-destructive [overflow-wrap:anywhere]">
-                {error}
-              </p>
-            )}
+            <Failed text={error} />
             <div className="flex justify-end gap-2 pt-1">
               <DialogClose asChild>
                 <Button type="button" variant="ghost">
@@ -405,7 +478,7 @@ export function SystemDialog({
               <Button type="submit" disabled={busy || (asksKey ? !filled : !named)}>
                 {asksKey ? (
                   <>
-                    <KeyRound size={14} /> {busy ? u.checking : u.check}
+                    <KeyRound size={14} /> {busy ? u.checking : account.asked && sure(account.asked) ? k.useAnyway : typing ? u.check : k.use}
                   </>
                 ) : (
                   u.agree

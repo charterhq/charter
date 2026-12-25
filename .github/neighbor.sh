@@ -65,7 +65,7 @@ case $what in
     ;;
   together)
     (cd "$tmp/tree" && go build -o "$tmp/agentd" ./cmd/agentd)
-    CHARTER_NEIGHBOR_AGENTD=$tmp/agentd CHARTER_TENANT_STRICT=1 go test -count=1 -v -run '^TestNeighbor$' ./cmd/agentd
+    CHARTER_NEIGHBOR_AGENTD=$tmp/agentd CHARTER_TENANT_STRICT=1 go test -count=1 -v -run '^TestNeighbor' ./cmd/agentd
     ;;
   runners)
     docker build -q -f deploy/runner/Dockerfile -t charter-runner:this .

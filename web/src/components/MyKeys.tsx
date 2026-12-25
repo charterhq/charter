@@ -3,7 +3,7 @@ import { linkActionsOf, Systems } from "./agents/Systems";
 import { useT } from "@/i18n";
 import { mySystems, type SystemItem } from "@/lib/api";
 
-// what was shown last: the profile opens with it at once, the core replaces it quietly
+// what was shown last: the screen opens with it at once, the core replaces it quietly
 let shown: SystemItem[] | undefined;
 const read = () =>
   mySystems().then(
@@ -23,9 +23,9 @@ export default function MyKeys() {
   if (!items?.length) return null;
   return (
     <section>
-      <h3 className="mb-1 text-small font-semibold uppercase tracking-wider text-faint">{u.title}</h3>
-      <p className="mb-3 text-ui text-faint">{u.intro}</p>
-      <div className="overflow-hidden rounded-xl border">
+      <h2 className="text-body font-semibold">{u.title}</h2>
+      <p className="mb-3 mt-0.5 text-ui text-muted-foreground">{u.intro}</p>
+      <div className="overflow-hidden rounded-xl border bg-card shadow-panel">
         <Systems bare links items={items} actions={actions} />
       </div>
     </section>

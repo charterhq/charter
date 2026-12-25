@@ -437,6 +437,50 @@ func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]K
 	return out, err
 }
 
+// OwnKey is a key of the person for a system one agent describes itself: it stays with that agent and changes there.
+type OwnKey struct {
+	System string `json:"system"`
+	Agent  string `json:"agent,omitempty"`
+	Object string `json:"object,omitempty"`
+	Title  string `json:"title,omitempty"`
+	ActsAs string `json:"acts_as,omitempty"`
+	State  string `json:"state"`
+}
+
+// OwnKeys are the keys of the person the installation has no system for.
+func (s *Systems) OwnKeys(ctx context.Context, owner uuid.UUID) ([]OwnKey, error) {
+	rows, err := s.Pool.Query(ctx, `SELECT c.system, c.agent, coalesce(c.object_id::text, ''), coalesce((SELECT o.title FROM objects o WHERE o.id = c.object_id), ''), c.acts_as, c.state
+		FROM system_connections c WHERE c.org_id = charter_org() AND c.owner_account = $1 AND c.key_id IS NULL AND c.state <> 'revoked' ORDER BY c.system, c.agent, c.id`, owner)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []OwnKey{}
+	for rows.Next() {
+		var k OwnKey
+		if err := rows.Scan(&k.System, &k.Agent, &k.Object, &k.Title, &k.ActsAs, &k.State); err != nil {
+			return nil, err
+		}
+		if !s.catalogued(k.System) {
+			out = append(out, k)
+		}
+	}
+	return out, rows.Err()
+}
+
+// Taken says that the system takes the key of one person here and somebody else has one: no key of the owner gets in.
+func (s *Systems) Taken(ctx context.Context, y *integration.System, owner uuid.UUID) (bool, error) {
+	if y.IsolatedKeys {
+		return false, nil
+	}
+	tx, err := s.Pool.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	return s.others(ctx, tx, y.Name, owner)
+}
+
 type pgxRows interface {
 	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
 }

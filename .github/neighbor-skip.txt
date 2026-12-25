@@ -2,3 +2,4 @@
 # What fails for any other reason shows that the release does not work with the database: change the migration.
 TestEveryTableHasAKind  lists the tables of its own release
 internal/db             migrates down and up again, which an earlier release cannot do with a later schema
+TestAgentSystem         wants the key erased when it is taken from an agent; since 00082 it stays with its person until they delete it (TestNeighborKeys)

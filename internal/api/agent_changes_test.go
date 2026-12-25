@@ -804,13 +804,19 @@ functions:
 	publish("2.0.0", doc)
 	const own = "sorter/systems/trackly"
 	owners(`{"enabled":true}`)
-	if code, v, raw := e.do(t, "GET", own, "alice", nil); code != 200 || v.of("set_owner") != "forbidden:" || !strings.Contains(raw, `"own_address":true`) {
+	if code, v, raw := e.do(t, "GET", own, "alice", nil); code != 200 || v.of("set_owner") != "forbidden:" || !strings.Contains(raw, `"own_address":true`) || !strings.Contains(raw, `"own":true`) {
 		t.Fatalf("changes the installation did not open: %d %s", code, raw)
 	}
 	owners(`{"enabled":true,"changes":true}`)
 	code, v, raw := e.do(t, "PUT", own, "alice", map[string]any{"address": "https://trackly.example.com", "fields": map[string]string{"key": annaKey}})
 	if code != 200 || v.of("set_owner") != "needs_consent:" {
 		t.Fatalf("enter: %d %s", code, raw)
+	}
+	// the key stays with the one agent that knows the system, and its owner sees where it is
+	for who, want := range map[string]string{"alice": `"own":[{"system":"trackly","agent":"sorter"`, "bob": `"own":[]`} {
+		if code, raw := rawCall(t, e.env, "GET", "/v1/me/keys", who, nil); code != 200 || !strings.Contains(raw, `"items":[]`) || !strings.Contains(raw, want) {
+			t.Errorf("the keys of %s: %d %s", who, code, raw)
+		}
 	}
 	if code, x, _ := e.do(t, "POST", own+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"set_owner": map[string]any{"mode": "auto"}}}); code != 422 || x.Code != "auto_forbidden" {
 		t.Errorf("a system of a package goes by itself: %d %+v", code, x)

@@ -109,15 +109,34 @@ The owner of the agent does this in one of two places:
 - in the settings of the agent, with **Connect a system**. This needs no model;
 - in the conversation with the builder, which shows the same card.
 
-The card asks for a key first. The core tries it at once with `check` and shows the system's own words if the key is not taken. Then the owner chooses what to allow, and the core writes it into the draft.
+The card asks for a key first: one the owner has already, or a new one with a name. The core tries it at once with `check` and shows the system's own words if the key is not taken. Then the owner chooses what to allow, and the core writes it into the draft.
+
+## 4. Look after the keys
+
+A key is entered once and serves any agent of its owner. What an agent may do with it is allowed to each agent apart. **Integrations** in the menu shows the systems, the keys of the person and the agents with each key.
+
+| The person | What happens |
+|---|---|
+| replaces a key, the account is the same | all its agents go on with the new one at once |
+| replaces a key with one of another account | its agents stop until the owner allows each of them anew |
+| enters a key the system does not take | the old one stays |
+| deletes a key | its agents stop, or go on with another key the person chooses |
+| takes an agent off a system | the key is kept, and the other agents go on |
+
+Any replacement closes the open questions of the agents about their changes. Where the system does not say whose a key is, Charter asks the person.
+
+An administrator sees in the same place whose keys the organization works with, without the keys and their names, and can take one back. A mark in the menu says that a key does not work.
+
+A system that an agent describes in its own package keeps its key in that agent.
 
 ## What the owner should know
 
 - The key stays in the core and goes to that system only. Neither the agent nor the model sees it.
 - The connection belongs to the agent and its owner. It moves from the draft into the published agent.
 - What was allowed for a new version starts to work once every connection of the agent runs that version.
-- Taken back, the connection stops at once.
-- If the agent is given to another owner, its connections are removed.
+- Taken back, the connection stops at once. The key is kept until its owner deletes it.
+- If the agent is given to another owner, its connections are removed and the keys stay with the owner before.
+- A system without `isolated_keys` takes the key of one person. It is free again when that person deletes the key, not when the agent is taken off.
 - If the owner is removed from the organization, the keys are erased and the agent stops at the systems.
 
 ## Stop a system for everyone

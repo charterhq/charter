@@ -17,9 +17,12 @@ import (
 type systemView struct {
 	run.CatalogSystem
 	// Addresses are where the system itself is; the address of its server stays in the core.
-	Addresses []string                  `json:"addresses"`
-	Hint      string                    `json:"hint"`
-	Fields    []integration.SystemField `json:"fields"`
+	Addresses  []string                  `json:"addresses"`
+	OwnAddress bool                      `json:"own_address,omitempty"`
+	Hint       string                    `json:"hint"`
+	Fields     []integration.SystemField `json:"fields"`
+	// Taken: the system takes the key of one person here, and it is not the caller.
+	Taken bool `json:"taken,omitempty"`
 }
 
 // listSystems lists the systems open to the organization of the caller: what agents may do there and what
@@ -35,7 +38,14 @@ func (s *Server) listSystems(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]systemView, 0, len(systems))
 	for i, c := range run.CatalogSystems(systems) {
-		out = append(out, systemView{CatalogSystem: c, Addresses: systems[i].Addresses, Hint: systems[i].Auth.Hint, Fields: systems[i].Auth.Fields})
+		v := systemView{CatalogSystem: c, Addresses: systems[i].Addresses, OwnAddress: systems[i].OwnAddress, Hint: systems[i].Auth.Hint, Fields: systems[i].Auth.Fields}
+		if me := who(r.Context()); s.Systems != nil && me.Kind == KindPerson && me.Account != uuid.Nil {
+			if v.Taken, err = s.Systems.Taken(r.Context(), systems[i], me.Account); err != nil {
+				s.accessErr(w, err)
+				return
+			}
+		}
+		out = append(out, v)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"items": out})
 }

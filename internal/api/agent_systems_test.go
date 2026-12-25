@@ -439,6 +439,17 @@ func TestAgentSystemOneOwner(t *testing.T) {
 	if code, v, _ := e.do(t, "PUT", "helper/systems/tracker", "bob", key(borisKey)); code != http.StatusConflict || v.Code != "one_owner" || strings.Contains(v.Error, "alice") {
 		t.Fatalf("the second: %d %+v", code, v)
 	}
+	// it is said before the key is typed, and not to who has the key
+	taken := func(who, agent string, want bool) {
+		t.Helper()
+		_, _, one := e.do(t, "GET", agent+"/systems/tracker", who, nil)
+		_, all := rawCall(t, e.env, "GET", "/v1/systems", who, nil)
+		if strings.Contains(one, `"taken":true`) != want || strings.Contains(all, `"taken":true`) != want {
+			t.Errorf("taken for %s is not %v: %s %s", who, want, one, all)
+		}
+	}
+	taken("bob", "helper", true)
+	taken("alice", "sorter", false)
 	if code, _, _ := e.do(t, "DELETE", "sorter/systems/tracker", "alice", nil); code != http.StatusNoContent {
 		t.Fatal("revoke")
 	}

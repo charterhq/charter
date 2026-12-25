@@ -10,15 +10,15 @@ import { cn } from "@/lib/utils";
 
 const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
 
-export type View = "builder" | "agents" | "journal" | "analytics" | "learn" | "settings" | "accounts";
+export type View = "builder" | "agents" | "integrations" | "journal" | "analytics" | "learn" | "settings" | "accounts";
 
-const NAV: View[] = ["builder", "agents", "journal", "analytics", "learn", "settings", "accounts"];
+const NAV: View[] = ["builder", "agents", "integrations", "journal", "analytics", "learn", "settings", "accounts"];
 // what only the platform sees
 const PLATFORM_VIEWS: View[] = ["accounts"];
 const navLabel = (t: Messages, v: View) => t.nav[v];
 
-// Below lg the sections do not fit between the logo and the search and move into the avatar menu.
-const narrowQuery = typeof window !== "undefined" ? window.matchMedia("(max-width: 1023px)") : null;
+// Below 70rem (1120px) the sections do not fit between the logo and the search and move into the avatar menu.
+const narrowQuery = typeof window !== "undefined" ? window.matchMedia("(max-width: 1119px)") : null;
 const useNarrow = () =>
   useSyncExternalStore(
     (f) => {
@@ -41,6 +41,8 @@ export function TopBar(
     poolUnsafe?: boolean;
     // The accounts are for the platform team only.
     platform?: boolean;
+    // A key of the person needs them: a dot stands at the integrations, and moves nothing.
+    keysWait?: boolean;
   },
 ) {
   const t = useT();
@@ -70,9 +72,9 @@ export function TopBar(
         <Logo />
         {props.signedIn && <OrgSwitcher />}
         {/* On a narrow screen the header names the section; the sections are in the avatar menu. */}
-        {props.signedIn && <span className="min-w-0 truncate text-body font-semibold lg:hidden">{navLabel(t, props.view)}</span>}
+        {props.signedIn && <span className="min-w-0 truncate text-body font-semibold min-[70rem]:hidden">{navLabel(t, props.view)}</span>}
         {props.signedIn && (
-          <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 lg:ml-2 lg:flex">
+          <nav ref={navEl} className="relative hidden min-w-0 gap-0.5 min-[70rem]:ml-2 min-[70rem]:flex">
             {pill && (
               <span
                 aria-hidden
@@ -94,6 +96,7 @@ export function TopBar(
                 )}
               >
                 {navLabel(t, n)}
+                {n === "integrations" && props.keysWait && <span role="img" aria-label={t.keys.attention} title={t.keys.attention} className="absolute right-0.5 top-1 size-1.5 rounded-full bg-destructive" />}
               </button>
             ))}
           </nav>
@@ -101,11 +104,11 @@ export function TopBar(
         {props.signedIn && (
           <button
             onClick={props.onPalette}
-            className="ml-auto hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-ui text-faint hover:border-border-strong sm:flex sm:max-lg:min-w-56 xl:min-w-56"
+            className="ml-auto hidden shrink-0 items-center gap-2 rounded-md border px-3 py-1.5 text-ui text-faint hover:border-border-strong sm:flex sm:max-[70rem]:min-w-56 xl:min-w-56"
             aria-label={t.nav.search}
           >
-            <Search size={14} aria-hidden className="lg:max-xl:block hidden" />
-            <span className="lg:max-xl:hidden">{t.nav.search}</span>
+            <Search size={14} aria-hidden className="min-[70rem]:max-xl:block hidden" />
+            <span className="min-[70rem]:max-xl:hidden">{t.nav.search}</span>
             <kbd className="ml-auto rounded border border-border-strong px-1.5 font-mono text-small text-muted-foreground">
               {isMac ? "⌘K" : "Ctrl\u00a0K"}
             </kbd>
@@ -117,7 +120,7 @@ export function TopBar(
               {...props}
               extra={
                 narrow
-                  ? nav.map((n) => ({ key: `nav-${n}`, label: navLabel(t, n), checked: props.view === n, onSelect: () => props.onView(n) }))
+                  ? nav.map((n) => ({ key: `nav-${n}`, label: navLabel(t, n), hint: n === "integrations" && props.keysWait ? <span role="img" aria-label={t.keys.attention} className="block size-1.5 rounded-full bg-destructive" /> : undefined, checked: props.view === n, onSelect: () => props.onView(n) }))
                   : undefined
               }
             />

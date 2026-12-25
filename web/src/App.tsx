@@ -8,7 +8,7 @@ import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
 import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
-import { Activity, BarChart3, BookOpen, Boxes, Bug, Gauge, GraduationCap, Info, Languages, LogOut, Moon, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Boxes, Bug, Gauge, GraduationCap, Info, Languages, LogOut, Moon, Plug, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { LINKS, openAbout, openLink } from "./lib/about";
 import { openProfile } from "./lib/profile-dialog";
@@ -17,9 +17,10 @@ import { NoOrganization } from "./components/NoOrganization";
 import { ApiError, authConfig, login, logout, poolUnsafe, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, followAddress, newAgent, newAgentSaying, useDraft } from "./lib/store";
 import { useAgentDialog } from "./lib/agent-dialog";
+import { loadKeys, needsLook, useKeys } from "./lib/keys";
 import { replaceParams, useSearch } from "./lib/url";
 
-const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "learn", "settings", "accounts"];
+const VIEWS: View[] = ["builder", "agents", "integrations", "journal", "analytics", "learn", "settings", "accounts"];
 
 // The chat with agents and the palette load after the first screen.
 // The chat's code starts loading with the app, alongside the draft, so it is ready when the draft is.
@@ -61,6 +62,12 @@ type AgentsView = typeof import("./components/agents/Agents").default;
 let Agents: AgentsView | undefined;
 let agentsCode: Promise<unknown> | undefined;
 const loadAgents = () => (agentsCode ??= import("./components/agents/Agents").then((m) => (Agents = m.default)));
+
+// The integrations are every account's too: its keys, and the mark of one that does not work.
+type IntegrationsView = typeof import("./components/IntegrationsScreen").default;
+let Integrations: IntegrationsView | undefined;
+let integrationsCode: Promise<unknown> | undefined;
+const loadIntegrations = () => (integrationsCode ??= import("./components/IntegrationsScreen").then((m) => (Integrations = m.default)));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -163,11 +170,16 @@ export default function App() {
   const [, accountsLoaded] = useState(!!Accounts);
   const [, entitlementsLoaded] = useState(!!EntitlementsScreen);
   const [, agentsLoaded] = useState(!!Agents);
+  const [, integrationsLoaded] = useState(!!Integrations);
+  const keys = useKeys();
   // the journal is every account's: the runs of its agents; the accounts are the platform's
   useEffect(() => {
     if (d.me) void loadJournal().then(() => journalLoaded(true));
     if (d.me) void loadLearn().then(() => learnLoaded(true));
     if (d.me) void loadAgents().then(() => agentsLoaded(true));
+    if (d.me) void loadIntegrations().then(() => integrationsLoaded(true));
+    // a session of a token has no keys
+    if (d.me) void loadKeys().catch(() => undefined);
   }, [d.me]);
   useEffect(() => {
     if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
@@ -247,6 +259,7 @@ export default function App() {
   const commands: PaletteRow[] = [
     { id: "go:builder", group: goTo, title: t.palette.builder, subtitle: t.palette.builderHint, icon: tile(<MessagesSquare />), run: () => setView("builder") },
     { id: "go:agents", group: goTo, title: t.palette.agents, icon: tile(<Boxes />), run: () => setView("agents") },
+    { id: "go:integrations", group: goTo, title: t.nav.integrations, keywords: ["key", "ключ", "token", "токен"], icon: tile(<Plug />), run: () => setView("integrations") },
     { id: "go:journal", group: goTo, title: t.palette.journal, icon: tile(<Activity />), run: () => setView("journal") },
     { id: "go:analytics", group: goTo, title: t.palette.analytics, icon: tile(<BarChart3 />), run: () => setView("analytics") },
     { id: "go:learn", group: goTo, title: t.palette.learn, icon: tile(<GraduationCap />), run: () => setView("learn") },
@@ -303,6 +316,7 @@ export default function App() {
           modelMissing={d.status !== "login" ? modelMissing : undefined}
           poolUnsafe={d.status !== "login" && unsafe}
           platform={d.platform}
+          keysWait={keys?.items.some(needsLook)}
         />
         {d.noOrg && d.status !== "login" ? (
           <NoOrganization />
@@ -319,6 +333,8 @@ export default function App() {
           <Gate />
         ) : view === "agents" ? (
           Agents ? <Agents /> : <Loading />
+        ) : view === "integrations" ? (
+          Integrations ? <Integrations /> : <Loading />
         ) : view === "journal" ? (
           Journal ? <Journal /> : <Loading />
         ) : view === "learn" ? (

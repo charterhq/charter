@@ -141,7 +141,8 @@ function ConnectKit() {
       <Systems
         items={items}
         actions={{
-          enter: async (_n, address, fields) => {
+          enter: async (_n, given) => {
+            const { address, fields } = "key" in given ? { address: "", fields: { key: "" } } : given;
             if (fields.key === "wrong-key") throw new ApiError(422, "not_accepted", "");
             return next({ ...first, state: "ok", acts_as: "charter-bot", address, digest: "sha256:y" });
           },

@@ -854,6 +854,14 @@ export type SystemItem = {
   checked_at?: string;
   // why people stopped the system here; absent – it works
   stopped?: string;
+  // the key is of another account than the one agreed for: the owner agrees anew
+  held_reason?: string;
+  // the key of the owner it works with; only they see it
+  key?: { id: string; name: string };
+  // the system takes the key of one person here, and somebody else has one
+  taken?: boolean;
+  // the package of the agent describes the system: its key is of this agent alone and has no name
+  own?: boolean;
   // the owner was removed from the organization and the key was erased
   owner_left?: boolean;
   // what is allowed more than before works once every connection of the agent runs its latest version
@@ -871,12 +879,20 @@ export type CatalogSystem = {
   name: string;
   title: string;
   stopped?: boolean;
+  stopped_reason?: string;
+  taken?: boolean;
+  addresses: string[];
+  own_address?: boolean;
+  hint?: string;
+  fields: { name: string; label?: string; secret: boolean }[];
   functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean; listed?: boolean; words?: string }[];
 };
 export const catalogSystems = () => api<{ items: CatalogSystem[] }>("GET", "/systems");
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);
 export const agentSystem = (of: Of, name: string) => api<SystemItem>("GET", systemPath(of, name));
-export const putSystem = (of: Of, name: string, body: { address: string; fields: Record<string, string> }) => api<SystemItem>("PUT", systemPath(of, name), body);
+// The key of an agent: one the person has, or a new one with the name they give it.
+export type KeyGiven = ({ key: string } | { name?: string; address: string; fields: Record<string, string> }) & { account?: "same" | "other" };
+export const putSystem = (of: Of, name: string, body: KeyGiven) => api<SystemItem>("PUT", systemPath(of, name), body);
 export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, SystemChoice> }) =>
   api<SystemItem>("POST", systemPath(of, name, "/consent"), body);
 export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string; when?: string };

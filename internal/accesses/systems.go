@@ -75,6 +75,10 @@ type SystemItem struct {
 	OwnerLeft bool `json:"owner_left,omitempty"`
 	// Held is why nothing goes there though the key works: other_account – the owner agrees anew.
 	Held string `json:"held_reason,omitempty"`
+	// Taken: the system takes the key of one person here, and somebody else has one.
+	Taken bool `json:"taken,omitempty"`
+	// Own: the package of the agent describes the system, so its key is of this agent alone and has no name.
+	Own bool `json:"own,omitempty"`
 	// Key is the key of the owner it works with; nil – the key is of this agent alone.
 	Key       *KeyRef  `json:"key,omitempty"`
 	ActsAs    string   `json:"acts_as,omitempty"`
@@ -290,12 +294,13 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 	if why, stopped := s.Live().Stopped(t.System, access.AgentOf(ctx, "").Norm().Org); stopped {
 		it.Stopped = &why
 	}
-	return it, nil
+	it.Taken, err = s.Taken(ctx, y, t.Owner)
+	return it, err
 }
 
 func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
-		Functions: []SystemFunction{}, SharedWithLive: t.Live}
+		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(y.Name)}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
 		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
