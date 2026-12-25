@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net"
 	"net/http"
 	"slices"
@@ -92,10 +93,13 @@ type SystemItem struct {
 
 // SystemFunction is a function the package asks for.
 type SystemFunction struct {
-	Name        string `json:"name"`
-	Title       string `json:"title"`
-	Effect      string `json:"effect"`
-	Undo        bool   `json:"undo"`
+	Name   string `json:"name"`
+	Title  string `json:"title"`
+	Effect string `json:"effect"`
+	Undo   bool   `json:"undo"`
+	// Listed: only the server names the function, Words are its own of it.
+	Listed      bool   `json:"listed,omitempty"`
+	Words       string `json:"words,omitempty"`
 	State       string `json:"state"`
 	Reason      string `json:"reason,omitempty"`
 	Mode        string `json:"mode,omitempty"`
@@ -204,7 +208,7 @@ func (s *Systems) system(ctx context.Context, t SystemTarget) (*integration.Syst
 	return y, nil
 }
 
-// asked are the functions the target asks for, sorted: "*" is every open function to read.
+// asked are the functions the target asks for, sorted: "*" is every open function to read the file describes.
 func asked(y *integration.System, t SystemTarget) []string {
 	var out []string
 	for _, f := range t.Functions {
@@ -213,7 +217,7 @@ func asked(y *integration.System, t SystemTarget) []string {
 			continue
 		}
 		for _, n := range y.FunctionNames() {
-			if ok, _ := y.Allowed(n); ok && y.Functions[n].Effect == integration.EffectRead {
+			if ok, _ := y.Allowed(n); ok && !y.Functions[n].Listed && y.Functions[n].Effect == integration.EffectRead {
 				out = append(out, n)
 			}
 		}
@@ -290,19 +294,33 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 		}
 	}
 	for _, n := range asked(y, t) {
-		f := y.Functions[n]
-		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n) && (f.Recipient != nil || len(t.Origins[n]) > 0), NeedsRecipient: f.Recipient != nil,
+		var agreed *integration.Agreed
+		if mine {
+			if a, ok := c.agreed(t)[n]; ok {
+				agreed = &a
+			}
+		}
+		f, known := y.For(n, agreed)
+		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, Listed: f.Listed, Words: f.Words, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n) && (f.Recipient != nil || len(t.Origins[n]) > 0), NeedsRecipient: f.Recipient != nil,
 			Origins: t.Origins[n]}
 		if !v.AutoAllowed && y.AutoAllowed(n) {
 			v.AutoReason = integration.ReasonNoTarget
 		}
-		if ok, why := y.Allowed(n); !ok {
+		if !known {
+			v.State = StateForbidden
+			if y.Takes(n) {
+				v.Title, v.Effect, v.Listed, v.Reason = n, integration.EffectChange, true, integration.ReasonNotListed
+			}
+		} else if ok, why := y.Open(f); !ok {
 			v.State, v.Reason = StateForbidden, why
 		} else if mine {
-			if a, ok := c.agreed(t)[n]; ok && a.Effect == f.Effect {
+			if a := agreed; a != nil && a.Effect == f.Effect {
 				v.State, v.Mode, v.Recipient = "ok", a.Mode, a.Recipient
 				if d, ok := y.Shown(n, c.seen); ok && d != a.Digest {
 					v.State = StateChanged
+					if d == "" {
+						v.Reason = integration.ReasonNotListed
+					}
 				}
 				if a.Mode == integration.ModeAuto && f.Recipient == nil && !slices.Equal(a.Origins, t.Origins[n]) {
 					v.State = StateNeedsConsent // the events the target comes from are others: until the owner looks, a person is asked
@@ -354,6 +372,9 @@ func shownDigest(y *integration.System, t SystemTarget, address string, keyRev i
 	for _, n := range asked(y, t) {
 		if ok, _ := y.Allowed(n); ok {
 			d, _ := y.Shown(n, seen)
+			if d == "" {
+				d = y.Functions[n].ListedDigest // shown to someone before this connection asked for it
+			}
 			fns = append(fns, fn{n, d, y.Functions[n].Effect, y.AutoAllowed(n), t.Origins[n]})
 		}
 	}
@@ -404,6 +425,7 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 	if err != nil {
 		return SystemItem{}, err
 	}
+	y = s.shown(ctx, y, proved.defs)
 	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
@@ -424,7 +446,7 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 		return SystemItem{}, err
 	}
 	fields, _ := json.Marshal(plain)
-	seen, _ := json.Marshal(proved.digests)
+	seen, _ := json.Marshal(ofTarget(y, t, proved.digests))
 	names := make([]string, 0, len(secrets))
 	for n := range secrets {
 		names = append(names, n)
@@ -752,12 +774,15 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 	} else if err != nil {
 		return SystemItem{}, err
 	}
+	if state == integration.ConnectionOK {
+		y = s.shown(ctx, y, p.defs)
+	}
 	tx, err := s.begin(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	seen, _ := json.Marshal(p.digests)
+	seen, _ := json.Marshal(ofTarget(y, t, p.digests))
 	if _, err := tx.Exec(ctx, `UPDATE system_connections SET state = $3, check_reason = $4, checked_at = now(),
 		seen = CASE WHEN $3 = 'ok' THEN $5::jsonb ELSE seen END, acts_as = CASE WHEN $3 = 'ok' THEN $6 ELSE acts_as END
 		WHERE id = $1 AND key_rev = $2 AND state <> 'revoked'`, c.ID, c.KeyRev, state, reason, seen, p.actsAs); err != nil {
@@ -821,9 +846,15 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 	if err != nil {
 		return SystemItem{}, err
 	}
+	for n := range choices {
+		if _, ok := p.digests[n]; !ok && y.Functions[n].Listed {
+			return SystemItem{}, refuse(http.StatusConflict, "function_gone", "%s has no function %s now", y.Title, n)
+		}
+	}
+	y = s.shown(ctx, y, p.defs) // what a function does and its arguments are of one answer
 	stale := refuse(http.StatusConflict, "stale", "what the agent asks for or what %s shows has changed: look at it again", y.Title)
 	if shownDigest(y, t, c.Address, c.KeyRev, p.digests) != digest {
-		_ = s.Seen(ctx, c.ID, c.KeyRev, p.digests)
+		_ = s.Seen(ctx, c.ID, c.KeyRev, ofTarget(y, t, p.digests))
 		return SystemItem{}, stale
 	}
 	agreed, schemas := map[string]integration.Agreed{}, map[string]modelSchema{}
@@ -849,7 +880,7 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 				a.Origins = t.Origins[n]
 			}
 		}
-		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: d.InputSchema}
+		agreed[n], schemas[n] = a, modelSchema{Description: d.Description, Schema: y.Functions[n].OpenSchema(d.InputSchema)}
 	}
 	var first []func(pgx.Tx) error
 	if with != nil {
@@ -881,7 +912,7 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 			after[n] += ":" + a.Recipient.Value
 		}
 	}
-	seen, _ := json.Marshal(p.digests)
+	seen, _ := json.Marshal(ofTarget(y, t, p.digests))
 	doc := draftAgreement{Functions: agreed, Schemas: schemas}
 	var set string
 	switch {
@@ -1069,6 +1100,48 @@ func (s *Systems) Seen(ctx context.Context, id string, keyRev int, digests map[s
 		return err
 	}
 	return s.raise(ctx)
+}
+
+// Shown keeps what the server of a system shows (tools.Connections).
+func (s *Systems) Shown(ctx context.Context, y *integration.System, defs []driver.ToolDef) error {
+	changed, err := integration.KeepShown(ctx, s.Pool, y, tools.Shown(defs), false)
+	if changed {
+		s.synced(ctx)
+	}
+	return err
+}
+
+// shown is the system with what its server shows to a key a person has just had proved; it is kept for everybody to
+// choose from. That it could not be kept stops nobody.
+func (s *Systems) shown(ctx context.Context, y *integration.System, defs []driver.ToolDef) *integration.System {
+	if !y.AnyTool {
+		return y
+	}
+	list := tools.Shown(defs)
+	if changed, err := integration.KeepShown(ctx, s.Pool, y, list, true); err != nil {
+		slog.WarnContext(ctx, "what a server shows is not kept", "system", y.Name, "err", err)
+	} else if changed {
+		s.synced(ctx)
+	}
+	return y.WithShown(list)
+}
+
+// ofTarget are the digests a connection keeps: of what the file describes and of what its agent asks for, not of
+// every function a server has.
+func ofTarget(y *integration.System, t SystemTarget, digests map[string]string) map[string]string {
+	want := asked(y, t)
+	out := map[string]string{}
+	for n, d := range digests {
+		if !y.Functions[n].Listed || slices.Contains(want, n) {
+			out[n] = d
+		}
+	}
+	for _, n := range want {
+		if _, ok := out[n]; !ok && y.AnyTool && y.Takes(n) {
+			out[n] = "" // asked for, and the server does not show it
+		}
+	}
+	return out
 }
 
 // Refused marks a key the system takes no more (tools.Connections).

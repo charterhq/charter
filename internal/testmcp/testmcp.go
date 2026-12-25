@@ -311,3 +311,22 @@ func (s *Server) SetKeys(keys map[string]string) {
 	defer s.mu.Unlock()
 	s.cfg.Keys = keys
 }
+
+// SetFunctions replaces the functions of the server, as a new version of it does.
+func (s *Server) SetFunctions(read, mutating []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Read, s.cfg.Mutating = read, mutating
+	s.servers = map[string]*sdk.Server{}
+	s.mcp = s.handler()
+}
+
+// SetAnswer changes the text a function answers with.
+func (s *Server) SetAnswer(fn, text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Answers == nil {
+		s.cfg.Answers = map[string]string{}
+	}
+	s.cfg.Answers[fn] = text
+}

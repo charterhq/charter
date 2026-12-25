@@ -41,7 +41,7 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
     case "tool.denied":
       return tl.denied(d("function"), tl.reason[d("reason")] ?? d("reason"));
     case "tool.change_sent":
-      return tl.change(d("function"), d("target") || d("recipient"), d("outcome"), d("approved_by") === "auto" ? "" : d("approved_by"), d("on_behalf"));
+      return tl.change(d("function"), d("target") || d("recipient"), d("outcome"), d("approved_by") === "auto" ? "" : d("approved_by"), d("on_behalf"), e.data.unchecked === true);
     case "tool.server_unavailable":
       return tl.serverUnavailable(d("server"), d("reason"));
     case "tool.function_gone":

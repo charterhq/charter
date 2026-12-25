@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"slices"
 	"sync"
 	"time"
 
@@ -30,6 +29,8 @@ type Connections interface {
 	// no more.
 	Seen(ctx context.Context, id string, keyRev int, digests map[string]string) error
 	Refused(ctx context.Context, id string, keyRev int) error
+	// Shown keeps what the server of a system shows, for the catalog.
+	Shown(ctx context.Context, sys *integration.System, defs []driver.ToolDef) error
 }
 
 // Budget counts calls: false when the hour of id is full.
@@ -146,7 +147,8 @@ func (g *Guard) listSystem(ctx context.Context, snap *integration.Snapshot, s dr
 		fns = nil
 		if sys != nil && c != nil {
 			for _, n := range sys.FunctionNames() {
-				if _, ok := c.Functions[n]; ok && sys.Functions[n].Effect == integration.EffectRead {
+				// "*" is what the file describes: a new function of the server comes to nobody by itself
+				if _, ok := c.Functions[n]; ok && !sys.Functions[n].Listed && sys.Functions[n].Effect == integration.EffectRead {
 					fns = append(fns, n)
 				}
 			}
@@ -176,6 +178,7 @@ func (g *Guard) listSystem(ctx context.Context, snap *integration.Snapshot, s dr
 			continue
 		}
 		d.ReadOnlyHint = true
+		d.InputSchema = sys.Functions[f].OpenSchema(d.InputSchema)
 		defs = append(defs, g.def(ctx, tool, d))
 	}
 	return defs, notes
@@ -205,6 +208,9 @@ func (g *Guard) callSystem(ctx context.Context, s driver.ToolScope, tool string,
 		return nil, soft(err)
 	}
 	ref, fn := integration.SplitTool(tool)
+	if a := sys.Functions[fn].ClosedArg(args); a != "" {
+		return nil, &driver.ToolError{Text: "the argument " + a + " of " + tool + " is closed in this installation"}
+	}
 	if g.cfg.Budget != nil && !g.cfg.Budget.Take(c.ID) {
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": integration.ReasonRateLimited})
 		return nil, soft(&SystemError{Tool: tool, Reason: integration.ReasonRateLimited, Text: "too many calls of " + sys.Title + " in the last hour: try later"})
@@ -425,6 +431,11 @@ func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integra
 			return err
 		}
 		cl.digests, cl.listed = Digests(sys, defs), g.now()
+		if sys.AnyTool && g.cfg.Connections != nil {
+			if err := g.cfg.Connections.Shown(context.WithoutCancel(ctx), sys, defs); err != nil {
+				g.cfg.Log.Warn("what a server shows is not kept", "system", sys.Name, "err", err)
+			}
+		}
 		seen := map[string]string{}
 		for n := range c.Functions {
 			seen[n] = cl.digests[n]
@@ -445,10 +456,19 @@ func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integra
 // Digests are the digests of the functions of a system the server lists.
 func Digests(sys *integration.System, defs []driver.ToolDef) map[string]string {
 	out := map[string]string{}
-	for n := range sys.Functions {
-		if i := slices.IndexFunc(defs, func(d driver.ToolDef) bool { return d.Name == n }); i >= 0 {
-			out[n] = sys.DigestOf(n, defs[i].InputSchema)
+	for _, d := range defs {
+		if _, twice := out[d.Name]; !twice && sys.Takes(d.Name) {
+			out[d.Name] = sys.DigestShown(d.Name, d.ReadOnlyHint, d.InputSchema)
 		}
+	}
+	return out
+}
+
+// Shown are the functions of a server as the registry keeps them.
+func Shown(defs []driver.ToolDef) []integration.ShownTool {
+	out := make([]integration.ShownTool, 0, len(defs))
+	for _, d := range defs {
+		out = append(out, integration.ShownTool{Name: d.Name, Title: d.Title, Description: d.Description, ReadOnly: d.ReadOnlyHint, Schema: d.InputSchema})
 	}
 	return out
 }

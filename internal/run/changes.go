@@ -269,7 +269,11 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		if y == nil {
 			return changed("the installation has no system " + ch.System + " any more")
 		}
-		if ok, _ := y.Allowed(ch.Function); !ok || !y.OpenTo(slug) || y.Functions[ch.Function].Effect != integration.EffectChange {
+		f, known := y.Functions[ch.Function]
+		if !known && y.Takes(ch.Function) {
+			f, known = integration.SystemFunction{Effect: integration.EffectChange, Listed: true}, true // the agreement below says what it is
+		}
+		if ok, _ := y.Open(f); !known || !ok || !y.OpenTo(slug) || f.Effect != integration.EffectChange {
 			return changed("the installation closed the function")
 		}
 		var stopped bool
@@ -423,6 +427,9 @@ func (e *Engine) changeEvent(ctx context.Context, r runRow, ch integration.Chang
 	data := map[string]any{"function": ch.System + "." + ch.Function, "server": ch.System, "outcome": outcome, "approved_by": "auto"}
 	if d.ApprovedKind == approvedByPerson {
 		data["approved_by"] = d.By
+	}
+	if ch.Unchecked && outcome == ChangeDone {
+		data["unchecked"] = true
 	}
 	for k, v := range map[string]string{"target": ch.Target, "recipient": ch.Recipient, "on_behalf": ch.ActsAs} {
 		if v != "" {

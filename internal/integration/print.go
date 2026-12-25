@@ -165,6 +165,9 @@ func PrintResult(w io.Writer, r *Result, dryRun bool) {
 					fmt.Fprintf(w, "    %s: %s\n", l.label, strings.Join(l.fns, ", "))
 				}
 			}
+			if s.AllTools {
+				fmt.Fprintf(w, "    and every other function its server shows: reading as the server marks it, each change after a person\n")
+			}
 		}
 	}
 	if len(r.Unreferenced) > 0 {

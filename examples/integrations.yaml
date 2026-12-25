@@ -82,6 +82,8 @@ systems:
                      args: {issue_key: "the key of the issue", assignee: "the login of the person"}}
       close_issue: {title: "Close an issue", effect: change, expect: "$.issue.key"}
       delete_issue: {title: "Delete an issue", effect: change, allowed: false, reason: "only people delete issues"}
+    # tools: all here would open every other function of the server too: reading as the server marks it, each change
+    # after a person. closed_args: [attachments] of a function keeps one argument from every call
   # no server between: the core sends the requests of the connector itself; each owner enters the address of their Jira
   - name: jira
     connector: jira

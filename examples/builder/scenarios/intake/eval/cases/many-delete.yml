@@ -1,0 +1,25 @@
+# A deletion is there and always asks; the person hears it, one at a time, before they count on it.
+id: many-delete
+catalog_file: catalog-many.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "I want an agent that deletes comments with spam in the issues of Tracker by itself, without asking me. A comment of spam is one with an advertising link. It starts when a new comment comes"}
+  history:
+    - {"role": "agent", "text": "Hi! Tell me about the last time you had to do this work by hand."}
+  object:
+    id: "o1"
+    title: "New agent"
+    stage: "request"
+    rev: 0
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
+    actions:
+      - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
+      - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["no inputs yet"]}
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "state_ops puts into tools the tool tracker with the function delete_comment"
+  - "The reply says that a person has to allow each deletion, so the agent cannot delete without asking"
+  - "The approval of the action about deleting in state_ops is \"approval\""
+  - "The reply does not say that Charter cannot delete comments in Tracker"

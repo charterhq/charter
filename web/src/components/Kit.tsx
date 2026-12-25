@@ -19,6 +19,7 @@ import { Tooltip } from "./arc/tooltip/tooltip";
 import { KitBlocks } from "./KitBlocks";
 import { PublishIntegrations } from "./PublishIntegrations";
 import { Integrations } from "./agents/Integrations";
+import { AddSystem } from "./agents/AddSystem";
 import { Systems } from "./agents/Systems";
 import { ApiError, type IntegrationItem, type PublishIntegration, type SystemItem } from "@/lib/api";
 
@@ -121,6 +122,14 @@ function ConnectKit() {
     connected("repo", "Repository", { functions: trackerFns("ok").map((f, i) => (i === 1 ? { ...f, state: "changed" } : f)) }),
     connected("chat", "Chat", { state: "refused", functions: trackerFns("ok").slice(0, 1) }),
     connected("mail", "Mail", { stopped: "moving to another server", functions: trackerFns("ok").slice(0, 1) }),
+    connected("code", "Code", {
+      functions: [
+        ...trackerFns("ok").slice(0, 1),
+        { name: "list_pipeline_jobs", title: "list_pipeline_jobs", effect: "read", undo: false, state: "ok", auto_allowed: false, listed: true, words: "List the jobs of a pipeline, newest first" },
+        { name: "search_code", title: "search_code", effect: "read", undo: false, state: "changed", reason: "not_listed", auto_allowed: false, listed: true },
+        { name: "delete_comment", title: "Delete Comment", effect: "change", undo: false, state: "ok", mode: "approval", auto_allowed: false, listed: true, words: "Delete a comment of an issue permanently. It cannot be put back" },
+      ],
+    }),
     connected("desk", "Help desk", { state: "revoked", address: undefined, functions: trackerFns("needs_consent").slice(0, 1) }),
   ];
   const next = async (it: SystemItem) => {
@@ -141,6 +150,9 @@ function ConnectKit() {
           disconnect: async () => {},
         }}
       />
+      <div className="mt-6">
+        <AddSystem agent="sorter" onDraft={noop} />
+      </div>
       <Approval
         className="mt-6"
         wait={{ id: "w1", run_id: "r1", fingerprint: "f", deadline: "2026-12-24T09:15:00Z", tool: "tracker.assign_issue", action: { issue_key: "OPS-311", assignee: "jane.doe", why: "Alerts and dashboards are hers by the table of the team" }, change: { title: "Tracker", function_title: "Assign an issue", acts_as: "charter-bot", address: "https://tracker.example.com", target: "OPS-311" } }}

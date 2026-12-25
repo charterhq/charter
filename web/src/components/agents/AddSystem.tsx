@@ -2,9 +2,20 @@ import { useState } from "react";
 import { ArrowRight, Check, Plus } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
+import { Input } from "../arc/input/input";
 import { useT } from "@/i18n";
 import { agentSystem, ApiError, catalogSystems, openAgentDraft, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
-import { SystemDialog, systemActionsOf, stateOf } from "./Systems";
+import { FunctionName, SystemDialog, systemActionsOf, stateOf } from "./Systems";
+
+// a longer list is looked through by a word
+const MANY = 12;
+
+const Told = ({ f }: { f: CatalogSystem["functions"][number] }) => (
+  <>
+    <FunctionName f={f} />
+    {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
+  </>
+);
 
 // AddSystem connects a system of the installation to an agent without a word to a model (030): the system, what
 // the agent does there, then the same dialog as in the conversation. The core writes it into the draft.
@@ -17,6 +28,7 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
   const [scenario, setScenario] = useState<string>();
   const [reads, setReads] = useState<string[]>([]);
   const [change, setChange] = useState<string>();
+  const [word, setWord] = useState("");
   const [asked, setAsked] = useState<{ of: Of; item: SystemItem }>();
   const [done, setDone] = useState<string>();
   const [busy, setBusy] = useState(false);
@@ -39,6 +51,7 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
     setSystem(s);
     setReads([]);
     setChange(undefined);
+    setWord("");
     setScenarios(undefined);
     setScenario(undefined);
     setError(undefined);
@@ -62,7 +75,14 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
       setBusy(false);
     }
   };
-  const allowed = (effect: "read" | "change") => system?.functions.filter((f) => f.allowed && f.effect === effect) ?? [];
+  const usable = system?.functions.filter((f) => f.allowed) ?? [];
+  const has = (f: (typeof usable)[number]) => {
+    const text = `${f.name} ${f.title} ${f.words ?? ""}`.toLowerCase().replace(/_/g, " ");
+    return word.toLowerCase().replace(/_/g, " ").split(/\s+/).every((w) => text.includes(w));
+  };
+  // what is chosen stays in sight, whatever the word
+  const allowed = (effect: "read" | "change") => usable.filter((f) => f.effect === effect && (has(f) || f.name === change || reads.includes(f.name)));
+  const found = allowed("read").length + allowed("change").length > 0;
   return (
     <div className="flex flex-wrap items-center gap-3">
       <Button size="sm" variant="secondary" disabled={busy} onClick={start}>
@@ -102,33 +122,37 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
                 void next();
               }}
             >
-              {allowed("change").length > 0 && (
-                <fieldset className="space-y-1.5">
-                  <legend className="text-ui font-medium">{u.changes}</legend>
-                  {[undefined, ...allowed("change")].map((f) => (
-                    <label key={f?.name ?? ""} className="flex items-start gap-2 text-ui">
-                      <input type="radio" name="change" className="mt-0.5 accent-[var(--primary)]" checked={change === f?.name} onChange={() => setChange(f?.name)} />
-                      <span className="[overflow-wrap:anywhere]">{f?.title ?? u.nothing}</span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
-              {allowed("read").length > 0 && (
-                <fieldset className="space-y-1.5">
-                  <legend className="text-ui font-medium">{u.reads}</legend>
-                  {allowed("read").map((f) => (
-                    <label key={f.name} className="flex items-start gap-2 text-ui">
-                      <input
-                        type="checkbox"
-                        className="mt-0.5 accent-[var(--primary)]"
-                        checked={reads.includes(f.name)}
-                        onChange={(e) => setReads((v) => (e.target.checked ? [...v, f.name] : v.filter((n) => n !== f.name)))}
-                      />
-                      <span className="[overflow-wrap:anywhere]">{f.title}</span>
-                    </label>
-                  ))}
-                </fieldset>
-              )}
+              {usable.length > MANY && <Input label={u.find} value={word} onChange={(e) => setWord(e.target.value)} />}
+              {!found && <p className="text-ui text-muted-foreground">{u.noneFound}</p>}
+              <div className={usable.length > MANY ? "-mx-1 h-[min(46vh,420px)] space-y-4 overflow-y-auto px-1" : "space-y-4"}>
+                {allowed("change").length > 0 && (
+                  <fieldset className="space-y-1.5">
+                    <legend className="text-ui font-medium">{u.changes}</legend>
+                    {[undefined, ...allowed("change")].map((f) => (
+                      <label key={f?.name ?? ""} className="flex items-start gap-2 text-ui">
+                        <input type="radio" name="change" className="mt-0.5 accent-[var(--primary)]" checked={change === f?.name} onChange={() => setChange(f?.name)} />
+                        <span className="min-w-0 [overflow-wrap:anywhere]">{f ? <Told f={f} /> : u.nothing}</span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+                {allowed("read").length > 0 && (
+                  <fieldset className="space-y-1.5">
+                    <legend className="text-ui font-medium">{u.reads}</legend>
+                    {allowed("read").map((f) => (
+                      <label key={f.name} className="flex items-start gap-2 text-ui">
+                        <input
+                          type="checkbox"
+                          className="mt-0.5 accent-[var(--primary)]"
+                          checked={reads.includes(f.name)}
+                          onChange={(e) => setReads((v) => (e.target.checked ? [...v, f.name] : v.filter((n) => n !== f.name)))}
+                        />
+                        <span className="min-w-0 [overflow-wrap:anywhere]"><Told f={f} /></span>
+                      </label>
+                    ))}
+                  </fieldset>
+                )}
+              </div>
               {scenarios && (
                 <fieldset className="space-y-1.5">
                   <legend className="text-ui font-medium">{u.pickScenario}</legend>

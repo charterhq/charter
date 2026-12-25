@@ -286,7 +286,9 @@ type ModelStep interface {
 // ToolDef describes a tool to the model: the name the model calls it by and its argument schema.
 type ToolDef struct {
 	// Name is the package name "ref.function".
-	Name        string          `json:"name"`
+	Name string `json:"name"`
+	// Title is its name for people, when the server gives one.
+	Title       string          `json:"-"`
 	Description string          `json:"description,omitempty"`
 	InputSchema json.RawMessage `json:"input_schema,omitempty"`
 	// ReadOnlyHint is what the server says of the function; a hint for people, never a decision.

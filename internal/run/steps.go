@@ -817,7 +817,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	if err != nil {
 		return outcome{}, err
 	}
-	docs, err := e.fillDocs(ctx, r.Docs, "", area)
+	docs, err := e.fillDocs(ctx, r.Docs, "", area, r.Input)
 	if err != nil {
 		return outcome{}, err
 	}

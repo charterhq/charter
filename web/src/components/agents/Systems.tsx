@@ -176,13 +176,14 @@ export function Functions({ items }: { items: SystemFunction[] }) {
                 <ul>
                   {fns.map((f) => (
                     <li key={f.name} className="[overflow-wrap:anywhere]">
-                      {f.title}
+                      <FunctionName f={f} />
                       {f.effect === "change" && f.state === "ok" && f.mode && (
                         <span className="text-muted-foreground"> · {f.mode === "auto" ? (f.recipient ? u.autoTo(f.recipient.title) : u.auto) : u.asks}</span>
                       )}
                       {f.state === "needs_consent" && <Mark text={u.isNew} />}
-                      {f.state === "changed" && <Mark text={u.isChanged} />}
+                      {f.state === "changed" && <Mark text={f.reason === "not_listed" ? u.isGone : u.isChanged} />}
                       {f.state === "forbidden" && f.reason && <span className="text-muted-foreground">: {u.why[f.reason] ?? f.reason}</span>}
+                      {f.words && <span className="block text-small text-muted-foreground">{u.serverSays(f.words)}</span>}
                     </li>
                   ))}
                 </ul>
@@ -191,6 +192,17 @@ export function Functions({ items }: { items: SystemFunction[] }) {
           ),
       )}
     </dl>
+  );
+}
+
+// FunctionName is a function by the words of the installation; one only the server names comes by its name there.
+export function FunctionName({ f }: { f: { name: string; title: string; listed?: boolean } }) {
+  if (!f.listed) return <>{f.title}</>;
+  return (
+    <>
+      {f.title !== f.name && `${f.title} `}
+      <code className="font-mono text-small">{f.name}</code>
+    </>
   );
 }
 

@@ -43,7 +43,8 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 	if err != nil {
 		return nil, err
 	}
-	f, a := sys.Functions[fn], c.Functions[fn]
+	a := c.Functions[fn]
+	f, _ := sys.For(fn, &a)
 	deny := func(reason, text string) error {
 		g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": reason})
 		return &SystemError{Tool: tool, Reason: reason, Text: text}
@@ -55,8 +56,12 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 	if problems := schema.Check(defs[fn].InputSchema, args); len(problems) > 0 {
 		return nil, deny("arguments", "the arguments are not those of "+tool+": "+strings.Join(problems, "; "))
 	}
+	if x := f.ClosedArg(args); x != "" {
+		return nil, deny("arguments", "the argument "+x+" of "+tool+" is closed in this installation")
+	}
 	n := &ActionNeed{Change: integration.Change{Access: c.ID, System: ref, Function: fn, Title: sys.Title, FunctionTitle: f.Title, ActsAs: c.ActsAs,
-		KeyRev: c.KeyRev, Address: c.Address, Digest: a.Digest, Mode: a.Mode, Target: f.TargetOf(args), Recipient: f.RecipientOf(args)}}
+		KeyRev: c.KeyRev, Address: c.Address, Digest: a.Digest, Mode: a.Mode, Target: f.TargetOf(args), Recipient: f.RecipientOf(args),
+		Unchecked: f.Expect == "" && f.Request == nil}}
 	if f.Recipient != nil {
 		switch {
 		case n.Change.Recipient == "":
@@ -167,6 +172,10 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 	}
 	if expect := sys.Functions[fn].Expect; expect == "" && sys.Functions[fn].Request != nil {
 		// the status said that it is done
+	} else if expect == "" {
+		if integration.Failed(res) {
+			return nil, unknown("the answer of " + sys.Title + ": " + answerWords(res))
+		}
 	} else if _, ok := integration.Find(res, expect); !ok {
 		return nil, unknown("the answer of " + sys.Title + ": " + answerWords(res))
 	}

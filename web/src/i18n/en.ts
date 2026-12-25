@@ -312,8 +312,8 @@ export const en = {
           timeout: "the system did not answer in time",
           upstream: "the system could not be reached",
         } as Record<string, string>,
-        change: (fn: string, what: string, outcome: string, by: string, as: string) =>
-          `${fn}${what ? ` (${what})` : ""}: ${({ done: "done", unknown: "outcome unknown, look into the system", not_sent: "not sent" } as Record<string, string>)[outcome] ?? outcome}${by ? `, allowed by ${by}` : ", without asking"}${as ? `, on behalf of ${as}` : ""}`,
+        change: (fn: string, what: string, outcome: string, by: string, as: string, unchecked: boolean) =>
+          `${fn}${what ? ` (${what})` : ""}: ${({ done: "done", unknown: "outcome unknown, look into the system", not_sent: "not sent" } as Record<string, string>)[outcome] ?? outcome}${unchecked ? ", the answer is not checked" : ""}${by ? `, allowed by ${by}` : ", without asking"}${as ? `, on behalf of ${as}` : ""}`,
         serverUnavailable: (server: string, reason: string) => `Server ${server} unavailable${reason ? `: ${reason}` : ""}`,
         functionGone: (fn: string, server: string) => `${fn} is gone from server ${server}`,
         accessInvalid: (fn: string, granted: string, server: string) => `Access to ${fn} was given through ${granted}, the ref now leads to ${server}`,
@@ -836,6 +836,9 @@ export const en = {
     pickSystemText: "The systems this Charter knows.",
     pickFunctions: (title: string) => `What the agent does in ${title}`,
     pickFunctionsText: "Choose only what the work needs. One change for a scenario.",
+    find: "Find by a word",
+    noneFound: "Nothing with this word.",
+    serverSays: (w: string) => `The system says: “${w}”`,
     pickScenario: "In which scenario",
     nothing: "Nothing",
     nextStep: "Next",
@@ -870,6 +873,7 @@ export const en = {
     closed: "Closed",
     isNew: "new",
     isChanged: "changed",
+    isGone: "gone from the system",
     missing: {
       not_connected_system: "the system is not connected",
       revoked: "taken back",
@@ -886,6 +890,7 @@ export const en = {
       retries_changes: "the server of the system may repeat a change",
       owners_off: "agents work here only with the systems Charter knows",
       own_changes_off: "changes in systems Charter does not know are closed here",
+      not_listed: "the system does not show it: enter a key first, or it is gone",
     } as Record<string, string>,
     actsAs: (who: string) => `Works as ${who}`,
     actsUnknown: "The system does not say whose key it is",

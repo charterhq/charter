@@ -48,6 +48,45 @@ systems:
 - `effect` separates reading from changing. A change always goes through the owner.
 - `expect` is the path in the answer that says the change is done.
 
+### Every function of a server
+
+With `tools: all` the functions you did not describe may be used too:
+
+```yaml
+systems:
+  - name: tracker
+    mcp: {url: "https://mcp-tracker.example.com/mcp"}
+    tools: all
+    functions:
+      list_projects: {title: "List projects", effect: read}
+      assign_issue: {title: "Assign an issue", effect: change, undo: true, target: issue_key, expect: "$.issue.key"}
+      # closed, whatever the server offers
+      rewrite_page: {title: "Rewrite a page", effect: change, allowed: false, reason: "the server loses pictures"}
+      # open without one argument: it names a file on the disk of the server
+      update_issue: {title: "Change the fields of an issue", effect: change, expect: "$.issue.key", closed_args: [attachments]}
+```
+
+| A function you did not describe | What happens |
+|---|---|
+| the server marks it `readOnlyHint` | it reads. The owner allows it once |
+| any other, a deletion too | it changes. The owner answers every time; "by itself" needs a description with `undo` and `target` |
+| the server changes the mark or the arguments | it stops until the owner looks again |
+| the server adds a new one | people and the builder see it. No agent gets it by itself |
+
+The list comes from the server the first time a person connects the system, so until then only the described functions are seen.
+
+Without `expect` a change counts as done when the answer has no error in it. The journal says that the result was not checked.
+
+:::caution
+You trust the marks of this server. Before you open it, read its list and close:
+
+- functions that take a path of a file: they may send a file from the disk of the server;
+- functions that read but show secrets: tokens, variables of pipelines, public links to files;
+- functions that do the same as one you closed.
+
+A question to the owner does not protect from these: the one who asks is the one who allows.
+:::
+
 ### A system without an MCP server
 
 The core can send the requests itself. Each function then carries its `request` and the fields of the `answer`: see [Connectors](/integrations-file/#connectors).

@@ -41,6 +41,8 @@ func (c *connections) Seen(_ context.Context, _ string, _ int, d map[string]stri
 	c.seen = d
 	return nil
 }
+func (c *connections) Shown(context.Context, *integration.System, []driver.ToolDef) error { return nil }
+
 func (c *connections) Refused(_ context.Context, id string, rev int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

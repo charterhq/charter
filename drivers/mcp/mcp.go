@@ -236,8 +236,12 @@ func (b *Backend) List(ctx context.Context, agent string) ([]driver.ToolDef, err
 			schema = []byte(`{"type":"object"}`)
 		}
 		d := driver.ToolDef{Name: tl.Name, Description: tl.Description, InputSchema: schema}
+		d.Title = tl.Title
 		if tl.Annotations != nil {
 			d.ReadOnlyHint = tl.Annotations.ReadOnlyHint
+			if d.Title == "" {
+				d.Title = tl.Annotations.Title
+			}
 		}
 		out = append(out, d)
 	}

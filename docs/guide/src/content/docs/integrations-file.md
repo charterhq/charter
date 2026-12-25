@@ -53,6 +53,7 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | `orgs` | the organizations that see the system, by their address. `"*"` means every one; without the key it is the default one |
 | `isolated_keys` | `true` says you checked the server: the key of one session never works in another |
 | `retries_changes` | `true` closes the changes of a server that repeats them by itself |
+| `tools: all` | every function the server shows may be used, also those not described here: see [Every function of a server](/connect-system/#every-function-of-a-server). Only with `mcp` |
 
 ### Functions of a system
 
@@ -65,6 +66,7 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | `undo`, `target` | the change can be put back, and which argument says what it changes |
 | `recipient` | who a message goes to |
 | `allowed: false`, `reason` | the function is closed, and why |
+| `closed_args` | arguments no call may have; the model does not see them. Only with `mcp` |
 
 `GET /v1/systems` lists the systems of the organization. An agent with `{builtin: catalog}` in its knowledge reads the same list, without the addresses of servers.
 

@@ -813,6 +813,9 @@ export type SystemFunction = {
   title: string;
   effect: "read" | "change";
   undo: boolean;
+  // only the server of the system names it; words are its own
+  listed?: boolean;
+  words?: string;
   state: "ok" | "needs_consent" | "changed" | "forbidden";
   reason?: string;
   mode?: "approval" | "auto";
@@ -856,7 +859,7 @@ export type CatalogSystem = {
   name: string;
   title: string;
   stopped?: boolean;
-  functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean }[];
+  functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean; listed?: boolean; words?: string }[];
 };
 export const catalogSystems = () => api<{ items: CatalogSystem[] }>("GET", "/systems");
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);

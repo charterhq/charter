@@ -319,8 +319,8 @@ export const ru: Messages = {
           timeout: "система не ответила вовремя",
           upstream: "до системы не достучаться",
         } as Record<string, string>,
-        change: (fn: string, what: string, outcome: string, by: string, as: string) =>
-          `${fn}${what ? ` (${what})` : ""}: ${({ done: "сделано", unknown: "исход неизвестен, проверьте систему", not_sent: "не отправлено" } as Record<string, string>)[outcome] ?? outcome}${by ? `, с разрешения ${by}` : ", без вопроса"}${as ? `, от имени ${as}` : ""}`,
+        change: (fn: string, what: string, outcome: string, by: string, as: string, unchecked: boolean) =>
+          `${fn}${what ? ` (${what})` : ""}: ${({ done: "сделано", unknown: "исход неизвестен, проверьте систему", not_sent: "не отправлено" } as Record<string, string>)[outcome] ?? outcome}${unchecked ? ", результат не проверен" : ""}${by ? `, с разрешения ${by}` : ", без вопроса"}${as ? `, от имени ${as}` : ""}`,
         serverUnavailable: (server: string, reason: string) => `Сервер ${server} недоступен${reason ? `: ${reason}` : ""}`,
         functionGone: (fn: string, server: string) => `Функции ${fn} больше нет на сервере ${server}`,
         accessInvalid: (fn: string, granted: string, server: string) => `Доступ к ${fn} выдан через ${granted}, а ref теперь ведет к ${server}`,
@@ -843,6 +843,9 @@ export const ru: Messages = {
     pickSystemText: "Системы, которые знает этот Charter.",
     pickFunctions: (title: string) => `Что агент делает в ${title}`,
     pickFunctionsText: "Выберите только то, что нужно для работы. Одно изменение на сценарий.",
+    find: "Найти по слову",
+    noneFound: "Ничего с таким словом.",
+    serverSays: (w: string) => `Система говорит: "${w}"`,
     pickScenario: "В каком сценарии",
     nothing: "Ничего",
     nextStep: "Дальше",
@@ -877,6 +880,7 @@ export const ru: Messages = {
     closed: "Закрыто",
     isNew: "новое",
     isChanged: "изменилось",
+    isGone: "в системе больше нет",
     missing: {
       not_connected_system: "система не подключена",
       revoked: "доступ отозван",
@@ -893,6 +897,7 @@ export const ru: Messages = {
       retries_changes: "сервер системы может повторить изменение сам",
       owners_off: "здесь агенты работают только с системами, которые знает Charter",
       own_changes_off: "менять что-то в системах, которых Charter не знает, здесь нельзя",
+      not_listed: "система ее не показывает: сначала введите ключ, либо ее больше нет",
     } as Record<string, string>,
     actsAs: (who: string) => `Работает как ${who}`,
     actsUnknown: "Система не говорит, чей это ключ",

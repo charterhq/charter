@@ -300,7 +300,7 @@ func evalParams(scn Scenario, conn *Connection, override map[string]any) map[str
 
 func (e *Engine) evalPrompt(ctx context.Context, scn Scenario, conn *Connection, override map[string]any, catalog string, area catalogArea) (string, error) {
 	params, docs := runContext(scn, conn)
-	docs, err := e.fillDocs(ctx, docs, catalog, area)
+	docs, err := e.fillDocs(ctx, docs, catalog, area, nil)
 	if err != nil {
 		return "", err
 	}

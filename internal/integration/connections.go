@@ -161,7 +161,18 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 	if y == nil {
 		return ReasonForbidden
 	}
-	if ok, _ := y.Allowed(function); !ok {
+	var agreed *Agreed
+	if c != nil {
+		if a, ok := c.Functions[function]; ok {
+			agreed = &a
+		}
+	}
+	f, known := y.For(function, agreed)
+	if known {
+		if ok, _ := y.Open(f); !ok {
+			return ReasonForbidden
+		}
+	} else if !y.Takes(function) {
 		return ReasonForbidden
 	}
 	if _, stopped := s.Stopped(ref, agent.Norm().Org); stopped {
@@ -178,10 +189,10 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 	if !y.AddressAllowed(s.Owners, c.Address) {
 		return ReasonAddressClosed
 	}
-	a, ok := c.Functions[function]
-	if !ok || a.Effect != y.Functions[function].Effect {
+	if agreed == nil || agreed.Effect != f.Effect {
 		return ReasonNeedsConsent
 	}
+	a := *agreed
 	if d, ok := y.Shown(function, c.Seen); ok && d != a.Digest {
 		return ReasonFunctionChanged
 	}

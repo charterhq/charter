@@ -60,3 +60,8 @@ func HandSystems(ctx context.Context, e *Engine, tx pgx.Tx, object uuid.UUID, re
 
 // SetPause holds the steps of an engine at the points "begun" and "done" of a stage.
 func SetPause(e *Engine, f func(state, point string)) { e.pauseHook = f }
+
+// FillDocs are the documents of the core as a step that works on input sees them.
+func (e *Engine) FillDocs(ctx context.Context, docs []Doc, input json.RawMessage) ([]Doc, error) {
+	return e.fillDocs(ctx, docs, "", catalogArea{}, input)
+}

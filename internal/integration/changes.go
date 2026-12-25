@@ -31,6 +31,9 @@ type Change struct {
 	// Recipient is who gets the message: the value of the argument and its name, when the owner named it.
 	Recipient      string `json:"recipient,omitempty"`
 	RecipientTitle string `json:"recipient_title,omitempty"`
+	// Unchecked: the installation does not say how an answer shows that it is done, so an answer without an error
+	// is taken for it.
+	Unchecked bool `json:"unchecked,omitempty"`
 }
 
 // SameAs says whether the change is the one people approved: the same key and address, the function they saw,

@@ -24,9 +24,12 @@ type FileSystem struct {
 	Title string `yaml:"title"`
 	// Connector is a description of the system in the library, Variant which kind of it; without mcp the core
 	// sends the requests of the functions itself.
-	Connector string   `yaml:"connector"`
-	Variant   string   `yaml:"variant"`
-	MCP       FileMCP  `yaml:"mcp"`
+	Connector string  `yaml:"connector"`
+	Variant   string  `yaml:"variant"`
+	MCP       FileMCP `yaml:"mcp"`
+	// Tools: all – every function the server shows, besides those described; one that is not described changes the
+	// system unless the server says it only reads, and a change always waits for a person.
+	Tools     string   `yaml:"tools"`
 	Addresses []string `yaml:"addresses"`
 	// OwnAddress: an owner enters the address of their system, checked against private networks at every connection.
 	OwnAddress bool `yaml:"own_address"`
@@ -88,14 +91,16 @@ type FileSystemRead struct {
 
 // FileSystemFunction is a function of a system: what it changes and what keeps it.
 type FileSystemFunction struct {
-	Title     string         `yaml:"title"`
-	Effect    string         `yaml:"effect"`
-	Undo      bool           `yaml:"undo"`
-	Allowed   *bool          `yaml:"allowed"`
-	Reason    string         `yaml:"reason"`
-	Target    Names          `yaml:"target"`
-	Expect    string         `yaml:"expect"`
-	Recipient *FileRecipient `yaml:"recipient"`
+	Title   string `yaml:"title"`
+	Effect  string `yaml:"effect"`
+	Undo    bool   `yaml:"undo"`
+	Allowed *bool  `yaml:"allowed"`
+	Reason  string `yaml:"reason"`
+	// ClosedArgs are the arguments nobody may give: a model does not see them.
+	ClosedArgs Names          `yaml:"closed_args"`
+	Target     Names          `yaml:"target"`
+	Expect     string         `yaml:"expect"`
+	Recipient  *FileRecipient `yaml:"recipient"`
 	// Args are the arguments worth knowing before the system is connected: name and what goes there.
 	Args map[string]string `yaml:"args"`
 	// What the core sends by itself, for a system without mcp: the words and the arguments the model sees, the
@@ -173,11 +178,13 @@ type System struct {
 	OwnAddress     bool          `json:"own_address,omitempty"`
 	IsolatedKeys   bool          `json:"isolated_keys"`
 	RetriesChanges bool          `json:"retries_changes,omitempty"`
-	AnyOrg         bool          `json:"any_org"`
-	Orgs           []string      `json:"orgs"`
-	Auto           bool          `json:"auto"`
-	Auth           SystemAuth    `json:"auth"`
-	Check          SystemCall    `json:"check"`
+	// AnyTool: the functions the server shows are of the system too, described or not.
+	AnyTool bool       `json:"any_tool,omitempty"`
+	AnyOrg  bool       `json:"any_org"`
+	Orgs    []string   `json:"orgs"`
+	Auto    bool       `json:"auto"`
+	Auth    SystemAuth `json:"auth"`
+	Check   SystemCall `json:"check"`
 	// ActsAs reads whose key it is; nil – the system does not tell.
 	ActsAs    *SystemCall               `json:"acts_as,omitempty"`
 	Functions map[string]SystemFunction `json:"functions"`
@@ -224,6 +231,8 @@ type SystemFunction struct {
 	// Closed: the installation knows the function and does not let agents call it, for Reason.
 	Closed bool   `json:"closed,omitempty"`
 	Reason string `json:"reason,omitempty"`
+	// ClosedArgs are arguments no call may have.
+	ClosedArgs []string `json:"closed_args,omitempty"`
 	// Target are the arguments that say what is changed: joined with a slash they are the key of an event.
 	Target []string `json:"target,omitempty"`
 	// Expect is a path of an answer that says the change is done.
@@ -237,6 +246,11 @@ type SystemFunction struct {
 	Schema      json.RawMessage        `json:"schema,omitempty"`
 	Request     *SystemRequest         `json:"request,omitempty"`
 	Answer      map[string]AnswerField `json:"answer,omitempty"`
+	// Listed: only the server names the function; Words are its first words of it and ListedDigest what it showed
+	// last. None of them is of the file.
+	Listed       bool   `json:"-"`
+	Words        string `json:"-"`
+	ListedDigest string `json:"-"`
 }
 
 // Recipient is the argument with who gets a message; Lookup reads its name, LookupArg takes the value.
@@ -249,9 +263,15 @@ type Recipient struct {
 // Allowed says whether owners may let an agent call the function, and why not.
 func (s *System) Allowed(function string) (bool, string) {
 	f, ok := s.Functions[function]
-	switch {
-	case !ok:
+	if !ok {
 		return false, ""
+	}
+	return s.Open(f)
+}
+
+// Open is Allowed of a function that is known.
+func (s *System) Open(f SystemFunction) (bool, string) {
+	switch {
 	case f.Closed:
 		return false, f.Reason
 	case f.Effect == EffectChange && s.RetriesChanges:
@@ -290,10 +310,12 @@ type SystemReport struct {
 	// Auto are the changes an owner may let an agent make without asking.
 	Auto   []string `json:"auto"`
 	Closed []string `json:"closed"`
+	// AllTools: besides these, every function the server shows.
+	AllTools bool `json:"all_tools,omitempty"`
 }
 
 func (s *System) report() SystemReport {
-	r := SystemReport{Name: s.Name, Orgs: s.Orgs, Reads: []string{}, Changes: []string{}, Auto: []string{}, Closed: []string{}}
+	r := SystemReport{Name: s.Name, Orgs: s.Orgs, Reads: []string{}, Changes: []string{}, Auto: []string{}, Closed: []string{}, AllTools: s.AnyTool}
 	if s.AnyOrg {
 		r.Orgs = []string{"*"}
 	}
@@ -354,6 +376,12 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 			add(p+".title", "name the system the way people do")
 		}
 		s.OwnAddress = fs.OwnAddress
+		switch s.AnyTool = fs.Tools == AllTools; {
+		case fs.Tools != "" && !s.AnyTool:
+			add(p+".tools", "only all, or leave it out")
+		case s.AnyTool && direct:
+			add(p+".tools", "only with mcp: without a server nothing shows its functions")
+		}
 		systemServer(p+".mcp", fs.MCP, s, maxCall, add)
 		if direct {
 			// no server between: a key is in the request of its connection and nowhere else
@@ -391,9 +419,19 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 		systemAuth(p+".auth", fs.Auth, s, add)
 		systemFunctions(p+".functions", fs.Functions, s, add)
 		if direct {
+			for n, fn := range fs.Functions {
+				if len(fn.ClosedArgs) > 0 {
+					add(p+".functions."+n+".closed_args", "only with mcp: leave the argument out of input_schema")
+				}
+			}
 			systemRequests(p+".functions", fs.Functions, s, add)
 		} else {
 			for n, fn := range fs.Functions {
+				for _, a := range fn.ClosedArgs {
+					if _, named := fn.Args[a]; a == "" || named || slices.Contains(fn.Target, a) || fn.Recipient != nil && fn.Recipient.Arg == a {
+						add(p+".functions."+n+".closed_args", "name arguments the function does without: not %q", a)
+					}
+				}
 				if fn.Request != nil || fn.InputSchema != nil || fn.Answer != nil {
 					add(p+".functions."+n, "request, input_schema and answer are of a system without mcp")
 				}
@@ -554,7 +592,7 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			add(at+".title", "say what the function does: people agree to it by these words")
 		}
 		out := SystemFunction{Title: strings.TrimSpace(f.Title), Effect: f.Effect, Undo: f.Undo, Closed: f.Allowed != nil && !*f.Allowed,
-			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args}
+			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args, ClosedArgs: f.ClosedArgs}
 		if out.Reason != "" && !out.Closed {
 			add(at+".reason", "only with allowed: false")
 		}
@@ -743,6 +781,9 @@ func SystemsOf(ctx context.Context, q querier) ([]*System, error) {
 	out, err := loadSystems(ctx, q, `WHERE s.orgs IS NULL OR EXISTS (
 		SELECT 1 FROM organizations o WHERE o.id = charter_org() AND o.slug = ANY(s.orgs))`)
 	if err != nil {
+		return nil, err
+	}
+	if err := attachListed(ctx, q, out); err != nil {
 		return nil, err
 	}
 	rows, err := q.Query(ctx, `SELECT DISTINCT ON (system) system, reason FROM system_stops WHERE org IS NULL OR org = charter_org() ORDER BY system, org NULLS FIRST`)

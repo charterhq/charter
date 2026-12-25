@@ -165,13 +165,16 @@ func (e *Engine) systemsOf(ctx context.Context, s *PublishSummary, pub Publicati
 		if slices.Contains(names, "*") {
 			names = nil
 			for _, n := range sortedNames(y.Functions) {
-				if f := y.Functions[n]; f.Effect == "read" && !f.Closed || slices.Contains(u.Functions, n) {
+				if f := y.Functions[n]; f.Effect == "read" && !f.Closed && !f.Listed || slices.Contains(u.Functions, n) {
 					names = append(names, n)
 				}
 			}
 		}
 		for _, n := range names {
 			f, ok := y.Functions[n]
+			if !ok && y.Takes(n) {
+				f, ok = integration.SystemFunction{Title: n, Effect: integration.EffectChange}, true // nobody has seen it yet
+			}
 			if !ok {
 				continue
 			}

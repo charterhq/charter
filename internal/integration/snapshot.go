@@ -63,6 +63,9 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := attachListed(ctx, q, systems); err != nil {
+		return nil, err
+	}
 	s.Systems = map[string]*System{}
 	for _, y := range systems {
 		s.Systems[y.Name] = y

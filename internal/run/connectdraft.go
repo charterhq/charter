@@ -290,7 +290,7 @@ func split(y *integration.System, functions []string) (reads []string, change st
 		f, ok := y.Functions[n]
 		switch {
 		case !ok:
-			return nil, "", noConnect("function_unknown", "%s has no function %q; it has: %s", y.Name, n, strings.Join(y.FunctionNames(), ", "))
+			return nil, "", noConnect("function_unknown", "%s has no function %q; it has: %s", y.Name, n, strings.Join(nearNames(y, n), ", "))
 		case f.Effect == integration.EffectRead:
 			if !slices.Contains(reads, n) {
 				reads = append(reads, n)
@@ -302,6 +302,28 @@ func split(y *integration.System, functions []string) (reads []string, change st
 		}
 	}
 	return reads, change, nil
+}
+
+// maxNearNames bounds the functions a refusal names: a server may have hundreds.
+const maxNearNames = 40
+
+// nearNames are the functions of a system for one who named a function it does not have: all of a short list, of a long
+// one those that share a word with the name, then those the installation describes.
+func nearNames(y *integration.System, name string) []string {
+	all := y.FunctionNames()
+	if len(all) <= maxNearNames {
+		return all
+	}
+	words := strings.FieldsFunc(strings.ToLower(name), func(r rune) bool { return r == '_' || r == '-' || r == '.' })
+	near := slices.DeleteFunc(slices.Clone(all), func(n string) bool {
+		return !slices.ContainsFunc(words, func(w string) bool { return len(w) > 3 && strings.Contains(strings.ToLower(n), w) })
+	})
+	for _, n := range all {
+		if !y.Functions[n].Listed && !slices.Contains(near, n) {
+			near = append(near, n)
+		}
+	}
+	return near[:min(len(near), maxNearNames)]
 }
 
 func scenarioFor(all map[string]Scenario, wish SystemWish) (string, error) {
