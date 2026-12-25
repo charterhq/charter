@@ -332,15 +332,24 @@ func preamble(unavailable []driver.ToolNote, done []driver.DoneCall, read []driv
 	if len(failed) > 0 {
 		b.WriteString("Failed earlier in this run (may be repeated):\n" + strings.Join(failed, "\n") + "\n")
 	}
-	if len(read) > 0 {
-		b.WriteString("Already read in this run (do not call again for the same; the answers as you got them):\n")
-		for _, s := range read {
-			note := ""
-			if s.Cut {
-				note = " (cut)"
-			}
-			b.WriteString(fmt.Sprintf("- %s %s%s -> %s\n", s.Tool, s.Args, note, s.Text))
+	var whole, bare []string
+	for _, s := range read {
+		note := ""
+		if s.Cut {
+			note = " (cut)"
 		}
+		line := fmt.Sprintf("- %s %s%s -> %s", s.Tool, s.Args, note, s.Text)
+		if s.Bare {
+			bare = append(bare, line)
+		} else {
+			whole = append(whole, line)
+		}
+	}
+	if len(whole) > 0 {
+		b.WriteString("Already read in this run (do not call again for the same; the answers as you got them):\n" + strings.Join(whole, "\n") + "\n")
+	}
+	if len(bare) > 0 {
+		b.WriteString("Read earlier in this run, but the texts are not repeated here (call again with the same arguments before an answer that needs them; never say that there was no text):\n" + strings.Join(bare, "\n") + "\n")
 	}
 	if b.Len() > 0 {
 		b.WriteString("\n")

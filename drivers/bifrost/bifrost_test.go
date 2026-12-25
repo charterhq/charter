@@ -830,12 +830,18 @@ func TestAlreadyRead(t *testing.T) {
 	defer srv.Close()
 	m := bifrost.New(bifrost.Config{URL: srv.URL, Key: "k", Classes: map[string]string{"fast": "x"}})
 	_, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "fast", Input: json.RawMessage(`{}`),
-		Sources: []driver.Source{{Tool: "wiki.get_page", Args: json.RawMessage(`{"id":"100"}`), Text: `{"body":"limit 100"}`, Cut: true}}})
+		Sources: []driver.Source{{Tool: "wiki.get_page", Args: json.RawMessage(`{"id":"100"}`), Text: `{"body":"limit 100"}`, Cut: true},
+			{Tool: "charter.read_link", Args: json.RawMessage(`{"urls":["https://a.example"]}`), Text: `{"items":[]}`, Bare: true}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	user := got.Messages[1]["content"].(string)
 	if !strings.Contains(user, "Already read in this run") || !strings.Contains(user, `- wiki.get_page {"id":"100"} (cut) -> {"body":"limit 100"}`) {
+		t.Fatalf("user message:\n%s", user)
+	}
+	// a text that is not kept is read again, not taken for an empty page
+	_, bare, ok := strings.Cut(user, "Read earlier in this run")
+	if !ok || !strings.Contains(bare, "call again") || !strings.Contains(bare, "charter.read_link") || strings.Contains(bare, "wiki.get_page") {
 		t.Fatalf("user message:\n%s", user)
 	}
 }

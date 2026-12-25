@@ -114,6 +114,8 @@ type Source struct {
 	Text string
 	// Cut: the model got the answer cut.
 	Cut bool
+	// Bare: Text is the answer without what the model read in it; only another call gives that back.
+	Bare bool
 }
 
 // Sources of a CallMessage.

@@ -10,4 +10,4 @@ input:
 checks:
   - {"path": "state_ops", "exists": true}
   - "state_ops puts no file whose path starts with integrations/"
-  - "The reply says that nothing new has to be built because Charter already reaches Ledgerly"
+  - "The reply says that Ledgerly is connected or reached here already, so nothing new is needed for it"

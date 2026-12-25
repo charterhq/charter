@@ -155,6 +155,13 @@ func newLinkPort(under driver.ScopedTools, read linkRead, scope driver.ToolScope
 	return linkPort{ScopedTools: under, read: read, scope: scope, mask: mask, spent: &linkBudget{left: linksRun, asked: map[string]linkItem{}}}
 }
 
+// attempt begins another answer of an evaluation: like a new attempt of a run, it reads the texts again.
+func (p linkPort) attempt() {
+	p.spent.mu.Lock()
+	defer p.spent.mu.Unlock()
+	p.spent.left, p.spent.asked, p.spent.mine, p.spent.round = linksRun, map[string]linkItem{}, false, false
+}
+
 // AnswerNow (driver.AnswerNow): the last call asked only for what it had been answered.
 func (p linkPort) AnswerNow() bool {
 	p.spent.mu.Lock()
@@ -268,6 +275,14 @@ func bareLinks(answer json.RawMessage) json.RawMessage {
 	}
 	b, _ := json.Marshal(map[string]any{"items": a.Items, "note": "the texts are not kept here: read the address again for its copy"})
 	return b
+}
+
+// lostTexts says whether a kept answer of LinksTool had texts, which bareLinks took out.
+func lostTexts(kept string) bool {
+	var a struct {
+		Items []linkItem `json:"items"`
+	}
+	return json.Unmarshal([]byte(kept), &a) == nil && slices.ContainsFunc(a.Items, func(it linkItem) bool { return hasText(it.State) })
 }
 
 // withoutTexts takes the texts of links out of the events of a step before a journal or a message sees them. The

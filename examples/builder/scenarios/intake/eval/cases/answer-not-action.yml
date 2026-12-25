@@ -16,8 +16,8 @@ input:
 connect: {"kind": "system", "name": "messenger", "agent": "request-triage", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "scenario": "triage", "replaces": "tracker.add_comment", "state": "no_access", "functions": [{"name": "post_message", "effect": "change", "state": "needs_consent"}]}
 checks:
   - {"not_called": "charter.request_connection"}
-  - "Of the files of the package the state_ops change scenarios/triage/response.md.tmpl; besides it they may only add a file under eval/cases or edit instructions.md"
+  - "Of the files of the package the state_ops change scenarios/triage/response.md.tmpl; besides it they may only add a file under eval/cases or edit instructions.md. Only files count here: a field of the brief like `result` may change too"
   - "The new response.md.tmpl prints the body of the comment (.output.comment.body)"
   - "The new response.md.tmpl no longer says that the comment is left"
-  - "The reply does not ask for a key and does not mention a card or a connection to make"
+  - "The reply asks for no key and sends the person to no card; saying that nothing has to be connected is right"
   - "The reply says that the change goes live with the publication"

@@ -144,11 +144,13 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.ToolPort = newConnectPort(req.ToolPort, fixedConnect(opts.Connect), driver.ToolScope{Reads: read}, e.mask.JSON)
 		req.Tools = append(slices.Clone(req.Tools), BuiltinConnect)
 	}
+	again := func() {}
 	if len(opts.Links) > 0 && slices.Contains(scn.Tools, BuiltinLinks) {
 		if req.ToolPort == nil {
 			req.ToolPort = noTools{}
 		}
-		req.ToolPort = newLinkPort(req.ToolPort, fixedLinks(opts.Links), driver.ToolScope{Reads: read}, e.mask.JSON)
+		links := newLinkPort(req.ToolPort, fixedLinks(opts.Links), driver.ToolScope{Reads: read}, e.mask.JSON)
+		req.ToolPort, again = links, links.attempt
 		req.Tools = append(slices.Clone(req.Tools), BuiltinLinks)
 	}
 	called := &calledPort{}
@@ -170,6 +172,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	for res.Attempts < maxAnswers {
 		res.Attempts++
 		called.attempt()
+		again()
 		out, err := e.drv.Model.Run(ctx, req)
 		if err != nil {
 			return res, err

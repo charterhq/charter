@@ -81,3 +81,26 @@ func TestFixedLinks(t *testing.T) {
 		}
 	}
 }
+
+// The texts of links are not kept with the run: an answer that has to be corrected reads them again, and the model
+// is not told that it has them.
+func TestLinksAgain(t *testing.T) {
+	same := func(b json.RawMessage) json.RawMessage { return b }
+	read := &memSink{left: 1000}
+	p := newLinkPort(noTools{}, fixedLinks([]EvalLink{{URL: "https://a.example/1", State: LinkRead, Text: "rules"}, {URL: "https://a.example/2", State: LinkNotOpened}}),
+		driver.ToolScope{Reads: read}, same)
+	for _, u := range []string{"1", "2"} {
+		if _, err := p.Call(context.Background(), LinksTool, json.RawMessage(`{"urls":["https://a.example/`+u+`"]}`)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	src := readSources(read.rows())
+	if len(src) != 2 || !src[0].Bare || src[1].Bare || strings.Contains(src[0].Text, "rules") {
+		t.Fatalf("%+v", src)
+	}
+	p.attempt()
+	out, err := p.Call(context.Background(), LinksTool, json.RawMessage(`{"urls":["https://a.example/1"]}`))
+	if err != nil || !strings.Contains(string(out), `"text":"rules"`) || p.AnswerNow() {
+		t.Errorf("%s %v", out, err)
+	}
+}

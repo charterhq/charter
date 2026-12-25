@@ -1,6 +1,9 @@
 {{- range .output.state_ops}}{{$id := .id}}{{$r := .value}}{{if and $r $r.assume}}{{range $.params.rules}}{{if and (eq .id $r.rule) (not .default)}}
 {{$id}}: the rule {{.id}} has no default, the person decides: leave `assume` out
 {{- end}}{{end}}{{end}}
+{{- if and $r (eq $r.priority "gap") (eq $r.status "open") (not $r.assume) (ne $r.about "need")}}{{range $.params.rules}}{{if and (eq .id $r.rule) .default}}
+{{$id}}: the rule {{.id}} has a default: put it into `assume`, fitted to this agent, and keep `ask` and `why` as they are; only when no agent is needed at all `assume` is left out, and then `about` is `need`
+{{- end}}{{end}}{{end}}
 {{- if and $r (eq $r.priority "gap") (eq $r.status "open") (ne $r.to "platform") (not $r.ask) (or (not $r.assume) (eq $r.about "actions") (eq $r.about "data_class") (eq $r.about "need"))}}
 {{$id}}: the person answers this on a card: write the question to them in `ask`, up to 15 words, and what the answer changes in `why`
 {{- end}}

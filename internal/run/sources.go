@@ -239,7 +239,7 @@ func readSources(calls []readRow) []driver.Source {
 	var out []driver.Source
 	for _, c := range calls {
 		args, _ := json.Marshal(c.Args)
-		out = append(out, driver.Source{Tool: c.Tool, Args: args, Text: c.seen(), Cut: c.Cut})
+		out = append(out, driver.Source{Tool: c.Tool, Args: args, Text: c.seen(), Cut: c.Cut, Bare: c.Tool == LinksTool && lostTexts(c.Text)})
 	}
 	return out
 }
