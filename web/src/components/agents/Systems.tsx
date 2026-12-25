@@ -102,6 +102,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                 </Badge>
               </div>}
               {it.stopped !== undefined && <p className="text-ui">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
+              {it.owner_left && <p className="text-ui">{u.ownerLeft}</p>}
               {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
               {it.functions.length > 0 && <Functions items={it.functions} />}

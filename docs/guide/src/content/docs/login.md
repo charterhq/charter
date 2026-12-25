@@ -32,7 +32,12 @@ A token named in `CHARTER_PLATFORM` opens the same browser session. Use it befor
 | 8 hours without use | the session ends |
 | the provider removes or blocks a person | the session ends at the next check. The core takes the groups again every 15 minutes, with the refresh token |
 | the provider is down | sessions keep their last groups |
+| an administrator removes a person from the organization | the keys the person gave are erased, and their agents stop at those systems. Hand an agent over, and the new owner enters a key |
 | a role or a session ends while an event stream is open | the stream notices within 15 seconds |
+
+:::caution
+A person blocked at the provider cannot log in, but their agents go on with their keys. Remove the person from the organization in Charter too.
+:::
 
 A session lives in the database. The browser holds only its id, in an HttpOnly cookie. A login is bound to the browser that started it.
 

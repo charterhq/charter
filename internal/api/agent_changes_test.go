@@ -1064,3 +1064,24 @@ func TestChangeWhileTheCoreStops(t *testing.T) {
 		}
 	})
 }
+
+// Nobody is asked about a change that would go with the key of a person who was removed: the question closes, a yes
+// changes nothing.
+func TestChangeOwnerLeaves(t *testing.T) {
+	e := newChangeEnv(t, run.ConnActive, "OPS-1")
+	e.connect(t, "approval")
+	id := e.event(t, "OPS-1", origin)
+	w, fp := e.wait(t, id)
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/organization/members/"+e.alice.String(), "cli-token", nil); code != http.StatusNoContent {
+		t.Fatalf("remove: %d %s", code, raw)
+	}
+	if s := e.one(t, `SELECT state FROM waits WHERE id = $1::uuid`, w); s == "open" {
+		t.Error("the question is still open")
+	}
+	if code, raw := e.answer(t, "alice", w, fp, "approve"); code < 400 {
+		t.Errorf("who left approves: %d %s", code, raw)
+	}
+	if n := e.sent(); n != 0 {
+		t.Errorf("%d changes went", n)
+	}
+}

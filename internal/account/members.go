@@ -131,7 +131,8 @@ func (s *Store) SetRole(ctx context.Context, org, account uuid.UUID, role string
 	})
 }
 
-// RemoveMember takes account out of org; the last administrator stays.
+// RemoveMember takes account out of org; the last administrator stays. Every key they gave goes with them: their
+// agents stop at the systems until a new owner enters a key of their own.
 func (s *Store) RemoveMember(ctx context.Context, org, account uuid.UUID, by audit.Actor) error {
 	return s.changeMember(ctx, org, account, by, func(tx pgx.Tx, cur string) error {
 		if cur == RoleAdmin {
@@ -144,12 +145,61 @@ func (s *Store) RemoveMember(ctx context.Context, org, account uuid.UUID, by aud
 			WHERE a.org_id = $1 AND a.account_id = $2 AND v.org_id = a.org_id AND v.name LIKE 'me-' || a.id || '-%'`, org, account); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `DELETE FROM organization_members WHERE org_id = $1 AND account_id = $2`, org, account)
+		stopped, err := takeKeys(ctx, tx, org, account)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `DELETE FROM organization_members WHERE org_id = $1 AND account_id = $2`, org, account)
 		if err == nil {
-			err = audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, account.String(), map[string]any{"org": org, "removed": true}).In(org))
+			details := map[string]any{"org": org, "removed": true}
+			if len(stopped) > 0 {
+				details["keys_erased"] = stopped
+			}
+			err = audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, account.String(), details).In(org))
 		}
 		return err
 	})
+}
+
+// takeKeys erases the keys account gave its agents and drafts in org and says where, as agent/system. The agents are
+// locked first and the state of the registry before the connections, as a transfer and the owner's own changes do.
+// A connection of an agent stays, revoked: without it the agent would go on by an access of the file.
+func takeKeys(ctx context.Context, tx pgx.Tx, org, account uuid.UUID) ([]string, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM agents WHERE org_id = $1 AND owner_id = $2 ORDER BY name FOR SHARE`, org, account); err != nil {
+		return nil, err
+	}
+	var out []string
+	take := func(sql string) error {
+		rows, err := tx.Query(ctx, sql, org, account)
+		if err != nil {
+			return err
+		}
+		names, err := pgx.CollectRows(rows, pgx.RowTo[string])
+		out = append(out, names...)
+		return err
+	}
+	if err := take(`
+		WITH gone AS (DELETE FROM integration_accesses WHERE org_id = $1 AND owner_account = $2 RETURNING id::text, agent, integration),
+		     erased AS (DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'acc-' || id || '-%' FROM gone))
+		SELECT agent || '/' || integration FROM gone ORDER BY 1`); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+		return nil, err
+	}
+	if err := take(`
+		WITH drafts AS (DELETE FROM system_connections WHERE org_id = $1 AND owner_account = $2 AND object_id IS NOT NULL
+		         RETURNING id::text, 'draft ' || object_id AS agent, system),
+		     agents AS (UPDATE system_connections SET state = 'revoked', check_reason = 'owner_left', functions = '{}', schemas = '{}',
+		             draft = NULL, waiting = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1
+		         WHERE org_id = $1 AND owner_account = $2 AND object_id IS NULL AND state <> 'revoked' RETURNING id::text, agent, system),
+		     gone AS (SELECT * FROM drafts UNION ALL SELECT * FROM agents),
+		     erased AS (DELETE FROM secret_values WHERE name LIKE ANY (SELECT 'sys-' || id || '-%' FROM gone))
+		SELECT agent || '/' || system FROM gone ORDER BY 1`); err != nil || len(out) == 0 {
+		return nil, err
+	}
+	_, err := tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1`)
+	return out, err
 }
 
 // changeMember runs f on a member of org with its current role, the administrators of org locked.

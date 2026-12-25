@@ -8,6 +8,7 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/jackc/pgx/v5/stdlib"
@@ -842,5 +843,52 @@ func TestMigrateAgentClosed(t *testing.T) {
 	see("down", map[string]string{"hers": "org", "shared": "installation", "service": "org", "new": "org"})
 	if _, err := p.Up(ctx); err != nil {
 		t.Fatalf("up again: %v", err)
+	}
+}
+
+// 00079 erases the keys of people who are no members any more, and of nobody else.
+func TestMigrateLeaverKeys(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	ctx := tenant.Background()
+	p := provider(t, pool)
+	if _, err := p.DownTo(ctx, 78); err != nil {
+		t.Fatal(err)
+	}
+	gone, here := testdb.Account(t, pool, "https://idp.example", "sub-gone", "gone"), testdb.Account(t, pool, "https://idp.example", "sub-here", "here")
+	service := testdb.Service(t, pool)
+	if _, err := pool.Exec(ctx, `DELETE FROM organization_members WHERE account_id = $1`, gone); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := pool.Exec(ctx, `INSERT INTO organization_members (org_id, account_id, role) VALUES ($1, $2, 'member') ON CONFLICT DO NOTHING`, tenant.DefaultOrg, here); err != nil {
+		t.Fatal(err)
+	}
+	value := func(name string) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO secret_values (name, key_id, nonce, ciphertext, set_by, org_id) VALUES ($1, 'k', '\x00', '\x00', 'test', $2)`, name, tenant.DefaultOrg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for agent, owner := range map[string]uuid.UUID{"of-gone": gone, "of-here": here, "of-service": service, "": gone} {
+		var id string
+		if err := pool.QueryRow(ctx, `INSERT INTO system_connections (org_id, agent, object_id, system, owner_account, secrets, state, functions, set_by)
+			VALUES ($1, $2, CASE WHEN $2 = '' THEN gen_random_uuid() END, 'tracker', $3, '{key}', 'ok', '{"get_issue": {}}', $3) RETURNING id::text`, tenant.DefaultOrg, agent, owner).Scan(&id); err != nil {
+			t.Fatal(err)
+		}
+		value("sys-" + id + "-1-key")
+	}
+	if _, err := p.Up(ctx); err != nil {
+		t.Fatal(err)
+	}
+	var got string
+	if err := pool.QueryRow(ctx, `SELECT string_agg(agent || ' ' || state || ' ' || check_reason || ' ' || (functions <> '{}') || ' ' ||
+		EXISTS (SELECT 1 FROM secret_values v WHERE v.name LIKE 'sys-' || c.id || '-%'), ', ' ORDER BY agent) FROM system_connections c`).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if want := "of-gone revoked owner_left false false, of-here ok  true true, of-service ok  true true"; got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	var left int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM secret_values`).Scan(&left); err != nil || left != 2 {
+		t.Errorf("%d values left, want 2: %v", left, err)
 	}
 }

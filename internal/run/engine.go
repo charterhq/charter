@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/metrics"
 	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/secret"
@@ -1055,6 +1056,24 @@ func (e *Engine) CancelSystemWaits(ctx context.Context, agent, system, by string
 		return 0, err
 	}
 	return e.closeWaits(ctx, ids, by, "the owner took the connection to "+system+" back")
+}
+
+// CancelLeaverWaits closes the open waits of the changes the agents of owner would make with keys that were erased when
+// owner was removed from the organization of ctx.
+func (e *Engine) CancelLeaverWaits(ctx context.Context, owner uuid.UUID, by string) (int, error) {
+	rows, err := e.pool.Query(ctx, `
+		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
+			JOIN system_connections c ON c.org_id = r.org_id AND c.agent = r.agent AND c.system = d.bound ->> 'system'
+		WHERE w.state = 'open' AND d.access_id IS NOT NULL AND r.org_id = charter_org()
+			AND c.owner_account = $1 AND c.object_id IS NULL AND c.check_reason = $2`, owner, integration.OwnerLeft)
+	if err != nil {
+		return 0, err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, err
+	}
+	return e.closeWaits(ctx, ids, by, "the owner of the agent was removed from the organization")
 }
 
 // cancelWaits is CancelWaits for a set of agents in one query, nil – for the organization of ctx whole; why is the reason in the journal.

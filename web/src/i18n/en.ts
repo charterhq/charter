@@ -920,6 +920,7 @@ export const en = {
       not_listed: "the system does not show it: enter a key first, or it is gone",
     } as Record<string, string>,
     actsAs: (who: string) => `Works as ${who}`,
+    ownerLeft: "The key was erased when the owner of the agent was removed from the organization. The agent does not go there until its owner enters a key. Hand it over to somebody first.",
     actsUnknown: "The system does not say whose key it is",
     checked: (when: string) => `checked ${when}`,
     connect: "Connect",

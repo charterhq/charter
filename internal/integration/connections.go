@@ -26,6 +26,8 @@ const (
 	ConnectionOK      = "ok"
 	ConnectionRefused = "refused"
 	ConnectionRevoked = "revoked"
+	// OwnerLeft is the check_reason of a connection taken back because its owner is no member any more.
+	OwnerLeft = "owner_left"
 )
 
 // Modes of a change an owner agrees to.

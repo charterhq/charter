@@ -345,6 +345,70 @@ func TestAgentSystemDraftAndTransfer(t *testing.T) {
 	}
 }
 
+// A person removed from the organization takes the keys of their agents and drafts away: the next call is refused, the
+// value is gone, and the one who gets the agent begins with a clean connection.
+func TestAgentSystemOwnerLeaves(t *testing.T) {
+	e := newSystemEnv(t, "    isolated_keys: true\n")
+	ctx := tenant.Background()
+	by := audit.Actor{Name: "alice", Account: e.alice, Kind: audit.KindPerson}
+	live := accesses.SystemTarget{Agent: "sorter", Owner: e.alice, System: "tracker", Functions: []string{"get_issue"}}
+	draft := accesses.SystemTarget{Object: uuid.New(), Owner: e.alice, System: "tracker", Functions: []string{"get_issue"}}
+	other := accesses.SystemTarget{Agent: "helper", Owner: e.bob, System: "tracker", Functions: []string{"get_issue"}}
+	for _, c := range []struct {
+		t   accesses.SystemTarget
+		key string
+	}{{live, annaKey}, {draft, annaKey}, {other, borisKey}} {
+		it, err := e.systems.Enter(ctx, by, c.t.Owner, c.t, "", map[string]string{"key": c.key})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err = e.systems.Agree(ctx, by, c.t, it.Digest, map[string]accesses.Choice{"get_issue": {}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO organization_members (org_id, account_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member') ON CONFLICT DO NOTHING`,
+		tenant.DefaultOrg, e.alice, e.bob); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.read("sorter", e.alice); err != nil {
+		t.Fatalf("before: %v", err)
+	}
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/organization/members/"+e.alice.String(), "cli-token", nil); code != http.StatusNoContent {
+		t.Fatalf("remove: %d %s", code, raw)
+	}
+	if _, err := e.read("sorter", e.alice); err == nil || !strings.Contains(err.Error(), "taken back") {
+		t.Errorf("the agent goes on with the key of who left: %v", err)
+	}
+	if _, err := e.read("helper", e.bob); err != nil {
+		t.Errorf("the agent of another owner stopped: %v", err)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'sys-%'`); n != "1" {
+		t.Errorf("%s values left, want that of bob", n)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM system_connections WHERE object_id IS NOT NULL`); n != "0" {
+		t.Errorf("%s connections of drafts left", n)
+	}
+	if d := e.one(t, `SELECT details::text FROM audit_log WHERE action = 'organization.member' AND details ? 'keys_erased'`); !strings.Contains(d, "sorter/tracker") || !strings.Contains(d, "draft ") {
+		t.Errorf("the audit: %s", d)
+	}
+	if it, err := e.systems.Item(ctx, live); err != nil || it.State != "revoked" || !it.OwnerLeft {
+		t.Errorf("what the administrator sees: %+v %v", it, err)
+	}
+	if err := (&registry.Store{Pool: e.pool}).Transfer(ctx, "sorter", e.bob, audit.Actor{Name: "ops"}); err != nil {
+		t.Fatal(err)
+	}
+	// the key they were entering at that moment is not kept
+	late := draft
+	late.Object = uuid.New()
+	if _, err := e.systems.Enter(ctx, by, e.alice, late, "", map[string]string{"key": annaKey}); err == nil || !strings.Contains(err.Error(), "not in this organization") {
+		t.Errorf("a key of who left is kept: %v", err)
+	}
+	live.Owner = e.bob
+	if it, err := e.systems.Item(ctx, live); err != nil || it.State != "revoked" || it.OwnerLeft {
+		t.Errorf("after the transfer: %+v %v", it, err)
+	}
+}
+
 // A server nobody checked for mixing keys takes the key of one owner of the installation.
 func TestAgentSystemOneOwner(t *testing.T) {
 	e := newSystemEnv(t, "")

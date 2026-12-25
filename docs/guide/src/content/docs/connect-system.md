@@ -118,6 +118,7 @@ The card asks for a key first. The core tries it at once with `check` and shows 
 - What was allowed for a new version starts to work once every connection of the agent runs that version.
 - Taken back, the connection stops at once.
 - If the agent is given to another owner, its connections are removed.
+- If the owner is removed from the organization, the keys are erased and the agent stops at the systems.
 
 ## Stop a system for everyone
 

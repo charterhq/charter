@@ -289,6 +289,9 @@ func (s *Service) Set(ctx context.Context, by audit.Actor, byAccount uuid.UUID, 
 		return Result{}, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
+	if err := stillMember(ctx, tx, t.Owner); err != nil {
+		return Result{}, err
+	}
 	if err := ownName(ctx, tx, t); err != nil {
 		return Result{}, err
 	}

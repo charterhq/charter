@@ -70,7 +70,9 @@ type SystemItem struct {
 	// Placement is where the core writes the system in the draft when the owner agrees; nil – the package names it.
 	Placement *run.Placement `json:"placement,omitempty"`
 	// Stopped is why people stopped the system here: nothing goes there, whatever the state says.
-	Stopped   *string  `json:"stopped,omitempty"`
+	Stopped *string `json:"stopped,omitempty"`
+	// OwnerLeft: the owner was removed from the organization and the key was erased.
+	OwnerLeft bool     `json:"owner_left,omitempty"`
 	ActsAs    string   `json:"acts_as,omitempty"`
 	Address   string   `json:"address,omitempty"`
 	Addresses []string `json:"addresses"`
@@ -125,6 +127,7 @@ type Choice struct {
 // connectionRow is a connection as the base has it.
 type connectionRow struct {
 	id, address, actsAs, state string
+	reason                     string // why it is in the state, as the core wrote it
 	owner                      uuid.UUID
 	object                     *uuid.UUID
 	keyRev                     int
@@ -156,13 +159,13 @@ func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bo
 	if ofDraft(t) {
 		where, of = `object_id = $1`, t.Object
 	}
-	sql := `SELECT id::text, address, acts_as, state, owner_account, object_id, key_rev, functions, draft, waiting, seen, checked_at
+	sql := `SELECT id::text, address, acts_as, state, check_reason, owner_account, object_id, key_rev, functions, draft, waiting, seen, checked_at
 		FROM system_connections WHERE ` + where + ` AND system = $2 AND org_id = charter_org()`
 	if lock {
 		sql += ` FOR UPDATE`
 	}
 	c := &connectionRow{}
-	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
+	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.reason, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -282,7 +285,7 @@ func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) 
 		Functions: []SystemFunction{}, SharedWithLive: t.Live}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
-		it.State = c.state
+		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
 		it.Waits = c.waiting != nil && t.Object == uuid.Nil
 		if c.state != integration.ConnectionRevoked {
 			it.ActsAs, it.Address = c.actsAs, c.address
@@ -426,7 +429,7 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 		return SystemItem{}, err
 	}
 	y = s.shown(ctx, y, proved.defs)
-	tx, err := s.begin(ctx, t)
+	tx, err := s.begin(ctx, t, func(tx pgx.Tx) error { return stillMember(ctx, tx, t.Owner) })
 	if err != nil {
 		return SystemItem{}, err
 	}
@@ -495,6 +498,17 @@ func (s *Systems) Enter(ctx context.Context, by audit.Actor, byAccount uuid.UUID
 		return SystemItem{}, err
 	}
 	return s.Item(ctx, t)
+}
+
+// stillMember refuses the key of who was removed from the organization while the system looked at it. It holds the
+// membership until the transaction ends: a removal waits, and takes the key with the others.
+func stillMember(ctx context.Context, tx pgx.Tx, owner uuid.UUID) error {
+	var one int
+	err := tx.QueryRow(ctx, `SELECT 1 FROM organization_members WHERE org_id = charter_org() AND account_id = $1 FOR KEY SHARE`, owner).Scan(&one)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return refuse(http.StatusConflict, "stale", "the owner is not in this organization any more")
+	}
+	return err
 }
 
 // begin starts a change of a connection. The agent is locked first, as its transfer and its grants do, then the

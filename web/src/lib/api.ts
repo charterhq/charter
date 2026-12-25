@@ -854,6 +854,8 @@ export type SystemItem = {
   checked_at?: string;
   // why people stopped the system here; absent – it works
   stopped?: string;
+  // the owner was removed from the organization and the key was erased
+  owner_left?: boolean;
   // what is allowed more than before works once every connection of the agent runs its latest version
   waits?: boolean;
   // the latest version asks for nothing there, the key is still kept

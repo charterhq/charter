@@ -187,7 +187,17 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
-	s.memberChanged(w, r, s.accounts().RemoveMember(r.Context(), orgOf(r.Context()), id, actor(r.Context())))
+	err = s.accounts().RemoveMember(r.Context(), orgOf(r.Context()), id, actor(r.Context()))
+	if err == nil && s.Live != nil {
+		_ = s.Live.Sync(r.Context()) // the keys of the person stop here at once, on the other replicas within 2 seconds
+	}
+	if err == nil && s.Engine != nil {
+		// nobody is asked about a change that cannot go any more; one approved meanwhile is refused when it leaves
+		if _, err := s.Engine.CancelLeaverWaits(r.Context(), id, caller(r.Context())); err != nil {
+			s.Log.Warn("the waits of a person who left stay open", "account", id, "err", err)
+		}
+	}
+	s.memberChanged(w, r, err)
 }
 
 func (s *Server) memberChanged(w http.ResponseWriter, r *http.Request, err error) {
