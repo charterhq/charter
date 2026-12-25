@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"go.yaml.in/yaml/v3"
@@ -22,6 +23,10 @@ import (
 type FileSystem struct {
 	Name  string `yaml:"name"`
 	Title string `yaml:"title"`
+	// Category and About are how people find the system in the list: what kind of system it is, and one line of what
+	// agents do there.
+	Category string `yaml:"category"`
+	About    string `yaml:"about"`
 	// Connector is a description of the system in the library, Variant which kind of it; without mcp the core
 	// sends the requests of the functions itself.
 	Connector string  `yaml:"connector"`
@@ -168,6 +173,9 @@ type System struct {
 	Name  string `json:"name"`
 	Owner string `json:"owner"`
 	Title string `json:"title"`
+	// Category and About are for the list people choose from.
+	Category string `json:"category,omitempty"`
+	About    string `json:"about,omitempty"`
 	// URL is the MCP server, Origin where the keys may go.
 	URL            string        `json:"url"`
 	Origin         string        `json:"origin"`
@@ -351,6 +359,12 @@ const AddressField = "address"
 // maxSystemFunctions bounds the functions of a system: the catalog goes into the knowledge of a model.
 const maxSystemFunctions = 60
 
+// The bounds of what the list of systems says about each.
+const (
+	maxCategory = 40
+	maxAbout    = 160
+)
+
 // validateSystems checks the systems of the file and adds them to the desired registry.
 func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string, string, ...any)) {
 	seen := map[string]bool{}
@@ -374,6 +388,13 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 			Orgs: []string{}, Functions: map[string]SystemFunction{}}
 		if s.Title == "" {
 			add(p+".title", "name the system the way people do")
+		}
+		s.Category, s.About = strings.TrimSpace(fs.Category), strings.TrimSpace(fs.About)
+		if utf8.RuneCountInString(s.Category) > maxCategory || strings.ContainsAny(s.Category, "\r\n") {
+			add(p+".category", "one line of up to %d characters", maxCategory)
+		}
+		if utf8.RuneCountInString(s.About) > maxAbout || strings.ContainsAny(s.About, "\r\n") {
+			add(p+".about", "one line of up to %d characters", maxAbout)
 		}
 		s.OwnAddress = fs.OwnAddress
 		switch s.AnyTool = fs.Tools == AllTools; {

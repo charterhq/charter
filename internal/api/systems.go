@@ -16,6 +16,9 @@ import (
 // systemView is a system as the person who connects an agent to it sees it.
 type systemView struct {
 	run.CatalogSystem
+	// Category and About are for the list people choose from: a model does not see them.
+	Category string `json:"category,omitempty"`
+	About    string `json:"about,omitempty"`
 	// Addresses are where the system itself is; the address of its server stays in the core.
 	Addresses  []string                  `json:"addresses"`
 	OwnAddress bool                      `json:"own_address,omitempty"`
@@ -38,7 +41,7 @@ func (s *Server) listSystems(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]systemView, 0, len(systems))
 	for i, c := range run.CatalogSystems(systems) {
-		v := systemView{CatalogSystem: c, Addresses: systems[i].Addresses, OwnAddress: systems[i].OwnAddress, Hint: systems[i].Auth.Hint, Fields: systems[i].Auth.Fields}
+		v := systemView{CatalogSystem: c, Category: systems[i].Category, About: systems[i].About, Addresses: systems[i].Addresses, OwnAddress: systems[i].OwnAddress, Hint: systems[i].Auth.Hint, Fields: systems[i].Auth.Fields}
 		if me := who(r.Context()); s.Systems != nil && me.Kind == KindPerson && me.Account != uuid.Nil {
 			if v.Taken, err = s.Systems.Taken(r.Context(), systems[i], me.Account); err != nil {
 				s.accessErr(w, err)

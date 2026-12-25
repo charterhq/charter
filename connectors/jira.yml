@@ -1,6 +1,8 @@
 # Jira: its own server (a personal access token) and the cloud (an email and an API token). The functions are the
 # same in both; what differs is how a person signs in and how a person is named.
 title: Jira
+category: tasks
+about: "Search, create and change issues"
 variants:
   server:
     auth:

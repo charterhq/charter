@@ -8,19 +8,19 @@ import { TopBar, type View } from "./components/TopBar";
 import { Boat } from "./components/Mascot";
 import { Pending } from "./components/Pending";
 import { Hello, greeted } from "./components/Hello";
-import { Activity, BarChart3, BookOpen, Boxes, Bug, Gauge, GraduationCap, Info, Languages, LogOut, Moon, Plug, Plus, Settings, Sun, UserRound, Users, MessagesSquare, Wand2 } from "lucide-react";
+import { Activity, BarChart3, BookOpen, Boxes, Bug, Gauge, GraduationCap, Info, Languages, LogOut, Moon, Plus, Settings, Sun, MessagesSquare, Wand2 } from "lucide-react";
 import { LANGS, setLang, useLang, useT, type Lang } from "./i18n";
 import { LINKS, openAbout, openLink } from "./lib/about";
-import { openProfile } from "./lib/profile-dialog";
-import { openDraft } from "./lib/nav";
+import { openDraft, openSettings } from "./lib/nav";
+import { partsOf } from "./lib/settings";
 import { NoOrganization } from "./components/NoOrganization";
 import { ApiError, authConfig, login, logout, poolUnsafe, status, tokenLogin, type AuthConfig } from "./lib/api";
 import { boot, draft, followAddress, newAgent, newAgentSaying, useDraft } from "./lib/store";
 import { useAgentDialog } from "./lib/agent-dialog";
 import { loadKeys, needsLook, useKeys } from "./lib/keys";
-import { replaceParams, useSearch } from "./lib/url";
+import { replaceParams, setParams, useSearch } from "./lib/url";
 
-const VIEWS: View[] = ["builder", "agents", "integrations", "journal", "analytics", "learn", "settings", "accounts"];
+const VIEWS: View[] = ["builder", "agents", "journal", "analytics", "learn", "settings"];
 
 // The chat with agents and the palette load after the first screen.
 // The chat's code starts loading with the app, alongside the draft, so it is ready when the draft is.
@@ -46,28 +46,16 @@ let Learn: LearnView | undefined;
 let learnCode: Promise<unknown> | undefined;
 const loadLearn = () => (learnCode ??= import("./components/learn/Learn").then((m) => (Learn = m.default)));
 const loadJournal = () => (journalCode ??= import("./components/journal/Journal").then((m) => (Journal = m.default)));
-// The accounts are the platform's too, loaded the same way.
-type AccountsView = typeof import("./components/Installation").default;
-let Accounts: AccountsView | undefined;
-let accountsCode: Promise<unknown> | undefined;
-const loadAccounts = () => (accountsCode ??= import("./components/Installation").then((m) => (Accounts = m.default)));
-// The entitlements of the organization, in the settings, are the platform's too.
-type EntitlementsView = typeof import("./components/Settings").default;
-let EntitlementsScreen: EntitlementsView | undefined;
-let entitlementsCode: Promise<unknown> | undefined;
-const loadEntitlementsScreen = () =>
-  (entitlementsCode ??= import("./components/Settings").then((m) => (EntitlementsScreen = m.default)));
+// The settings are every account's: the person's own parts, and those of an administrator and of the platform team.
+type SettingsView = typeof import("./components/settings/Settings").default;
+let SettingsScreen: SettingsView | undefined;
+let settingsCode: Promise<unknown> | undefined;
+const loadSettings = () => (settingsCode ??= import("./components/settings/Settings").then((m) => (SettingsScreen = m.default)));
 // The section "Agents" is every account's (its own agents), loaded the same way.
 type AgentsView = typeof import("./components/agents/Agents").default;
 let Agents: AgentsView | undefined;
 let agentsCode: Promise<unknown> | undefined;
 const loadAgents = () => (agentsCode ??= import("./components/agents/Agents").then((m) => (Agents = m.default)));
-
-// The integrations are every account's too: its keys, and the mark of one that does not work.
-type IntegrationsView = typeof import("./components/IntegrationsScreen").default;
-let Integrations: IntegrationsView | undefined;
-let integrationsCode: Promise<unknown> | undefined;
-const loadIntegrations = () => (integrationsCode ??= import("./components/IntegrationsScreen").then((m) => (Integrations = m.default)));
 
 const loadMotion = () => import("./lib/motion-features").then((r) => r.default);
 
@@ -94,8 +82,13 @@ export default function App() {
   const t = useT();
   // the section is in the address: a reload or a shared link opens the same one
   const search = useSearch();
-  const asked = search.get("view") as View | null;
-  const view: View = asked && VIEWS.includes(asked) ? asked : "builder";
+  const asked = search.get("view");
+  // the accounts were a section of their own: a link to them opens that part of the settings
+  const wasAccounts = asked === "accounts";
+  const view: View = wasAccounts ? "settings" : VIEWS.includes(asked as View) ? (asked as View) : "builder";
+  useEffect(() => {
+    if (wasAccounts) setParams({ view: "settings", part: search.get("part") ?? "accounts" });
+  }, [wasAccounts]); // eslint-disable-line react-hooks/exhaustive-deps
   const setView = useCallback((v: View) => {
     if (v === view) return;
     // the state of the journal belongs to the journal: it goes with it
@@ -167,26 +160,18 @@ export default function App() {
   useEffect(() => void chatCode.then(() => chatLoaded(true)), []);
   const [, journalLoaded] = useState(!!Journal);
   const [, learnLoaded] = useState(!!Learn);
-  const [, accountsLoaded] = useState(!!Accounts);
-  const [, entitlementsLoaded] = useState(!!EntitlementsScreen);
+  const [, settingsLoaded] = useState(!!SettingsScreen);
   const [, agentsLoaded] = useState(!!Agents);
-  const [, integrationsLoaded] = useState(!!Integrations);
   const keys = useKeys();
-  // the journal is every account's: the runs of its agents; the accounts are the platform's
+  // the journal is every account's: the runs of its agents
   useEffect(() => {
     if (d.me) void loadJournal().then(() => journalLoaded(true));
     if (d.me) void loadLearn().then(() => learnLoaded(true));
     if (d.me) void loadAgents().then(() => agentsLoaded(true));
-    if (d.me) void loadIntegrations().then(() => integrationsLoaded(true));
+    if (d.me) void loadSettings().then(() => settingsLoaded(true));
     // a session of a token has no keys
     if (d.me) void loadKeys().catch(() => undefined);
   }, [d.me]);
-  useEffect(() => {
-    if (d.platform) void loadAccounts().then(() => accountsLoaded(true));
-  }, [d.platform]);
-  useEffect(() => {
-    if (d.admin) void loadEntitlementsScreen().then(() => entitlementsLoaded(true));
-  }, [d.admin]);
   if (!settled && d.status !== "loading" && !waitModel && ((d.status !== "ready" && d.status !== "empty") || ((room?.loaded || !d.room) && Chat))) setSettled(true);
   // Messages that never come (an error is a notice) do not keep the person on the loading screen.
   useEffect(() => {
@@ -259,12 +244,20 @@ export default function App() {
   const commands: PaletteRow[] = [
     { id: "go:builder", group: goTo, title: t.palette.builder, subtitle: t.palette.builderHint, icon: tile(<MessagesSquare />), run: () => setView("builder") },
     { id: "go:agents", group: goTo, title: t.palette.agents, icon: tile(<Boxes />), run: () => setView("agents") },
-    { id: "go:integrations", group: goTo, title: t.nav.integrations, keywords: ["key", "ключ", "token", "токен"], icon: tile(<Plug />), run: () => setView("integrations") },
     { id: "go:journal", group: goTo, title: t.palette.journal, icon: tile(<Activity />), run: () => setView("journal") },
     { id: "go:analytics", group: goTo, title: t.palette.analytics, icon: tile(<BarChart3 />), run: () => setView("analytics") },
     { id: "go:learn", group: goTo, title: t.palette.learn, icon: tile(<GraduationCap />), run: () => setView("learn") },
-    { id: "go:settings", group: goTo, title: t.palette.settings, icon: tile(<Settings />), run: () => setView("settings") },
-    ...(d.platform ? [{ id: "go:accounts", group: goTo, title: t.palette.accounts, icon: tile(<Users />), run: () => setView("accounts") }] : []),
+    ...partsOf(d).map((p) => ({
+      id: `go:settings:${p.key}`,
+      group: goTo,
+      title: t.settingsPages.parts[p.key],
+      subtitle: t.nav.settings,
+      keywords: [t.nav.settings, ...t.settingsPages.words[p.key].split(" ")],
+      icon: tile(<Settings />),
+      // the integrations stand for the settings in the empty palette, the rest is found by a word
+      searchOnly: p.key !== "integrations",
+      run: () => openSettings(p.key),
+    })),
     {
       id: "cmd:new",
       group: cmd,
@@ -288,7 +281,6 @@ export default function App() {
       stay: true,
       run: () => setReduceMotion(!reduceMotion),
     },
-    { id: "cmd:profile", group: cmd, title: t.palette.profile, keywords: ["profile", "профиль", "settings", "настройки"], icon: tile(<UserRound />), run: openProfile },
     { id: "help:docs", group: cmd, title: t.about.docs, keywords: ["docs", "help", "документация", "помощь", "справка"], icon: tile(<BookOpen />), searchOnly: true, run: () => openLink(LINKS.docs) },
     { id: "help:community", group: cmd, title: t.about.community, keywords: ["discord", "дискорд", "help", "помощь", "community"], icon: tile(<MessagesSquare />), searchOnly: true, run: () => openLink(LINKS.community) },
     { id: "help:issue", group: cmd, title: t.about.report, keywords: ["bug", "issue", "баг", "github", "help", "помощь"], icon: tile(<Bug />), searchOnly: true, run: () => openLink(LINKS.issues) },
@@ -333,21 +325,17 @@ export default function App() {
           <Gate />
         ) : view === "agents" ? (
           Agents ? <Agents /> : <Loading />
-        ) : view === "integrations" ? (
-          Integrations ? <Integrations /> : <Loading />
         ) : view === "journal" ? (
           Journal ? <Journal /> : <Loading />
         ) : view === "learn" ? (
           Learn ? <Learn /> : <Loading />
-        ) : view === "accounts" && d.platform ? (
-          Accounts ? <Accounts /> : <Loading />
-        ) : view === "settings" && d.admin ? (
-          EntitlementsScreen ? <EntitlementsScreen /> : <Loading />
-        ) : view !== "accounts" ? (
+        ) : view === "settings" ? (
+          SettingsScreen ? <SettingsScreen dark={dark} onDark={setDark} reduceMotion={reduceMotion} onReduceMotion={setReduceMotion} /> : <Loading />
+        ) : (
           <main className="grid flex-1 place-items-center p-4 text-center text-body text-faint">
             {t.placeholder[view]}
           </main>
-        ) : null}
+        )}
       </div>
       {(paletteUsed || palette) && Palette && <Palette
           open={palette}

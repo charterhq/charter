@@ -49,8 +49,8 @@ export default function Accounts() {
     );
   }
   return (
-    <main className="flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
+    <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
         <h1 className="text-title font-semibold tracking-tight">{t.accounts.title}</h1>
         <p className="mt-1 max-w-3xl text-item text-muted-foreground">{t.accounts.hint}</p>
         <div className="mt-5 overflow-hidden rounded-xl border bg-card shadow-panel">

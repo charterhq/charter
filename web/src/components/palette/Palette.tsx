@@ -10,7 +10,7 @@ import { Kbd, Row, type PaletteAction, type PaletteRow } from "./Row";
 import { useT } from "@/i18n";
 import { ensure, useAgents } from "@/lib/agents-store";
 import { accounts as listAccounts, type AccountRow } from "@/lib/api";
-import { openAccounts } from "@/lib/nav";
+import { openSettings } from "@/lib/nav";
 import { match } from "@/lib/palette/match";
 import { parse } from "@/lib/palette/parse";
 import { readRecent, type Recent } from "@/lib/palette/recent";
@@ -130,7 +130,7 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
             title: p.name || p.username,
             subtitle: p.name ? p.username : undefined,
             icon: <span className="grid size-5 shrink-0 place-items-center rounded-full bg-primary text-micro font-semibold text-primary-foreground">{(p.name || p.username).slice(0, 1).toUpperCase()}</span>,
-            run: () => openAccounts(),
+            run: () => openSettings("accounts"),
           }))
       : [];
     // "Describe an agent" closes the list, from 2 letters: Enter never makes a draft by chance

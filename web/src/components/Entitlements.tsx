@@ -91,8 +91,8 @@ export default function Entitlements() {
   const s = t.entitlements.screen;
   return (
     <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div className="mx-auto w-full max-w-4xl px-4 py-5 md:px-6 md:py-8">
-        <h1 className="text-title font-semibold tracking-tight">{s.title}</h1>
+      <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
+        <h1 className="text-title font-semibold tracking-tight">{t.settingsPages.parts.limits}</h1>
         <p className="mt-1 max-w-3xl text-item text-muted-foreground">{s.hint}</p>
         <ul className="mt-5 divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
           {data.list.map((e) => (

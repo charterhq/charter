@@ -17,6 +17,8 @@ import (
 // fileConnector is a connector of the library: a system without where it is and who may use it.
 type fileConnector struct {
 	Title         string `yaml:"title"`
+	Category      string `yaml:"category"`
+	About         string `yaml:"about"`
 	connectorPart `yaml:",inline"`
 	// Variants are the kinds of the system that differ in how a person signs in and in some requests.
 	Variants map[string]connectorPart `yaml:"variants"`
@@ -101,6 +103,12 @@ func useConnector(p string, fs *FileSystem, add func(string, string, ...any)) {
 	}
 	if fs.Title == "" {
 		fs.Title = c.Title
+	}
+	if fs.Category == "" {
+		fs.Category = c.Category
+	}
+	if fs.About == "" {
+		fs.About = c.About
 	}
 	hint := fs.Auth.Hint
 	fs.Auth, fs.Check, fs.ActsAs = part.Auth, part.Check, part.ActsAs

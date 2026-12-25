@@ -878,14 +878,19 @@ const wished = (of: Of) =>
 export type CatalogSystem = {
   name: string;
   title: string;
+  // what kind of system it is and one line of what agents do there, when the installation says
+  category?: string;
+  about?: string;
   stopped?: boolean;
   stopped_reason?: string;
+  // the functions the server shows are of the system too
+  all_tools?: boolean;
   taken?: boolean;
   addresses: string[];
   own_address?: boolean;
   hint?: string;
   fields: { name: string; label?: string; secret: boolean }[];
-  functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean; listed?: boolean; words?: string }[];
+  functions: { name: string; title: string; effect: "read" | "change"; allowed: boolean; reason?: string; listed?: boolean; words?: string }[];
 };
 export const catalogSystems = () => api<{ items: CatalogSystem[] }>("GET", "/systems");
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);

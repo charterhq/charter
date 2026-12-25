@@ -1,0 +1,484 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ChevronDown, ChevronLeft, Ellipsis, Lock, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
+import { Button } from "../arc/button/button";
+import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
+import EmptyState from "../arc/empty-state/empty-state";
+import SegmentedControl from "../arc/segmented-control/segmented-control";
+import { useToastStack } from "../arc/toast-stack/toast-stack";
+import { AddKeyDialog, agentTitle, DeleteKeyDialog, keyWord, RenameKeyDialog, ReplaceKeyDialog, useSay } from "../agents/keys";
+import { FunctionName, linkActionsOf, SystemDialog, systemActionsOf, Systems } from "../agents/Systems";
+import { Collapse } from "../blocks/Collapse";
+import { SearchField } from "./SearchField";
+import { Whole } from "./Whole";
+import { formatDateTime, useT } from "@/i18n";
+import { agentSystem, catalogSystems, mySystems, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
+import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
+import { openAgent, openDraft, openSettings } from "@/lib/nav";
+import { setParams, useSearch } from "@/lib/url";
+import { cn } from "@/lib/utils";
+
+// what was shown last: a return draws it at once, the core replaces it quietly
+let shownSystems: CatalogSystem[] | undefined;
+const readSystems = () => catalogSystems().then((r) => (shownSystems = r.items));
+// the keys links are read with (028), a session of a token has none
+let shownLinks: SystemItem[] | undefined;
+const readLinks = () =>
+  mySystems().then(
+    (r) => (shownLinks = r.items),
+    () => (shownLinks ??= []),
+  );
+
+// Row is a system as the person has it: from the catalogue, or left of it by a key.
+type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: SystemItem };
+const linkBroken = (r: Row) => r.link?.state === "refused";
+const broken = (r: Row) => r.keys.some((k) => !works(k)) || linkBroken(r);
+const mine = (r: Row) => r.keys.length > 0 || (!!r.link && r.link.state !== "no_access");
+const rank = (r: Row) => (broken(r) ? 0 : r.keys.some(needsLook) ? 1 : 2);
+
+// Integrations are the systems agents work in (037): a list to find one in, and a page for each with the keys of the
+// person and what agents can do there.
+export default function Integrations() {
+  const t = useT();
+  const u = t.keys;
+  const keys = useKeys();
+  const open = useSearch().get("system");
+  const [systems, setSystems] = useState(shownSystems);
+  const [links, setLinks] = useState(shownLinks);
+  const [failed, setFailed] = useState(false);
+  const load = useCallback(async () => {
+    setFailed(false);
+    try {
+      const [s, l] = await Promise.all([readSystems(), readLinks(), loadKeys()]);
+      setSystems(s);
+      setLinks(l);
+    } catch {
+      setFailed(true);
+    }
+  }, []);
+  useEffect(() => void load(), [load]);
+  if (!systems || !keys || !links) return <Whole failed={failed} onRetry={load} />;
+
+  const linkOf = (name: string) => links.find((l) => l.name === name);
+  const rows: Row[] = systems.map((s) => ({ name: s.name, title: s.title, system: s, keys: keys.items.filter((k) => k.system === s.name), link: linkOf(s.name) }));
+  // a key of a system that is gone stays seen
+  for (const k of keys.items) {
+    if (systems.some((s) => s.name === k.system)) continue;
+    const row = rows.find((r) => r.name === k.system);
+    if (row) row.keys.push(k);
+    else rows.push({ name: k.system, title: k.title, keys: [k] });
+  }
+  const row = rows.find((r) => r.name === open);
+  return (
+    // each page starts at its top
+    <main key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+      <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
+        {row ? (
+          <SystemPage row={row} all={keys.items} onLinks={() => void readLinks().then(setLinks)} />
+        ) : (
+          <>
+            <h1 className="text-title font-semibold tracking-tight">{u.title}</h1>
+            <p className="mt-1 max-w-3xl text-item text-muted-foreground">{u.intro}</p>
+            {rows.length === 0 ? (
+              <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
+                <EmptyState title={u.noSystems} description={u.noSystemsText} />
+              </div>
+            ) : (
+              <Catalogue rows={rows} />
+            )}
+            {keys.own.length > 0 && (
+              <section className="mt-8">
+                <h2 className="text-body font-semibold">{u.ownTitle}</h2>
+                <p className="mt-0.5 text-ui text-muted-foreground">{u.ownText}</p>
+                <ul className="mt-3 divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
+                  {keys.own.map((k) => (
+                    <li key={`${k.system} ${k.agent ?? k.object}`} className="flex min-h-12 flex-wrap items-center gap-x-3 gap-y-1 px-4 py-2.5 text-ui">
+                      <span className="text-item font-medium">{k.system}</span>
+                      <AgentLink a={k} />
+                      <span className={cn("ml-auto", k.state === "ok" ? "text-muted-foreground" : "text-destructive")}>{u.state[k.state]}</span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </main>
+  );
+}
+
+type Show = "all" | "used" | "free";
+// what is looked for stays while the person opens a system and comes back
+const looked: { word: string; show: Show; category?: string } = { word: "", show: "all" };
+
+function Catalogue({ rows }: { rows: Row[] }) {
+  const u = useT().keys;
+  const [, redraw] = useState(0);
+  const look = (next: Partial<typeof looked>) => {
+    Object.assign(looked, next);
+    redraw((n) => n + 1);
+  };
+  const word = looked.word.trim().toLowerCase();
+  const kind = (c: string) => u.categories[c] ?? c;
+  const found = rows.filter((r) => {
+    const text = `${r.name} ${r.title} ${r.system?.about ?? ""} ${r.system?.category ? kind(r.system.category) : ""}`.toLowerCase();
+    return word.split(/\s+/).every((w) => text.includes(w)) && (looked.show === "all" || mine(r) === (looked.show === "used"));
+  });
+  const categories = [...new Set(rows.flatMap((r) => r.system?.category ?? []))].sort((a, b) => kind(a).localeCompare(kind(b)));
+  const category = categories.includes(looked.category ?? "") ? looked.category : undefined;
+  const list = found.filter((r) => !category || r.system?.category === category).sort((a, b) => rank(a) - rank(b));
+  const groups: [string, Row[]][] = [
+    [u.used, list.filter(mine)],
+    [u.free, list.filter((r) => !mine(r))],
+  ];
+  return (
+    <>
+      <div className="mt-5 flex flex-wrap items-center gap-3">
+        <SearchField label={u.find} value={looked.word} onValue={(word) => look({ word })} className="min-w-0 flex-1 basis-60" />
+        <SegmentedControl
+          label={u.filter}
+          value={looked.show}
+          onValueChange={(v) => look({ show: v as Show })}
+          options={[
+            { value: "all", label: u.all },
+            { value: "used", label: u.used },
+            { value: "free", label: u.free },
+          ]}
+        />
+      </div>
+      {categories.length > 1 && (
+        <div className="mt-3 flex flex-wrap gap-1.5">
+          {[undefined, ...categories].map((c) => (
+            <button
+              key={c ?? ""}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => look({ category: c })}
+              className={cn(
+                "rounded-full border px-3 py-1 text-ui transition-colors",
+                category === c ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:border-border-strong hover:text-foreground",
+              )}
+            >
+              {c ? kind(c) : u.anyCategory} <span className="tabular-nums opacity-70">{found.filter((r) => !c || r.system?.category === c).length}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!list.length && (
+        <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
+          <EmptyState title={u.noneFound} description={u.noneFoundText} />
+        </div>
+      )}
+      {groups.map(
+        ([title, own]) =>
+          own.length > 0 && (
+            <section key={title} className="mt-6">
+              <h2 className="text-body font-semibold">{title}</h2>
+              <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+                {own.map((r) => (
+                  <Card key={r.name} r={r} />
+                ))}
+              </ul>
+            </section>
+          ),
+      )}
+    </>
+  );
+}
+
+function Card({ r }: { r: Row }) {
+  const u = useT().keys;
+  return (
+    <li className="min-w-0">
+      <button
+        type="button"
+        onClick={() => openSettings("integrations", r.name)}
+        className="flex h-full w-full flex-col rounded-xl border bg-card px-4 py-3.5 text-left shadow-panel transition-colors hover:border-border-strong"
+      >
+        <span className="flex w-full items-center gap-3">
+          <Tile name={r.name} title={r.title} />
+          <span className="min-w-0 flex-1 truncate text-item font-medium">{r.title}</span>
+        </span>
+        {r.system?.about && <span className="mt-2.5 line-clamp-2 text-ui text-muted-foreground">{r.system.about}</span>}
+        <span className="mt-auto pt-2.5 text-small">
+          <State r={r} u={u} />
+        </span>
+      </button>
+    </li>
+  );
+}
+
+function State({ r, u }: { r: Row; u: ReturnType<typeof useT>["keys"] }) {
+  const agents = new Set(r.keys.flatMap((k) => k.agents.map((a) => a.agent ?? a.object))).size;
+  if (r.system?.stopped) return <span className="text-warning">{u.stopped(r.system.stopped_reason ?? "")}</span>;
+  const bad = r.keys.find((k) => !works(k));
+  if (bad) return <span className="text-destructive">{keyWord(bad, u)}</span>;
+  if (linkBroken(r)) return <span className="text-destructive">{u.linkBroken}</span>;
+  if (r.keys.some(needsLook)) return <span className="text-warning">{u.waits}</span>;
+  if (r.keys.length) return <span className="text-success">{`${u.state.ok} · ${agents ? u.agentsN(agents) : u.unused}`}</span>;
+  if (r.system?.taken) return <span className="text-muted-foreground">{u.taken}</span>;
+  return <span className="text-muted-foreground">{u.needsKey}</span>;
+}
+
+// Tile stands for the system until it has a picture: its letter in a tone that stays with its name.
+const TONES = ["bg-tone-sky", "bg-tone-violet", "bg-tone-teal", "bg-tone-amber", "bg-tone-rose", "bg-tone-orchid"];
+const Tile = ({ name, title }: { name: string; title: string }) => (
+  <span aria-hidden className={cn("grid size-9 shrink-0 place-items-center rounded-lg text-item font-semibold text-background", TONES[[...name].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 9973, 7) % TONES.length])}>
+    {title.slice(0, 1).toUpperCase()}
+  </span>
+);
+
+// SystemPage is one system: the keys of the person with their agents, and what agents can do there.
+function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () => void }) {
+  const t = useT();
+  const u = t.keys;
+  const say = useSay();
+  const { toast } = useToastStack();
+  const { system, keys, link } = row;
+  const [adding, setAdding] = useState(false);
+  const [replacing, setReplacing] = useState<Key>();
+  const [renaming, setRenaming] = useState<Key>();
+  const [deleting, setDeleting] = useState<Key>();
+  const [checking, setChecking] = useState<string>();
+  const [asked, setAsked] = useState<{ of: Of; item: SystemItem }>();
+  const refresh = useCallback(() => void loadKeys().catch(() => undefined), []);
+  const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
+  const linkActions = useMemo(() => linkActionsOf(onLinks), []); // eslint-disable-line react-hooks/exhaustive-deps
+  // a stopped system takes no key and answers no check
+  const takes = !!system && !system.stopped && !system.taken;
+  const check = async (k: Key) => {
+    setChecking(k.id);
+    try {
+      const r = await checkKey(k.id);
+      toast(works(r) ? { type: "success", title: u.checkedOk } : { type: "error", title: keyWord(r, u) });
+    } catch (e) {
+      toast({ type: "error", title: say(e) });
+    } finally {
+      setChecking(undefined);
+      refresh();
+    }
+  };
+  const confirm = async (k: Key, a: KeyAgent) => {
+    const of: Of = a.agent ? { agent: a.agent } : { agent: "draft", object: a.object };
+    try {
+      setAsked({ of, item: await agentSystem(of, k.system) });
+    } catch (e) {
+      toast({ type: "error", title: say(e) });
+    }
+  };
+  const note = !system ? u.gone : system.stopped ? u.stopped(system.stopped_reason ?? "") : system.taken ? u.taken : undefined;
+  return (
+    <>
+      <button type="button" onClick={() => setParams({ system: null }, true)} className="-ml-1 mb-4 flex items-center gap-1 rounded-md text-ui text-muted-foreground hover:text-foreground">
+        <ChevronLeft size={15} aria-hidden /> {u.back}
+      </button>
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
+        <Tile name={row.name} title={row.title} />
+        <div className="min-w-0 flex-1 basis-60">
+          <h1 className="text-title font-semibold tracking-tight">{row.title}</h1>
+          <p className="text-ui text-muted-foreground">{[system?.category && (u.categories[system.category] ?? system.category), system?.about].filter(Boolean).join(" · ")}</p>
+        </div>
+      </div>
+      {note && <p className="mt-4 text-ui text-warning [overflow-wrap:anywhere]">{note}</p>}
+
+      <section className="mt-6">
+        <div className="flex min-h-9 items-center gap-3">
+          <h2 className="flex-1 text-body font-semibold">{u.myKeys}</h2>
+          {takes && (
+            <Button size="sm" variant={keys.length ? "secondary" : "primary"} onClick={() => setAdding(true)}>
+              <Plus size={14} aria-hidden /> {u.add}
+            </Button>
+          )}
+        </div>
+        <ul className="mt-2 divide-y overflow-hidden rounded-xl border bg-card shadow-panel">
+          {keys.map((k) => (
+            <KeyRow
+              key={k.id}
+              k={k}
+              busy={checking === k.id}
+              onReplace={takes ? () => setReplacing(k) : undefined}
+              onCheck={system && !system.stopped && k.state !== "revoked" && !k.address_gone ? () => void check(k) : undefined}
+              onRename={() => setRenaming(k)}
+              onDelete={() => setDeleting(k)}
+              onConfirm={(a) => void confirm(k, a)}
+            />
+          ))}
+          {!keys.length && <li className="px-4 py-4 text-ui text-muted-foreground">{u.noKey}</li>}
+        </ul>
+      </section>
+
+      {link && (
+        <section className="mt-8">
+          <h2 className="text-body font-semibold">{t.links.title}</h2>
+          <p className="mt-0.5 text-ui text-muted-foreground">{t.links.intro}</p>
+          <div className="mt-3 overflow-hidden rounded-xl border bg-card shadow-panel">
+            <Systems bare links items={[link]} actions={linkActions} />
+          </div>
+        </section>
+      )}
+
+      {system && <Tools system={system} />}
+
+      <AddKeyDialog system={adding ? row.name : undefined} form={system} keys={all} onClose={() => setAdding(false)} onDone={() => (setAdding(false), refresh())} />
+      <ReplaceKeyDialog k={replacing} form={system} onClose={() => setReplacing(undefined)} onDone={() => (setReplacing(undefined), refresh())} />
+      <RenameKeyDialog k={renaming} onClose={() => setRenaming(undefined)} onDone={() => (setRenaming(undefined), refresh())} />
+      <DeleteKeyDialog k={deleting} keys={all} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), refresh())} />
+      <SystemDialog item={asked?.item} actions={actions} onClose={() => setAsked(undefined)} />
+    </>
+  );
+}
+
+// a longer list is looked through by a word and opens by a press
+const MANY = 8;
+
+// Tools are what agents can do in the system: reading is apart from changing, and what is closed says why.
+function Tools({ system }: { system: CatalogSystem }) {
+  const t = useT();
+  const u = t.keys;
+  const [word, setWord] = useState("");
+  const asked = word.trim().toLowerCase().replace(/_/g, " ");
+  const found = system.functions.filter((f) => {
+    const text = `${f.name} ${f.title} ${f.words ?? ""}`.toLowerCase().replace(/_/g, " ");
+    return asked.split(/\s+/).every((w) => text.includes(w));
+  });
+  return (
+    <section className="mt-8">
+      <div className="flex flex-wrap items-end gap-3">
+        <div className="min-w-0 flex-1 basis-72">
+          <h2 className="text-body font-semibold">{u.can}</h2>
+          <p className="mt-0.5 text-ui text-muted-foreground">
+            {u.canText}
+            {system.all_tools && !system.functions.some((f) => f.listed) && ` ${u.canLearn}`}
+          </p>
+        </div>
+        {system.functions.length > MANY && <SearchField label={u.findTool} value={word} onValue={setWord} className="w-full sm:w-64" />}
+      </div>
+      {(["read", "change"] as const).map((effect) => (
+        <ToolList key={effect} title={effect === "read" ? t.systems.reads : t.systems.changes} items={found.filter((f) => f.effect === effect)} whole={asked !== ""} />
+      ))}
+      {!found.length && <p className="mt-4 text-ui text-muted-foreground">{t.systems.noneFound}</p>}
+    </section>
+  );
+}
+
+function ToolList({ title, items, whole }: { title: string; items: CatalogSystem["functions"]; whole: boolean }) {
+  const t = useT();
+  const [all, setAll] = useState(false);
+  if (!items.length) return null;
+  const shown = all || whole ? items : items.slice(0, MANY);
+  return (
+    <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-panel">
+      <h3 className="border-b px-4 py-2 text-small text-faint">
+        {title} <span className="tabular-nums">{items.length}</span>
+      </h3>
+      <ul className="divide-y">
+        {shown.map((f) => (
+          <li key={f.name} className={cn("flex items-start gap-3 px-4 py-2.5 text-ui", !f.allowed && "text-muted-foreground")}>
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+              <FunctionName f={f} />
+              {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
+              {!f.allowed && f.reason && <span className="block text-small">{t.systems.why[f.reason] ?? f.reason}</span>}
+            </span>
+            {!f.allowed && (
+              <span className="flex shrink-0 items-center gap-1.5 text-small">
+                <Lock size={13} aria-hidden /> {t.systems.closed}
+              </span>
+            )}
+          </li>
+        ))}
+      </ul>
+      {shown.length < items.length && (
+        <button type="button" onClick={() => setAll(true)} className="w-full border-t px-4 py-2.5 text-left text-ui text-muted-foreground hover:text-foreground">
+          {t.keys.showAll(items.length)}
+        </button>
+      )}
+    </div>
+  );
+}
+
+function AgentLink({ a }: { a: { agent?: string; object?: string; title?: string } }) {
+  const u = useT().keys;
+  return (
+    <button
+      type="button"
+      onClick={() => (a.agent ? openAgent(a.agent, "settings") : a.object && openDraft(a.object))}
+      className="min-w-0 max-w-full truncate rounded-full border bg-card px-2.5 py-0.5 text-small text-muted-foreground transition-colors hover:border-border-strong hover:text-foreground"
+    >
+      {agentTitle(a as KeyAgent, u.draft)}
+    </button>
+  );
+}
+
+// KeyRow is a key: its name, whose account it is and the agents with it. What is broken has its way out in sight, the
+// rest is in the menu; what each agent may do opens under the row.
+function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?: () => void; onRename: () => void; onDelete: () => void; onConfirm: (a: KeyAgent) => void }) {
+  const { k } = props;
+  const u = useT().keys;
+  const ok = works(k);
+  const held = k.agents.filter((a) => a.held_reason);
+  // what waits for the person is open until they close it
+  const [asked, setOpen] = useState<boolean>();
+  const open = asked ?? held.length > 0;
+  const facts = [k.acts_as, k.address?.replace(/^https?:\/\//, ""), k.checked_at && u.checked(formatDateTime(k.checked_at))].filter(Boolean).join(" · ");
+  return (
+    <li>
+      <div className="flex items-center gap-2 py-2.5 pl-4 pr-3 sm:pl-4">
+        <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
+          <div className="min-w-0 sm:w-56 sm:shrink-0">
+            <p className="truncate text-item font-medium">{k.name}</p>
+            <p className={cn("text-small", ok ? (held.length ? "text-warning" : "text-muted-foreground") : "text-destructive")}>{ok && held.length ? u.waits : keyWord(k, u)}</p>
+          </div>
+          <div className="mt-1.5 flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:mt-0">
+            {k.agents.map((a) => (
+              <AgentLink key={a.agent ?? a.object} a={a} />
+            ))}
+            {!k.agents.length && <span className="text-small text-faint">{u.unused}</span>}
+          </div>
+        </div>
+        {!ok && props.onReplace && (
+          <Button size="sm" onClick={props.onReplace}>
+            {u.replace}
+          </Button>
+        )}
+        <DropdownMenu
+          label={u.more(k.name)}
+          trigger={
+            <Button size="sm" variant="ghost" aria-label={u.more(k.name)} disabled={props.busy}>
+              <Ellipsis size={16} aria-hidden />
+            </Button>
+          }
+          items={[
+            ...(props.onCheck ? [{ label: u.check, icon: <RefreshCw size={14} />, onSelect: props.onCheck }] : []),
+            ...(props.onReplace ? [{ label: u.replace, icon: <RotateCw size={14} />, onSelect: props.onReplace }] : []),
+            { label: u.rename, icon: <Pencil size={14} />, onSelect: props.onRename },
+            { label: u.delete, icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: props.onDelete },
+          ]}
+        />
+        <button type="button" aria-expanded={open} aria-label={k.name} onClick={() => setOpen(!open)} className="shrink-0 rounded-md p-1.5 text-faint hover:text-foreground">
+          <ChevronDown size={15} aria-hidden className={cn("transition-transform duration-200 ease-[cubic-bezier(.22,1,.36,1)]", open && "rotate-180")} />
+        </button>
+      </div>
+      <Collapse open={open}>
+        <div className="space-y-2 pb-3 pl-4 pr-4 text-ui sm:pl-4">
+          <p className="text-small text-muted-foreground [overflow-wrap:anywhere]">{facts}</p>
+          {k.agents.length > 0 && (
+            <ul className="space-y-1.5">
+              {k.agents.map((a) => (
+                <li key={a.agent ?? a.object} className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">
+                    {agentTitle(a, u.draft)} <span className="text-muted-foreground">· {a.held_reason ? u.waits : u.rights(a.reads, a.asks, a.auto)}</span>
+                  </span>
+                  {ok && a.held_reason && (
+                    <Button size="sm" variant="secondary" onClick={() => props.onConfirm(a)}>
+                      {u.confirm}
+                    </Button>
+                  )}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      </Collapse>
+    </li>
+  );
+}

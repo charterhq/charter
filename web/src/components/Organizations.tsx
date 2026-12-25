@@ -69,7 +69,7 @@ export default function Organizations() {
   }
   return (
     <main className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
-      <div className="mx-auto w-full max-w-6xl px-4 py-5 md:px-6 md:py-8">
+      <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
         <div className="flex flex-wrap items-start gap-3">
           <div className="min-w-0 flex-1">
             <h1 className="text-title font-semibold tracking-tight">{o.title}</h1>

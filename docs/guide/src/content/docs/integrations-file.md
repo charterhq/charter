@@ -44,6 +44,8 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | Field | What |
 |---|---|
 | `mcp.url` | the MCP server. `plain_http: true` allows `http://` inside the network of the installation |
+| `category` | what kind of system it is, for the list in **Settings**, **Integrations**. `tasks`, `docs`, `code`, `chat`, `monitoring`, `testing` and `data` are shown in the language of the person, any other word as it is |
+| `about` | one line on what agents do there |
 | `addresses` | where the system is |
 | `auth.fields` | what the person enters |
 | `auth.headers` | the headers it goes in, with `{key}` and `{address}` |
@@ -117,7 +119,7 @@ For a folder or a repository write `list` in place of `read`:
 | `next` | the argument that takes the next page and where its value comes from |
 | `item` | the address of a file, with `{item}` for its path |
 
-The person gives the key once for all their drafts, in the card of the chat or on the screen **Integrations**. The core reads only addresses that person sent, and for a folder only the files in it. This is no connection of an agent, and no agent gets the key.
+The person gives the key once for all their drafts, in the card of the chat or on the page of the system in **Settings**. The core reads only addresses that person sent, and for a folder only the files in it. This is no connection of an agent, and no agent gets the key.
 
 `links_for: [builder]` at the top of the file names the agents that read links. Without it only the builder of the installation does (`CHARTER_BUILDER`). Each read is `link.read` in the audit, without the address.
 

@@ -14,6 +14,7 @@ function go(next: Record<string, string | undefined>) {
 
 export type { AgentTab } from "./palette/parse";
 import type { AgentTab } from "./palette/parse";
+import type { Part } from "./settings";
 
 // openAgent opens the page of an agent, on a tab if one is named.
 export function openAgent(name: string, tab?: AgentTab) {
@@ -68,7 +69,7 @@ export function openJournalWith(f: { error?: boolean; agent?: string; period?: s
   go({ view: "journal", error: f.error ? "true" : undefined, agent: f.agent, period: f.period });
 }
 
-// openAccounts opens the section of accounts (the platform's).
-export function openAccounts() {
-  go({ view: "accounts" });
+// openSettings opens a part of the settings, on one system of the integrations if it is named.
+export function openSettings(part: Part, system?: string) {
+  go({ view: "settings", part, system });
 }

@@ -4,11 +4,10 @@ import { DropdownMenu, type DropdownItem } from "./arc/dropdown-menu/dropdown-me
 import { useT } from "@/i18n";
 import { closeAbout, LINKS, openAbout, openLink, useAboutOpen } from "@/lib/about";
 import { logout } from "@/lib/api";
-import { closeProfile, openProfile, useProfileOpen } from "@/lib/profile-dialog";
+import { openSettings } from "@/lib/nav";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
-const ProfileDialog = lazy(() => import("./ProfileDialog"));
 const AboutDialog = lazy(() => import("./AboutDialog"));
 
 // The signed-in person comes from GET /v1/me.
@@ -38,7 +37,6 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
   const t = useT();
   const user = useUser();
   // The dialog mounts on first open and stays, so it can animate out; the palette opens it too.
-  const settings = useProfileOpen();
   const about = useAboutOpen();
   const button = useRef<HTMLButtonElement>(null);
   const extra = props.extra ?? [];
@@ -50,7 +48,7 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
       label: t.user.profileSettings,
       icon: <Settings size={15} />,
       separatorBefore: extra.length > 0,
-      onSelect: openProfile,
+      onSelect: () => openSettings("profile"),
     },
     {
       key: "commands",
@@ -88,11 +86,6 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
           </button>
         }
       />
-      {settings !== undefined && (
-        <Suspense>
-          <ProfileDialog open={settings} onClose={closeProfile} returnFocus={button} {...props} />
-        </Suspense>
-      )}
       {about !== undefined && (
         <Suspense>
           <AboutDialog open={about} onClose={closeAbout} returnFocus={button} />

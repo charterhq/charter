@@ -18,6 +18,8 @@ func systemsFile(systems string) string {
 
 const tracker = `  - name: tracker
     title: Tracker
+    category: tasks
+    about: Issues of the team
     mcp: {url: "http://mcp-tracker:8000/mcp", plain_http: true, call_timeout: 1m, list_ttl: 1m}
     addresses: ["https://tracker.example.com/"]
     isolated_keys: true
@@ -54,7 +56,7 @@ func TestSystems(t *testing.T) {
 		t.Fatalf("systems: %v %v", systems, err)
 	}
 	s := systems[0]
-	if s.Origin != "http://mcp-tracker:8000" || !slices.Equal(s.Addresses, []string{"https://tracker.example.com"}) || s.CallTimeout.Seconds() != 60 {
+	if s.Origin != "http://mcp-tracker:8000" || !slices.Equal(s.Addresses, []string{"https://tracker.example.com"}) || s.CallTimeout.Seconds() != 60 || s.Category != "tasks" || s.About != "Issues of the team" {
 		t.Fatalf("system: %+v", s)
 	}
 	if ok, why := s.Allowed("delete_issue"); ok || why != "people delete issues" {
@@ -113,6 +115,8 @@ func TestSystemsRefused(t *testing.T) {
 		{"every function", "get_issue:", `"*":`, ".functions.*"},
 		{"target and recipient", "target: issue_key", "target: issue_key, recipient: {arg: to}", ".functions.assign_issue"},
 		{"target not an argument", "target: issue_key,", "target: issue_key, args: {assignee: who},", ".functions.assign_issue.target"},
+		{"category", "category: tasks", "category: " + strings.Repeat("x", 41), ".category"},
+		{"about", "about: Issues of the team", `about: "two\nlines"`, ".about"},
 		{"organization", "    auto: true\n", "    auto: true\n    orgs: [Beta Team]\n", ".orgs[0]"},
 	} {
 		if !strings.Contains(tracker, tc.from) {

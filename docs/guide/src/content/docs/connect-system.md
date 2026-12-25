@@ -113,7 +113,7 @@ The card asks for a key first: one the owner has already, or a new one with a na
 
 ## 4. Look after the keys
 
-A key is entered once and serves any agent of its owner. What an agent may do with it is allowed to each agent apart. **Integrations** in the menu shows the systems, the keys of the person and the agents with each key.
+A key is entered once and serves any agent of its owner. What an agent may do with it is allowed to each agent apart. **Settings**, **Integrations** lists the systems. The page of a system shows the keys of the person, the agents with each key and what agents can do there.
 
 | The person | What happens |
 |---|---|
@@ -125,7 +125,7 @@ A key is entered once and serves any agent of its owner. What an agent may do wi
 
 Any replacement closes the open questions of the agents about their changes. Where the system does not say whose a key is, Charter asks the person.
 
-An administrator sees in the same place whose keys the organization works with, without the keys and their names, and can take one back. A mark in the menu says that a key does not work.
+An administrator sees in **Keys of people** whose keys the organization works with, without the keys and their names, and can take one back. A mark in the menu says that a key does not work.
 
 A system that an agent describes in its own package keeps its key in that agent.
 
