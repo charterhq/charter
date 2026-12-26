@@ -127,6 +127,8 @@ Any replacement closes the open questions of the agents about their changes. Whe
 
 An administrator sees in **Keys of people** whose keys the organization works with, without the keys and their names, and can take one back. A mark in the menu says that a key does not work.
 
+A key that was typed and not kept is in the audit log as `key.rejected`: the system does not take it, or it is of another account. The entry has the account when the system names it, never the key. A person may type 30 keys in an hour.
+
 A system that an agent describes in its own package keeps its key in that agent.
 
 ## What the owner should know

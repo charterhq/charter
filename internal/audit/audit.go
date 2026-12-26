@@ -91,6 +91,9 @@ const (
 	KeyChecked  Action = "key.checked"
 	KeyDeleted  Action = "key.deleted"
 	KeyRevoked  Action = "key.revoked"
+	// KeyRejected is a key a person typed that is not kept: the system does not take it, or it does and is of another
+	// account, or its name is taken.
+	KeyRejected Action = "key.rejected"
 
 	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
 	SystemStop   Action = "system.stopped"
@@ -153,7 +156,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
-	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected,
 	LinkKeySet, LinkKeyChecked, LinkKeyRevoked, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

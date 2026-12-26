@@ -119,7 +119,7 @@ func (s *Systems) linkItem(ctx context.Context, account uuid.UUID, y *integratio
 
 // EnterLinkKey takes the key of a person: proved by a call and only then kept. One the system does not take leaves
 // the key before it as it was.
-func (s *Systems) EnterLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system, address string, values map[string]string) (LinkItem, error) {
+func (s *Systems) EnterLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system, address string, values map[string]string) (_ LinkItem, err error) {
 	y, err := s.linkSystem(ctx, system)
 	if err != nil {
 		return LinkItem{}, err
@@ -137,10 +137,12 @@ func (s *Systems) EnterLinkKey(ctx context.Context, by audit.Actor, account uuid
 	if err != nil {
 		return LinkItem{}, err
 	}
-	proved, err := s.prove(ctx, y, address, values)
+	proved, err := s.typed(ctx, by, account, y, address, values)
 	if err != nil {
 		return LinkItem{}, err
 	}
+	saved := false
+	defer s.kept(ctx, by, y, address, proved, &saved, &err)
 	names := make([]string, 0, len(secrets))
 	for n := range secrets {
 		names = append(names, n)
@@ -176,6 +178,7 @@ func (s *Systems) EnterLinkKey(ctx context.Context, by audit.Actor, account uuid
 	if err != nil {
 		return LinkItem{}, err
 	}
+	saved = true
 	s.synced(ctx)
 	return s.linkItem(ctx, account, y)
 }

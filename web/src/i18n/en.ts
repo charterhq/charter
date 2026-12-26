@@ -1057,6 +1057,7 @@ export const en = {
     agree: "Allow",
     cancel: "Cancel",
     error: {
+      too_many_tries: "You typed too many keys in an hour. Try again later.",
       name_taken: "You have a key with this name already.",
       key_unknown: "This key is gone. Look again.",
       key_unfit: "This key does not fit here: choose another.",

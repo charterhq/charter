@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"sort"
+	"strconv"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
@@ -168,6 +169,9 @@ func (s *Server) previewAccess(w http.ResponseWriter, r *http.Request) {
 func (s *Server) accessErr(w http.ResponseWriter, err error) {
 	var e *accesses.Error
 	if errors.As(err, &e) {
+		if e.RetryAfter > 0 {
+			w.Header().Set("Retry-After", strconv.Itoa(int(e.RetryAfter.Seconds())))
+		}
 		if e.Data != nil {
 			out := map[string]any{"code": e.Code, "error": e.Msg}
 			for k, v := range e.Data {

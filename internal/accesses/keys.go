@@ -201,7 +201,7 @@ type entered struct {
 }
 
 // enter looks at the fields of a key and proves it at the system; nothing is written.
-func (s *Systems) enter(ctx context.Context, y *integration.System, address string, values map[string]string) (*entered, error) {
+func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, address string, values map[string]string) (*entered, error) {
 	if s.Values == nil {
 		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
@@ -213,7 +213,7 @@ func (s *Systems) enter(ctx context.Context, y *integration.System, address stri
 	if err != nil {
 		return nil, err
 	}
-	p, err := s.prove(ctx, y, address, values)
+	p, err := s.typed(ctx, by, person, y, address, values)
 	if err != nil {
 		return nil, err
 	}
@@ -300,7 +300,7 @@ func (s *Systems) catalogued(name string) bool {
 
 // Connect lets an agent work with a key of its owner: one they have, or a new one. What the agent may do is agreed to
 // after that, for each agent apart.
-func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, g Given) (SystemItem, error) {
+func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, g Given) (_ SystemItem, err error) {
 	y, err := s.system(ctx, t)
 	if err != nil {
 		return SystemItem{}, err
@@ -332,9 +332,11 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 			p.actsAs = had.actsAs
 		}
 		e = &entered{address: had.address, proved: p}
-	} else if e, err = s.enter(ctx, y, g.Address, g.Values); err != nil {
+	} else if e, err = s.enter(ctx, by, t.Owner, y, g.Address, g.Values); err != nil {
 		return SystemItem{}, err
 	}
+	saved := had != nil // a key they have is no new one
+	defer s.kept(ctx, by, y, e.address, e.proved, &saved, &err)
 	y = s.shown(ctx, y, e.proved.defs)
 	tx, err := s.begin(ctx, t, func(tx pgx.Tx) error { return stillMember(ctx, tx, t.Owner) })
 	if err != nil {
@@ -397,6 +399,7 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	if err := s.commit(ctx, tx, by, audit.AccessSet, t, details); err != nil {
 		return SystemItem{}, err
 	}
+	saved = true
 	return s.Item(ctx, t)
 }
 
@@ -535,15 +538,17 @@ func anyAgreed(agents []KeyAgent) bool {
 }
 
 // AddKey keeps a new key of the person; no agent works with it yet.
-func (s *Systems) AddKey(ctx context.Context, by audit.Actor, owner uuid.UUID, system string, g Given) (KeyItem, error) {
+func (s *Systems) AddKey(ctx context.Context, by audit.Actor, owner uuid.UUID, system string, g Given) (_ KeyItem, err error) {
 	y, err := s.catalogue(ctx, system)
 	if err != nil {
 		return KeyItem{}, err
 	}
-	e, err := s.enter(ctx, y, g.Address, g.Values)
+	e, err := s.enter(ctx, by, owner, y, g.Address, g.Values)
 	if err != nil {
 		return KeyItem{}, err
 	}
+	saved := false
+	defer s.kept(ctx, by, y, e.address, e.proved, &saved, &err)
 	s.shown(ctx, y, e.proved.defs)
 	tx, err := s.beginKeys(ctx, owner)
 	if err != nil {
@@ -560,6 +565,7 @@ func (s *Systems) AddKey(ctx context.Context, by audit.Actor, owner uuid.UUID, s
 	if err := s.commitKeys(ctx, tx); err != nil {
 		return KeyItem{}, err
 	}
+	saved = true
 	return s.KeyItem(ctx, owner, k.id)
 }
 
@@ -689,7 +695,7 @@ func markKey(ctx context.Context, tx pgx.Tx, id uuid.UUID, values, state, reason
 
 // ReplaceKey puts another value into a key, for all its agents at once. The connections it touched are returned: the
 // open questions about their changes are to be closed.
-func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid.UUID, g Given) (KeyItem, []string, error) {
+func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid.UUID, g Given) (_ KeyItem, _ []string, err error) {
 	k, err := s.key(ctx, s.Pool, owner, id, false)
 	if err != nil {
 		return KeyItem{}, nil, err
@@ -701,10 +707,12 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	if g.Address == "" && y.AddressAllowed(s.Live().Owners, k.address) {
 		g.Address = k.address
 	}
-	e, err := s.enter(ctx, y, g.Address, g.Values)
+	e, err := s.enter(ctx, by, owner, y, g.Address, g.Values)
 	if err != nil {
 		return KeyItem{}, nil, err
 	}
+	saved := false
+	defer s.kept(ctx, by, y, e.address, e.proved, &saved, &err)
 	s.shown(ctx, y, e.proved.defs)
 	tx, err := s.beginKeys(ctx, owner)
 	if err != nil {
@@ -751,6 +759,7 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	if err := s.commitKeys(ctx, tx); err != nil {
 		return KeyItem{}, nil, err
 	}
+	saved = true
 	it, err := s.KeyItem(ctx, owner, id)
 	return it, touched, err
 }

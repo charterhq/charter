@@ -446,22 +446,23 @@ func (s *Systems) addressOf(ctx context.Context, y *integration.System, address 
 }
 
 // enterOwn takes the key of a system the package of the agent describes. Nothing of a key that does not work is kept.
-func (s *Systems) enterOwn(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, y *integration.System, address string, values map[string]string) (SystemItem, error) {
+func (s *Systems) enterOwn(ctx context.Context, by audit.Actor, byAccount uuid.UUID, t SystemTarget, y *integration.System, address string, values map[string]string) (_ SystemItem, err error) {
 	if s.Values == nil {
 		return SystemItem{}, refuse(http.StatusConflict, "backend_disabled", "%s", secret.ErrBackendOff.Error())
 	}
-	address, err := s.addressOf(ctx, y, address)
-	if err != nil {
+	if address, err = s.addressOf(ctx, y, address); err != nil {
 		return SystemItem{}, err
 	}
 	secrets, plain, err := systemFields(y, values)
 	if err != nil {
 		return SystemItem{}, err
 	}
-	proved, err := s.prove(ctx, y, address, values)
+	proved, err := s.typed(ctx, by, t.Owner, y, address, values)
 	if err != nil {
 		return SystemItem{}, err
 	}
+	saved := false
+	defer s.kept(ctx, by, y, address, proved, &saved, &err)
 	y = s.shown(ctx, y, proved.defs)
 	tx, err := s.begin(ctx, t, func(tx pgx.Tx) error { return stillMember(ctx, tx, t.Owner) })
 	if err != nil {
@@ -531,6 +532,7 @@ func (s *Systems) enterOwn(ctx context.Context, by audit.Actor, byAccount uuid.U
 	if err := s.commit(ctx, tx, by, audit.AccessSet, t, map[string]any{"address": address, "acts_as": proved.actsAs}); err != nil {
 		return SystemItem{}, err
 	}
+	saved = true
 	return s.Item(ctx, t)
 }
 

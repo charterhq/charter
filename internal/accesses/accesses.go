@@ -37,6 +37,8 @@ type Error struct {
 	Detail string
 	// Data are facts for the one who has to choose, beside the code in the answer.
 	Data map[string]any
+	// RetryAfter is when the same may be asked again.
+	RetryAfter time.Duration
 }
 
 func (e *Error) Error() string { return e.Msg }

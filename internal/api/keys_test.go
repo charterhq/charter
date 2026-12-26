@@ -4,8 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
@@ -299,6 +301,88 @@ func TestKeyAudit(t *testing.T) {
 	}
 	if got := e.one(t, `SELECT target FROM audit_log WHERE action = 'key.revoked'`); got != "key:"+left {
 		t.Errorf("key.revoked: %s", got)
+	}
+}
+
+// A key that is not kept leaves a trace too: else one could learn whose a key is and nobody would know.
+func TestRejectedKeyAudit(t *testing.T) {
+	e := newKeysEnv(t)
+	at := "/v1/me/keys/" + e.key
+	said := func(v string) map[string]any {
+		return map[string]any{"system": "tracker", "name": "Mine", "fields": map[string]string{"key": v}}
+	}
+	n := 0
+	for _, c := range []struct {
+		method, path string
+		body         any
+		code         int
+		want         []string
+	}{
+		{"PUT", at, key("MARK-of-no-system-0123"), 422, []string{`"outcome": "not_accepted"`}},
+		{"PUT", at, key(borisKey), 409, []string{`"outcome": "account_changed"`, `"acts_as": "boris"`}},
+		{"POST", "/v1/me/keys", said(borisKey), 409, []string{`"outcome": "name_taken"`, `"acts_as": "boris"`}},
+		{"PUT", "/v1/agents/sorter/systems/tracker", key(borisKey), 409, []string{`"outcome": "account_changed"`, `"acts_as": "boris"`}},
+	} {
+		if code, raw := e.call(t, c.method, c.path, "alice", c.body); code != c.code {
+			t.Fatalf("%s %s: %d %s", c.method, c.path, code, raw)
+		}
+		n++
+		got := e.one(t, `SELECT count(*) || ' ' || (array_agg(target || ' ' || (actor_account = $1) || ' ' || details::text ORDER BY at DESC, id DESC))[1] FROM audit_log WHERE action = 'key.rejected'`, e.alice)
+		for _, w := range append(c.want, strconv.Itoa(n)+" system:tracker true ") {
+			if !strings.Contains(got, w) {
+				t.Errorf("%s %s: no %q in %s", c.method, c.path, w, got)
+			}
+		}
+		if strings.Contains(got, "MARK") || strings.Contains(got, borisKey) {
+			t.Errorf("the key is in the log: %s", got)
+		}
+	}
+	e.both(t, "nothing was kept", "anna", "anna")
+	// one that is kept, and one that is chosen, are no rejected ones
+	if code, raw := e.call(t, "PUT", at, "alice", key(annaKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if got := e.one(t, `SELECT count(*)::text FROM audit_log WHERE action = 'key.rejected'`); got != strconv.Itoa(n) {
+		t.Errorf("%s rejected keys, want %d", got, n)
+	}
+}
+
+// A person types so many keys in an hour and no more: the system is not asked about the rest, and it stops nobody else.
+func TestKeyTries(t *testing.T) {
+	e := newKeysEnv(t)
+	try := func(who string) (int, string) {
+		return e.call(t, "POST", "/v1/me/keys", who, map[string]any{"system": "tracker", "fields": map[string]string{"key": "MARK-of-no-system-0123"}})
+	}
+	// one was typed to make the environment
+	var wg sync.WaitGroup
+	var refused atomic.Int32
+	for range 32 {
+		wg.Go(func() {
+			if code, _ := try("alice"); code == http.StatusTooManyRequests {
+				refused.Add(1)
+			}
+		})
+	}
+	wg.Wait()
+	if n := refused.Load(); n != 3 {
+		t.Errorf("%d of 32 refused, want 3", n)
+	}
+	asked := e.srv.Count("list_projects")
+	if code, raw := try("alice"); code != http.StatusTooManyRequests || !strings.Contains(raw, "too_many_tries") || e.srv.Count("list_projects") != asked {
+		t.Errorf("after the hour is full: %d %s", code, raw)
+	}
+	if code, raw := try("bob"); code != http.StatusUnprocessableEntity {
+		t.Errorf("another person: %d %s", code, raw)
+	}
+	// a kept key is checked and chosen as before
+	if code, raw := e.call(t, "POST", "/v1/me/keys/"+e.key+"/check", "alice", nil); code != 200 {
+		t.Errorf("the check of a kept key: %d %s", code, raw)
+	}
+	if _, err := e.pool.Exec(tenant.System(tenant.Background(), tenant.Work), `UPDATE integration_access_requests SET minute = minute - interval '62 minutes'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := try("alice"); code != http.StatusUnprocessableEntity {
+		t.Errorf("an hour later: %d %s", code, raw)
 	}
 }
 
