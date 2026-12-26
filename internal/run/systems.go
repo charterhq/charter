@@ -59,6 +59,24 @@ type SystemFunctionState struct {
 // SystemConnections tells the states of connections to systems; internal/accesses implements it.
 type SystemConnections interface {
 	State(ctx context.Context, use SystemUse) (SystemState, error)
+	// SavedKeys are the keys the person has for a system of the catalog and may choose in the card.
+	SavedKeys(ctx context.Context, owner uuid.UUID, system string) ([]SavedKey, error)
+}
+
+// SavedKey is a key of the person a model talks with, for the model to name it: never its value, its id or its address.
+type SavedKey struct {
+	Name   string `json:"name"`
+	ActsAs string `json:"acts_as,omitempty"`
+	// State is ok or refused.
+	State string `json:"state"`
+	// Agents are the published ones that work with it.
+	Agents []SavedKeyAgent `json:"agents,omitempty"`
+}
+
+// SavedKeyAgent is an agent with a key; Changes: it may change something there.
+type SavedKeyAgent struct {
+	Name    string `json:"name"`
+	Changes bool   `json:"changes"`
 }
 
 // SetSystems turns the connections to systems on.

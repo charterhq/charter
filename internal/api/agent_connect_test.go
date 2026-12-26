@@ -272,6 +272,10 @@ func TestConnectAskedByModel(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{}`, `{}`}, ToolCalls: [][]stub.ToolCall{{{Tool: run.ConnectTool, Args: args}}, {{Tool: run.ConnectTool, Args: args}}}}
 	e, id := connectEnvWith(t, nil, model)
 	ctx := tenant.Background()
+	// the owner has a key: the model may name it, and hears nothing else of it
+	if code, raw := rawCall(t, e.env, "POST", "/v1/me/keys", "alice", map[string]any{"system": "tracker", "name": "Service", "fields": map[string]string{"key": annaKey}}); code != 200 {
+		t.Fatalf("a key: %d %s", code, raw)
+	}
 	for _, who := range []struct {
 		name    string
 		account uuid.UUID
@@ -288,6 +292,9 @@ func TestConnectAskedByModel(t *testing.T) {
 		soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, said) == "done" })
 		if n := len(model.ToolResults); n == 0 || !strings.Contains(model.ToolResults[n-1][0], who.want) {
 			t.Errorf("%s: %v", who.name, model.ToolResults)
+		}
+		if told := strings.Contains(model.ToolResults[len(model.ToolResults)-1][0], `"keys":[{"name":"Service","acts_as":"anna","state":"ok"}]`); told != (who.name == "alice") {
+			t.Errorf("%s is told of the keys: %v, %v", who.name, told, model.ToolResults)
 		}
 	}
 	if d := e.draftOf(t, id); len(d.Files) != 0 || e.one(t, `SELECT count(*)::text FROM system_connections`) != "0" {

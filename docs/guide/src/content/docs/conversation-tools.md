@@ -54,7 +54,7 @@ A page has a `text`. A folder has `items` and `item_url`. The states a case may 
 | `kind: system`, `name` and `functions` | a card for a [system](#ask-for-a-system-of-the-installation) of the installation |
 | none | no card: the model gets the states of all connections |
 
-The model learns only the state and how the last events were read. What waits for the owner is also in its input, as `object.connections`: `[{kind, name, state}]`.
+The model learns only the state and how the last events were read. When the card of a system asks its owner for a key, the model is also told which keys they have for it: the name, the account, whether the key works and up to five agents with it, never the key itself. So it can say which one fits; the owner chooses in the card. What waits for the owner is also in its input, as `object.connections`: `[{kind, name, state}]`.
 
 When a person has connected the last system and access one answer asked for, the agent gets its turn by itself, on behalf of that person. Its message is `[Charter: connected: tracker, chat. …]`, with the words for the model to go on, and a part `{type: data, name: connected}`, once for an answer. Nothing begins when:
 

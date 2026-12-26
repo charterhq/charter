@@ -1178,6 +1178,37 @@ func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, e
 	return out, nil
 }
 
+// How much of the keys of a person a model is told.
+const (
+	savedKeys      = 20
+	savedKeyAgents = 5
+)
+
+// SavedKeys are the keys the person may choose for an agent, as a model names them (run.SystemConnections). A draft
+// with a key is left out: its title is of its owner.
+func (s *Systems) SavedKeys(ctx context.Context, owner uuid.UUID, system string) ([]run.SavedKey, error) {
+	items, err := s.Keys(ctx, owner, system)
+	if err != nil {
+		return nil, err
+	}
+	var out []run.SavedKey
+	for _, it := range items {
+		if it.State == integration.ConnectionRevoked || it.AddressGone || len(out) == savedKeys {
+			continue
+		}
+		k := run.SavedKey{Name: it.Name, ActsAs: it.ActsAs, State: it.State}
+		for _, a := range it.Agents {
+			if a.Agent != "" {
+				k.Agents = append(k.Agents, run.SavedKeyAgent{Name: a.Agent, Changes: a.Asks+a.Auto > 0})
+			}
+		}
+		sort.Slice(k.Agents, func(i, j int) bool { return k.Agents[i].Name < k.Agents[j].Name })
+		k.Agents = k.Agents[:min(len(k.Agents), savedKeyAgents)]
+		out = append(out, k)
+	}
+	return out, nil
+}
+
 // Schemas are the functions agreed for a connection as the model sees them (tools.Connections).
 func (s *Systems) Schemas(ctx context.Context, id, object string) (map[string]driver.ToolDef, error) {
 	var raw map[string]modelSchema
