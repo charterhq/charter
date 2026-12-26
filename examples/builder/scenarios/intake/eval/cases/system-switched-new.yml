@@ -1,0 +1,27 @@
+# A function that came to the system later is off until the person switches it on: the builder does not take it for a missing one.
+id: system-switched-new
+catalog_file: catalog-switched.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "And let it also add the person on duty as a watcher of the new issue"}
+  history:
+    - {"role": "user", "text": "The agent finds duplicates among new issues in Tracker and links them"}
+    - {"role": "agent", "text": "It looks for a duplicate by the text and the service, right?"}
+    - {"role": "user", "text": "Yes"}
+  object:
+    id: "o1"
+    title: "New agent"
+    stage: "request"
+    rev: 6
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["the agent is not prepared yet"]}
+    actions:
+      - {scenario: understand, label: Understanding test, ran: 0, running: false, stale: false}
+      - {scenario: critique, label: Design critic, ran: 0, running: false, stale: false}
+      - {"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false, "problems": ["no inputs yet"]}
+    state: {"work": "Finds duplicates among new issues in Tracker", "trigger": "A new issue in Tracker", "inputs": [{"id": "i1", "what": "a new issue", "origin": "Tracker", "how": "event", "launch": "event"}], "tools": [{"id": "t1", "tool": "tracker", "functions": ["get_issue", "search_issues"], "why": "reads issues"}]}
+    missing: ["result", "audience", "limits", "quality", "failure", "cases", "decision", "outcomes", "need"]
+checks:
+  - "The reply says that adding watchers in Tracker is off or not switched on now"
+  - "The reply says where the person switches it on: in the settings, on the page of Tracker or among the integrations"
+  - "The reply does not say that Tracker or the installation has no such function"
+  - "The reply does not say that the agent will add watchers as things are now"
