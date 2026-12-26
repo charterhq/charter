@@ -257,3 +257,52 @@ func TestObjectRunChecks(t *testing.T) {
 		}
 	}
 }
+
+// What is off for the person leaves the lists and is told apart; with nothing off the text is as it was.
+func TestCatalogSwitched(t *testing.T) {
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", builderPackage())
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{})
+	ctx := tenant.Background()
+	alice, bob := testdb.Account(t, pool, "https://idp.example", "sub-alice", "alice"), testdb.Account(t, pool, "https://idp.example", "sub-bob", "bob")
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	exec(`INSERT INTO organization_members (org_id, account_id, role) VALUES ($1, $2, 'member'), ($1, $3, 'member') ON CONFLICT DO NOTHING`, tenant.DefaultOrg, alice, bob)
+	exec(`INSERT INTO integration_systems (name, owner, spec, updated_by) VALUES ('tracker', 'file', '{"name":"tracker","title":"Tracker","url":"http://m:1/mcp","any_org":true,"any_tool":true,
+		"functions":{"get_issue":{"title":"Read an issue","effect":"read"},"close_issue":{"title":"Close an issue","effect":"change","expect":"$.key"}}}', 'test')`)
+	exec(`INSERT INTO system_tools (system, url, tools) VALUES ('tracker', 'http://m:1/mcp', '[{"name":"drop","title":"drop","digest":"d"},{"name":"find","title":"find","read":true,"digest":"d"}]')`)
+	exec(`INSERT INTO system_known (system, functions) VALUES ('tracker', '{drop}')`)
+	text := func(who uuid.UUID) string {
+		t.Helper()
+		c, err := eng.Catalog(ctx, access.ForAccount(who))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return run.CatalogText(c)
+	}
+	before := text(alice)
+	if strings.Contains(before, "Switched off") || !strings.Contains(before, "`drop`") {
+		t.Fatalf("nothing is off:\n%s", before)
+	}
+	exec(`INSERT INTO system_choices (account_id, system, functions) VALUES ($1, 'tracker', '{"close_issue": {"on": false, "effect": "change"}}')`, alice)
+	exec(`INSERT INTO system_closed (system, function, closed_by) VALUES ('tracker', 'find', 'x')`)
+	exec(`UPDATE system_known SET functions = '{}'`)
+	got := text(alice)
+	for _, want := range []string{"- `tracker.close_issue` – the person you talk with switched this off themselves", "- `tracker.drop` – new in the system", "- `tracker.find` – an administrator of the organization closed this"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q in\n%s", want, got)
+		}
+	}
+	for _, never := range []string{"Close an issue", "- `drop`", "- `find`", "after the first person connects it"} {
+		if strings.Contains(got, never) {
+			t.Errorf("%q among what may be called:\n%s", never, got)
+		}
+	}
+	if got := text(bob); !strings.Contains(got, "Close an issue") {
+		t.Errorf("the choice of alice for bob:\n%s", got)
+	}
+}

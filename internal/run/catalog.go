@@ -85,6 +85,8 @@ type CatalogFunction struct {
 	// Listed: only the server names the function; Words are its own of it.
 	Listed bool   `json:"listed,omitempty"`
 	Words  string `json:"words,omitempty"`
+	// Off is why it is off for every agent of the person the catalog is for: owner, new, organization.
+	Off string `json:"off,omitempty"`
 }
 
 // Systems are the systems open to the organization of ctx.
@@ -224,7 +226,7 @@ func (e *Engine) nameArgs(ctx context.Context, c *Catalog, input json.RawMessage
 	for i, y := range c.Systems {
 		var names []string
 		for _, f := range y.Functions {
-			if f.Listed && f.Allowed && (words[f.Name] || words[y.Name+"."+f.Name]) && len(names) < maxNamedArgs {
+			if f.Listed && f.Allowed && f.Off == "" && (words[f.Name] || words[y.Name+"."+f.Name]) && len(names) < maxNamedArgs {
 				names = append(names, f.Name)
 			}
 		}
@@ -272,6 +274,9 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 		return c, err
 	}
 	c.Systems = CatalogSystems(systems)
+	if err := e.switchedCatalog(ctx, c.Systems, systems, area); err != nil {
+		return c, err
+	}
 	var may integration.Owners
 	if err := e.pool.QueryRow(ctx, `SELECT coalesce(owners, '{}') FROM integrations_state`).Scan(&may); err != nil {
 		return c, err
@@ -327,6 +332,58 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 	return c, rows.Err()
 }
 
+// switchedCatalog marks what is off: closed for the organization, and switched off by the person when the catalog is for
+// one.
+func (e *Engine) switchedCatalog(ctx context.Context, out []CatalogSystem, systems []*integration.System, area catalogArea) error {
+	person := uuid.Nil
+	if !area.all && len(area.owners) == 1 {
+		person = area.owners[0]
+	}
+	for i, y := range systems {
+		w, err := integration.SwitchesNow(ctx, e.pool, y.Name, person)
+		if err != nil {
+			return err
+		}
+		for j, f := range out[i].Functions {
+			if !f.Allowed {
+				continue
+			}
+			if off := w.Off(y, f.Name, f.Effect); person != uuid.Nil || off == integration.OffOrganization {
+				out[i].Functions[j].Off = off
+			}
+		}
+	}
+	return nil
+}
+
+// offText names what is off, so a design does not count on it; nothing is off – nothing is said.
+func offText(s *strings.Builder, y CatalogSystem) {
+	said := false
+	for _, l := range []struct{ off, words string }{
+		{integration.OffOwner, "the person you talk with switched this off themselves, for all their agents. They turn it on themselves: Settings, Integrations, %s"},
+		{integration.OffNew, "new in the system, and off until the person you talk with turns it on themselves: Settings, Integrations, %s"},
+		{integration.OffOrganization, "an administrator of the organization closed this; only they open it: Settings, Integrations, %s"},
+	} {
+		var names []string
+		for _, f := range y.Functions {
+			if f.Off == l.off {
+				names = append(names, "`"+y.Name+"."+f.Name+"`")
+			}
+		}
+		if len(names) == 0 {
+			continue
+		}
+		if !said {
+			said = true
+			s.WriteString("\nSwitched off, so no agent of this person may call these now. When a design needs one, say that it is off, who turns it on and where; until then do not count on it.\n\n")
+		}
+		fmt.Fprintf(s, "- %s – "+l.words+"\n", strings.Join(names, ", "), y.Title)
+	}
+	if said {
+		s.WriteString("\n")
+	}
+}
+
 // catalogText is the catalog as a knowledge document for a model.
 func catalogText(c Catalog) string {
 	var s strings.Builder
@@ -377,7 +434,7 @@ func listedText(s *strings.Builder, y CatalogSystem) {
 	var reads, changes, named []CatalogFunction
 	for _, f := range y.Functions {
 		switch {
-		case !f.Listed || !f.Allowed:
+		case !f.Listed || !f.Allowed || f.Off != "":
 			continue
 		case f.Effect == integration.EffectRead:
 			reads = append(reads, f)
@@ -387,6 +444,9 @@ func listedText(s *strings.Builder, y CatalogSystem) {
 		if len(f.Args) > 0 {
 			named = append(named, f)
 		}
+	}
+	if len(reads)+len(changes) == 0 && slices.ContainsFunc(y.Functions, func(f CatalogFunction) bool { return f.Listed && f.Off != "" }) {
+		return // all of them are off, and that is said below
 	}
 	if len(reads)+len(changes) == 0 {
 		fmt.Fprintf(s, "\nThe server of %s has more functions; they are listed here after the first person connects it.\n\n", y.Title)
@@ -442,7 +502,7 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 			fmt.Fprintf(s, "Stopped for now by the people who run Charter: %s. Nothing works there until they start it again.\n\n", orDash(y.StoppedReason))
 		}
 		for _, f := range y.Functions {
-			if f.Listed {
+			if f.Listed || f.Off != "" {
 				continue
 			}
 			fmt.Fprintf(s, "- `%s.%s` – %s: ", y.Name, f.Name, f.Title)
@@ -465,6 +525,7 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 			}
 		}
 		listedText(s, y)
+		offText(s, y)
 	}
 }
 
