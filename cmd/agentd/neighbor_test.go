@@ -68,17 +68,7 @@ func TestNeighbor(t *testing.T) {
 	// this one has migrated: the earlier core starts on the schema it does not know
 	bin := buildCore(t)
 	now := startCore(t, bin, env...)
-	startOld := func() *coreProcess {
-		t.Helper()
-		c := startCoreAt(t, "/healthz", earlier, env...)
-		// /healthz answers before a core takes requests; a release without /readyz has no 503 there
-		for deadline := time.Now().Add(30 * time.Second); c.answers("/readyz") == http.StatusServiceUnavailable; time.Sleep(50 * time.Millisecond) {
-			if time.Now().After(deadline) {
-				t.Fatalf("the earlier core does not get ready:\n%s", c.text())
-			}
-		}
-		return c
-	}
+	startOld := func() *coreProcess { return startEarlier(t, earlier, env...) }
 	old := startOld()
 	for i := range 20 {
 		send([]*coreProcess{now, old}[i%2])
@@ -177,4 +167,17 @@ func TestNeighbor(t *testing.T) {
 	leaves(now, func() *coreProcess { return startCore(t, bin, env...) })
 	send(old)
 	good("the earlier core after it")
+}
+
+// startEarlier starts the core of an earlier release and waits until it takes requests: /healthz answers before that,
+// and a release without /readyz has no 503 there.
+func startEarlier(t *testing.T, bin string, env ...string) *coreProcess {
+	t.Helper()
+	c := startCoreAt(t, "/healthz", bin, env...)
+	for deadline := time.Now().Add(30 * time.Second); c.answers("/readyz") == http.StatusServiceUnavailable; time.Sleep(50 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the earlier core does not get ready:\n%s", c.text())
+		}
+	}
+	return c
 }

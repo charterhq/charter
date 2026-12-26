@@ -74,7 +74,8 @@ systems:
 	const origin = "http://charter.example.com"
 	env := append(coreEnv(pool, "http://127.0.0.1:9"), "CHARTER_PUBLIC_URL="+origin, "CHARTER_SECRETS_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=")
 	now := startCore(t, buildCore(t), env...)
-	old := startCore(t, earlier, env...)
+	// an installation does not run strict, and 0.33 polls the registry without the organization of its work
+	old := startEarlier(t, earlier, append(env, "CHARTER_TENANT_STRICT=")...)
 
 	type item struct {
 		State, Digest, Code string
