@@ -57,6 +57,7 @@ const (
 	StateNeedsConsent = "needs_consent"
 	StateChanged      = "changed"
 	StateForbidden    = "forbidden"
+	StateOff          = "off" // switched off for every agent of the owner
 	StateStopped      = "stopped"
 )
 
@@ -121,6 +122,8 @@ type SystemFunction struct {
 	Recipient      *integration.AgreedRecipient `json:"recipient,omitempty"`
 	// Origins are where the target of a change without asking comes from; none – every change is asked about.
 	Origins []string `json:"origins,omitempty"`
+	// Off is why it is off for every agent of the owner, whatever is agreed here: owner, new, organization.
+	Off string `json:"off,omitempty"`
 }
 
 // Choice is how the owner lets the agent make a change.
@@ -293,6 +296,14 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 	it := s.item(y, t, c)
 	if why, stopped := s.Live().Stopped(t.System, access.AgentOf(ctx, "").Norm().Org); stopped {
 		it.Stopped = &why
+	}
+	if y.OfInstallation() {
+		w := s.Live().SwitchesOf(y.Name, access.AgentOf(ctx, "").Norm().Org, t.Owner.String())
+		for i, f := range it.Functions {
+			if f.State != StateForbidden {
+				it.Functions[i].Off = w.Off(y, f.Name, f.Effect)
+			}
+		}
 	}
 	it.Taken, err = s.Taken(ctx, y, t.Owner)
 	return it, err
@@ -1157,7 +1168,11 @@ func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, e
 	}
 	out := run.SystemState{State: it.Summary(), ActsAs: it.ActsAs}
 	for _, f := range it.Functions {
-		out.Functions = append(out.Functions, run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason, Mode: f.Mode, AutoAllowed: f.AutoAllowed})
+		v := run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason, Mode: f.Mode, AutoAllowed: f.AutoAllowed}
+		if f.Off != "" {
+			v.State, v.Reason = StateOff, f.Off
+		}
+		out.Functions = append(out.Functions, v)
 	}
 	return out, nil
 }

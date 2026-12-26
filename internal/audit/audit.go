@@ -96,8 +96,12 @@ const (
 	KeyRejected Action = "key.rejected"
 
 	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
-	SystemStop   Action = "system.stopped"
-	SystemResume Action = "system.resumed"
+	SystemStop Action = "system.stopped"
+	// SystemSwitched is what a person switched on and off for all their agents, SystemClosed what an administrator
+	// closed for the organization and opened again.
+	SystemSwitched Action = "system.switched"
+	SystemClosed   Action = "system.closed"
+	SystemResume   Action = "system.resumed"
 
 	// PackagePublish is a version published by the API or by an agent's @publish; PackageApply by
 	// agentd apply.
@@ -156,7 +160,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
-	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SystemSwitched, SystemClosed,
 	LinkKeySet, LinkKeyChecked, LinkKeyRevoked, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

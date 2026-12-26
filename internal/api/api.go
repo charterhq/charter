@@ -244,6 +244,9 @@ func (s *Server) Handler() http.Handler {
 			r.With(s.orgActive).Post("/v1/me/systems/{system}/check", s.checkMySystem)
 			r.Delete("/v1/me/systems/{system}", s.deleteMySystem)
 			// the keys the caller has for systems, whichever of their agents work with them (spec 037)
+			r.Get("/v1/me/systems/{system}/functions", s.listMyFunctions)
+			// a switch takes rights away too: it works in an organization that is stopped
+			r.Patch("/v1/me/systems/{system}/functions", s.switchMyFunctions)
 			r.Get("/v1/me/keys", s.listKeys)
 			r.With(s.orgActive).Post("/v1/me/keys", s.addKey)
 			r.With(s.orgActive).Patch("/v1/me/keys/{id}", s.renameKey)
@@ -352,6 +355,8 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/organization/members", s.addMember)
 			r.Put("/v1/organization/members/{account}", s.setMemberRole)
 			r.Delete("/v1/organization/members/{account}", s.removeMember)
+			r.Get("/v1/organization/systems/{system}/functions", s.listOrgFunctions)
+			r.Patch("/v1/organization/systems/{system}/functions", s.closeOrgFunctions)
 			r.Get("/v1/organization/keys", s.listOrgKeys)
 			r.Delete("/v1/organization/keys/{id}", s.revokeKey)
 			r.Get("/v1/entitlements/overrides", s.listOverrides)

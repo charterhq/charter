@@ -294,6 +294,11 @@ func (s *Systems) ReadLink(ctx context.Context, account uuid.UUID, raw string) (
 		}
 		return out, nil
 	}
+	// a person switches functions off for agents, and here they ask themselves; what an administrator closed is closed
+	if s.Live().SwitchesOf(y.Name, access.AgentOf(ctx, "").Norm().Org, "").Closed[t.Link.Function] {
+		out.State, out.Reason = run.LinkNotOpened, "an administrator closed the reading of "+y.Title+" here"
+		return out, nil
+	}
 	r, err := s.linkRow(ctx, s.Pool, account, y.Name, false)
 	if err != nil {
 		return out, err

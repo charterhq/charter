@@ -208,11 +208,22 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 	if _, stopped := s.Stopped(ref, agent.Norm().Org); stopped {
 		return ReasonStopped
 	}
+	off := func(owner string) string {
+		if !y.OfInstallation() {
+			return ""
+		}
+		return s.SwitchesOf(ref, agent.Norm().Org, owner).Off(y, function, f.Effect)
+	}
+	if off("") == OffOrganization {
+		return ReasonClosedByAdmin
+	}
 	switch {
 	case c == nil:
 		return ReasonNotConnectedSystem
 	case c.State == ConnectionRevoked:
 		return ReasonRevoked
+	case off(c.Owner) != "":
+		return ReasonSwitchedOff
 	case c.Held != "":
 		return ReasonNeedsConsent
 	case c.State == ConnectionRefused:

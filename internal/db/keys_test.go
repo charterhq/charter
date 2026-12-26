@@ -185,3 +185,25 @@ func TestKeyGone(t *testing.T) {
 		t.Errorf("bob works with the key of alice: %v", err)
 	}
 }
+
+// Nothing that works is new after the migration: what was shown and what somebody agreed to, even when the last key saw
+// less than the one before.
+func TestMigrateKnownFunctions(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	p := provider(t, pool)
+	b := newKeysBase(t, pool)
+	if _, err := p.DownTo(b.ctx, 82); err != nil {
+		t.Fatal(err)
+	}
+	b.exec(`INSERT INTO system_tools (system, url, tools) VALUES ('tracker', 'u', '[{"name": "shown"}, {"name": "look", "read": true}]')`)
+	b.enter("one", "tracker", nil)
+	b.exec(`UPDATE system_connections SET functions = '{"agreed": {"effect": "change"}, "seen": {"effect": "read"}}', draft = '{"object": "x", "functions": {"drafted": {"effect": "change"}}}',
+		waiting = '{"functions": {"waiting": {"effect": "change"}, "shown": {"effect": "change"}}}'`)
+	b.enter("two", "described", nil)
+	if _, err := p.Up(b.ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got := b.one(`SELECT string_agg(system || ' ' || functions::text, '; ') FROM system_known`); got != "tracker {agreed,drafted,shown,waiting}" {
+		t.Errorf("known: %s", got)
+	}
+}

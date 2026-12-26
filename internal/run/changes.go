@@ -283,6 +283,19 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		if stopped {
 			return changed(y.Title + " is stopped")
 		}
+		if y.OfInstallation() {
+			w, err := integration.SwitchesNow(ctx, tx, ch.System, owner)
+			if err != nil {
+				return err
+			}
+			switch w.Off(y, ch.Function, f.Effect) {
+			case "":
+			case integration.OffOrganization:
+				return changed("an administrator closed " + ch.System + "." + ch.Function + " for the organization")
+			default:
+				return changed("the owner switched " + ch.System + "." + ch.Function + " off for all their agents")
+			}
+		}
 		var holder uuid.UUID
 		var address, connState string
 		var rev int

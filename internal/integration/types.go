@@ -205,6 +205,10 @@ type Snapshot struct {
 	SystemConnections map[string]*SystemConnection
 	// SystemStops are the systems people stopped, by name.
 	SystemStops map[string][]Stop
+	// SystemClosed, SystemChoices and SystemKnown are the switches of functions (SwitchesOf).
+	SystemClosed  map[orgSystem]map[string]bool
+	SystemChoices map[ownerSystem]map[string]Choice
+	SystemKnown   map[string]map[string]bool
 	// LinksFor are the agents the file lets read links; nil – the builder alone.
 	LinksFor []string
 	// linkRefs are the references of the keys people read links with: the masker knows the values and nobody

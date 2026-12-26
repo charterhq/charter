@@ -187,7 +187,8 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 	next := func(ctx context.Context, q querier) ([]listedTool, map[string]json.RawMessage, bool, error) {
 		var url string
 		var was []listedTool
-		err := q.QueryRow(ctx, `SELECT url, tools FROM system_tools WHERE system = $1`, s.Name).Scan(&url, &was)
+		var known bool // a core of the release before kept the list without saying what is not new
+		err := q.QueryRow(ctx, `SELECT url, tools, EXISTS (SELECT 1 FROM system_known WHERE system = $1) FROM system_tools WHERE system = $1`, s.Name).Scan(&url, &was, &known)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && url != s.URL {
 			return fresh, args, true, nil
 		}
@@ -195,7 +196,7 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 			return nil, nil, false, err
 		}
 		if whole {
-			return fresh, args, !slices.Equal(was, fresh), nil
+			return fresh, args, !known || !slices.Equal(was, fresh), nil
 		}
 		all := map[string]listedTool{}
 		for _, t := range was {
@@ -205,7 +206,7 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 			all[t.Name] = t
 		}
 		out := slices.SortedFunc(maps.Values(all), func(a, b listedTool) int { return strings.Compare(a.Name, b.Name) })
-		return out, args, !slices.Equal(was, out) && len(out) <= maxListed, nil
+		return out, args, (!known || !slices.Equal(was, out)) && len(out) <= maxListed, nil
 	}
 	if _, _, other, err := next(ctx, db); err != nil || !other {
 		return false, err
@@ -232,6 +233,16 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 			return err
 		}
 		changed = true
+		// what the server shows first is not new, what comes later is
+		var changes []string
+		for _, t := range l {
+			if !t.Read {
+				changes = append(changes, t.Name)
+			}
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO system_known (system, functions) VALUES ($1, coalesce($2::text[], '{}')) ON CONFLICT DO NOTHING`, s.Name, changes); err != nil {
+			return err
+		}
 		_, err = tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`)
 		return err
 	})

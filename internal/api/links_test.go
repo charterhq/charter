@@ -289,6 +289,24 @@ func TestReadLink(t *testing.T) {
 		t.Errorf("another agent reads: %s", raw)
 	}
 
+	// what a person switches off is off for agents, a link they send is theirs; an administrator closes both
+	for _, c := range []struct {
+		path, who string
+		body      any
+		want      string
+	}{
+		{"/v1/me/systems/wiki/functions", "alice", map[string]any{"get_page": map[string]any{"on": false, "effect": "read"}}, run.LinkRead},
+		{"/v1/organization/systems/wiki/functions", "cli-token", map[string]any{"get_page": map[string]any{"closed": true}}, run.LinkNotOpened},
+		{"/v1/organization/systems/wiki/functions", "cli-token", map[string]any{"get_page": map[string]any{"closed": false}}, run.LinkRead},
+	} {
+		if code, raw := rawCall(t, e.env, "PATCH", c.path, c.who, map[string]any{"functions": c.body}); code != 200 || !strings.Contains(raw, `"links":true`) {
+			t.Fatalf("%s: %d %s", c.path, code, raw)
+		}
+		if a, raw := e.say(t, "builder", "alice", "again "+page1, fresh); state(a, raw) != c.want {
+			t.Errorf("%s %v: %s", c.path, c.body, raw)
+		}
+	}
+
 	// taken back: the copy stays, anew nothing is read
 	if code, raw := rawCall(t, e.env, "DELETE", "/v1/me/systems/wiki", "alice", nil); code != 204 {
 		t.Fatalf("revoke: %d %s", code, raw)
@@ -311,7 +329,7 @@ func TestReadLink(t *testing.T) {
 
 	var reads, onBehalf int
 	if err := e.pool.QueryRow(tenant.Background(), `SELECT count(*), count(*) FILTER (WHERE on_behalf_account IS NOT NULL) FROM audit_log WHERE action = $1 AND details::text NOT LIKE '%wiki.example%'`, audit.LinkRead).
-		Scan(&reads, &onBehalf); err != nil || reads != 2 || onBehalf != 2 {
+		Scan(&reads, &onBehalf); err != nil || reads != 4 || onBehalf != 4 {
 		t.Errorf("the audit of reading: %d %d %v", reads, onBehalf, err)
 	}
 

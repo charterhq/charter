@@ -26,7 +26,7 @@ var tableKind = map[string]string{
 	"agent_drafts": "org", "conversation_events": "org",
 	"waits": "org", "artifacts": "org", "journal_events": "org", "journal_outbox": "org", "tool_calls_started": "org",
 	"script_calls": "org", "script_fair": "org", "tool_access": "org", "api_token_agents": "org",
-	"integration_accesses": "org", "system_connections": "org", "system_keys": "org", "account_systems": "org", "tool_changes": "org", "integration_access_requests": "org", "integration_canaries": "org",
+	"integration_accesses": "org", "system_connections": "org", "system_keys": "org", "system_choices": "org", "system_closed": "org", "account_systems": "org", "tool_changes": "org", "integration_access_requests": "org", "integration_canaries": "org",
 	"webhooks": "org", "webhook_events": "org", "agent_acts": "org", "connection_places": "org", "trials": "org",
 
 	"agents": "org-shared", "agent_versions": "org-shared", "agent_version_files": "org-shared", "switches": "org-shared",
@@ -40,7 +40,7 @@ var tableKind = map[string]string{
 
 	"mcp_servers": "installation", "integration_secrets": "installation", "secret_bindings": "installation",
 	"skill_sources": "installation", "skill_snapshots": "installation", "script_pools": "installation",
-	"http_endpoints": "installation", "integration_systems": "installation", "system_tools": "installation", "system_stops": "installation", "core_replicas": "installation", "core_schema": "installation", "chat_refusals": "installation", "script_runners": "installation", "integrations_state": "installation",
+	"http_endpoints": "installation", "integration_systems": "installation", "system_tools": "installation", "system_known": "installation", "system_stops": "installation", "core_replicas": "installation", "core_schema": "installation", "chat_refusals": "installation", "script_runners": "installation", "integrations_state": "installation",
 	"integration_status": "installation", "sessions": "installation", "auth_logins": "installation",
 	"platform_roles": "installation", "api_token_owners": "installation", "action_subscribers": "installation",
 

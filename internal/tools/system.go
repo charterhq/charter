@@ -93,6 +93,8 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 			why = ": " + why
 		}
 		return sys, c, reason, sys.Title + " is stopped" + why
+	case integration.ReasonClosedByAdmin:
+		return sys, c, reason, "an administrator closed " + ref + "." + fn + " for the organization"
 	case integration.ReasonNotConnectedSystem:
 		return sys, nil, reason, "nobody connected " + sys.Title + " yet: the owner of the agent gives a key"
 	case integration.ReasonRevoked:
@@ -108,6 +110,8 @@ func (g *Guard) systemProblem(ctx context.Context, snap *integration.Snapshot, s
 	switch reason {
 	case "":
 		return sys, c, "", ""
+	case integration.ReasonSwitchedOff:
+		return sys, c, reason, "the owner of the agent has " + ref + "." + fn + " switched off for all their agents: they switch it on in the settings, Integrations"
 	case integration.ReasonAddressClosed:
 		return sys, c, reason, "the installation does not let agents work at the address of " + sys.Title + " any more: the owner of the agent connects it again"
 	case integration.ReasonKeyRefused:

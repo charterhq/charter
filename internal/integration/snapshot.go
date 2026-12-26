@@ -76,6 +76,9 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	if s.SystemStops, err = loadSystemStops(ctx, q); err != nil {
 		return nil, err
 	}
+	if err = s.loadSwitches(ctx, q); err != nil {
+		return nil, err
+	}
 	if s.SystemConnections, err = loadSystemConnections(ctx, q); err != nil {
 		return nil, err
 	}

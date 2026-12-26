@@ -294,6 +294,8 @@ func TestChangeStoppedAtTheLastMoment(t *testing.T) {
 				t.Errorf("stop: %d %s", code, raw)
 			}
 		},
+		"switched off by the owner":   func(t *testing.T, e *changeEnv) { e.flip(t, "alice", "assign_issue", false) },
+		"closed by the administrator": func(t *testing.T, e *changeEnv) { e.shut(t, "assign_issue", true) },
 		"organization stopped": func(t *testing.T, e *changeEnv) {
 			if _, err := e.pool.Exec(tenant.System(ctx, tenant.Installation), `UPDATE organizations SET state = 'stopped', state_reason = 'x'`); err != nil {
 				t.Error(err)
