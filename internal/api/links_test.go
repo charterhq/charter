@@ -716,6 +716,9 @@ func TestLinkKeyChosen(t *testing.T) {
 	if got := read(); got != "read as boris" {
 		t.Errorf("the chosen one: %s", got)
 	}
+	if code, raw := rawCall(t, e.env, "GET", "/v1/me/keys", "alice", nil); code != 200 || strings.Count(raw, `"links":true`) != 1 {
+		t.Errorf("the list of the keys says which one reads links: %d %s", code, raw)
+	}
 	var chosen string
 	if err := e.pool.QueryRow(tenant.Background(), `SELECT target || ' ' || (details ->> 'key') FROM audit_log WHERE action = 'link_key.set'`).Scan(&chosen); err != nil || chosen != "system:wiki "+boris {
 		t.Errorf("the audit of the choice: %s %v", chosen, err)

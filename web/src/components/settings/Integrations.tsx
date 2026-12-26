@@ -3,16 +3,18 @@ import { ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, RefreshCw, RotateCw, 
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import EmptyState from "../arc/empty-state/empty-state";
+import { Select } from "../arc/select/select";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { AddKeyDialog, agentTitle, DeleteKeyDialog, keyWord, RenameKeyDialog, ReplaceKeyDialog, useSay } from "../agents/keys";
-import { linkActionsOf, SystemDialog, systemActionsOf, Systems } from "../agents/Systems";
+import { LinkKeyDialog } from "../agents/LinkKey";
+import { SystemDialog, systemActionsOf } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { SearchField } from "./SearchField";
 import { Tools } from "./Tools";
 import { Whole } from "./Whole";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystem, catalogSystems, mySystems, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
+import { agentSystem, catalogSystems, mySystems, putMySystem, type CatalogSystem, type LinkItem, type LinkReads, type Of, type SystemItem } from "@/lib/api";
 import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
 import { openAgent, openDraft, openSettings } from "@/lib/nav";
 import { useDraft } from "@/lib/store";
@@ -22,19 +24,18 @@ import { cn } from "@/lib/utils";
 // what was shown last: a return draws it at once, the core replaces it quietly
 let shownSystems: CatalogSystem[] | undefined;
 const readSystems = () => catalogSystems().then((r) => (shownSystems = r.items));
-// the keys links are read with (028), a session of a token has none
-let shownLinks: SystemItem[] | undefined;
+// what reads links (028), a session of a token has no keys for it
+let shownLinks: LinkItem[] | undefined;
 const readLinks = () =>
   mySystems().then(
-    (r) => (shownLinks = r.items),
+    (r) => (shownLinks = r),
     () => (shownLinks ??= []),
   );
 
 // Row is a system as the person has it: from the catalogue, or left of it by a key.
-type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: SystemItem };
-const linkBroken = (r: Row) => r.link?.state === "refused";
-const broken = (r: Row) => r.keys.some((k) => !works(k)) || linkBroken(r);
-const mine = (r: Row) => r.keys.length > 0 || (!!r.link && r.link.state !== "no_access");
+type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: LinkItem };
+const broken = (r: Row) => r.keys.some((k) => !works(k));
+const mine = (r: Row) => r.keys.length > 0;
 const rank = (r: Row) => (broken(r) ? 0 : r.keys.some(needsLook) ? 1 : 2);
 
 // Integrations are the systems agents work in (037): a list to find one in, and a page for each with the keys of the
@@ -86,7 +87,7 @@ export default function Integrations() {
     <main ref={main} key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
         {row ? (
-          <SystemPage row={row} all={keys.items} onLinks={() => void readLinks().then(setLinks)} onChange={load} />
+          <SystemPage row={row} all={keys.items} onChange={load} />
         ) : (
           <>
             <h1 className="text-title font-semibold tracking-tight">{u.title}</h1>
@@ -227,9 +228,8 @@ function State({ r, u }: { r: Row; u: ReturnType<typeof useT>["keys"] }) {
   if (r.system?.stopped) return <span className="text-warning">{u.stopped(r.system.stopped_reason ?? "")}</span>;
   const bad = r.keys.find((k) => !works(k));
   if (bad) return <span className="text-destructive">{keyWord(bad, u)}</span>;
-  if (linkBroken(r)) return <span className="text-destructive">{u.linkBroken}</span>;
   if (r.keys.some(needsLook)) return <span className="text-warning">{u.waits}</span>;
-  if (r.keys.length) return <span className="text-success">{`${u.state.ok} · ${agents ? u.agentsN(agents) : u.unused}`}</span>;
+  if (r.keys.length) return <span className="text-success">{`${u.state.ok} · ${agents ? u.agentsN(agents) : r.keys.some((k) => k.links) ? u.readsLinks : u.unused}`}</span>;
   if (r.system?.taken) return <span className="text-muted-foreground">{u.taken}</span>;
   return <span className="text-muted-foreground">{u.needsKey}</span>;
 }
@@ -243,7 +243,7 @@ const Tile = ({ name, title }: { name: string; title: string }) => (
 );
 
 // SystemPage is one system: the keys of the person with their agents, and what agents can do there.
-function SystemPage({ row, all, onLinks, onChange }: { row: Row; all: Key[]; onLinks: () => void; onChange: () => Promise<void> }) {
+function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: () => Promise<void> }) {
   const t = useT();
   const u = t.keys;
   const say = useSay();
@@ -264,7 +264,6 @@ function SystemPage({ row, all, onLinks, onChange }: { row: Row; all: Key[]; onL
   // a session of a token has no keys and no agents of its own
   const person = useDraft().person;
   const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
-  const linkActions = useMemo(() => linkActionsOf(onLinks), []); // eslint-disable-line react-hooks/exhaustive-deps
   // a stopped system takes no key and answers no check
   const takes = !!person && !!system && !system.stopped && !system.taken;
   const check = async (k: Key) => {
@@ -332,9 +331,11 @@ function SystemPage({ row, all, onLinks, onChange }: { row: Row; all: Key[]; onL
         <section className="mt-8">
           <h2 className="text-body font-semibold">{t.links.title}</h2>
           <p className="mt-0.5 text-ui text-muted-foreground">{t.links.intro}</p>
-          <div className="mt-3 overflow-hidden rounded-xl border bg-card shadow-panel">
-            <Systems bare links items={[link]} actions={linkActions} />
-          </div>
+          <ul className="mt-3 divide-y rounded-xl border bg-card shadow-panel">
+            {link.reads.map((r) => (
+              <LinkRow key={r.address} item={link} r={r} keys={keys.filter((k) => k.address === r.address && k.state !== "revoked")} many={link.reads.length > 1} onChange={refresh} />
+            ))}
+          </ul>
         </section>
       )}
 
@@ -346,6 +347,48 @@ function SystemPage({ row, all, onLinks, onChange }: { row: Row; all: Key[]; onL
       <DeleteKeyDialog k={deleting} keys={all} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), refresh())} />
       <SystemDialog item={asked?.item} actions={actions} onClose={() => setAsked(undefined)} />
     </>
+  );
+}
+
+// LinkRow is what reads the links to one address: a word with one key, a choice with several.
+function LinkRow({ item, r, keys, many, onChange }: { item: LinkItem; r: LinkReads; keys: Key[]; many: boolean; onChange: () => void }) {
+  const t = useT();
+  const u = t.links;
+  const say = useSay();
+  const { toast } = useToastStack();
+  const [asked, setAsked] = useState(false);
+  // what is chosen stands at once, the core confirms it
+  const [chosen, setChosen] = useState<string>();
+  useEffect(() => setChosen(undefined), [r]);
+  const choose = async (id: string) => {
+    setChosen(id);
+    try {
+      await putMySystem(item.name, id);
+    } catch (e) {
+      setChosen(undefined);
+      toast({ type: "error", title: say(e) });
+    }
+    onChange();
+  };
+  const bad = r.state === "refused" || r.state === "choose";
+  return (
+    <li className="flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3 text-ui">
+      <span className="min-w-0 flex-1 basis-52 [overflow-wrap:anywhere]">
+        {many && <span className="block text-item font-medium">{r.address.replace(/^https?:\/\//, "")}</span>}
+        <span className={cn(bad ? "text-warning" : "text-muted-foreground")}>{item.stopped !== undefined ? u.stopped(item.stopped) : r.state === "ok" ? (keys.length > 1 ? u.readsOne : u.readsWith(r.key!.name)) : u.needs[r.state]}</span>
+      </span>
+      {item.stopped === undefined && keys.length > 1 && (
+        <div className="w-full sm:w-64">
+          <Select label={u.key} placeholder={u.chooseKey} value={chosen ?? r.key?.id ?? ""} onValueChange={(v) => void choose(v)} options={keys.map((k) => ({ value: k.id, label: k.name, disabled: !works(k) }))} />
+        </div>
+      )}
+      {item.stopped === undefined && !keys.length && (
+        <Button size="sm" variant="secondary" onClick={() => setAsked(true)}>
+          {t.systems.reconnect}
+        </Button>
+      )}
+      <LinkKeyDialog item={asked ? item : undefined} address={r.address} onClose={() => setAsked(false)} onDone={() => (setAsked(false), onChange())} />
+    </li>
   );
 }
 
@@ -385,7 +428,8 @@ function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?
             {k.agents.map((a) => (
               <AgentLink key={a.agent ?? a.object} a={a} />
             ))}
-            {!k.agents.length && <span className="text-small text-faint">{u.unused}</span>}
+            {k.links && <span className="text-small text-muted-foreground">{u.readsLinks}</span>}
+            {!k.agents.length && !k.links && <span className="text-small text-faint">{u.unused}</span>}
           </div>
         </div>
         {!ok && props.onReplace && (

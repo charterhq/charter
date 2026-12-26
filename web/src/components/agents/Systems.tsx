@@ -7,7 +7,7 @@ import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Switch } from "../arc/switch/switch";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystem, agentSystems, agreeSystem, checkMySystem, checkSystem, deleteMySystem, deleteSystem, putMySystem, putSystem, type KeyGiven, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
+import { agentSystem, agentSystems, agreeSystem, checkSystem, deleteSystem, putSystem, type KeyGiven, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
 import { keysOf, loadKeys, type Key } from "@/lib/keys";
 import { switchFunctions } from "@/lib/switches";
 import { cn } from "@/lib/utils";
@@ -40,17 +40,6 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
   };
 }
 
-// linkActionsOf are the actions on the keys the person reads links with: there is nothing to agree to.
-export function linkActionsOf(after: () => void): SystemActions {
-  const again = <T,>(p: Promise<T>) => p.finally(after);
-  return {
-    enter: (name, given) => again(putMySystem(name, "key" in given ? { address: "", fields: {} } : { address: given.address, fields: given.fields })),
-    agree: (it) => Promise.resolve(it),
-    recheck: (name) => again(checkMySystem(name)),
-    disconnect: (name) => again(deleteMySystem(name)),
-  };
-}
-
 export const systemsOf = (of: Of) => agentSystems(of).then((r) => r.items);
 
 export type SystemState = "ok" | "stopped" | "no_access" | "revoked" | "refused" | "needs_consent" | "changed";
@@ -68,10 +57,9 @@ const tone: Record<SystemState, BadgeTone> = { ok: "success", stopped: "danger",
 const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s === "refused";
 
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
-// and what it changes there, and the way to connect, agree or take it back. links: the keys are of the person for
-// reading links, no agent works with them. bare – no title of the section; inside – a row of another list opened: its
-// name, state and the way to connect stand there.
-export function Systems({ items, actions, bare, links, when }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean | "inside"; links?: boolean; when?: Record<string, string> }) {
+// and what it changes there, and the way to connect, agree or take it back. bare – no title of the section;
+// inside – a row of another list opened: its name, state and the way to connect stand there.
+export function Systems({ items, actions, bare, when }: { items: SystemItem[]; actions?: SystemActions; bare?: boolean | "inside"; when?: Record<string, string> }) {
   const t = useT();
   const u = t.systems;
   const [open, setOpen] = useState<string>();
@@ -128,7 +116,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                   {u.state[state]}
                 </Badge>
               </div>}
-              {it.stopped !== undefined && <p className="text-ui">{links ? t.links.stopped(it.stopped) : u.stopped(it.stopped)}</p>}
+              {it.stopped !== undefined && <p className="text-ui">{u.stopped(it.stopped)}</p>}
               {it.held_reason && <p className="text-ui">{t.keys.held}</p>}
               {it.taken && keyless(state) && <p className="text-ui">{u.error.one_owner}</p>}
               {it.owner_left && <p className="text-ui">{u.ownerLeft}</p>}
@@ -137,7 +125,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
               {it.functions.length > 0 && <Functions items={it.functions} />}
               {!keyless(state) && (
                 <p className="text-small text-muted-foreground">
-                  {it.acts_as ? (links ? t.links.keyOf(it.acts_as) : u.actsAs(it.acts_as)) : u.actsUnknown}
+                  {it.acts_as ? u.actsAs(it.acts_as) : u.actsUnknown}
                   {it.key && <span> · {t.keys.named(it.key.name)}</span>}
                   {it.checked_at && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
                 </p>
@@ -152,7 +140,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
                   )}
                   {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && !(it.taken && keyless(state)) && (
                     <Button size="sm" onClick={() => show(it.name)}>
-                      <KeyRound size={14} /> {state === "refused" || state === "revoked" || links ? u.reconnect : state === "no_access" ? u.connect : u.review}
+                      <KeyRound size={14} /> {state === "refused" || state === "revoked" ? u.reconnect : state === "no_access" ? u.connect : u.review}
                     </Button>
                   )}
                   {!keyless(state) && state !== "stopped" && !it.unused && (
@@ -197,7 +185,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
           void loadKeys().catch(() => undefined);
         }}
       />
-      {actions && <SystemDialog item={items.find((i) => i.name === open)} another={another} onClose={() => setOpen(undefined)} actions={actions} links={links} when={when} />}
+      {actions && <SystemDialog item={items.find((i) => i.name === open)} another={another} onClose={() => setOpen(undefined)} actions={actions} when={when} />}
     </section>
   );
 }
@@ -264,7 +252,6 @@ export function SystemDialog({
   onClose,
   onDone,
   actions,
-  links,
   when,
   another,
 }: {
@@ -274,7 +261,6 @@ export function SystemDialog({
   onClose: () => void;
   onDone?: (it: SystemItem) => void;
   actions: SystemActions;
-  links?: boolean;
   when?: Record<string, string>;
 }) {
   const t = useT();
@@ -351,8 +337,8 @@ export function SystemDialog({
     }
   };
   const asksKey = !!it && (keyless(stateOf(it)) || (!!another && !now));
-  // a key for links and one for a system of a package are of no list
-  const lists = !!item && !links && !item.own && asksKey;
+  // a key for a system of a package is of no list
+  const lists = !!item && !item.own && asksKey;
   const system = item?.name;
   useEffect(() => {
     if (!lists || !system) return;
@@ -391,7 +377,7 @@ export function SystemDialog({
   };
   return (
     <Dialog open={!!item && (!lists || !!keys || unread)} onOpenChange={(o) => !o && close()}>
-      <DialogContent title={replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? (links ? t.links.dialogTitle(it.title) : u.dialogTitle(it.title)) : u.agreeTitle) : ""} description={replacing ? k.replaceText : links ? t.links.dialogText : asksKey ? u.dialogText : u.agreeText}>
+      <DialogContent title={replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? u.dialogTitle(it.title) : u.agreeTitle) : ""} description={replacing ? k.replaceText : asksKey ? u.dialogText : u.agreeText}>
         {it && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
         {it && lists && !keys && (
           <div className="flex flex-wrap items-center gap-3 text-ui">
@@ -511,7 +497,7 @@ export function SystemDialog({
                 <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
                   <span>
-                    {links ? t.links.personal : u.personal}
+                    {u.personal}
                     {it.shared_with_live && ` ${u.shared}`}
                   </span>
                 </p>

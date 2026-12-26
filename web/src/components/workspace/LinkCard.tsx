@@ -1,8 +1,8 @@
-import { useMemo } from "react";
+import { useState } from "react";
 import { ArrowRight, Check, FileText, FolderTree, KeyRound, Link2Off } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { usePoll } from "../agents/poll";
-import { linkActionsOf, stateOf, Systems } from "../agents/Systems";
+import { LinkKeyDialog } from "../agents/LinkKey";
 import { formatDateTime, useT } from "@/i18n";
 import { mySystem } from "@/lib/api";
 
@@ -23,6 +23,8 @@ export type ReadItem = {
   incomplete?: boolean;
   system?: string;
   system_title?: string;
+  // where the key that is asked for belongs
+  address?: string;
 };
 
 // readIn are the addresses of a call that ended; nothing for one that runs or failed.
@@ -70,7 +72,8 @@ const short = (url: string) => {
 // person where a system wants one. onDone tells the agent that the key is there.
 export function LinkCard({ items, fresh, onDone }: { items: ReadItem[]; fresh: boolean; onDone?: (title: string) => void }) {
   const u = useT().links;
-  const systems = [...new Map(items.filter(wantsKey).map((i) => [i.system!, i.system_title || i.system!])).entries()];
+  // a key is of one address of a system
+  const wanted = [...new Map(items.filter(wantsKey).map((i) => [`${i.system} ${i.address ?? ""}`, i])).entries()];
   return (
     <section aria-label={u.card} className="my-3 overflow-hidden rounded-xl border bg-card shadow-panel">
       <ul className="divide-y">
@@ -101,38 +104,55 @@ export function LinkCard({ items, fresh, onDone }: { items: ReadItem[]; fresh: b
           );
         })}
       </ul>
-      {systems.map(([name, title]) => (
-        <Key key={name} name={name} fresh={fresh} onDone={onDone && (() => onDone(title))} />
+      {wanted.map(([id, i]) => (
+        <Reads key={id} item={i} fresh={fresh} onDone={onDone && (() => onDone(i.system_title || i.system!))} />
       ))}
     </section>
   );
 }
 
-// Key is the key of whoever looks at the card: each person has their own, the state is read from the core.
-function Key({ name, fresh, onDone }: { name: string; fresh: boolean; onDone?: () => void }) {
-  const u = useT().links;
+// Reads is what reads the links of whoever looks at the card: each person has their own keys, the state is read from the
+// core.
+function Reads({ item, fresh, onDone }: { item: ReadItem; fresh: boolean; onDone?: () => void }) {
+  const t = useT();
+  const u = t.links;
+  const name = item.system!;
   const { data, error, refresh } = usePoll(() => mySystem(name), [name], { interval: fresh ? 5000 : 30_000 });
-  const actions = useMemo(() => linkActionsOf(refresh), [refresh]);
-  if (!data)
+  const [asked, setAsked] = useState(false);
+  // a card of before names no address: the link itself starts with it
+  const reads = data?.reads.find((r) => r.address === item.address) ?? data?.reads.find((r) => item.url.startsWith(r.address)) ?? data?.reads[0];
+  if (!data || !reads)
     return (
       <p className="flex min-h-[62px] items-center border-t px-4 text-ui text-muted-foreground" aria-busy={!error}>
         {error ? u.failed : ""}
       </p>
     );
+  const ok = reads.state === "ok";
   return (
-    <div className="border-t">
-      <Systems bare links items={[data]} actions={actions} />
-      {stateOf(data) === "ok" && fresh && onDone && (
-        <footer className="flex flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-ui">
-          <span className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-muted-foreground">
-            <Check size={15} className="shrink-0 text-success" aria-hidden />
-            {u.ready}
-          </span>
-          <Button size="sm" onClick={onDone}>
-            {u.next} <ArrowRight size={14} />
-          </Button>
-        </footer>
+    <footer className="flex min-h-[62px] flex-wrap items-center gap-x-3 gap-y-2 border-t bg-muted/30 px-4 py-2.5 text-ui">
+      <span className="flex min-w-0 flex-1 basis-52 items-center gap-2 text-muted-foreground">
+        {ok && data.stopped === undefined && <Check size={15} className="shrink-0 text-success" aria-hidden />}
+        <span className="min-w-0 [overflow-wrap:anywhere]">{data.stopped !== undefined ? u.stopped(data.stopped) : ok ? u.readsWith(reads.key!.name) : u.needs[reads.state]}</span>
+      </span>
+      {data.stopped === undefined && !ok && (
+        <Button size="sm" onClick={() => setAsked(true)}>
+          <KeyRound size={14} /> {reads.state === "choose" ? u.chooseKey : t.systems.reconnect}
+        </Button>
       )}
-    </div>
+      {data.stopped === undefined && ok && fresh && onDone && (
+        <Button size="sm" onClick={onDone}>
+          {u.next} <ArrowRight size={14} />
+        </Button>
+      )}
+      <LinkKeyDialog
+        item={asked ? data : undefined}
+        address={reads.address}
+        onClose={() => setAsked(false)}
+        onDone={() => {
+          setAsked(false);
+          refresh();
+        }}
+      />
+    </footer>
   );
 }

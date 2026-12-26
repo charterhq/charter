@@ -19,7 +19,7 @@ spec:
 
 ## Read links people send
 
-`charter.read_link` takes up to ten addresses the person sent and reads them with the key of that person. The [integrations file](/integrations-file/#links-people-send) says which agents may have the tool and which addresses it knows. Any other agent is refused at the publication.
+`charter.read_link` takes up to ten addresses the person sent and reads them with a key of that person: the only one they have for the system, or the one they chose for links in **Settings → Integrations**. With no key, or with several and none chosen, a card asks for it. The [integrations file](/integrations-file/#links-people-send) says which agents may have the tool and which addresses it knows. Any other agent is refused at the publication.
 
 - The text is kept as a file of the conversation. Everyone who sees the conversation sees it, and it goes when the message goes.
 - Journals keep only the address, the title and the version.

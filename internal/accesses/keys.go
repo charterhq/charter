@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -59,7 +60,9 @@ type KeyItem struct {
 	SetAt       time.Time  `json:"set_at"`
 	CheckedAt   *time.Time `json:"checked_at,omitempty"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
-	Agents      []KeyAgent `json:"agents"`
+	// Links: the links the person sends to its address are read with it.
+	Links  bool       `json:"links,omitempty"`
+	Agents []KeyAgent `json:"agents"`
 }
 
 // KeyAgent is an agent that works with a key, or a draft (Object, then Agent is "").
@@ -425,21 +428,27 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 
 // Keys are the keys of the person, those that do not work first. system narrows them, "" – of every system.
 func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]KeyItem, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, system, address, name, acts_as, state, check_reason, set_at, checked_at, revoked_at FROM system_keys
-		WHERE org_id = charter_org() AND account_id = $1 AND ($2 = '' OR system = $2) ORDER BY state = 'ok', system, lower(name)`, owner, system)
+	rows, err := s.Pool.Query(ctx, `SELECT id, system, address, name, acts_as, state, check_reason, set_at, checked_at, revoked_at,
+			reads_links OR state <> 'revoked' AND count(*) FILTER (WHERE state <> 'revoked') OVER (PARTITION BY system, address) = 1
+		FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND ($2 = '' OR system = $2) ORDER BY state = 'ok', system, lower(name)`, owner, system)
 	if err != nil {
 		return nil, err
 	}
 	defer rows.Close()
 	live := s.Live()
+	read := map[string][]string{} // the addresses whose links are read, by system
+	for _, y := range s.linkSystems(ctx) {
+		read[y.Name] = y.Addresses
+	}
 	out := []KeyItem{}
 	var ids []uuid.UUID
 	for rows.Next() {
 		it := KeyItem{Agents: []KeyAgent{}}
 		var id uuid.UUID
-		if err := rows.Scan(&id, &it.System, &it.Address, &it.Name, &it.ActsAs, &it.State, &it.Reason, &it.SetAt, &it.CheckedAt, &it.RevokedAt); err != nil {
+		if err := rows.Scan(&id, &it.System, &it.Address, &it.Name, &it.ActsAs, &it.State, &it.Reason, &it.SetAt, &it.CheckedAt, &it.RevokedAt, &it.Links); err != nil {
 			return nil, err
 		}
+		it.Links = it.Links && slices.Contains(read[it.System], it.Address)
 		it.ID, it.Title = id.String(), it.System
 		if y := live.Systems[it.System]; y != nil {
 			it.Title, it.AddressGone = y.Title, !y.AddressAllowed(live.Owners, it.Address)

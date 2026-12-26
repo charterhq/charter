@@ -30,6 +30,8 @@ export type Key = {
   set_at: string;
   checked_at?: string;
   revoked_at?: string;
+  // links the person sends are read with it
+  links?: boolean;
   agents: KeyAgent[];
 };
 // a key for a system the package of one agent describes: it stays with that agent

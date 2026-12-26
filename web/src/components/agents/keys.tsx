@@ -236,6 +236,7 @@ export function ReplaceForm({ k, form, onDone, onCancel }: { k: Key; form: KeyFo
       }}
     >
       <Touched agents={users} text={u.replaces} />
+      {k.links && <p className="text-ui">{u.linksGo}</p>}
       {k.state === "revoked" && <p className="text-ui text-muted-foreground">{u.revives}</p>}
       <KeyFields form={form} state={fields} />
       {early && <AccountQuestion asked={{ was: "", now: "", address_changed: false, agents: [], waits: 0 }} word={word} onWord={setWord} />}
@@ -317,6 +318,7 @@ function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () =
       }}
     >
       <Touched agents={users} text={moves ? u.moves : u.stops} />
+      {k.links && <p className="text-ui">{u.linksLose}</p>}
       {users.length > 0 && others.length > 0 && (
         <Select
           label={u.after}
@@ -458,11 +460,11 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
 
 // KeyChoice lists the keys the person has for the system, none chosen beforehand, and a new one beside them.
 export const NEW = "new";
-export function KeyChoice({ keys, value, onValue, onReplace }: { keys: Key[]; value?: string; onValue: (v: string) => void; onReplace: (k: Key) => void }) {
+export function KeyChoice({ keys, value, onValue, onReplace, legend }: { legend?: string; keys: Key[]; value?: string; onValue: (v: string) => void; onReplace: (k: Key) => void }) {
   const u = useT().keys;
   return (
     <fieldset className="space-y-2">
-      <legend className="mb-2 text-ui font-medium">{u.choose}</legend>
+      <legend className="mb-2 text-ui font-medium">{legend ?? u.choose}</legend>
       <div className="divide-y overflow-hidden rounded-[10px] border">
         {keys.map((k) => {
           const users = usersOf(k);
@@ -474,7 +476,7 @@ export function KeyChoice({ keys, value, onValue, onReplace }: { keys: Key[]; va
                 <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
                   <span className="block text-item font-medium">{k.name}</span>
                   <span className="block text-small text-muted-foreground">
-                    {[k.acts_as, users.length ? u.usedBy(users.map((a) => agentTitle(a, u.draft)).join(", ")) : u.unused].filter(Boolean).join(" · ")}
+                    {[k.acts_as, users.length ? u.usedBy(users.map((a) => agentTitle(a, u.draft)).join(", ")) : !k.links && u.unused, k.links && u.readsLinks].filter(Boolean).join(" · ")}
                   </span>
                   {!ok && <span className="block text-small text-destructive">{keyWord(k, u)}</span>}
                 </span>
