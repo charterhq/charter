@@ -48,7 +48,8 @@ type LinkReads struct {
 }
 
 // readKey is the key links to the address are read with: the one the person chose, else the only one they have there.
-// many says that they have several and chose none.
+// many says that they have several and chose none. A key that comes next to the only one leaves the links to it: the
+// trigger system_keys_comes marks that one.
 func (s *Systems) readKey(ctx context.Context, q pgxRows, account uuid.UUID, system, address string) (k *keyRow, many bool, err error) {
 	rows, err := q.Query(ctx, `SELECT `+keyColumns+` FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND system = $2 AND address = $3
 		AND state <> 'revoked' ORDER BY reads_links DESC, set_at, id LIMIT 2`, account, system, address)
@@ -63,15 +64,6 @@ func (s *Systems) readKey(ctx context.Context, q pgxRows, account uuid.UUID, sys
 		return nil, true, nil
 	}
 	return keys[0], false, nil
-}
-
-// goOnReading keeps the links to the address with the only key the person has there, before another one comes next to
-// it: a key given to an agent does not change what reads links. except is the key that comes, when there is a row of it.
-func goOnReading(ctx context.Context, tx pgx.Tx, owner uuid.UUID, system, address string, except uuid.UUID) error {
-	_, err := tx.Exec(ctx, `WITH there AS (SELECT id FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND system = $2 AND address = $3
-			AND state <> 'revoked' AND id <> $4)
-		UPDATE system_keys SET reads_links = true WHERE id IN (SELECT id FROM there) AND (SELECT count(*) FROM there) = 1`, owner, system, address, except)
-	return err
 }
 
 // linkSystems are the systems of the organization of ctx whose links are read.

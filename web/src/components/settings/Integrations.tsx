@@ -26,11 +26,15 @@ let shownSystems: CatalogSystem[] | undefined;
 const readSystems = () => catalogSystems().then((r) => (shownSystems = r.items));
 // what reads links (028), a session of a token has no keys for it
 let shownLinks: LinkItem[] | undefined;
-const readLinks = () =>
-  mySystems().then(
-    (r) => (shownLinks = r),
+let askedLinks = 0;
+const readLinks = () => {
+  const n = ++askedLinks;
+  // an answer to an older question does not take the place of a newer one
+  return mySystems().then(
+    (r) => (n === askedLinks || !shownLinks ? (shownLinks = r) : shownLinks),
     () => (shownLinks ??= []),
   );
+};
 
 // Row is a system as the person has it: from the catalogue, or left of it by a key.
 type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: LinkItem };
@@ -258,8 +262,8 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
   // a key or a word given here changes who uses each tool, and the first key shows tools nobody saw
   const [version, setVersion] = useState(0);
   const refresh = useCallback(() => {
-    void onChange();
     setVersion((n) => n + 1);
+    return onChange();
   }, [onChange]);
   // a session of a token has no keys and no agents of its own
   const person = useDraft().person;
@@ -351,24 +355,23 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
 }
 
 // LinkRow is what reads the links to one address: a word with one key, a choice with several.
-function LinkRow({ item, r, keys, many, onChange }: { item: LinkItem; r: LinkReads; keys: Key[]; many: boolean; onChange: () => void }) {
+function LinkRow({ item, r, keys, many, onChange }: { item: LinkItem; r: LinkReads; keys: Key[]; many: boolean; onChange: () => Promise<void> }) {
   const t = useT();
   const u = t.links;
   const say = useSay();
   const { toast } = useToastStack();
   const [asked, setAsked] = useState(false);
-  // what is chosen stands at once, the core confirms it
+  // what is chosen stands at once, until the core has answered
   const [chosen, setChosen] = useState<string>();
-  useEffect(() => setChosen(undefined), [r]);
   const choose = async (id: string) => {
     setChosen(id);
     try {
       await putMySystem(item.name, id);
     } catch (e) {
-      setChosen(undefined);
       toast({ type: "error", title: say(e) });
     }
-    onChange();
+    await onChange();
+    setChosen(undefined);
   };
   const bad = r.state === "refused" || r.state === "choose";
   return (
@@ -379,7 +382,7 @@ function LinkRow({ item, r, keys, many, onChange }: { item: LinkItem; r: LinkRea
       </span>
       {item.stopped === undefined && keys.length > 1 && (
         <div className="w-full sm:w-64">
-          <Select label={u.key} placeholder={u.chooseKey} value={chosen ?? r.key?.id ?? ""} onValueChange={(v) => void choose(v)} options={keys.map((k) => ({ value: k.id, label: k.name, disabled: !works(k) }))} />
+          <Select disabled={!!chosen} label={u.key} placeholder={u.chooseKey} value={chosen ?? r.key?.id ?? ""} onValueChange={(v) => void choose(v)} options={keys.map((k) => ({ value: k.id, label: k.name, disabled: !works(k) }))} />
         </div>
       )}
       {item.stopped === undefined && !keys.length && (
@@ -387,7 +390,7 @@ function LinkRow({ item, r, keys, many, onChange }: { item: LinkItem; r: LinkRea
           {t.systems.reconnect}
         </Button>
       )}
-      <LinkKeyDialog item={asked ? item : undefined} address={r.address} onClose={() => setAsked(false)} onDone={() => (setAsked(false), onChange())} />
+      <LinkKeyDialog item={asked ? item : undefined} address={r.address} onClose={() => setAsked(false)} onDone={() => (setAsked(false), void onChange())} />
     </li>
   );
 }

@@ -251,9 +251,6 @@ func (s *Systems) addKey(ctx context.Context, tx pgx.Tx, by audit.Actor, owner u
 	if err != nil {
 		return nil, err
 	}
-	if err := goOnReading(ctx, tx, owner, y.Name, e.address, uuid.Nil); err != nil {
-		return nil, err
-	}
 	values, names, err := s.writeValue(ctx, tx, by, e.secrets)
 	if err != nil {
 		return nil, err
@@ -772,14 +769,9 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	if err != nil {
 		return KeyItem{}, nil, err
 	}
-	if k.address != e.address || k.state == integration.ConnectionRevoked {
-		if err := goOnReading(ctx, tx, owner, k.system, e.address, id); err != nil {
-			return KeyItem{}, nil, err
-		}
-	}
 	fields, _ := json.Marshal(e.plain)
 	if _, err := tx.Exec(ctx, `UPDATE system_keys SET address = $2, fields = $3, secrets = $4, values_name = $5, acts_as = $6, state = 'ok', check_reason = '',
-		checked_at = now(), set_at = now(), revoked_at = NULL, reads_links = reads_links AND address = $2 WHERE id = $1`, id, e.address, fields, names, values, actsAs); err != nil {
+		checked_at = now(), set_at = now(), revoked_at = NULL WHERE id = $1`, id, e.address, fields, names, values, actsAs); err != nil {
 		return KeyItem{}, nil, err
 	}
 	touched, err := moveAgents(ctx, tx, agents, id, e.address, actsAs, held)

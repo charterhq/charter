@@ -82,3 +82,12 @@ func TestConnectionAskedAgain(t *testing.T) {
 		t.Error("a corrected answer of an evaluation begins without the tools")
 	}
 }
+
+// The keys of the owner are told to the model and are not kept in the conversation, which others read.
+func TestKeysStayOutOfTheConversation(t *testing.T) {
+	p, ok := stepPart(driver.StepEvent{Kind: driver.ToolAnswered, ID: "c", Tool: ConnectTool,
+		Output: json.RawMessage(`{"kind":"system","name":"tracker","state":"no_access","keys":[{"name":"Service","acts_as":"anna","agents":[{"name":"secret-agent","changes":true}]}]}`)})
+	if out := string(p.Output); !ok || !strings.Contains(out, `"state":"no_access"`) || strings.Contains(out, "keys") || strings.Contains(out, "anna") || strings.Contains(out, "secret-agent") {
+		t.Errorf("the part: %s", out)
+	}
+}

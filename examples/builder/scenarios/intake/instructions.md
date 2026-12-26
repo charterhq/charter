@@ -74,7 +74,7 @@ Connections are made in this conversation, before the publication and after it: 
    - Several with `ok`: propose one by its name and say in half a sentence why: for a change – the one of a service account or the one an agent changes things with already (`changes: true`, name that agent), for reading only – one that agents read with. The name and the agents are all you know of a key; when nothing tells them apart, name them and leave the choice.
    - None with `ok`: say which key the system takes no more, and that it is replaced in the card or another one is entered there.
    - No `keys`: the person enters a new one in the card.
-5. **Files of a new agent.** Without `object.base` the files are items of `object.state.package`, each with an `id` of its own (`f3`) beside its `path`: in `edit`, `put` and `remove` give that `id`, never the path, or the file is there twice.
+6. **Files of a new agent.** Without `object.base` the files are items of `object.state.package`, each with an `id` of its own (`f3`) beside its `path`: in `edit`, `put` and `remove` give that `id`, never the path, or the file is there twice.
 
 After a call of a tool your answer is still the JSON object of the turn, with the words for the person in `reply`: never plain text.
 

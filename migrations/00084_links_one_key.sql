@@ -37,6 +37,57 @@ BEGIN
 END $$;
 -- +goose StatementEnd
 
+-- A key that comes to an address, new, moved or alive again, leaves the links there to the only key the person has had:
+-- a key given to an agent does not change what reads links. One that leaves an address reads its links no more.
+-- +goose StatementBegin
+CREATE FUNCTION charter_key_comes() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.reads_links OR NEW.state = 'revoked' THEN
+            RETURN NEW;
+        END IF;
+    ELSIF NEW.address <> OLD.address THEN
+        NEW.reads_links := false;
+    ELSIF OLD.state <> 'revoked' OR NEW.state = 'revoked' THEN
+        RETURN NEW;
+    END IF;
+    WITH there AS (SELECT id FROM system_keys k WHERE k.org_id = NEW.org_id AND k.account_id = NEW.account_id AND k.system = NEW.system
+            AND k.address = NEW.address AND k.state <> 'revoked' AND k.id <> NEW.id)
+        UPDATE system_keys SET reads_links = true WHERE id IN (SELECT id FROM there) AND (SELECT count(*) FROM there) = 1 AND NOT reads_links;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+CREATE TRIGGER system_keys_comes BEFORE INSERT OR UPDATE OF address, state ON system_keys FOR EACH ROW EXECUTE FUNCTION charter_key_comes();
+
+-- To a core of the release before the key of an agent and the key for links are two: another key it enters for the agent
+-- takes the place of neither.
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION charter_connection_entered() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.state <> 'ok' OR cardinality(NEW.secrets) = 0 THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.key_id IS NULL THEN
+            NEW.key_id := charter_new_key(NEW);
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.key_id IS DISTINCT FROM OLD.key_id AND NEW.key_id IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
+    NEW.held_reason := '';
+    IF NEW.key_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM system_connections o WHERE o.key_id = NEW.key_id AND o.id <> NEW.id)
+        AND NOT EXISTS (SELECT 1 FROM system_keys k WHERE k.id = NEW.key_id AND (k.reads_links OR k.values_name LIKE 'me-%')) THEN
+        UPDATE system_keys SET address = NEW.address, fields = NEW.fields, secrets = NEW.secrets, values_name = 'sys-' || NEW.id || '-' || NEW.key_rev,
+            acts_as = NEW.acts_as, state = 'ok', check_reason = '', checked_at = NEW.checked_at, set_at = NEW.set_at WHERE id = NEW.key_id;
+    ELSE
+        NEW.key_id := charter_new_key(NEW);
+    END IF;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
+
 -- charter_link_key makes a key of the person of what is in account_systems and reads links with it.
 -- +goose StatementBegin
 CREATE FUNCTION charter_link_key(a account_systems) RETURNS void LANGUAGE plpgsql AS $$
@@ -72,9 +123,10 @@ BEGIN
         PERFORM charter_link_key(NEW);
         RETURN NULL;
     END IF;
-    UPDATE system_keys SET reads_links = false WHERE org_id = NEW.org_id AND account_id = NEW.account_id AND system = NEW.system AND address = NEW.address AND reads_links AND id <> had;
     UPDATE system_keys SET address = NEW.address, fields = NEW.fields, secrets = NEW.secrets, values_name = 'me-' || NEW.id || '-' || NEW.key_rev,
-        acts_as = NEW.acts_as, state = NEW.state, check_reason = '', checked_at = NEW.checked_at, set_at = NEW.set_at, reads_links = true WHERE id = had;
+        acts_as = NEW.acts_as, state = NEW.state, check_reason = '', checked_at = NEW.checked_at, set_at = NEW.set_at WHERE id = had;
+    UPDATE system_keys SET reads_links = false WHERE org_id = NEW.org_id AND account_id = NEW.account_id AND system = NEW.system AND address = NEW.address AND reads_links AND id <> had;
+    UPDATE system_keys SET reads_links = true WHERE id = had;
     RETURN NULL;
 END $$;
 -- +goose StatementEnd
@@ -102,6 +154,33 @@ DROP TRIGGER account_systems_entered ON account_systems;
 DROP FUNCTION charter_link_left();
 DROP FUNCTION charter_link_entered();
 DROP FUNCTION charter_link_key(account_systems);
+DROP TRIGGER system_keys_comes ON system_keys;
+DROP FUNCTION charter_key_comes();
+-- +goose StatementBegin
+CREATE OR REPLACE FUNCTION charter_connection_entered() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+    IF NEW.state <> 'ok' OR cardinality(NEW.secrets) = 0 THEN
+        RETURN NEW;
+    END IF;
+    IF TG_OP = 'INSERT' THEN
+        IF NEW.key_id IS NULL THEN
+            NEW.key_id := charter_new_key(NEW);
+        END IF;
+        RETURN NEW;
+    END IF;
+    IF NEW.key_id IS DISTINCT FROM OLD.key_id AND NEW.key_id IS NOT NULL THEN
+        RETURN NEW;
+    END IF;
+    NEW.held_reason := '';
+    IF NEW.key_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM system_connections o WHERE o.key_id = NEW.key_id AND o.id <> NEW.id) THEN
+        UPDATE system_keys SET address = NEW.address, fields = NEW.fields, secrets = NEW.secrets, values_name = 'sys-' || NEW.id || '-' || NEW.key_rev,
+            acts_as = NEW.acts_as, state = 'ok', check_reason = '', checked_at = NEW.checked_at, set_at = NEW.set_at WHERE id = NEW.key_id;
+    ELSE
+        NEW.key_id := charter_new_key(NEW);
+    END IF;
+    RETURN NEW;
+END $$;
+-- +goose StatementEnd
 -- +goose StatementBegin
 CREATE OR REPLACE FUNCTION charter_erase_key_value() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN

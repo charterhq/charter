@@ -108,7 +108,11 @@ func stepPart(ev driver.StepEvent) (Part, bool) {
 		if ev.Error != "" {
 			p.State, p.Error = "output-error", ev.Error
 		} else {
-			p.Output, p.Truncated = capJSON(ev.Output, partLimit)
+			out := ev.Output
+			if ev.Tool == ConnectTool {
+				out = withoutKeys(out)
+			}
+			p.Output, p.Truncated = capJSON(out, partLimit)
 		}
 		return p, true
 	}

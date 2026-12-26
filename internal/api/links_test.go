@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -761,5 +762,32 @@ func TestLinkKeyChosen(t *testing.T) {
 	}
 	if got := read(); got != run.LinkNoKey {
 		t.Errorf("after an administrator took it back: %s", got)
+	}
+}
+
+// unauthorized is a system that refuses the key of a call.
+type unauthorized struct{ error }
+
+func (unauthorized) Unauthorized() bool { return true }
+
+// A refusal of a value that was replaced while the call was under way marks nothing: the new one works.
+func TestLinkRefusedLate(t *testing.T) {
+	e := newLinkEnv(t, `{"text":"x","title":"Duty"}`)
+	if code, raw := e.give(t, "alice", "", annaKey); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	const repo = "https://wiki.example.com/team/pack"
+	id := e.reads(t, "alice").Key.ID
+	e.tree = func(map[string]any) (json.RawMessage, error) {
+		if code, raw := rawCall(t, e.env, "PUT", "/v1/me/keys/"+id, "alice", key(annaKey)); code != 200 {
+			t.Errorf("replaced: %d %s", code, raw)
+		}
+		return nil, unauthorized{errors.New("401")}
+	}
+	if a, raw := e.say(t, "builder", "alice", repo, ask(repo)); len(a.Items) != 1 || a.Items[0].State != run.LinkRefused {
+		t.Errorf("%s", raw)
+	}
+	if r := e.reads(t, "alice"); r.State != "ok" {
+		t.Errorf("the new value is marked by the refusal of the old one: %+v", r)
 	}
 }

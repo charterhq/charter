@@ -346,6 +346,21 @@ func (e *Engine) openConnections(ctx context.Context, agent string, object uuid.
 	return out, nil
 }
 
+// withoutKeys is an answer of ConnectTool as the conversation keeps it: everybody in the draft reads that, and the keys
+// of the owner with their accounts and agents are for the model alone.
+func withoutKeys(answer json.RawMessage) json.RawMessage {
+	var c map[string]json.RawMessage
+	if json.Unmarshal(answer, &c) != nil || c["keys"] == nil {
+		return answer
+	}
+	delete(c, "keys")
+	out, err := json.Marshal(c)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
 // wishedConnection is a system of the catalog as the card asks for it, with the functions wished in the package of
 // the draft. asked is false when it is not for this way: no draft, or a system the package describes itself.
 func (e *Engine) wishedConnection(ctx context.Context, r runRow, in connectAsk) (c connection, asked bool, err error) {

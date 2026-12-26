@@ -296,7 +296,8 @@ func TestLinkKeysNextToOldCore(t *testing.T) {
 		"taken back here": {func(b keysBase) {
 			b.exec(`UPDATE system_keys SET state = 'revoked', reads_links = false, revoked_at = now()`)
 		}, "Tracker empty; 0 0"},
-		"the person left": {func(b keysBase) { b.exec(`DELETE FROM organization_members WHERE account_id = $1`, b.alice) }, "; 0 0"},
+		"the agent gets another there": {func(b keysBase) { agent(b); b.replace(b.one(`SELECT id FROM system_connections`)) }, "Tracker reads, Tracker – one; 1 2"},
+		"the person left":              {func(b keysBase) { b.exec(`DELETE FROM organization_members WHERE account_id = $1`, b.alice) }, "; 0 0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			b := newKeysBase(t, testdb.New(t))
@@ -306,5 +307,35 @@ func TestLinkKeysNextToOldCore(t *testing.T) {
 				t.Errorf("%q, want %q", got, c.want)
 			}
 		})
+	}
+}
+
+// A key that comes next to the only one leaves the links to it, whichever core enters it; one that moves away reads the
+// links of its address no more and takes no mark along.
+func TestLinksStayWithTheirKey(t *testing.T) {
+	b := newKeysBase(t, testdb.New(t))
+	marks := func() string {
+		return b.one(`SELECT string_agg(name || ' ' || address || CASE WHEN reads_links THEN ' reads' ELSE '' END, ', ' ORDER BY name) FROM system_keys`)
+	}
+	one := b.enter("one", "tracker", nil)
+	b.exec(`UPDATE system_keys SET address = 'a'`)
+	b.exec(`INSERT INTO system_keys (account_id, system, address, name, values_name, state) VALUES ($1, 'tracker', 'b', 'B', 'key-b', 'ok')`, b.alice)
+	if got := marks(); got != "B b, Tracker – one a" {
+		t.Fatalf("one key at each address: %s", got)
+	}
+	b.exec(`INSERT INTO system_keys (account_id, system, address, name, values_name, state) VALUES ($1, 'tracker', 'a', 'A2', 'key-a2', 'ok')`, b.alice)
+	if got := marks(); got != "A2 a, B b, Tracker – one a reads" {
+		t.Errorf("a second key: %s", got)
+	}
+	// the chosen key of an agent, entered anew for another address at the earlier core: a key of its own
+	b.exec(`UPDATE system_connections SET address = 'b' WHERE id = $1`, one)
+	b.replace(one)
+	if got := marks(); got != "A2 a, B b reads, Tracker – one a reads, Tracker – one 2 b" {
+		t.Errorf("entered at the earlier core: %s", got)
+	}
+	// moved here
+	b.exec(`UPDATE system_keys SET address = 'b' WHERE name = 'Tracker – one'`)
+	if got := marks(); got != "A2 a, B b reads, Tracker – one b, Tracker – one 2 b" {
+		t.Errorf("moved: %s", got)
 	}
 }
