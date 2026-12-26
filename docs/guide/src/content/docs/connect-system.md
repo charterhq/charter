@@ -127,6 +127,21 @@ Any replacement closes the open questions of the agents about their changes. Whe
 
 An administrator sees in **Keys of people** whose keys the organization works with, without the keys and their names, and can take one back. A mark in the menu says that a key does not work.
 
+## 5. Switch tools off
+
+The page of a system in **Settings**, **Integrations** lists what agents can do there, with a switch for each tool.
+
+- **Off** is off for every agent of the person from the next call. What each agent was allowed is kept and comes back with the switch. Open questions about the tool close.
+- **On** gives nobody anything: the owner still allows the tool to each agent.
+- With `tools: all`, a tool that changes the system and appears after the first connection comes switched off and marked as new. One that only reads comes on.
+- An administrator closes a tool **for the organization** on the same page. It is stronger than the switches of people, and links people send are not read by a closed tool either.
+
+A closed tool is closed for agents connected to this system. An agent whose own package describes the same system, a server under `mcp_servers` and package scripts are not covered.
+
+While an earlier version of the core is still at work during an update, tools cannot be switched off. An earlier version knows no switches: before going back to one, stop the system or take the keys back.
+
+## Audit
+
 A key that was typed and not kept is in the audit log as `key.rejected`: the system does not take it, or it is of another account. The entry has the account when the system names it, never the key. A person may type 30 keys in an hour.
 
 A system that an agent describes in its own package keeps its key in that agent.

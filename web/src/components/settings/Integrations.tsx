@@ -1,14 +1,15 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ChevronDown, ChevronLeft, Ellipsis, Lock, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import EmptyState from "../arc/empty-state/empty-state";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { AddKeyDialog, agentTitle, DeleteKeyDialog, keyWord, RenameKeyDialog, ReplaceKeyDialog, useSay } from "../agents/keys";
-import { FunctionName, linkActionsOf, SystemDialog, systemActionsOf, Systems } from "../agents/Systems";
+import { linkActionsOf, SystemDialog, systemActionsOf, Systems } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { SearchField } from "./SearchField";
+import { Tools } from "./Tools";
 import { Whole } from "./Whole";
 import { formatDateTime, useT } from "@/i18n";
 import { agentSystem, catalogSystems, mySystems, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
@@ -325,74 +326,6 @@ function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () =
       <DeleteKeyDialog k={deleting} keys={all} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), refresh())} />
       <SystemDialog item={asked?.item} actions={actions} onClose={() => setAsked(undefined)} />
     </>
-  );
-}
-
-// a longer list is looked through by a word and opens by a press
-const MANY = 8;
-
-// Tools are what agents can do in the system: reading is apart from changing, and what is closed says why.
-function Tools({ system }: { system: CatalogSystem }) {
-  const t = useT();
-  const u = t.keys;
-  const [word, setWord] = useState("");
-  const asked = word.trim().toLowerCase().replace(/_/g, " ");
-  const found = system.functions.filter((f) => {
-    const text = `${f.name} ${f.title} ${f.words ?? ""}`.toLowerCase().replace(/_/g, " ");
-    return asked.split(/\s+/).every((w) => text.includes(w));
-  });
-  return (
-    <section className="mt-8">
-      <div className="flex flex-wrap items-end gap-3">
-        <div className="min-w-0 flex-1 basis-72">
-          <h2 className="text-body font-semibold">{u.can}</h2>
-          <p className="mt-0.5 text-ui text-muted-foreground">
-            {u.canText}
-            {system.all_tools && !system.functions.some((f) => f.listed) && ` ${u.canLearn}`}
-          </p>
-        </div>
-        {system.functions.length > MANY && <SearchField label={u.findTool} value={word} onValue={setWord} className="w-full sm:w-64" />}
-      </div>
-      {(["read", "change"] as const).map((effect) => (
-        <ToolList key={effect} title={effect === "read" ? t.systems.reads : t.systems.changes} items={found.filter((f) => f.effect === effect)} whole={asked !== ""} />
-      ))}
-      {!found.length && <p className="mt-4 text-ui text-muted-foreground">{t.systems.noneFound}</p>}
-    </section>
-  );
-}
-
-function ToolList({ title, items, whole }: { title: string; items: CatalogSystem["functions"]; whole: boolean }) {
-  const t = useT();
-  const [all, setAll] = useState(false);
-  if (!items.length) return null;
-  const shown = all || whole ? items : items.slice(0, MANY);
-  return (
-    <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-panel">
-      <h3 className="border-b px-4 py-2 text-small text-faint">
-        {title} <span className="tabular-nums">{items.length}</span>
-      </h3>
-      <ul className="divide-y">
-        {shown.map((f) => (
-          <li key={f.name} className={cn("flex items-start gap-3 px-4 py-2.5 text-ui", !f.allowed && "text-muted-foreground")}>
-            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
-              <FunctionName f={f} />
-              {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
-              {!f.allowed && f.reason && <span className="block text-small">{t.systems.why[f.reason] ?? f.reason}</span>}
-            </span>
-            {!f.allowed && (
-              <span className="flex shrink-0 items-center gap-1.5 text-small">
-                <Lock size={13} aria-hidden /> {t.systems.closed}
-              </span>
-            )}
-          </li>
-        ))}
-      </ul>
-      {shown.length < items.length && (
-        <button type="button" onClick={() => setAll(true)} className="w-full border-t px-4 py-2.5 text-left text-ui text-muted-foreground hover:text-foreground">
-          {t.keys.showAll(items.length)}
-        </button>
-      )}
-    </div>
   );
 }
 

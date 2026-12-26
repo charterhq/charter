@@ -834,6 +834,8 @@ export type SystemFunction = {
   // it is a message: without asking it goes only to whom the owner names
   needs_recipient?: boolean;
   recipient?: { arg: string; value: string; title: string };
+  // it is off for every agent of the owner, whatever is agreed here (038)
+  off?: "owner" | "new" | "organization";
   // where the target of a change without asking comes from
   origins?: string[];
 };

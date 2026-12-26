@@ -5,9 +5,11 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
+import { Switch } from "../arc/switch/switch";
 import { formatDateTime, useT } from "@/i18n";
 import { agentSystem, agentSystems, agreeSystem, checkMySystem, checkSystem, deleteMySystem, deleteSystem, putMySystem, putSystem, type KeyGiven, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
 import { keysOf, loadKeys, type Key } from "@/lib/keys";
+import { switchFunctions } from "@/lib/switches";
 import { cn } from "@/lib/utils";
 import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, sure, useAccount, useKeyFields, useSay } from "./keys";
 
@@ -15,6 +17,8 @@ import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, ne
 // by its code.
 export type SystemActions = {
   enter: (name: string, given: KeyGiven) => Promise<SystemItem>;
+  // turnOn switches functions on for every agent of the person; what this one may do is agreed to apart
+  turnOn?: (name: string, fns: SystemFunction[]) => Promise<unknown>;
   // look reads the connection anew: its key was changed beside it
   look?: (name: string) => Promise<SystemItem>;
   agree: (it: SystemItem, choices: Record<string, SystemChoice>) => Promise<SystemItem>;
@@ -27,6 +31,7 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
   return {
     // the list of the keys knows the agents of each
     enter: (name, given) => again(putSystem(of, name, given).finally(() => void loadKeys().catch(() => undefined))),
+    turnOn: (name, fns) => switchFunctions("own", name, fns, true),
     look: (name) => again(agentSystem(of, name)),
     agree: (it, choices) =>
       again(agreeSystem(of, it.name, { digest: it.digest ?? "", functions: Object.fromEntries(it.functions.filter((f) => f.state !== "forbidden").map((f) => [f.name, choices[f.name] ?? {}])) })),
@@ -226,6 +231,7 @@ export function Functions({ items }: { items: SystemFunction[] }) {
                       {f.state === "needs_consent" && <Mark text={u.isNew} />}
                       {f.state === "changed" && <Mark text={f.reason === "not_listed" ? u.isGone : u.isChanged} />}
                       {f.state === "forbidden" && f.reason && <span className="text-muted-foreground">: {u.why[f.reason] ?? f.reason}</span>}
+                      {f.off && <span className="block text-small text-warning">{u.off[f.off]}</span>}
                       {f.words && <span className="block text-small text-muted-foreground">{u.serverSays(f.words)}</span>}
                     </li>
                   ))}
@@ -289,6 +295,9 @@ export function SystemDialog({
   // how each change goes: what is chosen here, else what was agreed; a new one is asked about
   const [chosen, setChosen] = useState<Record<string, SystemChoice>>({});
   const fields = useKeyFields(it, it?.address, account.clear);
+  // what is off for all the agents of the person, and they may turn on here
+  const offs = (it?.functions ?? []).filter((f) => f.off === "owner" || f.off === "new");
+  const [turned, setTurned] = useState<string[]>([]);
   const changes = (it?.functions ?? []).filter((f) => f.effect === "change" && f.state !== "forbidden");
   const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? f.mode : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
   const whenOf = (f: SystemFunction) => chosen[f.name]?.when ?? when?.[f.name] ?? "";
@@ -309,6 +318,7 @@ export function SystemDialog({
     setPicked(undefined);
     setName(undefined);
     setReplacing(undefined);
+    setTurned([]);
     setError(undefined);
     setNow(undefined);
     onClose();
@@ -355,6 +365,11 @@ export function SystemDialog({
     if (!typing && picked) return { key: picked, ...word };
     return { ...(lists && { name: calls.trim() }), ...fields.body(), ...word };
   };
+  const agreeWith = async () => {
+    const on = offs.filter((f) => turned.includes(f.name));
+    if (on.length) await actions.turnOn?.(it!.name, on);
+    return actions.agree(it!, choices);
+  };
   // the key is good again for every agent with it; this one goes on by it, or its owner chooses it here
   const replaced = async (r: Key) => {
     setReplacing(undefined);
@@ -373,7 +388,7 @@ export function SystemDialog({
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || (asksKey ? !filled : !named)) return;
-              void step(() => (asksKey ? actions.enter(it.name, give()) : actions.agree(it, choices)));
+              void step(() => (asksKey ? actions.enter(it.name, give()) : agreeWith()));
             }}
           >
             {!asksKey && (
@@ -391,6 +406,19 @@ export function SystemDialog({
             {it.functions.length > 0 && !(asksKey && another) && (
               <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
                 <Functions items={it.functions} />
+              </div>
+            )}
+            {!asksKey && actions.turnOn && offs.length > 0 && (
+              <div className="divide-y rounded-[10px] border">
+                {offs.map((f) => (
+                  <label key={f.name} className="flex items-center gap-3 px-3 py-2.5 text-ui">
+                    <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                      {u.turnOn(f.title)}
+                      <span className="block text-small text-muted-foreground">{u.turnOnHint}</span>
+                    </span>
+                    <Switch aria-label={u.turnOn(f.title)} checked={turned.includes(f.name)} onCheckedChange={(on) => setTurned((v) => (on ? [...v, f.name] : v.filter((n) => n !== f.name)))} />
+                  </label>
+                ))}
               </div>
             )}
             {!asksKey &&
