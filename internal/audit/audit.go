@@ -77,12 +77,10 @@ const (
 	AccessConsented Action = "access.consented"
 	AccessRevoked   Action = "access.revoked"
 
-	// LinkKeySet, LinkKeyChecked and LinkKeyRevoked are the key a person reads links with; LinkRead is a text read by
-	// one for an agent, without its address: names of people are in addresses.
-	LinkKeySet     Action = "link_key.set"
-	LinkKeyChecked Action = "link_key.checked"
-	LinkKeyRevoked Action = "link_key.revoked"
-	LinkRead       Action = "link.read"
+	// LinkKeySet is the key a person chose to read links with; LinkRead is a text read by one for an agent, without its
+	// address: names of people are in addresses.
+	LinkKeySet Action = "link_key.set"
+	LinkRead   Action = "link.read"
 
 	// KeySet and the others are a key a person has for a system, whichever agents work with it.
 	KeySet      Action = "key.set"
@@ -161,7 +159,7 @@ var Actions = []Action{
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
 	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SystemSwitched, SystemClosed,
-	LinkKeySet, LinkKeyChecked, LinkKeyRevoked, LinkRead,
+	LinkKeySet, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ChannelConfirm, OrganizationSettings,

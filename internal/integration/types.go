@@ -211,9 +211,9 @@ type Snapshot struct {
 	SystemKnown   map[string]map[string]bool
 	// LinksFor are the agents the file lets read links; nil – the builder alone.
 	LinksFor []string
-	// linkRefs are the references of the keys people read links with: the masker knows the values and nobody
-	// reads a key by the snapshot.
-	linkRefs []secret.Ref
+	// keyRefs are the references of the keys people have: the masker knows the values and nobody reads a key by the
+	// snapshot.
+	keyRefs []secret.Ref
 	// Refs is the set S of the naming rule: refs of read, of access and of the latest published
 	// packages; the name of a function on a prefixed server is parsed by the longest of them.
 	Refs []string

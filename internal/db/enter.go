@@ -148,12 +148,12 @@ func oldestOf(ctx context.Context, conn *pgx.Conn) (int64, error) {
 	return oldest, nil
 }
 
-// retryLocks runs f again while it does not get a lock in time: what it has done is kept or rolled back as a whole.
+// retryLocks runs f again while it does not get a lock in time, or two wait for each other: what it has done is kept or rolled back as a whole.
 func retryLocks(ctx context.Context, f func() error) error {
 	for try := 1; ; try++ {
 		err := f()
 		var pg *pgconn.PgError
-		if err == nil || !errors.As(err, &pg) || pg.Code != "55P03" { // lock_not_available
+		if err == nil || !errors.As(err, &pg) || pg.Code != "55P03" && pg.Code != "40P01" { // lock_not_available, deadlock_detected
 			return err
 		}
 		if try == lockTries {

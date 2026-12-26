@@ -34,7 +34,7 @@ func (s *Server) linkAnswer(w http.ResponseWriter, it accesses.LinkItem, err err
 	writeJSON(w, http.StatusOK, it)
 }
 
-// listMySystems lists the systems whose links an agent may read for the caller, with the state of their key.
+// listMySystems lists the systems whose links an agent may read for the caller, with the key that reads them.
 //
 //	GET /v1/me/systems
 func (s *Server) listMySystems(w http.ResponseWriter, r *http.Request) {
@@ -60,48 +60,22 @@ func (s *Server) getMySystem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// putMySystem takes the key of the caller. Neither the body nor an error of reading it is logged or answered.
+// putMySystem chooses which of the keys of the caller reads the links to its address. A new key is given through
+// /v1/me/keys.
 //
-//	PUT /v1/me/systems/{system}   {"address": "...", "fields": {"key": "..."}}
+//	PUT /v1/me/systems/{system}   {"key": "<id>"}
 func (s *Server) putMySystem(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.linkPerson(w, r)
 	if !ok {
 		return
 	}
-	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<10+1))
 	var body struct {
-		Address string            `json:"address"`
-		Fields  map[string]string `json:"fields"`
+		Key uuid.UUID `json:"key"`
 	}
-	if err != nil || len(raw) > 64<<10 || json.Unmarshal(raw, &body) != nil {
-		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+	if json.NewDecoder(io.LimitReader(r.Body, 4<<10)).Decode(&body) != nil || body.Key == uuid.Nil {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "key is the id of one of your keys")
 		return
 	}
-	it, err := s.Systems.EnterLinkKey(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system"), body.Address, body.Fields)
+	it, err := s.Systems.ChooseLinkKey(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system"), body.Key)
 	s.linkAnswer(w, it, err)
-}
-
-// checkMySystem proves the kept key again.
-//
-//	POST /v1/me/systems/{system}/check
-func (s *Server) checkMySystem(w http.ResponseWriter, r *http.Request) {
-	if account, ok := s.linkPerson(w, r); ok {
-		it, err := s.Systems.RecheckLinkKey(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system"))
-		s.linkAnswer(w, it, err)
-	}
-}
-
-// deleteMySystem takes the key away; what was read by it stays in its conversations.
-//
-//	DELETE /v1/me/systems/{system}
-func (s *Server) deleteMySystem(w http.ResponseWriter, r *http.Request) {
-	account, ok := s.linkPerson(w, r)
-	if !ok {
-		return
-	}
-	if err := s.Systems.RevokeLinkKey(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system")); err != nil {
-		s.accessErr(w, err)
-		return
-	}
-	w.WriteHeader(http.StatusNoContent)
 }

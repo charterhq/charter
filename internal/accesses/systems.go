@@ -1254,6 +1254,20 @@ func ofTarget(y *integration.System, t SystemTarget, digests map[string]string) 
 	return out
 }
 
+// keyRefused is Refused for a key that was sent for its person and for no agent.
+func (s *Systems) keyRefused(ctx context.Context, k *keyRow) error {
+	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
+			return err
+		}
+		return markKey(ctx, tx, k.id, k.values, integration.ConnectionRefused, "not_accepted", "")
+	})
+	if err != nil {
+		return err
+	}
+	return s.raise(ctx)
+}
+
 // Refused marks a key the system takes no more (tools.Connections): every agent with it stops. A connection that has
 // another value by now marks nothing.
 func (s *Systems) Refused(ctx context.Context, id string, keyRev int) error {

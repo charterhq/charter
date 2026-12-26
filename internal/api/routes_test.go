@@ -124,8 +124,6 @@ var routeTable = map[string]routeClass{
 	"GET /v1/me/systems":                      classOwn,
 	"GET /v1/me/systems/{system}":             classOwn,
 	"PUT /v1/me/systems/{system}":             classOwn,
-	"POST /v1/me/systems/{system}/check":      classOwn,
-	"DELETE /v1/me/systems/{system}":          classOwn,
 	"GET /v1/me/systems/{system}/functions":   classOwn,
 	"PATCH /v1/me/systems/{system}/functions": classOwn,
 	"GET /v1/me/keys":                         classOwn,

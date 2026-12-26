@@ -214,3 +214,97 @@ func TestMigrateKnownFunctions(t *testing.T) {
 		t.Errorf("known: %s", got)
 	}
 }
+
+// linkKey, linkReplace and linkRemove do with a key for links what the core of the release before does.
+func (b keysBase) linkKey(address string) string {
+	id := uuid.NewString()
+	b.exec(`INSERT INTO account_systems (id, account_id, system, address, secrets, acts_as, state) VALUES ($1, $2, 'tracker', $3, '{key}', 'anna', 'ok')
+		ON CONFLICT (org_id, account_id, system) DO UPDATE SET address = $3, secrets = '{key}', state = 'ok', key_rev = account_systems.key_rev + 1`, id, b.alice, address)
+	name := b.one(`SELECT 'me-' || id || '-' || key_rev || '-key' FROM account_systems WHERE account_id = $1`, b.alice)
+	b.value(name)
+	b.exec(`DELETE FROM secret_values WHERE name LIKE 'me-%' AND name <> $1 AND name LIKE 'me-' || (SELECT id FROM account_systems WHERE account_id = $2) || '-%'`, name, b.alice)
+	return id
+}
+
+func (b keysBase) linkRemove() {
+	b.exec(`DELETE FROM secret_values WHERE name LIKE 'me-' || (SELECT id FROM account_systems WHERE account_id = $1) || '-%'`, b.alice)
+	b.exec(`DELETE FROM account_systems WHERE account_id = $1`, b.alice)
+}
+
+// linked are the keys in words: the name, whether links are read with it and whether its value is there; then what the
+// core of before has.
+func (b keysBase) linked() string {
+	b.t.Helper()
+	return b.one(`SELECT coalesce(string_agg(k.name || CASE WHEN k.reads_links THEN ' reads' ELSE '' END || CASE WHEN EXISTS (SELECT 1 FROM secret_values v WHERE v.name LIKE k.values_name || '-%') THEN '' ELSE ' empty' END,
+		', ' ORDER BY k.name), '') || '; ' || (SELECT count(*) FROM account_systems) || ' ' || (SELECT count(*) FROM secret_values) FROM system_keys k`)
+}
+
+// The keys for links become keys of the person, by the values they have, and going down and up again makes no second one.
+func TestMigrateLinkKeys(t *testing.T) {
+	_, pool := testdb.NewOwned(t)
+	p := provider(t, pool)
+	b := newKeysBase(t, pool)
+	b.enter("one", "tracker", nil)
+	b.exec(`UPDATE system_keys SET name = 'tracker'`)
+	if _, err := p.DownTo(b.ctx, 83); err != nil {
+		t.Fatal(err)
+	}
+	b.linkKey("https://a")
+	for _, when := range []string{"up", "up again"} {
+		if _, err := p.Up(b.ctx); err != nil {
+			t.Fatalf("%s: %v", when, err)
+		}
+		if got := b.linked(); got != "tracker, Tracker 2 reads; 1 2" {
+			t.Errorf("%s: %s", when, got)
+		}
+		if _, err := p.DownTo(b.ctx, 83); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := p.Up(b.ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A core of the release before enters, replaces and removes a key for links: this one has the same, and a key an agent
+// works with by now stays. What is replaced or gone here is no key there.
+func TestLinkKeysNextToOldCore(t *testing.T) {
+	const a = "https://a"
+	agent := func(b keysBase) {
+		b.exec(`INSERT INTO system_connections (agent, system, owner_account, state, set_by, key_id) SELECT 'one', 'tracker', $1, 'ok', $1, id FROM system_keys`, b.alice)
+	}
+	for name, c := range map[string]struct {
+		act  func(keysBase)
+		want string
+	}{
+		"entered":                 {func(keysBase) {}, "Tracker reads; 1 1"},
+		"replaced there":          {func(b keysBase) { b.linkKey(a) }, "Tracker reads; 1 1"},
+		"moved there":             {func(b keysBase) { b.linkKey("https://b") }, "Tracker reads; 1 1"},
+		"replaced under an agent": {func(b keysBase) { agent(b); b.linkKey(a) }, "Tracker, Tracker 2 reads; 1 2"},
+		"removed there":           {func(b keysBase) { b.linkRemove() }, "; 0 0"},
+		"removed under an agent":  {func(b keysBase) { agent(b); b.linkRemove() }, "Tracker reads; 0 1"},
+		"replaced here": {func(b keysBase) {
+			b.value("key-00000000-0000-0000-0000-000000000001-key")
+			b.exec(`UPDATE system_keys SET values_name = 'key-00000000-0000-0000-0000-000000000001'`)
+		}, "Tracker reads; 0 1"},
+		"replaced here, entered there": {func(b keysBase) {
+			b.value("key-00000000-0000-0000-0000-000000000001-key")
+			b.exec(`UPDATE system_keys SET values_name = 'key-00000000-0000-0000-0000-000000000001'`)
+			b.linkKey(a)
+		}, "Tracker, Tracker 2 reads; 1 2"},
+		"deleted here": {func(b keysBase) { b.exec(`DELETE FROM system_keys`) }, "; 0 0"},
+		"taken back here": {func(b keysBase) {
+			b.exec(`UPDATE system_keys SET state = 'revoked', reads_links = false, revoked_at = now()`)
+		}, "Tracker empty; 0 0"},
+		"the person left": {func(b keysBase) { b.exec(`DELETE FROM organization_members WHERE account_id = $1`, b.alice) }, "; 0 0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newKeysBase(t, testdb.New(t))
+			b.linkKey(a)
+			c.act(b)
+			if got := b.linked(); got != c.want {
+				t.Errorf("%q, want %q", got, c.want)
+			}
+		})
+	}
+}

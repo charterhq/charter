@@ -208,6 +208,23 @@ func (e *linkEnv) say(t *testing.T, agent, who, text, args string) (linkAnswer, 
 	return a, raw
 }
 
+// give is a new key of the person for the wiki.
+func (e *linkEnv) give(t *testing.T, who, name, k string) (int, string) {
+	t.Helper()
+	return rawCall(t, e.env, "POST", "/v1/me/keys", who, map[string]any{"system": "wiki", "name": name, "address": "https://wiki.example.com", "fields": map[string]string{"key": k}})
+}
+
+// reads is what reads the links of the person to the wiki.
+func (e *linkEnv) reads(t *testing.T, who string) accesses.LinkReads {
+	t.Helper()
+	var it accesses.LinkItem
+	code, raw := rawCall(t, e.env, "GET", "/v1/me/systems/wiki", who, nil)
+	if err := json.Unmarshal([]byte(raw), &it); code != 200 || err != nil || len(it.Reads) != 1 {
+		t.Fatalf("what reads links: %d %s", code, raw)
+	}
+	return it.Reads[0]
+}
+
 const page1 = "https://wiki.example.com/pages/1"
 
 func ask(urls ...string) string {
@@ -229,14 +246,14 @@ func TestReadLink(t *testing.T) {
 	if s := state(e.say(t, "builder", "alice", "our rules: "+page1+".", ask(page1))); s != run.LinkNoKey {
 		t.Fatalf("no key: %s", s)
 	}
-	put := func(who, k string) (int, string) { return rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", who, key(k)) }
-	if code, raw := put("alice", "wrong-key-MARK-0123456789"); code == 200 || strings.Contains(raw, "MARK") {
+	put := func(who, k string) (int, string) { return e.give(t, who, "", k) }
+	if code, raw := put("alice", "wrong-key-MARK-0123456789"); code < 400 || strings.Contains(raw, "MARK") {
 		t.Fatalf("a wrong key: %d %s", code, raw)
 	}
 	if code, raw := put("alice", annaKey); code != 200 || !strings.Contains(raw, `"state":"ok"`) || !strings.Contains(raw, `"acts_as":"anna"`) || strings.Contains(raw, "MARK") || strings.Contains(raw, e.wiki.URL) {
 		t.Fatalf("alice: %d %s", code, raw)
 	}
-	if code, raw := put("alice", "wrong-key-MARK-0123456789"); code == 200 {
+	if code, raw := put("alice", "wrong-key-MARK-0123456789"); code < 400 {
 		t.Fatalf("a wrong key over a good one: %d %s", code, raw)
 	}
 
@@ -308,7 +325,7 @@ func TestReadLink(t *testing.T) {
 	}
 
 	// taken back: the copy stays, anew nothing is read
-	if code, raw := rawCall(t, e.env, "DELETE", "/v1/me/systems/wiki", "alice", nil); code != 204 {
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/me/keys/"+e.reads(t, "alice").Key.ID, "alice", nil); code != 204 {
 		t.Fatalf("revoke: %d %s", code, raw)
 	}
 	if s := state(e.say(t, "builder", "alice", "again "+page1, fresh)); s != run.LinkNoKey {
@@ -322,8 +339,8 @@ func TestReadLink(t *testing.T) {
 	if s := state(e.say(t, "builder", "bob", "anew", fresh)); s != run.LinkRefused {
 		t.Errorf("a key that works no more: %s", s)
 	}
-	if code, raw := rawCall(t, e.env, "GET", "/v1/me/systems", "bob", nil); code != 200 || !strings.Contains(raw, `"state":"refused"`) {
-		t.Errorf("the state of it: %d %s", code, raw)
+	if r := e.reads(t, "bob"); r.State != "refused" || r.Key == nil {
+		t.Errorf("the state of it: %+v", r)
 	}
 	e.wiki.SetMode("ok")
 
@@ -333,11 +350,11 @@ func TestReadLink(t *testing.T) {
 		t.Errorf("the audit of reading: %d %d %v", reads, onBehalf, err)
 	}
 
-	if code, raw := rawCall(t, e.env, "POST", "/v1/me/systems/wiki/check", "bob", nil); code != 200 || !strings.Contains(raw, `"state":"ok"`) {
+	if code, raw := rawCall(t, e.env, "POST", "/v1/me/keys/"+e.reads(t, "bob").Key.ID+"/check", "bob", nil); code != 200 || !strings.Contains(raw, `"state":"ok"`) {
 		t.Errorf("checked again: %d %s", code, raw)
 	}
 	var kinds []string
-	if err := e.pool.QueryRow(tenant.Background(), `SELECT array_agg(DISTINCT action ORDER BY action) FROM audit_log WHERE action IN ('link_key.set', 'link_key.checked', 'link_key.revoked', 'link.read')
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT array_agg(DISTINCT action ORDER BY action) FROM audit_log WHERE action IN ('key.set', 'key.checked', 'key.deleted', 'link.read')
 		AND target NOT LIKE '%http%'`).Scan(&kinds); err != nil || len(kinds) != 4 {
 		t.Errorf("the audit: %v %v", kinds, err)
 	}
@@ -347,7 +364,7 @@ func TestReadLink(t *testing.T) {
 		t.Fatal(err)
 	}
 	var rows, vals int
-	if err := e.pool.QueryRow(tenant.Background(), `SELECT (SELECT count(*) FROM account_systems), (SELECT count(*) FROM secret_values WHERE name LIKE 'me-%')`).Scan(&rows, &vals); err != nil || rows != 0 || vals != 0 {
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT (SELECT count(*) FROM system_keys), (SELECT count(*) FROM secret_values)`).Scan(&rows, &vals); err != nil || rows != 0 || vals != 0 {
 		t.Errorf("left after a member: %d keys, %d values, %v", rows, vals, err)
 	}
 }
@@ -356,7 +373,7 @@ func TestReadLink(t *testing.T) {
 // conversation and nothing else.
 func TestReadLinkLeaves(t *testing.T) {
 	e := newLinkEnv(t, `{"text":"`+pageMark+`. Token `+"glpat"+`-Zx9Yw8Vu7Ts6Rq5Po4Nm and `+annaKey+`","title":"Duty"}`)
-	if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", "alice", key(annaKey)); code != 200 {
+	if code, raw := e.give(t, "alice", "", annaKey); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	in, out := json.RawMessage(ask(page1)), json.RawMessage(`{"items":[{"url":"`+page1+`","state":"read","text":"`+pageMark+`"}]}`)
@@ -444,7 +461,7 @@ func TestReadLinkParts(t *testing.T) {
 	long := strings.Repeat("жук ", 60_000) // 420 000 bytes
 	b, _ := json.Marshal(map[string]string{"text": long, "title": "Long"})
 	e := newLinkEnv(t, string(b))
-	if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", "alice", key(annaKey)); code != 200 {
+	if code, raw := e.give(t, "alice", "", annaKey); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	e.model.ToolCalls = [][]stub.ToolCall{{{Tool: run.LinksTool, Args: ask(page1)}, {Tool: run.LinksTool, Args: `{"urls":["` + page1 + `"],"offset":65536}`}, {Tool: run.LinksTool, Args: `{"urls":["` + page1 + `"],"offset":1}`},
@@ -483,7 +500,7 @@ func TestReadLinkKnowledge(t *testing.T) {
 	text := "# Duty\r\n\r\nline  with spaces \t\nlast"
 	b, _ := json.Marshal(map[string]any{"text": text, "title": "Duty\nrules", "version": 7})
 	e := newLinkEnv(t, string(b))
-	if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", "alice", key(annaKey)); code != 200 {
+	if code, raw := e.give(t, "alice", "", annaKey); code != 200 {
 		t.Fatalf("%d %s", code, raw)
 	}
 	e.tree = func(map[string]any) (json.RawMessage, error) {
@@ -566,7 +583,7 @@ func TestReadLinkKnowledge(t *testing.T) {
 func TestReadLinkList(t *testing.T) {
 	e := newLinkEnv(t, `{"text":"`+pageMark+`","title":"file"}`)
 	for who, k := range map[string]string{"alice": annaKey, "bob": borisKey} {
-		if code, raw := rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", who, key(k)); code != 200 {
+		if code, raw := e.give(t, who, "", k); code != 200 {
 			t.Fatalf("%d %s", code, raw)
 		}
 	}
@@ -645,5 +662,101 @@ func TestReadLinkList(t *testing.T) {
 	in := string(e.model.InputAt(e.model.CallCount() - 1))
 	if !strings.Contains(in, `"list": true`) {
 		t.Errorf("the input: %.600s", in)
+	}
+}
+
+// Links are read with the key the person chose: a second key changes nothing, one that is refused gives way to no
+// other, and when the chosen one is gone and several are left the person is asked.
+func TestLinkKeyChosen(t *testing.T) {
+	e := newLinkEnv(t, `{"text":"as {key}","title":"Duty"}`)
+	fresh := `{"urls":["` + page1 + `"],"fresh":true}`
+	read := func() string {
+		t.Helper()
+		a, raw := e.say(t, "builder", "alice", page1, fresh)
+		if len(a.Items) != 1 {
+			t.Fatalf("%s", raw)
+		}
+		return strings.TrimSpace(a.Items[0].State + " " + a.Items[0].Text)
+	}
+	give := func(name, k string) string {
+		t.Helper()
+		code, raw := e.give(t, "alice", name, k)
+		var it accesses.KeyItem
+		if err := json.Unmarshal([]byte(raw), &it); code != 200 || err != nil {
+			t.Fatalf("%s: %d %s", name, code, raw)
+		}
+		return it.ID
+	}
+	choose := func(who, id string) (int, string) {
+		return rawCall(t, e.env, "PUT", "/v1/me/systems/wiki", who, map[string]string{"key": id})
+	}
+	must := func(method, path string, body any, want int) {
+		t.Helper()
+		if code, raw := rawCall(t, e.env, method, path, "alice", body); code != want {
+			t.Fatalf("%s %s: %d %s", method, path, code, raw)
+		}
+	}
+	anna := give("Mine", annaKey)
+	if got := read(); got != "read as anna" {
+		t.Fatalf("the only key: %s", got)
+	}
+	boris := give("Service", borisKey)
+	if got := read(); got != "read as anna" || e.reads(t, "alice").Key.ID != anna {
+		t.Errorf("with a second key: %s", got)
+	}
+	if code, raw := choose("bob", boris); code != 404 || !strings.Contains(raw, "key_unknown") {
+		t.Errorf("the key of somebody else: %d %s", code, raw)
+	}
+	if code, raw := choose("alice", "nothing"); code != 400 {
+		t.Errorf("no key: %d %s", code, raw)
+	}
+	if code, raw := choose("alice", boris); code != 200 || !strings.Contains(raw, `"name":"Service"`) {
+		t.Fatalf("chosen: %d %s", code, raw)
+	}
+	if got := read(); got != "read as boris" {
+		t.Errorf("the chosen one: %s", got)
+	}
+	var chosen string
+	if err := e.pool.QueryRow(tenant.Background(), `SELECT target || ' ' || (details ->> 'key') FROM audit_log WHERE action = 'link_key.set'`).Scan(&chosen); err != nil || chosen != "system:wiki "+boris {
+		t.Errorf("the audit of the choice: %s %v", chosen, err)
+	}
+
+	// refused at a link: its agents stop too, and the other key does not take its place
+	ctx := tenant.Background()
+	if _, err := e.pool.Exec(ctx, `INSERT INTO system_connections (agent, system, owner_account, address, state, set_by, key_id) VALUES ('nosy', 'wiki', $1, 'https://wiki.example.com', 'ok', $1, $2)`, e.alice, boris); err != nil {
+		t.Fatal(err)
+	}
+	e.wiki.SetMode("401")
+	if got := read(); got != run.LinkRefused {
+		t.Errorf("refused: %s", got)
+	}
+	e.wiki.SetMode("ok")
+	var state string
+	if err := e.pool.QueryRow(ctx, `SELECT state FROM system_connections WHERE agent = 'nosy'`).Scan(&state); err != nil || state != "refused" {
+		t.Errorf("its agent: %s %v", state, err)
+	}
+	if got := read(); got != run.LinkRefused {
+		t.Errorf("another key took the place of a refused one: %s", got)
+	}
+	if code, raw := choose("alice", boris); code != 422 || !strings.Contains(raw, "key_unfit") {
+		t.Errorf("a refused key is chosen: %d %s", code, raw)
+	}
+
+	// gone: the only one left reads, of several the person chooses
+	third := give("Third", annaKey)
+	must("DELETE", "/v1/me/keys/"+boris, nil, 204)
+	if got := read(); got != run.LinkNoKey || e.reads(t, "alice").State != accesses.LinkChoose {
+		t.Errorf("two are left and none is chosen: %s", got)
+	}
+	must("DELETE", "/v1/me/keys/"+third, nil, 204)
+	if got := read(); got != "read as anna" {
+		t.Errorf("one is left: %s", got)
+	}
+	// an administrator takes it back: links are closed with it
+	if code, raw := rawCall(t, e.env, "DELETE", "/v1/organization/keys/"+anna, "cli-token", nil); code != 204 {
+		t.Fatalf("taken back: %d %s", code, raw)
+	}
+	if got := read(); got != run.LinkNoKey {
+		t.Errorf("after an administrator took it back: %s", got)
 	}
 }

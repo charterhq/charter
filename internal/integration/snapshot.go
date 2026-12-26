@@ -82,14 +82,9 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	if s.SystemConnections, err = loadSystemConnections(ctx, q); err != nil {
 		return nil, err
 	}
-	if s.linkRefs, err = loadLinkRefs(ctx, q); err != nil {
+	if s.keyRefs, err = loadKeyRefs(ctx, q); err != nil {
 		return nil, err
 	}
-	keys, err := loadKeyRefs(ctx, q)
-	if err != nil {
-		return nil, err
-	}
-	s.linkRefs = append(s.linkRefs, keys...)
 	var owners []byte
 	if err := q.QueryRow(ctx, `SELECT owners, links_for FROM integrations_state`).Scan(&owners, &s.LinksFor); err != nil {
 		return nil, err

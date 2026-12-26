@@ -1,7 +1,6 @@
 package integration
 
 import (
-	"context"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -14,7 +13,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/charterhq/charter/internal/eventmap"
-	"github.com/charterhq/charter/internal/secret"
 )
 
 // A link a person gives in a conversation is read by a function of its system (spec 028): the templates of the
@@ -590,35 +588,6 @@ func (s *Snapshot) ReadsLinks(agent, builder string) bool {
 	return agent != "" && agent == builder
 }
 
-// LinkSecretPrefix starts the names of the keys people read links with in secret_values.
+// LinkSecretPrefix starts the names of the values of keys that were kept for links alone before they became keys of the
+// person like the others: system_keys.values_name says which.
 const LinkSecretPrefix = "me-"
-
-// LinkSecretName is the name of a secret field of a revision of such a key.
-func LinkSecretName(id string, rev int, field string) string {
-	return LinkSecretPrefix + id + "-" + strconv.Itoa(rev) + "-" + strings.ReplaceAll(field, "_", "-")
-}
-
-// LinkSecretRef is the reference of the value.
-func LinkSecretRef(id string, rev int, field string) (secret.Ref, error) {
-	return secret.ParseRef(secret.BackendDB + ":" + LinkSecretName(id, rev, field))
-}
-
-func loadLinkRefs(ctx context.Context, q querier) ([]secret.Ref, error) {
-	rows, err := q.Query(ctx, `SELECT id::text, key_rev, unnest(secrets) FROM account_systems`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-	var out []secret.Ref
-	for rows.Next() {
-		var id, field string
-		var rev int
-		if err := rows.Scan(&id, &rev, &field); err != nil {
-			return nil, err
-		}
-		if r, err := LinkSecretRef(id, rev, field); err == nil {
-			out = append(out, r)
-		}
-	}
-	return out, rows.Err()
-}

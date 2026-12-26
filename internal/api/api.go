@@ -241,8 +241,6 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/me/systems", s.listMySystems)
 			r.Get("/v1/me/systems/{system}", s.getMySystem)
 			r.With(s.orgActive).Put("/v1/me/systems/{system}", s.putMySystem)
-			r.With(s.orgActive).Post("/v1/me/systems/{system}/check", s.checkMySystem)
-			r.Delete("/v1/me/systems/{system}", s.deleteMySystem)
 			// the keys the caller has for systems, whichever of their agents work with them (spec 037)
 			r.Get("/v1/me/systems/{system}/functions", s.listMyFunctions)
 			// a switch takes rights away too: it works in an organization that is stopped

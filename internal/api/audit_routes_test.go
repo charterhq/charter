@@ -79,8 +79,6 @@ var routeAudit = map[string]any{
 	"POST /v1/systems/{name}/stop":                      audit.SystemStop,
 	"POST /v1/systems/{name}/resume":                    audit.SystemResume,
 	"PUT /v1/me/systems/{system}":                       audit.LinkKeySet,
-	"POST /v1/me/systems/{system}/check":                audit.LinkKeyChecked,
-	"DELETE /v1/me/systems/{system}":                    audit.LinkKeyRevoked,
 	"PATCH /v1/me/systems/{system}/functions":           audit.SystemSwitched,
 	"PATCH /v1/organization/systems/{system}/functions": audit.SystemClosed,
 	"POST /v1/me/keys":                                  audit.KeySet,

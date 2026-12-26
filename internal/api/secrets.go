@@ -99,7 +99,7 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(name, integration.LinkSecretPrefix) {
-		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+integration.LinkSecretPrefix+"* are the keys people read links with: they change through /v1/me/systems")
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+integration.LinkSecretPrefix+"* are of keys people have for systems: they change through /v1/me/keys")
 		return
 	}
 	if strings.HasPrefix(name, "acc-") {
@@ -162,7 +162,7 @@ func (s *Server) deleteSecretValue(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if strings.HasPrefix(name, integration.LinkSecretPrefix) {
-		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+integration.LinkSecretPrefix+"* are the keys people read links with: they change through /v1/me/systems")
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+integration.LinkSecretPrefix+"* are of keys people have for systems: they change through /v1/me/keys")
 		return
 	}
 	if strings.HasPrefix(name, "acc-") {

@@ -140,11 +140,6 @@ func (s *Store) RemoveMember(ctx context.Context, org, account uuid.UUID, by aud
 				return err
 			}
 		}
-		// the keys they read links with go with them: the rows by the reference, the values here
-		if _, err := tx.Exec(ctx, `DELETE FROM secret_values v USING account_systems a
-			WHERE a.org_id = $1 AND a.account_id = $2 AND v.org_id = a.org_id AND v.name LIKE 'me-' || a.id || '-%'`, org, account); err != nil {
-			return err
-		}
 		stopped, err := takeKeys(ctx, tx, org, account)
 		if err != nil {
 			return err

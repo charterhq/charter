@@ -63,6 +63,9 @@ systems:
       headers: [{name: X-Key, value: "{key}"}]
     check: {function: list_projects, expect: "$[0].key"}
     acts_as: {function: whoami, path: "$.login"}
+    links:
+      - url: "/browse/{id}"
+        read: {function: get_issue, args: {id: "{id}"}, text: "$.text"}
     functions:
       list_projects: {title: "List projects", effect: read}
       whoami: {title: "Whose key it is", effect: read}
@@ -79,9 +82,14 @@ systems:
 
 	type item struct {
 		State, Digest, Code string
-		ActsAs              string `json:"acts_as"`
-		Held                string `json:"held_reason"`
-		Functions           []struct{ Name, State string }
+		// of a system whose links are read: at this core, and at the one before State alone
+		Reads []struct {
+			State string
+			Key   *struct{ ID string }
+		}
+		ActsAs    string `json:"acts_as"`
+		Held      string `json:"held_reason"`
+		Functions []struct{ Name, State string }
 	}
 	call := func(c *coreProcess, method, path, who string, body any) (int, item) {
 		t.Helper()
@@ -145,6 +153,49 @@ systems:
 		t.Helper()
 		it := must(now, "PUT", at(agent), "alice", map[string]any{"key": key, "account": "other"})
 		must(now, "POST", at(agent)+"/consent", "alice", map[string]any{"digest": it.Digest, "functions": map[string]any{"get_issue": map[string]any{}}})
+	}
+
+	// a key for links entered at the earlier core reads them at this one, replaced there too; gone here, it is gone there
+	const links = "/v1/me/systems/tracker"
+	if code, it := call(old, "GET", links, "alice", nil); code == 200 { // the oldest release reads no links
+		if it.State != "no_access" {
+			t.Fatalf("links before any key: %s", it.State)
+		}
+		reads := func(when, want string) string {
+			t.Helper()
+			r := must(now, "GET", links, "alice", nil).Reads
+			if len(r) != 1 || r[0].State != want {
+				t.Fatalf("%s: links are read by %+v, want %s", when, r, want)
+			}
+			if r[0].Key == nil {
+				return ""
+			}
+			return r[0].Key.ID
+		}
+		gone := func(when string) {
+			t.Helper()
+			if it := must(old, "GET", links, "alice", nil); it.State != "no_access" {
+				t.Errorf("%s, and the earlier core has it: %s", when, it.State)
+			}
+		}
+		must(old, "PUT", links, "alice", typed(anna))
+		id := reads("entered there", "ok")
+		must(old, "PUT", links, "alice", typed(anna))
+		if again := reads("replaced there", "ok"); again != id {
+			t.Errorf("a key replaced at the earlier core is a second one")
+		}
+		must(old, "DELETE", links, "alice", nil)
+		reads("removed there", "no_key")
+		must(old, "PUT", links, "alice", typed(anna))
+		must(now, "PUT", "/v1/me/keys/"+reads("entered again", "ok"), "alice", typed(anna))
+		gone("replaced here")
+		must(now, "DELETE", "/v1/me/keys/"+reads("replaced here", "ok"), "alice", nil)
+		must(old, "PUT", links, "alice", typed(anna))
+		must(now, "DELETE", "/v1/me/keys/"+reads("entered once more", "ok"), "alice", nil)
+		gone("deleted here")
+		if n := one(`SELECT count(*)::text FROM secret_values`); n != "0" {
+			t.Errorf("%s values are left", n)
+		}
 	}
 
 	must(now, "PUT", at("sorter"), "alice", typed(anna))

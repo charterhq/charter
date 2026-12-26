@@ -87,13 +87,15 @@ type keyRow struct {
 	system, address, name, values, actsAs, state, reason string
 	fields                                               map[string]string
 	secrets                                              []string
+	// readsLinks: the person chose it to read the links to its address.
+	readsLinks bool
 }
 
-const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets`
+const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets, reads_links`
 
 func scanKey(row pgx.Row) (*keyRow, error) {
 	k := &keyRow{}
-	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets)
+	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets, &k.readsLinks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// a key of somebody else is no key either: the answer does not tell them apart
 		return nil, refuse(http.StatusNotFound, "key_unknown", "you have no such key")
@@ -244,6 +246,9 @@ func (s *Systems) writeValue(ctx context.Context, tx pgx.Tx, by audit.Actor, sec
 func (s *Systems) addKey(ctx context.Context, tx pgx.Tx, by audit.Actor, owner uuid.UUID, y *integration.System, name string, e *entered) (*keyRow, error) {
 	name, err := keyName(ctx, tx, owner, y, name, e.secrets)
 	if err != nil {
+		return nil, err
+	}
+	if err := goOnReading(ctx, tx, owner, y.Name, e.address, uuid.Nil); err != nil {
 		return nil, err
 	}
 	values, names, err := s.writeValue(ctx, tx, by, e.secrets)
@@ -758,9 +763,14 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	if err != nil {
 		return KeyItem{}, nil, err
 	}
+	if k.address != e.address || k.state == integration.ConnectionRevoked {
+		if err := goOnReading(ctx, tx, owner, k.system, e.address, id); err != nil {
+			return KeyItem{}, nil, err
+		}
+	}
 	fields, _ := json.Marshal(e.plain)
 	if _, err := tx.Exec(ctx, `UPDATE system_keys SET address = $2, fields = $3, secrets = $4, values_name = $5, acts_as = $6, state = 'ok', check_reason = '',
-		checked_at = now(), set_at = now(), revoked_at = NULL WHERE id = $1`, id, e.address, fields, names, values, actsAs); err != nil {
+		checked_at = now(), set_at = now(), revoked_at = NULL, reads_links = reads_links AND address = $2 WHERE id = $1`, id, e.address, fields, names, values, actsAs); err != nil {
 		return KeyItem{}, nil, err
 	}
 	touched, err := moveAgents(ctx, tx, agents, id, e.address, actsAs, held)
@@ -881,7 +891,7 @@ func (s *Systems) RevokeKey(ctx context.Context, by audit.Actor, id uuid.UUID) (
 		return nil, err
 	}
 	agents := of[id.String()]
-	if _, err := tx.Exec(ctx, `UPDATE system_keys SET state = 'revoked', check_reason = '', revoked_at = now() WHERE id = $1`, id); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE system_keys SET state = 'revoked', check_reason = '', revoked_at = now(), reads_links = false WHERE id = $1`, id); err != nil {
 		return nil, err
 	}
 	if err := audit.Write(ctx, tx, by.Entry(audit.KeyRevoked, "key:"+id.String(), map[string]any{"system": k.system, "agents": namesOf(agents)})); err != nil {

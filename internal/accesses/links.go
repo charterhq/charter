@@ -6,9 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
-	"sort"
 	"strings"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -19,49 +17,61 @@ import (
 	"github.com/charterhq/charter/internal/files"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
-	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tools"
 )
 
-// The keys people read links with (spec 028). A key is of a person and of no agent: an agent asks for an address,
-// and the core reads it with the key of who gave that address. It is no connection of an agent and the registry
-// holds only the name of its value.
+// Links are read with the keys of people (specs 028 and 037): an agent asks for an address, and the core reads it with a
+// key of who gave that address, whatever agents work with it. No agent gets the key by that.
 
-// LinkItem is a system whose links the caller may have read and the state of their own key to it.
+// The states of an address for the person whose key reads it, beside those of a key.
+const (
+	LinkNoKey  = "no_key"
+	LinkChoose = "choose" // they have several keys and have not said which
+)
+
+// LinkItem is a system whose links the caller may have read, and what reads them at each of its addresses.
 type LinkItem struct {
-	Name  string `json:"name"`
-	Title string `json:"title"`
-	// State: no_access – no key yet, ok, refused.
-	State     string                    `json:"state"`
+	Name      string                    `json:"name"`
+	Title     string                    `json:"title"`
 	Stopped   *string                   `json:"stopped,omitempty"`
-	ActsAs    string                    `json:"acts_as,omitempty"`
-	Address   string                    `json:"address,omitempty"`
-	Addresses []string                  `json:"addresses"`
 	Hint      string                    `json:"hint,omitempty"`
 	Fields    []integration.SystemField `json:"fields"`
-	CheckedAt *string                   `json:"checked_at,omitempty"`
+	Addresses []string                  `json:"addresses"`
+	Reads     []LinkReads               `json:"reads"`
 }
 
-type linkRow struct {
-	id, address, actsAs, state string
-	rev                        int
-	fields                     map[string]string
-	secrets                    []string
-	checked                    time.Time
+// LinkReads is what reads the links to an address: State is ok, refused, choose or no_key; Key goes with the first two.
+type LinkReads struct {
+	Address string  `json:"address"`
+	State   string  `json:"state"`
+	Key     *KeyRef `json:"key,omitempty"`
 }
 
-func (s *Systems) linkRow(ctx context.Context, q pgxQuerier, account uuid.UUID, system string, lock bool) (*linkRow, error) {
-	sql := `SELECT id::text, address, acts_as, state, key_rev, fields, secrets, checked_at FROM account_systems
-		WHERE account_id = $1 AND system = $2 AND org_id = charter_org()`
-	if lock {
-		sql += ` FOR UPDATE`
+// readKey is the key links to the address are read with: the one the person chose, else the only one they have there.
+// many says that they have several and chose none.
+func (s *Systems) readKey(ctx context.Context, q pgxRows, account uuid.UUID, system, address string) (k *keyRow, many bool, err error) {
+	rows, err := q.Query(ctx, `SELECT `+keyColumns+` FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND system = $2 AND address = $3
+		AND state <> 'revoked' ORDER BY reads_links DESC, set_at, id LIMIT 2`, account, system, address)
+	if err != nil {
+		return nil, false, err
 	}
-	r := &linkRow{}
-	err := q.QueryRow(ctx, sql, account, system).Scan(&r.id, &r.address, &r.actsAs, &r.state, &r.rev, &r.fields, &r.secrets, &r.checked)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, nil
+	keys, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (*keyRow, error) { return scanKey(row) })
+	switch {
+	case err != nil || len(keys) == 0:
+		return nil, false, err
+	case len(keys) > 1 && !keys[0].readsLinks:
+		return nil, true, nil
 	}
-	return r, err
+	return keys[0], false, nil
+}
+
+// goOnReading keeps the links to the address with the only key the person has there, before another one comes next to
+// it: a key given to an agent does not change what reads links. except is the key that comes, when there is a row of it.
+func goOnReading(ctx context.Context, tx pgx.Tx, owner uuid.UUID, system, address string, except uuid.UUID) error {
+	_, err := tx.Exec(ctx, `WITH there AS (SELECT id FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND system = $2 AND address = $3
+			AND state <> 'revoked' AND id <> $4)
+		UPDATE system_keys SET reads_links = true WHERE id IN (SELECT id FROM there) AND (SELECT count(*) FROM there) = 1`, owner, system, address, except)
+	return err
 }
 
 // linkSystems are the systems of the organization of ctx whose links are read.
@@ -104,166 +114,58 @@ func (s *Systems) LinkItem(ctx context.Context, account uuid.UUID, system string
 }
 
 func (s *Systems) linkItem(ctx context.Context, account uuid.UUID, y *integration.System) (LinkItem, error) {
-	it := LinkItem{Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, Hint: y.Auth.Hint, Fields: y.Auth.Fields}
+	it := LinkItem{Name: y.Name, Title: y.Title, Addresses: y.Addresses, Hint: y.Auth.Hint, Fields: y.Auth.Fields, Reads: []LinkReads{}}
 	if why, stopped := s.Live().Stopped(y.Name, access.AgentOf(ctx, "").Norm().Org); stopped {
 		it.Stopped = &why
 	}
-	r, err := s.linkRow(ctx, s.Pool, account, y.Name, false)
-	if err != nil || r == nil {
-		return it, err
+	for _, address := range y.Addresses {
+		k, many, err := s.readKey(ctx, s.Pool, account, y.Name, address)
+		if err != nil {
+			return it, err
+		}
+		r := LinkReads{Address: address, State: LinkNoKey}
+		if many {
+			r.State = LinkChoose
+		} else if k != nil {
+			r.State, r.Key = k.state, &KeyRef{ID: k.id.String(), Name: k.name}
+		}
+		it.Reads = append(it.Reads, r)
 	}
-	at := r.checked.UTC().Format(time.RFC3339)
-	it.State, it.ActsAs, it.Address, it.CheckedAt = r.state, r.actsAs, r.address, &at
 	return it, nil
 }
 
-// EnterLinkKey takes the key of a person: proved by a call and only then kept. One the system does not take leaves
-// the key before it as it was.
-func (s *Systems) EnterLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system, address string, values map[string]string) (_ LinkItem, err error) {
+// ChooseLinkKey reads the links to the address of the key with it from now on.
+func (s *Systems) ChooseLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system string, id uuid.UUID) (LinkItem, error) {
 	y, err := s.linkSystem(ctx, system)
 	if err != nil {
 		return LinkItem{}, err
 	}
-	if s.Values == nil {
-		return LinkItem{}, refuse(http.StatusConflict, "backend_disabled", "%s", secret.ErrBackendOff.Error())
-	}
-	if address == "" && len(y.Addresses) == 1 {
-		address = y.Addresses[0]
-	}
-	if !slices.Contains(y.Addresses, address) {
-		return LinkItem{}, refuse(http.StatusUnprocessableEntity, "address_unknown", "choose one of the addresses of %s", y.Title)
-	}
-	secrets, plain, err := systemFields(y, values)
+	tx, err := s.beginKeys(ctx, account)
 	if err != nil {
 		return LinkItem{}, err
 	}
-	proved, err := s.typed(ctx, by, account, y, address, values)
+	defer func() { _ = tx.Rollback(ctx) }()
+	k, err := s.key(ctx, tx, account, id, true)
 	if err != nil {
 		return LinkItem{}, err
 	}
-	saved := false
-	defer s.kept(ctx, by, y, address, proved, &saved, &err)
-	names := make([]string, 0, len(secrets))
-	for n := range secrets {
-		names = append(names, n)
+	if k.system != y.Name || k.state != integration.ConnectionOK || !slices.Contains(y.Addresses, k.address) {
+		return LinkItem{}, refuse(http.StatusUnprocessableEntity, "key_unfit", "links of %s are read with a key of it that works", y.Title)
 	}
-	sort.Strings(names)
-	fields, _ := json.Marshal(plain)
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		var id string
-		var rev int
-		if err := tx.QueryRow(ctx, `
-			INSERT INTO account_systems (account_id, system, address, fields, secrets, acts_as, state) VALUES ($1, $2, $3, $4, $5, $6, 'ok')
-			ON CONFLICT (org_id, account_id, system) DO UPDATE SET address = $3, fields = $4, secrets = $5, acts_as = $6, state = 'ok',
-				key_rev = account_systems.key_rev + 1, checked_at = now(), set_at = now()
-			RETURNING id::text, key_rev`, account, y.Name, address, fields, names, proved.actsAs).Scan(&id, &rev); err != nil {
-			return err
-		}
-		keep := make([]string, 0, len(secrets))
-		for f, v := range secrets {
-			name := integration.LinkSecretName(id, rev, f)
-			keep = append(keep, name)
-			if err := s.Values.Set(ctx, tx, name, v, by.Name); err != nil {
-				return err
-			}
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1 AND NOT (name = ANY($2))`, integration.LinkSecretPrefix+id+"-%", keep); err != nil {
-			return err
-		}
-		if err := audit.Write(ctx, tx, by.Entry(audit.LinkKeySet, "system:"+y.Name, nil)); err != nil {
-			return err
-		}
-		return bump(ctx, tx)
-	})
-	if err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE system_keys SET reads_links = false WHERE org_id = charter_org() AND account_id = $1 AND system = $2 AND address = $3 AND reads_links AND id <> $4`,
+		account, k.system, k.address, id); err != nil {
 		return LinkItem{}, err
 	}
-	saved = true
-	s.synced(ctx)
-	return s.linkItem(ctx, account, y)
-}
-
-// linkValues reads the fields of a key.
-func (s *Systems) linkValues(ctx context.Context, r *linkRow) (map[string]string, error) {
-	out := map[string]string{}
-	for k, v := range r.fields {
-		out[k] = v
-	}
-	for _, f := range r.secrets {
-		ref, err := integration.LinkSecretRef(r.id, r.rev, f)
-		if err != nil {
-			return nil, err
-		}
-		if out[f], err = s.Store.Value(ctx, ref); err != nil {
-			return nil, err
-		}
-	}
-	return out, nil
-}
-
-// RecheckLinkKey proves the kept key again.
-func (s *Systems) RecheckLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system string) (LinkItem, error) {
-	y, err := s.linkSystem(ctx, system)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE system_keys SET reads_links = true WHERE id = $1`, id); err != nil {
 		return LinkItem{}, err
 	}
-	r, err := s.linkRow(ctx, s.Pool, account, y.Name, false)
-	if err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.LinkKeySet, "system:"+y.Name, map[string]any{"key": id, "address": k.address})); err != nil {
 		return LinkItem{}, err
 	}
-	if r == nil {
-		return LinkItem{}, refuse(http.StatusNotFound, "not_found", "you gave no key of %s", y.Title)
-	}
-	values, err := s.linkValues(ctx, r)
-	if err != nil {
-		return LinkItem{}, refuse(http.StatusConflict, "no_value", "the key of %s cannot be read: enter it again", y.Title)
-	}
-	state := integration.ConnectionOK
-	_, err = s.prove(ctx, y, r.address, values)
-	var e *Error
-	if errors.As(err, &e) && e.Code == "not_accepted" {
-		state = integration.ConnectionRefused
-	} else if err != nil {
-		return LinkItem{}, err
-	}
-	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE account_systems SET state = $3, checked_at = now() WHERE id = $1 AND key_rev = $2`, r.id, r.rev, state); err != nil {
-			return err
-		}
-		return audit.Write(ctx, tx, by.Entry(audit.LinkKeyChecked, "system:"+y.Name, map[string]any{"state": state}))
-	})
-	if err != nil {
+	if err := tx.Commit(ctx); err != nil { // the registry has not changed: a link looks the key up itself
 		return LinkItem{}, err
 	}
 	return s.linkItem(ctx, account, y)
-}
-
-// RevokeLinkKey takes the key away: the next address is read without it. A system that is gone from the file
-// is no reason to keep one.
-func (s *Systems) RevokeLinkKey(ctx context.Context, by audit.Actor, account uuid.UUID, system string) error {
-	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
-		r, err := s.linkRow(ctx, tx, account, system, true)
-		if err != nil {
-			return err
-		}
-		if r == nil {
-			return refuse(http.StatusNotFound, "not_found", "you gave no key of %s", system)
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM secret_values WHERE name LIKE $1`, integration.LinkSecretPrefix+r.id+"-%"); err != nil {
-			return err
-		}
-		if _, err := tx.Exec(ctx, `DELETE FROM account_systems WHERE id = $1`, r.id); err != nil {
-			return err
-		}
-		if err := audit.Write(ctx, tx, by.Entry(audit.LinkKeyRevoked, "system:"+system, nil)); err != nil {
-			return err
-		}
-		return bump(ctx, tx)
-	})
-	if err == nil {
-		s.synced(ctx)
-	}
-	return err
 }
 
 // maxLinkReason bounds what a system says of a failure: its words go to a model and to people.
@@ -299,22 +201,23 @@ func (s *Systems) ReadLink(ctx context.Context, account uuid.UUID, raw string) (
 		out.State, out.Reason = run.LinkNotOpened, "an administrator closed the reading of "+y.Title+" here"
 		return out, nil
 	}
-	r, err := s.linkRow(ctx, s.Pool, account, y.Name, false)
+	out.Address = t.Address
+	r, many, err := s.readKey(ctx, s.Pool, account, y.Name, t.Address)
 	if err != nil {
 		return out, err
 	}
 	switch {
+	case many:
+		out.State, out.Reason = run.LinkNoKey, "the person has several keys of "+y.Title+" and chooses in the card which one reads links"
+		return out, nil
 	case r == nil:
 		out.State, out.Reason = run.LinkNoKey, "the person gave no key of "+y.Title
-		return out, nil
-	case r.address != t.Address:
-		out.State, out.Reason = run.LinkNoKey, "the key of the person is for another address of "+y.Title
 		return out, nil
 	case r.state != integration.ConnectionOK:
 		out.State, out.Reason = run.LinkRefused, y.Title+" refuses the key of the person"
 		return out, nil
 	}
-	values, err := s.linkValues(ctx, r)
+	values, err := s.keyValues(ctx, y, r)
 	if err != nil {
 		out.State, out.Reason = run.LinkRefused, "the key of the person cannot be read: they enter it again"
 		return out, nil
@@ -377,7 +280,7 @@ const (
 
 // listLink lists the files under an address, page by page. A list that ended by a bound, or whose last page is full
 // with no way to ask for the next, is not whole and says so.
-func (s *Systems) listLink(ctx context.Context, b tools.Backend, out run.LinkText, t integration.LinkTarget, r *linkRow) (run.LinkText, error) {
+func (s *Systems) listLink(ctx context.Context, b tools.Backend, out run.LinkText, t integration.LinkTarget, k *keyRow) (run.LinkText, error) {
 	y, l := t.System, t.Link.List
 	args := map[string]any{}
 	if err := json.Unmarshal(t.Args, &args); err != nil {
@@ -395,7 +298,7 @@ func (s *Systems) listLink(ctx context.Context, b tools.Backend, out run.LinkTex
 			break // what is listed already is worth having: the list is not whole
 		}
 		if err != nil {
-			return s.linkFailure(ctx, out, y, r, err)
+			return s.linkFailure(ctx, out, y, k, err)
 		}
 		p := l.Take(answer)
 		if page == 0 && p.Entries == 0 {
@@ -428,16 +331,15 @@ func (s *Systems) listLink(ctx context.Context, b tools.Backend, out run.LinkTex
 	return out, nil
 }
 
-// linkFailure is a read that failed; a key the system refuses is marked, so the person is asked for another.
-func (s *Systems) linkFailure(ctx context.Context, out run.LinkText, y *integration.System, r *linkRow, err error) (run.LinkText, error) {
+// linkFailure is a read that failed; a key the system refuses is marked, and its agents with it.
+func (s *Systems) linkFailure(ctx context.Context, out run.LinkText, y *integration.System, k *keyRow, err error) (run.LinkText, error) {
 	if ctx.Err() != nil {
 		return out, ctx.Err()
 	}
 	var u driver.Unauthorized
 	if errors.As(err, &u) && u.Unauthorized() {
 		out.State, out.Reason = run.LinkRefused, y.Title+" refuses the key of the person"
-		_, err := s.Pool.Exec(ctx, `UPDATE account_systems SET state = 'refused', checked_at = now() WHERE id = $1 AND key_rev = $2`, r.id, r.rev)
-		return out, err
+		return out, s.keyRefused(ctx, k)
 	}
 	out.State = run.LinkNotOpened
 	var te *driver.ToolError
