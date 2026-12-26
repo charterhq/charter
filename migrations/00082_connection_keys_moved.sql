@@ -122,6 +122,19 @@ END $$;
 -- +goose StatementEnd
 CREATE TRIGGER system_connections_b_entered BEFORE INSERT OR UPDATE OF secrets ON system_connections FOR EACH ROW EXECUTE FUNCTION charter_connection_entered();
 
+-- A core of the release before may have removed a person after 00079 and left the key: there is no member to give it to.
+WITH agents AS (UPDATE system_connections c SET state = 'revoked', check_reason = 'owner_left', functions = '{}', schemas = '{}',
+             draft = NULL, waiting = NULL, fields = '{}', acts_as = '', key_rev = key_rev + 1
+         WHERE c.object_id IS NULL AND c.state <> 'revoked' AND c.owner_account IN (SELECT id FROM accounts WHERE issuer <> 'charter')
+         AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.org_id = c.org_id AND m.account_id = c.owner_account)
+         RETURNING 'sys-' || c.id AS name),
+     drafts AS (DELETE FROM system_connections c WHERE c.object_id IS NOT NULL AND c.owner_account IN (SELECT id FROM accounts WHERE issuer <> 'charter')
+         AND NOT EXISTS (SELECT 1 FROM organization_members m WHERE m.org_id = c.org_id AND m.account_id = c.owner_account)
+         RETURNING 'sys-' || c.id AS name),
+     gone AS (SELECT name FROM agents UNION ALL SELECT name FROM drafts),
+     erased AS (DELETE FROM secret_values WHERE name LIKE ANY (SELECT name || '-%' FROM gone))
+UPDATE integrations_state SET generation = generation + 1, values_generation = values_generation + 1 WHERE EXISTS (SELECT 1 FROM gone);
+
 -- The keys there are, one of each connection. Equal ones are not joined: only the person knows that they are.
 -- +goose StatementBegin
 DO $$

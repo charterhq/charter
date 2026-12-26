@@ -72,6 +72,10 @@ func systemAsk(reason string) string {
 		return "a change of the system is the action of a scenario, not one of its tools"
 	case ReasonNotAChange:
 		return "the function only reads: it is a tool of the scenario, not its action"
+	case ReasonClosedByAdmin:
+		return "an administrator closed the function for the organization: they open it in the settings, on the page of the system"
+	case ReasonSwitchedOff:
+		return "the owner switched the function off for all their agents: they switch it on in the settings, on the page of the system"
 	case ReasonStopped:
 		return "the system is stopped: whoever stopped it starts it again"
 	}

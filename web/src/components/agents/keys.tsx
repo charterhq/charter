@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CircleAlert } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
@@ -6,7 +6,7 @@ import { Input } from "../arc/input/input";
 import { Select } from "../arc/select/select";
 import { useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
-import { accountAsked, addKey, deleteKey, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
+import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
 import { cn } from "@/lib/utils";
 
 // The parts of a key of a person (037), the same in the card of a connection and on the screen of integrations.
@@ -149,6 +149,30 @@ function Touched({ agents, text }: { agents: KeyAgent[]; text: (names: string) =
   );
 }
 
+// useHere says whether the form still stands: an answer that comes after it closed goes to the list and to no other form.
+function useHere() {
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => {
+      here.current = false;
+    };
+  }, []);
+  return (then: () => void) => (here.current ? then() : void loadKeys().catch(() => undefined));
+}
+
+// useBack gives the focus back to the menu of the key a dialog was opened from: the item pressed is gone by then.
+function useBack(id?: string) {
+  const last = useRef(id);
+  if (id) last.current = id;
+  return (e: Event) => {
+    const menu = document.getElementById(`key-menu-${last.current}`);
+    if (!menu) return;
+    e.preventDefault();
+    menu.focus();
+  };
+}
+
 // useAccount carries the question of the core between two tries of one change.
 export function useAccount() {
   const [asked, setAsked] = useState<AccountAsked>();
@@ -180,6 +204,7 @@ export function useAccount() {
 // that of a connection.
 export function ReplaceForm({ k, form, onDone, onCancel }: { k: Key; form: KeyForm; onDone: (k: Key) => void; onCancel: () => void }) {
   const t = useT();
+  const here = useHere();
   const u = t.keys;
   const say = useSay();
   const account = useAccount();
@@ -202,7 +227,7 @@ export function ReplaceForm({ k, form, onDone, onCancel }: { k: Key; form: KeyFo
         try {
           const r = await replaceKey(k.id, { ...fields.body(), account: early ? word : account.given });
           fields.clear();
-          onDone(r);
+          here(() => onDone(r));
         } catch (x) {
           if (!account.hear(x)) setError(say(x));
         } finally {
@@ -237,9 +262,10 @@ export const Failed = ({ text }: { text?: string }) =>
 
 export function ReplaceKeyDialog({ k, form, onClose, onDone }: { k?: Key; form?: KeyForm; onClose: () => void; onDone: (k: Key) => void }) {
   const u = useT().keys;
+  const back = useBack(k?.id);
   return (
     <Dialog open={!!k && !!form} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={k ? u.replaceTitle(k.name) : ""} description={u.replaceText}>
+      <DialogContent onCloseAutoFocus={back} title={k ? u.replaceTitle(k.name) : ""} description={u.replaceText}>
         {k && form && <ReplaceForm key={k.id} k={k} form={form} onCancel={onClose} onDone={onDone} />}
       </DialogContent>
     </Dialog>
@@ -249,9 +275,10 @@ export function ReplaceKeyDialog({ k, form, onClose, onDone }: { k?: Key; form?:
 // DeleteKeyDialog says who stops, and lets them go on with another key of the person.
 export function DeleteKeyDialog({ k, keys, onClose, onDone }: { k?: Key; keys: Key[]; onClose: () => void; onDone: () => void }) {
   const u = useT().keys;
+  const back = useBack(k?.id);
   return (
     <Dialog open={!!k} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={k ? u.deleteTitle(k.name) : ""} description={u.deleteText}>
+      <DialogContent onCloseAutoFocus={back} title={k ? u.deleteTitle(k.name) : ""} description={u.deleteText}>
         {k && <DeleteForm key={k.id} k={k} others={keys.filter((x) => x.id !== k.id && x.system === k.system && works(x))} onDone={onDone} />}
       </DialogContent>
     </Dialog>
@@ -262,6 +289,7 @@ const STOP = "stop";
 
 function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () => void }) {
   const t = useT();
+  const here = useHere();
   const u = t.keys;
   const say = useSay();
   const account = useAccount();
@@ -280,7 +308,7 @@ function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () =
         setError(undefined);
         try {
           await deleteKey(k.id, moves ? to : undefined, account.given);
-          onDone();
+          here(onDone);
         } catch (x) {
           if (!account.hear(x)) setError(say(x));
         } finally {
@@ -319,9 +347,10 @@ function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () =
 
 export function RenameKeyDialog({ k, onClose, onDone }: { k?: Key; onClose: () => void; onDone: () => void }) {
   const u = useT().keys;
+  const back = useBack(k?.id);
   return (
     <Dialog open={!!k} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent title={u.renameTitle} description={u.nameHint}>
+      <DialogContent onCloseAutoFocus={back} title={u.renameTitle} description={u.nameHint}>
         {k && <NameForm key={k.id} start={k.name} onDone={onDone} save={(name) => renameKey(k.id, name)} />}
       </DialogContent>
     </Dialog>
@@ -330,6 +359,7 @@ export function RenameKeyDialog({ k, onClose, onDone }: { k?: Key; onClose: () =
 
 function NameForm({ start, save, onDone }: { start: string; save: (name: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
+  const here = useHere();
   const u = t.keys;
   const say = useSay();
   const [name, setName] = useState(start);
@@ -345,7 +375,7 @@ function NameForm({ start, save, onDone }: { start: string; save: (name: string)
         setError(undefined);
         try {
           await save(name.trim());
-          onDone();
+          here(onDone);
         } catch (x) {
           setError(say(x));
         } finally {
@@ -383,6 +413,7 @@ export function AddKeyDialog({ system, form, keys, onClose, onDone }: { system?:
 
 function AddForm({ system, form, name: start, onDone }: { system: string; form: KeyForm; name: string; onDone: () => void }) {
   const t = useT();
+  const here = useHere();
   const u = t.keys;
   const say = useSay();
   const fields = useKeyFields(form);
@@ -400,7 +431,7 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
         try {
           await addKey(system, { name: name.trim(), ...fields.body() });
           fields.clear();
-          onDone();
+          here(onDone);
         } catch (x) {
           setError(say(x));
         } finally {

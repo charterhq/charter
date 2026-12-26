@@ -57,7 +57,7 @@ export default function OrgKeys() {
                 </div>
                 <div className="min-w-0">
                   <p className="truncate">{k.title}</p>
-                  <p className="truncate text-small text-muted-foreground">{[k.acts_as, u.since(formatDateTime(k.set_at))].filter(Boolean).join(" · ")}</p>
+                  <p className="truncate text-small text-muted-foreground">{[k.acts_as, k.revoked_at ? u.revokedAt(formatDateTime(k.revoked_at)) : u.since(formatDateTime(k.set_at)), `№ ${k.id.slice(0, 8)}`].filter(Boolean).join(" · ")}</p>
                 </div>
                 <p className="min-w-0 text-muted-foreground [overflow-wrap:anywhere]">{agents(k)}</p>
                 <div className="flex min-w-[92px] max-md:-ml-3 md:justify-end">{revoke(k)}</div>

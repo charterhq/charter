@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { BookOpenText, CircleAlert, CircleCheck, KeyRound, Lock, PencilLine, Plug } from "lucide-react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
@@ -145,7 +145,7 @@ export function Systems({ items, actions, bare, links, when }: { items: SystemIt
               {said?.text && <p className={cn("text-small", said.good ? "text-success" : "text-destructive")}>{said.text}</p>}
               {actions && (
                 <div className="flex flex-wrap gap-2 pt-0.5">
-                  {state === "ok" && it.functions.some((f) => f.effect === "change" && f.state === "ok") && (
+                  {state === "ok" && it.functions.some((f) => (f.effect === "change" && f.state === "ok") || f.off === "owner" || f.off === "new") && (
                     <Button size="sm" variant="secondary" onClick={() => show(it.name)}>
                       {u.modes}
                     </Button>
@@ -284,6 +284,10 @@ export function SystemDialog({
   const account = useAccount();
   // the keys of the person for this system; undefined – not known yet, the dialog waits for them to open whole
   const [keys, setKeys] = useState<Key[]>();
+  const [unread, setUnread] = useState(false);
+  const [again, setAgain] = useState(0);
+  // each opening has its number: an answer to one that was closed does nothing in the next
+  const opening = useRef(0);
   const [picked, setPicked] = useState<string>();
   const [name, setName] = useState<string>();
   const [replacing, setReplacing] = useState<Key>();
@@ -311,6 +315,9 @@ export function SystemDialog({
   const timed = !it?.placement || changes.every((f) => whenOf(f).trim() !== "");
   const named = timed && changes.every((f) => choices[f.name].mode !== "auto" || !f.needs_recipient || !!choices[f.name].recipient);
   const close = () => {
+    opening.current++;
+    setBusy(false);
+    setUnread(false);
     setChosen({});
     fields.clear();
     account.clear();
@@ -324,10 +331,12 @@ export function SystemDialog({
     onClose();
   };
   const step = async (f: () => Promise<SystemItem>) => {
+    const mine = opening.current;
     setBusy(true);
     setError(undefined);
     try {
       const r = await f();
+      if (mine !== opening.current) return;
       fields.clear();
       account.clear();
       // the answer still tells of the files as they were before the word
@@ -336,9 +345,9 @@ export function SystemDialog({
         onDone?.({ ...r, placement: undefined });
       } else setNow(r);
     } catch (e) {
-      if (!account.hear(e)) setError(say(e));
+      if (mine === opening.current && !account.hear(e)) setError(say(e));
     } finally {
-      setBusy(false);
+      if (mine === opening.current) setBusy(false);
     }
   };
   const asksKey = !!it && (keyless(stateOf(it)) || (!!another && !now));
@@ -348,14 +357,16 @@ export function SystemDialog({
   useEffect(() => {
     if (!lists || !system) return;
     let live = true;
+    setUnread(false);
     keysOf(system).then(
       (r) => live && setKeys(r),
-      () => live && setKeys([]),
+      // "no keys" would ask for one the person has
+      () => live && setUnread(true),
     );
     return () => {
       live = false;
     };
-  }, [lists, system]);
+  }, [lists, system, again]);
   const others = (keys ?? []).filter((x) => !another || x.id !== it?.key?.id);
   const typing = !others.length || picked === NEW;
   const calls = name ?? (it ? nextName(it.title, keys ?? []) : "");
@@ -379,10 +390,20 @@ export function SystemDialog({
     else setPicked(r.id);
   };
   return (
-    <Dialog open={!!item && (!lists || !!keys)} onOpenChange={(o) => !o && close()}>
+    <Dialog open={!!item && (!lists || !!keys || unread)} onOpenChange={(o) => !o && close()}>
       <DialogContent title={replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? (links ? t.links.dialogTitle(it.title) : u.dialogTitle(it.title)) : u.agreeTitle) : ""} description={replacing ? k.replaceText : links ? t.links.dialogText : asksKey ? u.dialogText : u.agreeText}>
         {it && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
-        {it && !replacing && (
+        {it && lists && !keys && (
+          <div className="flex flex-wrap items-center gap-3 text-ui">
+            <p role="alert" className="min-w-0 flex-1">
+              {k.failed}
+            </p>
+            <Button variant="secondary" size="sm" onClick={() => setAgain((n) => n + 1)}>
+              {k.retry}
+            </Button>
+          </div>
+        )}
+        {it && !replacing && (!lists || !!keys) && (
           <form
             className="space-y-4"
             onSubmit={(e) => {

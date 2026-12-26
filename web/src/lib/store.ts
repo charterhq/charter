@@ -91,6 +91,8 @@ export type Draft = {
   meEmail?: string;
   // the platform team sees the journal of every run
   platform?: boolean;
+  // a person signed in, and not a token: only they have keys
+  person?: boolean;
   // spec 022: the person administers the organization of the tab; is a member of no organization, or
   // not of the one the address names
   admin?: boolean;
@@ -204,7 +206,7 @@ const empty: Draft = {
 
 // fresh is an empty screen for the same person: nothing of the last draft stays but who they are and the list.
 const fresh = (): Draft => ({
-  ...empty, me: state.me, learnMedia: state.learnMedia, version: state.version, meName: state.meName, meEmail: state.meEmail, platform: state.platform, admin: state.admin, noOrg: state.noOrg,
+  ...empty, me: state.me, learnMedia: state.learnMedia, version: state.version, meName: state.meName, meEmail: state.meEmail, platform: state.platform, person: state.person, admin: state.admin, noOrg: state.noOrg,
   builder: state.builder, drafts: state.drafts, talks: state.talks, next: state.next, agents: state.agents, places: state.places,
 });
 
@@ -448,7 +450,7 @@ async function start() {
     setOrgs(me.organizations ?? [], me.organization?.id);
     const current = me.organizations?.find((o) => o.id === orgId());
     const noOrg = me.kind === "person" && !current;
-    draft.set({ me: me.person, learnMedia: me.learn_media, version: me.version, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform,
+    draft.set({ me: me.person, learnMedia: me.learn_media, version: me.version, meName: me.account?.name, meEmail: me.account?.email, platform: !!me.platform, person: me.kind === "person",
       admin: current ? current.role === "admin" : me.role === "admin", noOrg });
     if (noOrg) {
       draft.set({ status: "empty" });

@@ -1020,6 +1020,7 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 			now = map[string]integration.Agreed{}
 		}
 		if row.held != "" {
+			set += `, draft = NULL` // for the draft too it was another account
 			for n := range now {
 				if !slices.Contains(want, n) {
 					delete(now, n) // agreed to for another account, and nobody was asked about it now

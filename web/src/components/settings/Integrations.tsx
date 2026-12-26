@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
@@ -15,6 +15,7 @@ import { formatDateTime, useT } from "@/i18n";
 import { agentSystem, catalogSystems, mySystems, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
 import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
 import { openAgent, openDraft, openSettings } from "@/lib/nav";
+import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
 import { cn } from "@/lib/utils";
 
@@ -57,6 +58,17 @@ export default function Integrations() {
     }
   }, []);
   useEffect(() => void load(), [load]);
+  // the keyboard and a reader follow the page: to the title of a system, and back to the card it was opened from
+  const main = useRef<HTMLElement>(null);
+  const before = useRef(open);
+  const ready = !!systems && !!keys && !!links;
+  useEffect(() => {
+    if (!ready || before.current === open) return;
+    const from = before.current;
+    before.current = open;
+    const to = open ? main.current?.querySelector<HTMLElement>("h1") : main.current?.querySelector<HTMLElement>(`[data-system="${CSS.escape(from ?? "")}"]`);
+    to?.focus({ preventScroll: !!open });
+  }, [open, ready]);
   if (!systems || !keys || !links) return <Whole failed={failed} onRetry={load} />;
 
   const linkOf = (name: string) => links.find((l) => l.name === name);
@@ -71,10 +83,10 @@ export default function Integrations() {
   const row = rows.find((r) => r.name === open);
   return (
     // each page starts at its top
-    <main key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
+    <main ref={main} key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
         {row ? (
-          <SystemPage row={row} all={keys.items} onLinks={() => void readLinks().then(setLinks)} />
+          <SystemPage row={row} all={keys.items} onLinks={() => void readLinks().then(setLinks)} onChange={load} />
         ) : (
           <>
             <h1 className="text-title font-semibold tracking-tight">{u.title}</h1>
@@ -193,6 +205,7 @@ function Card({ r }: { r: Row }) {
     <li className="min-w-0">
       <button
         type="button"
+        data-system={r.name}
         onClick={() => openSettings("integrations", r.name)}
         className="flex h-full w-full flex-col rounded-xl border bg-card px-4 py-3.5 text-left shadow-panel transition-colors hover:border-border-strong"
       >
@@ -230,7 +243,7 @@ const Tile = ({ name, title }: { name: string; title: string }) => (
 );
 
 // SystemPage is one system: the keys of the person with their agents, and what agents can do there.
-function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () => void }) {
+function SystemPage({ row, all, onLinks, onChange }: { row: Row; all: Key[]; onLinks: () => void; onChange: () => Promise<void> }) {
   const t = useT();
   const u = t.keys;
   const say = useSay();
@@ -242,11 +255,18 @@ function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () =
   const [deleting, setDeleting] = useState<Key>();
   const [checking, setChecking] = useState<string>();
   const [asked, setAsked] = useState<{ of: Of; item: SystemItem }>();
-  const refresh = useCallback(() => void loadKeys().catch(() => undefined), []);
+  // a key or a word given here changes who uses each tool, and the first key shows tools nobody saw
+  const [version, setVersion] = useState(0);
+  const refresh = useCallback(() => {
+    void onChange();
+    setVersion((n) => n + 1);
+  }, [onChange]);
+  // a session of a token has no keys and no agents of its own
+  const person = useDraft().person;
   const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
   const linkActions = useMemo(() => linkActionsOf(onLinks), []); // eslint-disable-line react-hooks/exhaustive-deps
   // a stopped system takes no key and answers no check
-  const takes = !!system && !system.stopped && !system.taken;
+  const takes = !!person && !!system && !system.stopped && !system.taken;
   const check = async (k: Key) => {
     setChecking(k.id);
     try {
@@ -276,13 +296,13 @@ function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () =
       <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
         <Tile name={row.name} title={row.title} />
         <div className="min-w-0 flex-1 basis-60">
-          <h1 className="text-title font-semibold tracking-tight">{row.title}</h1>
+          <h1 tabIndex={-1} className="text-title font-semibold tracking-tight outline-none">{row.title}</h1>
           <p className="text-ui text-muted-foreground">{[system?.category && (u.categories[system.category] ?? system.category), system?.about].filter(Boolean).join(" · ")}</p>
         </div>
       </div>
       {note && <p className="mt-4 text-ui text-warning [overflow-wrap:anywhere]">{note}</p>}
 
-      <section className="mt-6">
+      {person && <section className="mt-6">
         <div className="flex min-h-9 items-center gap-3">
           <h2 className="flex-1 text-body font-semibold">{u.myKeys}</h2>
           {takes && (
@@ -299,14 +319,14 @@ function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () =
               busy={checking === k.id}
               onReplace={takes ? () => setReplacing(k) : undefined}
               onCheck={system && !system.stopped && k.state !== "revoked" && !k.address_gone ? () => void check(k) : undefined}
-              onRename={() => setRenaming(k)}
+              onRename={system ? () => setRenaming(k) : undefined}
               onDelete={() => setDeleting(k)}
               onConfirm={(a) => void confirm(k, a)}
             />
           ))}
           {!keys.length && <li className="px-4 py-4 text-ui text-muted-foreground">{u.noKey}</li>}
         </ul>
-      </section>
+      </section>}
 
       {link && (
         <section className="mt-8">
@@ -318,7 +338,7 @@ function SystemPage({ row, all, onLinks }: { row: Row; all: Key[]; onLinks: () =
         </section>
       )}
 
-      {system && <Tools system={system} />}
+      {system && <Tools system={system} version={version} />}
 
       <AddKeyDialog system={adding ? row.name : undefined} form={system} keys={all} onClose={() => setAdding(false)} onDone={() => (setAdding(false), refresh())} />
       <ReplaceKeyDialog k={replacing} form={system} onClose={() => setReplacing(undefined)} onDone={() => (setReplacing(undefined), refresh())} />
@@ -344,7 +364,7 @@ function AgentLink({ a }: { a: { agent?: string; object?: string; title?: string
 
 // KeyRow is a key: its name, whose account it is and the agents with it. What is broken has its way out in sight, the
 // rest is in the menu; what each agent may do opens under the row.
-function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?: () => void; onRename: () => void; onDelete: () => void; onConfirm: (a: KeyAgent) => void }) {
+function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?: () => void; onRename?: () => void; onDelete: () => void; onConfirm: (a: KeyAgent) => void }) {
   const { k } = props;
   const u = useT().keys;
   const ok = works(k);
@@ -359,7 +379,7 @@ function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?
         <div className="min-w-0 flex-1 sm:flex sm:items-center sm:gap-4">
           <div className="min-w-0 sm:w-56 sm:shrink-0">
             <p className="truncate text-item font-medium">{k.name}</p>
-            <p className={cn("text-small", ok ? (held.length ? "text-warning" : "text-muted-foreground") : "text-destructive")}>{ok && held.length ? u.waits : keyWord(k, u)}</p>
+            <p className={cn("text-small", ok ? (held.length ? "text-warning" : "text-muted-foreground") : "text-destructive")}>{ok && held.length ? u.waits : keyWord(k, u)}{k.revoked_at && ` · ${formatDateTime(k.revoked_at)}`}</p>
           </div>
           <div className="mt-1.5 flex min-w-0 flex-1 flex-wrap items-center gap-1.5 sm:mt-0">
             {k.agents.map((a) => (
@@ -376,14 +396,14 @@ function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?
         <DropdownMenu
           label={u.more(k.name)}
           trigger={
-            <Button size="sm" variant="ghost" aria-label={u.more(k.name)} disabled={props.busy}>
+            <Button id={`key-menu-${k.id}`} size="sm" variant="ghost" aria-label={u.more(k.name)} disabled={props.busy}>
               <Ellipsis size={16} aria-hidden />
             </Button>
           }
           items={[
             ...(props.onCheck ? [{ label: u.check, icon: <RefreshCw size={14} />, onSelect: props.onCheck }] : []),
             ...(props.onReplace ? [{ label: u.replace, icon: <RotateCw size={14} />, onSelect: props.onReplace }] : []),
-            { label: u.rename, icon: <Pencil size={14} />, onSelect: props.onRename },
+            ...(props.onRename ? [{ label: u.rename, icon: <Pencil size={14} />, onSelect: props.onRename }] : []),
             { label: u.delete, icon: <Trash2 size={14} />, destructive: true, separatorBefore: true, onSelect: props.onDelete },
           ]}
         />

@@ -1,6 +1,7 @@
 package integration
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -55,6 +56,14 @@ func TestSystemsInAccess(t *testing.T) {
 		t.Errorf("stopped here: %+v", n)
 	}
 	snap.SystemStops = nil
+
+	y := snap.Systems["tracker"]
+	y.Owner = OwnerFile
+	snap.SystemClosed = map[orgSystem]map[string]bool{{org, "tracker"}: {"assign_issue": true}}
+	if n := snap.LiveNeeds(key, []PublishedScenario{act}); len(n) != 1 || n[0].Reason != ReasonClosedByAdmin || !strings.Contains(n[0].Ask, "administrator") {
+		t.Errorf("closed by an administrator: %+v", n)
+	}
+	snap.SystemClosed = nil
 
 	c.Seen = map[string]string{"get_issue": "other"}
 	if sa = scenarioAccess(snap, key, read); len(sa.Missing) != 1 || sa.Missing[0].Reason != ReasonFunctionChanged {

@@ -78,15 +78,21 @@ export const needsLook = (k: Key) => !works(k) || k.agents.some((a) => a.held_re
 
 // The last list, for the screen and for the mark in the menu alike.
 let last: Keys | undefined;
+let asked = 0;
 const heard = new Set<() => void>();
 export async function loadKeys(): Promise<Keys> {
-  last = await api<Keys>("GET", "/me/keys").catch((e) => {
+  const n = ++asked;
+  const r = await api<Keys>("GET", "/me/keys").catch((e) => {
     // a session of a token is of no person, and an installation may keep no keys: there are none
     if (e instanceof ApiError && (e.code === "person_only" || e.code === "off")) return { items: [], own: [] };
     throw e;
   });
-  heard.forEach((f) => f());
-  return last;
+  // an answer to an older question does not take the place of a newer one
+  if (n === asked) {
+    last = r;
+    heard.forEach((f) => f());
+  }
+  return r;
 }
 export const useKeys = () =>
   useSyncExternalStore(

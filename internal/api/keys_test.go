@@ -438,3 +438,43 @@ func TestKeyRaces(t *testing.T) {
 		t.Errorf("%s values of one key", n)
 	}
 }
+
+// What was agreed for the draft of an agent was for the account of then: another one takes it away as well.
+func TestHeldAgreementOfDraft(t *testing.T) {
+	e := newKeysEnv(t)
+	if _, err := e.pool.Exec(tenant.Background(), `UPDATE system_connections SET draft = jsonb_build_object('object', gen_random_uuid(), 'functions', functions, 'schemas', schemas) WHERE agent = 'sorter'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, raw := e.call(t, "PUT", "/v1/me/keys/"+e.key, "alice", another(borisKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	e.agree(t, "sorter")
+	if got := e.one(t, `SELECT coalesce(draft::text, 'none') || ' ' || held_reason FROM system_connections WHERE agent = 'sorter'`); got != "none " {
+		t.Errorf("the draft goes on by the word for another account: %s", got)
+	}
+}
+
+// A key that was refused and works again works for every agent with it, whichever of them its owner chose it at.
+func TestChosenAgainAfterRefusal(t *testing.T) {
+	e := newKeysEnv(t)
+	if _, err := e.pool.Exec(tenant.Background(), `WITH k AS (UPDATE system_keys SET state = 'refused') UPDATE system_connections SET state = 'refused'`); err != nil {
+		t.Fatal(err)
+	}
+	if code, v, raw := e.do(t, "PUT", "second/systems/tracker", "alice", map[string]any{"key": e.key}); code != 200 || v.State != "ok" {
+		t.Fatalf("choose: %d %s", code, raw)
+	}
+	e.both(t, "the key works again", "anna", "anna")
+}
+
+// The name a person gave by mistake never becomes the key itself.
+func TestReplaceWithTheName(t *testing.T) {
+	e := newKeysEnv(t)
+	at := "/v1/me/keys/" + e.key
+	if code, raw := rawCall(t, e.env, "PATCH", at, "alice", map[string]any{"name": borisKey}); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if code, raw := rawCall(t, e.env, "PUT", at, "alice", another(borisKey)); code != http.StatusUnprocessableEntity || !strings.Contains(raw, "name_holds_key") {
+		t.Errorf("%d %s", code, raw)
+	}
+	e.both(t, "refused", "anna", "anna")
+}

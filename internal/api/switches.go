@@ -52,13 +52,25 @@ func (s *Server) switchMyFunctions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Functions map[string]integration.Choice `json:"functions"`
+		Functions map[string]struct {
+			On     *bool  `json:"on"`
+			Effect string `json:"effect"`
+		} `json:"functions"`
 	}
-	if err := json.NewDecoder(io.LimitReader(r.Body, maxSwitches)).Decode(&body); err != nil {
+	bad := json.NewDecoder(io.LimitReader(r.Body, maxSwitches)).Decode(&body) != nil
+	set := map[string]integration.Choice{}
+	for n, f := range body.Functions {
+		if f.On == nil {
+			bad = true
+			break
+		}
+		set[n] = integration.Choice{On: *f.On, Effect: f.Effect}
+	}
+	if bad {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
 		return
 	}
-	off, err := s.Systems.Switch(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system"), body.Functions)
+	off, err := s.Systems.Switch(r.Context(), actor(r.Context()), account, chi.URLParam(r, "system"), set)
 	if err != nil {
 		s.accessErr(w, err)
 		return

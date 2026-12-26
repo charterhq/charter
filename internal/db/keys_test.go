@@ -95,6 +95,9 @@ func TestMigrateSystemKeys(t *testing.T) {
 	}
 	draft := uuid.New()
 	one, two, ofDraft, own := b.enter("one", "tracker", nil), b.enter("two", "tracker", nil), b.enter("", "tracker", &draft), b.enter("one", "described", nil)
+	// a core of the release before removes a person and leaves the key
+	b.exec(`INSERT INTO system_connections (agent, system, owner_account, state, functions, set_by, secrets) VALUES ('left', 'tracker', $1, 'ok', '{"get": {}}', $1, '{key}')`, b.bob)
+	b.exec(`DELETE FROM organization_members WHERE account_id = $1`, b.bob)
 	gen := b.one(`SELECT generation FROM integrations_state`)
 	if _, err := p.Up(b.ctx); err != nil {
 		t.Fatal(err)
@@ -112,6 +115,10 @@ func TestMigrateSystemKeys(t *testing.T) {
 	if b.one(`SELECT generation FROM integrations_state`) == gen {
 		t.Error("the cores do not read the connections again")
 	}
+	if got := b.one(`SELECT state || ' ' || check_reason FROM system_connections WHERE agent = 'left'`); got != "revoked owner_left" {
+		t.Errorf("the key of who left: %s", got)
+	}
+	b.exec(`DELETE FROM system_connections WHERE agent = 'left'`)
 	// back: what a core of before can read goes on, what it cannot says so
 	b.exec(`UPDATE system_connections SET key_id = (SELECT key_id FROM system_connections WHERE id = $1), key_rev = key_rev + 1 WHERE id = $2`, one, two)
 	if _, err := p.DownTo(b.ctx, 79); err != nil {

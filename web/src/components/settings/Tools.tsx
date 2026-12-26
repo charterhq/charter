@@ -1,11 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Lock } from "lucide-react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Switch } from "../arc/switch/switch";
-import { useSay } from "../agents/keys";
+import { useToastStack } from "../arc/toast-stack/toast-stack";
+import { Failed, useSay } from "../agents/keys";
 import { FunctionName } from "../agents/Systems";
 import { SearchField } from "./SearchField";
 import { useT } from "@/i18n";
@@ -20,46 +21,58 @@ const nobody: FunctionItem["agents"] = [];
 
 // Tools are what agents can do in the system, with a switch for each: the ceiling of every agent of the person, or of
 // the organization for an administrator. What an agent may do under it is agreed in its own settings.
-export function Tools({ system }: { system: CatalogSystem }) {
+export function Tools({ system, version }: { system: CatalogSystem; version: number }) {
   const t = useT();
   const u = t.keys;
   const say = useSay();
-  const admin = useDraft().admin;
-  const [scope, setScope] = useState<Scope>("own");
+  const { toast } = useToastStack();
+  const { admin, person } = useDraft();
+  // a session of a token has no agents of its own
+  const [scope, setScope] = useState<Scope>(person ? "own" : "org");
   // the last answer for each side: a look at the other one and back draws at once
   const [known, setKnown] = useState<Partial<Record<Scope, FunctionItem[]>>>({});
+  const [failed, setFailed] = useState<Partial<Record<Scope, string>>>({});
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState<FunctionItem[]>();
   const [word, setWord] = useState("");
-  useEffect(() => {
-    let live = true;
-    setError(undefined);
-    functionsOf(scope, system.name).then(
-      (items) => live && setKnown((k) => ({ ...k, [scope]: items })),
-      (e) => live && setError(say(e)),
-    );
-    return () => {
-      live = false;
-    };
-  }, [scope, system.name]); // eslint-disable-line react-hooks/exhaustive-deps
+  // each question to the core has its number: an answer asked for before a change does not undo it on the screen
+  const last = useRef<Record<Scope, number>>({ own: 0, org: 0 });
+  const load = useCallback(
+    (of: Scope) => {
+      const n = ++last.current[of];
+      setFailed((f) => ({ ...f, [of]: undefined }));
+      functionsOf(of, system.name).then(
+        (items) => n === last.current[of] && setKnown((k) => ({ ...k, [of]: items })),
+        (e) => n === last.current[of] && setFailed((f) => ({ ...f, [of]: say(e) })),
+      );
+    },
+    [system.name], // eslint-disable-line react-hooks/exhaustive-deps
+  );
+  useEffect(() => load(scope), [load, scope, version]);
 
   const items = known[scope];
-  // until the answer the same rows stand without their switches working, so nothing moves
+  // until the answer the same rows stand with no switch at all: nothing moves, and nothing is said that is not known
   const rows = useMemo<FunctionItem[]>(
     () => items ?? system.functions.map((f) => ({ name: f.name, title: f.title, words: f.words, effect: f.effect, listed: f.listed, on: f.allowed, off: f.allowed ? undefined : "installation", why: f.reason, agents: nobody, waits: 0 })),
     [items, system.functions],
   );
   const send = async (fns: FunctionItem[], on: boolean) => {
+    const of = scope;
+    last.current[of]++;
     setBusy(true);
     setError(undefined);
     try {
-      const r = await switchFunctions(scope, system.name, fns, on);
-      setKnown({ [scope]: r });
+      const r = await switchFunctions(of, system.name, fns, on);
+      last.current[of]++;
+      setKnown((k) => ({ ...k, [of]: r }));
       setAsked(undefined);
+      // what an administrator closes is seen on the side of the person too
+      if (of === "org" && person) load("own");
     } catch (e) {
-      setAsked(undefined);
+      if (on || !asked) toast({ type: "error", title: say(e) });
       setError(say(e));
+      load(of);
     } finally {
       setBusy(false);
     }
@@ -67,6 +80,7 @@ export function Tools({ system }: { system: CatalogSystem }) {
   // who loses something is told first; nobody does – it is done at once
   const flip = (fns: FunctionItem[], on: boolean) => {
     if (!fns.length) return;
+    setError(undefined);
     if (!on && fns.some((f) => f.agents.length || f.waits || (scope === "org" && f.links))) setAsked(fns);
     else void send(fns, on);
   };
@@ -85,7 +99,7 @@ export function Tools({ system }: { system: CatalogSystem }) {
             {system.all_tools && !system.functions.some((f) => f.listed) && ` ${u.canLearn}`}
           </p>
         </div>
-        {admin && (
+        {admin && person && (
           <SegmentedControl
             label={u.forWhom}
             value={scope}
@@ -98,10 +112,15 @@ export function Tools({ system }: { system: CatalogSystem }) {
         )}
       </div>
       {rows.length > MANY && <SearchField label={u.findTool} value={word} onValue={setWord} className="mt-3" />}
-      {error && (
-        <p role="alert" className="mt-3 text-ui text-destructive [overflow-wrap:anywhere]">
-          {error}
-        </p>
+      {!items && failed[scope] && (
+        <div className="mt-3 flex flex-wrap items-center gap-3 text-ui">
+          <p role="alert" className="min-w-0 text-destructive [overflow-wrap:anywhere]">
+            {failed[scope]}
+          </p>
+          <Button size="sm" variant="secondary" onClick={() => load(scope)}>
+            {u.retry}
+          </Button>
+        </div>
       )}
       {(["read", "change"] as const).map((effect) => (
         <ToolList
@@ -110,22 +129,25 @@ export function Tools({ system }: { system: CatalogSystem }) {
           items={found.filter((f) => f.effect === effect)}
           scope={scope}
           whole={needle !== ""}
-          // only a change comes switched off
-          fresh={effect === "change" && !!system.all_tools}
-          disabled={!items || busy}
+          note={system.all_tools ? (effect === "read" ? u.groupReads : scope === "org" ? u.groupOrg : u.groupChanges) : undefined}
+          loaded={!!items}
+          disabled={busy}
           onFlip={flip}
         />
       ))}
       {!found.length && <p className="mt-4 text-ui text-muted-foreground">{t.systems.noneFound}</p>}
-      <OffDialog scope={scope} items={asked} busy={busy} onClose={() => setAsked(undefined)} onOff={() => asked && void send(asked, false)} />
+      <OffDialog scope={scope} items={asked} busy={busy} error={error} onClose={() => setAsked(undefined)} onOff={() => asked && void send(asked, false)} />
     </section>
   );
 }
 
+// Unknown holds the place of a switch until the core says how it stands.
+const Unknown = () => <span aria-hidden className="block h-6 w-[42px] shrink-0 rounded-full bg-surface" />;
+
 // movable is what this side may switch: the installation is above both, an administrator above a person.
 const movable = (f: FunctionItem, scope: Scope) => f.off !== "installation" && (scope === "org" || f.off !== "organization");
 
-function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; fresh: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void }) {
+function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; note?: string; loaded: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void }) {
   const { title, items, scope } = props;
   const u = useT().keys;
   const [all, setAll] = useState(false);
@@ -139,20 +161,20 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
     <div className="mt-4 overflow-hidden rounded-xl border bg-card shadow-panel">
       <div className="flex min-h-11 items-center gap-3 border-b px-4 py-2">
         <h3 className="flex-1 text-small text-faint">
-          {title} <span className="tabular-nums">{on === items.length ? items.length : u.onOf(on, items.length)}</span>
+          {title} <span className="tabular-nums">{!props.loaded || on === items.length ? items.length : u.onOf(on, items.length)}</span>
         </h3>
         {/* a word shows a part of the group: a switch of the whole would do what is not seen */}
         {!props.whole && mine.length > 1 && (
           <label className="flex items-center gap-2.5 text-small text-muted-foreground">
             {u.wholeGroup}
-            <Switch aria-label={u.groupOf(title)} checked={every} disabled={props.disabled} onCheckedChange={(v) => props.onFlip(mine.filter((f) => f.on !== v), v)} />
+            {props.loaded ? <Switch aria-label={u.groupOf(title)} checked={every} disabled={props.disabled} onCheckedChange={(v) => props.onFlip(mine.filter((f) => f.on !== v), v)} /> : <Unknown />}
           </label>
         )}
       </div>
       <ul className="divide-y">
         {shown.map((f) => (
           <li key={f.name} className="flex items-center gap-4 px-4 py-2.5 text-ui">
-            <span className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", !f.on && "text-muted-foreground")}>
+            <span className={cn("min-w-0 flex-1 [overflow-wrap:anywhere]", props.loaded && !f.on && "text-muted-foreground")}>
               <FunctionName f={f} />
               {f.off === "new" && (
                 <Badge size="sm" tone="info" className="ml-2 align-middle">
@@ -162,7 +184,9 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
               {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
               <Under f={f} scope={scope} />
             </span>
-            {movable(f, scope) ? (
+            {!props.loaded ? (
+              <Unknown />
+            ) : movable(f, scope) ? (
               <Switch aria-label={f.title} checked={f.on} disabled={props.disabled} onCheckedChange={(v) => props.onFlip([f], v)} />
             ) : (
               <span className="grid w-[42px] shrink-0 place-items-center text-faint">
@@ -172,14 +196,14 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
           </li>
         ))}
       </ul>
-      {(shown.length < items.length || (props.fresh && !props.whole && mine.length > 1)) && (
+      {(shown.length < items.length || (props.note && !props.whole && mine.length > 1)) && (
         <div className="flex flex-wrap items-center gap-x-4 border-t px-4 py-2.5 text-small text-muted-foreground">
           {shown.length < items.length && (
             <button type="button" onClick={() => setAll(true)} className="text-ui hover:text-foreground">
               {u.showAll(items.length)}
             </button>
           )}
-          {props.fresh && !props.whole && mine.length > 1 && <span>{u.groupNow}</span>}
+          {props.note && !props.whole && mine.length > 1 && <span>{props.note}</span>}
         </div>
       )}
     </div>
@@ -199,7 +223,7 @@ function Under({ f, scope }: { f: FunctionItem; scope: Scope }) {
 }
 
 // OffDialog says who loses the functions before they go off.
-function OffDialog({ scope, items, busy, onClose, onOff }: { scope: Scope; items?: FunctionItem[]; busy: boolean; onClose: () => void; onOff: () => void }) {
+function OffDialog({ scope, items, busy, error, onClose, onOff }: { scope: Scope; items?: FunctionItem[]; busy: boolean; error?: string; onClose: () => void; onOff: () => void }) {
   const t = useT();
   const u = t.keys;
   const names = [...new Set((items ?? []).flatMap((f) => f.agents.map((a) => nameOf(a, u))))];
@@ -214,6 +238,7 @@ function OffDialog({ scope, items, busy, onClose, onOff }: { scope: Scope; items
               {waits > 0 && <p className="text-muted-foreground">{u.closes(waits)}</p>}
               {scope === "org" && items.some((f) => f.links) && <p className="text-muted-foreground">{u.offLinks}</p>}
             </div>
+            <Failed text={error} />
             <div className="flex justify-end gap-2 pt-1">
               <DialogClose asChild>
                 <Button type="button" variant="ghost">

@@ -159,6 +159,7 @@ func TestSwitchRefused(t *testing.T) {
 		{"no such function", mine, "alice", set("nope", off), 422, "function_unknown"},
 		{"one of two is wrong", mine, "alice", map[string]any{"functions": map[string]any{"get_issue": off, "nope": off}}, 422, "function_unknown"},
 		{"without what was seen", mine, "alice", set("get_issue", map[string]any{"on": false}), 422, "invalid"},
+		{"on is not said", mine, "alice", set("get_issue", map[string]any{"effect": "read"}), 400, "invalid"},
 		{"nothing", mine, "alice", map[string]any{}, 422, "invalid"},
 		{"closed is not said", ours, "cli-token", set("get_issue", map[string]any{}), 400, "invalid"},
 	} {

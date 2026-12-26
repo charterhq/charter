@@ -162,10 +162,8 @@ func keyName(ctx context.Context, tx pgx.Tx, owner uuid.UUID, y *integration.Sys
 	if n := len([]rune(name)); n > maxKeyName {
 		return "", refuse(http.StatusUnprocessableEntity, "invalid", "the name of a key is up to %d characters", maxKeyName)
 	}
-	for _, v := range secrets {
-		if strings.Contains(name, v) {
-			return "", refuse(http.StatusUnprocessableEntity, "invalid", "the name holds the key itself")
-		}
+	if err := nameHolds(name, secrets); err != nil {
+		return "", err
 	}
 	if name != "" {
 		return name, nil
@@ -183,6 +181,15 @@ func keyName(ctx context.Context, tx pgx.Tx, owner uuid.UUID, y *integration.Sys
 		}
 		name = string(base) + " " + strconv.Itoa(n)
 	}
+}
+
+func nameHolds(name string, secrets map[string]string) error {
+	for _, v := range secrets {
+		if strings.Contains(name, v) {
+			return refuse(http.StatusUnprocessableEntity, "name_holds_key", "the name holds the key itself: give the key another name")
+		}
+	}
+	return nil
 }
 
 func nameTaken(err error) error {
@@ -352,7 +359,8 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 			err = refuse(http.StatusConflict, "stale", "the key was changed meanwhile: look at it again")
 		}
 		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE system_keys SET acts_as = $2, state = 'ok', check_reason = '', checked_at = now() WHERE id = $1`, k.id, e.proved.actsAs)
+			// the system has just taken it: that is so for the other agents with it too
+			err = markKey(ctx, tx, k.id, k.values, integration.ConnectionOK, "", e.proved.actsAs)
 		}
 	} else {
 		k, err = s.addKey(ctx, tx, by, t.Owner, y, g.Name, e)
@@ -367,7 +375,14 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	held, actsAs := false, e.proved.actsAs
 	if prev.agreedBefore() {
 		if held, actsAs, err = account(prev.address, prev.actsAs, e.address, actsAs, g.Account); err != nil {
-			return SystemItem{}, told(err, []KeyAgent{{Agent: t.Agent, State: prev.state}})
+			a := KeyAgent{Agent: t.Agent, State: prev.state}
+			if ofDraft(t) {
+				a.Agent, a.Object = "", t.Object.String()
+			}
+			if werr := tx.QueryRow(ctx, `SELECT count(*) FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.state = 'open' AND d.access_id = $1`, prev.id).Scan(&a.Waits); werr != nil {
+				return SystemItem{}, werr
+			}
+			return SystemItem{}, told(err, []KeyAgent{a})
 		}
 		held = held || prev.held != ""
 	}
@@ -723,6 +738,9 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 		return KeyItem{}, nil, err
 	}
 	if k, err = s.key(ctx, tx, owner, id, true); err != nil {
+		return KeyItem{}, nil, err
+	}
+	if err := nameHolds(k.name, e.secrets); err != nil {
 		return KeyItem{}, nil, err
 	}
 	of, err := agentsOf(ctx, tx, []uuid.UUID{id}, true)
