@@ -368,6 +368,16 @@ func (s *Server) openSession(ctx context.Context, cookie string, c claims, refre
 			return uuid.Nil, err
 		}
 	}
+	// with a group of the platform the provider says who runs the installation
+	if s.PlatformGroup == "" {
+		first, err := account.First(ctx, tx, a, audit.System("first-login"))
+		if err != nil {
+			return uuid.Nil, err
+		}
+		if first {
+			s.Log.Info("the first person administers the installation", "person", c.Username, "account", a.ID)
+		}
+	}
 	if _, err := tx.Exec(ctx, `INSERT INTO sessions (id, person, subject, account_id, name, email, groups, refresh_token, id_token, expires_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`, sessionID(cookie), c.Username, c.Subject, a.ID, c.Name, c.Email, c.groups(),
 		refresh, idToken, time.Now().Add(SessionTTL)); err != nil {

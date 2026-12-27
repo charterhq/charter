@@ -51,7 +51,9 @@ Roles belong to accounts. Add a person by account id, or by a name only one acco
 | `agentctl accounts platform <account-id>` | the same with `--revoke` |
 | membership in the OIDC group of `CHARTER_PLATFORM_GROUP` | at the provider |
 
-The first person gets the role from a platform token. Nobody gives it to themselves or takes it from themselves.
+The first person who logs in to a new installation gets the platform role and administers the organization. Log in yourself right after the installation, before you give the address to others. With `CHARTER_PLATFORM_GROUP` set nobody gets the role this way: the provider says who has it.
+
+Later give the role to more people, or to another person who then takes it from you. Nobody gives it to themselves or takes it from themselves.
 
 `agentctl accounts list` marks accounts with no login for 30 days or more, with the number of days.
 

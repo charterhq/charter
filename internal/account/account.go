@@ -77,6 +77,39 @@ func Upsert(ctx context.Context, tx pgx.Tx, issuer, subject, username, name, ema
 	return a, created, err
 }
 
+// First gives the first person of an installation its roles, in the transaction of their login: they administer the
+// default organization and hold the platform role. Whoever installs Charter for themselves asks nobody. It gives them
+// only to the one person there is, while nobody has either role: later an administrator gives roles.
+func First(ctx context.Context, tx pgx.Tx, a Account, by audit.Actor) (bool, error) {
+	ctx = tenant.System(ctx, tenant.Installation)
+	// two first logins at once: the second sees the first
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM accounts WHERE issuer = $1 AND subject = $2 FOR UPDATE`, ServiceIssuer, ServiceSubject); err != nil {
+		return false, err
+	}
+	var first bool
+	if err := tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM accounts WHERE issuer <> $1 AND id <> $2)
+		AND NOT EXISTS (SELECT 1 FROM platform_roles)
+		AND NOT EXISTS (SELECT 1 FROM organization_members WHERE role = 'admin')
+		AND EXISTS (SELECT 1 FROM organization_members WHERE org_id = $3 AND account_id = $2)`,
+		ServiceIssuer, a.ID, tenant.DefaultOrg).Scan(&first); err != nil || !first {
+		return false, err
+	}
+	service, err := Service(ctx, tx)
+	if err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO platform_roles (account_id, granted_by, granted_at) VALUES ($1, $2, now())`, a.ID, service); err != nil {
+		return false, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE organization_members SET role = 'admin' WHERE org_id = $1 AND account_id = $2`, tenant.DefaultOrg, a.ID); err != nil {
+		return false, err
+	}
+	if err := audit.Write(ctx, tx, by.Entry(audit.AccountPlatform, a.ID.String(), map[string]any{"granted": true, "first": true}).OfInstallation()); err != nil {
+		return false, err
+	}
+	return true, audit.Write(ctx, tx, by.Entry(audit.OrganizationMember, a.ID.String(), map[string]any{"org": tenant.DefaultOrg, "role": RoleAdmin, "first": true}).In(tenant.DefaultOrg))
+}
+
 // Querier is a pool, a connection or a transaction.
 type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row

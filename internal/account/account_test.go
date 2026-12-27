@@ -2,9 +2,12 @@ package account_test
 
 import (
 	"errors"
+	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/charterhq/charter/internal/account"
 	"github.com/charterhq/charter/internal/audit"
@@ -153,4 +156,79 @@ func TestLazyMembers(t *testing.T) {
 	if bound != nil {
 		t.Fatalf("a renamed account took dave's role: %v", bound)
 	}
+}
+
+// The one person of an installation gets both roles; one who comes later, or while somebody has a role, gets none.
+func TestFirst(t *testing.T) {
+	enter := func(t *testing.T, pool *pgxpool.Pool, name string) (uuid.UUID, bool) {
+		t.Helper()
+		ctx := tenant.System(tenant.Background(), tenant.Login)
+		tx, err := pool.Begin(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = tx.Rollback(ctx) }()
+		a, _, err := account.Upsert(ctx, tx, idp, "sub-"+name, name, "", "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		first, err := account.First(ctx, tx, a, audit.System("first-login"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := tx.Commit(ctx); err != nil {
+			t.Fatal(err)
+		}
+		return a.ID, first
+	}
+	roles := func(t *testing.T, pool *pgxpool.Pool, id uuid.UUID) (admin, platform bool) {
+		t.Helper()
+		if err := pool.QueryRow(tenant.System(tenant.Background(), tenant.Installation), `SELECT
+			EXISTS (SELECT 1 FROM organization_members WHERE account_id = $1 AND role = 'admin'),
+			EXISTS (SELECT 1 FROM platform_roles WHERE account_id = $1)`, id).Scan(&admin, &platform); err != nil {
+			t.Fatal(err)
+		}
+		return admin, platform
+	}
+	t.Run("the first and the next", func(t *testing.T) {
+		pool := testdb.New(t)
+		alice, first := enter(t, pool, "alice")
+		if admin, platform := roles(t, pool, alice); !first || !admin || !platform {
+			t.Fatalf("the first: %v %v %v", first, admin, platform)
+		}
+		if _, again := enter(t, pool, "alice"); again {
+			t.Error("the roles are given at every login")
+		}
+		bob, first := enter(t, pool, "bob")
+		if admin, platform := roles(t, pool, bob); first || admin || platform {
+			t.Errorf("the second: %v %v %v", first, admin, platform)
+		}
+		var n int
+		if err := pool.QueryRow(tenant.System(tenant.Background(), tenant.Installation), `SELECT count(*) FROM audit_log WHERE details ->> 'first' = 'true'`).Scan(&n); err != nil || n != 2 {
+			t.Errorf("in the audit log: %d %v", n, err)
+		}
+	})
+	t.Run("people without a role", func(t *testing.T) {
+		pool := testdb.New(t)
+		testdb.Account(t, pool, idp, "sub-old", "old")
+		if _, first := enter(t, pool, "alice"); first {
+			t.Error("somebody was here before")
+		}
+	})
+	t.Run("two at once", func(t *testing.T) {
+		pool := testdb.New(t)
+		var wg sync.WaitGroup
+		var given atomic.Int32
+		for _, n := range []string{"alice", "bob", "carol", "dave"} {
+			wg.Go(func() {
+				if _, first := enter(t, pool, n); first {
+					given.Add(1)
+				}
+			})
+		}
+		wg.Wait()
+		if given.Load() != 1 {
+			t.Errorf("%d people are the first", given.Load())
+		}
+	})
 }
