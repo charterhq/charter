@@ -49,7 +49,8 @@ try {
             problems.push(`${mode.name} ${w}: no ${s}`)
             continue
           }
-          await el.scrollIntoViewIfNeeded()
+          // the top of the section to the top of the screen: a section that already shows its first line would not scroll
+          await el.evaluate((e) => window.scrollTo({ top: e.getBoundingClientRect().top + window.scrollY, behavior: 'instant' }))
           await page.waitForTimeout(mode.name === 'normal' ? 1600 : 300)
           const box = await el.boundingBox()
           const top = Math.max(0, (await page.evaluate(() => scrollY)) + box.y)
