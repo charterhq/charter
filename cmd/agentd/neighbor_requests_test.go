@@ -20,6 +20,9 @@ import (
 	"github.com/charterhq/charter/internal/testdb"
 )
 
+// recordsKnown is the last migration of 0.40.0, the first release that knows records in an answer.
+const recordsKnown = 93
+
 // A system the package describes by requests: what the owner agreed to at the earlier core holds at this one. A
 // function with records the earlier core closes, for it would give the answer without them, and once agreed to here it
 // stays agreed to here.
@@ -147,6 +150,15 @@ functions:
 	is("records for the first time, here", now, "changed")
 	agree(now, call(now, "GET", "", nil).Digest)
 	is("agreed here, here", now, "ok")
-	is("agreed here, at the earlier core", old, "changed")
+	// records came with 0.40, and a core that knows them gives them
+	var know int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM core_replicas WHERE schema >= $1`, recordsKnown).Scan(&know); err != nil {
+		t.Fatal(err)
+	}
+	there := "changed"
+	if know == 2 {
+		there = "ok"
+	}
+	is("agreed here, at the earlier core", old, there)
 	is("after the earlier core looked, here", now, "ok")
 }

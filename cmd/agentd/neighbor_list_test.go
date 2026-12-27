@@ -12,6 +12,7 @@ import (
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
+	"github.com/charterhq/charter/migrations"
 )
 
 // An agent with a list of changes beside a core of an earlier release: a list of one is worked on by both, and a run
@@ -77,8 +78,10 @@ func TestNeighborList(t *testing.T) {
 	const n = 40
 	first := run.ActionStep{ID: "create", Title: "Create", Function: "jira.create_issue"}
 	apply("2.0.0", first)
+	// since 0.40 the earlier core keeps its changes by steps too, and nothing tells them apart
+	lists := count(fmt.Sprintf(`SELECT count(*) FROM core_replicas WHERE schema >= %d`, migrations.ChangeSteps)) == 2
 	with, without, sent := 0, 0, 0
-	for round := 0; round < 6 && (with == 0 || without == 0); round++ { // until both had a hand in it, else nothing is shown
+	for round := 0; round < 6 && (sent == 0 || !lists && (with == 0 || without == 0)); round++ { // until both had a hand in it, else nothing is shown
 		send(n)
 		sent += n
 		with, without = count(`SELECT count(*) FROM drafts WHERE state = 'done'`), count(`SELECT count(*) FROM drafts WHERE coalesce(state, 'planned') = 'planned' AND result IS NOT NULL`)
@@ -88,7 +91,7 @@ func TestNeighborList(t *testing.T) {
 		_ = pool.QueryRow(ctx, `SELECT coalesce(string_agg(DISTINCT status || ' ' || error, '; '), '') FROM runs WHERE status <> 'ok'`).Scan(&why)
 		t.Fatalf("a list of one: %d runs ok, %d changes, want %d: %s", ok, made, sent, why)
 	}
-	if with == 0 || without == 0 {
+	if !lists && (with == 0 || without == 0) {
 		t.Errorf("changes of this core %d, of the earlier one %d", with, without)
 	}
 
