@@ -56,6 +56,16 @@ npx wrangler d1 execute charter-waitlist --remote --command "SELECT email, answe
 npx wrangler d1 execute charter-waitlist --remote --command "SELECT chat_id, answer FROM telegram"
 ```
 
+The message about the launch goes out by `scripts/waitlist-send.mjs`; its words and the link are in `src/content/launch.ts`. It needs `RESEND_API_TOKEN` and `TELEGRAM_API_TOKEN` in the environment and a login of wrangler:
+
+```sh
+node scripts/waitlist-send.mjs                       # counts the people, sends nothing
+node scripts/waitlist-send.mjs --test                # to WAITLIST_TEST_EMAIL and WAITLIST_TEST_CHAT only
+node scripts/waitlist-send.mjs --send 120 --journal ~/launch.jsonl   # to all 120 people of the count
+```
+
+The journal remembers who has got the message. After a stop, for example at the daily quota of Resend, run the same command with the same journal: it goes on from there.
+
 Check the whole way on this machine, with a local base and a fake mail service (needs `sqlite3`):
 
 ```sh

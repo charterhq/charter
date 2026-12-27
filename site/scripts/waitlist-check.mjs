@@ -140,6 +140,8 @@ try {
   const joined = JSON.parse(await write('/start hero'))
   assert.equal(joined.method, 'sendMessage')
   assert.equal(joined.chat_id, 7)
+  assert(joined.reply_markup.inline_keyboard.flat().some((b) => b.url === 'https://charterhq.io/'))
+  assert.equal(joined.link_preview_options.url, 'https://charterhq.io/')
   assert.match(await write('Read the logs'), /Thank you/)
   await write('/start')
   assert.equal(listed(), 'hero|Read the logs')

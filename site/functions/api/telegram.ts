@@ -32,20 +32,23 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
   if (message?.chat.type !== 'private') return done
 
   const id = message.chat.id
-  const say = (text: string) => Response.json({ method: 'sendMessage', chat_id: id, text })
+  const say = (text: string, more: object = { link_preview_options: { is_disabled: true } }) =>
+    Response.json({ method: 'sendMessage', chat_id: id, text, ...more })
+  const reply_markup = { inline_keyboard: bot.links }
   const text = message.text?.trim() ?? ''
   const [command, from] = text.split(/\s+/)
   if (command === '/start') {
     await env.DB.prepare('INSERT INTO telegram (chat_id, place, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING')
       .bind(id, from === 'hero' || from === 'end' ? from : 'bot', Date.now())
       .run()
-    return say(bot.joined)
+    // the picture of the site stands over the text
+    return say(bot.joined, { reply_markup, link_preview_options: { url: bot.site, prefer_large_media: true, show_above_text: true } })
   }
   if (command === '/stop') {
     await leave(id)
     return say(bot.left)
   }
-  if (!text || text.startsWith('/')) return say(bot.help)
+  if (!text || text.startsWith('/')) return say(bot.help, { reply_markup })
   const { meta } = await env.DB.prepare('UPDATE telegram SET answer = ? WHERE chat_id = ?').bind(text.slice(0, 500), id).run()
   return say(meta.changes ? bot.thanks : bot.help)
 }
