@@ -54,6 +54,8 @@ In the folder of Charter:
 | `docker compose logs -f` | shows the logs |
 | `docker compose stop` | stops Charter and keeps the data |
 
+If Docker answers `permission denied` on Linux, which it does after the installer has just installed it, put `sudo` before the command. To do without: `sudo usermod -aG docker $USER`, then sign in again.
+
 To upgrade, run the installer again: [Updates](/updates/#after-the-installer). A model that runs on the same machine has the address `http://host.docker.internal:<port>/v1`.
 
 Charter listens on this machine only. To open one on a server, run `ssh -L 8080:127.0.0.1:8080 <server>` on your computer.
