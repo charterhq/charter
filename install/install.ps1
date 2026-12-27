@@ -31,6 +31,7 @@ $DockerDesktop = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
 $DockerDocs = 'https://docs.docker.com/desktop/setup/install/windows-install/'
 
 if ($env:CHARTER_YES -eq '1') { $Yes = $true }
+$ShowToken = -not $HideToken
 if (-not $Dir) { $Dir = if ($env:CHARTER_DIR) { $env:CHARTER_DIR } else { Join-Path $env:USERPROFILE 'charter' } }
 if (-not $Port -and $env:CHARTER_PORT) { $Port = [int]$env:CHARTER_PORT }
 if (-not $Version) { $Version = if ($env:CHARTER_VERSION) { $env:CHARTER_VERSION } else { 'latest' } }
@@ -335,10 +336,10 @@ function Show-Result {
   Write-Host "  Open:   $address" -ForegroundColor Green
   if ($Upgrade) {
     Write-Host '  Sign in as before: agents, talks and settings are kept.' -ForegroundColor Green
-  } elseif ($HideToken) {
-    Say "  Token:  in $EnvFile, the part of CHARTER_API_TOKENS after `"admin:`""
-  } else {
+  } elseif ($ShowToken) {
     Write-Host "  Token:  $((Get-EnvValue 'CHARTER_API_TOKENS') -replace '^admin:', '')" -ForegroundColor Green
+  } else {
+    Say "  Token:  in $EnvFile, the part of CHARTER_API_TOKENS after `"admin:`""
   }
   Write-Host ''
   if (-not (Get-EnvValue 'CHARTER_MODEL_URL') -or -not (Get-EnvValue 'CHARTER_MODEL')) {
