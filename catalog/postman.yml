@@ -1,0 +1,11 @@
+title: "Postman"
+category: code
+about: {en: "Works with collections, environments and API specifications", ru: "Работает с коллекциями, окружениями и описаниями API"}
+url: https://mcp.postman.com/mcp
+regions:
+  - {title: "US", url: "https://mcp.postman.com/mcp"}
+  - {title: "EU", url: "https://mcp.eu.postman.com/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A Postman API key", ru: "API-ключ Postman"}
+docs: https://github.com/postmanlabs/postman-mcp-server

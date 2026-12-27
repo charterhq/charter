@@ -1,0 +1,11 @@
+title: "Honeycomb"
+category: monitoring
+about: {en: "Queries traces and events, works with boards, triggers and SLOs", ru: "Ищет в трейсах и событиях, работает с досками, триггерами и SLO"}
+url: https://mcp.honeycomb.io/mcp
+regions:
+  - {title: "US", url: "https://mcp.honeycomb.io/mcp"}
+  - {title: "EU", url: "https://mcp.eu1.honeycomb.io/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A management API key as ID:SECRET, with the Model Context Protocol and Environments scopes", ru: "Management API key в виде ID:SECRET, с правами Model Context Protocol и Environments"}
+docs: https://docs.honeycomb.io/integrations/mcp/configuration-guide/

@@ -1,0 +1,16 @@
+title: "Datadog"
+category: monitoring
+about: {en: "Reads logs, metrics, traces and monitors", ru: "Читает логи, метрики, трейсы и мониторы"}
+url: https://mcp.datadoghq.com/v1/mcp
+regions:
+  - {title: "US1", url: "https://mcp.datadoghq.com/v1/mcp"}
+  - {title: "US3", url: "https://mcp.us3.datadoghq.com/v1/mcp"}
+  - {title: "US5", url: "https://mcp.us5.datadoghq.com/v1/mcp"}
+  - {title: "EU1", url: "https://mcp.datadoghq.eu/v1/mcp"}
+  - {title: "AP1", url: "https://mcp.ap1.datadoghq.com/v1/mcp"}
+  - {title: "AP2", url: "https://mcp.ap2.datadoghq.com/v1/mcp"}
+  - {title: "UK1", url: "https://mcp.uk1.datadoghq.com/v1/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal or service access token", ru: "Personal или service access token"}
+docs: https://docs.datadoghq.com/bits_ai/mcp_server/setup/

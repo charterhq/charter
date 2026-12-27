@@ -1,0 +1,8 @@
+title: "Supabase"
+category: infrastructure
+about: {en: "Works with projects, tables and SQL", ru: "Работает с проектами, таблицами и SQL"}
+url: https://mcp.supabase.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal access token", ru: "Personal access token"}
+docs: https://supabase.com/docs/guides/getting-started/mcp

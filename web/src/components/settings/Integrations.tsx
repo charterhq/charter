@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
@@ -14,10 +14,10 @@ import { AddMcpDialog, EditMcpDialog, RemoveMcpDialog, WhoseKeys } from "./OwnMc
 import { SearchField } from "./SearchField";
 import { Tools } from "./Tools";
 import { Whole } from "./Whole";
-import { formatDateTime, useT } from "@/i18n";
+import { formatDateTime, useLang, useT } from "@/i18n";
 import { agentSystem, catalogSystems, mySystems, putMySystem, type CatalogSystem, type LinkItem, type LinkReads, type Of, type SystemItem } from "@/lib/api";
 import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
-import { orgPeople, type OrgPeople } from "@/lib/org-systems";
+import { catalogEntries, orgPeople, type Entry, type OrgPeople } from "@/lib/org-systems";
 import { openAgent, openDraft, openSettings } from "@/lib/nav";
 import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
@@ -45,6 +45,13 @@ const readPeople = () => orgPeople().then(
   () => (shownPeople ??= { administrators: [], alone: true }),
 );
 
+// the servers of the catalogue, asked for once by who may add one: without an answer a server is added by its address
+let shownEntries: Entry[] | undefined;
+const readEntries = () => catalogEntries().then(
+  (r) => (shownEntries = r),
+  () => shownEntries ?? [],
+);
+
 // Row is a system as the person has it: from the catalogue, or left of it by a key.
 type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: LinkItem };
 const broken = (r: Row) => r.keys.some((k) => !works(k));
@@ -61,7 +68,9 @@ export default function Integrations() {
   const [systems, setSystems] = useState(shownSystems);
   const [links, setLinks] = useState(shownLinks);
   const [people, setPeople] = useState(shownPeople);
-  const [adding, setAdding] = useState(false);
+  const [entries, setEntries] = useState(shownEntries);
+  // a server of the catalogue, or one by its address
+  const [adding, setAdding] = useState<Entry | "own">();
   const { admin, person } = useDraft();
   const { toast } = useToastStack();
   const [failed, setFailed] = useState(false);
@@ -77,10 +86,15 @@ export default function Integrations() {
     }
   }, []);
   useEffect(() => void load(), [load]);
+  // a server is added with a key, and only a person has one
+  const adds = !!admin && !!person;
+  useEffect(() => {
+    if (adds) void readEntries().then(setEntries);
+  }, [adds]);
   // the keyboard and a reader follow the page: to the title of a system, and back to the card it was opened from
   const main = useRef<HTMLElement>(null);
   const before = useRef(open);
-  const ready = !!systems && !!keys && !!links && !!people;
+  const ready = !!systems && !!keys && !!links && !!people && (!adds || !!entries);
   useEffect(() => {
     if (!ready || before.current === open) return;
     const from = before.current;
@@ -88,7 +102,7 @@ export default function Integrations() {
     const to = open ? main.current?.querySelector<HTMLElement>("h1") : main.current?.querySelector<HTMLElement>(`[data-system="${CSS.escape(from ?? "")}"]`);
     to?.focus({ preventScroll: !!open });
   }, [open, ready]);
-  if (!systems || !keys || !links || !people) return <Whole failed={failed} onRetry={load} />;
+  if (!systems || !keys || !links || !people || (adds && !entries)) return <Whole failed={failed} onRetry={load} />;
 
   const linkOf = (name: string) => links.find((l) => l.name === name);
   const rows: Row[] = systems.map((s) => ({ name: s.name, title: s.title, system: s, keys: keys.items.filter((k) => k.system === s.name), link: linkOf(s.name) }));
@@ -100,8 +114,7 @@ export default function Integrations() {
     else rows.push({ name: k.system, title: k.title, keys: [k] });
   }
   const row = rows.find((r) => r.name === open);
-  // a server is added with a key, and only a person has one
-  const adds = !!admin && !!person;
+  const offered = adds ? (entries ?? []).filter((e) => e.path || e.several || !systems.some((s) => [e.url, ...(e.regions ?? []).map((r) => r.url)].includes(s.server ?? ""))) : [];
   return (
     // each page starts at its top
     <main ref={main} key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
@@ -117,17 +130,17 @@ export default function Integrations() {
                 {person && !admin && !people.alone && <p className="mt-1 text-ui text-muted-foreground">{t.mcp.onlyAdmin(people.administrators.join(", "))}</p>}
               </div>
               {adds && (
-                <Button onClick={() => setAdding(true)}>
+                <Button onClick={() => setAdding("own")}>
                   <Plus size={15} aria-hidden /> {t.mcp.add}
                 </Button>
               )}
             </div>
-            {rows.length === 0 ? (
+            {rows.length + offered.length === 0 ? (
               <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
                 <EmptyState title={u.noSystems} description={adds ? t.mcp.noSystemsText : u.noSystemsText} />
               </div>
             ) : (
-              <Catalogue rows={rows} adds={adds} />
+              <Catalogue rows={rows} offered={offered} adds={adds} onAdd={setAdding} />
             )}
             {keys.own.length > 0 && (
               <section className="mt-8">
@@ -149,15 +162,16 @@ export default function Integrations() {
       </div>
       {adds && (
         <AddMcpDialog
-          open={adding}
+          open={!!adding}
+          entry={adding === "own" ? undefined : adding}
           alone={people.alone}
-          onClose={() => setAdding(false)}
+          onClose={() => setAdding(undefined)}
           onAdded={(s, here) =>
             // its page opens once the lists know it, unless the person closed the dialog meanwhile
             load().then(() => {
               toast({ type: "success", title: s.keyless ? t.mcp.addedKeyless(s.title) : t.mcp.added(s.title) });
               if (!here()) return;
-              setAdding(false);
+              setAdding(undefined);
               openSettings("integrations", s.name);
             })
           }
@@ -171,9 +185,10 @@ type Show = "all" | "used" | "free";
 // what is looked for stays while the person opens a system and comes back
 const looked: { word: string; show: Show; category?: string } = { word: "", show: "all" };
 
-function Catalogue({ rows, adds }: { rows: Row[]; adds: boolean }) {
+function Catalogue({ rows, offered, adds, onAdd }: { rows: Row[]; offered: Entry[]; adds: boolean; onAdd: (e: Entry) => void }) {
   const t = useT();
   const u = t.keys;
+  const lang = useLang();
   const [, redraw] = useState(0);
   const look = (next: Partial<typeof looked>) => {
     Object.assign(looked, next);
@@ -181,13 +196,15 @@ function Catalogue({ rows, adds }: { rows: Row[]; adds: boolean }) {
   };
   const word = looked.word.trim().toLowerCase();
   const kind = (c: string) => u.categories[c] ?? c;
+  const says = (...of: string[]) => word.split(/\s+/).every((w) => of.join(" ").toLowerCase().includes(w));
   const found = rows.filter((r) => {
-    const text = `${r.name} ${r.title} ${r.system?.about ?? ""} ${r.system?.category ? kind(r.system.category) : ""}`.toLowerCase();
-    return word.split(/\s+/).every((w) => text.includes(w)) && (looked.show === "all" || mine(r) === (looked.show === "used"));
+    return says(r.name, r.title, r.system?.about ?? "", r.system?.category ? kind(r.system.category) : "") && (looked.show === "all" || mine(r) === (looked.show === "used"));
   });
-  const categories = [...new Set(rows.flatMap((r) => r.system?.category ?? []))].sort((a, b) => kind(a).localeCompare(kind(b)));
+  const more = looked.show === "used" ? [] : offered.filter((e) => says(e.name, e.title, e.about[lang], kind(e.category)));
+  const categories = [...new Set([...rows.flatMap((r) => r.system?.category ?? []), ...offered.map((e) => e.category)])].sort((a, b) => kind(a).localeCompare(kind(b)));
   const category = categories.includes(looked.category ?? "") ? looked.category : undefined;
   const list = found.filter((r) => !category || r.system?.category === category).sort((a, b) => rank(a) - rank(b));
+  const adding = more.filter((e) => !category || e.category === category).sort((a, b) => a.title.localeCompare(b.title));
   const groups: [string, Row[]][] = [
     [u.used, list.filter(mine)],
     [u.free, list.filter((r) => !mine(r))],
@@ -220,12 +237,12 @@ function Catalogue({ rows, adds }: { rows: Row[]; adds: boolean }) {
                 category === c ? "border-primary bg-primary text-primary-foreground" : "bg-card text-muted-foreground hover:border-border-strong hover:text-foreground",
               )}
             >
-              {c ? kind(c) : u.anyCategory} <span className="tabular-nums opacity-70">{found.filter((r) => !c || r.system?.category === c).length}</span>
+              {c ? kind(c) : u.anyCategory} <span className="tabular-nums opacity-70">{found.filter((r) => !c || r.system?.category === c).length + more.filter((e) => !c || e.category === c).length}</span>
             </button>
           ))}
         </div>
       )}
-      {!list.length && (
+      {!list.length && !adding.length && (
         <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
           <EmptyState title={u.noneFound} description={adds ? t.mcp.noneFoundText : u.noneFoundText} />
         </div>
@@ -243,28 +260,45 @@ function Catalogue({ rows, adds }: { rows: Row[]; adds: boolean }) {
             </section>
           ),
       )}
+      {adding.length > 0 && (
+        <section className="mt-6">
+          <h2 className="text-body font-semibold">{t.mcp.canAdd}</h2>
+          <p className="mt-0.5 text-ui text-muted-foreground">{t.mcp.canAddText}</p>
+          <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            {adding.map((e) => (
+              <Tiled key={e.name} name={e.name} title={e.title} about={e.about[lang]} entry onOpen={() => onAdd(e)}>
+                <span className="text-muted-foreground">{e.key === "none" ? u.noKeyNeeded : e.key === "optional" ? t.mcp.keyOptional : u.needsKey}</span>
+              </Tiled>
+            ))}
+          </ul>
+        </section>
+      )}
     </>
   );
 }
 
-function Card({ r }: { r: Row }) {
-  const u = useT().keys;
+const Card = ({ r }: { r: Row }) => (
+  <Tiled name={r.name} title={r.title} about={r.system?.about} onOpen={() => openSettings("integrations", r.name)}>
+    <State r={r} u={useT().keys} />
+  </Tiled>
+);
+
+// Tiled is one card of the list: a system that is here, or a server of the catalogue that is not yet.
+function Tiled({ name, title, about, entry, onOpen, children }: { name: string; title: string; about?: string; entry?: boolean; onOpen: () => void; children: ReactNode }) {
   return (
     <li className="min-w-0">
       <button
         type="button"
-        data-system={r.name}
-        onClick={() => openSettings("integrations", r.name)}
+        {...(entry ? { "data-entry": name } : { "data-system": name })}
+        onClick={onOpen}
         className="flex h-full w-full flex-col rounded-xl border bg-card px-4 py-3.5 text-left shadow-panel transition-colors hover:border-border-strong"
       >
         <span className="flex w-full items-center gap-3">
-          <Tile name={r.name} title={r.title} />
-          <span className="min-w-0 flex-1 truncate text-item font-medium">{r.title}</span>
+          <Tile name={name} title={title} />
+          <span className="min-w-0 flex-1 truncate text-item font-medium">{title}</span>
         </span>
-        {r.system?.about && <span className="mt-2.5 line-clamp-2 text-ui text-muted-foreground">{r.system.about}</span>}
-        <span className="mt-auto pt-2.5 text-small">
-          <State r={r} u={u} />
-        </span>
+        {about && <span className="mt-2.5 line-clamp-2 text-ui text-muted-foreground">{about}</span>}
+        <span className="mt-auto pt-2.5 text-small">{children}</span>
       </button>
     </li>
   );

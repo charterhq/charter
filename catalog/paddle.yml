@@ -1,0 +1,11 @@
+title: "Paddle"
+category: business
+about: {en: "Works with products, prices, customers and subscriptions", ru: "Работает с товарами, ценами, клиентами и подписками"}
+url: https://mcp.paddle.com/mcp
+regions:
+  - {title: "Live", url: "https://mcp.paddle.com/mcp"}
+  - {title: "Sandbox", url: "https://sandbox-mcp.paddle.com/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key of the same environment. Start with one that only reads", ru: "API-ключ той же среды. Начните с того, что только читает"}
+docs: https://developer.paddle.com/sdks/ai/paddle-mcp

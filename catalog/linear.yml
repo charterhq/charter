@@ -1,0 +1,8 @@
+title: "Linear"
+category: tasks
+about: {en: "Finds, creates and updates issues and projects", ru: "Находит, создает и меняет задачи и проекты"}
+url: https://mcp.linear.app/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key. One with only the Read permission changes nothing", ru: "API-ключ. С одним правом Read он ничего не меняет"}
+docs: https://linear.app/docs/mcp

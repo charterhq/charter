@@ -1,0 +1,8 @@
+title: "Statsig"
+category: data
+about: {en: "Works with feature gates, experiments and metrics", ru: "Работает с фиче-флагами, экспериментами и метриками"}
+url: https://api.statsig.com/v1/mcp
+key: required
+auth: {header: statsig-api-key}
+hint: {en: "A Console API key. A read-only one changes nothing", ru: "Console API key. Ключ только на чтение ничего не меняет"}
+docs: https://docs.statsig.com/integrations/mcp

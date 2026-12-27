@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/catalog"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
@@ -52,6 +53,8 @@ type NewSystem struct {
 	Keys string
 	// KeyName is the name of the key of the administrator, Digest what the check showed.
 	KeyName, Digest string
+	// Entry is the server of the catalogue the form was opened from, "" – added by its address.
+	Entry string
 }
 
 // Checked is what a server showed before anything is kept.
@@ -155,7 +158,7 @@ func (s *Systems) CheckSystem(ctx context.Context, by audit.Actor, person uuid.U
 	if err != nil {
 		return Checked{}, err
 	}
-	c, err := s.probe(ctx, by, person, y, n.Values)
+	c, err := s.probe(ctx, by, person, y, n)
 	if err != nil {
 		return Checked{}, err
 	}
@@ -170,7 +173,8 @@ func (s *Systems) CheckSystem(ctx context.Context, by audit.Actor, person uuid.U
 
 // probe asks the server with the key, and then in a session of its own with a value that is no key. The order matters: a
 // server that keeps the first key it saw takes the wrong one too, and is not trusted with several.
-func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, values map[string]string) (Checked, error) {
+func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, n NewSystem) (Checked, error) {
+	values := n.Values
 	if s.Values == nil && !y.Keyless() {
 		return Checked{}, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
@@ -234,16 +238,44 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 	wrong := map[string]string{}
 	for f, v := range values {
 		if _, secret := secrets[f]; secret {
-			v = noKey(len(v))
+			v = noKey(v)
 		}
 		wrong[f] = v
 	}
 	if c.Proof, err = s.tells(ctx, y, good, wrong, c); err != nil {
 		return Checked{}, err
 	}
+	if err := entryReads(ctx, y, good, n); err != nil {
+		return Checked{}, err
+	}
 	y.Added.Proof = c.Proof
 	c.Digest = y.ShownDigest(c.shown) + "/" + c.Proof
 	return c, nil
+}
+
+// entryReads makes the call of the catalogue that fails when what a server asks for besides the key is wrong. The call
+// is of the release, never of the form: the server may not have marked it as one that reads.
+func entryReads(ctx context.Context, y *integration.System, b tools.Backend, n NewSystem) error {
+	if n.Entry == "" || len(n.Fixed) == 0 {
+		return nil
+	}
+	e, err := catalog.Find(n.Entry, y.URL)
+	if err != nil || e == nil || e.Reads == nil {
+		return err
+	}
+	args, err := json.Marshal(e.Reads.Args)
+	if err != nil {
+		return err
+	}
+	res, err := b.Call(ctx, "", e.Reads.Function, args)
+	var te *driver.ToolError
+	switch {
+	case errors.As(err, &te), err == nil && integration.Failed(res):
+		return invalid("fixed", "the server finds nothing by this value")
+	case err != nil:
+		return serverFailure(y, err)
+	}
+	return nil
 }
 
 // tells says what of the server tells a good key from a wrong one. Only a plain no counts: a server that is busy or
@@ -296,11 +328,12 @@ func (s *Systems) tells(ctx context.Context, y *integration.System, good tools.B
 	return integration.ProofFunction, nil
 }
 
-// noKey is a value no server gave to anybody, as long as the one it stands for.
-func noKey(n int) string {
-	const mark = "charter-check-"
-	n = max(n, len(mark)+8)
-	v := mark
+// noKey is a value no server gave to anybody, of the shape of the key it stands for: as long, and with the same word in
+// front (ghp_, sk-). A server may answer to a key of another shape as to a broken request and not as to a wrong key.
+func noKey(key string) string {
+	const front, fresh = 16, 16
+	v := key[:strings.LastIndexAny(key[:min(len(key), front)], "_-")+1]
+	n := max(len(key), len(v)+fresh)
 	for len(v) < n {
 		v += strings.ReplaceAll(uuid.NewString(), "-", "")
 	}
@@ -398,7 +431,7 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 	if err := s.coresKnow(ctx, orgSystemsSince); err != nil {
 		return nil, err
 	}
-	c, err := s.probe(ctx, by, person, y, n.Values)
+	c, err := s.probe(ctx, by, person, y, n)
 	if err != nil {
 		return nil, err
 	}

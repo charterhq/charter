@@ -1,0 +1,9 @@
+title: "Mattermost"
+category: chat
+about: {en: "Reads channels and threads, searches and writes messages", ru: "Читает каналы и треды, ищет и пишет сообщения"}
+path: /plugins/mattermost-ai/mcp-server/mcp
+example: https://chat.example.com
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal access token. It needs Mattermost 12 with the Agents plugin and an Enterprise license", ru: "Personal access token. Нужен Mattermost 12 с плагином Agents и лицензией Enterprise"}
+docs: https://github.com/mattermost/mattermost-plugin-agents/blob/master/docs/mcp_server.md

@@ -5,7 +5,21 @@ description: Add a system to the installation, then connect an agent to it with 
 
 There are two steps. The system is added once: by its address in the interface, or in the [integrations file](/integrations-file/). After that every owner connects their agent to it with a key of their own.
 
-## Add an MCP server in the interface
+## Add a server from the catalog
+
+An administrator opens **Settings**, **Integrations**. Under **Can be added** are the official MCP servers of well-known services: GitHub, Linear, Notion, Sentry and others. Charter knows their addresses and which header takes the key.
+
+1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it.
+2. Charter shows what the server can read and change.
+3. Press **Add**.
+
+Some services ask for more: Datadog for a region, Plane for a workspace, Close for what the key may do. A few let you in without a key.
+
+n8n, GitLab Self-Managed, Mattermost, YouTrack and Home Assistant have an MCP server inside. Enter the address you open them at in the browser, and Charter adds the path. You can add several of them, each with its own name. If yours is in a private network, Charter asks before it goes there.
+
+The list comes with the release and needs no internet to be shown. Services that only let people sign in in the browser are not in it: Charter cannot do that yet.
+
+## Add an MCP server by its address
 
 An administrator opens **Settings**, **Integrations** and presses **Add your MCP**. No file and no restart is needed.
 

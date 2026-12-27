@@ -1,0 +1,8 @@
+title: "GitHub"
+category: code
+about: {en: "Reads code, issues and pull requests, opens and comments on them", ru: "Читает код, задачи и pull request, создает и комментирует их"}
+url: https://api.githubcopilot.com/mcp/
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal access token", ru: "Personal access token"}
+docs: https://github.com/github/github-mcp-server

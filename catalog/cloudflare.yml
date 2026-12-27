@@ -1,0 +1,8 @@
+title: "Cloudflare"
+category: infrastructure
+about: {en: "Works with the Cloudflare API: zones, Workers, DNS", ru: "Работает с API Cloudflare: зоны, Workers, DNS"}
+url: https://mcp.cloudflare.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API token without a filter of IP addresses", ru: "API-токен без ограничения по IP"}
+docs: https://github.com/cloudflare/mcp

@@ -1,0 +1,8 @@
+title: "monday.com"
+category: tasks
+about: {en: "Works with boards, items and updates", ru: "Работает с досками, задачами и обновлениями"}
+url: https://mcp.monday.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal API token", ru: "Личный API-токен"}
+docs: https://developer.monday.com/api-reference/docs/mcp-api-token

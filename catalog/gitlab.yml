@@ -1,0 +1,8 @@
+title: "GitLab"
+category: code
+about: {en: "Works with issues, merge requests and pipelines on gitlab.com", ru: "Работает с задачами, merge request и сборками на gitlab.com"}
+url: https://gitlab.com/api/v4/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A fine-grained personal access token with the MCP tool permission: older tokens are refused", ru: "Fine-grained personal access token с правом на MCP tool: старые токены не подойдут"}
+docs: https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/

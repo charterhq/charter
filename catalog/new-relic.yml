@@ -1,0 +1,12 @@
+title: "New Relic"
+category: monitoring
+about: {en: "Queries logs, metrics, alerts and entities", ru: "Ищет в логах, метриках, алертах и сущностях"}
+url: https://mcp.newrelic.com/mcp/
+regions:
+  - {title: "US", url: "https://mcp.newrelic.com/mcp/"}
+  - {title: "EU", url: "https://mcp.eu.newrelic.com/mcp/"}
+  - {title: "JP", url: "https://mcp.jp.newrelic.com/mcp/"}
+key: required
+auth: {header: api-key}
+hint: {en: "A user API key, it starts with NRAK", ru: "Пользовательский API-ключ, начинается с NRAK"}
+docs: https://docs.newrelic.com/docs/agentic-ai/mcp/setup/

@@ -1,0 +1,8 @@
+title: "Apify"
+category: search
+about: {en: "Runs ready-made scrapers and reads what they collected", ru: "Запускает готовые сборщики данных и читает результат"}
+url: https://mcp.apify.com
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API token", ru: "API-токен"}
+docs: https://docs.apify.com/platform/integrations/mcp

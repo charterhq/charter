@@ -1,0 +1,8 @@
+title: "Hugging Face"
+category: data
+about: {en: "Finds models, datasets and papers", ru: "Находит модели, наборы данных и статьи"}
+url: https://huggingface.co/mcp
+key: optional
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An access token shows what is private too", ru: "С access token видно и закрытое"}
+docs: https://github.com/huggingface/hf-mcp-server

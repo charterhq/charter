@@ -1,0 +1,16 @@
+title: "Close"
+category: business
+about: {en: "Works with leads, contacts and deals", ru: "Работает с лидами, контактами и сделками"}
+url: https://mcp.close.com/mcp
+key: required
+auth: {header: Close-API-Key}
+hint: {en: "An API key", ru: "API-ключ"}
+asks:
+  - header: Close-Scope
+    label: {en: "What it may do", ru: "Что можно"}
+    hint: {en: "The service itself refuses the rest", ru: "Остальное не пустит сам сервис"}
+    options:
+      - {value: mcp.read, title: {en: "Only read", ru: "Только читать"}}
+      - {value: mcp.write_safe, title: {en: "Read and write", ru: "Читать и писать"}}
+      - {value: mcp.write_destructive, title: {en: "Read, write and delete", ru: "Читать, писать и удалять"}}
+docs: https://help.close.com/docs/mcp-server

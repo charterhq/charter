@@ -1,0 +1,8 @@
+title: "Stripe"
+category: business
+about: {en: "Works with customers, invoices and payments", ru: "Работает с клиентами, счетами и платежами"}
+url: https://mcp.stripe.com
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An agent API key. Start with one that only reads", ru: "API-ключ для агента (agent API key). Начните с того, что только читает"}
+docs: https://docs.stripe.com/mcp

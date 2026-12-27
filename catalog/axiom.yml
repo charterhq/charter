@@ -1,0 +1,15 @@
+title: "Axiom"
+category: monitoring
+about: {en: "Queries logs, metrics and traces", ru: "Ищет в логах, метриках и трейсах"}
+url: https://mcp.axiom.co/mcp
+regions:
+  - {title: "US", url: "https://mcp.axiom.co/mcp"}
+  - {title: "EU", url: "https://mcp.eu.axiom.co/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API token of the organization or a personal access token", ru: "API-токен организации или personal access token"}
+asks:
+  - header: x-axiom-org-id
+    label: {en: "Organization ID", ru: "ID организации"}
+    hint: {en: "It is in the settings of the organization", ru: "Он в настройках организации"}
+docs: https://axiom.co/docs/console/intelligence/mcp-server

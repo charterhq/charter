@@ -724,3 +724,63 @@ func TestChangeOnAddedServer(t *testing.T) {
 		})
 	}
 }
+
+// The catalogue is for administrators, and a header besides the key goes with every request.
+func TestCatalogAndFixedHeader(t *testing.T) {
+	e := newAddingEnv(t)
+	code, raw := rawCall(t, e.env, "GET", "/v1/organization/catalog", "alice", nil)
+	if code != 200 || !strings.Contains(raw, `"name":"github"`) || !strings.Contains(raw, `"header":"x-workspace-slug"`) {
+		t.Errorf("the catalogue: %d %.200s", code, raw)
+	}
+	if code, _ := rawCall(t, e.env, "GET", "/v1/organization/catalog", "bob", nil); code != 403 {
+		t.Errorf("the catalogue to a member: %d", code)
+	}
+	mcp := testmcp.New(testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": annaKey}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("X-Workspace-Slug") != "acme" {
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		mcp.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	with := func(fixed map[string]string) map[string]any {
+		return form(srv.URL, map[string]any{"name": "plane", "auth": map[string]any{"type": "header", "header": "Authorization", "prefix": "Bearer", "fixed": fixed}})
+	}
+	for _, bad := range []map[string]string{{"Host": "x"}, {"authorization": "x"}, {"X-Workspace-Slug": ""}, {"X-Workspace-Slug": "{key}"}, {"X-Workspace-Slug": "a\nb"}} {
+		if code, _, raw := e.ask(t, "POST", "/check", "alice", with(bad)); code != 422 || !strings.Contains(raw, `"field":"fixed"`) {
+			t.Errorf("%v: %d %s", bad, code, raw)
+		}
+	}
+	good := with(map[string]string{"x-workspace-slug": "acme"})
+	code, v, raw := e.ask(t, "POST", "/check", "alice", good)
+	if code != 200 || v.Proof != "list" {
+		t.Fatalf("check: %d %s", code, raw)
+	}
+	good["digest"] = v.Digest
+	if code, _, raw := e.ask(t, "POST", "", "alice", good); code != 201 {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+	if spec := e.one(t, `SELECT spec::text FROM org_systems`); !strings.Contains(spec, "acme") {
+		t.Errorf("the header is not kept: %s", spec)
+	}
+}
+
+// A service that takes a key or a sign-in in the browser answers to a wrong key with where to sign in: that tells the
+// key too.
+func TestWrongKeySentToSignIn(t *testing.T) {
+	e := newAddingEnv(t)
+	mcp := testmcp.New(testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": annaKey}})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") != "Bearer "+annaKey {
+			w.Header().Set("WWW-Authenticate", `Bearer resource_metadata="https://x.example.com/r"`)
+			w.WriteHeader(http.StatusUnauthorized)
+			return
+		}
+		mcp.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	if code, v, raw := e.ask(t, "POST", "/check", "alice", form(srv.URL, nil)); code != 200 || v.Proof != "list" {
+		t.Errorf("%d %s", code, raw)
+	}
+}

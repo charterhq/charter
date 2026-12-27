@@ -7,6 +7,7 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/charterhq/charter/catalog"
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/integration"
 )
@@ -23,6 +24,8 @@ type newSystemBody struct {
 		Type   string `json:"type"`
 		Header string `json:"header"`
 		Prefix string `json:"prefix"`
+		// Fixed are headers besides the key, the same for everybody.
+		Fixed map[string]string `json:"fixed"`
 	} `json:"auth"`
 	Values        map[string]string `json:"values"`
 	CheckFunction string            `json:"check_function"`
@@ -30,6 +33,8 @@ type newSystemBody struct {
 	Keys          string            `json:"keys"`
 	KeyName       string            `json:"key_name"`
 	Digest        string            `json:"digest"`
+	// Entry is the server of the catalogue the form was opened from.
+	Entry string `json:"entry"`
 }
 
 func readNewSystem(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, bool) {
@@ -43,12 +48,24 @@ func readNewSystem(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, 
 		return accesses.NewSystem{}, false
 	}
 	return accesses.NewSystem{OrgDraft: integration.OrgDraft{Name: b.Name, Title: b.Title, About: b.About, Category: b.Category, URL: b.URL, Header: b.Auth.Header, Prefix: b.Auth.Prefix, NoKey: b.Auth.Type == integration.AuthNone,
-		CheckFunction: b.CheckFunction}, Values: b.Values, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest}, true
+		CheckFunction: b.CheckFunction, Fixed: b.Auth.Fixed}, Values: b.Values, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest, Entry: b.Entry}, true
+}
+
+// listCatalog lists the servers that are added without looking up their address.
+//
+//	GET /v1/organization/catalog
+func (s *Server) listCatalog(w http.ResponseWriter, _ *http.Request) {
+	list, err := catalog.Entries()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"items": list})
 }
 
 // checkNewSystem asks a server what it can do before it is added; nothing is kept.
 //
-//	POST /v1/organization/systems/check   {"title", "url", "auth": {"type": "header" | "none"}, "values": {"key": "..."}, "allow_private"}
+//	POST /v1/organization/systems/check   {"title", "url", "auth": {"type": "header" | "none", "fixed": {"<header>": "<value>"}}, "values": {"key": "..."}, "allow_private"}
 func (s *Server) checkNewSystem(w http.ResponseWriter, r *http.Request) {
 	person, ok := s.keyPerson(w, r)
 	if !ok {

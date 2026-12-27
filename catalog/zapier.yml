@@ -1,0 +1,8 @@
+title: "Zapier"
+category: automation
+about: {en: "Runs actions in the thousands of apps connected to Zapier", ru: "Выполняет действия в тысячах приложений, подключенных к Zapier"}
+url: https://mcp.zapier.com/api/v1/connect
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "The token of a server you create at mcp.zapier.com", ru: "Токен сервера, который вы создаете на mcp.zapier.com"}
+docs: https://docs.zapier.com/mcp/get-started/authentication

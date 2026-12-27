@@ -1,0 +1,8 @@
+title: "Fireflies"
+category: docs
+about: {en: "Finds meetings, reads their transcripts and summaries", ru: "Находит встречи, читает их расшифровки и итоги"}
+url: https://api.fireflies.ai/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key", ru: "API-ключ"}
+docs: https://docs.fireflies.ai/getting-started/mcp-configuration

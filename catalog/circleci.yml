@@ -1,0 +1,8 @@
+title: "CircleCI"
+category: code
+about: {en: "Finds pipelines, reads why they failed and starts them", ru: "Находит сборки, читает, почему они упали, и запускает их"}
+url: https://mcp.circleci.com/v1/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal API token", ru: "Личный API-токен"}
+docs: https://circleci.com/docs/guides/toolkit/connecting-to-the-circleci-mcp-server/

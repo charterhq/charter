@@ -1,0 +1,130 @@
+// Package catalog is the list of MCP servers an administrator adds without looking up their address: which header takes
+// the key, which key it is and where to get one. An entry is data, and adding by it goes the same way as adding a server
+// by hand, with the same check. The core knows no server by name; one is added by a file here.
+package catalog
+
+import (
+	"bytes"
+	"embed"
+	"fmt"
+	"slices"
+	"strings"
+	"sync"
+
+	"go.yaml.in/yaml/v3"
+)
+
+//go:embed *.yml
+var files embed.FS
+
+// Whether a server takes a key.
+const (
+	KeyRequired = "required"
+	KeyOptional = "optional" // it lets in without one too, to less
+	KeyNone     = "none"
+)
+
+// Words are one text in the languages of the interface.
+type Words struct {
+	En string `yaml:"en" json:"en"`
+	Ru string `yaml:"ru" json:"ru"`
+}
+
+// Region is one of the addresses of a server that has several.
+type Region struct {
+	Title string `yaml:"title" json:"title"`
+	URL   string `yaml:"url" json:"url"`
+}
+
+// Auth is the header that carries the key, after Prefix when there is one.
+type Auth struct {
+	Header string `yaml:"header" json:"header"`
+	Prefix string `yaml:"prefix" json:"prefix"`
+}
+
+// Ask is a header besides the key, the same for everybody in the organization. It is no secret.
+type Ask struct {
+	Header string `yaml:"header" json:"header"`
+	Label  Words  `yaml:"label" json:"label"`
+	Hint   Words  `yaml:"hint" json:"hint"`
+	// Options are what to choose from, the first one stands; without them the person writes.
+	Options []Option `yaml:"options" json:"options,omitempty"`
+}
+
+// Option is one value of an Ask.
+type Option struct {
+	Value string `yaml:"value" json:"value"`
+	Title Words  `yaml:"title" json:"title"`
+}
+
+// Call is a function of the server with its arguments.
+type Call struct {
+	Function string         `yaml:"function"`
+	Args     map[string]any `yaml:"args"`
+}
+
+// Entry is one server.
+type Entry struct {
+	Name     string `yaml:"-" json:"name"`
+	Title    string `yaml:"title" json:"title"`
+	Category string `yaml:"category" json:"category"`
+	About    Words  `yaml:"about" json:"about"`
+	URL      string `yaml:"url" json:"url,omitempty"`
+	// Path is of a server that is inside the product: the person enters the address of theirs, like Example, and the path
+	// goes after it. There is no URL then.
+	Path    string `yaml:"path" json:"path,omitempty"`
+	Example string `yaml:"example" json:"example,omitempty"`
+	// Several: one organization may well add it more than once.
+	Several bool     `yaml:"several" json:"several,omitempty"`
+	Regions []Region `yaml:"regions" json:"regions,omitempty"`
+	Key     string   `yaml:"key" json:"key"`
+	Auth    *Auth    `yaml:"auth" json:"auth,omitempty"`
+	Hint    *Words   `yaml:"hint" json:"hint,omitempty"`
+	Asks    []Ask    `yaml:"asks" json:"asks,omitempty"`
+	// Check is a function that reads, needs no arguments and no rights of its own, and refuses a wrong key: for a server
+	// that shows its list to any.
+	Check string `yaml:"check" json:"check,omitempty"`
+	// Reads is a call that reads and fails when an answer to Asks is wrong: the key says nothing of those.
+	Reads *Call `yaml:"reads" json:"-"`
+	// Docs is the page of the vendor about the server and its key.
+	Docs string `yaml:"docs" json:"docs"`
+}
+
+// Entries are the servers of this release by name.
+var Entries = sync.OnceValues(read)
+
+// Find is the entry of the name that has the address, nil when there is none.
+func Find(name, url string) (*Entry, error) {
+	list, err := Entries()
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range list {
+		if e.Name == name && (e.URL == url || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == url })) {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+func read() ([]Entry, error) {
+	list, err := files.ReadDir(".")
+	if err != nil {
+		return nil, err
+	}
+	out := make([]Entry, 0, len(list))
+	for _, f := range list {
+		b, err := files.ReadFile(f.Name())
+		if err != nil {
+			return nil, err
+		}
+		e := Entry{Name: strings.TrimSuffix(f.Name(), ".yml")}
+		d := yaml.NewDecoder(bytes.NewReader(b))
+		d.KnownFields(true)
+		if err := d.Decode(&e); err != nil {
+			return nil, fmt.Errorf("catalog: %s: %w", f.Name(), err)
+		}
+		out = append(out, e)
+	}
+	return out, nil
+}

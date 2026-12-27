@@ -1,0 +1,8 @@
+title: "Firecrawl"
+category: search
+about: {en: "Searches the web and turns pages into text", ru: "Ищет в интернете и превращает страницы в текст"}
+url: https://mcp.firecrawl.dev/v2/mcp
+key: optional
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key opens every tool", ru: "API-ключ открывает все инструменты"}
+docs: https://docs.firecrawl.dev/mcp-server

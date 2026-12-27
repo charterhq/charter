@@ -1,0 +1,8 @@
+title: "PostHog"
+category: data
+about: {en: "Reads product analytics, flags and experiments", ru: "Читает продуктовую аналитику, флаги и эксперименты"}
+url: https://mcp.posthog.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal API key made with the MCP Server preset", ru: "Личный API-ключ с пресетом MCP Server"}
+docs: https://posthog.com/docs/model-context-protocol/faq

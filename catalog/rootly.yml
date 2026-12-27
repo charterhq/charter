@@ -1,0 +1,8 @@
+title: "Rootly"
+category: monitoring
+about: {en: "Works with incidents, alerts and on-call schedules", ru: "Работает с инцидентами, алертами и дежурствами"}
+url: https://mcp.rootly.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API token", ru: "API-токен"}
+docs: https://github.com/Rootly-AI-Labs/Rootly-MCP-server

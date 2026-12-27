@@ -1,0 +1,18 @@
+title: "DigitalOcean"
+category: infrastructure
+about: {en: "Works with apps, droplets, databases and clusters", ru: "Работает с приложениями, дроплетами, базами и кластерами"}
+url: https://apps.mcp.digitalocean.com/mcp
+several: true
+regions:
+  - {title: "App Platform", url: "https://apps.mcp.digitalocean.com/mcp"}
+  - {title: "Droplets", url: "https://droplets.mcp.digitalocean.com/mcp"}
+  - {title: "Databases", url: "https://databases.mcp.digitalocean.com/mcp"}
+  - {title: "Kubernetes", url: "https://doks.mcp.digitalocean.com/mcp"}
+  - {title: "Networking", url: "https://networking.mcp.digitalocean.com/mcp"}
+  - {title: "Spaces", url: "https://spaces.mcp.digitalocean.com/mcp"}
+  - {title: "Insights", url: "https://insights.mcp.digitalocean.com/mcp"}
+  - {title: "All services", url: "https://mcp.digitalocean.com/mcp"}
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal access token", ru: "Personal access token"}
+docs: https://docs.digitalocean.com/reference/mcp/configure-mcp/

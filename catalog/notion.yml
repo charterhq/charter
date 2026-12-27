@@ -1,0 +1,8 @@
+title: "Notion"
+category: docs
+about: {en: "Searches, reads and writes pages and databases", ru: "Ищет, читает и пишет страницы и базы"}
+url: https://mcp.notion.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An MCP token: the owner of a workspace makes one, on Business and Enterprise plans", ru: "MCP token: его выпускает владелец workspace, на тарифах Business и Enterprise"}
+docs: https://developers.notion.com/docs/get-started-with-mcp

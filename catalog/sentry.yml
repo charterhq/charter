@@ -1,0 +1,9 @@
+title: "Sentry"
+category: monitoring
+about: {en: "Finds errors and what is known of them", ru: "Находит ошибки и все, что о них известно"}
+url: https://mcp.sentry.dev/mcp
+key: required
+auth: {header: Authorization, prefix: Sentry-Bearer}
+hint: {en: "An access token", ru: "Access token"}
+check: whoami
+docs: https://github.com/getsentry/sentry-mcp

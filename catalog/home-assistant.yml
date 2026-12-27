@@ -1,0 +1,9 @@
+title: "Home Assistant"
+category: automation
+about: {en: "Reads the state of the home and controls devices", ru: "Читает состояние дома и управляет устройствами"}
+path: /api/mcp
+example: https://home.example.com
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A long-lived access token from your profile", ru: "Долгоживущий токен (long-lived access token) из профиля"}
+docs: https://www.home-assistant.io/integrations/mcp_server/

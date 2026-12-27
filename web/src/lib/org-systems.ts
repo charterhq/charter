@@ -1,4 +1,5 @@
 import { api } from "./api";
+import type { Lang } from "@/i18n";
 
 // The systems an administrator adds to the organization by the address of an MCP server (039). A key goes with the check
 // and with the adding only, and comes back from neither.
@@ -8,7 +9,12 @@ export type NewSystem = {
   title: string;
   url: string;
   // none – the server asks for no key: then there is no value
-  auth: { type: "header"; header: string; prefix: string } | { type: "none" };
+  // fixed – headers besides the key, the same for everybody
+  auth: { type: "header"; header: string; prefix: string; fixed?: Record<string, string> } | { type: "none" };
+  about?: string;
+  category?: string;
+  // the server of the catalogue it is added by
+  entry?: string;
   values?: { key: string };
   // a function that tells a good key from a wrong one, when the list of the server does not
   check_function?: string;
@@ -39,6 +45,37 @@ export type AddedSystem = {
 };
 // who administers the organization, and whether the person is alone in it: then nobody else is spoken of
 export type OrgPeople = { administrators: string[]; alone: boolean };
+
+// A server of the catalogue: what the form asks nobody for. Words come in the languages of the interface.
+type Words = Record<Lang, string>;
+export type Entry = {
+  name: string;
+  title: string;
+  category: string;
+  about: Words;
+  // none of a server inside a product: the person enters the address of theirs, and path goes after it
+  url?: string;
+  path?: string;
+  example?: string;
+  // one organization may well add it more than once
+  several?: boolean;
+  // a server with several addresses: the first one is url
+  regions?: { title: string; url: string }[];
+  key: "required" | "optional" | "none";
+  auth?: { header: string; prefix: string };
+  hint?: Words;
+  asks?: { header: string; label: Words; hint: Words; options?: { value: string; title: Words }[] }[];
+  // a function that tells a good key from a wrong one, when the list does not
+  check?: string;
+  docs: string;
+};
+// serverAt is the address of the server inside a product, from what a person takes for the address of the product.
+export function serverAt(address: string, path: string) {
+  let a = address.trim().replace(/[?#].*$/, "").replace(/\/+$/, "");
+  if (a && !/^[a-z][a-z0-9+.-]*:\/\//i.test(a)) a = `https://${a}`;
+  return !a || a.endsWith(path) ? a : a + path;
+}
+export const catalogEntries = () => api<{ items: Entry[] }>("GET", "/organization/catalog").then((r) => r.items);
 
 const at = (name: string) => `/organization/systems/${encodeURIComponent(name)}`;
 export const checkNewSystem = (s: NewSystem) => api<Checked>("POST", "/organization/systems/check", s);

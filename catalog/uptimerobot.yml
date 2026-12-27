@@ -1,0 +1,8 @@
+title: "UptimeRobot"
+category: monitoring
+about: {en: "Watches sites: monitors, incidents and status pages", ru: "Следит за сайтами: проверки, сбои и страницы статуса"}
+url: https://mcp.uptimerobot.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key. A read-only one changes nothing", ru: "API-ключ. Ключ только на чтение ничего не меняет"}
+docs: https://uptimerobot.com/mcp/

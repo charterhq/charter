@@ -1,0 +1,8 @@
+title: "Atlassian Cloud"
+category: tasks
+about: {en: "Works with issues in Jira and pages in Confluence", ru: "Работает с задачами в Jira и страницами в Confluence"}
+url: https://mcp.atlassian.com/v2/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "The API key of a service account. An administrator of Atlassian allows API tokens first", ru: "API-ключ сервисной учетки. Сначала администратор Atlassian разрешает вход по токену"}
+docs: https://support.atlassian.com/atlassian-rovo-mcp-server/docs/configuring-authentication-via-api-token

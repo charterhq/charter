@@ -1,0 +1,13 @@
+title: "Plane"
+category: tasks
+about: {en: "Works with work items, cycles and projects in Plane Cloud", ru: "Работает с задачами, циклами и проектами в Plane Cloud"}
+url: https://mcp.plane.so/http/api-key/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal or workspace access token", ru: "Личный токен или токен workspace"}
+asks:
+  - header: x-workspace-slug
+    label: {en: "Workspace", ru: "Workspace"}
+    hint: {en: "The part of the address after app.plane.so/", ru: "Часть адреса после app.plane.so/"}
+reads: {function: project, args: {action: list}}
+docs: https://developers.plane.so/dev-tools/mcp-server

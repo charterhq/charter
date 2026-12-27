@@ -1,0 +1,8 @@
+title: "Exa"
+category: search
+about: {en: "Searches the web and reads pages", ru: "Ищет в интернете и читает страницы"}
+url: https://mcp.exa.ai/mcp
+key: optional
+auth: {header: x-api-key}
+hint: {en: "An API key raises the limits", ru: "API-ключ поднимает лимиты"}
+docs: https://docs.exa.ai/reference/exa-mcp

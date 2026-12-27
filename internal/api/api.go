@@ -359,6 +359,7 @@ func (s *Server) Handler() http.Handler {
 			r.Post("/v1/organization/members", s.addMember)
 			r.Put("/v1/organization/members/{account}", s.setMemberRole)
 			r.Delete("/v1/organization/members/{account}", s.removeMember)
+			r.Get("/v1/organization/catalog", s.listCatalog)
 			r.With(s.orgActive).Post("/v1/organization/systems/check", s.checkNewSystem)
 			r.With(s.orgActive).Post("/v1/organization/systems", s.addSystem)
 			r.Get("/v1/organization/systems/{system}", s.getAddedSystem)

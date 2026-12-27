@@ -1,0 +1,8 @@
+title: "Resend"
+category: business
+about: {en: "Sends email and works with contacts and domains", ru: "Отправляет письма, работает с контактами и доменами"}
+url: https://mcp.resend.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key", ru: "API-ключ"}
+docs: https://resend.com/docs/mcp-server

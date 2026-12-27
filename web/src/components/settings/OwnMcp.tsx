@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
-import { ChevronDown, CircleAlert, CircleCheck } from "lucide-react";
+import { ChevronDown, CircleAlert, CircleCheck, ExternalLink } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
@@ -8,9 +8,9 @@ import { Select } from "../arc/select/select";
 import { Failed, useSay } from "../agents/keys";
 import { Functions } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
-import { useT } from "@/i18n";
+import { useLang, useT } from "@/i18n";
 import { ApiError, type CatalogSystem } from "@/lib/api";
-import { addedSystem, addSystem, checkNewSystem, editSystem, isShortName, removeSystem, shortName, type AddedSystem, type Checked, type Whose } from "@/lib/org-systems";
+import { addedSystem, addSystem, checkNewSystem, editSystem, isShortName, removeSystem, serverAt, shortName, type AddedSystem, type Checked, type Entry, type Whose } from "@/lib/org-systems";
 import { cn } from "@/lib/utils";
 
 // The MCP server of an organization (039): it is added by its address and a key, then it is a system like the others.
@@ -64,9 +64,10 @@ function More({ open, onOpen, children }: { open: boolean; onOpen: (o: boolean) 
 type Added = (s: AddedSystem, here: () => boolean) => Promise<void>;
 
 // AddMcpDialog adds a server in two steps: its address and a key, then what it answered. alone – the person is the only
-// one here, and nothing is asked about others.
-export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean; alone: boolean; onClose: () => void; onAdded: Added }) {
+// one here, and nothing is asked about others. entry – the server is of the catalogue: its address and header are known.
+export function AddMcpDialog({ open, entry, alone, onClose, onAdded }: { open: boolean; entry?: Entry; alone: boolean; onClose: () => void; onAdded: Added }) {
   const u = useT().mcp;
+  const lang = useLang();
   const [found, setFound] = useState<{ title: string; reads: number; changes: number }>();
   useEffect(() => {
     if (!open) setFound(undefined);
@@ -74,13 +75,14 @@ export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
-        title={found ? u.foundTitle(found.title) : u.formTitle}
-        description={found ? u.foundText(found.reads, found.changes) : u.formText}
+        title={found ? u.foundTitle(found.title) : (entry?.title ?? u.formTitle)}
+        description={found ? u.foundText(found.reads, found.changes) : (entry?.about[lang] ?? u.formText)}
         // a press beside the dialog would lose what is typed
         onPointerDownOutside={(e) => e.preventDefault()}
       >
         {open && (
           <AddForm
+            entry={entry}
             alone={alone}
             onFound={setFound}
             onAdded={onAdded}
@@ -91,10 +93,14 @@ export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean;
   );
 }
 
-function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { title: string; reads: number; changes: number }) => void; onAdded: Added }) {
+function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boolean; onFound: (f?: { title: string; reads: number; changes: number }) => void; onAdded: Added }) {
   const t = useT();
   const u = t.mcp;
-  const say = useSayMcp();
+  const lang = useLang();
+  const sayMcp = useSayMcp();
+  // a service of the catalogue is an MCP server for sure: so it answers to a key that is wrong or of another kind. Not
+  // so for an address a person wrote
+  const say = (e: unknown) => (entry && !keyless && e instanceof ApiError && ["sign_in_needed", "not_accepted", ...(entry.path ? [] : ["not_mcp"])].includes(e.code ?? "") ? u.entryRefused(entry.title) : sayMcp(e));
   // an answer that comes after the dialog closed changes nothing
   const here = useRef(true);
   useEffect(() => {
@@ -103,12 +109,15 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
       here.current = false;
     };
   }, []);
-  const [title, setTitle] = useState("");
-  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState(entry?.title ?? "");
+  // of a server inside a product it is the address of the product
+  const [address, setUrl] = useState(entry?.url ?? "");
+  const url = entry?.path ? serverAt(address, entry.path) : address;
+  const [asked, setAsked] = useState<Record<string, string>>(() => Object.fromEntries((entry?.asks ?? []).flatMap((a) => (a.options ? [[a.header, a.options[0].value]] : []))));
   const [key, setKey] = useState("");
-  const [keyless, setKeyless] = useState(false);
-  const [header, setHeader] = useState(HEADER);
-  const [prefix, setPrefix] = useState(PREFIX);
+  const [keyless, setKeyless] = useState(entry?.key === "none");
+  const [header, setHeader] = useState(entry?.auth?.header ?? HEADER);
+  const [prefix, setPrefix] = useState(entry?.auth?.prefix ?? PREFIX);
   const [more, setMore] = useState(false);
   const [allowed, setAllowed] = useState(false);
   const [closed, setClosed] = useState<{ origin: string; why: string; may: boolean }>();
@@ -128,10 +137,11 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     setWrong(undefined);
   };
   const system = (allow: boolean, fn?: string, called = name) => ({
-    name: called.trim() || shortName(title),
+    name: called.trim() || (entry?.name ?? shortName(title)),
     title: title.trim(),
     url: url.trim(),
-    ...(keyless ? { auth: { type: "none" as const } } : { auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim() }, values: { key: key.trim() } }),
+    ...(keyless ? { auth: { type: "none" as const } } : { auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim(), ...(entry?.asks && { fixed: Object.fromEntries(entry.asks.map((a) => [a.header, (asked[a.header] ?? "").trim()])) }) }, values: { key: key.trim() } }),
+    ...(entry && { about: entry.about[lang], category: entry.category, entry: entry.name }),
     ...(fn && { check_function: fn }),
     ...(allow && { allow_private: true }),
   });
@@ -150,7 +160,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     }
     const field = e instanceof ApiError && e.code === "invalid" ? String(b.field) : undefined;
     setWrong(field);
-    if (field === "header" || field === "prefix") setMore(true);
+    if (!entry && (field === "header" || field === "prefix")) setMore(true);
     setError(say(e) + (e instanceof ApiError && e.code === "server_unreachable" && local(url) ? ` ${u.localhost}` : ""));
   };
   const check = async (allow: boolean, fn?: string) => {
@@ -217,7 +227,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     set(e.target.value);
     clear();
   };
-  const ready = title.trim() !== "" && url.trim() !== "" && (keyless || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may);
+  const ready = title.trim() !== "" && url.trim() !== "" && (keyless || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may) && (entry?.asks ?? []).every((a) => asked[a.header]?.trim());
 
   if (!checked)
     return (
@@ -228,53 +238,110 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
           if (!ready) return;
           const allow = allowed || !!closed?.may;
           setAllowed(allow);
-          void run(() => check(allow));
+          void run(() => check(allow, keyless ? undefined : entry?.check));
         }}
       >
-        <Input label={u.title} placeholder={u.titleHint} maxLength={80} autoComplete="off" value={title} onChange={edit(setTitle)} error={wrong === "title" ? error : undefined} />
-        <Input
-          label={u.url}
-          description={u.urlHint}
-          placeholder="https://"
-          inputMode="url"
-          autoComplete="off"
-          spellCheck={false}
-          value={url}
-          onChange={(e) => {
-            edit(setUrl)(e);
-            setAllowed(false);
-            setClosed(undefined);
-          }}
-          error={wrong === "url" ? error : undefined}
-        />
+        {(!entry || entry.path || entry.several) && (
+          <Input label={u.title} placeholder={u.titleHint} maxLength={80} autoComplete="off" value={title} onChange={edit(setTitle)} error={wrong === "title" ? error : undefined} />
+        )}
+        {(!entry || entry.path) && (
+          <Input
+            label={entry ? u.address : u.url}
+            description={entry ? u.addressHint(entry.title) : u.urlHint}
+            placeholder={entry?.example ?? "https://"}
+            inputMode="url"
+            autoComplete="off"
+            spellCheck={false}
+            value={address}
+            onChange={(e) => {
+              edit(setUrl)(e);
+              setAllowed(false);
+              setClosed(undefined);
+            }}
+            error={wrong === "url" ? error : undefined}
+          />
+        )}
+        {entry && url && (
+          <p className="text-ui [overflow-wrap:anywhere]">
+            <span className="text-muted-foreground">{u.server}: </span>
+            {url}
+          </p>
+        )}
+        {entry?.regions && (
+          <Select
+            label={u.region}
+            value={url}
+            onValueChange={(v) => {
+              setUrl(v);
+              clear();
+            }}
+            options={entry.regions.map((r) => ({ value: r.url, label: r.title }))}
+          />
+        )}
         {closed && (
           <div role="status" className="space-y-1.5 rounded-[10px] border bg-muted/40 px-3 py-2.5">
             <Note>{!closed.may ? u.privateNo(closed.origin) : closed.why === "private" ? u.privateAsk(closed.origin) : u.plainAsk(closed.origin)}</Note>
             {closed.may && closed.origin.startsWith("http://") && <p className="pl-[23px] text-small text-muted-foreground">{keyless ? u.plainNoteKeyless : u.plainNote}</p>}
           </div>
         )}
-        <div className="space-y-1.5">
-          <div className="text-ui font-medium">{u.way}</div>
-          <SegmentedControl
-            label={u.way}
-            value={keyless ? "none" : "header"}
-            onValueChange={(v) => {
-              setKeyless(v === "none");
-              clear();
-            }}
-            options={[
-              { value: "header", label: u.byKey },
-              { value: "none", label: u.noKey },
-            ]}
-          />
-          {keyless && <p className="text-small text-muted-foreground">{u.noKeyHint}</p>}
-        </div>
-        {!keyless && <Input label={u.key} description={u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
-        {!keyless && <More open={more} onOpen={setMore}>
+        {(!entry || entry.key === "optional") && (
+          <div className="space-y-1.5">
+            <div className="text-ui font-medium">{u.way}</div>
+            <SegmentedControl
+              label={u.way}
+              value={keyless ? "none" : "header"}
+              onValueChange={(v) => {
+                setKeyless(v === "none");
+                clear();
+              }}
+              options={[
+                { value: "header", label: u.byKey },
+                { value: "none", label: u.noKey },
+              ]}
+            />
+            {keyless && <p className="text-small text-muted-foreground">{entry ? u.optionalHint : u.noKeyHint}</p>}
+          </div>
+        )}
+        {!keyless && <Input label={u.key} description={entry?.hint?.[lang] ?? u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
+        {!keyless &&
+          entry?.asks?.map((a) =>
+            a.options ? (
+              <Select
+                key={a.header}
+                label={a.label[lang]}
+                description={a.hint[lang]}
+                value={asked[a.header]}
+                onValueChange={(v) => {
+                  setAsked((was) => ({ ...was, [a.header]: v }));
+                  clear();
+                }}
+                options={a.options.map((o) => ({ value: o.value, label: o.title[lang] }))}
+              />
+            ) : (
+              <Input
+                key={a.header}
+                label={a.label[lang]}
+                description={a.hint[lang]}
+                maxLength={200}
+                autoComplete="off"
+                spellCheck={false}
+                value={asked[a.header] ?? ""}
+                onChange={edit((v) => setAsked((was) => ({ ...was, [a.header]: v })))}
+                error={wrong === "fixed" ? error : undefined}
+              />
+            ),
+          )}
+        {entry && (
+          <a href={entry.docs} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-ui text-muted-foreground underline underline-offset-4 hover:text-foreground">
+            {keyless ? u.docs : u.whereKey}
+            <ExternalLink size={13} aria-hidden />
+          </a>
+        )}
+        {!keyless && !entry && <More open={more} onOpen={setMore}>
           <Input label={u.header} autoComplete="off" spellCheck={false} value={header} onChange={edit(setHeader)} error={wrong === "header" ? error : undefined} />
           <Input label={u.prefix} description={u.prefixHint} autoComplete="off" spellCheck={false} value={prefix} onChange={edit(setPrefix)} error={wrong === "prefix" ? error : undefined} />
         </More>}
-        {!["title", "url", "header", "prefix"].includes(wrong ?? "") && <Failed text={error} />}
+        {!(entry ? ["fixed", ...(entry.path || entry.several ? ["title"] : []), ...(entry.path ? ["url"] : [])] : ["title", "url", "header", "prefix"]).includes(wrong ?? "") && <Failed text={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <DialogClose asChild>
             <Button type="button" variant="ghost">

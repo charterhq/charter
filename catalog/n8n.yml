@@ -1,0 +1,9 @@
+title: "n8n"
+category: automation
+about: {en: "Finds, runs and builds workflows, in the cloud or on your server", ru: "Находит, запускает и собирает процессы, в облаке или на своем сервере"}
+path: /mcp-server/http
+example: https://acme.app.n8n.cloud
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "The token from Settings, Instance-level MCP. Turn that on first", ru: "Токен из Settings, Instance-level MCP. Сначала включите его там"}
+docs: https://docs.n8n.io/connect/connect-to-n8n-mcp-server

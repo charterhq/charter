@@ -1,0 +1,8 @@
+title: "Render"
+category: infrastructure
+about: {en: "Works with services, deploys, logs and metrics", ru: "Работает с сервисами, выкатами, логами и метриками"}
+url: https://mcp.render.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key", ru: "API-ключ"}
+docs: https://render.com/docs/mcp-server

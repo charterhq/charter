@@ -1,0 +1,8 @@
+title: "Airtable"
+category: data
+about: {en: "Reads and changes records in bases", ru: "Читает и меняет записи в базах"}
+url: https://mcp.airtable.com/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A personal access token", ru: "Personal access token"}
+docs: https://support.airtable.com/docs/using-the-airtable-mcp-server

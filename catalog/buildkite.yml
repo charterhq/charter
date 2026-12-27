@@ -1,0 +1,8 @@
+title: "Buildkite"
+category: code
+about: {en: "Finds builds and jobs and reads their logs", ru: "Находит сборки и их шаги, читает логи"}
+url: https://mcp.buildkite.com/direct
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API access token", ru: "API access token"}
+docs: https://buildkite.com/docs/apis/mcp-server/remote/configuring-ai-tools

@@ -1,0 +1,8 @@
+title: "Tavily"
+category: search
+about: {en: "Searches the web and reads pages", ru: "Ищет в интернете и читает страницы"}
+url: https://mcp.tavily.com/mcp/
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key", ru: "API-ключ"}
+docs: https://github.com/tavily-ai/tavily-mcp

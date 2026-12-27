@@ -1,0 +1,9 @@
+title: "YouTrack"
+category: tasks
+about: {en: "Finds, creates and updates issues and articles", ru: "Находит, создает и меняет задачи и статьи"}
+path: /mcp
+example: https://acme.youtrack.cloud
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "A permanent token from your profile", ru: "Постоянный токен из профиля"}
+docs: https://www.jetbrains.com/help/youtrack/cloud/model-context-protocol-server.html

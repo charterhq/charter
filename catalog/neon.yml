@@ -1,0 +1,8 @@
+title: "Neon"
+category: infrastructure
+about: {en: "Works with Postgres projects, branches and SQL", ru: "Работает с проектами Postgres, ветками и SQL"}
+url: https://mcp.neon.tech/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key", ru: "API-ключ"}
+docs: https://neon.com/docs/ai/neon-mcp-server

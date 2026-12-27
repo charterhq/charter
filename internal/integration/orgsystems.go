@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"slices"
 	"strings"
@@ -180,6 +181,17 @@ type OrgDraft struct {
 	NoKey bool
 	// CheckFunction is a function that reads and tells a good key from a wrong one, when the list does not.
 	CheckFunction string
+	// Fixed are headers besides the key, the same for everybody: a workspace, an account. They are no secret.
+	Fixed map[string]string
+}
+
+// maxFixed is how many headers a system may have besides that of the key.
+const maxFixed = 4
+
+// keyHead says whether a header may be sent for a system: none of the connection or of the protocol.
+func keyHead(name string) bool {
+	low := strings.ToLower(name)
+	return tokenRe.MatchString(name) && !slices.Contains(badHeads, low) && !slices.Contains(keptHeads, low) && !strings.HasPrefix(low, "proxy-") && !strings.HasPrefix(low, "mcp-")
 }
 
 // keptHeads are headers of the protocol itself: a key does not go in one.
@@ -196,7 +208,6 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 	if !d.NoKey && d.Header == "" && d.Prefix == "" {
 		d.Header, d.Prefix = "Authorization", "Bearer"
 	}
-	low := strings.ToLower(d.Header)
 	u, err := url.Parse(d.URL)
 	switch {
 	case d.Title == "" || !line(d.Title, maxListedTitle):
@@ -212,7 +223,7 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 	case d.NoKey && d.CheckFunction != "":
 		return nil, "check_function", "without a key there is nothing to check"
 	case d.NoKey:
-	case !tokenRe.MatchString(d.Header) || slices.Contains(badHeads, low) || slices.Contains(keptHeads, low) || strings.HasPrefix(low, "proxy-") || strings.HasPrefix(low, "mcp-"):
+	case !keyHead(d.Header):
 		return nil, "header", "this header cannot carry a key"
 	case !line(d.Prefix, 40) || strings.ContainsAny(d.Prefix, "{}"):
 		return nil, "prefix", "up to 40 characters without braces"
@@ -223,6 +234,16 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 		Check: SystemCall{Function: d.CheckFunction}, Added: &OrgSystem{}}
 	if d.NoKey {
 		s.Auth = SystemAuth{None: true, Fields: []SystemField{}, Headers: []SystemHeader{}}
+	}
+	if len(d.Fixed) > maxFixed || d.NoKey && len(d.Fixed) > 0 {
+		return nil, "fixed", fmt.Sprintf("up to %d headers besides the key", maxFixed)
+	}
+	for _, name := range slices.Sorted(maps.Keys(d.Fixed)) {
+		v := strings.TrimSpace(d.Fixed[name])
+		if !keyHead(name) || strings.EqualFold(name, d.Header) || strings.EqualFold(name, "authorization") || v == "" || !line(v, 200) || strings.ContainsAny(v, "{}") {
+			return nil, "fixed", name + ": a header of its own with one line up to 200 characters without braces"
+		}
+		s.Auth.Headers = append(s.Auth.Headers, SystemHeader{Name: name, Value: v})
 	}
 	return s, "", ""
 }
