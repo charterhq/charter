@@ -27,6 +27,8 @@ type Turn struct {
 	Quote *Quote `json:"quote,omitempty"`
 	seq   int64
 	names []string // of the files of the message
+	// pasted are the ids of the texts pasted into it
+	pasted []string
 }
 
 // MessageInput is the run input of a message trigger. The scenario input schema describes this shape.
@@ -208,7 +210,7 @@ func scanTurn(row pgx.Row) (t Turn, err error) {
 		return t, err
 	}
 	if t.Role == "user" {
-		t.Links, t.Quote, t.names = partLinks(parts), partQuote(parts), partFiles(parts)
+		t.Links, t.Quote, t.names, t.pasted = partLinks(parts), partQuote(parts), partFiles(parts), partPasted(parts)
 	} else if wasUnsaved(parts) {
 		t.Text += unsavedNote
 	}

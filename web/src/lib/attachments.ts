@@ -22,11 +22,17 @@ export type Attached = {
   mediaType?: string;
   url?: string;
   file?: File;
+  // a long text pasted into the message, kept to put it back as text
+  pasted?: string;
 };
 
 const MAX_IMAGE = 5 << 20;
 const MAX_FILE = 10 << 20;
 export const MAX_FILES = 10;
+// A pasted text from this many characters stands beside the message, not in it.
+export const PASTE_FROM = 8_000;
+// The core keeps no longer text in a message.
+export const SAID_MOST = 32_000;
 const IMAGES = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
 const REFUSED = /^(video|audio)\/|zip|rar|7z|tar|gzip|x-msdownload|x-executable|octet-stream$/;
 
@@ -101,13 +107,13 @@ export function useAttachments(objectId: string, roomId: string) {
   );
 
   const start = useCallback(
-    (key: string, file: File) => {
+    (key: string, file: File, pasted = false) => {
       if (!roomId) return patch(key, { status: "ready", progress: 1 });
       const ctl = new AbortController();
       live.current.set(key, ctl);
       patch(key, { status: "uploading", progress: 0, error: undefined });
-      uploadFile(objectId, roomId, file, (progress) => patch(key, { progress }), ctl.signal)
-        .then((f) => patch(key, { status: "ready", progress: 1, id: f.id, kind: f.kind, mediaType: f.media_type, name: f.name }))
+      uploadFile(objectId, roomId, file, (progress) => patch(key, { progress }), ctl.signal, pasted)
+        .then((f) => patch(key, { status: "ready", progress: 1, id: f.id, kind: f.kind, mediaType: f.media_type, name: pasted ? file.name : f.name }))
         .catch((e: unknown) => {
           if (e instanceof DOMException && e.name === "AbortError") return;
           patch(key, { status: "error", error: errorText(e, file.name) });
@@ -152,6 +158,24 @@ export function useAttachments(objectId: string, roomId: string) {
     [start],
   );
 
+  // addText attaches a long pasted text; false when there is no place for it, and it goes into the box as any other.
+  const addText = useCallback(
+    (text: string): boolean => {
+      const file = new File([text], t().attach.pasted, { type: "text/plain" });
+      if (file.size > MAX_FILE) {
+        setNotice(t().attach.pastedTooLarge);
+        return true;
+      }
+      if (itemsRef.current.filter((x) => x.kind !== "link").length >= MAX_FILES) return false;
+      const key = crypto.randomUUID();
+      setNotice("");
+      setItems((xs) => [...xs, { key, kind: "text", name: file.name, size: file.size, status: "uploading", progress: 0, file, pasted: text }]);
+      start(key, file, true);
+      return true;
+    },
+    [start],
+  );
+
   const addLink = useCallback((url: string) => {
     const u = url.trim();
     setNotice("");
@@ -177,7 +201,7 @@ export function useAttachments(objectId: string, roomId: string) {
   const retry = useCallback(
     (key: string) => {
       const a = itemsRef.current.find((x) => x.key === key);
-      if (a?.file) start(key, a.file);
+      if (a?.file) start(key, a.file, a.pasted !== undefined);
     },
     [start],
   );
@@ -190,7 +214,7 @@ export function useAttachments(objectId: string, roomId: string) {
     const shown: MessagePart[] = ready.map((x) =>
       x.kind === "link"
         ? { type: "link", url: x.url! }
-        : { type: "file", id: x.id!, name: x.name, media_type: x.mediaType ?? "", size: x.size },
+        : { type: "file", id: x.id!, name: x.name, media_type: x.mediaType ?? "", size: x.size, ...(x.pasted !== undefined ? { pasted: true } : {}) },
     );
     for (const x of itemsRef.current) if (x.preview) URL.revokeObjectURL(x.preview);
     setItems([]);
@@ -216,5 +240,5 @@ export function useAttachments(objectId: string, roomId: string) {
   const busy = items.some((x) => x.status === "uploading");
   const blocked = busy || items.some((x) => x.status === "error");
   const ready = items.some((x) => x.status === "ready");
-  return { items, notice, setNotice, addFiles, addLink, remove, retry, take, clear, busy, blocked, ready };
+  return { items, notice, setNotice, addFiles, addLink, addText, remove, retry, take, clear, busy, blocked, ready };
 }

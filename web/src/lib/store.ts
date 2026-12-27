@@ -704,7 +704,7 @@ export async function startThread(text: string, items: Attached[] = []): Promise
     for (const a of items) {
       if (b.parts.has(a.key)) continue;
       if (a.kind === "link") b.parts.set(a.key, { type: "link", url: a.url! });
-      else if (a.file) b.parts.set(a.key, { type: "file", id: (await uploadFile(b.object, b.room, a.file, () => {}, new AbortController().signal)).id });
+      else if (a.file) b.parts.set(a.key, { type: "file", id: (await uploadFile(b.object, b.room, a.file, () => {}, new AbortController().signal, a.pasted !== undefined)).id });
     }
     const parts = items.flatMap((a) => b.parts.get(a.key) ?? []);
     const q = state.quote;

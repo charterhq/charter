@@ -455,7 +455,27 @@ func (e *Engine) gaveLink(ctx context.Context, object, account uuid.UUID, key st
 			}
 		}
 	}
-	return false, rows.Err()
+	if err := rows.Err(); err != nil {
+		return false, err
+	}
+	// a long text pasted into a message is what the person said too; a file of theirs is not
+	pasted, err := e.pool.Query(ctx, `SELECT f.data FROM conversation_files f JOIN conversation_messages m ON m.seq = f.message_seq JOIN runs r ON r.id = m.run_id
+		WHERE f.object_id = $1 AND f.pasted AND m.role = 'user' AND r.envelope #>> '{initiator,account}' = $2 AND r.envelope #> '{initiator,token}' IS NULL
+		ORDER BY m.seq DESC`, object, account.String())
+	if err != nil {
+		return false, err
+	}
+	defer pasted.Close()
+	for pasted.Next() {
+		var text []byte
+		if err := pasted.Scan(&text); err != nil {
+			return false, err
+		}
+		if slices.Contains(linksIn(string(text)), key) {
+			return true, nil
+		}
+	}
+	return false, pasted.Err()
 }
 
 // listedLink says whether the address is of a file of a list the account had read: by an address of theirs they let

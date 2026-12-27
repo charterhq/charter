@@ -27,6 +27,8 @@ The answer is 201 with `id`, `name`, `kind`, `media_type` and `size`. The `parts
 }
 ```
 
+A text over 32,000 characters does not stay in a message: the core keeps it as a file beside it, and the message has its beginning. The chat does the same with a pasted text from 8,000 characters. To send one yourself, add `pasted=1` to the upload. Such a file has `"pasted": true`, the model reads it as words of the person, and what looks like a key in it is hidden before it is stored when the agent asks people for keys.
+
 A link is `http` or `https` only. Until a message carries it, a file is a draft that only its uploader sees and deletes.
 
 ## What may be attached

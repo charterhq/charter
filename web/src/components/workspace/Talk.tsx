@@ -19,6 +19,7 @@ import { Collapse } from "../blocks/Collapse";
 import { DropZone } from "../blocks/DropZone";
 import { Feedback } from "../blocks/Feedback";
 import { ImageViewer } from "../blocks/ImageViewer";
+import { PastedText } from "../blocks/PastedText";
 import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { StepsDone } from "../blocks/Steps";
@@ -34,7 +35,7 @@ import { reopens, START_TOOL, stepNow } from "./next";
 import { StartCard } from "./StartCard";
 import { locale, useT } from "@/i18n";
 import { fileUrl, type Message, type MessagePart, type StepEnd } from "@/lib/api";
-import { useAttachments } from "@/lib/attachments";
+import { PASTE_FROM, SAID_MOST, useAttachments } from "@/lib/attachments";
 import { draft, fieldOf, fixAnswer, focusField, label, omitQuote, placeOf, rate, say, startThread, stopTalk, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -464,6 +465,7 @@ function Composer({ room, att, suggestions, closed, tools, footer }: { room?: Ro
   const quote = room ? undefined : held;
   const others = members.map((m) => m.person).filter((p) => p !== me);
   const isNew = status === "empty";
+  const [pasted, setPasted] = useState<string>();
   const changes = reopens(d);
   const set = (v: string) => aui.composer().setText(v);
   // words given elsewhere (the palette) wait in the box
@@ -486,70 +488,84 @@ function Composer({ room, att, suggestions, closed, tools, footer }: { room?: Ro
     if (!(await say(room.id, v, sent, shown)) && !aui.composer().getState().text) set(v);
   };
   return (
-    <AiComposer
-      value={text}
-      onChange={set}
-      onSubmit={(v) => void send(v)}
-      label={t.chat.input}
-      placeholder={closed ?? (isNew ? t.ws.placeholder : quote ? t.ws.fix.placeholder : talking ? t.ws.placeholderWork : changes ? t.ws.placeholderFix : t.chat.inputPlaceholder)}
-      disabled={!!closed || (!room && !!starting)}
-      // an answer that waits for a person is not in the way of the next message: it takes the place of the action
-      running={!!room?.running && room.run?.phase !== "waiting"}
-      onStop={talking && room ? () => void stopTalk() : undefined}
-      onFiles={talking ? undefined : att.addFiles}
-      onLink={talking ? undefined : att.addLink}
-      tools={tools}
-      footer={footer}
-      accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
-      hasAttachments={att.ready}
-      blocked={att.blocked}
-      notice={att.notice}
-      suggestions={text ? undefined : suggestions}
-      attachments={
-        (quote || att.items.length > 0) && <>
-        {quote && (
-          <Quote
-            title={t.ws.fix.title(placeOf(draft.get(), quote.agent)?.alias || quote.agent)}
-            question={quote.question}
-            answer={quote.answer}
-            calls={quote.calls}
-            onOmit={omitQuote}
-            onRemove={() => omitQuote()}
-            note={t.ws.fix.seen(others)}
-          />
-        )}
-        {att.items.map((a) => (
-          <AttachmentChip
-            key={a.key}
-            kind={a.kind}
-            name={a.name}
-            size={a.kind === "link" ? undefined : a.size}
-            href={a.url}
-            preview={a.preview}
-            status={a.status}
-            progress={a.progress}
-            error={a.error}
-            onRemove={() => att.remove(a.key)}
-            onRetry={a.file ? () => att.retry(a.key) : undefined}
-          />
-        ))}
-        </>
-      }
-      trailing={
-        <>
-          <AuiIf condition={(s) => s.composer.dictation == null}>
-            <ComposerPrimitive.Dictate className={iconButton} aria-label={t.chat.dictate} title={t.chat.dictateHint}>
-              <Mic size={16} aria-hidden />
-            </ComposerPrimitive.Dictate>
-          </AuiIf>
-          <AuiIf condition={(s) => s.composer.dictation != null}>
-            <ComposerPrimitive.StopDictation className={cn(iconButton, "text-destructive")} title={t.chat.stopDictation} aria-label={t.chat.stopDictation}>
-              <Square size={13} className="animate-pulse fill-current" aria-hidden />
-            </ComposerPrimitive.StopDictation>
-          </AuiIf>
-        </>
-      }
-    />
+    <>
+      <AiComposer
+        value={text}
+        onChange={set}
+        onSubmit={(v) => void send(v)}
+        label={t.chat.input}
+        placeholder={closed ?? (isNew ? t.ws.placeholder : quote ? t.ws.fix.placeholder : talking ? t.ws.placeholderWork : changes ? t.ws.placeholderFix : t.chat.inputPlaceholder)}
+        disabled={!!closed || (!room && !!starting)}
+        // an answer that waits for a person is not in the way of the next message: it takes the place of the action
+        running={!!room?.running && room.run?.phase !== "waiting"}
+        onStop={talking && room ? () => void stopTalk() : undefined}
+        onFiles={talking ? undefined : att.addFiles}
+        onLink={talking ? undefined : att.addLink}
+        onText={talking ? undefined : att.addText}
+        textFrom={PASTE_FROM}
+        tools={tools}
+        footer={footer}
+        accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
+        hasAttachments={att.ready}
+        blocked={att.blocked}
+        notice={att.notice}
+        suggestions={text ? undefined : suggestions}
+        attachments={
+          (quote || att.items.length > 0) && <>
+          {quote && (
+            <Quote
+              title={t.ws.fix.title(placeOf(draft.get(), quote.agent)?.alias || quote.agent)}
+              question={quote.question}
+              answer={quote.answer}
+              calls={quote.calls}
+              onOmit={omitQuote}
+              onRemove={() => omitQuote()}
+              note={t.ws.fix.seen(others)}
+            />
+          )}
+          {att.items.map((a) => (
+            <AttachmentChip
+              key={a.key}
+              kind={a.kind}
+              name={a.name}
+              size={a.kind === "link" ? undefined : a.size}
+              href={a.url}
+              preview={a.preview}
+              status={a.status}
+              progress={a.progress}
+              error={a.error}
+              onRemove={() => att.remove(a.key)}
+              onRetry={a.file ? () => att.retry(a.key) : undefined}
+              onOpen={a.pasted !== undefined ? () => setPasted(a.pasted) : undefined}
+              onText={
+                a.pasted !== undefined && a.pasted.length + text.length < SAID_MOST
+                  ? () => {
+                      set(text ? `${text}\n${a.pasted}` : a.pasted!);
+                      att.remove(a.key);
+                    }
+                  : undefined
+              }
+            />
+          ))}
+          </>
+        }
+        trailing={
+          <>
+            <AuiIf condition={(s) => s.composer.dictation == null}>
+              <ComposerPrimitive.Dictate className={iconButton} aria-label={t.chat.dictate} title={t.chat.dictateHint}>
+                <Mic size={16} aria-hidden />
+              </ComposerPrimitive.Dictate>
+            </AuiIf>
+            <AuiIf condition={(s) => s.composer.dictation != null}>
+              <ComposerPrimitive.StopDictation className={cn(iconButton, "text-destructive")} title={t.chat.stopDictation} aria-label={t.chat.stopDictation}>
+                <Square size={13} className="animate-pulse fill-current" aria-hidden />
+              </ComposerPrimitive.StopDictation>
+            </AuiIf>
+          </>
+        }
+      />
+      <PastedText text={pasted} onClose={() => setPasted(undefined)} />
+    </>
   );
 }
 
@@ -588,6 +604,7 @@ function SentAttachments({ objectId }: { objectId: string }) {
   const t = useT();
   const parts = useAuiState((s) => (s.message.metadata?.custom?.parts ?? []) as MessagePart[]);
   const [open, setOpen] = useState<{ src: string; name: string }>();
+  const [pasted, setPasted] = useState<string>();
   if (!parts.length) return null;
   const images = parts.filter((p) => p.type === "file" && p.media_type.startsWith("image/")) as Extract<MessagePart, { type: "file" }>[];
   const quote = parts.find((p) => p.type === "quote");
@@ -608,14 +625,19 @@ function SentAttachments({ objectId }: { objectId: string }) {
             p.type === "link" ? (
               <AttachmentChip key={p.url} kind="link" name={hostOf(p.url)} href={p.url} />
             ) : p.type === "file" ? (
+              p.pasted ? (
+                <AttachmentChip key={p.id} kind="text" name={t.attach.pasted} size={p.size} onOpen={() => setPasted(fileUrl(objectId, p.id))} />
+              ) : (
               <a key={p.id} href={fileUrl(objectId, p.id)} download={p.name} aria-label={t.attach.download(p.name)} className="min-w-0 rounded-xl">
                 <AttachmentChip kind={p.media_type === "application/pdf" ? "pdf" : "text"} name={p.name} size={p.size} />
               </a>
+              )
             ) : null,
           )}
         </div>
       )}
       <ImageViewer image={open} onClose={() => setOpen(undefined)} />
+      <PastedText src={pasted} onClose={() => setPasted(undefined)} />
     </>
   );
 }

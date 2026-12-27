@@ -642,9 +642,16 @@ func userContent(req driver.StepRequest, pre string) any {
 			continue
 		}
 		parts = append(parts, map[string]any{"type": "text",
-			"text": fmt.Sprintf("<file id=%q name=%q type=%q>\n%s\n</file>", a.ID, a.Name, a.MediaType, endTag.ReplaceAllString(a.Text, `<\$1`))})
+			"text": fmt.Sprintf("<file id=%q name=%q type=%q%s>\n%s\n</file>", a.ID, a.Name, a.MediaType, pastedMark(a), endTag.ReplaceAllString(a.Text, `<\$1`))})
 	}
 	return parts
+}
+
+func pastedMark(a driver.Attachment) string {
+	if a.Pasted {
+		return ` pasted="true"`
+	}
+	return ""
 }
 
 // endTag is what would end the tag of a file inside its text.

@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/charterhq/charter/internal/files"
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -1321,6 +1323,26 @@ func accountText(id uuid.UUID) string {
 
 // Say takes a person's message in a conversation about an object and starts the run that answers it.
 // A repeated message_id in the same conversation returns the run of the first one. That the person may talk
+const (
+	saidMost  = 32_000 // characters of a message about an object; a longer text is kept as a file beside it
+	saidBegin = 1_000  // characters of it left in the message
+)
+
+// beginningOf is how a long text begins, up to the end of a line.
+func beginningOf(text string) string {
+	n := 0
+	for i := range text {
+		if n++; n > saidBegin {
+			text = text[:i]
+			break
+		}
+	}
+	if i := strings.LastIndexByte(text, '\n'); i > len(text)/2 {
+		text = text[:i]
+	}
+	return strings.TrimSpace(text) + " …"
+}
+
 // to the agent is asked before (MayTalk).
 func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author string, groups []string, text string, att Attachments) (runID string, seq int64, dup bool, err error) {
 	o, err := e.loadObject(ctx, e.pool, objectID, false)
@@ -1361,6 +1383,17 @@ func (e *Engine) Say(ctx context.Context, objectID, convID, messageID, author st
 		if quote, err = e.quote(ctx, o.ID, *att.Quote); err != nil {
 			return "", 0, false, err
 		}
+	}
+	if utf8.RuneCountInString(text) > saidMost {
+		// a text of an API client too long for a message: it stays beside the message, as one pasted in the UI
+		if len(att.Files) >= files.PerMessage {
+			return "", 0, false, &FilesError{Problems: []string{fmt.Sprintf("the text is kept as a file, and a message has at most %d", files.PerMessage)}}
+		}
+		f, err := e.UploadFile(ctx, Upload{ObjectID: objectID, ConversationID: convID, By: author, Name: "pasted.txt", Data: []byte(text), Pasted: true})
+		if err != nil {
+			return "", 0, false, err
+		}
+		text, att.Files = beginningOf(text), append([]string{f.ID}, att.Files...)
 	}
 	if err := e.reopen(ctx, o, author); err != nil {
 		return "", 0, false, err

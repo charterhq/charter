@@ -16,8 +16,8 @@ import (
 	"github.com/charterhq/charter/internal/run"
 )
 
-// uploadFile: POST /v1/objects/{id}/conversations/{cid}/files?name= with the file as the body → 201
-// {id, name, kind, media_type, size}. One file a request: the client shows progress and retries per file.
+// uploadFile: POST /v1/objects/{id}/conversations/{cid}/files?name=&pasted=1 with the file as the body → 201
+// {id, name, kind, media_type, size, pasted}. pasted=1: a long text pasted into the message. One file a request: the client shows progress and retries per file.
 // The file is a draft of the caller until a message carries it.
 func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
@@ -43,7 +43,7 @@ func (s *Server) uploadFile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	v, err := s.Engine.UploadFile(r.Context(), run.Upload{ObjectID: id, ConversationID: chi.URLParam(r, "cid"),
-		By: caller(r.Context()), Name: r.URL.Query().Get("name"), Data: data})
+		By: caller(r.Context()), Name: r.URL.Query().Get("name"), Data: data, Pasted: r.URL.Query().Get("pasted") == "1"})
 	var tooLarge *run.TooLargeError
 	switch {
 	case err == nil:

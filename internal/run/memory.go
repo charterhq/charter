@@ -91,7 +91,7 @@ The input has "previous", your notes so far (null at first), and "messages", wha
 - goal: what the person wants to get.
 - constraints: what they asked for, forbade or set as a condition, also in passing.
 - decided: what was agreed, each with its reason when one was given. A decision that was changed is written once, as it is now, with what it was before in brackets, all in the language of the person.
-- facts: names, numbers, dates, addresses, links, identifiers that may be needed later, each with what it is. A file or a link of a message is a fact: its name or address and what it was for.
+- facts: names, numbers, dates, addresses, links, identifiers that may be needed later, each with what it is. A file or a link of a message is a fact: its name or address and what it was for. "pasted" is a long text the person put into the message, its middle left out.
 - open: questions nobody answered, promises not kept yet.
 - done: what the agent has already made or answered, in short. What a message says was not saved is not done.
 
@@ -391,6 +391,7 @@ type saidTurn struct {
 	Files  []string  `json:"files,omitempty"`
 	Links  []string  `json:"links,omitempty"`
 	Quoted string    `json:"quoted,omitempty"`
+	Pasted []string  `json:"pasted,omitempty"`
 }
 
 // writeNotes asks the model for the notes: of the class of the scenario that answered, which has read these messages, with
@@ -406,6 +407,20 @@ func (e *Engine) writeNotes(ctx context.Context, r runRow, was *Notes, turns []T
 		s := saidTurn{Role: t.Role, Author: t.Author, At: t.At, Text: clean(excerpt(t.Text, budget/4)), Files: t.names, Links: t.Links}
 		if t.Quote != nil {
 			s.Quoted = clean(excerpt(t.Quote.Question+"\n"+t.Quote.Answer, budget/8))
+		}
+		for _, id := range t.pasted {
+			object, err := uuid.Parse(r.Env.Object.ID)
+			if err != nil {
+				break
+			}
+			_, text, err := objectTexts{q: e.pool, object: object}.Text(ctx, id)
+			if errors.Is(err, errNoText) {
+				continue
+			}
+			if err != nil {
+				return nil, driver.Usage{}, err
+			}
+			s.Pasted = append(s.Pasted, clean(excerpt(text, budget/8)))
 		}
 		in.Messages = append(in.Messages, s)
 	}

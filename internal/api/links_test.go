@@ -799,3 +799,52 @@ func TestLinkRefusedLate(t *testing.T) {
 		t.Errorf("the new value is marked by the refusal of the old one: %+v", r)
 	}
 }
+
+// An address in a long text pasted into a message was given by the person as one in the message; an address inside a file
+// of theirs was not.
+func TestReadLinkFromPastedText(t *testing.T) {
+	e := newLinkEnv(t, `{"text":"`+pageMark+` (as {key})","title":"Duty rules","version":7}`)
+	if code, raw := e.give(t, "alice", "", annaKey); code >= 300 {
+		t.Fatalf("the key: %d %s", code, raw)
+	}
+	files := "/v1/objects/" + e.object["builder"] + "/conversations/" + e.conv["builder"]
+	send := func(query string) string {
+		t.Helper()
+		req, _ := http.NewRequest("POST", e.srv.URL+files+"/files?"+query, strings.NewReader(strings.Repeat("The rules of the duty.\n", 20)+page1+"\n"))
+		authorize(e.env, req, "alice")
+		res, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = res.Body.Close() }()
+		var f struct {
+			ID     string `json:"id"`
+			Pasted bool   `json:"pasted"`
+		}
+		if err := json.NewDecoder(res.Body).Decode(&f); err != nil || res.StatusCode != http.StatusCreated || f.Pasted != strings.Contains(query, "pasted=1") {
+			t.Fatalf("upload: %d %+v %v", res.StatusCode, f, err)
+		}
+		e.model.ToolCalls = append(e.model.ToolCalls, []stub.ToolCall{{Tool: run.LinksTool, Args: ask(page1)}})
+		e.model.Outputs = append(e.model.Outputs, `{"reply":"ok"}`)
+		n := e.model.CallCount()
+		code, out := call(t, e.env, "POST", files+"/messages", "alice", map[string]any{"message_id": uuid.NewString(), "text": "read it", "parts": []map[string]any{{"type": "file", "id": f.ID}}})
+		if code != http.StatusAccepted {
+			t.Fatalf("message: %d %v", code, out)
+		}
+		if s := waitStatus(t, e.env, out["run_id"].(string)); s != run.StatusOK {
+			t.Fatalf("run: %s", s)
+		}
+		var a linkAnswer
+		_ = json.Unmarshal([]byte(e.model.ToolResults[n][0]), &a)
+		if len(a.Items) != 1 {
+			t.Fatalf("answer: %s", e.model.ToolResults[n][0])
+		}
+		return a.Items[0].State
+	}
+	if s := send("name=rules.txt"); s != run.LinkNotGiven {
+		t.Errorf("an address in a file: %s", s)
+	}
+	if s := send("name=pasted.txt&pasted=1"); s != run.LinkRead {
+		t.Errorf("an address in a pasted text: %s", s)
+	}
+}

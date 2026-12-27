@@ -187,6 +187,8 @@ type Attachment struct {
 	ID, Name, MediaType string
 	Data                []byte
 	Text                string
+	// Pasted: a long text the person pasted into the message, and not a file.
+	Pasted bool
 }
 
 // ErrRejected means the other side refused the request itself – a model (a file it cannot take, a

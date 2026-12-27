@@ -25,6 +25,9 @@ export type AiComposerProps = {
   accept?: string;
   // A pasted text that is one http(s) address and nothing else; other text pastes as usual.
   onLink?: (url: string) => void;
+  // A long pasted text; false leaves it to the box.
+  onText?: (text: string) => boolean;
+  textFrom?: number;
   // The chips of what is attached, drawn above the text.
   attachments?: ReactNode;
   // Something is attached and ready: the message may go without text.
@@ -94,7 +97,12 @@ export function AiComposer(p: AiComposerProps) {
                 p.onFiles(files);
                 return;
               }
-              const text = e.clipboardData.getData("text/plain").trim();
+              const long = e.clipboardData.getData("text/plain");
+            if (p.onText && p.textFrom && long.length >= p.textFrom && p.onText(long)) {
+              e.preventDefault();
+              return;
+            }
+            const text = long.trim();
               if (p.onLink && /^https?:\/\/\S+$/i.test(text)) {
                 e.preventDefault();
                 p.onLink(text);

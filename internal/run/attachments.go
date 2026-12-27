@@ -53,6 +53,8 @@ type FileView struct {
 	Kind      string `json:"kind"`
 	MediaType string `json:"media_type"`
 	Size      int64  `json:"size"`
+	// Pasted: a long text pasted into the message, kept beside it.
+	Pasted bool `json:"pasted,omitempty"`
 }
 
 // FileRef is a file as the model's input lists it. Attached says whether the step carries it; a file
@@ -71,6 +73,8 @@ type FileRef struct {
 type Upload struct {
 	ObjectID, ConversationID, By, Name string
 	Data                               []byte
+	// Pasted: the text was pasted into the message and is a part of it.
+	Pasted bool
 }
 
 // UploadFile checks a file and keeps it as a draft of the uploader.
@@ -105,16 +109,31 @@ func (e *Engine) UploadFile(ctx context.Context, u Upload) (FileView, error) {
 	if c.ArchivedAt != nil {
 		return FileView{}, ErrArchived
 	}
+	if u.Pasted {
+		if kind != files.Text {
+			return FileView{}, files.ErrUnsupported
+		}
+		// what a message would not keep the text beside it does not keep either
+		cv, err := ConnectionVersion(ctx, e.pool, o.Agent, o.Connection)
+		if err != nil {
+			return FileView{}, err
+		}
+		said := e.mask.In(ctx).String(string(u.Data))
+		if takesKeys(cv.Package) {
+			said = hideFileKeys(said)
+		}
+		u.Data = []byte(said)
+	}
 	sum := sha256.Sum256(u.Data)
-	v := FileView{ID: uuid.NewString(), Name: name, Kind: kind, MediaType: mt, Size: int64(len(u.Data))}
+	v := FileView{ID: uuid.NewString(), Name: name, Kind: kind, MediaType: mt, Size: int64(len(u.Data)), Pasted: u.Pasted}
 	// The quotas are checked in the insert itself, so parallel uploads cannot pass them together.
 	tag, err := e.pool.Exec(ctx, `
-		INSERT INTO conversation_files (id, object_id, conversation_id, name, kind, media_type, size, sha256, uploaded_by, data, text, created_at)
-		SELECT $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, $10, $11, $14
+		INSERT INTO conversation_files (id, object_id, conversation_id, name, kind, media_type, size, sha256, uploaded_by, data, text, created_at, pasted)
+		SELECT $1, $2, $3, $4, $5, $6, $7::bigint, $8, $9, $10, $11, $14, $15
 		WHERE (SELECT count(*) FROM conversation_files WHERE uploaded_by = $9 AND message_seq IS NULL) < $12
 		  AND (SELECT coalesce(sum(size), 0) FROM conversation_files WHERE object_id = $2) + $7::bigint <= $13`,
 		v.ID, o.ID, c.ID, name, kind, mt, v.Size, hex.EncodeToString(sum[:]), u.By, u.Data, text,
-		files.DraftsPerUser, int64(files.BytesPerObject), e.now())
+		files.DraftsPerUser, int64(files.BytesPerObject), e.now(), u.Pasted)
 	if err != nil {
 		return FileView{}, err
 	}
@@ -189,14 +208,14 @@ func bindFiles(ctx context.Context, tx pgx.Tx, c *Conversation, seq int64) ([]Pa
 		rows, err := tx.Query(ctx, `
 			UPDATE conversation_files SET message_seq = $1
 			WHERE id::text = ANY($2) AND message_seq IS NULL AND uploaded_by = $3 AND conversation_id::text = $4
-			RETURNING id::text, name, media_type, size`, seq, c.Files, c.Author, c.ID)
+			RETURNING id::text, name, media_type, size, pasted`, seq, c.Files, c.Author, c.ID)
 		if err != nil {
 			return nil, err
 		}
 		got := map[string]Part{}
 		for rows.Next() {
 			var p Part
-			if err := rows.Scan(&p.ID, &p.Name, &p.MediaType, &p.Size); err != nil {
+			if err := rows.Scan(&p.ID, &p.Name, &p.MediaType, &p.Size, &p.Pasted); err != nil {
 				rows.Close()
 				return nil, err
 			}
@@ -362,6 +381,16 @@ func partLinks(raw []byte) []string {
 	return partsOf(raw, "link", func(p Part) string { return p.URL })
 }
 
+// partPasted are the ids of the texts pasted into a message.
+func partPasted(raw []byte) []string {
+	return partsOf(raw, "file", func(p Part) string {
+		if p.Pasted {
+			return p.ID
+		}
+		return ""
+	})
+}
+
 // partFiles are the names of the files among the parts of a message.
 func partFiles(raw []byte) []string {
 	return partsOf(raw, "file", func(p Part) string { return p.Name })
@@ -375,7 +404,9 @@ func partsOf(raw []byte, kind string, of func(Part) string) []string {
 	var out []string
 	for _, p := range parts {
 		if p.Type == kind {
-			out = append(out, of(p))
+			if s := of(p); s != "" {
+				out = append(out, s)
+			}
 		}
 	}
 	return out

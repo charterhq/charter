@@ -133,3 +133,74 @@ func TestReadAttachment(t *testing.T) {
 		t.Fatal("an object without files has the tool")
 	}
 }
+
+// A long text pasted into a message is kept beside it: from the UI as an upload, from the API by the core. It is a part of
+// what the person said for the model, its keys are hidden before it is stored, and a program in it stays as it is.
+func TestPastedText(t *testing.T) {
+	pool := newDB(t)
+	p := builderPackage()
+	scn := p.Scenarios["intake"]
+	scn.Tools = []string{run.BuiltinConnect}
+	p.Scenarios["intake"] = scn
+	applyPackage(t, pool, "1.0.0", p)
+	var mu sync.Mutex
+	var last driver.StepRequest
+	eng := modelEngine(t, pool, func(_ context.Context, req driver.StepRequest) (driver.StepResult, error) {
+		mu.Lock()
+		defer mu.Unlock()
+		last = req
+		return driver.StepResult{Output: json.RawMessage(`{"reply":"seen"}`)}, nil
+	})
+	ctx := tenant.Background()
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "a", nil, as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := eng.OpenConversation(ctx, obj.ID, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const key = "gl" + "pat-aB3dE6gH9jK2mN5pQ8sT" // made up, in parts for secret scanners
+	program := "func a() {\n\treturn base64.RawURLEncoding.EncodeToString(b)\n}\n"
+	text := "Build an agent by this.\n" + strings.Repeat("It reads the orders of the day.\n", 40) + strings.Repeat(program, 700) + "token = " + key + "\n"
+	id, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, text, run.Attachments{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if st := waitDone(t, pool, id); st != run.StatusOK {
+		t.Fatalf("status %s", st)
+	}
+	var said, parts, envelope, stored string
+	var pasted bool
+	if err := pool.QueryRow(ctx, `SELECT m.text, m.parts::text, r.envelope::text, convert_from(f.data, 'UTF8'), f.pasted FROM conversation_messages m
+		JOIN runs r ON r.id = m.run_id JOIN conversation_files f ON f.message_seq = m.seq WHERE m.run_id = $1 AND m.role = 'user'`, id).
+		Scan(&said, &parts, &envelope, &stored, &pasted); err != nil {
+		t.Fatal(err)
+	}
+	if len(said) > 1100 || !strings.HasPrefix(said, "Build an agent by this.") || !strings.HasSuffix(said, "…") || !pasted || !strings.Contains(parts, `"pasted": true`) {
+		t.Fatalf("the message: %d characters, parts %s", len(said), parts)
+	}
+	for where, s := range map[string]string{"the file": stored, "the run": envelope, "the message": said + parts} {
+		if strings.Contains(s, key) {
+			t.Errorf("the key is in %s", where)
+		}
+	}
+	if strings.Count(stored, program) != 700 {
+		t.Error("the program is not as it was")
+	}
+	if len(last.Attachments) != 1 || !last.Attachments[0].Pasted || !strings.Contains(last.Instructions, "part of the message itself") {
+		t.Fatalf("for the model: %d attachments", len(last.Attachments))
+	}
+	// a picture is not a pasted text, and a short message is as it was
+	if _, err := eng.UploadFile(ctx, run.Upload{ObjectID: obj.ID, ConversationID: conv.ID, By: "alice", Name: "a.png", Data: tinyPNG(t), Pasted: true}); err == nil {
+		t.Error("a picture is taken as a pasted text")
+	}
+	id, _, _, err = eng.Say(ctx, obj.ID, conv.ID, "m2", "alice", nil, "short", run.Attachments{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	if err := pool.QueryRow(ctx, `SELECT text FROM conversation_messages WHERE run_id = $1 AND role = 'user'`, id).Scan(&said); err != nil || said != "short" {
+		t.Fatalf("a short message: %q %v", said, err)
+	}
+}

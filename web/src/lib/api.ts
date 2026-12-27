@@ -358,7 +358,7 @@ export type MessagePart =
   | { type: "source"; id: string; url: string; title?: string }
   | { type: "data"; id?: string; name: string; text?: string; data: unknown }
   // In a person's message: a file they attached and a link.
-  | { type: "file"; id: string; name: string; media_type: string; size: number }
+  | { type: "file"; id: string; name: string; media_type: string; size: number; pasted?: boolean }
   | { type: "link"; url: string }
   // An answer of the published agent the draft changes, as the core read it.
   | { type: "quote"; id: string; quote: QuotedAnswer };
@@ -371,10 +371,10 @@ export type SentPart = { type: "file"; id: string } | { type: "link"; url: strin
 export type UploadedFile = { id: string; name: string; kind: "image" | "text" | "pdf"; media_type: string; size: number };
 
 // uploadFile sends one file as the body; XMLHttpRequest because fetch reports no upload progress.
-export function uploadFile(objectId: string, roomId: string, file: File, onProgress: (share: number) => void, signal: AbortSignal): Promise<UploadedFile> {
+export function uploadFile(objectId: string, roomId: string, file: File, onProgress: (share: number) => void, signal: AbortSignal, pasted = false): Promise<UploadedFile> {
   return new Promise((resolve, reject) => {
     const x = new XMLHttpRequest();
-    x.open("POST", `${BASE}/objects/${objectId}/conversations/${roomId}/files?name=${encodeURIComponent(file.name)}`);
+    x.open("POST", `${BASE}/objects/${objectId}/conversations/${roomId}/files?name=${encodeURIComponent(file.name)}${pasted ? "&pasted=1" : ""}`);
     x.setRequestHeader("X-Charter-Request", "1");
     const org = orgId();
     if (org) x.setRequestHeader("X-Charter-Org", org);

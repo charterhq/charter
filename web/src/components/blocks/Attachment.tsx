@@ -1,4 +1,4 @@
-import { FileCode2, FileText, Link2, RotateCw, X, File as FileIcon } from "lucide-react";
+import { FileCode2, FileText, Link2, RotateCw, TextCursorInput, X, File as FileIcon } from "lucide-react";
 import type { ReactNode } from "react";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
@@ -23,6 +23,8 @@ export type AttachmentChipProps = {
   onRemove?: () => void;
   onRetry?: () => void;
   onOpen?: () => void;
+  // a pasted text goes back into the box
+  onText?: () => void;
 };
 
 export function formatSize(n: number) {
@@ -102,6 +104,11 @@ export function AttachmentChip(p: AttachmentChipProps) {
       {failed && p.onRetry && (
         <button type="button" onClick={p.onRetry} aria-label={t.attach.retry} title={t.attach.retry} className={chipButton}>
           <RotateCw size={13} aria-hidden />
+        </button>
+      )}
+      {p.onText && (
+        <button type="button" onClick={p.onText} aria-label={t.attach.asText} title={t.attach.asText} className={chipButton}>
+          <TextCursorInput size={13} aria-hidden />
         </button>
       )}
       {p.onRemove && (

@@ -36,7 +36,9 @@ type Part struct {
 	Error     string          `json:"error,omitempty"`
 	Truncated bool            `json:"truncated,omitempty"`
 	// A file a person attached (type file, ID is the file id) or a link (type link).
-	Name      string `json:"name,omitempty"`
+	Name string `json:"name,omitempty"`
+	// Pasted: the file is a long text pasted into the message.
+	Pasted    bool   `json:"pasted,omitempty"`
 	MediaType string `json:"media_type,omitempty"`
 	Size      int64  `json:"size,omitempty"`
 	URL       string `json:"url,omitempty"`
