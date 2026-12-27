@@ -1079,6 +1079,9 @@ h2 {
   color: var(--muted);
   font-size: 0.88rem;
 }
+.wait-more a {
+  color: var(--foam);
+}
 .wait-more a:hover,
 .wait-more summary:hover {
   color: var(--ink);

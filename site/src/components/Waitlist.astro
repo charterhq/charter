@@ -22,7 +22,7 @@ const { place } = Astro.props
   </form>
   <p class="wait-note" role="status" data-status></p>
   <div class="wait-more">
-    <a href={w.discord.href}>{w.discord.label}</a>
+    <span>{w.or} <a href={w.telegram.href + place}>{w.telegram.label}</a> or <a href={w.discord.href}>{w.discord.label}</a></span>
     <details>
       <summary>{w.privacy.label}</summary>
       <p>{w.privacy.text}</p>

@@ -9,3 +9,11 @@ CREATE TABLE IF NOT EXISTS waitlist (
   answer       TEXT                  -- what the person wants to hand to an agent
 );
 CREATE INDEX IF NOT EXISTS waitlist_sent ON waitlist (sent_at);
+
+-- The people who wait in Telegram (functions/api/telegram.ts).
+CREATE TABLE IF NOT EXISTS telegram (
+  chat_id    INTEGER PRIMARY KEY,
+  place      TEXT NOT NULL, -- hero or end of the page, or bot when the person found the bot without the site
+  created_at INTEGER NOT NULL,
+  answer     TEXT
+);

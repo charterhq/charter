@@ -40,10 +40,12 @@ export const waitlist = {
   placeholder: 'you@example.com',
   button: 'Join the waitlist',
   ask: { label: 'What would you hand to an agent first?', placeholder: 'First job for an agent?', button: 'Send' },
-  discord: { label: 'Or wait with us on Discord', href: '/discord' },
+  or: 'Or wait in',
+  telegram: { label: 'Telegram', href: 'https://t.me/charter_ai?start=' },
+  discord: { label: 'Discord', href: '/discord' },
   privacy: {
     label: 'What we keep',
-    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address.',
+    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address. In Telegram we keep the number of your chat and your answer until you send /stop.',
   },
   states: {
     sending: 'One moment…',

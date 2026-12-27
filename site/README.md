@@ -31,26 +31,29 @@ node scripts/check.mjs http://127.0.0.1:4321/ /tmp/charter-check
 
 ## The waitlist
 
-The form in the hero and at the end of the page (`src/components/Waitlist.astro`) sends the address to `functions/api/waitlist.ts`, a Cloudflare Pages Function. It keeps the list in a D1 base and sends a letter with a link through Resend; an address counts after the person opens the link. Until the function is set up, the form says that it did not work and points to Discord.
+The form in the hero and at the end of the page (`src/components/Waitlist.astro`) sends the address to `functions/api/waitlist.ts`, a Cloudflare Pages Function. It keeps the list in a D1 base and sends a letter with a link through Resend; an address counts after the person opens the link. On a preview the form says that it did not work and points to Discord.
 
-Set it up once:
+Under the form there is the Telegram bot `@charter_ai`: Telegram sends its messages to `functions/api/telegram.ts`, and the function answers and keeps the chat in the same base.
 
-1. Create the base and its table:
+`wrangler.toml` binds the base `charter-waitlist` in production; previews have none. What is not in git:
 
-   ```sh
-   npx wrangler d1 create charter-waitlist
-   npx wrangler d1 execute charter-waitlist --remote --file db/waitlist.sql
-   ```
+- The table, after a change of `db/waitlist.sql`: `npx wrangler d1 execute charter-waitlist --remote --file db/waitlist.sql`.
+- The secrets of the Pages project, `npx wrangler pages secret put <NAME> --project-name charter`: `RESEND_API_KEY`, a key that may only send, and `TELEGRAM_WEBHOOK_SECRET`, any random string. A new value reaches the next deployment only.
+- The webhook of the bot, with the same secret, after the function is published:
 
-2. Verify the domain of the sender in Resend.
-3. In the settings of the Pages project `charter`, production environment, bind the base as `DB` and add the secret `RESEND_API_KEY` and the variable `WAITLIST_FROM`, for example `Charter <cloud@charterhq.io>`. Give previews their own base, or leave them without one.
-4. Add a rate limiting rule for `/api/waitlist` in the zone, so one visitor cannot use up the letters of the day.
-5. Publish the site again: bindings reach a new deployment only.
+  ```sh
+  curl "https://api.telegram.org/bot$TELEGRAM_API_TOKEN/setWebhook" \
+    -d url=https://charterhq.io/api/telegram -d "secret_token=$TELEGRAM_WEBHOOK_SECRET" \
+    -d 'allowed_updates=["message","my_chat_member"]'
+  ```
+
+- A rate limiting rule for `/api/waitlist` in the Cloudflare zone, so one visitor cannot use up the letters of the day.
 
 The people who confirmed, for the letter about the launch:
 
 ```sh
 npx wrangler d1 execute charter-waitlist --remote --command "SELECT email, answer FROM waitlist WHERE confirmed_at IS NOT NULL"
+npx wrangler d1 execute charter-waitlist --remote --command "SELECT chat_id, answer FROM telegram"
 ```
 
 Check the whole way on this machine, with a local base and a fake mail service (needs `sqlite3`):

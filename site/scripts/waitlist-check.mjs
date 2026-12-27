@@ -31,7 +31,7 @@ const mail = createServer((req, res) => {
 const server = spawn(
   'npx',
   [...wrangler, 'pages', 'dev', 'dist', '--ip', '127.0.0.1', '--port', String(PORT), '--persist-to', state, '--compatibility-date', '2026-10-01',
-    '--d1', 'DB=waitlist', '-b', 'RESEND_API_KEY=test', '-b', 'WAITLIST_FROM=Charter <test@example.com>', '-b', `RESEND_URL=http://127.0.0.1:${MAIL}`],
+    '--d1', 'DB=waitlist', '-b', 'RESEND_API_KEY=test', '-b', 'TELEGRAM_WEBHOOK_SECRET=hush', '-b', 'WAITLIST_FROM=Charter <test@example.com>', '-b', `RESEND_URL=http://127.0.0.1:${MAIL}`],
   { stdio: ['ignore', 'pipe', 'pipe'], detached: true },
 )
 let log = ''
@@ -104,6 +104,28 @@ try {
     assert.deepEqual(errors, [])
     await page.close()
   }
+
+  // the bot: join from the site, answer, leave; a block takes the person off the list as well
+  const tell = (update, secret = 'hush') =>
+    fetch(`${base}/api/telegram`, { method: 'POST', headers: { 'X-Telegram-Bot-Api-Secret-Token': secret }, body: JSON.stringify(update) })
+  const write = async (text, type = 'private') => (await tell({ message: { chat: { id: 7, type }, text } })).text()
+  const listed = () => sql('SELECT place, answer FROM telegram WHERE chat_id=7')
+  assert.equal((await tell({}, 'guess')).status, 403)
+  assert.match(await write('Hello'), /puts you on/)
+  assert.equal(await write('/start hero', 'group'), '')
+  assert.equal(listed(), '')
+  const joined = JSON.parse(await write('/start hero'))
+  assert.equal(joined.method, 'sendMessage')
+  assert.equal(joined.chat_id, 7)
+  assert.match(await write('Read the logs'), /Thank you/)
+  await write('/start')
+  assert.equal(listed(), 'hero|Read the logs')
+  assert.match(await write('/stop'), /off the list/)
+  assert.equal(listed(), '')
+  await write('/start')
+  assert.equal(listed(), 'bot|')
+  await tell({ my_chat_member: { chat: { id: 7, type: 'private' }, new_chat_member: { status: 'kicked' } } })
+  assert.equal(listed(), '')
 
   // two quick requests send one letter, and the same answer comes to both
   let n = letters.length

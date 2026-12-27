@@ -1,0 +1,14 @@
+# The Cloudflare Pages project of charterhq.io. The waitlist (functions/api) works in production only:
+# a preview has no base and no keys. The secrets are in the project: RESEND_API_KEY and
+# TELEGRAM_WEBHOOK_SECRET.
+name = "charter"
+pages_build_output_dir = "./dist"
+compatibility_date = "2026-10-01"
+
+[env.production.vars]
+WAITLIST_FROM = "Charter <cloud@charterhq.io>"
+
+[[env.production.d1_databases]]
+binding = "DB"
+database_name = "charter-waitlist"
+database_id = "3e312e5c-4c00-4e9e-a24d-76f9850d7c5e"
