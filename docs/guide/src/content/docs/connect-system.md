@@ -16,6 +16,8 @@ An administrator opens **Settings**, **Integrations** and presses **Add your MCP
 
 When there are several people in the organization, the form asks who can connect: only you, or everybody with their own key. A server that takes a wrong key too stays with the key of one person.
 
+A server that asks for no key is added with **Without a key**. Everybody in the organization can connect it, and all agents act there as one account: the server does not know who comes, only the journal of Charter does. Each owner still allows what their agent may do.
+
 The address of a server does not change later: remove the server and add it anew. Removing it erases every key to it.
 
 For Charter in Docker, `localhost` is the container of Charter itself. Use the name of the service or `host.docker.internal`.

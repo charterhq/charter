@@ -514,6 +514,9 @@ func validateLinks(p string, links []FileLink, s *System, add func(string, strin
 	if len(links) == 0 {
 		return
 	}
+	if s.Keyless() {
+		add(p, "only with a key: without one the core cannot tell what the person may read")
+	}
 	if !s.IsolatedKeys {
 		add(p, "only with isolated_keys: true: every person reads with a key of their own")
 	}

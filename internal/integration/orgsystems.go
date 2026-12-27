@@ -96,7 +96,7 @@ func scanOrgSystem(row pgx.Row) (*System, error) {
 	o.known = setOf(known)
 	// what the row and not the spec says: whoever wrote the spec gives no right by it
 	y.Name, y.Owner, y.Added = name, OwnerOrg, &o
-	y.AnyOrg, y.Orgs, y.Auto, y.OwnAddress, y.IsolatedKeys = true, nil, false, false, o.Keys == KeysEach
+	y.AnyOrg, y.Orgs, y.Auto, y.OwnAddress, y.IsolatedKeys = true, nil, false, false, o.Keys == KeysEach || y.Keyless()
 	return y.withListed(tools), nil
 }
 
@@ -152,13 +152,16 @@ func FileSystemNow(ctx context.Context, tx pgx.Tx, name string, update bool) (*S
 // KeyFits says whether the key of a connection was entered for this system. The system says what it takes and not the
 // key: one of a system of the file has no server written, and that lets it into no system of an organization.
 func (s *System) KeyFits(c *SystemConnection) bool {
-	if !s.OfOrg() {
-		return c.KeySystem == ""
+	bare := c.Key == "" && len(c.Secrets) == 0
+	switch {
+	case s.Keyless():
+		return bare
+	case s.OfOrg():
+		return c.KeySystem == s.Added.ID.String() && c.KeyServer == s.URL
+	case bare && s.Owner == OwnerFile:
+		return false // connected when the system took no key
 	}
-	if len(s.secretFields()) == 0 {
-		return c.Key == ""
-	}
-	return c.KeySystem == s.Added.ID.String() && c.KeyServer == s.URL
+	return c.KeySystem == ""
 }
 
 // ErrOtherServer is a key that was entered for another server than the one the name means now.
@@ -173,6 +176,8 @@ type OrgDraft struct {
 	URL                          string
 	// Header carries the key after Prefix; both empty – Authorization: Bearer.
 	Header, Prefix string
+	// NoKey: the server asks for none.
+	NoKey bool
 	// CheckFunction is a function that reads and tells a good key from a wrong one, when the list does not.
 	CheckFunction string
 }
@@ -188,7 +193,7 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 	}
 	d.Title, d.About, d.Category = strings.TrimSpace(d.Title), strings.TrimSpace(d.About), strings.TrimSpace(d.Category)
 	d.Header, d.Prefix = strings.TrimSpace(d.Header), strings.TrimSpace(d.Prefix)
-	if d.Header == "" && d.Prefix == "" {
+	if !d.NoKey && d.Header == "" && d.Prefix == "" {
 		d.Header, d.Prefix = "Authorization", "Bearer"
 	}
 	low := strings.ToLower(d.Header)
@@ -202,6 +207,11 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 		return nil, "category", fmt.Sprintf("one line of up to %d characters", maxCategory)
 	case err != nil || u.RawQuery != "" || u.Fragment != "" || len(d.URL) > 2000:
 		return nil, "url", "an address without a query or fragment: a key goes in a header"
+	case d.NoKey && (d.Header != "" || d.Prefix != ""):
+		return nil, "header", "without a key there is no header for it"
+	case d.NoKey && d.CheckFunction != "":
+		return nil, "check_function", "without a key there is nothing to check"
+	case d.NoKey:
 	case !tokenRe.MatchString(d.Header) || slices.Contains(badHeads, low) || slices.Contains(keptHeads, low) || strings.HasPrefix(low, "proxy-") || strings.HasPrefix(low, "mcp-"):
 		return nil, "header", "this header cannot carry a key"
 	case !line(d.Prefix, 40) || strings.ContainsAny(d.Prefix, "{}"):
@@ -211,6 +221,9 @@ func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
 		MaxResultBytes: DefaultSystemResultBytes, Addresses: []string{}, Orgs: []string{}, AnyOrg: true, AnyTool: true, Functions: map[string]SystemFunction{},
 		Auth:  SystemAuth{Fields: []SystemField{{Name: KeyField, Secret: true}}, Headers: []SystemHeader{{Name: d.Header, Value: strings.TrimSpace(d.Prefix + " {" + KeyField + "}")}}},
 		Check: SystemCall{Function: d.CheckFunction}, Added: &OrgSystem{}}
+	if d.NoKey {
+		s.Auth = SystemAuth{None: true, Fields: []SystemField{}, Headers: []SystemHeader{}}
+	}
 	return s, "", ""
 }
 

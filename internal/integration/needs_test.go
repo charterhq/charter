@@ -33,7 +33,7 @@ func TestSystemsInAccess(t *testing.T) {
 		t.Errorf("a read is no need of the platform: %+v", n)
 	}
 
-	c := &SystemConnection{Agent: "helper", Org: org, System: "tracker", State: ConnectionOK, Functions: map[string]Agreed{
+	c := &SystemConnection{Agent: "helper", Org: org, System: "tracker", State: ConnectionOK, Secrets: []string{"key"}, Functions: map[string]Agreed{
 		"get_issue": {Digest: "a", Effect: EffectRead}, "assign_issue": {Digest: "b", Effect: EffectChange, Mode: ModeApproval},
 	}}
 	snap.SystemConnections[accessKeyOf(key.Norm(), "tracker")] = c

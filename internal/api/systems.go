@@ -26,6 +26,8 @@ type systemView struct {
 	Fields     []integration.SystemField `json:"fields"`
 	// Taken: the system takes the key of one person here, and it is not the caller.
 	Taken bool `json:"taken,omitempty"`
+	// Keyless: nobody enters a key, and everybody acts there as one account.
+	Keyless bool `json:"keyless,omitempty"`
 	// Source is organization for a system an administrator added, else file. Of the first a person sees where a key goes
 	// and who added it, whose keys it takes and what proved them; the server of the other stays in the core.
 	Source  string `json:"source"`
@@ -49,9 +51,12 @@ func (s *Server) listSystems(w http.ResponseWriter, r *http.Request) {
 	out := make([]systemView, 0, len(systems))
 	for i, c := range run.CatalogSystems(systems) {
 		v := systemView{CatalogSystem: c, Category: systems[i].Category, About: systems[i].About, Addresses: systems[i].Addresses, OwnAddress: systems[i].OwnAddress, Hint: systems[i].Auth.Hint, Fields: systems[i].Auth.Fields}
-		v.Source = integration.OwnerFile
+		v.Source, v.Keyless = integration.OwnerFile, systems[i].Keyless()
 		if a := systems[i].Added; a != nil {
 			v.Source, v.Server, v.AddedBy, v.Keys, v.Proof = integration.OwnerOrg, systems[i].URL, a.AddedBy, a.Keys, a.Proof
+			if v.Keyless {
+				v.Keys, v.Proof = "", ""
+			}
 		}
 		if me := who(r.Context()); s.Systems != nil && me.Kind == KindPerson && me.Account != uuid.Nil {
 			if v.Taken, err = s.Systems.Taken(r.Context(), systems[i], me.Account); err != nil {

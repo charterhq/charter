@@ -38,17 +38,17 @@ func readNewSystem(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, 
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
 		return accesses.NewSystem{}, false
 	}
-	if b.Auth.Type != "header" {
-		writeErrCode(w, http.StatusUnprocessableEntity, "invalid", "auth.type is header")
+	if b.Auth.Type != integration.AuthHeader && b.Auth.Type != integration.AuthNone {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid", "auth.type is header or none")
 		return accesses.NewSystem{}, false
 	}
-	return accesses.NewSystem{OrgDraft: integration.OrgDraft{Name: b.Name, Title: b.Title, About: b.About, Category: b.Category, URL: b.URL, Header: b.Auth.Header, Prefix: b.Auth.Prefix,
+	return accesses.NewSystem{OrgDraft: integration.OrgDraft{Name: b.Name, Title: b.Title, About: b.About, Category: b.Category, URL: b.URL, Header: b.Auth.Header, Prefix: b.Auth.Prefix, NoKey: b.Auth.Type == integration.AuthNone,
 		CheckFunction: b.CheckFunction}, Values: b.Values, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest}, true
 }
 
 // checkNewSystem asks a server what it can do before it is added; nothing is kept.
 //
-//	POST /v1/organization/systems/check   {"title", "url", "auth": {"type": "header"}, "values": {"key": "..."}, "allow_private"}
+//	POST /v1/organization/systems/check   {"title", "url", "auth": {"type": "header" | "none"}, "values": {"key": "..."}, "allow_private"}
 func (s *Server) checkNewSystem(w http.ResponseWriter, r *http.Request) {
 	person, ok := s.keyPerson(w, r)
 	if !ok {
@@ -64,7 +64,7 @@ func (s *Server) checkNewSystem(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// addSystem adds a system for the organization with the key of the administrator who adds it.
+// addSystem adds a system for the organization with the key of the administrator who adds it, or without one.
 //
 //	POST /v1/organization/systems   the body of the check, with "name", "digest" and "keys": "one" | "each"
 func (s *Server) addSystem(w http.ResponseWriter, r *http.Request) {

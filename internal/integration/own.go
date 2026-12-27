@@ -59,6 +59,10 @@ func ParseOwnSystem(name string, body []byte) (*System, []string) {
 	if err := dec.Decode(&o); err != nil {
 		return nil, []string{err.Error()}
 	}
+	if o.Auth.Type != "" {
+		add("auth.type", "not in a package: its system takes a key in a header")
+		o.Auth.Type = ""
+	}
 	for n, f := range o.Functions {
 		f.Undo, f.Allowed, f.Reason = false, nil, ""
 		if f.Effect == EffectRead && f.Request != nil && f.Request.Method != "GET" {

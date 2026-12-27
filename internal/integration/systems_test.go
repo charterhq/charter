@@ -178,3 +178,48 @@ func TestSystemsOfOrganizations(t *testing.T) {
 		}
 	}
 }
+
+// A server that asks for no key: nobody enters one, so there is nothing to prove and nothing to mix. A system with a key
+// is written as before.
+func TestSystemsKeyless(t *testing.T) {
+	pool := testdb.New(t)
+	auth := tracker[strings.Index(tracker, "    auth:\n"):strings.Index(tracker, "    functions:\n")]
+	open := strings.Replace(strings.Replace(tracker, auth, "    auth: {type: none}\n", 1), "    isolated_keys: true\n", "", 1)
+	res, e := apply(t, pool, systemsFile(open), platform, integration.Options{})
+	if e != nil || len(res.Warnings) != 0 {
+		t.Fatalf("apply: %+v %+v", res, e)
+	}
+	systems, err := integration.SystemsOf(tenant.Background(), pool)
+	if err != nil || len(systems) != 1 || !systems[0].Keyless() || !systems[0].IsolatedKeys || len(systems[0].Auth.Fields) != 0 {
+		t.Fatalf("system: %+v %v", systems, err)
+	}
+	for name, tc := range map[string]struct{ from, to, path string }{
+		"a field":          {"auth: {type: none}", `auth: {type: none, fields: [{name: key, secret: true}]}`, ".auth"},
+		"another kind":     {"auth: {type: none}", "auth: {type: oauth}", ".auth.type"},
+		"half a check":     {"auth: {type: none}", "auth: {type: none}\n    check: {function: get_issue}", ".check.expect"},
+		"links":            {"auth: {type: none}", `auth: {type: none}` + "\n    links: [{url: \"/x/{id}\", read: {function: get_issue, args: {issue_key: \"{id}\"}, text: \"$.a\"}}]", ".links"},
+		"without a server": {`    mcp: {url: "http://mcp-tracker:8000/mcp", plain_http: true, call_timeout: 1m, list_ttl: 1m}` + "\n", "", ".check.function"},
+	} {
+		if !strings.Contains(open, tc.from) {
+			t.Fatalf("%s: %q is not in the file", name, tc.from)
+		}
+		_, e := apply(t, pool, systemsFile(strings.Replace(open, tc.from, tc.to, 1)), platform, integration.Options{DryRun: true})
+		if e == nil || !slices.ContainsFunc(e.Problems, func(p integration.Problem) bool { return strings.HasPrefix(p.Path, "systems[0]"+tc.path) }) {
+			t.Errorf("%s: %+v", name, e)
+		}
+	}
+	// beside a core that would ask people for a key
+	if _, err := pool.Exec(tenant.System(tenant.Background(), tenant.Installation), `INSERT INTO core_replicas (id, host, version, schema, state) VALUES (gen_random_uuid(), 'old', 'v0', 84, 'running')`); err != nil {
+		t.Fatal(err)
+	}
+	if _, e := apply(t, pool, systemsFile(strings.Replace(open, "title: Tracker", "title: Ours", 1)), platform, integration.Options{}); e == nil || e.Code != "core_updating" {
+		t.Errorf("beside an earlier core: %+v", e)
+	}
+	if _, e := apply(t, pool, systemsFile(tracker), platform, integration.Options{}); e != nil {
+		t.Fatalf("a system with a key waits for nobody: %+v", e)
+	}
+	var spec string
+	if err := pool.QueryRow(tenant.Background(), `SELECT spec::text FROM integration_systems`).Scan(&spec); err != nil || strings.Contains(spec, `"none"`) {
+		t.Errorf("a system with a key is written another way: %s %v", spec, err)
+	}
+}

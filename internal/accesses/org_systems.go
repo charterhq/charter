@@ -64,6 +64,8 @@ type Checked struct {
 	Digest string `json:"digest"`
 	// Name is a free name for the system in packages.
 	Name string `json:"name,omitempty"`
+	// Keyless: the server was asked without a key, and there is nothing to tell. Proof is none.
+	Keyless bool `json:"keyless,omitempty"`
 
 	shown []integration.ShownTool
 	defs  []driver.ToolDef
@@ -169,7 +171,7 @@ func (s *Systems) CheckSystem(ctx context.Context, by audit.Actor, person uuid.U
 // probe asks the server with the key, and then in a session of its own with a value that is no key. The order matters: a
 // server that keeps the first key it saw takes the wrong one too, and is not trusted with several.
 func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, values map[string]string) (Checked, error) {
-	if s.Values == nil {
+	if s.Values == nil && !y.Keyless() {
 		return Checked{}, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
 	secrets, _, err := systemFields(y, values)
@@ -194,7 +196,7 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 		}
 		return Checked{}, err
 	}
-	c := Checked{Tools: []CheckedTool{}, defs: defs, shown: tools.Shown(defs)}
+	c := Checked{Keyless: y.Keyless(), Tools: []CheckedTool{}, defs: defs, shown: tools.Shown(defs)}
 	for _, d := range defs {
 		if !y.Takes(d.Name) {
 			continue
@@ -222,6 +224,12 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 		e := refuse(http.StatusUnprocessableEntity, "too_many_tools", "the server shows %d functions, Charter keeps up to %d", len(c.Tools), integration.MaxShown)
 		e.Data = map[string]any{"tools": len(c.Tools), "limit": integration.MaxShown}
 		return Checked{}, e
+	}
+	if y.Keyless() {
+		c.Proof = integration.ProofNone
+		y.Added.Proof = c.Proof
+		c.Digest = y.ShownDigest(c.shown) + "/" + integration.AuthNone
+		return c, nil
 	}
 	wrong := map[string]string{}
 	for f, v := range values {
@@ -395,6 +403,9 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 	if c.Digest != n.Digest {
 		return nil, refuse(http.StatusConflict, "changed", "the server shows something else than a moment ago: look at it again")
 	}
+	if y.Keyless() && n.Keys != "" {
+		return nil, noKeys()
+	}
 	if n.Keys == integration.KeysEach && c.Proof == integration.ProofNone {
 		return nil, notProved()
 	}
@@ -427,14 +438,23 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 	if y, err = integration.AddOrgSystem(ctx, tx, y, c.shown, person); err != nil {
 		return nil, err
 	}
-	if _, err := s.addKey(ctx, tx, by, person, y, n.KeyName, &entered{secrets: secrets, plain: plain, proved: proof{defs: c.defs}}); err != nil {
-		return nil, err
+	details := map[string]any{"server": y.URL, "private": private, "reads": c.Reads, "changes": c.Changes}
+	if y.Keyless() {
+		details["auth"] = integration.AuthNone
+	} else {
+		details["proof"], details["keys"] = c.Proof, y.Added.Keys
+		if _, err := s.addKey(ctx, tx, by, person, y, n.KeyName, &entered{secrets: secrets, plain: plain, proved: proof{defs: c.defs}}); err != nil {
+			return nil, err
+		}
 	}
-	if err := audit.Write(ctx, tx, by.Entry(audit.SystemAdded, "system:"+y.Name, map[string]any{"server": y.URL, "proof": c.Proof, "keys": y.Added.Keys, "private": private,
-		"reads": c.Reads, "changes": c.Changes})); err != nil {
+	if err := audit.Write(ctx, tx, by.Entry(audit.SystemAdded, "system:"+y.Name, details)); err != nil {
 		return nil, err
 	}
 	return y, s.commitKeys(ctx, tx)
+}
+
+func noKeys() *Error {
+	return refuse(http.StatusUnprocessableEntity, "keyless", "the system takes no keys: everybody uses it")
 }
 
 func notProved() *Error {
@@ -460,8 +480,10 @@ type AddedSystem struct {
 	Category string `json:"category,omitempty"`
 	Server   string `json:"server"`
 	AddedBy  string `json:"added_by,omitempty"`
-	Proof    string `json:"proof"`
-	Keys     string `json:"keys"`
+	// Keyless: it takes no key, and Proof and Keys say nothing.
+	Keyless bool   `json:"keyless,omitempty"`
+	Proof   string `json:"proof,omitempty"`
+	Keys    string `json:"keys,omitempty"`
 	// Asked: an administrator said whose keys it takes.
 	Asked    bool     `json:"keys_asked"`
 	Private  bool     `json:"private,omitempty"`
@@ -493,6 +515,9 @@ func (s *Systems) AddedSystem(ctx context.Context, name string) (AddedSystem, er
 		}
 		a := y.Added
 		out = AddedSystem{Name: y.Name, Title: y.Title, About: y.About, Category: y.Category, Server: y.URL, AddedBy: a.AddedBy, Proof: a.Proof, Keys: a.Keys, Asked: a.Asked, Private: a.Private}
+		if y.Keyless() {
+			out.Keyless, out.Proof, out.Keys = true, "", ""
+		}
 		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(c.agent ORDER BY c.agent) FILTER (WHERE c.object_id IS NULL), '{}'), count(*) FILTER (WHERE c.object_id IS NOT NULL),
 				(SELECT count(*) FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN system_connections x ON x.id = d.access_id WHERE w.state = 'open' AND x.org_id = charter_org() AND x.system = $1),
 				(SELECT count(*) FROM system_keys k WHERE k.org_id = charter_org() AND k.system = $1 AND k.state <> 'revoked')
@@ -534,6 +559,8 @@ func (s *Systems) EditSystem(ctx context.Context, by audit.Actor, person uuid.UU
 		}
 		if k := ed.Keys; k != nil {
 			switch {
+			case y.Keyless():
+				return noKeys()
 			case *k == integration.KeysEach && y.Added.Proof == integration.ProofNone:
 				return notProved()
 			case *k == integration.KeysOne:

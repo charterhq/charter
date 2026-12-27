@@ -7,15 +7,16 @@ export type NewSystem = {
   name: string;
   title: string;
   url: string;
-  auth: { type: "header"; header: string; prefix: string };
-  values: { key: string };
+  // none – the server asks for no key: then there is no value
+  auth: { type: "header"; header: string; prefix: string } | { type: "none" };
+  values?: { key: string };
   // a function that tells a good key from a wrong one, when the list of the server does not
   check_function?: string;
   // the person was shown a private address and lets Charter go there
   allow_private?: boolean;
 };
 export type CheckedTool = { name: string; title: string; words?: string; effect: "read" | "change"; checks?: boolean };
-export type Checked = { tools: CheckedTool[]; reads: number; changes: number; proof: "list" | "function" | "none"; digest: string; name?: string };
+export type Checked = { tools: CheckedTool[]; reads: number; changes: number; proof: "list" | "function" | "none"; digest: string; name?: string; keyless?: boolean };
 // whose keys the system takes: of one person, or each their own
 export type Whose = "one" | "each";
 export type AddedSystem = {
@@ -25,8 +26,10 @@ export type AddedSystem = {
   category?: string;
   server: string;
   added_by?: string;
-  proof: Checked["proof"];
-  keys: Whose;
+  // it takes no key: then nothing is said of keys
+  keyless?: boolean;
+  proof?: Checked["proof"];
+  keys?: Whose;
   keys_asked: boolean;
   // whom its removal touches
   agents: string[];

@@ -37,6 +37,7 @@ func TestOwnSystem(t *testing.T) {
 	}
 	for want, body := range map[string]string{
 		"goes by GET":              strings.Replace(trackly, "effect: read, input_schema: {type: object, properties: {}}, request: {method: GET", "effect: read, input_schema: {type: object, properties: {}}, request: {method: POST", 1),
+		"auth.type":                strings.Replace(trackly, "auth:\n", "auth:\n  type: none\n", 1),
 		"field auto not found":     "auto: true\n" + trackly,
 		"field addresses not":      "addresses: [\"https://10.0.0.1\"]\n" + trackly,
 		"field mcp not found":      "mcp: {url: \"http://10.0.0.1\"}\n" + trackly,

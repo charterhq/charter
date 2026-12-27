@@ -47,6 +47,7 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | `category` | what kind of system it is, for the list in **Settings**, **Integrations**. `tasks`, `docs`, `code`, `chat`, `monitoring`, `testing` and `data` are shown in the language of the person, any other word as it is |
 | `about` | one line on what agents do there |
 | `addresses` | where the system is |
+| `auth.type` | `header`, the default: a key in a header. `none`: the server asks for no key, so `auth.fields`, `auth.headers`, `check` and `isolated_keys` are left out |
 | `auth.fields` | what the person enters |
 | `auth.headers` | the headers it goes in, with `{key}` and `{address}` |
 | `check` | the call that proves a key |

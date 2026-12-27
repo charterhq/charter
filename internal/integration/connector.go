@@ -98,7 +98,7 @@ func useConnector(p string, fs *FileSystem, add func(string, string, ...any)) {
 	} else if fs.Variant != "" {
 		add(p+".variant", "%s has no variants", c.Title)
 	}
-	if fs.MCP.URL != "" || len(fs.Auth.Fields) > 0 || fs.Check.Function != "" || fs.ActsAs != nil {
+	if fs.MCP.URL != "" || len(fs.Auth.Fields) > 0 || fs.Auth.Type != "" || fs.Check.Function != "" || fs.ActsAs != nil {
 		add(p, "the connector says mcp, auth, check and acts_as: leave them out")
 	}
 	if fs.Title == "" {

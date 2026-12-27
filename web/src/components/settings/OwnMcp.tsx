@@ -107,6 +107,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
   const [title, setTitle] = useState("");
   const [url, setUrl] = useState("");
   const [key, setKey] = useState("");
+  const [keyless, setKeyless] = useState(false);
   const [header, setHeader] = useState(HEADER);
   const [prefix, setPrefix] = useState(PREFIX);
   const [more, setMore] = useState(false);
@@ -129,8 +130,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     name: called.trim() || shortName(title),
     title: title.trim(),
     url: url.trim(),
-    auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim() },
-    values: { key: key.trim() },
+    ...(keyless ? { auth: { type: "none" as const } } : { auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim() }, values: { key: key.trim() } }),
     ...(fn && { check_function: fn }),
     ...(allow && { allow_private: true }),
   });
@@ -181,7 +181,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     run(async () => {
       if (!checked) return;
       try {
-        const s = await addSystem({ ...system(allowed, tried), digest: checked.digest, key_name: title.trim(), ...(!alone && { keys: whose }) });
+        const s = await addSystem({ ...system(allowed, tried), digest: checked.digest, ...(!keyless && { key_name: title.trim(), ...(!alone && { keys: whose }) }) });
         if (here.current) onAdded(s);
       } catch (e) {
         if (!(e instanceof ApiError) || !here.current) throw e;
@@ -205,7 +205,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     set(e.target.value);
     clear();
   };
-  const ready = title.trim() !== "" && url.trim() !== "" && key.trim() !== "" && header.trim() !== "" && (!closed || closed.may);
+  const ready = title.trim() !== "" && url.trim() !== "" && (keyless || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may);
 
   if (!checked)
     return (
@@ -238,14 +238,30 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
         {closed && (
           <div role="status" className="space-y-1.5 rounded-[10px] border bg-muted/40 px-3 py-2.5">
             <Note>{!closed.may ? u.privateNo(closed.origin) : closed.why === "private" ? u.privateAsk(closed.origin) : u.plainAsk(closed.origin)}</Note>
-            {closed.may && closed.origin.startsWith("http://") && <p className="pl-[23px] text-small text-muted-foreground">{u.plainNote}</p>}
+            {closed.may && closed.origin.startsWith("http://") && <p className="pl-[23px] text-small text-muted-foreground">{keyless ? u.plainNoteKeyless : u.plainNote}</p>}
           </div>
         )}
-        <Input label={u.key} description={u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />
-        <More open={more} onOpen={setMore}>
+        <div className="space-y-1.5">
+          <div className="text-ui font-medium">{u.way}</div>
+          <SegmentedControl
+            label={u.way}
+            value={keyless ? "none" : "header"}
+            onValueChange={(v) => {
+              setKeyless(v === "none");
+              clear();
+            }}
+            options={[
+              { value: "header", label: u.byKey },
+              { value: "none", label: u.noKey },
+            ]}
+          />
+          {keyless && <p className="text-small text-muted-foreground">{u.noKeyHint}</p>}
+        </div>
+        {!keyless && <Input label={u.key} description={u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
+        {!keyless && <More open={more} onOpen={setMore}>
           <Input label={u.header} autoComplete="off" spellCheck={false} value={header} onChange={edit(setHeader)} error={wrong === "header" ? error : undefined} />
           <Input label={u.prefix} description={u.prefixHint} autoComplete="off" spellCheck={false} value={prefix} onChange={edit(setPrefix)} error={wrong === "prefix" ? error : undefined} />
-        </More>
+        </More>}
         {!["title", "url", "header", "prefix"].includes(wrong ?? "") && <Failed text={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <DialogClose asChild>
@@ -273,7 +289,9 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
       <div tabIndex={0} role="group" aria-label={u.foundText(checked.reads, checked.changes)} className="max-h-[min(34vh,300px)] overflow-y-auto rounded-[10px] border bg-muted/40 px-3 py-2.5">
         <Functions told items={checked.tools.map((f) => ({ name: f.name, title: f.title, words: f.words, effect: f.effect, listed: true, undo: false, auto_allowed: false, state: "ok" as const }))} />
       </div>
-      {checked.proof !== "none" ? (
+      {checked.keyless ? (
+        <Note>{alone ? u.oneAccount : t.systems.sharedAccount}</Note>
+      ) : checked.proof !== "none" ? (
         <Note good>{u.proved}</Note>
       ) : (
         <>
@@ -477,7 +495,8 @@ function RemoveForm({ it, onDone }: { it: AddedSystem; onDone: () => void }) {
         {it.agents.length > 0 && <p className="[overflow-wrap:anywhere]">{u.removeStops(it.agents.join(", "))}</p>}
         {it.drafts > 0 && <p>{u.removeDrafts(it.drafts)}</p>}
         {it.waits > 0 && <p>{t.keys.closes(it.waits)}</p>}
-        <p className="text-muted-foreground">{u.removeKeys(it.key_count)}</p>
+        {it.key_count > 0 && <p className="text-muted-foreground">{u.removeKeys(it.key_count)}</p>}
+        {!it.agents.length && !it.drafts && !it.key_count && <p className="text-muted-foreground">{u.removeNobody}</p>}
       </div>
       <Failed text={error} />
       <div className="flex justify-end gap-2 pt-1">

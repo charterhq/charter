@@ -24,7 +24,7 @@ export function useSay(first?: Record<string, string>) {
 }
 
 // what a person enters to get into a system
-export type KeyForm = Pick<SystemItem, "title" | "addresses" | "own_address" | "hint" | "fields" | "server" | "added_by">;
+export type KeyForm = Pick<SystemItem, "title" | "addresses" | "own_address" | "hint" | "fields" | "server" | "added_by" | "keyless">;
 
 // useKeyFields holds what is typed; clear drops it as soon as the core has it.
 // onEdit: another value is typed, what was asked about the one before does not hold.
@@ -59,7 +59,7 @@ export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<ty
   const { me } = useDraft();
   return (
     <>
-      {form.server && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{form.added_by && form.added_by !== me ? u.goesToOf(form.server, form.added_by) : u.goesTo(form.server)}</p>}
+      {form.server && !form.keyless && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{form.added_by && form.added_by !== me ? u.goesToOf(form.server, form.added_by) : u.goesTo(form.server)}</p>}
       {form.hint?.trim() && (
         <div>
           <div className="text-ui font-medium">{u.howKey}</div>
@@ -79,7 +79,7 @@ export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<ty
           ))}
         </fieldset>
       ) : (
-        address && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{u.goesTo(address)}</p>
+        address && !form.keyless && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{u.goesTo(address)}</p>
       )}
       {form.fields.map((f) => (
         <Input

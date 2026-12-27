@@ -156,7 +156,7 @@ export default function Integrations() {
             // its page opens once the lists know it
             void load().then(() => {
               setAdding(false);
-              toast({ type: "success", title: t.mcp.added(s.title) });
+              toast({ type: "success", title: s.keyless ? t.mcp.addedKeyless(s.title) : t.mcp.added(s.title) });
               openSettings("integrations", s.name);
             });
           }}
@@ -277,7 +277,7 @@ function State({ r, u }: { r: Row; u: ReturnType<typeof useT>["keys"] }) {
   if (r.keys.some(needsLook)) return <span className="text-warning">{u.waits}</span>;
   if (r.keys.length) return <span className={r.keys.every((k) => k.unproved) ? "text-muted-foreground" : "text-success"}>{`${keyWord(r.keys[0], u)} · ${agents ? u.agentsN(agents) : r.keys.some((k) => k.links) ? u.readsLinks : u.unused}`}</span>;
   if (r.system?.taken) return <span className="text-muted-foreground">{u.taken}</span>;
-  return <span className="text-muted-foreground">{u.needsKey}</span>;
+  return <span className="text-muted-foreground">{r.system?.keyless ? u.noKeyNeeded : u.needsKey}</span>;
 }
 
 // Tile stands for the system until it has a picture: its letter in a tone that stays with its name.
@@ -314,7 +314,7 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
   const [removing, setRemoving] = useState(false);
   const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
   // a stopped system takes no key and answers no check
-  const takes = !!person && !!system && !system.stopped && !system.taken;
+  const takes = !!person && !!system && !system.stopped && !system.taken && !system.keyless;
   const check = async (k: Key) => {
     setChecking(k.id);
     try {
@@ -370,7 +370,17 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
       </div>
       {note && <p className="mt-4 text-ui text-warning [overflow-wrap:anywhere]">{note}</p>}
 
-      {person && <section className="mt-6">
+      {system?.keyless && (
+        <section className="mt-6">
+          <h2 className="text-body font-semibold">{u.noKeyNeeded}</h2>
+          <p className="mt-0.5 max-w-3xl text-ui text-muted-foreground">
+            {t.systems.sharedAccount} {u.noKeyHow}
+          </p>
+        </section>
+      )}
+
+      {/* a key of before stays seen until it is deleted */}
+      {person && (!system?.keyless || keys.length > 0) && <section className="mt-6">
         <div className="flex min-h-9 items-center gap-3">
           <h2 className="flex-1 text-body font-semibold">{u.myKeys}</h2>
           {takes && (
@@ -408,7 +418,7 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
         </section>
       )}
 
-      {own && admin && person && !alone && <WhoseKeys system={own} onChange={refresh} />}
+      {own && !own.keyless && admin && person && !alone && <WhoseKeys system={own} onChange={refresh} />}
 
       {system && <Tools system={system} version={version} alone={alone} />}
 

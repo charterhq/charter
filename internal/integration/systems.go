@@ -66,6 +66,8 @@ type FileMCP struct {
 // FileSystemAuth is what the person enters and the headers it goes in: {key} is a field, {address} the
 // address of the system.
 type FileSystemAuth struct {
+	// Type is header, the default, or none: the server asks for no key, and everybody acts there as one account.
+	Type   string `yaml:"type"`
 	Hint   string `yaml:"hint"`
 	Fields []struct {
 		Name   string `yaml:"name"`
@@ -206,6 +208,8 @@ type System struct {
 
 // SystemAuth is what the owner enters and the headers the core puts it in.
 type SystemAuth struct {
+	// None: the server asks for no key, nobody enters one.
+	None    bool           `json:"none,omitempty"`
 	Hint    string         `json:"hint,omitempty"`
 	Fields  []SystemField  `json:"fields"`
 	Headers []SystemHeader `json:"headers"`
@@ -269,6 +273,9 @@ type Recipient struct {
 	Lookup    *SystemCall `json:"lookup,omitempty"`
 	LookupArg string      `json:"lookup_arg,omitempty"`
 }
+
+// Keyless says whether the system is used without a key.
+func (s *System) Keyless() bool { return s.Auth.None }
 
 // Allowed says whether owners may let an agent call the function, and why not.
 func (s *System) Allowed(function string) (bool, string) {
@@ -470,8 +477,11 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 				add(at, "%v", err)
 			}
 		}
-		reads(p+".check.function", fs.Check.Function)
-		path(p+".check.expect", fs.Check.Expect)
+		if !s.Keyless() || direct || fs.Check.Function != "" || fs.Check.Expect != "" || len(fs.Check.Args) > 0 {
+			// without a key the list of the server is enough: there is nothing to prove
+			reads(p+".check.function", fs.Check.Function)
+			path(p+".check.expect", fs.Check.Expect)
+		}
 		s.Check = SystemCall{Function: fs.Check.Function, Args: fs.Check.Args, Path: fs.Check.Expect}
 		if a := fs.ActsAs; a != nil {
 			reads(p+".acts_as.function", a.Function)
@@ -534,6 +544,18 @@ func systemServer(p string, m FileMCP, s *System, maxCall time.Duration, add fun
 
 func systemAuth(p string, a FileSystemAuth, s *System, add func(string, string, ...any)) {
 	s.Auth = SystemAuth{Hint: strings.TrimSpace(a.Hint), Fields: []SystemField{}, Headers: []SystemHeader{}}
+	switch a.Type {
+	case "", AuthHeader:
+	case AuthNone:
+		if len(a.Fields) > 0 || len(a.Headers) > 0 || a.Hint != "" {
+			add(p, "type none: nobody enters a key, so leave out hint, fields and headers")
+		}
+		// no keys, none to mix
+		s.Auth.None, s.Auth.Hint, s.IsolatedKeys = true, "", true
+		return
+	default:
+		add(p+".type", "header or none")
+	}
 	secrets, used := map[string]bool{}, map[string]bool{}
 	for i, fd := range a.Fields {
 		at := fmt.Sprintf("%s.fields[%d].name", p, i)

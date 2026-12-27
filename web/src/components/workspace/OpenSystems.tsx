@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { ChevronRight, KeyRound, Plug } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { usePoll } from "../agents/poll";
-import { stateOf, SystemDialog, systemActionsOf, type SystemActions } from "../agents/Systems";
+import { connectWord, stateOf, SystemDialog, systemActionsOf, wordOf, type SystemActions } from "../agents/Systems";
 import { useT } from "@/i18n";
 import { agentSystems, ApiError, type SystemItem } from "@/lib/api";
 import { cn } from "@/lib/utils";
@@ -53,10 +53,10 @@ export function OpenSystems({ systems, shown }: { systems: TalkSystems; shown: s
             <li key={i.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-ui">
               <Plug size={15} className="shrink-0 text-muted-foreground" aria-hidden />
               <span className="min-w-0 flex-1 basis-40">
-                <span className="font-medium">{i.title}</span> <span className="text-muted-foreground">· {u.state[stateOf(i)]}</span>
+                <span className="font-medium">{i.title}</span> <span className="text-muted-foreground">· {wordOf(i, u)}</span>
               </span>
               <Button size="sm" variant="secondary" onClick={() => setOpen(i.name)}>
-                <KeyRound size={14} /> {i.state === "ok" ? u.review : i.state === "no_access" ? u.connect : u.reconnect}
+                {i.keyless ? <Plug size={14} /> : <KeyRound size={14} />} {connectWord(i, u)}
               </Button>
             </li>
           ))}
@@ -118,7 +118,7 @@ export function SystemsMenu({ systems }: { systems: TalkSystems }) {
                     <Mark item={i} />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-ui text-foreground">{i.title}</span>
-                      <span className="block truncate text-small text-faint">{u.state[stateOf(i)]}</span>
+                      <span className="block truncate text-small text-faint">{wordOf(i, u)}</span>
                     </span>
                     <ChevronRight size={14} aria-hidden className="shrink-0 text-faint" />
                   </button>

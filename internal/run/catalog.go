@@ -64,6 +64,8 @@ type CatalogSystem struct {
 	// AllTools: the functions its server shows are of the system too, besides those the installation describes.
 	AllTools  bool              `json:"all_tools,omitempty"`
 	Functions []CatalogFunction `json:"functions"`
+	// Keyless: the owner connects it without a key.
+	Keyless bool `json:"-"`
 }
 
 // CatalogFunction is a function of a system. A package names it <system>.<name>.
@@ -98,7 +100,7 @@ func (e *Engine) Systems(ctx context.Context) ([]*integration.System, error) {
 func CatalogSystems(systems []*integration.System) []CatalogSystem {
 	out := make([]CatalogSystem, 0, len(systems))
 	for _, s := range systems {
-		c := CatalogSystem{Name: s.Name, Title: s.Title, AllTools: s.AnyTool, Functions: make([]CatalogFunction, 0, len(s.Functions))}
+		c := CatalogSystem{Name: s.Name, Title: s.Title, AllTools: s.AnyTool, Keyless: s.Keyless(), Functions: make([]CatalogFunction, 0, len(s.Functions))}
 		if s.Stopped != nil {
 			c.Stopped, c.StoppedReason = true, *s.Stopped
 		}
@@ -500,6 +502,9 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 		fmt.Fprintf(s, "\n### `%s` – %s\n\n", y.Name, y.Title)
 		if y.Stopped {
 			fmt.Fprintf(s, "Stopped for now by the people who run Charter: %s. Nothing works there until they start it again.\n\n", orDash(y.StoppedReason))
+		}
+		if y.Keyless {
+			s.WriteString("Takes no key: the owner only allows what the agent does there.\n\n")
 		}
 		for _, f := range y.Functions {
 			if f.Listed || f.Off != "" {

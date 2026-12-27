@@ -85,6 +85,8 @@ type SystemItem struct {
 	AddedBy string `json:"added_by,omitempty"`
 	// Unproved: the server did not show that it looks at keys, so nobody knows whether the key is good.
 	Unproved bool `json:"unproved,omitempty"`
+	// Keyless: nobody enters a key there, and everybody acts as one account.
+	Keyless bool `json:"keyless,omitempty"`
 	// Own: the package of the agent describes the system, so its key is of this agent alone and has no name.
 	Own bool `json:"own,omitempty"`
 	// Key is the key of the owner it works with; nil – the key is of this agent alone.
@@ -152,6 +154,7 @@ type connectionRow struct {
 	owner                      uuid.UUID
 	object                     *uuid.UUID
 	keyRev                     int
+	bare                       bool // it was connected without a key
 	functions                  map[string]integration.Agreed
 	draft, waiting             *draftAgreement
 	seen                       map[string]string
@@ -181,13 +184,13 @@ func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bo
 		where, of = `c.object_id = $1`, t.Object
 	}
 	sql := `SELECT c.id::text, c.address, c.acts_as, c.state, c.check_reason, c.held_reason, c.key_id, coalesce(k.name, ''), coalesce(k.state, ''),
-			c.owner_account, c.object_id, c.key_rev, c.functions, c.draft, c.waiting, c.seen, c.checked_at
+			c.owner_account, c.object_id, c.key_rev, c.functions, c.draft, c.waiting, c.seen, c.checked_at, c.key_id IS NULL AND cardinality(c.secrets) = 0
 		FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id WHERE ` + where + ` AND c.system = $2 AND c.org_id = charter_org()`
 	if lock {
 		sql += ` FOR UPDATE OF c`
 	}
 	c := &connectionRow{}
-	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.reason, &c.held, &c.key, &c.keyName, &c.keyState, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked)
+	err := q.QueryRow(ctx, sql, of, t.System).Scan(&c.id, &c.address, &c.actsAs, &c.state, &c.reason, &c.held, &c.key, &c.keyName, &c.keyState, &c.owner, &c.object, &c.keyRev, &c.functions, &c.draft, &c.waiting, &c.seen, &c.checked, &c.bare)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, nil
 	}
@@ -318,11 +321,14 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 
 func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
-		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name)}
+		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name), Keyless: y.Keyless()}
 	if y.OfOrg() {
-		it.Server, it.AddedBy, it.Unproved = y.URL, y.Added.AddedBy, y.Added.Proof == integration.ProofNone
+		it.Server, it.AddedBy, it.Unproved = y.URL, y.Added.AddedBy, y.Added.Proof == integration.ProofNone && !y.Keyless()
 	}
 	mine := c != nil && c.owner == t.Owner
+	if mine && y.Catalogued() && c.state != integration.ConnectionRevoked && c.bare != y.Keyless() {
+		mine = false // the system took a key then and takes none now, or the other way: it is connected anew
+	}
 	if mine {
 		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
 		it.Waits = c.waiting != nil && t.Object == uuid.Nil
@@ -731,7 +737,7 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	var res json.RawMessage
 	var te *driver.ToolError
 	var u driver.Unauthorized
-	called := !y.OfOrg() || y.Added.Proof == integration.ProofFunction
+	called := y.Check.Function != "" && (!y.OfOrg() || y.Added.Proof == integration.ProofFunction)
 	if called {
 		args, _ := json.Marshal(y.Check.Args)
 		res, err = b.Call(ctx, "", y.Check.Function, args)
@@ -751,11 +757,14 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	}
 	var p proof
 	p.defs, err = b.List(ctx, "")
-	if y.OfOrg() && (errors.As(err, &u) && u.Unauthorized() || errors.Is(err, driver.ErrRefused)) {
+	if (y.OfOrg() || y.Keyless()) && (errors.As(err, &u) && u.Unauthorized() || errors.Is(err, driver.ErrRefused)) {
 		return proof{}, notAccepted(y, "")
 	}
 	if err != nil {
 		return proof{}, s.unproved(y, err)
+	}
+	if y.Keyless() && len(p.defs) == 0 {
+		return proof{}, refuse(http.StatusUnprocessableEntity, "no_tools", "%s answered and shows no functions", y.Title)
 	}
 	p.digests = tools.Digests(y, p.defs)
 	if a := y.ActsAs; a != nil {
@@ -818,6 +827,9 @@ func (s *Systems) recipient(ctx context.Context, y *integration.System, address 
 
 func notAccepted(y *integration.System, detail string) *Error {
 	e := refuse(http.StatusUnprocessableEntity, "not_accepted", "%s does not take the key", y.Title)
+	if y.Keyless() {
+		e = refuse(http.StatusUnprocessableEntity, "key_needed", "%s asks for a key, and it was added as one without", y.Title)
+	}
 	e.Detail = detail
 	return e
 }
@@ -837,6 +849,9 @@ func said(text string) string {
 }
 
 func (s *Systems) unproved(y *integration.System, _ error) error {
+	if y.Keyless() {
+		return refuse(http.StatusBadGateway, "server_unreachable", "%s did not answer: try again", y.Title)
+	}
 	return refuse(http.StatusBadGateway, "check_failed", "%s did not answer, so the key is not checked and not kept: try again", y.Title)
 }
 
@@ -870,7 +885,7 @@ func (s *Systems) Recheck(ctx context.Context, by audit.Actor, t SystemTarget) (
 	p, err := s.prove(ctx, y, c.Address, values)
 	state, reason := integration.ConnectionOK, ""
 	var e *Error
-	if errors.As(err, &e) && e.Code == "not_accepted" {
+	if errors.As(err, &e) && (e.Code == "not_accepted" || e.Code == "key_needed") {
 		state, reason = integration.ConnectionRefused, e.Code
 	} else if err != nil {
 		return SystemItem{}, err

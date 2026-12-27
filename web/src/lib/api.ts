@@ -871,6 +871,8 @@ export type SystemItem = {
   added_by?: string;
   // its server did not show that it looks at keys
   unproved?: boolean;
+  // nobody enters a key there: everybody acts as one account
+  keyless?: boolean;
   // the package of the agent describes the system: its key is of this agent alone and has no name
   own?: boolean;
   // the owner was removed from the organization and the key was erased
@@ -897,6 +899,8 @@ export type CatalogSystem = {
   // the functions the server shows are of the system too
   all_tools?: boolean;
   taken?: boolean;
+  // nobody enters a key there: everybody acts as one account
+  keyless?: boolean;
   // organization – an administrator added it by its address; the rest is only of such a system
   source?: "file" | "organization";
   server?: string;

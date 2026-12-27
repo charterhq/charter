@@ -21,6 +21,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/secret"
 )
 
@@ -564,6 +565,9 @@ func warnings(d *Desired, snap *Snapshot, agents []PublishedAgent, res *Result) 
 	return out
 }
 
+// keylessSince is the migration of the release that knows systems without a key: a core before it asks people for one.
+const keylessSince = 87
+
 // write runs the transaction of an apply: sources, revisions, thresholds, the diff and the writes.
 func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt Options, plan bindingPlan, res *Result, env Env) error {
 	tx, err := pool.Begin(ctx)
@@ -595,6 +599,15 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 			return refuse(http.StatusConflict, "expect_mismatch", fmt.Sprintf("the file gives %s, not %s", target, opt.Expect))
 		}
 		return nil
+	}
+	if slices.ContainsFunc(d.Systems, (*System).Keyless) {
+		cores, err := replica.List(ctx, pool)
+		if err != nil {
+			return err
+		}
+		if slices.ContainsFunc(cores, func(c replica.View) bool { return !c.Lost && c.Schema < keylessSince }) {
+			return refuse(http.StatusConflict, "core_updating", "an earlier core is still at work here and does not know auth.type none: try again in a few minutes")
+		}
 	}
 	if opt.Revision != "" && opt.Revision != base {
 		return refuse(http.StatusConflict, "revision_mismatch", fmt.Sprintf("the registry is at %s, not %s: apply the file again after a dry run", base, opt.Revision))

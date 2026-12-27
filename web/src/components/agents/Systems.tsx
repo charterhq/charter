@@ -54,7 +54,14 @@ export function stateOf(it: SystemItem): SystemState {
 }
 
 const tone: Record<SystemState, BadgeTone> = { ok: "success", stopped: "danger", no_access: "neutral", revoked: "neutral", refused: "danger", needs_consent: "warning", changed: "warning" };
-const keyless = (s: SystemState) => s === "no_access" || s === "revoked" || s === "refused";
+// wordOf is the state in words: without a key it is not the key that does not work
+export const wordOf = (it: SystemItem, u: ReturnType<typeof useT>["systems"]) => (it.keyless && stateOf(it) === "refused" ? u.asksKeyNow : u.state[stateOf(it)]);
+// connectWord is the button that opens the dialog
+export const connectWord = (it: SystemItem, u: ReturnType<typeof useT>["systems"]) => {
+  const s = stateOf(it);
+  return !unconnected(s) ? u.review : s === "no_access" || it.keyless ? u.connect : u.reconnect;
+};
+const unconnected = (s: SystemState) => s === "no_access" || s === "revoked" || s === "refused";
 
 // Systems are the systems of the installation an agent works in with the key of its owner (027): what it reads
 // and what it changes there, and the way to connect, agree or take it back. bare – no title of the section;
@@ -83,11 +90,11 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
     if (k && !k.agents.some((a) => a.state !== "revoked")) setIdle(k);
     void loadKeys().catch(() => undefined);
   };
-  const act = (name: string, f: () => Promise<SystemItem | void>, good?: string) => async () => {
+  const act = ({ name, keyless }: SystemItem, f: () => Promise<SystemItem | void>, good?: string) => async () => {
     setBusy(name);
     try {
       const r = await f();
-      setNote((n) => ({ ...n, [name]: r && r.state === "refused" ? { text: u.error.not_accepted } : { text: good ?? "", good: true } }));
+      setNote((n) => ({ ...n, [name]: r && r.state === "refused" ? { text: keyless ? u.error.key_needed : u.error.not_accepted } : { text: good ?? "", good: true } }));
     } catch (e) {
       setNote((n) => ({ ...n, [name]: { text: say(e) } }));
     } finally {
@@ -113,19 +120,19 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
                 <span className="text-item font-medium">{it.title}</span>
                 {it.address && <span className="min-w-0 truncate text-ui text-muted-foreground">{it.address.replace(/^https?:\/\//, "")}</span>}
                 <Badge tone={tone[state]} size="sm" className="sm:ml-auto">
-                  {u.state[state]}
+                  {wordOf(it, u)}
                 </Badge>
               </div>}
               {it.stopped !== undefined && <p className="text-ui">{u.stopped(it.stopped)}</p>}
               {it.held_reason && <p className="text-ui">{t.keys.held}</p>}
-              {it.taken && keyless(state) && <p className="text-ui">{u.error.one_owner}</p>}
+              {it.taken && unconnected(state) && <p className="text-ui">{u.error.one_owner}</p>}
               {it.owner_left && <p className="text-ui">{u.ownerLeft}</p>}
               {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
               {it.functions.length > 0 && <Functions items={it.functions} />}
-              {!keyless(state) && (
+              {!unconnected(state) && (
                 <p className="text-small text-muted-foreground">
-                  {it.acts_as ? u.actsAs(it.acts_as) : u.actsUnknown}
+                  {it.keyless ? u.actsShared : it.acts_as ? u.actsAs(it.acts_as) : u.actsUnknown}
                   {it.key && <span> · {t.keys.named(it.key.name)}</span>}
                   {it.checked_at && <span> · {u.checked(formatDateTime(it.checked_at))}</span>}
                 </p>
@@ -138,23 +145,23 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
                       {u.modes}
                     </Button>
                   )}
-                  {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && !(it.taken && keyless(state)) && (
+                  {bare !== "inside" && state !== "ok" && state !== "stopped" && !it.unused && !(it.taken && unconnected(state)) && (
                     <Button size="sm" onClick={() => show(it.name)}>
-                      <KeyRound size={14} /> {state === "refused" || state === "revoked" ? u.reconnect : state === "no_access" ? u.connect : u.review}
+                      {it.keyless ? <Plug size={14} /> : <KeyRound size={14} />} {connectWord(it, u)}
                     </Button>
                   )}
-                  {!keyless(state) && state !== "stopped" && !it.unused && (
-                    <Button size="sm" variant="secondary" disabled={busy === it.name} onClick={act(it.name, () => actions.recheck(it.name), it.unproved ? u.unproved : u.works)}>
-                      {u.recheck}
+                  {!unconnected(state) && state !== "stopped" && !it.unused && (
+                    <Button size="sm" variant="secondary" disabled={busy === it.name} onClick={act(it, () => actions.recheck(it.name), it.keyless ? u.answers : it.unproved ? u.unproved : u.works)}>
+                      {it.keyless ? u.recheckServer : u.recheck}
                     </Button>
                   )}
-                  {it.key && !keyless(state) && state !== "stopped" && !it.unused && (
+                  {it.key && !unconnected(state) && state !== "stopped" && !it.unused && (
                     <Button size="sm" variant="secondary" onClick={() => show(it.name, true)}>
                       {t.keys.another}
                     </Button>
                   )}
                   {state !== "no_access" && state !== "revoked" && (
-                    <Button size="sm" variant="ghost" disabled={busy === it.name} onClick={act(it.name, () => disconnect(it))}>
+                    <Button size="sm" variant="ghost" disabled={busy === it.name} onClick={act(it, () => disconnect(it))}>
                       {u.disconnect}
                     </Button>
                   )}
@@ -326,7 +333,7 @@ export function SystemDialog({
       fields.clear();
       account.clear();
       // the answer still tells of the files as they were before the word
-      if (stateOf(r.placement && !keyless(r.state as SystemState) && r.functions.every((f) => f.state === "ok" || f.state === "forbidden") && !asksKey ? { ...r, placement: undefined } : r) === "ok") {
+      if (stateOf(r.placement && !unconnected(r.state as SystemState) && r.functions.every((f) => f.state === "ok" || f.state === "forbidden") && !asksKey ? { ...r, placement: undefined } : r) === "ok") {
         close();
         onDone?.({ ...r, placement: undefined });
       } else setNow(r);
@@ -336,9 +343,9 @@ export function SystemDialog({
       if (mine === opening.current) setBusy(false);
     }
   };
-  const asksKey = !!it && (keyless(stateOf(it)) || (!!another && !now));
+  const asksKey = !!it && (unconnected(stateOf(it)) || (!!another && !now));
   // a key for a system of a package is of no list
-  const lists = !!item && !item.own && asksKey;
+  const lists = !!item && !item.own && !item.keyless && asksKey;
   const system = item?.name;
   useEffect(() => {
     if (!lists || !system) return;
@@ -401,7 +408,7 @@ export function SystemDialog({
             {!asksKey && (
               <p className="flex items-start gap-2 text-ui">
                 <CircleCheck size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
-                {it.acts_as ? u.worksAs(it.acts_as) : it.unproved ? u.unproved : u.works}
+                {it.acts_as ? u.worksAs(it.acts_as) : it.keyless ? u.answers : it.unproved ? u.unproved : u.works}
               </p>
             )}
             {!asksKey && it.held_reason && (
@@ -496,10 +503,7 @@ export function SystemDialog({
                 {account.asked && <AccountQuestion asked={account.asked} word={account.word} onWord={account.setWord} />}
                 <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
-                  <span>
-                    {u.personal}
-                    {it.shared_with_live && ` ${u.shared}`}
-                  </span>
+                  <span>{it.keyless ? u.sharedAccount : `${u.personal}${it.shared_with_live ? ` ${u.shared}` : ""}`}</span>
                 </p>
               </>
             )}
@@ -511,7 +515,11 @@ export function SystemDialog({
                 </Button>
               </DialogClose>
               <Button type="submit" disabled={busy || (asksKey ? !filled : !named)}>
-                {asksKey ? (
+                {asksKey && it.keyless ? (
+                  <>
+                    <Plug size={14} /> {busy ? u.checking : u.connect}
+                  </>
+                ) : asksKey ? (
                   <>
                     <KeyRound size={14} /> {busy ? u.checking : account.asked && sure(account.asked) ? k.useAnyway : typing ? u.check : k.use}
                   </>

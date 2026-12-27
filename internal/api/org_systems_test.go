@@ -492,3 +492,152 @@ func TestWhoAllowsPrivate(t *testing.T) {
 		t.Error("let before, and still open")
 	}
 }
+
+func noKeyForm(url string, more map[string]any) map[string]any {
+	f := form(url, map[string]any{"auth": map[string]any{"type": "none"}})
+	delete(f, "values")
+	for k, v := range more {
+		f[k] = v
+	}
+	return f
+}
+
+// A server without a key: everybody connects their agents, nobody enters anything, and no key is written.
+func TestKeylessSystem(t *testing.T) {
+	e := newAddingEnv(t)
+	issue := map[string]any{"type": "object", "properties": map[string]any{"issue_key": map[string]any{"type": "string"}}}
+	srv := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"assign_issue"}, Schemas: map[string]map[string]any{"get_issue": issue, "assign_issue": issue},
+		Answers: map[string]string{"get_issue": `{"summary":"open to all"}`}})
+	keyed := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": annaKey}})
+	for name, tc := range map[string]struct {
+		body map[string]any
+		want string
+	}{
+		"a server that asks for a key": {noKeyForm(keyed.URL, nil), "key_needed"},
+		"a key all the same":           {noKeyForm(srv.URL, map[string]any{"values": map[string]string{"key": annaKey}}), "fields"},
+		"a function to check":          {noKeyForm(srv.URL, map[string]any{"check_function": "get_issue"}), "invalid"},
+		"no functions":                 {noKeyForm(testmcp.Start(t, testmcp.Config{}).URL, nil), "no_tools"},
+	} {
+		if code, v, raw := e.ask(t, "POST", "/check", "alice", tc.body); code != 422 || v.Code != tc.want {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+	}
+	code, v, raw := e.ask(t, "POST", "/check", "alice", noKeyForm(srv.URL, map[string]any{"name": "tracker"}))
+	if code != 200 || !strings.Contains(raw, `"keyless":true`) || v.Reads != 1 || v.Changes != 1 {
+		t.Fatalf("check: %d %s", code, raw)
+	}
+	add := noKeyForm(srv.URL, map[string]any{"name": "tracker", "digest": v.Digest, "keys": "one"})
+	if code, v, raw := e.ask(t, "POST", "", "alice", add); code != 422 || v.Code != "keyless" {
+		t.Errorf("whose keys: %d %s", code, raw)
+	}
+	delete(add, "keys")
+	if code, _, raw := e.ask(t, "POST", "", "alice", add); code != 201 || !strings.Contains(raw, `"key_count":0`) || strings.Contains(raw, `"proof"`) || strings.Contains(raw, `"keys":`) {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+	if code, v, _ := e.ask(t, "PATCH", "/tracker", "alice", map[string]any{"keys": "each"}); code != 422 || v.Code != "keyless" {
+		t.Errorf("open to others what is open: %d %+v", code, v)
+	}
+	if code, raw := rawCall(t, e.env, "POST", "/v1/me/keys", "bob", map[string]any{"system": "tracker", "fields": map[string]string{}}); code != 422 || !strings.Contains(raw, "keyless") {
+		t.Errorf("a key for it: %d %s", code, raw)
+	}
+
+	// two people, each with an agent of theirs
+	for _, c := range []struct {
+		agent, who string
+		owner      uuid.UUID
+	}{{"sorter", "alice", e.alice}, {"helper", "bob", e.bob}} {
+		at := c.agent + "/systems/tracker"
+		if code, raw := rawCall(t, e.env, "GET", "/v1/systems", c.who, nil); code != 200 || !strings.Contains(raw, `"keyless":true`) || strings.Contains(raw, `"taken"`) {
+			t.Errorf("the list of %s: %d %s", c.who, code, raw)
+		}
+		if code, x, _ := e.do(t, "PUT", at, c.who, key(annaKey)); code != 422 || x.Code != "keyless" {
+			t.Errorf("%s connects with a key: %d %+v", c.who, code, x)
+		}
+		if _, err := e.read(c.agent, c.owner); err == nil {
+			t.Errorf("%s reads before a word", c.agent)
+		}
+		code, x, raw := e.do(t, "PUT", at, c.who, map[string]any{})
+		if code != 200 || x.State != "ok" || x.of("get_issue") != "needs_consent:" || !strings.Contains(raw, `"keyless":true`) || strings.Contains(raw, `"unproved"`) {
+			t.Fatalf("connect %s: %d %s", c.agent, code, raw)
+		}
+		if _, err := e.read(c.agent, c.owner); err == nil {
+			t.Errorf("%s reads before the agreement", c.agent)
+		}
+		if code, x, raw := e.do(t, "POST", at+"/consent", c.who, map[string]any{"digest": x.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval"}}}); code != 200 || x.of("get_issue") != "ok:" {
+			t.Fatalf("agree %s: %d %s", c.agent, code, raw)
+		}
+		if out, err := e.read(c.agent, c.owner); err != nil || !strings.Contains(out, "open to all") {
+			t.Fatalf("%s reads: %s %v", c.agent, out, err)
+		}
+	}
+	if n := e.one(t, `SELECT ((SELECT count(*) FROM system_keys) + (SELECT count(*) FROM secret_values))::text`); n != "0" {
+		t.Errorf("%s keys are kept", n)
+	}
+
+	// the server begins to ask for a key: the agent stops, and goes on by the same word once it does not
+	const at = "sorter/systems/tracker"
+	srv.SetMode("401")
+	if code, x, raw := e.do(t, "POST", at+"/check", "alice", nil); code != 200 || x.State != "refused" {
+		t.Errorf("a server with a key now: %d %s", code, raw)
+	}
+	if _, err := e.read("sorter", e.alice); err == nil {
+		t.Error("it reads though refused")
+	}
+	srv.SetMode("ok")
+	if code, x, raw := e.do(t, "PUT", at, "alice", map[string]any{}); code != 200 || x.of("get_issue") != "ok:" {
+		t.Errorf("again: %d %s", code, raw)
+	}
+	if out, err := e.read("sorter", e.alice); err != nil {
+		t.Errorf("goes on: %s %v", out, err)
+	}
+	if code, _, raw := e.ask(t, "DELETE", "/tracker", "alice", nil); code != 204 {
+		t.Fatalf("remove: %d %s", code, raw)
+	}
+	for agent, owner := range map[string]uuid.UUID{"sorter": e.alice, "helper": e.bob} {
+		if out, err := e.read(agent, owner); err == nil {
+			t.Errorf("%s reads what is removed: %s", agent, out)
+		}
+	}
+}
+
+// The file takes the key away from a system, and gives it one: what was agreed for one account does not hold for another.
+func TestFileTurnsKeyless(t *testing.T) {
+	e := newKeysEnv(t)
+	open := testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami", "get_channel"}, Mutating: []string{"assign_issue", "delete_issue", "post_message"},
+		Answers: map[string]string{"get_issue": `{"summary":"no key"}`, "assign_issue": `{"key":"OPS-1"}`}})
+	i, j := strings.Index(e.file, "    auth:\n"), strings.Index(e.file, "    functions:\n")
+	file := strings.Replace(e.file[:i]+"    auth: {type: none}\n"+e.file[j:], e.srv.URL, open.URL, 1)
+	put := func(body string) {
+		t.Helper()
+		if _, err := integration.Apply(tenant.Background(), e.pool, []byte(body), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{}); err != nil {
+			t.Fatal(err)
+		}
+		e.reread(t)
+	}
+	const at = "sorter/systems/tracker"
+	put(file)
+	if out, err := e.read("sorter", e.alice); err == nil {
+		t.Errorf("by the word given for a key: %s", out)
+	}
+	if code, x, raw := e.do(t, "GET", at, "alice", nil); code != 200 || x.State != "no_access" {
+		t.Errorf("shown as connected: %d %s", code, raw)
+	}
+	code, x, raw := e.do(t, "PUT", at, "alice", map[string]any{})
+	if code != 200 || x.of("get_issue") != "needs_consent:" {
+		t.Fatalf("connect: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": x.Digest, "functions": both}); code != 200 {
+		t.Fatalf("agree: %d %s", code, raw)
+	}
+	if out, err := e.read("sorter", e.alice); err != nil || !strings.Contains(out, "no key") {
+		t.Fatalf("read: %s %v", out, err)
+	}
+	put(e.file)
+	before := e.srv.Requests()
+	if out, err := e.read("sorter", e.alice); err == nil || e.srv.Requests() != before {
+		t.Errorf("goes to a system with a key without one: %s", out)
+	}
+	if code, x, raw := e.do(t, "PUT", at, "alice", map[string]any{"key": e.key}); code != 200 || x.of("get_issue") != "needs_consent:" {
+		t.Errorf("back to the key: %d %s", code, raw)
+	}
+}

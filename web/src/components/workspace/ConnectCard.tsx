@@ -1,9 +1,9 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
-import { ArrowRight, Check, ChevronDown, KeyRound, Webhook as WebhookIcon } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, KeyRound, Plug, Webhook as WebhookIcon } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { ConnectDialog, Integrations, type IntegrationActions } from "../agents/Integrations";
 import { usePoll } from "../agents/poll";
-import { stateOf, SystemDialog, systemActionsOf, Systems } from "../agents/Systems";
+import { connectWord, stateOf, SystemDialog, systemActionsOf, Systems, wordOf } from "../agents/Systems";
 import { Webhooks, webhookActionsOf } from "../agents/Webhooks";
 import { Collapse } from "../blocks/Collapse";
 import { useT } from "@/i18n";
@@ -103,12 +103,12 @@ function SystemRow({ ask: { asked, note }, fresh, main, tell }: RowProps) {
       title={it.title}
       line={line.join(". ")}
       ok={state === "ok"}
-      state={u.state[state]}
+      state={wordOf(it, u)}
       note={note}
       action={
         state === "ok" || state === "stopped" ? undefined : (
           <Button size="sm" variant={main ? "primary" : "secondary"} onClick={() => setDialog(true)}>
-            <KeyRound size={14} aria-hidden /> {state === "no_access" ? u.connect : state === "refused" || state === "revoked" ? u.reconnect : u.review}
+            {it.keyless ? <Plug size={14} aria-hidden /> : <KeyRound size={14} aria-hidden />} {connectWord(it, u)}
           </Button>
         )
       }

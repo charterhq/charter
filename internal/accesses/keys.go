@@ -219,6 +219,9 @@ type entered struct {
 
 // enter looks at the fields of a key and proves it at the system; nothing is written.
 func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, address string, values map[string]string) (*entered, error) {
+	if y.Keyless() {
+		return nil, noKeys()
+	}
 	if s.Values == nil {
 		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
@@ -361,7 +364,18 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	}
 	var had *keyRow
 	var e *entered
-	if g.Key != uuid.Nil {
+	if y.Keyless() {
+		if g.Key != uuid.Nil || len(g.Values) > 0 {
+			return SystemItem{}, noKeys()
+		}
+		e = &entered{}
+		if e.address, err = s.addressOf(ctx, y, g.Address); err != nil {
+			return SystemItem{}, err
+		}
+		if e.proved, err = s.typed(ctx, by, t.Owner, y, e.address, nil); err != nil {
+			return SystemItem{}, err
+		}
+	} else if g.Key != uuid.Nil {
 		if had, err = s.key(ctx, s.Pool, t.Owner, g.Key, false); err != nil {
 			return SystemItem{}, err
 		}
@@ -383,7 +397,7 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	} else if e, err = s.enter(ctx, by, t.Owner, y, g.Address, g.Values); err != nil {
 		return SystemItem{}, err
 	}
-	saved := had != nil // a key they have is no new one
+	saved := had != nil || y.Keyless() // a key they have is no new one
 	defer s.kept(ctx, by, y, e.address, e.proved, &saved, &err)
 	y = s.shown(ctx, y, e.proved.defs)
 	tx, err := s.begin(ctx, t, func(tx pgx.Tx) error { return stillMember(ctx, tx, t.Owner) })
@@ -395,7 +409,10 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 		return SystemItem{}, err
 	}
 	var k *keyRow
-	if had != nil {
+	var key *uuid.UUID
+	if y.Keyless() {
+		k = &keyRow{}
+	} else if had != nil {
 		if k, err = s.key(ctx, tx, t.Owner, g.Key, true); err == nil && k.values != had.values {
 			err = refuse(http.StatusConflict, "stale", "the key was changed meanwhile: look at it again")
 		}
@@ -409,12 +426,20 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	if err != nil {
 		return SystemItem{}, err
 	}
+	if !y.Keyless() {
+		key = &k.id
+	}
 	prev, err := s.row(ctx, tx, t, true)
 	if err != nil {
 		return SystemItem{}, err
 	}
 	held, actsAs := false, e.proved.actsAs
-	if prev.agreedBefore() {
+	if prev != nil && (prev.bare != y.Keyless() || y.Keyless() && prev.address != e.address) {
+		// with a key it acts as another account than without one: what was agreed is agreed anew
+		if _, err := tx.Exec(ctx, `UPDATE system_connections SET functions = '{}', schemas = '{}', draft = NULL, waiting = NULL WHERE id = $1`, prev.id); err != nil {
+			return SystemItem{}, err
+		}
+	} else if !y.Keyless() && prev.agreedBefore() {
 		if held, actsAs, err = account(prev.address, prev.actsAs, e.address, actsAs, g.Account); err != nil {
 			a := KeyAgent{Agent: t.Agent, State: prev.state}
 			if ofDraft(t) {
@@ -434,8 +459,9 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	seen, _ := json.Marshal(ofTarget(y, t, e.proved.digests))
 	if prev != nil {
 		_, err = tx.Exec(ctx, `UPDATE system_connections SET owner_account = $2, address = $3, fields = '{}', acts_as = $4, state = $5, check_reason = $6, held_reason = $7,
-			checked_at = now(), seen = $8, seen_at = now(), set_by = $9, set_at = now(), key_rev = key_rev + 1, key_id = $10 WHERE id = $1`,
-			prev.id, t.Owner, e.address, actsAs, state, why, heldWhy, seen, byAccount, k.id)
+			checked_at = now(), seen = $8, seen_at = now(), set_by = $9, set_at = now(), key_rev = key_rev + 1, key_id = $10,
+			secrets = CASE WHEN $10::uuid IS NULL THEN '{}' ELSE secrets END WHERE id = $1`,
+			prev.id, t.Owner, e.address, actsAs, state, why, heldWhy, seen, byAccount, key)
 	} else {
 		var object *uuid.UUID
 		agent := t.Agent
@@ -443,12 +469,15 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 			object, agent = &t.Object, ""
 		}
 		_, err = tx.Exec(ctx, `INSERT INTO system_connections (agent, object_id, system, owner_account, address, acts_as, state, checked_at, seen, seen_at, set_by, key_id)
-			VALUES ($1, $2, $3, $4, $5, $6, 'ok', now(), $7, now(), $8, $9)`, agent, object, y.Name, t.Owner, e.address, actsAs, seen, byAccount, k.id)
+			VALUES ($1, $2, $3, $4, $5, $6, 'ok', now(), $7, now(), $8, $9)`, agent, object, y.Name, t.Owner, e.address, actsAs, seen, byAccount, key)
 	}
 	if err != nil {
 		return SystemItem{}, err
 	}
-	details := map[string]any{"address": e.address, "acts_as": actsAs, "key": k.id}
+	details := map[string]any{"address": e.address, "acts_as": actsAs}
+	if key != nil {
+		details["key"] = key
+	}
 	if g.Account != "" {
 		details["account"] = g.Account
 	}
