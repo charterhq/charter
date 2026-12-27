@@ -593,7 +593,7 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			}
 		}
 		if len(r.Scn.InputSchema) > 0 {
-			if problems := schema.Check(r.Scn.InputSchema, input); len(problems) > 0 {
+			if problems := schema.Check(r.Scn.InputSchema, SchemaInput(r.Scn.InputSchema, input)); len(problems) > 0 {
 				return outcome{next: Recording, status: StatusFailed,
 					errText: "input does not match input_schema: " + strings.Join(problems, "; ")}, nil
 			}
@@ -828,7 +828,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
-		Instructions: ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), Input: r.Input,
+		Instructions: withEarlier(ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), r.Input), Input: r.Input,
 		OutputSchema: ask.schema(outcomeSchema(r.Scn)),
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
 		ToolCallsSpent: r.Usage.ToolCalls - r.HandedTools, ModelCallsSpent: r.Usage.ModelCalls - r.HandedModel, Traceparent: r.Env.Trace.Traceparent(),

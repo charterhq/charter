@@ -4,18 +4,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"math"
 	"slices"
 	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
-)
-
-// History limits: the newest messages that fit go into the input, older ones are left out.
-const (
-	historyMessages = 40
-	historyChars    = 60000
 )
 
 // Turn is a past message of a conversation as the model sees it.
@@ -45,6 +40,8 @@ type MessageInput struct {
 	} `json:"message"`
 	// History holds earlier messages of the conversation, oldest first; with memory: thread or object.
 	History []Turn `json:"history"`
+	// Earlier is there when the history does not begin where the conversation does.
+	Earlier *Earlier `json:"earlier,omitempty"`
 	// Object is the business object the conversation is about, with memory: object: its whole state
 	// and what it lacks. Every conversation about the object sees it; the history is the conversation's own.
 	Object *ObjectInput `json:"object,omitempty"`
@@ -137,39 +134,13 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		in.Object = obj
 	}
 	if r.Scn.Memory == "thread" || r.Scn.Memory == "object" {
-		rows, err := e.pool.Query(ctx, `
-			SELECT seq, role, author, text, created_at, parts FROM conversation_messages
-			WHERE agent = $1 AND connection = $2 AND conversation = $3
-			  AND (seq < $4 OR role = 'agent') -- turns are answered in order, so every agent reply is earlier than this turn
-			  AND status = 'done' -- not the answer this run is writing, not one that broke
-			ORDER BY seq DESC LIMIT $5`, r.Agent, r.Connection, c.ID, mySeq, historyMessages)
-		if err != nil {
+		past := pastTurns{budget: e.historyBudget(r.Scn.ModelClass)}
+		if err := e.readPast(ctx, r, mySeq, &past); err != nil {
 			return nil, err
 		}
-		total := 0
-		for rows.Next() {
-			var t Turn
-			var parts []byte
-			if err := rows.Scan(&t.seq, &t.Role, &t.Author, &t.Text, &t.At, &parts); err != nil {
-				rows.Close()
-				return nil, err
-			}
-			if t.Role == "user" {
-				t.Links, t.Quote = partLinks(parts), partQuote(parts)
-			} else if wasUnsaved(parts) {
-				t.Text += unsavedNote
-			}
-			if total += len(t.Text) + t.Quote.size(); total > historyChars {
-				break
-			}
-			in.History = append(in.History, t)
-		}
-		rows.Close()
-		if err := rows.Err(); err != nil {
-			return nil, err
-		}
-		for i, j := 0, len(in.History)-1; i < j; i, j = i+1, j-1 {
-			in.History[i], in.History[j] = in.History[j], in.History[i]
+		in.History = past.take()
+		if past.full {
+			in.Earlier = &Earlier{Missing: true}
 		}
 	}
 	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
@@ -184,6 +155,45 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		}
 	}
 	return json.Marshal(in)
+}
+
+// readPast reads the turns before the message of the run, the newest first, until they are over or take the whole budget.
+func (e *Engine) readPast(ctx context.Context, r runRow, mySeq int64, past *pastTurns) error {
+	for before := int64(math.MaxInt64); ; {
+		rows, err := e.pool.Query(ctx, `
+			SELECT seq, role, author, text, created_at, parts FROM conversation_messages
+			WHERE agent = $1 AND connection = $2 AND conversation = $3 AND seq < $5
+			  AND (seq < $4 OR role = 'agent') -- turns are answered in order, so every agent reply is earlier than this turn
+			  AND status = 'done' -- not the answer this run is writing, not one that broke
+			ORDER BY seq DESC LIMIT $6`, r.Agent, r.Connection, r.Env.Conversation.ID, mySeq, before, historyPage)
+		if err != nil {
+			return err
+		}
+		n := 0
+		for rows.Next() && !past.full {
+			var t Turn
+			var parts []byte
+			if err := rows.Scan(&t.seq, &t.Role, &t.Author, &t.Text, &t.At, &parts); err != nil {
+				rows.Close()
+				return err
+			}
+			if t.Role == "user" {
+				t.Links, t.Quote = partLinks(parts), partQuote(parts)
+			} else if wasUnsaved(parts) {
+				t.Text += unsavedNote
+			}
+			before = t.seq
+			n++
+			past.add(t)
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if past.full || n < historyPage {
+			return nil
+		}
+	}
 }
 
 // unsavedNote stands in the history after an answer whose changes were dropped: its words say they were made.

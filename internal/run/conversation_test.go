@@ -237,3 +237,56 @@ func TestConversationHidesKeys(t *testing.T) {
 		t.Fatalf("kept: %q %q", stored, env)
 	}
 }
+
+// The model reads the whole conversation while it fits, not a number of messages; what does not fit is said, and a strict
+// input schema of a package takes the input all the same. A huge message does not push the others out.
+func TestConversationHistoryBudget(t *testing.T) {
+	pool := newDB(t)
+	scn := talk
+	scn.InputSchema = json.RawMessage(`{"type":"object","required":["message"],"additionalProperties":false,
+		"properties":{"conversation":{"type":"string"},"message":{"type":"object"},"history":{"type":"array"}}}`)
+	applyPackage(t, pool, "1.0.0", run.Package{
+		Scenarios:   map[string]run.Scenario{"talk": scn},
+		Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"talk"}, Status: run.ConnActive}},
+	})
+	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	ctx := tenant.Background()
+	calls := 0
+	say := func(conv, id string) (in run.MessageInput) {
+		t.Helper()
+		r, _, err := eng.Accept(ctx, "alert-triage", "talk", message(conv, id, "alice", "now"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if status := waitDone(t, pool, r); status != run.StatusOK {
+			t.Fatalf("%s: status %s", conv, status)
+		}
+		if err := json.Unmarshal(model.InputAt(calls), &in); err != nil {
+			t.Fatal(err)
+		}
+		calls++
+		return in
+	}
+	past := func(conv, text string, n int) {
+		t.Helper()
+		if _, err := pool.Exec(ctx, `INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, run_id, message_id)
+			SELECT 'alert-triage', 'sre', $1, CASE WHEN n % 2 = 1 THEN 'user' ELSE 'agent' END, 'alice', n || ' ' || $2, NULL, '' FROM generate_series(1, $3::int) n`, conv, text, n); err != nil {
+			t.Fatal(err)
+		}
+	}
+	past("long", "a short message", 130)
+	if in := say("long", "l1"); len(in.History) != 130 || in.Earlier != nil || !strings.HasPrefix(in.History[0].Text, "1 ") || !strings.HasPrefix(in.History[129].Text, "130 ") {
+		t.Fatalf("130 short messages: %d turns, earlier %+v", len(in.History), in.Earlier)
+	}
+	past("endless", strings.Repeat("word ", 400), 130)
+	if in := say("endless", "e1"); in.Earlier == nil || !in.Earlier.Missing || len(in.History) < 20 || len(in.History) > 40 || !strings.HasPrefix(in.History[len(in.History)-1].Text, "130 ") {
+		t.Fatalf("a talk over the budget: %d turns, earlier %+v", len(in.History), in.Earlier)
+	}
+	past("pasted", "the name is Ann", 3)
+	past("pasted", strings.Repeat("log line 17; ", 30_000), 1)
+	past("pasted", "and then", 1)
+	if in := say("pasted", "p1"); len(in.History) != 5 || in.History[0].Text != "1 the name is Ann" || !strings.Contains(in.History[3].Text, "are left out here") || in.Earlier != nil {
+		t.Fatalf("a talk with a huge message: %d turns, earlier %+v", len(in.History), in.Earlier)
+	}
+}

@@ -90,7 +90,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	opts EvalOptions) (res EvalResult, err error) {
 	objectSchema := opts.ObjectSchema
 	if len(scn.InputSchema) > 0 {
-		if problems := schema.Check(scn.InputSchema, input); len(problems) > 0 {
+		if problems := schema.Check(scn.InputSchema, SchemaInput(scn.InputSchema, input)); len(problems) > 0 {
 			res.Problem = "input does not match input_schema: " + strings.Join(problems, "; ")
 			return res, nil
 		}
@@ -167,7 +167,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	if err != nil {
 		return res, err
 	}
-	req.Instructions = ask.instructions(outcomeInstructions(scn, prompt))
+	req.Instructions = withEarlier(ask.instructions(outcomeInstructions(scn, prompt)), input)
 	defer func() { res.Called = called.names() }()
 	for res.Attempts < maxAnswers {
 		res.Attempts++

@@ -279,7 +279,7 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 			c.Catalog = string(b)
 		}
 		if len(c.Input) > 0 && len(inputSchema) > 0 {
-			for _, p := range schema.Check(inputSchema, c.Input) {
+			for _, p := range schema.Check(inputSchema, run.SchemaInput(inputSchema, c.Input)) {
 				ps.add(file, "input does not match input_schema: %s", p)
 			}
 		}

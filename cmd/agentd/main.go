@@ -348,7 +348,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		readsLinks := func(agent string) bool { return live.Snapshot().ReadsLinks(agent, builder) }
 		pub := publisher(pool, points, drv, live, vault, scriptRules, scriptSvc)
 		pub.ReadsLinks = readsLinks
-		eng, err := run.New(pool, drv, run.Config{ID: id, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		windows, err := config.ModelWindows()
+		if err != nil {
+			return err
+		}
+		eng, err := run.New(pool, drv, run.Config{ID: id, ModelWindows: windows, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {

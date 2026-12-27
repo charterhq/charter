@@ -49,6 +49,11 @@ The core keeps the conversation in `conversation_messages` and answers its messa
 {"conversation": "...", "message": {"author": "...", "text": "..."}, "history": [{"role": "user|agent", "author": "...", "text": "...", "at": "..."}]}
 ```
 
+The history is the whole conversation while it fits: a third of the context window of the model, at most 40,000 tokens. Name the window in [`CHARTER_MODEL_WINDOWS`](/model-provider/), without it the limit is 16,000 tokens. The core estimates tokens by the text.
+
+- When the conversation is longer, the oldest messages are left out. The input then has `"earlier": {"missing": true}`, and the core tells the model not to guess what was said there. Your `input_schema` need not name this field.
+- A very long message does not push the others out: its beginning and end stay, with a note of how much is left out.
+
 ## In the UI
 
 A person sees the agent in the chat when it is [open to them](/manage-agents/#open-an-agent-to-colleagues) and one of its connections with a source `receiver: web` was turned live at least once. The agent needs no channel.

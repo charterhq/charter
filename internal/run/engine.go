@@ -43,7 +43,10 @@ type Config struct {
 	// SourcesMaxBytes bounds the text of what the model read in one run that the core keeps for the
 	// checks of the result and a new attempt; 0 means DefaultSourcesMaxBytes.
 	SourcesMaxBytes int
-	ShipInterval    time.Duration
+	// ModelWindows is how many tokens the model of a class takes at once ("*" – of every other class): the history of a
+	// conversation is cut by it. A class not named gets a careful guess.
+	ModelWindows map[string]int
+	ShipInterval time.Duration
 	// RescueAfter returns jobs of a crashed process to the queue.
 	RescueAfter time.Duration
 	Logger      *slog.Logger
@@ -135,6 +138,7 @@ type Engine struct {
 
 	mask       *secret.Set
 	sourcesMax int
+	windows    map[string]int
 	pkgs       Packages
 	publicURL  string
 	trials     Trials
@@ -214,7 +218,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
 		metrics: cfg.Metrics, rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
-		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, windows: cfg.ModelWindows, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes
 	}

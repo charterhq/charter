@@ -351,6 +351,28 @@ func modelDriver(mask func(string) string, workers int) (driver.ModelStep, error
 		Params: params, Prices: prices, Mask: mask, IdleTimeout: idle, Parallel: workers}), nil
 }
 
+// leastWindow is the smallest context window CHARTER_MODEL_WINDOWS takes: a smaller number is a mistake, thousands left out.
+const leastWindow = 4000
+
+// ModelWindows reads CHARTER_MODEL_WINDOWS: the context window of the model of each class, in tokens; "*" is for the classes it
+// does not name.
+func ModelWindows() (map[string]int, error) {
+	v := strings.TrimSpace(Env("CHARTER_MODEL_WINDOWS"))
+	if v == "" {
+		return nil, nil
+	}
+	var m map[string]int
+	if err := json.Unmarshal([]byte(v), &m); err != nil {
+		return nil, fmt.Errorf("CHARTER_MODEL_WINDOWS must be a JSON map of class to tokens: %w", err)
+	}
+	for c, n := range m {
+		if n < leastWindow {
+			return nil, fmt.Errorf("CHARTER_MODEL_WINDOWS: the window of %q is %d tokens, at least %d expected", c, n, leastWindow)
+		}
+	}
+	return m, nil
+}
+
 // ModelClasses lists the model classes the installation maps (CHARTER_MODEL_CLASSES) and whether a
 // default model serves every other class (CHARTER_MODEL). Only names: never the models behind them.
 func ModelClasses() (classes []string, any bool) {
