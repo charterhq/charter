@@ -11,7 +11,7 @@ import (
 const draftsStep = `CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS drafts_step_idx ON drafts (run_id, step) WHERE step IS NOT NULL`
 
 // ChangeSteps is the last migration a core has to know to carry out a list of several changes.
-const ChangeSteps = 93
+const ChangeSteps = 91
 
 var changeStepsIndex = goose.NewGoMigration(ChangeSteps,
 	&goose.GoFunc{RunDB: func(ctx context.Context, db *sql.DB) error {
