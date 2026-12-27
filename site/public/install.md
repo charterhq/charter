@@ -50,8 +50,6 @@ Then, in that folder:
 docker compose up -d
 ```
 
-On a Linux where the installer has just installed Docker it answers `permission denied`: run it, and every other `docker` command here, with `sudo`.
-
 If the installer said that it uses `sudo` for Docker, write `sudo docker compose` here and below. Charter is ready when http://127.0.0.1:8080/readyz answers 200, usually within a minute.
 
 ## 4. Hand it over
