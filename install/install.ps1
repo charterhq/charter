@@ -92,6 +92,10 @@ function Set-EnvValue([string]$Key, [string]$Value) {
   Write-EnvFile $lines
 }
 
+function Remove-EnvValue([string]$Key) {
+  Write-EnvFile @([IO.File]::ReadAllLines($EnvFile) | Where-Object { -not $_.StartsWith("$Key=") })
+}
+
 function Test-Machine {
   Step 'Checking this machine'
   $arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
@@ -273,6 +277,8 @@ function Initialize-Folder {
     }
     Set-EnvValue 'CHARTER_PORT' "$Port"
   }
+  # Where Charter is on this machine: it names the folder in the command that upgrades it.
+  if ($Dir.Contains("'")) { Remove-EnvValue 'CHARTER_FOLDER' } else { Set-EnvValue 'CHARTER_FOLDER' "'$Dir'" }
   Move-Item -Force "$target.new" $target
 }
 

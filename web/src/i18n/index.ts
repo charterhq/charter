@@ -68,6 +68,9 @@ export const formatTime = (iso: string) => new Date(iso).toLocaleTimeString(loca
 export const formatDateTime = (iso: string) =>
   new Date(iso).toLocaleString(locale(), { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 
+// A day, when the hour does not matter.
+export const formatDay = (iso: string) => new Date(iso).toLocaleDateString(locale(), { day: "numeric", month: "short" });
+
 // plural picks a form by the language's rules: one/few/many in Russian, one/other in English.
 export function plural(n: number, forms: Partial<Record<Intl.LDMLPluralRule, string>> & { other: string }) {
   return forms[new Intl.PluralRules(locale()).select(n)] ?? forms.other;

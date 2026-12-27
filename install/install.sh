@@ -221,6 +221,12 @@ keep() {
   mv "$DIR/.env.new" "$DIR/.env"
 }
 
+# Removes KEY from .env.
+drop() {
+  (umask 077; KEEP_KEY=$1 awk 'index($0, ENVIRON["KEEP_KEY"] "=") != 1' "$DIR/.env" >"$DIR/.env.new")
+  mv "$DIR/.env.new" "$DIR/.env"
+}
+
 # A stack of the same project started from another folder would be replaced, and its data with it.
 check_other_stack() {
   here=$(cd "$DIR" 2>/dev/null && pwd -P || printf '%s' "$DIR")
@@ -282,6 +288,12 @@ ENV
     [ "$(value CHARTER_PUBLIC_URL)" != "http://127.0.0.1:$(value CHARTER_PORT)/" ] || keep CHARTER_PUBLIC_URL "http://127.0.0.1:$PORT/"
     keep CHARTER_PORT "$PORT"
   fi
+  # where Charter is on this machine: it names the folder in the command that upgrades it
+  folder=$(cd "$DIR" && pwd -P)
+  case "$folder" in
+    *"'"*) drop CHARTER_FOLDER ;;
+    *) keep CHARTER_FOLDER "'$folder'" ;;
+  esac
   mv "$target.new" "$target"
 }
 

@@ -5,6 +5,14 @@ description: Replace the core while agents work, give it time to finish, and go 
 
 You can replace a core at any time, with agents at work. With a proxy in front the UI stays up; without one it is away for a few seconds.
 
+## A new release
+
+The core asks GitHub which releases of Charter are out, about every 45 minutes. When there is a newer one, people with the platform role see a dot on their avatar, red for a security fix. **About Charter** in the same menu lists the releases you missed, marks security fixes and breaking changes, and shows how to update. Nobody else sees any of it.
+
+The request says nothing about your installation, not even its version. GitHub sees the address it comes from, like with any request. A proxy in `HTTPS_PROXY` is used. To turn the check off, set `CHARTER_RELEASE_CHECK=off` and restart the core.
+
+A release appears once its images are ready, which takes some time after it is announced.
+
 ## After the installer
 
 Run the [installer](/#quick-start) again. It downloads the latest release, keeps the data and the settings and restarts the core, [without a proxy](#without-a-proxy). For a set version:

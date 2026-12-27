@@ -44,6 +44,8 @@ var routeTable = map[string]routeClass{
 	"GET /v1/entitlements":                    classOwn,
 	"GET /v1/organization":                    classOwn,
 	"GET /v1/status":                          classOperator,
+	"GET /v1/operator/update":                 classOperator,
+	"POST /v1/operator/update/check":          classOperator,
 	"GET /v1/accounts":                        classOperator,
 	"PUT /v1/accounts/{id}/platform":          classOperator,
 	"DELETE /v1/accounts/{id}/platform":       classOperator,

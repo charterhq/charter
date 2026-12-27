@@ -36,6 +36,7 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | `CHARTER_MIGRATE_DATABASE_URL` | none | the owner of the schema, for migrations: [Two roles](#two-roles-in-the-database) |
 | `CHARTER_PUBLIC_URL` | none | where the browser reaches the core: [Log in](/login/) |
 | `CHARTER_LEARN_MEDIA` | `https://media.charterhq.io/learn` | where browsers take the films of the lessons from: an address or a path on the host of the core. `off` leaves the lessons as texts, and browsers ask no other host for them |
+| `CHARTER_RELEASE_CHECK` | `on` | whether the core asks GitHub which releases are out: [A new release](/updates/#a-new-release). `off` – it does not |
 | `CHARTER_API_TOKENS` | none | `name:token` pairs, separated by commas or lines. A token has at least 16 characters |
 | `CHARTER_STEP_TIMEOUT` | `10m` | how long one step of a run may take, `1m` to `2h` |
 | `CHARTER_METRICS_LISTEN` | none | the address of the numbers for [monitoring](/monitoring/), for example `:9090` |

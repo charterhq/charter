@@ -25,6 +25,7 @@ install --dir "$dir" --port "$port" --hide-token || fail "a new install"
 says "No model yet"
 ! grep -qF "$(sed -n 's/^CHARTER_API_TOKENS=admin://p' "$dir/.env")" "$work/log" || fail "the token is shown in spite of --hide-token"
 [[ -n "$(find "$dir/.env" -perm 600)" ]] || fail ".env is readable by others"
+[[ "$(grep '^CHARTER_FOLDER=' "$dir/.env")" == "CHARTER_FOLDER='$(cd "$dir" && pwd -P)'" ]] || fail "the folder in .env: $(grep CHARTER_FOLDER "$dir/.env")"
 status | jq -e '.tenancy.rls == "on" and .drivers.model.configured == false' >/dev/null || fail "the new install: $(status)"
 before=$(secrets)
 
@@ -34,8 +35,9 @@ says "Sign in as before"
 [[ "$(secrets)" == "$before" ]] || fail "the second run changed the secrets"
 status | jq -e '.drivers.model.configured' >/dev/null || fail "no model after the second run"
 inside=$(docker inspect charter-agentd-1 | jq -r '.[0].Config.Env[]')
+[[ "$(grep -c '^CHARTER_FOLDER=' "$dir/.env")" == 1 ]] || fail "the second run wrote the folder again"
 # shellcheck disable=SC2016
-for want in 'CHARTER_MODEL_KEY=a$b$HOME c' 'CHARTER_MODEL_URL=http://host.docker.internal:9/v1'; do
+for want in "CHARTER_FOLDER=$(cd "$dir" && pwd -P)" 'CHARTER_MODEL_KEY=a$b$HOME c' 'CHARTER_MODEL_URL=http://host.docker.internal:9/v1'; do
   grep -qxF -- "$want" <<<"$inside" || fail "the core did not get $want"
 done
 

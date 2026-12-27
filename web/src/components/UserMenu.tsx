@@ -1,10 +1,11 @@
 import { BookOpen, Bug, Command, Info, LogOut, MessagesSquare, Settings } from "lucide-react";
-import { lazy, Suspense, useRef } from "react";
+import { lazy, Suspense, useEffect, useRef } from "react";
 import { DropdownMenu, type DropdownItem } from "./arc/dropdown-menu/dropdown-menu";
 import { useT } from "@/i18n";
 import { closeAbout, LINKS, openAbout, openLink, useAboutOpen } from "@/lib/about";
 import { logout } from "@/lib/api";
 import { openSettings } from "@/lib/nav";
+import { useUpdate, watchUpdate } from "@/lib/releases";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -40,6 +41,14 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
   const about = useAboutOpen();
   const button = useRef<HTMLButtonElement>(null);
   const extra = props.extra ?? [];
+  // only the platform may ask which releases are out; the answer goes with the session
+  const { platform, status } = useDraft();
+  const asks = !!platform && status !== "login";
+  useEffect(() => (asks ? watchUpdate() : undefined), [asks]);
+  const update = useUpdate();
+  const newer = asks ? update?.releases[0]?.version : undefined;
+  const urgent = update?.level === "security";
+  const label = newer ? `${t.user.menu(user.login)}. ${urgent ? t.about.update.outSecurity(newer) : t.about.update.out(newer)}` : t.user.menu(user.login);
 
   const items: DropdownItem[] = [
     ...extra,
@@ -60,7 +69,7 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
     { key: "docs", label: t.about.docs, icon: <BookOpen size={15} />, separatorBefore: true, onSelect: () => openLink(LINKS.docs) },
     { key: "community", label: t.about.community, icon: <MessagesSquare size={15} />, hint: "Discord", onSelect: () => openLink(LINKS.community) },
     { key: "issue", label: t.about.report, icon: <Bug size={15} />, hint: "GitHub", onSelect: () => openLink(LINKS.issues) },
-    { key: "about", label: t.about.title, icon: <Info size={15} />, onSelect: openAbout },
+    { key: "about", label: t.about.title, icon: <Info size={15} />, hint: newer, onSelect: openAbout },
     { key: "logout", label: t.user.signOut, icon: <LogOut size={15} />, separatorBefore: true, onSelect: () => void logout() },
   ];
 
@@ -81,8 +90,9 @@ export function UserMenu(props: Prefs & { onPalette: () => void; extra?: Dropdow
           </div>
         }
         trigger={
-          <button ref={button} type="button" aria-label={t.user.menu(user.login)} className="grid size-8 shrink-0 place-items-center rounded-full">
+          <button ref={button} type="button" aria-label={label} title={newer && label} className="relative grid size-8 shrink-0 place-items-center rounded-full">
             <Avatar />
+            {newer && <span aria-hidden className={cn("absolute right-0 top-0 size-2 rounded-full ring-2 ring-card", urgent ? "bg-destructive" : "bg-info")} />}
           </button>
         }
       />

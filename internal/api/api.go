@@ -20,6 +20,7 @@ import (
 	"github.com/charterhq/charter/internal/outage"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/releases"
 	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/scripts"
@@ -101,6 +102,10 @@ type Server struct {
 	PublicURL string
 	// LearnMedia is where the films of the lessons are (CHARTER_LEARN_MEDIA); empty – they are off.
 	LearnMedia string
+	// Releases knows which releases are newer than this core; nil – nobody asks. Folder is where the installer put
+	// Charter on its host (CHARTER_FOLDER); "" – it was installed another way.
+	Releases *releases.Checker
+	Folder   string
 	// Heartbeat is how often a stream of an object pings and checks again that its caller sees the
 	// object; zero – 15s.
 	Heartbeat time.Duration
@@ -344,6 +349,8 @@ func (s *Server) Handler() http.Handler {
 			r.With(installation).Put("/v1/secrets/{name}/value", s.putSecretValue)
 			r.With(installation).Delete("/v1/secrets/{name}/value", s.deleteSecretValue)
 			r.With(installation).Post("/v1/secrets/rekey", s.rekeySecrets)
+			r.With(installation).Get("/v1/operator/update", s.getUpdate)
+			r.With(installation).Post("/v1/operator/update/check", s.checkUpdate)
 			r.With(installation).Get("/v1/accounts", s.listAccounts)
 			r.With(installation).Put("/v1/accounts/{id}/platform", s.platformRole(true))
 			r.With(installation).Delete("/v1/accounts/{id}/platform", s.platformRole(false))

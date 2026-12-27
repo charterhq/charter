@@ -30,6 +30,20 @@ func TestLegacyToolSettings(t *testing.T) {
 	}
 }
 
+// TestReleaseCheckTypo: a setting the core does not understand stops it before it takes any work.
+func TestReleaseCheckTypo(t *testing.T) {
+	pool := testdb.New(t)
+	t.Setenv("CHARTER_DATABASE_URL", pool.Config().ConnString())
+	t.Setenv("CHARTER_LISTEN", "127.0.0.1:0")
+	t.Setenv("CHARTER_API_TOKENS", "ops:a-token-of-the-test")
+	t.Setenv("CHARTER_RELEASE_CHECK", "no")
+	var said bytes.Buffer
+	err := runMain(slog.New(slog.NewTextHandler(&said, nil)), secret.NewSet(nil), []string{"serve"})
+	if err == nil || !strings.Contains(err.Error(), "CHARTER_RELEASE_CHECK") {
+		t.Fatalf("%v\n%s", err, said.String())
+	}
+}
+
 // Story 2.5: the job of a rollout applies the file before the replicas start; --only-if-empty skips a
 // registry that has one; a stale file with --expect is refused.
 func TestIntegrationsApplyCommand(t *testing.T) {

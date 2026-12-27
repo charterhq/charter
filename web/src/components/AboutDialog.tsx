@@ -2,6 +2,7 @@ import { ArrowUpRight } from "lucide-react";
 import { Dialog, DialogContent } from "./arc/dialog/dialog";
 import { CopyButton } from "./blocks/CopyButton";
 import { Boat } from "./Mascot";
+import { UpdateInfo } from "./UpdateInfo";
 import { useT } from "@/i18n";
 import { LINKS, releaseNotes } from "@/lib/about";
 import { useDraft } from "@/lib/store";
@@ -9,7 +10,7 @@ import { useDraft } from "@/lib/store";
 // What this installation runs and where Charter lives. It loads on first open.
 export default function AboutDialog(props: { open: boolean; onClose: () => void; returnFocus: React.RefObject<HTMLButtonElement | null> }) {
   const t = useT();
-  const version = useDraft().version ?? "";
+  const { version = "", platform } = useDraft();
   const links = [
     { label: t.about.whatsNew, href: releaseNotes(version) },
     { label: t.about.source, href: LINKS.source },
@@ -41,6 +42,7 @@ export default function AboutDialog(props: { open: boolean; onClose: () => void;
             )}
           </div>
         </div>
+        {platform && <UpdateInfo />}
         <ul className="mt-5 divide-y border-t">
           {links.map((l) => (
             <li key={l.label}>

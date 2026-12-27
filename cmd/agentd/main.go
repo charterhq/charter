@@ -35,6 +35,7 @@ import (
 	"github.com/charterhq/charter/internal/metrics"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/releases"
 	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/scripts"
@@ -281,6 +282,10 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		askReleases, err := config.ReleaseCheck()
+		if err != nil {
+			return err
+		}
 		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners }, private)
 		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync, PrivateAddresses: private}
 		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log,
@@ -435,6 +440,8 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			Version: version, Status: func() driver.Status { return driver.StatusOf(drv) }, RetentionDays: retention, Log: log}
 		apiSrv.Accesses = &accesses.Service{Pool: pool, Values: values, Live: live.Snapshot, Sync: live.Sync, CheckTimeout: accessCheckTimeout()}
 		apiSrv.Systems = systems
+		apiSrv.Releases, apiSrv.Folder = releases.New(version, askReleases, log), config.Folder()
+		go apiSrv.Releases.Run(ctx)
 		if agent, conn, err := config.Builder(); err != nil {
 			return err
 		} else if agent != "" {

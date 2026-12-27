@@ -21,6 +21,7 @@ var routeAudit = map[string]any{
 	"PUT /v1/tokens/{name}/agents/{agent}":    audit.TokenAgents,
 	"DELETE /v1/tokens/{name}/agents/{agent}": audit.TokenAgents,
 
+	"POST /v1/operator/update/check":            "changes nothing: asks which releases are out",
 	"POST /v1/operator/organizations":           audit.OrganizationCreate,
 	"PUT /v1/operator/organizations/{id}/state": audit.OrganizationState,
 	"PUT /v1/organization/state":                audit.OrganizationState,
