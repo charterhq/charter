@@ -3,6 +3,7 @@ package pkg
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -184,7 +185,13 @@ func rail(s run.Scenario) []RailStep {
 	if s.Checks != nil {
 		out = append(out, RailStep{Step: string(run.Checking), By: "core", Checks: true})
 	}
-	if a := s.Approval; a != nil {
+	steps, a := s.Changes(), s.Approval
+	if a == nil && slices.ContainsFunc(steps, func(c run.ActionStep) bool { return c.Ask }) {
+		if a = s.Asking(); a == nil {
+			a = &run.Approval{}
+		}
+	}
+	person := func() {
 		approvers := a.Approvers
 		if len(approvers) == 0 {
 			approvers = []string{"owner"}
@@ -195,8 +202,19 @@ func rail(s run.Scenario) []RailStep {
 		}
 		out = append(out, st)
 	}
-	if s.Action != "" && s.Autonomy == "act" {
-		out = append(out, RailStep{Step: string(run.Executing), By: "core", Function: s.Action, Builtin: strings.HasPrefix(s.Action, "@")})
+	if len(steps) == 0 && a != nil {
+		person()
+	}
+	if strings.HasPrefix(s.Action, "@") && len(steps) == 0 && s.Autonomy == "act" {
+		out = append(out, RailStep{Step: string(run.Executing), By: "core", Function: s.Action, Builtin: true})
+	}
+	asked := false
+	for _, c := range steps {
+		if c.Ask && !asked { // one question for it and everything after it
+			asked = true
+			person()
+		}
+		out = append(out, RailStep{Step: string(run.Executing), By: "core", Function: c.Function})
 	}
 	if s.Transition == nil {
 		out = append(out, RailStep{Step: string(run.Responding), By: "core", Reply: true})

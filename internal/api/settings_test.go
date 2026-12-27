@@ -348,7 +348,7 @@ func TestSettingsOfGit(t *testing.T) {
 func TestSettingsNeeds(t *testing.T) {
 	acts := func(p, c string) string {
 		if strings.HasSuffix(p, "scenario.yml") {
-			c = strings.Replace(c, "autonomy: advise", "autonomy: act\n  action: tracker.assign", 1)
+			c = strings.Replace(c, "autonomy: advise", "autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.assign, confirm: none}]", 1)
 		}
 		if p == "agent.yml" {
 			c = strings.Replace(c, "tools: []", "tools:\n    - {ref: tracker, functions: [assign]}", 1)

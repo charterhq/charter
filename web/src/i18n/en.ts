@@ -1146,7 +1146,6 @@ export const en = {
     openDraft: "Open the draft",
     when: "When the agent does it",
     whenHint: "In one sentence, for example: when exactly one person fits",
-    replaces: (what: string) => `A scenario makes one change: this one takes the place of ${what}.`,
     stopped: (why: string) => `The system is stopped here${why ? `: ${why}` : ""}. The agent reads and changes nothing there until it is started again.`,
     waits: "What you allowed anew works with the new version of the agent. The one before keeps to what it had, and what you took back it does no more.",
     unused: "The new version of the agent does not use this system, but the key is still with it.",

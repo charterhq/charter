@@ -205,6 +205,10 @@ func loadLooseScenarios(fsys fs.FS, ps *Problems) {
 func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *Problems) *Scenario {
 	dir := "scenarios/" + name
 	file := dir + "/scenario.yml"
+	if now := oldAction(fsys, file); now != "" {
+		ps.add(file, "spec.action, action_input, action_render, action_outcome and approval.required are a list now, spec.actions: %s", now)
+		return nil
+	}
 	var s Scenario
 	if !readDoc(fsys, file, "Scenario", &s, ps) {
 		return nil
@@ -278,31 +282,7 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 			ps.add(file, "function %q of tool %q is not allowed in agent.yml", fn, ref)
 		}
 	}
-	switch {
-	case sp.Autonomy == "act" && sp.Action == "":
-		ps.add(file, "autonomy act needs spec.action: the tool function that performs the action")
-	case sp.Autonomy != "act" && sp.Action != "":
-		ps.add(file, "spec.action is only meaningful for autonomy act")
-	case strings.HasPrefix(sp.Action, ScriptRef+"."):
-		ps.add(file, "action %q: a package script only reads, it is no action", sp.Action)
-	case sp.Action != "" && agentTools != nil:
-		ref, fn, _ := strings.Cut(sp.Action, ".")
-		if fns, ok := agentTools[ref]; !ok {
-			ps.add(file, "action %q: tool %q is not declared in agent.yml spec.tools", sp.Action, ref)
-		} else if len(fns) > 0 && !slices.Contains(fns, fn) {
-			ps.add(file, "action %q: function %q of tool %q is not allowed in agent.yml", sp.Action, fn, ref)
-		}
-	}
-	if sp.ActionInput != "" {
-		if sp.Action == "" {
-			ps.add(file, "action_input is only meaningful with spec.action")
-		} else if !schemaHasProperty(s.OutputSchema, sp.ActionInput) {
-			ps.add(file, "action_input %q is not a property of the output schema", sp.ActionInput)
-		}
-	}
-	if sp.Approval != nil && sp.Approval.Required && sp.Autonomy != "act" {
-		ps.add(file, "approval is only meaningful for autonomy act")
-	}
+	checkActions(file, &s, agentTools, ps)
 
 	s.Cases = loadCases(fsys, path.Join(dir, sp.Eval), s.InputSchema, sp.Params, ps)
 	if len(s.Cases) == 0 {
@@ -404,7 +384,7 @@ func checkObjectScenarios(fsys fs.FS, p *Package, ps *Problems) {
 				t := p.Scenarios[to]
 				if t == nil || !slices.ContainsFunc(t.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }) {
 					ps.add(file, "spec.starts: %q is not a scenario of this agent with a trigger of type object", to)
-				} else if t.Spec.Action != "" {
+				} else if len(t.Spec.Actions) > 0 {
 					ps.add(file, "spec.starts: %q has an action: people start it", to)
 				}
 			}
@@ -571,7 +551,7 @@ func checkPrepare(fsys fs.FS, p *Package, tr Transition, at string, ps *Problems
 		switch {
 		case s == nil || s.Spec.Object == nil || !slices.ContainsFunc(s.Spec.Triggers, func(t Trigger) bool { return t.Type == "object" }):
 			ps.add("agent.yml", "%s: prepare: %q is not a scenario of this agent with a trigger of type object", at, st.Scenario)
-		case s.Spec.Action != "":
+		case len(s.Spec.Actions) > 0:
 			ps.add("agent.yml", "%s: prepare: %q has an action: people start it", at, st.Scenario)
 		case seen[st.Scenario]:
 			ps.add("agent.yml", "%s: prepare: %q is there twice", at, st.Scenario)
@@ -860,23 +840,7 @@ func loadChecks(fsys fs.FS, dir string, s *Scenario, ps *Problems) {
 			}
 		}
 	}
-	seen := map[string]bool{}
-	for _, a := range s.Spec.ActionRender {
-		if seen[a.Field] {
-			ps.add(file, "action_render: field %s is drawn twice", a.Field)
-			continue
-		}
-		seen[a.Field] = true
-		if text, ok := read(a.Template, "action_render "+a.Field); ok {
-			if s.ActionTexts == nil {
-				s.ActionTexts = map[string]string{}
-			}
-			s.ActionTexts[a.Field] = text
-		}
-	}
-	if len(s.Spec.ActionRender) > 0 && s.Spec.Action == "" {
-		ps.add(file, "action_render draws fields of an action, the scenario has none")
-	}
+	loadActionTexts(file, s, read, ps)
 }
 
 // schemaHasItemField says whether the schema has a top-level array field whose items have the field.

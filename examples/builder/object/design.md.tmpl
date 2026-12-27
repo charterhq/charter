@@ -29,7 +29,7 @@
 
 # Actions #@actions
 {{- range .state.actions}}
-- {{.what}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}
+- {{.what}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}{{if .important}}; nothing goes on without it{{end}}{{with .after}}; only after: {{range $i, $x := .}}{{if $i}}, {{end}}{{$x}}{{end}}{{end}}
 {{- else}}
 # ← no actions yet
 {{- end}}

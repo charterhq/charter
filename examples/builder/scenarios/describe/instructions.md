@@ -80,37 +80,47 @@ spec:
   output_schema: output.schema.json
   instructions: instructions.md
   autonomy: <advise when the agent only answers; act when it performs an action>
-  action: <tool.function>    # only with act
-  action_input: <output field with the action arguments>   # only with act
-  approval: {required: true, timeout: 4h, on_timeout: cancel}   # every action with approval "approval"
+  actions:                   # only with act: the changes a run makes, in their order
+    - id: <short id in Latin letters>
+      title: <what it does, for people, one short line without names of functions>
+      function: <tool.function>
+      input: <output field with its arguments>
+      confirm: <none | person>   # person – a person agrees before it goes
+      important: true        # only when nothing after it makes sense without it
+      after: [<id>, ...]     # only when it makes no sense without these earlier steps
+  approval: {timeout: 4h}    # only when a step has confirm: person
   response: {template: response.md.tmpl}
   idempotency: {key: [<input id field>, scenario, input.hash], on_repeat: skip}
   on_failure: requester
   eval: eval/
 ```
 
-The trigger type follows `inputs[].launch` and `trigger`: an event a system sends – `event`; a timetable – `schedule` with `schedule: "<cron>"` on the trigger; a person writes – `message`; another system calls and waits – `call`. A design with level "agent with tools" and tools is level 3. Level 1 never has tools. An action that runs on its own (`approval: "self"`, reversible, cheap) is a tool function the model calls during the run: keep its function in `tools` and say in `instructions.md` when to call it; only the action that waits for a person becomes `spec.action`. A system of the catalog ("Systems an agent can be connected to") is stricter: a function that changes it is always `spec.action`, also when it goes on its own – then `autonomy: act` and no `approval` – and never among `tools` of the scenario, where only its functions that read are. The object of `action_input` has exactly the arguments the catalog names for the function.
+The trigger type follows `inputs[].launch` and `trigger`: an event a system sends – `event`; a timetable – `schedule` with `schedule: "<cron>"` on the trigger; a person writes – `message`; another system calls and waits – `call`. A design with level "agent with tools" and tools is level 3. Level 1 never has tools. An action that runs on its own (`approval: "self"`, reversible, cheap) is a tool function the model calls during the run: keep its function in `tools` and say in `instructions.md` when to call it; only an action that waits for a person becomes a step of `spec.actions`. A system of the catalog ("Systems an agent can be connected to") is stricter: a function that changes it is always a step of `spec.actions`, also when it goes on its own – then with `confirm: none` – and never among `tools` of the scenario, where only its functions that read are. The object named by `input` of a step has exactly the arguments the catalog names for its function.
 
-Actions: only one action per scenario can be performed by Charter. The function of `spec.action` (`tool.function`) must also be listed in `functions` of that tool in `agent.yml` – otherwise the package does not load. Take the action from `actions` that changes a system; if it waits for a person (`approval: "approval"`), give the scenario `approval`. An action with `approval: "never"` is not in the package at all – write it into `not_duties`. Several actions – keep the main one and say in `reply` what you left out.
+Actions: Charter makes the steps of `spec.actions` one by one in their order; the model only gives what goes into each. Every action of `actions` that changes a system is a step, none is left out, in the order the design has them. `approval: "approval"` is `confirm: person`, `"self"` is `confirm: none`; one with `approval: "never"` is not in the package at all – write it into `not_duties`. The function of a step must also be listed in `functions` of its tool in `agent.yml` – otherwise the package does not load. Each step has a field of its own in the output, named by its `input`.
 
-First find the function of an action: its own `tool`, or, when that is empty, a function of `tools` that does it (`set_field` sets a field). An action with a function there is written as above, with its approval, also when `gaps` says the tool is not connected yet. Only an action with neither cannot be performed in this installation. Never invent a tool for it. When no action has a tool, the scenario only answers: `autonomy: advise`, no `action`, no `action_input`, no `approval`, `tools: []` and level 1. The answer then carries what the agent would do – the values as fields of `output.schema.json` (whom it would assign, the text of the comment) and `response.md.tmpl` shows them as a proposal to a person. Do not write such an action into `duties` as done: "proposes X; a person does it until the tool is there". Say in `reply` which tools are missing.
+When a step asks a person, it and every step after it wait for that one answer, the ones with `confirm: none` too. Keep the order of the design all the same: the person chose it.
+
+A failed step keeps back no other. Write `important: true` only for an action with `important` in the design, and `after` only for one with `after` there, with the ids of those steps. Do not add them on your own: say in `reply` when you think one is missing.
+
+First find the function of an action: its own `tool`, or, when that is empty, a function of `tools` that does it (`set_field` sets a field). An action with a function there is written as above, also when `gaps` says the tool is not connected yet. Only an action with neither cannot be performed in this installation. Never invent a tool for it. When no action has a tool, the scenario only answers: `autonomy: advise`, no `actions`, no `approval`, `tools: []` and level 1. The answer then carries what the agent would do – the values as fields of `output.schema.json` (whom it would assign, the text of the comment) and `response.md.tmpl` shows them as a proposal to a person. Do not write such an action into `duties` as done: "proposes X; a person does it until the tool is there". Say in `reply` which tools are missing.
 
 Data without a way in – what no tool reads and the trigger does not bring – is never a field of `input.schema.json`: nobody would fill it, an event brings only what its system sends. A text that changes rarely (a list of people and skills, rules, a price list) is knowledge: the file `knowledge/<name>.md`, named in `agent.yml`. The builder puts that file from the words of the person; you do not have its text, so do not write it. When `package` has files under `knowledge/`, keep them and their lines in `agent.yml` and say in `instructions.md` when to look there. Without the file say in `instructions.md` that without these data the answer is the outcome of kind "unknown" and names what is missing.
 
 Systems connected by an integration: `integration` holds the files the integration step wrote (`integrations/<name>/integration.yml` and `scripts/<function>.py`); Charter publishes them with the package and adds their functions to it. Do not copy or rewrite them, do not list them in `agent.yml`, and write no file with their paths. Give a scenario that reads the system its functions in `tools` as `script.<function>` (the names under `functions:` of `integration.yml`), and say in `instructions.md` when to call each. A scenario with them is level 2 or 3.
 
-A system by requests: `integration` may hold `systems/<name>.yml` – a system with functions that read and that change. Do not copy it. It is used as a system of the catalog is: `agent.yml` names it under `tools` as `{ref: <name>, functions: [...]}`, a scenario has the functions that read among its `tools` as `<name>.<function>`, the function that changes is its `spec.action`, `action_input` has exactly the arguments of its `input_schema`. A change there always waits for a person: `approval: {required: true}`, whatever the design says.
+A system by requests: `integration` may hold `systems/<name>.yml` – a system with functions that read and that change. Do not copy it. It is used as a system of the catalog is: `agent.yml` names it under `tools` as `{ref: <name>, functions: [...]}`, a scenario has the functions that read among its `tools` as `<name>.<function>`, a function that changes is a step of its `spec.actions`, and the field named by `input` has exactly the arguments of its `input_schema`. A change there always waits for a person: `confirm: person`, whatever the design says.
 
 A schedule brings nothing by itself: a run gets only the constants written as `input` in the connection, or an empty object. What the agent finds by its tools – tasks, builds, messages – is never a field of `input.schema.json`: say in `instructions.md` which function finds it and by what condition. A constant the run needs, such as the id of the channel or of the page it writes to, is a field of `input.schema.json` and is filled in `input` of the connection, from the brief letter by letter. When the brief does not have the constant, do not invent it and do not make it a field: say in `instructions.md` that without it the answer is the outcome of kind "unknown", and name it in `reply`. With no constants the schema has no fields and no `required`.
 
 ## The schemas
 
 - `input.schema.json` – what comes in, from `inputs` and `collects`: the fields the trigger delivers (an id, a text, a link), `"required"` for the ones that are always there.
-- `output.schema.json` – `"additionalProperties": false`; the decision field is an `enum` of exactly the `value`s of `outcomes` (including the one of kind "unknown"); a short `reason` string; the action arguments as an object field named by `action_input` when there is an action. Every field of the answer is in `"required"` except the action field.
+- `output.schema.json` – `"additionalProperties": false`; the decision field is an `enum` of exactly the `value`s of `outcomes` (including the one of kind "unknown"); a short `reason` string; the arguments of each step as an object field of its own, named by its `input`, whose `description` says when to fill it. Every field of the answer is in `"required"` except the fields of the steps.
 
 ## instructions.md
 
-Steps for the model in plain words: what it reads, the decision of `decision`, when to answer each outcome, when "I don't know" and what it does then (what the outcome of kind "unknown" says; with an action – leave the action field out), what it never does (`limits.never`), and the rules of `collects` (facts come from the input and the tools, never invented). 10–30 lines.
+Steps for the model in plain words: what it reads, the decision of `decision`, when to answer each outcome, when "I don't know" and what it does then (what the outcome of kind "unknown" says; with actions – leave their fields out), for each step when its field is filled and when it is left out, what it never does (`limits.never`), and the rules of `collects` (facts come from the input and the tools, never invented). 10–30 lines.
 
 ## response.md.tmpl
 

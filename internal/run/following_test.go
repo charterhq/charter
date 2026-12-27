@@ -32,7 +32,7 @@ func chainPackage(t *testing.T, act bool) []byte {
 		case "scenarios/cases/scenario.yml":
 			s = strings.Replace(s, "{type: event, source: cases}", "{type: run, source: review}", 1)
 			if act {
-				s = strings.Replace(s, "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n", 1)
+				s = strings.Replace(s, "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: none}]\n", 1)
 			}
 		case "agent.yml":
 			s = strings.Replace(s, "functions: [get_export]", "functions: [get_export, add_comment]", 1)

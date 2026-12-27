@@ -76,14 +76,27 @@ func SurfaceOf(p Package, connection string) Surface {
 		if !c.enables(name) && scn.Transition == nil && !scn.ObjectAction() {
 			continue
 		}
-		if scn.Action != "" {
-			a := SurfaceAction{Scenario: name, Function: scn.Action, Approvers: []string{}}
-			if scn.Approval != nil {
-				a.Approval, a.DistinctApprover = true, scn.Approval.DistinctApprover
-				a.Approvers = append(a.Approvers, scn.Approval.Approvers...)
+		acts := func(function string, asks *Approval) {
+			a := SurfaceAction{Scenario: name, Function: function, Approvers: []string{}}
+			if asks != nil {
+				a.Approval, a.DistinctApprover = true, asks.DistinctApprover
+				a.Approvers = append(a.Approvers, asks.Approvers...)
 				sort.Strings(a.Approvers)
 			}
 			s.Actions = append(s.Actions, a)
+		}
+		if len(scn.Actions) == 0 && scn.Action != "" {
+			acts(scn.Action, scn.Approval)
+		}
+		for _, x := range scn.Actions {
+			switch {
+			case !x.Ask:
+				acts(x.Function, nil)
+			case scn.Question != nil:
+				acts(x.Function, scn.Question)
+			default:
+				acts(x.Function, &Approval{})
+			}
 		}
 		if !c.enables(name) {
 			continue

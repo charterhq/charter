@@ -51,7 +51,7 @@ func TestOutcomesCompile(t *testing.T) {
 	m = example(t)
 	withOutcomes(m)
 	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n",
-		"  autonomy: act\n  action: tracker.add_comment\n  outcomes: [ticket_created, refused]\n  action_outcome: ticket_created\n")
+		"  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: none, outcome: ticket_created}]\n  outcomes: [ticket_created, refused]\n")
 	if s = stored(t, m).Scenarios["classify"]; len(s.Outcomes) != 2 || s.ActionOutcome != "ticket_created" {
 		t.Fatalf("narrowed: %+v %q", s.Outcomes, s.ActionOutcome)
 	}
@@ -96,12 +96,8 @@ func TestOutcomeProblems(t *testing.T) {
 		{"action_outcome not among the scenario's", func(m fstest.MapFS) {
 			withOutcomes(m)
 			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n",
-				"  autonomy: act\n  action: tracker.add_comment\n  outcomes: [refused]\n  action_outcome: ticket_created\n")
-		}, `action_outcome "ticket_created" is not among its outcomes`},
-		{"action_outcome without an action", func(m fstest.MapFS) {
-			withOutcomes(m)
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  action_outcome: ticket_created\n")
-		}, "action_outcome needs an action"},
+				"  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: none, outcome: ticket_created}]\n  outcomes: [refused]\n")
+		}, `outcome "ticket_created" of action act is not among its outcomes`},
 		{"reserved field in the output schema", func(m fstest.MapFS) {
 			replace(m, "scenarios/classify/output.schema.json", `"properties": {`, `"properties": {"_charter_outcome": {"type": "string"},`)
 		}, "scenario classify: _charter_outcome is reserved"},

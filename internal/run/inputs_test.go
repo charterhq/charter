@@ -238,7 +238,7 @@ func acting(brief string) func(p, c string) string {
 	return func(p, c string) string {
 		switch {
 		case strings.HasSuffix(p, "scenario.yml"):
-			return strings.Replace(c, "autonomy: advise", "autonomy: act\n  action: tracker.assign", 1)
+			return strings.Replace(c, "autonomy: advise", "autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.assign, confirm: none}]", 1)
 		case p == "agent.yml":
 			c = strings.Replace(c, "tools: []", "tools:\n    - {ref: tracker, functions: [assign]}", 1)
 			return strings.Replace(c, "  memory: none\n", "  memory: none\n  identities:\n    - {system: chat, account: triage-bot}\n", 1)
@@ -259,7 +259,7 @@ func TestTryInputsStayQuiet(t *testing.T) {
 	waitFor(t, "the event is told", func() bool { return h.ch.PostCount() == 1 })
 	h.files(t, acting("\nBe brief."))
 	got, _ := h.try(t)
-	if len(got) != 1 || got[0].State != run.TrialDone || !got[0].Result.Action || h.ch.PostCount() != 1 {
+	if len(got) != 1 || got[0].State != run.TrialDone || len(got[0].Result.Actions) == 0 || h.ch.PostCount() != 1 {
 		t.Fatalf("%+v, %d messages", got, h.ch.PostCount())
 	}
 	if n := count(t, h.pool, `SELECT count(*) FROM drafts WHERE fingerprint <> $1`, ""); n != 0 {

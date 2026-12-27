@@ -106,16 +106,9 @@ agentctl say ticket-helper support chat thread-17 "Where is ticket T-1?"
 
 ## Act after a person agrees
 
-A scenario with an `action` names the field of its output that has the arguments:
+A scenario may [change other systems](/actions/) with what the agent proposes. A turn whose output leaves out every step is an answer. A turn with a step that needs a person shows the answer with the buttons Approve and Reject, bound to the fingerprint of the draft. A newer message in the conversation replaces a draft that waits.
 
-```yaml
-spec:
-  action_input: draft
-```
-
-A turn without this field is an answer. A turn with it shows the answer with the buttons Approve and Reject, bound to the fingerprint of the draft. A newer message in the conversation replaces a draft that waits.
-
-After the decision the block `done` or `rejected` of the response template tells how it ended. It has `.action.input`, `.action.result` and `.action.by`.
+After the decision the block `done` or `rejected` of the response template tells how it ended. With one step it has `.action.input`, `.action.result` and `.action.by`, with several [`.steps`](/actions/#write-the-answer).
 
 In a talk in the UI the person of the talk answers the approval as an owner would. The owner of the agent and the platform team may answer it too. `distinct_approver` still holds.
 

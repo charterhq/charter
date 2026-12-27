@@ -227,8 +227,8 @@ export type InputTrial = {
   answer?: string;
   // its scenario may act: without a tool it would do nothing on this input
   acts?: boolean;
-  tool?: string;
-  args?: Record<string, unknown>;
+  // the changes a run would go on to on this input, in their order
+  actions?: { id: string; title: string; function: string; args: Record<string, unknown> | null }[];
   stale?: boolean;
 };
 export type InputTrials = { can_try: boolean; takes: { scenario: string; title: string; text: boolean; schema?: unknown }[]; items: InputTrial[] };
@@ -889,7 +889,7 @@ export type SystemItem = {
   // the latest version asks for nothing there, the key is still kept
   unused?: boolean;
   // where the core writes the system in the draft once it is agreed to
-  placement?: { scenario: string; replaces?: string; files: string[] };
+  placement?: { scenario: string; files: string[] };
   functions: SystemFunction[];
 };
 const systemPath = (of: Of, name: string, tail = "") => `/agents/${encodeURIComponent(of.agent)}/systems/${encodeURIComponent(name)}${tail}${ofQuery(of, wished(of))}`;

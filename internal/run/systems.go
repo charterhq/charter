@@ -142,7 +142,11 @@ func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawM
 	}
 	declared := map[string][]string{}
 	for _, s := range p.Scenarios {
-		for _, t := range append(slices.Clone(s.Tools), s.Action) {
+		names := append(slices.Clone(s.Tools), s.Action)
+		for _, a := range s.Actions {
+			names = append(names, a.Function)
+		}
+		for _, t := range names {
 			ref, fn, ok := strings.Cut(t, ".")
 			if ok && fn != "" && !strings.HasPrefix(t, "@") && !slices.Contains(declared[ref], fn) {
 				declared[ref] = append(declared[ref], fn)
@@ -173,8 +177,13 @@ func origins(scenarios map[string]Scenario, connections map[string]Connection, s
 	for _, name := range sortedNames(connections) {
 		c := connections[name]
 		for _, s := range c.Scenarios {
-			ref, fn, _ := strings.Cut(scenarios[s].Action, ".")
-			if ref != system || fn == "" {
+			var fns []string
+			for _, a := range scenarios[s].Changes() {
+				if ref, fn, _ := strings.Cut(a.Function, "."); ref == system && fn != "" {
+					fns = append(fns, fn)
+				}
+			}
+			if len(fns) == 0 {
 				continue
 			}
 			for _, t := range scenarios[s].Triggers {
@@ -182,8 +191,11 @@ func origins(scenarios map[string]Scenario, connections map[string]Connection, s
 				if t.Type != "event" || !bound || !takesBody(ct) || ct.Event == nil {
 					continue
 				}
-				if o := KeyOrigin(name, t.Source, ct.Event.KeySource()); o != "" && !slices.Contains(out[fn], o) {
-					out[fn] = append(out[fn], o)
+				o := KeyOrigin(name, t.Source, ct.Event.KeySource())
+				for _, fn := range fns {
+					if o != "" && !slices.Contains(out[fn], o) {
+						out[fn] = append(out[fn], o)
+					}
 				}
 			}
 		}

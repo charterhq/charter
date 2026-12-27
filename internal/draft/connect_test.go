@@ -31,8 +31,8 @@ func textOf(files []File, name string) string {
 }
 
 func TestConnect(t *testing.T) {
-	c := Connection{System: "tracker", Scenario: "triage", Reads: []string{"get_issue"}, Change: "assign_issue",
-		Arguments: json.RawMessage(assignArgs), When: "When the skills name one person: \"sure\"", Auto: true}
+	c := Connection{System: "tracker", Scenario: "triage", Reads: []string{"get_issue"}, Changes: []NewChange{{Function: "assign_issue", Title: "Assign: an issue",
+		Arguments: json.RawMessage(assignArgs), When: "When the skills name one person: \"sure\"", Auto: true}}}
 	got, err := Connect(pack(agentYML, scenarioYML, outputJSON), c)
 	if err != nil || len(got) != 3 {
 		t.Fatalf("%v %v", got, err)
@@ -41,7 +41,7 @@ func TestConnect(t *testing.T) {
 		t.Errorf("agent.yml:\n%s", textOf(got, AgentFile))
 	}
 	want := strings.NewReplacer("level: 1", "level: 2", "autonomy: advise", "autonomy: act").Replace(scenarioYML) +
-		"  tools: [tracker.get_issue]\n  action_input: assign_issue\n  action: tracker.assign_issue\n"
+		"  tools: [tracker.get_issue]\n  actions: [{id: assign_issue, title: \"Assign: an issue\", function: tracker.assign_issue, input: assign_issue, confirm: none}]\n"
 	if textOf(got, "scenario.yml") != want {
 		t.Errorf("scenario.yml:\n%s", textOf(got, "scenario.yml"))
 	}
@@ -56,7 +56,7 @@ func TestConnect(t *testing.T) {
 			t.Errorf("%s: %v\n%s", doc, ps, out)
 		}
 	}
-	if !strings.Contains(out, c.When[:20]) || !strings.Contains(out, "\n    \"reason\": {\"type\": \"string\"}\n") {
+	if !strings.Contains(out, c.Changes[0].When[:20]) || !strings.Contains(out, "\n    \"reason\": {\"type\": \"string\"}\n") {
 		t.Errorf("schema:\n%s", out)
 	}
 
@@ -65,17 +65,25 @@ func TestConnect(t *testing.T) {
 	if twice, err := Connect(again, c); err != nil || len(twice) != 0 {
 		t.Errorf("twice: %v %v", twice, err)
 	}
-	// another change takes the place of the first, the functions add up
-	next, err := Connect(again, Connection{System: "tracker", Scenario: "triage", Change: "add_comment", Arguments: json.RawMessage(`{"type":"object"}`)})
-	if err != nil || !strings.Contains(textOf(next, AgentFile), "[get_issue, assign_issue, add_comment]") ||
-		!strings.Contains(textOf(next, "scenario.yml"), "  action_input: add_comment\n  action: tracker.add_comment\n") {
-		t.Errorf("another change: %v %v", next, err)
+	// more changes go last in their order, the functions add up
+	next, err := Connect(again, Connection{System: "tracker", Scenario: "triage", Changes: []NewChange{{Function: "add_comment", Arguments: json.RawMessage(`{"type":"object"}`)},
+		{Function: "assign_issue", Arguments: json.RawMessage(assignArgs)}, {Function: "Close", Title: "Close", Arguments: json.RawMessage(`{"type":"object"}`)}}})
+	text := textOf(next, "scenario.yml")
+	first, second, third := strings.Index(text, "{id: assign_issue"), strings.Index(text, "{id: add_comment, title: add_comment, function: tracker.add_comment, input: add_comment, confirm: person}"),
+		strings.Index(text, "{id: close, title: Close, function: tracker.Close")
+	if err != nil || !strings.Contains(textOf(next, AgentFile), "[get_issue, assign_issue, add_comment, Close]") || first < 0 || second < first || third < second {
+		t.Errorf("more changes: %v\n%s", err, text)
+	}
+	// a single action that takes the whole result leaves no place for a second one
+	whole := strings.Replace(scenarioYML, "autonomy: advise", "autonomy: act\n  actions: [{id: a, title: A, function: wiki.write, confirm: none}]", 1)
+	if got, err := Connect(pack(agentYML, whole, outputJSON), c); !errors.Is(err, ErrUnsupported) {
+		t.Errorf("beside the whole result: %v %v", got, err)
 	}
 }
 
 // People and models write the same package in many ways.
 func TestConnectForms(t *testing.T) {
-	c := Connection{System: "tracker", Scenario: "triage", Reads: []string{"get_issue"}, Change: "assign_issue", Arguments: json.RawMessage(`{"type":"object"}`), Auto: true}
+	c := Connection{System: "tracker", Scenario: "triage", Reads: []string{"get_issue"}, Changes: []NewChange{{Function: "assign_issue", Arguments: json.RawMessage(`{"type":"object"}`), Auto: true}}}
 	agents := map[string]string{
 		"no tools":    "spec:\n  persona: persona.md\n\n# end\n",
 		"empty tools": "spec:\n  tools:\n  persona: persona.md\n",
@@ -98,14 +106,14 @@ func TestConnectForms(t *testing.T) {
 		}
 	}
 	scenarios := map[string]string{
-		"approval in a block": scenarioYML + "  tools:\n    - wiki.read\n  action: wiki.write\n  action_input: page\n  action_render: {text: a}\n  approval:\n    required: true\n    timeout: 1h\n",
-		"approval in a line":  scenarioYML + "  approval: {required: true}\n",
-		"text at the end":     scenarioYML + "  note: |\n    one\n    two\n",
+		"steps in a block": scenarioYML + "  actions:\n    - id: write\n      title: Write\n      function: wiki.write\n      input: page\n      confirm: person\n  approval: {timeout: 1h}\n",
+		"it asks already":  scenarioYML + "  actions:\n    - id: assign\n      title: Give it to a person\n      function: tracker.assign_issue\n      input: reason\n      confirm: person\n",
+		"text at the end":  scenarioYML + "  note: |\n    one\n    two\n",
 	}
 	for name, s := range scenarios {
 		got, err := Connect(pack(agentYML, s, outputJSON), c)
 		text := textOf(got, "scenario.yml")
-		if err != nil || strings.Contains(text, "approval") || strings.Contains(text, "action_render") || !strings.Contains(text, "action: tracker.assign_issue") {
+		if err != nil || strings.Count(text, "function: tracker.assign_issue") != 1 || !strings.Contains(text, "confirm: none") || strings.Contains(s, "Give it to a person") != strings.Contains(text, "Give it to a person") {
 			t.Errorf("%s: %v\n%s", name, err, text)
 		}
 	}

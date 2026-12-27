@@ -20,12 +20,20 @@ type Connection struct {
 	Scenario string
 	// Reads are the functions the model calls while it works.
 	Reads []string
-	// Change is the function the scenario acts with, "" – none is chosen: what is there stays.
-	Change string
-	// Arguments is the JSON Schema of the arguments of Change, When – when the agent does it.
+	// Changes are the functions the scenario changes something with: a new one goes last in its list, one that is there
+	// stays in its place.
+	Changes []NewChange
+}
+
+// NewChange is a change a scenario is to make.
+type NewChange struct {
+	Function string
+	// Title is what it does, for people.
+	Title string
+	// Arguments is the JSON Schema of its arguments, When – when the agent does it.
 	Arguments json.RawMessage
 	When      string
-	// Auto – the owner lets the change go by itself: an approval of the package would ask all the same.
+	// Auto – the owner lets it go by itself: a step that asks would ask all the same.
 	Auto bool
 }
 
@@ -50,8 +58,8 @@ func Connect(files []File, c Connection) ([]File, error) {
 	was := map[string]string{AgentFile: texts[AgentFile], scenario: texts[scenario]}
 
 	functions := slices.Clone(c.Reads)
-	if c.Change != "" {
-		functions = append(functions, c.Change)
+	for _, ch := range c.Changes {
+		functions = append(functions, ch.Function)
 	}
 	var err error
 	if texts[AgentFile], err = declare(texts[AgentFile], c.System, functions); err != nil {
@@ -73,7 +81,7 @@ func Connect(files []File, c Connection) ([]File, error) {
 			return nil, fmt.Errorf("%s: %w", scenario, err)
 		}
 	}
-	if c.Change != "" {
+	if len(c.Changes) > 0 {
 		name, _ := spec["output_schema"].(string)
 		output := path.Join("scenarios", c.Scenario, name)
 		schema, ok := texts[output]
@@ -81,31 +89,13 @@ func Connect(files []File, c Connection) ([]File, error) {
 			return nil, fmt.Errorf("the package has no schema of the result of %s", c.Scenario)
 		}
 		was[output] = schema
-		action, _ := spec["action"].(string)
-		input, _ := spec["action_input"].(string)
-		next := c.System + "." + c.Change
-		if action != next {
-			input = ""
-		}
-		if texts[output], input, err = argument(schema, c, input); err != nil {
-			return nil, fmt.Errorf("%s: %w", output, err)
-		}
-		drop := []string{}
-		if action != "" && action != next {
-			drop = append(drop, "action_render", "action_outcome") // they speak of the action that goes
-		}
-		if c.Auto {
-			drop = append(drop, "approval")
-		}
-		for _, k := range drop {
-			if text, err = dropKey(text, []any{"spec", k}); err != nil {
+		for _, ch := range c.Changes {
+			if text, texts[output], err = addChange(text, texts[output], c.System, ch); err != nil {
 				return nil, fmt.Errorf("%s: %w", scenario, err)
 			}
 		}
-		for _, kv := range [][2]string{{"action_input", input}, {"action", next}, {"autonomy", "act"}} {
-			if text, err = setValue(text, []any{"spec", kv[0]}, kv[1]); err != nil {
-				return nil, fmt.Errorf("%s: %w", scenario, err)
-			}
+		if text, err = setValue(text, []any{"spec", "autonomy"}, "act"); err != nil {
+			return nil, fmt.Errorf("%s: %w", scenario, err)
 		}
 	}
 	texts[scenario] = text
@@ -118,6 +108,73 @@ func Connect(files []File, c Connection) ([]File, error) {
 	}
 	slices.SortFunc(out, func(a, b File) int { return strings.Compare(a.Path, b.Path) })
 	return out, nil
+}
+
+// addChange puts a change into the list of a scenario and its arguments into the schema of the result.
+func addChange(text, schema, system string, c NewChange) (string, string, error) {
+	values, _, err := decode(text)
+	if err != nil {
+		return "", "", err
+	}
+	spec, _ := values["spec"].(map[string]any)
+	steps, _ := spec["actions"].([]any)
+	function, ids := system+"."+c.Function, []string{}
+	for i, it := range steps {
+		step, _ := it.(map[string]any)
+		id, _ := step["id"].(string)
+		ids = append(ids, id)
+		if step["function"] != function {
+			continue
+		}
+		// it is there: the arguments are those the system shows now, the place and the words stay
+		input, _ := step["input"].(string)
+		if schema, input, err = argument(schema, system, c, input); err != nil {
+			return "", "", err
+		}
+		if text, err = setValue(text, []any{"spec", "actions", i, "input"}, input); err != nil {
+			return "", "", err
+		}
+		if c.Auto {
+			text, err = setValue(text, []any{"spec", "actions", i, "confirm"}, "none")
+		}
+		return text, schema, err
+	}
+	for _, it := range steps {
+		if step, _ := it.(map[string]any); step["input"] == nil {
+			return "", "", fmt.Errorf("the action %v takes the whole result for its arguments, a second one has no place: %w", step["id"], ErrUnsupported)
+		}
+	}
+	var input string
+	if schema, input, err = argument(schema, system, c, ""); err != nil {
+		return "", "", err
+	}
+	id := stepID(c.Function)
+	for n := 2; slices.Contains(ids, id); n++ {
+		id = fmt.Sprintf("%s_%d", stepID(c.Function), n)
+	}
+	title, confirm := strings.Join(strings.Fields(c.Title), " "), "person"
+	if title == "" {
+		title = c.Function
+	}
+	if c.Auto {
+		confirm = "none"
+	}
+	text, err = addItem(text, []any{"spec", "actions"}, map[string]any{"id": id, "title": title, "function": function, "input": input, "confirm": confirm})
+	return text, schema, err
+}
+
+// stepID is an id of a step made of the name of a function.
+func stepID(fn string) string {
+	id := strings.Map(func(r rune) rune {
+		if r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || r == '_' {
+			return r
+		}
+		return '_'
+	}, strings.ToLower(fn))
+	if id == "" || id[0] < 'a' || id[0] > 'z' {
+		id = "do_" + id
+	}
+	return id[:min(len(id), 60)]
 }
 
 // Declare names functions of a system in agent.yml alone and leaves the scenarios as they are. The files come
@@ -170,7 +227,7 @@ func declare(content, system string, functions []string) (string, error) {
 
 // argument puts the arguments of the change into the schema of the result: a property the model fills when it
 // is time for the change and leaves out when it is not. name is the property the change has already.
-func argument(content string, c Connection, name string) (string, string, error) {
+func argument(content, system string, c NewChange, name string) (string, string, error) {
 	var arg map[string]any
 	if err := json.Unmarshal(c.Arguments, &arg); err != nil || arg == nil {
 		return "", "", errors.New("the arguments of the function have no schema")
@@ -180,7 +237,7 @@ func argument(content string, c Connection, name string) (string, string, error)
 		arg["description"] = c.When
 	}
 	if bytes.Contains(c.Arguments, []byte(`"$ref"`)) && arg["$id"] == nil {
-		arg["$id"] = "urn:charter:" + c.System + ":" + c.Change // its references are to itself, not to the result
+		arg["$id"] = "urn:charter:" + system + ":" + c.Function // its references are to itself, not to the result
 	}
 	var doc struct {
 		Properties map[string]json.RawMessage `json:"properties"`
@@ -189,14 +246,14 @@ func argument(content string, c Connection, name string) (string, string, error)
 		return "", "", err
 	}
 	if name == "" {
-		for _, n := range []string{c.Change, c.System + "_" + c.Change} {
+		for _, n := range []string{c.Function, system + "_" + c.Function} {
 			if _, taken := doc.Properties[n]; !taken {
 				name = n
 				break
 			}
 		}
 		if name == "" {
-			return "", "", fmt.Errorf("the result has a field %s of its own: %w", c.Change, ErrUnsupported)
+			return "", "", fmt.Errorf("the result has a field %s of its own: %w", c.Function, ErrUnsupported)
 		}
 	}
 	raw, err := json.Marshal(arg)
@@ -376,24 +433,6 @@ func addItem(content string, keys []any, value any) (string, error) {
 	return checked(out, was, keys, func(v any) any { l, _ := v.([]any); return append(slices.Clone(l), value) })
 }
 
-// dropKey takes a key out with its value; one that is not there is no error.
-func dropKey(content string, keys []any) (string, error) {
-	was, root, err := decode(content)
-	if err != nil {
-		return "", err
-	}
-	parent, key, n, err := at(root, keys)
-	if err != nil || n == nil {
-		return content, err
-	}
-	if parent.Style&yaml.FlowStyle != 0 || key == nil {
-		return "", ErrUnsupported
-	}
-	lines := strings.SplitAfter(content, "\n")
-	out := strings.Join(lines[:key.Line-1], "") + strings.Join(lines[max(key.Line, last(n)):], "")
-	return checked(out, was, keys, nil)
-}
-
 // checked returns the new content when it reads as the old one with this place alone changed.
 func checked(out string, was map[string]any, keys []any, change func(any) any) (string, error) {
 	is, _, err := decode(out)
@@ -506,6 +545,15 @@ func span(lines []string, n *yaml.Node) (from, to int, ok bool) {
 	return 0, 0, false
 }
 
+// rank puts the keys of what is written here in the order people read them in.
+func rank(key string) int {
+	order := []string{"ref", "id", "title", "function", "input", "confirm"}
+	if i := slices.Index(order, key); i >= 0 {
+		return i
+	}
+	return len(order)
+}
+
 // flow writes a value in one line; a tool starts with its name.
 func flow(v any) string {
 	switch v := v.(type) {
@@ -523,11 +571,8 @@ func flow(v any) string {
 			keys = append(keys, k)
 		}
 		slices.SortFunc(keys, func(a, b string) int {
-			if (a == "ref") != (b == "ref") {
-				if a == "ref" {
-					return -1
-				}
-				return 1
+			if d := rank(a) - rank(b); d != 0 {
+				return d
 			}
 			return strings.Compare(a, b)
 		})

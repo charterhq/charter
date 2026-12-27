@@ -102,6 +102,20 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusUnprocessableEntity, err.Error())
 		return
 	}
+	if err := s.Settings.CheckActions(ctx, stored, m.Name); err != nil {
+		var pe *run.PublishError
+		if errors.As(err, &pe) {
+			code := http.StatusUnprocessableEntity
+			if pe.Code == "core_too_old" {
+				code = http.StatusConflict
+			}
+			writeErrCode(w, code, pe.Code, pe.Msg)
+			return
+		}
+		s.Log.Error("publish", "agent", m.Name, "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	// from git people wrote the scripts: an access not entered yet is a warning, not a refusal
 	accessWarnings, _ := publish.CheckIntegrations(stored, access.AgentOf(ctx, m.Name), owner, s.installation(ctx).Registry, false)
 	if dry {

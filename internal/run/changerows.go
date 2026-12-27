@@ -74,7 +74,7 @@ func writePlan(ctx context.Context, tx pgx.Tx, runID uuid.UUID, initiator string
 // is over, so one marked without an end has an unknown outcome. Whoever only looks at a run says false.
 //
 // A core of an earlier release writes no step: its row is the only step of the scenario, and where that one stands is
-// read from what it did.
+// read from what it did. Of a list of several it could do nothing, so its row there says nothing.
 func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, past bool) ([]changeRow, error) {
 	rows, err := q.Query(ctx, `
 		SELECT id, coalesce(step, ''), coalesce(function, ''), action, fingerprint, coalesce(confirm, ''), coalesce(important, false),
@@ -107,7 +107,8 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 		if earlier {
 			steps := scn.Changes()
 			if len(steps) != 1 {
-				return nil, fmt.Errorf("a draft without a step in a run of %d", len(steps))
+				// it took the list for a function there is not (ActionList): nothing of it went anywhere
+				continue
 			}
 			r.ID, r.Function, r.Ask, r.State = steps[0].ID, steps[0].Function, steps[0].Ask, StepPlanned
 		}

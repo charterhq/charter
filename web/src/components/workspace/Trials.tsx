@@ -88,7 +88,7 @@ function Row({ x }: { x: InputTrial }) {
   const id = useId();
   const failed = x.state === "failed";
   const says = goes(x) ? t.going : failed ? (x.reason === "unread" ? t.unread : t.failed) : (x.outcome?.label ?? firstLine(x.answer) ?? t.noAnswer);
-  const does = x.state !== "done" ? undefined : x.tool ? t.would : x.acts ? t.nothing : undefined;
+  const does = x.state !== "done" ? undefined : x.actions?.length ? t.would : x.acts ? t.nothing : undefined;
   return (
     <li className="border-t first:border-t-0">
       <button type="button" aria-expanded={open} aria-controls={id} disabled={goes(x)} onClick={() => setOpen(!open)} className="flex w-full items-start gap-2.5 px-4 py-2 text-left hover:bg-accent/50 disabled:hover:bg-transparent">
@@ -97,7 +97,7 @@ function Row({ x }: { x: InputTrial }) {
             <LoaderCircle size={14} className="animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
           ) : failed ? (
             <CircleAlert size={14} className="text-destructive" aria-hidden />
-          ) : x.tool || !x.acts ? (
+          ) : x.actions?.length || !x.acts ? (
             <Play size={14} className="text-success" aria-hidden />
           ) : (
             <Minus size={14} className="text-warning" aria-hidden />
@@ -117,11 +117,11 @@ function Row({ x }: { x: InputTrial }) {
           <div className="space-y-2.5 px-4 pb-3 pl-[42px] text-ui">
             {x.detail && <p className="text-muted-foreground [overflow-wrap:anywhere]">{x.detail}</p>}
             {x.answer && <p className="whitespace-pre-wrap [overflow-wrap:anywhere]">{plain(x.answer)}</p>}
-            {x.tool && (
-              <div>
-                <p className="text-muted-foreground">{t.wouldCall(x.tool)}</p>
+            {x.actions?.map((a) => (
+              <div key={a.id}>
+                <p className="text-muted-foreground">{t.wouldCall(a.title === a.id ? a.function : a.title)}</p>
                 <dl className="mt-1 space-y-1 rounded-lg border bg-surface/60 px-3 py-2">
-                  {Object.entries(x.args ?? {}).map(([k, v]) => (
+                  {Object.entries(a.args ?? {}).map(([k, v]) => (
                     <div key={k}>
                       <dt className="text-small text-muted-foreground">{k}</dt>
                       <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{typeof v === "string" ? v : JSON.stringify(v, null, 2)}</dd>
@@ -129,7 +129,7 @@ function Row({ x }: { x: InputTrial }) {
                   ))}
                 </dl>
               </div>
-            )}
+            ))}
           </div>
         )}
       </Collapse>

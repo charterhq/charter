@@ -1,7 +1,6 @@
 package run_test
 
 import (
-	"context"
 	"encoding/json"
 	"testing"
 
@@ -124,7 +123,16 @@ func TestPlanRows(t *testing.T) {
 	if rows := read(id, single, true); len(rows) != 1 || rows[0].Draft != earlier || !rows[0].Approved || rows[0].State != run.StepPlanned || rows[0].Function != "tracker.comment" {
 		t.Errorf("the draft of an earlier core: %+v", rows)
 	}
-	if _, err := run.ReadPlan(context.WithoutCancel(ctx), pool, id, scn, true); err == nil {
-		t.Error("a draft without a step in a run of three")
+	// of a list of several it could carry out nothing: its row is passed over, whatever plan is beside it
+	id = newRun()
+	mark(`INSERT INTO drafts (id, run_id, action, fingerprint, called_at) VALUES ($1, $2, '{}', 'f', now())`, uuid.New(), id)
+	if rows := read(id, scn, true); len(rows) != 0 {
+		t.Errorf("an earlier core before a list: %+v", rows)
+	}
+	if err := in(func(tx pgx.Tx) error { return run.WritePlan(ctx, tx, id, "alice", three) }); err != nil {
+		t.Fatal(err)
+	}
+	if got := run.States(run.PlanOf(read(id, scn, true))); got != "note=planned label=skipped/condition tell=planned" {
+		t.Errorf("a plan beside the row of an earlier core: %s", got)
 	}
 }

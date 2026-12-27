@@ -47,9 +47,8 @@ type connection struct {
 	Functions []SystemFunctionState `json:"functions,omitempty"`
 	// Keys are those the person has for the system already, while its card asks for one.
 	Keys []SavedKey `json:"keys,omitempty"`
-	// Scenario is where the system goes in the draft, Replaces – the action that gives way to its change.
+	// Scenario is where the system goes in the draft.
 	Scenario string `json:"scenario,omitempty"`
-	Replaces string `json:"replaces,omitempty"`
 	// Next tells the model what is left to it: the card is on the screen, calling again changes nothing.
 	Next string `json:"next,omitempty"`
 	// Sample is the latest event as the system sent it, its long values cut.
@@ -404,7 +403,7 @@ func (e *Engine) wishedConnection(ctx context.Context, r runRow, in connectAsk) 
 		return c, true, err
 	}
 	if use.Placement != nil {
-		c.Scenario, c.Replaces = use.Placement.Scenario, use.Placement.Replaces
+		c.Scenario = use.Placement.Scenario
 	}
 	if c.Next = "The person sees the card with the form now. Do not call for it again in this turn: write your answer."; st.State == "ok" {
 		c.Next = "The system is connected and the owner agreed: go on with the work, do not call again in this turn."

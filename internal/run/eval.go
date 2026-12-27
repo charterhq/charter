@@ -60,10 +60,9 @@ type EvalResult struct {
 	// Output is the last model output; Problem says why it is not valid, empty when it is.
 	Output  json.RawMessage `json:"output,omitempty"`
 	Problem string          `json:"problem,omitempty"`
-	// Action says whether a live run would go on to the action; ActionArgs are its arguments.
-	Action     bool            `json:"action"`
-	ActionArgs json.RawMessage `json:"action_args,omitempty"`
-	Attempts   int             `json:"attempts"`
+	// Actions are the changes a live run would go on to, in their order; a person may still say no to some.
+	Actions  []EvalAction `json:"actions,omitempty"`
+	Attempts int          `json:"attempts"`
 	// Outcome is the result the model named in the last output, nil when none; a live run records it
 	// only when it ends ok and the result is one of the scenario's.
 	Outcome *string `json:"outcome,omitempty"`
@@ -95,7 +94,10 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			return res, nil
 		}
 	}
-	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool { return scn.Action != "" && t == scn.Action })
+	changes := scn.Changes()
+	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool {
+		return slices.ContainsFunc(changes, func(a ActionStep) bool { return a.Function == t })
+	})
 	ask := asked{starts: scn.Starts} // names are of a conversation, a case has none
 	req := driver.StepRequest{
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
@@ -212,14 +214,37 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.Sources = readSources(read.rows())
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
 	}
-	if res.Problem == "" && scn.Autonomy == "act" && scn.Action != "" {
-		var err error
-		res.ActionArgs, res.Action, err = e.actionArgs(runRow{Scn: scn, Input: input, Output: res.Output, Params: runParams})
-		if err != nil {
-			res.Problem = err.Error()
+	if res.Problem == "" {
+		for _, a := range changes {
+			r := runRow{Scn: scn, Input: input, Output: res.Output, Params: runParams}
+			args, ok, err := e.actionArgs(r.only(a, uuid.Nil))
+			if err != nil {
+				res.Problem = err.Error()
+				break
+			}
+			if ok {
+				res.Actions = append(res.Actions, EvalAction{ID: a.ID, Title: a.name(), Function: a.Function, Args: args})
+			}
 		}
 	}
 	return res, nil
+}
+
+// EvalAction is a change a live run would go on to.
+type EvalAction struct {
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Function string          `json:"function"`
+	Args     json.RawMessage `json:"args"`
+}
+
+// ActionIDs are the ids of the changes a live run would go on to.
+func (r EvalResult) ActionIDs() []string {
+	out := []string{}
+	for _, a := range r.Actions {
+		out = append(out, a.ID)
+	}
+	return out
 }
 
 // Verdict is the judge's decision on one criterion.

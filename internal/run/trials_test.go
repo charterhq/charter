@@ -58,7 +58,7 @@ func TestTrialOfVersionActsNowhere(t *testing.T) {
 	eng, ch := engineWith(t, pool, &stub.Model{Outputs: []string{`{"reply":"covered"}`}}, g)
 	tr := trialEnd(t, eng, startTrial(t, eng, pool, run.TrialRequest{Version: uuid.MustParse(id), Connection: "qa", Scenario: "cases", Event: true,
 		Input: json.RawMessage(`{"issue":"DOC-1","text":"Login"}`)}))
-	if tr.State != run.TrialDone || tr.Result == nil || !tr.Result.Action || tr.Result.Problem != "" {
+	if tr.State != run.TrialDone || tr.Result == nil || len(tr.Result.Actions) != 1 || tr.Result.Problem != "" {
 		t.Fatalf("%+v %+v", tr, tr.Result)
 	}
 	if n := tracker.Count("add_comment"); n != 0 {

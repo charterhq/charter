@@ -11,7 +11,7 @@ input:
     missing: []
 checks:
   - {path: state_ops, matches: 'type: schedule'}
-  - {path: state_ops, matches: 'action: tracker\.add_comment'}
+  - {path: state_ops, matches: 'function: tracker\.add_comment'}
   - "The input.schema.json put in state_ops has no field for the tasks or their texts"
   - "Every field in required of the input.schema.json put in state_ops is filled in input of the schedule trigger in the connection; with no required fields this holds"
   - "The instructions.md put in state_ops says to find the open tasks with tracker.search_issues"

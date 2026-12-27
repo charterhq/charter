@@ -76,14 +76,15 @@ type Case struct {
 
 // Check is one check of a case: a criterion for the judge model, or one code assertion on the output.
 type Check struct {
-	Judge    string  `json:"judge,omitempty"`
-	Path     string  `json:"path,omitempty"`
-	Equals   any     `json:"equals,omitempty"`
-	Matches  string  `json:"matches,omitempty"`
-	Contains any     `json:"contains,omitempty"`
-	Exists   *bool   `json:"exists,omitempty"`
-	Action   *bool   `json:"action,omitempty"`
-	Outcome  *string `json:"outcome,omitempty"`
+	Judge    string `json:"judge,omitempty"`
+	Path     string `json:"path,omitempty"`
+	Equals   any    `json:"equals,omitempty"`
+	Matches  string `json:"matches,omitempty"`
+	Contains any    `json:"contains,omitempty"`
+	Exists   *bool  `json:"exists,omitempty"`
+	// Actions are the ids of the steps the run would go on to, in their order, [] for none.
+	Actions []string `json:"actions,omitempty"`
+	Outcome *string  `json:"outcome,omitempty"`
 	// Changed are the paths the case changes in the package of base_dir.
 	Changed []string `json:"changed,omitempty"`
 	// Called is a tool the model called in the case, by its package name (charter.request_connection).
@@ -95,7 +96,7 @@ type Check struct {
 	// Offers are the ones it offers, [] for none.
 	Offers []string `json:"offers,omitempty"`
 
-	hasEquals, hasOutcome, hasChanged, hasStarts, hasOffers bool
+	hasEquals, hasActions, hasOutcome, hasChanged, hasStarts, hasOffers bool
 }
 
 // UnmarshalJSON reads a plain string as a judge criterion.
@@ -117,6 +118,7 @@ func (c *Check) UnmarshalJSON(b []byte) error {
 	_ = json.Unmarshal(b, &keys)
 	_, c.hasEquals = keys["equals"]
 	_, c.hasOutcome = keys["outcome"]
+	_, c.hasActions = keys["actions"]
 	_, c.hasChanged = keys["changed"]
 	_, c.hasStarts = keys["starts"]
 	_, c.hasOffers = keys["offers"]
@@ -137,8 +139,8 @@ func (c Check) String() string {
 	switch {
 	case c.Judge != "":
 		return c.Judge
-	case c.Action != nil:
-		return fmt.Sprintf("action %v", *c.Action)
+	case c.hasActions:
+		return fmt.Sprintf("actions %v", c.Actions)
 	case c.hasOutcome:
 		return "outcome " + describeOutcome(c.Outcome)
 	case c.Called != "":
@@ -165,17 +167,17 @@ func (c Check) String() string {
 
 func (c Check) validate() error {
 	n := 0
-	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.Action != nil, c.hasOutcome, c.hasChanged, c.hasStarts, c.hasOffers, c.Called != "", c.NotCalled != ""} {
+	for _, set := range []bool{c.Judge != "", c.hasEquals, c.Matches != "", c.Contains != nil, c.Exists != nil, c.hasActions, c.hasOutcome, c.hasChanged, c.hasStarts, c.hasOffers, c.Called != "", c.NotCalled != ""} {
 		if set {
 			n++
 		}
 	}
 	switch {
 	case n != 1:
-		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, action, outcome, changed, starts, offers, called, not_called")
-	case c.Judge == "" && c.Action == nil && !c.hasOutcome && !c.hasChanged && !c.hasStarts && !c.hasOffers && c.Called == "" && c.NotCalled == "" && c.Path == "":
+		return fmt.Errorf("a check is a judge criterion or exactly one of equals, matches, contains, exists, actions, outcome, changed, starts, offers, called, not_called")
+	case c.Judge == "" && !c.hasActions && !c.hasOutcome && !c.hasChanged && !c.hasStarts && !c.hasOffers && c.Called == "" && c.NotCalled == "" && c.Path == "":
 		return fmt.Errorf("check %s needs a path", c)
-	case (c.Action != nil || c.hasOutcome || c.hasChanged || c.hasStarts || c.hasOffers || c.Called != "" || c.NotCalled != "") && c.Path != "":
+	case (c.hasActions || c.hasOutcome || c.hasChanged || c.hasStarts || c.hasOffers || c.Called != "" || c.NotCalled != "") && c.Path != "":
 		return fmt.Errorf("check %s takes no path", c)
 	case c.Matches != "":
 		if _, err := regexp.Compile(c.Matches); err != nil {
@@ -341,9 +343,9 @@ type CheckResult struct {
 }
 
 // Assert runs the code checks and the expected fields of the case on an output.
-// action says whether the run would perform the scenario action, outcome is the result the model
+// actions are the ids of the steps the run would go on to, outcome is the result the model
 // named (nil for none). Judge criteria are left to the caller.
-func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []CheckResult {
+func (c Case) Assert(output json.RawMessage, actions []string, outcome *string) []CheckResult {
 	var out any
 	_ = json.Unmarshal(output, &out)
 	var res []CheckResult
@@ -363,9 +365,9 @@ func (c Case) Assert(output json.RawMessage, action bool, outcome *string) []Che
 		r := CheckResult{Check: ch.String()}
 		got, ok := lookup(out, ch.Path)
 		switch {
-		case ch.Action != nil:
-			r.Pass = action == *ch.Action
-			r.Detail = fmt.Sprintf("action would run: %v", action)
+		case ch.hasActions:
+			r.Pass = slices.Equal(actions, ch.Actions)
+			r.Detail = fmt.Sprintf("would go on to %v", actions)
 		case ch.hasOutcome:
 			r.Pass = describeOutcome(ch.Outcome) == describeOutcome(outcome)
 			r.Detail = "the model named " + describeOutcome(outcome)

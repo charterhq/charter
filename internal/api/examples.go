@@ -45,8 +45,6 @@ type exampleLast struct {
 	run.Trial
 	// Stale says the draft has changed since the trial.
 	Stale bool `json:"stale,omitempty"`
-	// Tool is the action a run would go on to, with Result.ActionArgs.
-	Tool string `json:"tool,omitempty"`
 }
 
 type examples struct {
@@ -177,9 +175,6 @@ func (s *Server) listExamples(w http.ResponseWriter, r *http.Request) {
 				ex.Last = &exampleLast{Trial: t, Stale: t.Digest != "" && t.Digest != x.Digest}
 				if t.State == run.TrialDone && t.Result != nil && t.Result.Problem == "" {
 					res = t.Result
-					if res.Action {
-						ex.Last.Tool = sc.Spec.Action
-					}
 				}
 			}
 			ex.Expects = expects(c, res)
@@ -196,7 +191,7 @@ func expects(c pkg.Case, res *run.EvalResult) []expectation {
 	if res != nil {
 		got = *res
 	}
-	for _, ch := range c.Assert(got.Output, got.Action, got.Outcome) {
+	for _, ch := range c.Assert(got.Output, got.ActionIDs(), got.Outcome) {
 		e := expectation{Check: ch.Check}
 		if res != nil {
 			e.Pass, e.Detail = &ch.Pass, ch.Detail

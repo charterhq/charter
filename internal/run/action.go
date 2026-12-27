@@ -150,8 +150,14 @@ func openText(res json.RawMessage) json.RawMessage {
 // with .action filled in.
 func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, []string, bool, error) {
 	if r.Scn.listed() {
-		m, parts, err := e.listMessage(ctx, r)
-		return m, parts, err == nil, err
+		single, err := e.singleEnd(ctx, r)
+		if err != nil {
+			return driver.Message{}, nil, false, err
+		}
+		if !single { // one action that was made or refused by a person tells of itself as it always did
+			m, parts, err := e.listMessage(ctx, r)
+			return m, parts, err == nil, err
+		}
 	}
 	d, ok, err := e.loadDraft(ctx, r.ID)
 	if err != nil || !ok {

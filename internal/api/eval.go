@@ -135,7 +135,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 	}{Agent: agent, Version: p.Agent.Metadata.Version, Scenario: scenario, Case: caseID, EvalResult: res, Checks: []pkg.CheckResult{}}
 
 	if res.Problem == "" {
-		out.Checks = append(c.Assert(res.Output, res.Action, res.Outcome), c.AssertChanged(res.Changed)...)
+		out.Checks = append(c.Assert(res.Output, res.ActionIDs(), res.Outcome), c.AssertChanged(res.Changed)...)
 		out.Checks = append(out.Checks, c.AssertCalled(res.Called)...)
 		out.Checks = append(out.Checks, c.AssertStarts(res.Starts, res.Offers)...)
 		if criteria := c.JudgeCriteria(); len(criteria) > 0 {

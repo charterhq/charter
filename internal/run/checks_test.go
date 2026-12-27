@@ -220,7 +220,7 @@ func TestEvaluateChecks(t *testing.T) {
 	scn = run.Scenario{Name: "review", Level: 1, ModelClass: "c", Autonomy: "act", Action: "tracker.add_comment", ActionInput: "draft",
 		ActionRender: map[string]string{"body": `verdict {{ .output.verdict }}, max {{ .params.max }}`}, OutputSchema: json.RawMessage(`{"type":"object"}`)}
 	res, err = eng.Evaluate(tenant.Background(), "a", scn, nil, map[string]any{"max": 3}, json.RawMessage(`{}`), run.EvalOptions{})
-	if err != nil || !res.Action || !sameJSON(res.ActionArgs, `{"body":"verdict ok, max 3"}`) {
+	if err != nil || len(res.Actions) != 1 || !sameJSON(res.Actions[0].Args, `{"body":"verdict ok, max 3"}`) {
 		t.Fatalf("eval %+v %v", res, err)
 	}
 }

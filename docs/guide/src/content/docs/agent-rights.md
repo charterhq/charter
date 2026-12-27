@@ -45,7 +45,7 @@ access:
 
 ## Changes with the key of an owner
 
-A change is always the action of a scenario, and the model cannot call it as a tool. By default the owner is asked every time and sees what exactly will change. Only the owner of the agent answers, in Charter. If they proved their direct messages with the bot (the shadow channel "to me"), the question also comes there, with buttons.
+A change is always one of the [actions](/actions/) of a scenario, and the model cannot call it as a tool. By default the owner is asked every time and sees what exactly will change. Only the owner of the agent answers, in Charter. If they proved their direct messages with the bot (the shadow channel "to me"), the question also comes there, with buttons.
 
 The owner can let a change go without asking when the system has `auto: true` and the function is one of these:
 

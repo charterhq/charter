@@ -24,7 +24,7 @@ func TestEvaluateWithholdsAction(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !res.Action || string(res.ActionArgs) != `{"summary": "s"}` {
+	if len(res.Actions) != 1 || res.Actions[0].Function != "jira.create_issue" || string(res.Actions[0].Args) != `{"summary": "s"}` {
 		t.Fatalf("action: %+v", res)
 	}
 	if got := model.Tools[0]; !slices.Equal(got, []string{"jira.search"}) {

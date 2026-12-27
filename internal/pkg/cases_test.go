@@ -32,14 +32,14 @@ checks:
   - {path: items.0.n, equals: 2}
   - {path: draft, exists: false}
   - {path: files, matches: "status: shadow"}
-  - {action: false}
+  - {actions: []}
   - judged in words
 `)
 	// matches over a value that is not a string reads all of its JSON, however long
 	out := json.RawMessage(`{"category": "billing", "queue": "billing", "reason": "Refund please", "tags": ["urgent"],
 		"items": [{"n": 2}], "meta": {"lang": "en", "extra": 1},
 		"files": [{"path": "agent.yml", "content": "` + strings.Repeat("x", 200) + `"}, {"path": "c.yml", "content": "status: shadow"}]}`)
-	for _, r := range c.Assert(out, false, nil) {
+	for _, r := range c.Assert(out, nil, nil) {
 		if !r.Pass {
 			t.Errorf("%s: %s", r.Check, r.Detail)
 		}
@@ -48,7 +48,7 @@ checks:
 		t.Fatalf("judge criteria %v", got)
 	}
 	bad := json.RawMessage(`{"category": "bug", "queue": "l1", "reason": "x", "tags": [], "items": [], "draft": {}, "meta": {}, "files": []}`)
-	for _, r := range c.Assert(bad, true, nil) {
+	for _, r := range c.Assert(bad, []string{"act"}, nil) {
 		if r.Pass {
 			t.Errorf("%s passed on a bad output", r.Check)
 		}
@@ -120,7 +120,7 @@ checks:
 		got  *string
 		pass bool
 	}{{c, &said, true}, {c, &other, false}, {c, nil, false}, {none, nil, true}, {none, &said, false}} {
-		r := tc.c.Assert(out, false, tc.got)
+		r := tc.c.Assert(out, nil, tc.got)
 		if len(r) != 1 || r[0].Pass != tc.pass {
 			t.Errorf("%v with %v: %+v", tc.c.Checks, tc.got, r)
 		}
@@ -133,7 +133,7 @@ func TestCaseCalled(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"id": "a", "checks": [{"called": "charter.files"}]}`), &c); err != nil {
 		t.Fatal(err)
 	}
-	if r := c.AssertCalled([]string{"charter.files"}); len(r) != 1 || !r[0].Pass || len(c.Assert(json.RawMessage(`{}`), false, nil)) != 0 {
+	if r := c.AssertCalled([]string{"charter.files"}); len(r) != 1 || !r[0].Pass || len(c.Assert(json.RawMessage(`{}`), nil, nil)) != 0 {
 		t.Errorf("called: %+v", r)
 	}
 	if r := c.AssertCalled(nil); len(r) != 1 || r[0].Pass {
@@ -143,7 +143,7 @@ func TestCaseCalled(t *testing.T) {
 	if err := json.Unmarshal([]byte(`{"id": "a", "checks": [{"not_called": "charter.files"}]}`), &no); err != nil {
 		t.Fatal(err)
 	}
-	if r := no.AssertCalled([]string{"charter.links"}); len(r) != 1 || !r[0].Pass || len(no.Assert(json.RawMessage(`{}`), false, nil)) != 0 {
+	if r := no.AssertCalled([]string{"charter.links"}); len(r) != 1 || !r[0].Pass || len(no.Assert(json.RawMessage(`{}`), nil, nil)) != 0 {
 		t.Errorf("must not call, did not: %+v", r)
 	}
 	if r := no.AssertCalled([]string{"charter.files"}); len(r) != 1 || r[0].Pass {

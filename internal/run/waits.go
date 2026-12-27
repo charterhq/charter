@@ -106,7 +106,8 @@ func OpenWaits(ctx context.Context, q Querier, c Caller, agent string, after *uu
 		LEFT JOIN objects o ON o.id = r.object_id
 		WHERE w.state = 'open' AND w.kind = 'approval' AND ($3 = '' OR r.agent = $3) AND a.org_id = $7::uuid
 		  AND `+mayAnswer("$2", "($1 OR a.owner_id = $2 OR "+approverRole("$2")+")")+`
-		  AND NOT (coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false)
+		  AND NOT (coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool,
+		                   (v.package -> 'scenarios' -> r.scenario -> 'question' ->> 'distinct_approver')::bool, false)
 		           AND CASE WHEN $2::uuid IS NOT NULL AND coalesce(r.envelope -> 'initiator' ->> 'account', '') <> ''
 		                    THEN r.envelope -> 'initiator' ->> 'account' = $2::text
 		                    ELSE d.initiator <> '' AND d.initiator = $4 END)

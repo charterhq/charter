@@ -41,12 +41,12 @@ func TestChecksLoad(t *testing.T) {
 		{"missing template", "  checks: {template: checks.tmpl}\n", "", "", "checks template is missing"},
 		{"template does not parse", "  checks: {template: checks.tmpl}\n", "checks.tmpl", "{{ if }", "checks template does not parse"},
 		{"count of no array", "  checks: {template: checks.tmpl, count: {items: reason, by: x}}\n", "checks.tmpl", "", "checks.count: reason is not a top-level array"},
-		{"render without an action", "  action_render: [{field: body, template: body.tmpl}]\n", "body.tmpl", "x", "action_render draws fields of an action"},
-		{"render template missing", "  action_render: [{field: body, template: body.tmpl}]\n", "", "", "action_render body template is missing"},
+		{"field drawn twice", "  actions: [{id: a, title: A, function: tracker.x, confirm: none, render: [{field: body, template: body.tmpl}, {field: body, template: body.tmpl}]}]\n", "body.tmpl", "x", "action a: render draws body twice"},
+		{"render template missing", "  actions: [{id: a, title: A, function: tracker.x, confirm: none, render: [{field: body, template: body.tmpl}]}]\n", "", "", "render body template is missing"},
 		{"quote of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason "tracker.get_issue" }}`, `quote: "tracker.get_issue" is not "input", "knowledge" or a tool of the scenario`},
 		{"quote of a field", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason .output.queue }}`, "quote: a source is a string or (source ...)"},
 		{"thread in checks", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `a{{ thread }}b`, "checks template: thread is allowed only in the response template"},
-		{"thread in action_render", "  action_render: [{field: body, template: body.tmpl}]\n", "body.tmpl", `a{{ thread }}b`, "action_render body template: thread is allowed only in the response template"},
+		{"thread in render", "  actions: [{id: a, title: A, function: tracker.x, confirm: none, render: [{field: body, template: body.tmpl}]}]\n", "body.tmpl", `a{{ thread }}b`, "render body template: thread is allowed only in the response template"},
 		{"source of an unknown tool", "  checks: {template: checks.tmpl}\n", "checks.tmpl", `{{ quote .output.reason (source "wiki.get_page" "id" "1") }}`, `source: "wiki.get_page" is not a tool of the scenario`},
 	} {
 		t.Run(c.name, func(t *testing.T) {

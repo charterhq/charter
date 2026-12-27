@@ -194,6 +194,8 @@ type Publisher struct {
 	URL string
 	// Skills fetches skills of skill sources; nil refuses packages that name them.
 	Skills Skills
+	// MaxChanges is how many changes a run makes at most; 0 – not checked.
+	MaxChanges int
 	// Scripts are the rules of package scripts; nil refuses packages that have them.
 	Scripts *ScriptRules
 }
@@ -359,6 +361,9 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 		}
 	}
 	inst := p.installation(ctx)
+	if err := CheckActions(ctx, q.Conn(), l.Stored, access.AgentOf(ctx, m.Name), inst.Registry, p.MaxChanges); err != nil {
+		return run.PublishSummary{}, err
+	}
 	if err := CheckFunctions(l.Stored, p.Scripts, inst.Registry.GeneratedPool() != nil); err != nil {
 		return run.PublishSummary{}, err
 	}

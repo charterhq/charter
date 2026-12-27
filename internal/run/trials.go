@@ -328,8 +328,8 @@ func (e *Engine) tellTrial(ctx context.Context, r TrialRequest, res EvalResult, 
 		text += "The answer did not pass the checks: " + res.Problem
 	default:
 		text += answer
-		if res.Action {
-			text += "\n\nWould call " + p.action + " with " + string(res.ActionArgs)
+		for _, a := range res.Actions {
+			text += "\n\nWould call " + a.Function + " with " + string(a.Args)
 		}
 	}
 	if e.mask != nil {
@@ -341,7 +341,7 @@ func (e *Engine) tellTrial(ctx context.Context, r TrialRequest, res EvalResult, 
 }
 
 // trialPlace is where the end of a trial of an event is told: the shadow channel of the connection.
-type trialPlace struct{ agent, channel, action string }
+type trialPlace struct{ agent, channel string }
 
 // try evaluates the scenario of the package the trial goes on and renders its answer.
 func (e *Engine) try(ctx context.Context, id uuid.UUID, r TrialRequest) (EvalResult, string, trialPlace, error) {
@@ -360,7 +360,7 @@ func (e *Engine) try(ctx context.Context, id uuid.UUID, r TrialRequest) (EvalRes
 	if !ok || !there || !c.enables(r.Scenario) {
 		return res, "", place, &trialFailure{TrialNoScenario, fmt.Sprintf("connection %s has no scenario %s", r.Connection, r.Scenario)}
 	}
-	place = trialPlace{agent: agent, channel: c.Channels["shadow"], action: scn.Action}
+	place = trialPlace{agent: agent, channel: c.Channels["shadow"]}
 	input := r.Input
 	var schema json.RawMessage
 	if p.Object != nil {

@@ -86,7 +86,7 @@ func TestProblemsOfAgentAndScenarioTogether(t *testing.T) {
 	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n")
 	p, problems := pkg.Load(m)
 	got := problems.Error()
-	if p != nil || !strings.Contains(got, "/spec/tools/0") || !strings.Contains(got, "autonomy act needs spec.action") {
+	if p != nil || !strings.Contains(got, "/spec/tools/0") || !strings.Contains(got, "autonomy act needs spec.actions") {
 		t.Fatalf("package %v, problems: %s", p, got)
 	}
 	if strings.Contains(got, "not declared") {
@@ -128,13 +128,13 @@ func TestProblems(t *testing.T) {
 			m["scenarios/classify/response.md.tmpl"] = &fstest.MapFile{Data: []byte("{{ .output.x | nosuch }}")}
 		}, "response template does not parse"},
 		{"approval on advise", func(m fstest.MapFS) {
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  approval: {required: true}\n")
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  approval: {timeout: 1h}\n")
 		}, "approval is only meaningful"},
 		{"act without action", func(m fstest.MapFS) {
 			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n")
-		}, "autonomy act needs spec.action"},
+		}, "autonomy act needs spec.actions"},
 		{"action on advise", func(m fstest.MapFS) {
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  action: tracker.add_comment\n")
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: none}]\n")
 		}, "only meaningful for autonomy act"},
 		{"schedule trigger without cron", func(m fstest.MapFS) {
 			replace(m, "scenarios/classify/scenario.yml", "    - {type: event, source: tickets}\n",
@@ -168,14 +168,31 @@ func TestProblems(t *testing.T) {
 		{"users on event source", func(m fstest.MapFS) {
 			replace(m, "connections/support.yml", "receiver: raw", "receiver: raw, users: [jane]")
 		}, "users and channels are only meaningful for message sources"},
-		{"action_input without action", func(m fstest.MapFS) {
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  action_input: draft\n")
-		}, "action_input is only meaningful with spec.action"},
-		{"action_input not in output schema", func(m fstest.MapFS) {
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n  action_input: draft\n")
-		}, `action_input "draft" is not a property`},
+		{"the action of before", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n",
+				"  autonomy: act\n  action: tracker.add_comment\n  action_input: draft\n  approval: {required: true}\n  action_outcome: done\n")
+		}, "spec.actions: actions: [{id: add_comment, title: <what it does>, function: tracker.add_comment, input: draft, confirm: person, outcome: done}]"},
+		{"a step twice", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: a, title: B, function: tracker.y, input: queue, confirm: none}")
+		}, "actions: a is there twice"},
+		{"after a later step", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none, after: [b]}, {id: b, title: B, function: tracker.y, input: queue, confirm: none}")
+		}, `action a: after names "b", which is not a step before it`},
+		{"two steps with the whole output", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: b, title: B, function: tracker.y, confirm: none}")
+		}, "action b needs input"},
+		{"a step that does not say whether it asks", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x}")
+		}, "missing property 'confirm'"},
+		{"another approver and nothing to approve", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x, confirm: none}")
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: act\n", "  autonomy: act\n  approval: {distinct_approver: true}\n")
+		}, "approval.distinct_approver needs a step"},
+		{"input not in output schema", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: none, input: draft}]\n")
+		}, `input "draft" is not a property`},
 		{"action with undeclared tool", func(m fstest.MapFS) {
-			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  action: wiki.edit\n")
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: wiki.edit, confirm: none}]\n")
 		}, "is not declared in agent.yml"},
 	}
 	for _, c := range cases {
@@ -188,6 +205,11 @@ func TestProblems(t *testing.T) {
 			}
 		})
 	}
+}
+
+// acts makes the example act with the steps.
+func acts(m fstest.MapFS, steps string) {
+	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  actions: ["+steps+"]\n")
 }
 
 // schedule adds a timetable to the example, bound by its connection with the given keys.

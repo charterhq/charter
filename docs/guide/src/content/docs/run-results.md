@@ -25,10 +25,10 @@ An action or a transition is better evidence than the words of the model. Name t
 
 | Where | Field | When it is set |
 |---|---|---|
-| a scenario with an action | `action_outcome: ticket_created` | the action succeeded |
+| a step of the [actions](/actions/) of a scenario | `outcome: ticket_created` | the step is done |
 | a transition of the object | `outcome: ticket_created` | the transition succeeded |
 
-A scenario may also narrow the list with `outcomes: [ticket_created, duplicate]`. With `outcomes: []` it has none. `action_outcome` has to be among the results of its scenario.
+A scenario may also narrow the list with `outcomes: [ticket_created, duplicate]`. With `outcomes: []` it has none. `outcome` of a step has to be among the results of its scenario.
 
 The result stands once the action is done, even if the answer then fails to reach people. If the core goes down between the call of a tool and the commit of its stage, the run ends with an unknown outcome and no result.
 

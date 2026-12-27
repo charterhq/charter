@@ -31,10 +31,10 @@ type inputTrial struct {
 	// call a live run would make.
 	Outcome *run.Outcome `json:"outcome,omitempty"`
 	// Acts: the scenario may act, so no Tool means it would do nothing on this input.
-	Acts   bool            `json:"acts,omitempty"`
-	Answer string          `json:"answer,omitempty"`
-	Tool   string          `json:"tool,omitempty"`
-	Args   json.RawMessage `json:"args,omitempty"`
+	Acts   bool   `json:"acts,omitempty"`
+	Answer string `json:"answer,omitempty"`
+	// Actions are the changes a run would go on to on this input.
+	Actions []run.EvalAction `json:"actions,omitempty"`
 	// Stale: the files of the draft changed after it.
 	Stale bool `json:"stale,omitempty"`
 }
@@ -151,11 +151,8 @@ func (s *Server) listTrials(w http.ResponseWriter, r *http.Request) {
 			if res.Problem != "" {
 				it.State, it.Reason, it.Detail = run.TrialFailed, "answer", res.Problem
 			}
-			if sc := p.Scenarios[t.Scenario]; sc != nil && sc.Spec.Action != "" {
-				it.Acts = true
-				if res.Action {
-					it.Tool, it.Args = sc.Spec.Action, res.ActionArgs
-				}
+			if sc := p.Scenarios[t.Scenario]; sc != nil && len(sc.Spec.Actions) > 0 {
+				it.Acts, it.Actions = true, res.Actions
 			}
 			if res.Outcome != nil {
 				it.Outcome = &run.Outcome{ID: *res.Outcome, Label: *res.Outcome}

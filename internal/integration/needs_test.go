@@ -23,7 +23,7 @@ func TestSystemsInAccess(t *testing.T) {
 		SystemConnections: map[string]*SystemConnection{},
 	}
 	read := PublishedScenario{Name: "read", Tools: []string{"tracker.get_issue"}}
-	act := PublishedScenario{Name: "act", Tools: []string{"tracker.get_issue"}, Action: "tracker.assign_issue", Approval: true}
+	act := PublishedScenario{Name: "act", Tools: []string{"tracker.get_issue"}, Actions: []PublishedAction{{Function: "tracker.assign_issue", Approval: true}}}
 
 	sa := scenarioAccess(snap, key, read)
 	if len(sa.Missing) != 1 || sa.Missing[0].Reason != ReasonNotConnectedSystem || !sa.Missing[0].System || len(sa.Read) != 1 {

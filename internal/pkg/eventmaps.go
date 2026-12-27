@@ -39,7 +39,7 @@ func checkEventMaps(file string, c *Connection, scenarios map[string]*Scenario, 
 			switch {
 			case s.Spec.Object != nil:
 				ps.add(file, "trigger %q: scenario %s works on the object its event names, event.object_key is needed", src, name)
-			case s.Spec.Action != "":
+			case len(s.Spec.Actions) > 0:
 				ws.add(file, "trigger %q: without event.object_key the core cannot tell that the action of scenario %s causes its own next event", src, name)
 			}
 		}

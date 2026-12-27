@@ -334,9 +334,10 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 			sa.Declared = append(sa.Declared, t)
 		}
 	}
-	acts := s.Acts()
-	if acts && !slices.Contains(sa.Declared, s.Action) {
-		sa.Declared = append(sa.Declared, s.Action)
+	for _, a := range s.Acting() {
+		if !slices.Contains(sa.Declared, a.Function) {
+			sa.Declared = append(sa.Declared, a.Function)
+		}
 	}
 	sort.Strings(sa.Declared)
 	for _, t := range sa.Declared {
@@ -364,7 +365,7 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 				sa.Read = append(sa.Read, t)
 			}
 			path := PathLoop
-			if acts && t == s.Action {
+			if s.acts(t) {
 				path = PathAction
 			}
 			if reason := snap.SystemReason(key, "", ref, fn, path); reason != "" {
@@ -390,7 +391,7 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 		}
 		// missing: the path the scenario needs the function on does not see it
 		need := loop
-		if acts && t == s.Action {
+		if s.acts(t) {
 			need = act
 		}
 		if need.Reason != "" {
@@ -398,14 +399,17 @@ func scenarioAccess(snap *Snapshot, key access.AgentKey, s PublishedScenario) Sc
 			if need.Server != nil {
 				m.Server = need.Server.Name
 			}
-			m.Hint = hint(agent, ref, fn, m.Server, need, acts && t == s.Action)
+			m.Hint = hint(agent, ref, fn, m.Server, need, s.acts(t))
 			sa.Missing = append(sa.Missing, m)
 		}
 	}
-	if acts && !s.Approval {
-		ref, fn := SplitTool(s.Action)
+	for _, a := range s.Acting() {
+		if a.Approval {
+			continue
+		}
+		ref, fn := SplitTool(a.Function)
 		g, ok := snap.Grant(key, ref, fn)
-		sa.ActsWithoutApproval = append(sa.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: s.Action,
+		sa.ActsWithoutApproval = append(sa.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: a.Function,
 			DeniedByApprovalRequired: ok && g.Approval == ApprovalRequired})
 	}
 	return sa

@@ -477,12 +477,6 @@ export function SystemDialog({
                   </div>
                 );
               })}
-            {!asksKey && it.placement?.replaces && (
-              <p className="flex items-start gap-2 text-ui">
-                <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
-                {u.replaces(it.placement.replaces)}
-              </p>
-            )}
             {asksKey && it.taken && <Failed text={u.error.one_owner} />}
             {asksKey && !it.taken && (
               <>

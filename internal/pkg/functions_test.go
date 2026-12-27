@@ -119,7 +119,7 @@ func TestFunctionProblems(t *testing.T) {
 		t.Fatalf("spec.tools script: %v", problems)
 	}
 	m = withFunction(t, wordcount, "[script.wordcount]")
-	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  action: script.wordcount\n")
+	replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: script.wordcount, confirm: none}]\n")
 	if _, problems := pkg.Load(m); problems == nil || !strings.Contains(problems.Error(), "no action") {
 		t.Fatalf("action script: %v", problems)
 	}

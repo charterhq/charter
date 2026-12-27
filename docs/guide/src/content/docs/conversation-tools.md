@@ -92,13 +92,13 @@ A [system](/integrations-file/#systems) need not be in the draft to be asked for
 
 1. The owner of the draft gets the card at once.
 2. They enter the key, say when the agent makes the change and whether it asks each time, and agree.
-3. For the draft of a published agent the core writes the system, the functions, the action and the schema of its arguments into the files.
+3. For the draft of a published agent the core writes the system, the functions, the actions and the schemas of their arguments into the files.
 
 The files change together with the agreement or not at all, and the rest of each file stays as it is.
 
 For an agent that has no package yet, the core keeps the key and the agreement.
 
-One scenario makes one change, so another takes its place, and the card says so.
+A new change goes last among the [actions](/actions/) of the scenario.
 
 Such a scenario cannot write systems of the installation into the files of a published agent itself. Its `state_ops` are refused with the way to ask.
 

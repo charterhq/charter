@@ -24,7 +24,7 @@ type evalReport struct {
 	Case     string            `json:"case"`
 	Pass     bool              `json:"pass"`
 	Problem  string            `json:"problem,omitempty"`
-	Action   bool              `json:"action"`
+	Actions  json.RawMessage   `json:"actions,omitempty"` // the changes a run would go on to
 	Output   json.RawMessage   `json:"output,omitempty"`
 	Outcome  *string           `json:"outcome,omitempty"` // the result the model named
 	Attempts int               `json:"attempts"`          // model steps: 2 when the first answer was sent back

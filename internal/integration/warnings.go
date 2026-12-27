@@ -116,20 +116,19 @@ func (s *Snapshot) PackageWarnings(key access.AgentKey, scenarios []PublishedSce
 				add("%s: a function with side effects without access for the model loop of %s", t, agent)
 			}
 		}
-		if !sc.Acts() {
-			continue
-		}
-		ref, fn := SplitTool(sc.Action)
-		srv, ok := s.Resolve(ref)
-		if !ok || !srv.Admits(key) {
-			continue
-		}
-		v := s.Visible(key, ref, fn, PathAction)
-		switch {
-		case v.Reason == ReasonNoAccess || v.Reason == ReasonAccessInvalid:
-			add("%s: the action %s has no access for %s", sc.Name, sc.Action, agent)
-		case v.Grant != nil && v.Grant.Approval == ApprovalRequired && !sc.Approval:
-			add("%s: acts with %s without an approval, the access needs one (approval: required): it will be refused", sc.Name, sc.Action)
+		for _, a := range sc.Acting() {
+			ref, fn := SplitTool(a.Function)
+			srv, ok := s.Resolve(ref)
+			if !ok || !srv.Admits(key) {
+				continue
+			}
+			v := s.Visible(key, ref, fn, PathAction)
+			switch {
+			case v.Reason == ReasonNoAccess || v.Reason == ReasonAccessInvalid:
+				add("%s: the action %s has no access for %s", sc.Name, a.Function, agent)
+			case v.Grant != nil && v.Grant.Approval == ApprovalRequired && !a.Approval:
+				add("%s: acts with %s without an approval, the access needs one (approval: required): it will be refused", sc.Name, a.Function)
+			}
 		}
 	}
 	sort.Strings(out)

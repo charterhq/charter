@@ -87,16 +87,12 @@ func Compile(p *Package) (json.RawMessage, error) {
 			MaxSteps:        p.Agent.Spec.Budgets.MaxSteps,
 			MaxToolCalls:    p.Agent.Spec.Budgets.MaxToolCalls,
 			Autonomy:        s.Spec.Autonomy,
-			Action:          s.Spec.Action,
-			ActionInput:     s.Spec.ActionInput,
 			Idempotency:     s.Spec.Idempotency.OnRepeat,
 			Template:        s.Template,
-			ActionRender:    s.ActionTexts,
 			Memory:          p.Agent.Spec.Memory,
 			Knowledge:       knowledgeDocs(p, p.Agent.Spec.Knowledge),
 			NoJournalBodies: p.Agent.Spec.NoBodies(),
 			Outcomes:        scenarioOutcomes(p, s),
-			ActionOutcome:   s.Spec.ActionOutcome,
 		}
 		if len(s.Spec.Params) > 0 {
 			rs.Params = ParamDefaults(s.Spec.Params)
@@ -123,7 +119,8 @@ func Compile(p *Package) (json.RawMessage, error) {
 				rs.Starts = append(rs.Starts, run.Start{Scenario: to, Label: t.Spec.Object.Label, Description: t.Metadata.Description})
 			}
 		}
-		if a := s.Spec.Approval; a != nil && a.Required {
+		var question *run.Approval
+		if a := s.Spec.Approval; a != nil {
 			ra := &run.Approval{OnTimeout: a.OnTimeout, DistinctApprover: a.DistinctApprover}
 			if a.Timeout != "" {
 				d, err := time.ParseDuration(a.Timeout)
@@ -132,8 +129,9 @@ func Compile(p *Package) (json.RawMessage, error) {
 				}
 				ra.Timeout = run.Duration(d)
 			}
-			rs.Approval = ra
+			question = ra
 		}
+		compileActions(&rs, s.Spec, question)
 		st.Scenarios[name] = rs
 	}
 	for name, c := range p.Connections {

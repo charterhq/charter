@@ -19,29 +19,48 @@ type PublishedAgent struct {
 	Systems OwnSystems
 }
 
-// PublishedScenario is what a scenario declares: tools for the model, an action, and whether the
-// action waits for a person.
+// PublishedAction is a change a scenario makes and whether it waits for a person.
+type PublishedAction struct {
+	Function string
+	Approval bool
+}
+
+// PublishedScenario is what a scenario declares: tools for the model and its actions.
 type PublishedScenario struct {
 	Name     string
 	Tools    []string
-	Action   string
+	Actions  []PublishedAction
 	Autonomy string
-	Approval bool
 	// Integrated are the package scripts of the scenario that read through an integration (spec 019): they
 	// run in the pool of generated code, not in the pools of the agent.
 	Integrated []string
 }
 
-// Acts says whether the scenario calls its action.
-func (s PublishedScenario) Acts() bool {
-	return s.Action != "" && !strings.HasPrefix(s.Action, "@") && (s.Autonomy == "act" || s.Approval || strings.HasPrefix(s.Name, "@transition/"))
+// Acting are the actions the scenario calls.
+func (s PublishedScenario) Acting() []PublishedAction {
+	var out []PublishedAction
+	for _, a := range s.Actions {
+		if a.Function != "" && !strings.HasPrefix(a.Function, "@") && (s.Autonomy == "act" || a.Approval || strings.HasPrefix(s.Name, "@transition/")) {
+			out = append(out, a)
+		}
+	}
+	return out
+}
+
+// acts says whether the scenario calls the function as an action.
+func (s PublishedScenario) acts(function string) bool {
+	return slices.ContainsFunc(s.Acting(), func(a PublishedAction) bool { return a.Function == function })
 }
 
 // Refs are the refs an agent declares, in its scenarios and actions.
 func (a PublishedAgent) Refs() []string {
 	var out []string
 	for _, s := range a.Scenarios {
-		for _, t := range append(slices.Clone(s.Tools), s.Action) {
+		names := slices.Clone(s.Tools)
+		for _, a := range s.Actions {
+			names = append(names, a.Function)
+		}
+		for _, t := range names {
 			if t == "" || strings.HasPrefix(t, "@") || strings.HasPrefix(t, ScriptRef+".") {
 				continue // a package script is run by a runner, no server serves it
 			}
@@ -58,10 +77,15 @@ func (a PublishedAgent) Refs() []string {
 func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 	var p struct {
 		Scenarios map[string]struct {
-			Tools      []string        `json:"tools"`
-			Action     string          `json:"action"`
-			Autonomy   string          `json:"autonomy"`
-			Approval   json.RawMessage `json:"approval"`
+			Tools    []string        `json:"tools"`
+			Action   string          `json:"action"`
+			Autonomy string          `json:"autonomy"`
+			Approval json.RawMessage `json:"approval"`
+			// a version stored before there was a list has the single action alone
+			Actions []struct {
+				Function string `json:"function"`
+				Ask      bool   `json:"ask"`
+			} `json:"actions"`
 			Transition json.RawMessage `json:"transition"`
 			Functions  []struct {
 				Name        string `json:"name"`
@@ -75,8 +99,13 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 	}
 	a := PublishedAgent{Name: name, Version: version, Systems: p.Systems}
 	for n, s := range p.Scenarios {
-		ps := PublishedScenario{Name: n, Tools: s.Tools, Action: s.Action, Autonomy: s.Autonomy,
-			Approval: len(s.Approval) > 0 && string(s.Approval) != "null"}
+		ps := PublishedScenario{Name: n, Tools: s.Tools, Autonomy: s.Autonomy}
+		for _, x := range s.Actions {
+			ps.Actions = append(ps.Actions, PublishedAction{Function: x.Function, Approval: x.Ask})
+		}
+		if len(s.Actions) == 0 && s.Action != "" {
+			ps.Actions = []PublishedAction{{Function: s.Action, Approval: len(s.Approval) > 0 && string(s.Approval) != "null"}}
+		}
 		for _, f := range s.Functions {
 			if f.Integration != "" {
 				ps.Integrated = append(ps.Integrated, f.Name)

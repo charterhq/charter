@@ -280,8 +280,6 @@ type Scenario struct {
 	Template     string          `json:"-"`
 	// ChecksText is the text of the spec.checks template.
 	ChecksText string `json:"-"`
-	// ActionTexts are the texts of the spec.action_render templates, by field.
-	ActionTexts map[string]string `json:"-"`
 	// ObjectChecks is the text of the spec.object.checks template.
 	ObjectChecks string `json:"-"`
 	EvalCases    int    `json:"-"`
@@ -300,31 +298,48 @@ type ScenarioSpec struct {
 	ModelParams map[string]any `json:"model_params,omitempty"`
 	Tools       []string       `json:"tools,omitempty"`
 	Autonomy    string         `json:"autonomy"`
-	Action      string         `json:"action,omitempty"`
-	// ActionInput names the output field that holds the action arguments; without the field in the
-	// output there is no action, only the answer. Empty means the whole output is the arguments.
-	ActionInput string    `json:"action_input,omitempty"`
-	Approval    *Approval `json:"approval,omitempty"`
+	// Actions are the changes of a run in their order.
+	Actions []Action `json:"actions,omitempty"`
+	// Approval is how the question about the steps that wait for a person is asked.
+	Approval *Approval `json:"approval,omitempty"`
 	// Object sets what a scenario started over an object (trigger type object) sees and may change.
 	Object *ScenarioObject `json:"object,omitempty"`
 	// Starts are the scenarios over the object a conversation of this one may start when the person asks.
-	Starts []string `json:"starts,omitempty"`
-	Checks *Checks  `json:"checks,omitempty"`
-	// ActionRender are fields of the action arguments a template draws from the result.
-	ActionRender []ActionRender `json:"action_render,omitempty"`
-	Idempotency  Idempotency    `json:"idempotency"`
-	Artifacts    []Artifact     `json:"artifacts,omitempty"`
-	OnFailure    string         `json:"on_failure"`
-	Eval         string         `json:"eval"`
-	Feedback     *Feedback      `json:"feedback,omitempty"`
+	Starts      []string    `json:"starts,omitempty"`
+	Checks      *Checks     `json:"checks,omitempty"`
+	Idempotency Idempotency `json:"idempotency"`
+	Artifacts   []Artifact  `json:"artifacts,omitempty"`
+	OnFailure   string      `json:"on_failure"`
+	Eval        string      `json:"eval"`
+	Feedback    *Feedback   `json:"feedback,omitempty"`
 	// Params are the scenario parameters: name -> JSON Schema with an optional default.
 	// A parameter without a default must be set by every connection that enables the scenario.
 	Params   map[string]json.RawMessage `json:"params,omitempty"`
 	Response *Response                  `json:"response,omitempty"`
 	// Outcomes narrow the results of the agent for the scenario: nil – all of them, empty – none
-	// declared. ActionOutcome is the result a successful action sets.
-	Outcomes      *[]string `json:"outcomes,omitempty"`
-	ActionOutcome string    `json:"action_outcome,omitempty"`
+	// declared.
+	Outcomes *[]string `json:"outcomes,omitempty"`
+}
+
+// Action is one change of the list of a scenario.
+type Action struct {
+	ID       string `json:"id"`
+	Title    string `json:"title"`
+	Function string `json:"function"`
+	// Input names the output field with the arguments; null in the output leaves the step out. Empty, for a single
+	// step, means the whole output is the arguments.
+	Input string `json:"input,omitempty"`
+	// Confirm is none or person.
+	Confirm   string `json:"confirm"`
+	Important bool   `json:"important,omitempty"`
+	// After are the steps before it without which it makes no sense.
+	After []string `json:"after,omitempty"`
+	// Render are fields of the arguments a template draws from the result.
+	Render []ActionRender `json:"render,omitempty"`
+	// Outcome is the result of the run once the step is done.
+	Outcome string `json:"outcome,omitempty"`
+
+	texts map[string]string // the templates of Render, by field
 }
 
 // Checks are the checks of the result: a template, and what the journal counts at each check.
@@ -364,7 +379,6 @@ type InputFrom struct {
 }
 
 type Approval struct {
-	Required         bool     `json:"required"`
 	Approvers        []string `json:"approvers,omitempty"`
 	Timeout          string   `json:"timeout,omitempty"`
 	OnTimeout        string   `json:"on_timeout,omitempty"`

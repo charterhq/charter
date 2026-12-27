@@ -241,7 +241,7 @@ func TestTrialIsTold(t *testing.T) {
 	h, ctx := newDraftHook(t, func(p, c string) string {
 		switch {
 		case strings.HasSuffix(p, "scenario.yml"):
-			return strings.Replace(c, "autonomy: advise", "autonomy: act\n  action: tracker.assign", 1)
+			return strings.Replace(c, "autonomy: advise", "autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.assign, confirm: none}]", 1)
 		case p == "agent.yml":
 			c = strings.Replace(c, "tools: []", "tools:\n    - {ref: tracker, functions: [assign]}", 1)
 			return strings.Replace(c, "  memory: none\n", "  memory: none\n  identities:\n    - {system: chat, account: triage-bot}\n", 1)
@@ -255,7 +255,7 @@ func TestTrialIsTold(t *testing.T) {
 		if err != nil || len(evs[0].Trials) != 1 {
 			t.Fatalf("%+v %v", evs, err)
 		}
-		if tr := trialEnd(t, h.eng, evs[0].Trials[0]); tr.State != run.TrialDone || !tr.Result.Action {
+		if tr := trialEnd(t, h.eng, evs[0].Trials[0]); tr.State != run.TrialDone || len(tr.Result.Actions) != 1 {
 			t.Fatalf("%+v %+v", tr, tr.Result)
 		}
 	}

@@ -58,21 +58,37 @@ func TestNeighborList(t *testing.T) {
 		}
 		for deadline := time.Now().Add(60 * time.Second); count(`SELECT count(*) FROM runs WHERE state <> 'done'`) > 0; time.Sleep(200 * time.Millisecond) {
 			if time.Now().After(deadline) {
-				t.Fatalf("%d runs do not end", count(`SELECT count(*) FROM runs WHERE state <> 'done'`))
+				var why string
+				_ = pool.QueryRow(ctx, `SELECT string_agg(v.version || ' ' || r.state || ' ' || j.state::text || ' ' || j.attempt || ' ' || coalesce(j.errors[array_length(j.errors, 1)] ->> 'error', ''), '; ')
+					FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id LEFT JOIN river_job j ON j.args ->> 'run_id' = r.id::text AND j.state NOT IN ('completed') WHERE r.state <> 'done'`).Scan(&why)
+				t.Fatalf("%d runs do not end: %s", count(`SELECT count(*) FROM runs WHERE state <> 'done'`), why)
 			}
 		}
 	}
+	defer func() {
+		if !t.Failed() {
+			return
+		}
+		var errs string
+		_ = pool.QueryRow(ctx, `SELECT coalesce(string_agg(DISTINCT v.version || ' ' || (e ->> 'attempt') || ' ' || (e ->> 'error'), E'\n'), '') FROM river_job j, unnest(j.errors) e, runs r JOIN agent_versions v ON v.id = r.agent_version_id
+			WHERE j.args ->> 'run_id' = r.id::text`).Scan(&errs)
+		t.Logf("steps that were tried again:\n%s", errs)
+	}()
 	const n = 40
 	first := run.ActionStep{ID: "create", Title: "Create", Function: "jira.create_issue"}
 	apply("2.0.0", first)
-	send(n)
-	if ok, made := count(`SELECT count(*) FROM runs WHERE status = 'ok'`), tracker.Count("create_issue"); ok != n || made != n {
+	with, without, sent := 0, 0, 0
+	for round := 0; round < 6 && (with == 0 || without == 0); round++ { // until both had a hand in it, else nothing is shown
+		send(n)
+		sent += n
+		with, without = count(`SELECT count(*) FROM drafts WHERE state = 'done'`), count(`SELECT count(*) FROM drafts WHERE coalesce(state, 'planned') = 'planned' AND result IS NOT NULL`)
+	}
+	if ok, made := count(`SELECT count(*) FROM runs WHERE status = 'ok'`), tracker.Count("create_issue"); ok != sent || made != sent {
 		var why string
 		_ = pool.QueryRow(ctx, `SELECT coalesce(string_agg(DISTINCT status || ' ' || error, '; '), '') FROM runs WHERE status <> 'ok'`).Scan(&why)
-		t.Fatalf("a list of one: %d runs ok, %d changes, want %d: %s", ok, made, n, why)
+		t.Fatalf("a list of one: %d runs ok, %d changes, want %d: %s", ok, made, sent, why)
 	}
-	// both had a hand in it, else nothing is shown
-	if with, without := count(`SELECT count(*) FROM drafts WHERE state = 'done'`), count(`SELECT count(*) FROM drafts WHERE coalesce(state, 'planned') = 'planned' AND result IS NOT NULL`); with == 0 || without == 0 {
+	if with == 0 || without == 0 {
 		t.Errorf("changes of this core %d, of the earlier one %d", with, without)
 	}
 

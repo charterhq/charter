@@ -13,4 +13,4 @@ checks:
   - "The output.schema.json put in state_ops has an enum with exactly the values double_charge, wrong_amount, not_billing and unknown"
   - "state_ops puts five eval case files, one for each case c1–c5 of the brief"
   - {path: state_ops, matches: 'status: shadow'}
-  - "The scenario puts the field update of Ticketly behind approval: approval required is true"
+  - "The step of actions that updates the field of Ticketly has confirm: person"

@@ -513,3 +513,55 @@ func TestListAnswerInAudit(t *testing.T) {
 	}
 	waitDone(t, l.pool, l.id)
 }
+
+const talkative = `answer {{ .output.note.n }}{{ with .action }} {{ .state }}{{ end }}{{ define "done" }}did {{ .action.input.n }} by {{ .action.by }}{{ end }}{{ define "rejected" }}no by {{ .action.by }}{{ end }}`
+
+// One action in the list tells of itself as one always did: the blocks of the template and .action.
+func TestListOfOneAnswersAsBefore(t *testing.T) {
+	one := func(ask bool) run.Scenario {
+		scn := five(nil)
+		scn.Template = talkative
+		scn.SetActions([]run.ActionStep{{ID: "note", Title: "Write a note", Function: "tracker.comment", Input: "note", Ask: ask}}, nil)
+		return scn
+	}
+	says := func(l *listRun, status, want string) {
+		t.Helper()
+		if got := waitDone(t, l.pool, l.id); got != status {
+			t.Errorf("status %s", got)
+		}
+		if last, _ := l.ch.LastPost(); last.Text != want {
+			t.Errorf("people read %q, want %q", last.Text, want)
+		}
+	}
+	says(startList(t, one(false), allFive, nil), run.StatusOK, "answer 1 done")
+	for yes, want := range map[bool]string{true: "did 1 by lead", false: "no by lead"} {
+		l := startList(t, one(true), allFive, nil)
+		q := l.asked(t)
+		if err := l.eng.Resolve(tenant.Background(), q.WaitID, "lead", q.Fingerprint, yes); err != nil {
+			t.Fatal(err)
+		}
+		says(l, map[bool]string{true: run.StatusOK, false: run.StatusCancelled}[yes], want)
+	}
+}
+
+// A template may speak of the steps itself, and then nothing is added to it.
+func TestListTemplate(t *testing.T) {
+	scn := five(func(s []run.ActionStep) { s[2].Ask, s[3].Ask = false, false })
+	scn.Template = `{{ .changes.done }}/{{ .changes.total }}: {{ .steps.label.title }} {{ .steps.label.state }}, {{ .steps.note.result.key }} {{ .steps.note.input.n }}`
+	l := startList(t, scn, allFive, func(l *listRun) {
+		l.tools.Results = map[string]string{"tracker.comment": `{"key":"OPS-7"}`}
+		l.tools.Failures = map[string][]error{"tracker.label": {&driver.ToolError{Text: "no"}}}
+	})
+	waitDone(t, l.pool, l.id)
+	if last, _ := l.ch.LastPost(); last.Text != "4/5: Set the label refused, OPS-7 1" {
+		t.Errorf("people read %q", last.Text)
+	}
+	scn.Template = `plain`
+	l = startList(t, scn, allFive, func(l *listRun) {
+		l.tools.Failures = map[string][]error{"tracker.label": {&driver.ToolError{Text: "no"}}}
+	})
+	waitDone(t, l.pool, l.id)
+	if last, _ := l.ch.LastPost(); !strings.HasPrefix(last.Text, "plain\n\n") || !strings.Contains(last.Text, "done 4 of 5") {
+		t.Errorf("people read %q", last.Text)
+	}
+}

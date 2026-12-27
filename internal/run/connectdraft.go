@@ -25,8 +25,6 @@ import (
 // Placement is where the core writes a connection in the package of a draft.
 type Placement struct {
 	Scenario string `json:"scenario"`
-	// Replaces is the action the scenario has now and loses: one scenario makes one change.
-	Replaces string `json:"replaces,omitempty"`
 	// Files are those that change; empty – the package has it all.
 	Files []string `json:"files"`
 }
@@ -50,11 +48,11 @@ type SystemWish struct {
 	Functions        []string
 }
 
-// SystemPlaced is what the owner chose of a change: when the agent makes it, whether by itself, and its arguments
-// as the system showed them.
+// SystemPlaced is what the owner chose of the changes, by function: when the agent makes it, whether by itself, and
+// its arguments as the system showed them.
 type SystemPlaced struct {
-	When    string
-	Auto    bool
+	When    map[string]string
+	Auto    map[string]bool
 	Schemas map[string]json.RawMessage
 }
 
@@ -110,9 +108,7 @@ func (e *Engine) WishedSystem(ctx context.Context, object uuid.UUID, wish System
 		return use, noConnect("nothing_chosen", "choose what the agent does in %s", y.Title)
 	}
 	uses[i].Placement = place
-	if _, change, _ := split(y, wish.Functions); change != "" {
-		uses[i].Changes = []string{change}
-	}
+	_, uses[i].Changes, _ = split(y, wish.Functions)
 	return uses[i], nil
 }
 
@@ -199,7 +195,7 @@ func (e *Engine) PlaceSystem(ctx context.Context, tx pgx.Tx, object uuid.UUID, w
 
 // place puts the wish into the files of a draft: its changes with the new ones among them.
 func (e *Engine) place(ctx context.Context, o objectRow, w draftWork, y *integration.System, wish SystemWish, placed SystemPlaced) ([]PublishFile, *Placement, error) {
-	reads, change, err := split(y, wish.Functions)
+	reads, makes, err := split(y, wish.Functions)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -240,14 +236,13 @@ func (e *Engine) place(ctx context.Context, o objectRow, w draftWork, y *integra
 	if len(wish.Functions) == 0 {
 		return changes, at, nil // what the draft uses already
 	}
-	c := draft.Connection{System: y.Name, Scenario: name, Reads: reads, Change: change, When: strings.TrimSpace(placed.When), Auto: placed.Auto}
-	if change != "" {
-		if was := p.Scenarios[name].Action; was != "" && was != y.Name+"."+change {
-			at.Replaces = was
+	c := draft.Connection{System: y.Name, Scenario: name, Reads: reads}
+	for _, fn := range makes {
+		ch := draft.NewChange{Function: fn, Title: y.Functions[fn].Title, Arguments: placed.Schemas[fn], When: strings.TrimSpace(placed.When[fn]), Auto: placed.Auto[fn]}
+		if len(ch.Arguments) == 0 {
+			ch.Arguments = anyArguments
 		}
-		if c.Arguments = placed.Schemas[change]; len(c.Arguments) == 0 {
-			c.Arguments = anyArguments
-		}
+		c.Changes = append(c.Changes, ch)
 	}
 	news, err := draft.Connect(files, c)
 	if errors.Is(err, draft.ErrUnsupported) {
@@ -284,24 +279,22 @@ func (e *Engine) catalogSystem(ctx context.Context, name string) (*integration.S
 	return nil, noConnect("system_unknown", "the installation has no system %q; it has: %s", name, strings.Join(names, ", "))
 }
 
-// split sorts the functions of a wish into those that read and the one that changes.
-func split(y *integration.System, functions []string) (reads []string, change string, err error) {
+// split sorts the functions of a wish into those that read and those that change, in the order of the wish.
+func split(y *integration.System, functions []string) (reads, changes []string, err error) {
 	for _, n := range functions {
 		f, ok := y.Functions[n]
 		switch {
 		case !ok:
-			return nil, "", noConnect("function_unknown", "%s has no function %q; it has: %s", y.Name, n, strings.Join(nearNames(y, n), ", "))
+			return nil, nil, noConnect("function_unknown", "%s has no function %q; it has: %s", y.Name, n, strings.Join(nearNames(y, n), ", "))
 		case f.Effect == integration.EffectRead:
 			if !slices.Contains(reads, n) {
 				reads = append(reads, n)
 			}
-		case change != "" && change != n:
-			return nil, "", noConnect("one_change", "one scenario makes one change for now: choose %s or %s", change, n)
-		default:
-			change = n
+		case !slices.Contains(changes, n):
+			changes = append(changes, n)
 		}
 	}
-	return reads, change, nil
+	return reads, changes, nil
 }
 
 // maxNearNames bounds the functions a refusal names: a server may have hundreds.
@@ -372,7 +365,7 @@ func (e *Engine) writesSystems(ctx context.Context, r runRow, o objectRow, w dra
 		for _, k := range sortedNames(is[y.Name]) {
 			if !was[y.Name][k] {
 				return fmt.Sprintf("state_ops: the files name %s, a system of the catalog: Charter writes it itself when the owner agrees in the card. "+
-					"Leave tools, autonomy, action, action_input and approval as they were and call %s with kind system, name %s and functions", k, ConnectTool, y.Name)
+					"Leave tools, autonomy, actions and approval as they were and call %s with kind system, name %s and functions", k, ConnectTool, y.Name)
 			}
 		}
 	}
@@ -396,15 +389,17 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 	for _, f := range files {
 		var doc struct {
 			Spec struct {
-				Tools  []any  `yaml:"tools"`
-				Action string `yaml:"action"`
+				Tools   []any `yaml:"tools"`
+				Actions []struct {
+					Function string `yaml:"function"`
+				} `yaml:"actions"`
 			} `yaml:"spec"`
 		}
 		if f.Deleted || f.Path != draft.AgentFile && !strings.HasSuffix(f.Path, "/scenario.yml") || yaml.Unmarshal([]byte(f.Content), &doc) != nil {
 			continue
 		}
-		if doc.Spec.Action != "" {
-			add(doc.Spec.Action, f.Path)
+		for _, a := range doc.Spec.Actions {
+			add(a.Function, f.Path)
 		}
 		for _, t := range doc.Spec.Tools {
 			switch t := t.(type) {

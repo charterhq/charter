@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/outage"
+	"github.com/charterhq/charter/internal/render"
 )
 
 // A run whose scenario holds a list of changes: the plan is written once the output is checked, then every entry into
@@ -752,10 +753,19 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice b
 	}, true, nil
 }
 
+// singleEnd says whether the run has one action and people have to hear of it: it is made, or they said no.
+func (e *Engine) singleEnd(ctx context.Context, r runRow) (bool, error) {
+	if len(r.Scn.Actions) != 1 {
+		return false, nil
+	}
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, false)
+	return err == nil && len(rows) == 1 && (rows[0].State == StepDone || rows[0].State == StepRejected), err
+}
+
 // listMessage is the answer of a run with a plan: what the agent says and what became of the steps, when people were
-// asked or something is not done.
+// asked or something is not done. A template that speaks of the steps itself is left alone.
 func (e *Engine) listMessage(ctx context.Context, r runRow) (driver.Message, []string, error) {
-	m, parts := e.answerParts(r)
+	m := driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities, Target: r.target(), Data: r.Output}
 	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, false)
 	if err != nil {
 		return m, nil, err
@@ -775,17 +785,64 @@ func (e *Engine) listMessage(ctx context.Context, r runRow) (driver.Message, []s
 			}
 		}
 	}
-	switch {
-	case tail == "":
-	case asked:
-		m.Text, parts = tail, nil // the answer was shown with the question
-	default:
-		m.Text = answerText(m.Text, r.Output) + "\n\n" + tail
-		if len(parts) > 0 {
-			parts = append(slices.Clone(parts[:len(parts)-1]), parts[len(parts)-1]+"\n\n"+tail)
+	rr := e.renderRun(r, StatusOK)
+	if rr.Steps, err = e.stepsData(ctx, r, now); err != nil {
+		return m, nil, err
+	}
+	rr.Changes = map[string]any{"done": end.Done, "total": end.Total}
+	block := ""
+	if asked { // the answer was shown with the question
+		if block = render.DoneBlock; r.Status == StatusCancelled {
+			block = render.RejectedBlock
 		}
 	}
+	var parts []string
+	if r.Scn.Template != "" {
+		got, ok, err := render.Parts(r.Scn.Template, block, rr, r.Input, r.Output, nil)
+		if err != nil {
+			e.log.Warn("response template failed", "run_id", r.ID, "agent", r.Agent, "block", block, "err", err)
+		} else if ok {
+			parts = got
+		}
+	}
+	m.Text = strings.Join(parts, "\n\n")
+	switch {
+	case tail == "", len(parts) > 0 && (strings.Contains(r.Scn.Template, ".steps") || strings.Contains(r.Scn.Template, ".changes")):
+	case len(parts) > 0:
+		parts = append(slices.Clone(parts[:len(parts)-1]), parts[len(parts)-1]+"\n\n"+tail)
+		m.Text += "\n\n" + tail
+	case asked:
+		m.Text = tail
+	default:
+		m.Text = answerText("", r.Output) + "\n\n" + tail
+	}
 	return m, parts, nil
+}
+
+// stepsData is what a template sees as .steps.
+func (e *Engine) stepsData(ctx context.Context, r runRow, now []PlanStep) (map[string]any, error) {
+	rows, err := e.pool.Query(ctx, `SELECT step, action, result FROM drafts WHERE run_id = $1 AND step IS NOT NULL`, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	out := map[string]any{}
+	for _, s := range now {
+		out[s.ID] = map[string]any{"title": r.Scn.step(s.ID).name(), "state": string(s.State), "reason": s.Reason}
+	}
+	var id string
+	var action, result []byte
+	_, err = pgx.ForEachRow(rows, []any{&id, &action, &result}, func() error {
+		if step, ok := out[id].(map[string]any); ok {
+			for k, raw := range map[string][]byte{"input": action, "result": result} {
+				var v any
+				if raw != nil && json.Unmarshal(raw, &v) == nil {
+					step[k] = v
+				}
+			}
+		}
+		return nil
+	})
+	return out, err
 }
 
 func scnWords(scn Scenario, s PlanStep) string {

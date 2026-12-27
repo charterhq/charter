@@ -44,7 +44,7 @@ The token is one of the platform or one with an owner. It runs only an agent the
 A case goes through the core like a live run: the input schema, the model with the tools of the scenario, the output schema and the [checks](/check-results/) with up to two corrections. The differences:
 
 - nothing is published or recorded in the journal, and nobody gets an answer;
-- the function of the action is not offered to the model;
+- the functions of the actions are not offered to the model;
 - only functions that read are there: see [Shadow and evaluations](/agent-rights/#shadow-and-evaluations).
 
 The judge is a model of the class `CHARTER_EVAL_JUDGE_CLASS`. By default it is the class of the scenario.
@@ -59,7 +59,7 @@ Each check has exactly one of these:
 | `{path: reason, matches: "(?i)refund"}` | the field fits the expression |
 | `{path: labels, contains: urgent}` | the field contains the value |
 | `{path: draft, exists: false}` | the field is there, or is not |
-| `{action: false}` | the run would perform the action, or would not |
+| `{actions: [comment, label]}` | the run would go on to exactly these [steps](/actions/), before anyone is asked; `[]` means none |
 | `{outcome: resolved}` | the model named this result; `null` means none |
 | `{called: tracker.get_issue}` | the model called this tool |
 | `{not_called: tracker.get_issue}` | the model did not call this tool |

@@ -20,7 +20,7 @@ export default defineConfig({
       sidebar: [
         { label: 'Get started', items: ['index'] },
         { label: 'Build an agent', items: ['packages', 'knowledge', 'check-results', 'evaluate'] },
-        { label: 'Start and talk', collapsed: true, items: ['launches', 'webhooks', 'conversations', 'conversation-tools', 'attachments'] },
+        { label: 'Start and talk', collapsed: true, items: ['launches', 'webhooks', 'conversations', 'conversation-tools', 'attachments', 'actions'] },
         {
           label: 'Tools and systems', collapsed: true,
           items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'agent-rights', 'secrets', 'scripts', 'integrations', 'generated-code', 'package-systems', 'integrations-file'],

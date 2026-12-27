@@ -438,8 +438,8 @@ func breakdown(snap *Snapshot, agents []PublishedAgent, res *Result) {
 					add(x)
 				}
 			}
-			if s.Acts() {
-				add(s.Action)
+			for _, x := range s.Acting() {
+				add(x.Function)
 			}
 		}
 		sort.Strings(declared)
@@ -475,13 +475,15 @@ func breakdown(snap *Snapshot, agents []PublishedAgent, res *Result) {
 			}
 		}
 		for _, s := range a.Scenarios {
-			if !s.Acts() || s.Approval {
-				continue
+			for _, x := range s.Acting() {
+				if x.Approval {
+					continue
+				}
+				ref, fn := SplitTool(x.Function)
+				g, ok := snap.Grant(access.DefaultAgent(a.Name), ref, fn)
+				rep.ActsWithoutApproval = append(rep.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: x.Function,
+					DeniedByApprovalRequired: ok && g.Approval == ApprovalRequired})
 			}
-			ref, fn := SplitTool(s.Action)
-			g, ok := snap.Grant(access.DefaultAgent(a.Name), ref, fn)
-			rep.ActsWithoutApproval = append(rep.ActsWithoutApproval, ActWithout{Scenario: s.Name, Function: s.Action,
-				DeniedByApprovalRequired: ok && g.Approval == ApprovalRequired})
 		}
 		rep.Declared = declared
 		res.Agents = append(res.Agents, rep)

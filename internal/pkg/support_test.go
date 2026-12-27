@@ -105,11 +105,11 @@ func TestUnsupportedFields(t *testing.T) {
 		{"on_failure owner", func(m fstest.MapFS) { replace(m, scn, "on_failure: requester", "on_failure: owner") }, "spec.on_failure=owner"},
 		{"feedback of items", add(scn, "  level: 1\n", "  feedback: {unit: item, items_path: findings}\n"), "spec.feedback.unit=item"},
 		{"approvers", func(m fstest.MapFS) {
-			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n  approval: {required: true, approvers: [lead]}\n")
+			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: person}]\n  approval: {approvers: [lead]}\n")
 			replace(m, "agent.yml", "  tools: []\n", "  tools:\n    - {ref: tracker}\n")
 		}, "spec.approval.approvers"},
 		{"approval fallback", func(m fstest.MapFS) {
-			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  action: tracker.add_comment\n  approval: {required: true, on_timeout: fallback}\n")
+			replace(m, scn, "  autonomy: advise\n", "  autonomy: act\n  actions: [{id: act, title: Do it, function: tracker.add_comment, confirm: person}]\n  approval: {on_timeout: fallback}\n")
 			replace(m, "agent.yml", "  tools: []\n", "  tools:\n    - {ref: tracker}\n")
 		}, "spec.approval.on_timeout=fallback"},
 		{"connection knowledge from another repo", add("connections/support.yml", "  status: shadow\n", "  knowledge: [{repo: x, path: y.md}]\n"), "connections/support.yml: /spec/knowledge/0: additional properties 'repo' not allowed"},

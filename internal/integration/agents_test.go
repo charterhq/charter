@@ -155,7 +155,7 @@ access:
 	}
 	ws := snap.PackageWarnings(access.DefaultAgent("fresh"), []integration.PublishedScenario{
 		{Name: "triage", Tools: []string{"jira.create_issue", "nope.x", "grafana.search"}},
-		{Name: "act", Action: "jira.create_issue", Autonomy: "act"},
+		{Name: "act", Actions: []integration.PublishedAction{{Function: "jira.create_issue"}}, Autonomy: "act"},
 	})
 	all := strings.Join(ws, "\n")
 	// the gateway serves any ref: nope has a server, but no access
@@ -165,7 +165,7 @@ access:
 			t.Fatalf("warnings lack %q:\n%s", want, all)
 		}
 	}
-	ws = snap.PackageWarnings(access.DefaultAgent("granted"), []integration.PublishedScenario{{Name: "act", Action: "jira.create_issue", Autonomy: "act"}})
+	ws = snap.PackageWarnings(access.DefaultAgent("granted"), []integration.PublishedScenario{{Name: "act", Actions: []integration.PublishedAction{{Function: "jira.create_issue"}}, Autonomy: "act"}})
 	if len(ws) != 1 || !strings.Contains(ws[0], "without an approval") {
 		t.Fatalf("approval warning %v", ws)
 	}

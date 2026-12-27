@@ -158,6 +158,13 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		p, stored, src := l.Package, l.Stored, l.Source
 		m := p.Agent.Metadata
+		maxChanges, err := config.RunChanges(run.DefaultMaxChanges, run.MaxChangesLimit)
+		if err != nil {
+			return err
+		}
+		if err := publish.CheckActionsIn(ctx, pool, stored, access.AgentOf(ctx, m.Name), nil, maxChanges); err != nil {
+			return err
+		}
 		id, err := registry.ApplySourceWith(ctx, pool, points, registry.Agent{Name: m.Name, Team: m.Team}, m.Version, sha, src, stored, l.Files...)
 		if err != nil {
 			return err
@@ -360,6 +367,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
+		pub.MaxChanges = maxChanges
 		eng, err := run.New(pool, drv, run.Config{ID: id, ModelWindows: windows, MaxChanges: maxChanges, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})

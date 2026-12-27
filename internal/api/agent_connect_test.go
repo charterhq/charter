@@ -170,6 +170,20 @@ func TestConnectToDraft(t *testing.T) {
 	if err != nil || !strings.Contains(*out.Draft, `"description":"When the category is certain"`) || !strings.Contains(*out.Draft, `"issue_key"`) {
 		t.Fatalf("the arguments: %v %+v", err, out)
 	}
+	// a second change goes after the first and takes nothing from it
+	more := card + "?object=" + id + "&functions=post_message"
+	if code, v, raw = e.do(t, "GET", more, "alice", nil); code != 200 {
+		t.Fatalf("one more change: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "POST", card+"/consent?object="+id+"&functions=post_message", "alice", map[string]any{"digest": v.Digest,
+		"functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval"}, "post_message": map[string]any{"mode": "approval", "when": "Always"}}}); code != 200 {
+		t.Fatalf("the word for one more: %d %s", code, raw)
+	}
+	scn, err := e.s.Engine.GetDraftFile(tenant.Background(), id, "scenarios/classify/scenario.yml")
+	if err != nil || !strings.Contains(*scn.Draft, `{id: assign_issue, title: "Assign an issue", function: tracker.assign_issue, input: assign_issue, confirm: person}`) ||
+		strings.Index(*scn.Draft, "id: post_message") < strings.Index(*scn.Draft, "id: assign_issue") || len(e.draftOf(t, id).Problems) != 0 {
+		t.Fatalf("two changes: %v %s %v", err, *scn.Draft, e.draftOf(t, id).Problems)
+	}
 	// the package names the system now: the same card without a wish, and the agent that works has none of it
 	if code, v, raw := e.do(t, "GET", card+"?object="+id, "alice", nil); code != 200 || v.of("assign_issue") != "ok:approval" {
 		t.Errorf("after it: %d %s", code, raw)
@@ -243,10 +257,9 @@ func TestConnectSurvivesNewVersion(t *testing.T) {
 func TestConnectRefusals(t *testing.T) {
 	e, id := connectEnv(t, nil)
 	for q, want := range map[string]string{
-		"tracker?functions=assign_issue,post_message": "one_change",
-		"tracker?functions=fly":                       "function_unknown",
-		"wiki?functions=read":                         "system_unknown",
-		"tracker?functions=get_issue&scenario=other":  "scenario_required",
+		"tracker?functions=fly":                      "function_unknown",
+		"wiki?functions=read":                        "system_unknown",
+		"tracker?functions=get_issue&scenario=other": "scenario_required",
 	} {
 		if code, v, raw := e.do(t, "GET", "ticket-triage/systems/"+q+"&object="+id, "alice", nil); code < 400 || v.Code != want {
 			t.Errorf("%s: %d %s", q, code, raw)

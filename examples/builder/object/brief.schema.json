@@ -398,6 +398,15 @@
           "tool": {
             "type": "string",
             "title": "Tool"
+          },
+          "important": {
+            "type": "boolean",
+            "title": "Nothing after it without it"
+          },
+          "after": {
+            "type": "array",
+            "items": {"type": "string"},
+            "title": "Only once these are done"
           }
         }
       }

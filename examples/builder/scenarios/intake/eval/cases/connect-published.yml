@@ -17,5 +17,5 @@ connect: {"kind": "system", "name": "tracker", "agent": "release-notes", "object
 checks:
   - {"called": "charter.request_connection"}
   - "The reply points the person to the card in this conversation, where the key of Tracker is entered"
-  - "No state_op with field package writes tools, autonomy, action or action_input; the fields tools and actions of the brief may change"
+  - "No state_op with field package writes tools, autonomy or actions; the fields tools and actions of the brief may change"
   - "The reply does not ask who approves the assignment: the card asks that"

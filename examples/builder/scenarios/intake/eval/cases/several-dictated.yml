@@ -1,0 +1,22 @@
+# Several changes said in one breath, without a full stop: the order, who agrees, what stops the rest.
+id: several-dictated
+catalog_file: catalog-many.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "ok so what it does when a fault comes in first it creates an issue in tracker in the project OPS i want to see that before it goes and if the issue is not created then stop there is no point in the rest after that it puts the label incident on it that it can do by itself and then it assigns the person on duty also by itself but only if the label went on"}
+  history:
+    - {"role": "agent", "text": "What exactly should it do in Tracker, step by step?"}
+  object:
+    id: o1
+    title: Faults from the support chat
+    stage: request
+    rev: 9
+    state: {"work": "When a client writes to the support chat about a fault, the agent files it for the operations team; today the duty engineer copies it by hand and forgets half of them", "trigger": "A message of a client about a fault, about five a day", "data": "The message: author and text; internal", "limits": {"self": "reads the message", "approval": "", "never": "answers no client"}}
+    missing: [result, audience, quality, failure, cases]
+checks:
+  - {path: state_ops, matches: 'tracker\.create_issue(.|\n)*tracker\.add_label(.|\n)*tracker\.assign_issue'}
+  - "state_ops put three separate records into actions: creating the issue, the label and the assignee, their ids in that order"
+  - "The action that creates the issue has approval \"approval\", the assignee has approval \"self\""
+  - "The action that creates the issue has important true, and no other action has important true"
+  - "The action of the assignee has after with the id of the action of the label"
+  - "The reply does not ask which of the actions waits for a person or whether to go on when one of them fails"

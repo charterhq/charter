@@ -291,7 +291,7 @@ func (s *Server) agreeAgentSystem(w http.ResponseWriter, r *http.Request) {
 
 // agreeAndPlace writes the system into the draft with the word of its owner: both or neither.
 func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.SystemUse, wish run.SystemWish, digest string, choices map[string]accesses.Choice) {
-	placed := run.SystemPlaced{}
+	placed := run.SystemPlaced{When: map[string]string{}, Auto: map[string]bool{}}
 	for _, n := range wish.Functions {
 		c, ok := choices[n]
 		if !ok {
@@ -306,12 +306,7 @@ func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.Sys
 			writeErrCode(w, http.StatusUnprocessableEntity, "when_required", n+": say when the agent makes the change")
 			return
 		}
-		if c.Mode == integration.ModeAuto {
-			placed.Auto = true
-		}
-		if c.When != "" {
-			placed.When = c.When
-		}
+		placed.Auto[n], placed.When[n] = c.Mode == integration.ModeAuto, c.When
 	}
 	it, err := s.Systems.AgreeAnd(r.Context(), actor(r.Context()), u, digest, choices, func(ctx context.Context, tx pgx.Tx, schemas map[string]json.RawMessage) error {
 		placed.Schemas = schemas

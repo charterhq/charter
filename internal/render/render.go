@@ -5,7 +5,9 @@
 //	.output   the validated model output (decoded JSON)
 //	.input    the run input (decoded JSON)
 //	.run      id, short_id, agent, version, scenario, connection, autonomy, status, error, seconds
-//	.action   for act scenarios after the action: input, result, state (done, rejected), by
+//	.action   for a scenario with one action after it: input, result, state (done, rejected), by
+//	.steps    after the changes of a run, by id: title, state, reason, input, result
+//	.changes  how many of them count and how many are done: total, done
 //
 // A template may define a block named "failed": it renders the message for a run that
 // did not produce a valid answer (status failed or invalid). With an approval, the main template is
@@ -55,6 +57,9 @@ type Run struct {
 	CancelReason string `json:"cancel_reason,omitempty"`
 	// Params are the scenario parameters of the run, seen as .params.
 	Params map[string]any `json:"-"`
+	// Steps are the changes of the run by id, Changes how many of them are done: .steps.<id> and .changes.
+	Steps   map[string]any `json:"-"`
+	Changes map[string]any `json:"-"`
 }
 
 // threadMark is what {{thread}} writes: no template text holds a NUL, so the cut is exact. It never
@@ -159,7 +164,7 @@ func exec(t *template.Template, block string, run Run, input, output, action jso
 // execRaw runs the template and returns its text untrimmed, with the marks of {{thread}}.
 func execRaw(t *template.Template, block string, run Run, input, output, action json.RawMessage) (string, error) {
 	data := map[string]any{"run": toMap(run), "input": decode(input), "output": decode(output), "action": decode(action),
-		"params": run.Params}
+		"params": run.Params, "steps": run.Steps, "changes": run.Changes}
 	var buf bytes.Buffer
 	var err error
 	if block == "" {

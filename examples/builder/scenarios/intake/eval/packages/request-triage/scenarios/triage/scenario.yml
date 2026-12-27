@@ -12,8 +12,12 @@ spec:
   output_schema: output.schema.json
   instructions: instructions.md
   autonomy: act
-  action: tracker.add_comment
-  action_input: comment
+  actions:
+    - id: add_comment
+      title: Comment the ticket
+      function: tracker.add_comment
+      input: comment
+      confirm: none
   response: {template: response.md.tmpl}
   idempotency: {key: [issue_key, triage, input.hash], on_repeat: skip}
   on_failure: requester
