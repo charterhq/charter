@@ -21,11 +21,15 @@
 <p align="center">
   <a href="https://github.com/charterhq/charter/actions/workflows/ci.yml"><img src="https://github.com/charterhq/charter/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
+  <a href="https://github.com/charterhq/charter/releases"><img src="https://img.shields.io/badge/status-beta-orange" alt="Status: beta"></a>
 </p>
 
 ![The builder drafts an on-call agent in a conversation](.github/readme/builder.webp)
 
 Tell Charter about a job you do by hand, like sorting tickets or checking alerts. Its builder asks how you handle a real case and drafts an agent with you: instructions, tools, limits and tests. The agent starts in shadow mode, where you can watch it work before you let it act.
+
+> [!NOTE]
+> Charter is in beta: the API and the package format may still change before 1.0. The [release notes](https://github.com/charterhq/charter/releases) list breaking changes.
 
 ## Quick start
 
@@ -51,7 +55,7 @@ Install Charter: follow https://charterhq.io/install.md
 
 The installer offers to install Docker if it is missing, asks for your model provider and prints an address and a token. Sign in, press **Create an agent** and describe the job. To upgrade, run the same command again.
 
-You can also [build Charter from source](https://docs.charterhq.io/operations/#from-a-checkout). Charter is young: the API and the package format may still change before 1.0.
+You can also [build Charter from source](https://docs.charterhq.io/operations/#from-a-checkout).
 
 ## Features
 
