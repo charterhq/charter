@@ -19,7 +19,7 @@ It only advises: it restarts nothing on its own.
 
 Take the last alert you remember. What did it say, and what did you check first?$$)), now() - interval '5 minutes'),
 ('builder', 'platform', :'talk', 'user', 'ops',
- 'Errors 5xx on the API gateway. I looked at the last release first, it was the cause.',
+ 'Errors 5xx on the API gateway. The last release was the cause.',
  '[]', 'done', '[]', now() - interval '3 minutes'),
 ('builder', 'platform', :'talk', 'agent', 'builder', '', '[]', 'done',
  jsonb_build_array(jsonb_build_object('type', 'text', 'text',
