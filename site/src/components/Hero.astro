@@ -1,6 +1,6 @@
 ---
 import Cube from './Cube.astro'
-import Waitlist from './Waitlist.astro'
+import Start from './Start.astro'
 import { hero } from '../content/copy'
 
 // the bands of light: position, width, opacity; beams.ts draws them once into a canvas
@@ -21,23 +21,20 @@ const beams = [
       {beams.map((b) => <i class:list={{ coral: b.coral }} style={`--x: ${b.x}%; --w: ${b.w}vw; --o: ${b.o}`} />)}
     </div>
   </div>
-  <div class="floaters" aria-hidden="true">
-    <Cube color="teal" size="xl" sway={14} data-float="-60" style="left: 9%; top: 58%" />
-    <Cube color="violet" size="lg" sway={14} data-float="-110" style="right: 11%; top: 22%" />
-    <Cube color="amber" size="md" sway={14} data-float="-160" style="right: 17%; top: 70%" />
-    <Cube color="rose" size="sm" sway={14} data-float="-200" style="left: 18%; top: 18%" />
+  {/* the agents drift in the open: they blink, look at the pointer and are happy about a click */}
+  <div class="drift" aria-hidden="true">
+    <Cube color="sky" data-look data-joy="1" />
+    <Cube color="violet" data-look data-joy="2" />
+    <Cube color="teal" data-look data-joy="3" />
+    <Cube color="amber" data-look data-joy="4" />
   </div>
   <div class="hero-copy">
-    <h1 data-rise>{hero.title}<br /><span class="dim">{hero.titleDim}</span></h1>
-    <p data-rise>{hero.lead}</p>
-    <div class="actions" data-rise>
-      <a class="btn light big" href={hero.cta.href}>{hero.cta.label}</a>
-      <button class="cmd" type="button" data-copy={hero.command.copy} data-copied={hero.command.copied} aria-label={hero.command.copyLabel}>{hero.command.label}</button>
-    </div>
-    <div data-rise><Waitlist place="hero" /></div>
-    <a class="pill" href={hero.pill.href} data-rise>
+    <a class="pill" href={hero.pill.href} data-rise data-to-start>
       <Cube color="sky" size="xs" />
       <span><strong>{hero.pill.title}</strong><em>{hero.pill.text}</em></span>
     </a>
+    <h1 data-rise>{hero.title[0]} <br />{hero.title[1]}</h1>
+    <p class="lead" data-rise>{hero.lead}</p>
+    <div id="start" data-rise><Start place="hero" /></div>
   </div>
 </section>

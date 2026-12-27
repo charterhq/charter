@@ -122,7 +122,7 @@ The site and the docs share these tokens. The site is dark only; the docs have a
 
 ## Typography
 
-IBM Plex Sans for everything, IBM Plex Mono for code and commands – the same pair as in the app. Headings are weight 500 with tight negative tracking; never bold 700. The second line of a big heading may be muted to give it rhythm.
+IBM Plex Sans for everything, IBM Plex Mono for code and commands – the same pair as in the app. Headings are weight 500 with tight negative tracking; never bold 700. No full stop after a heading. Text over the light of the hero is white, never muted.
 
 The name is not set in Plex: it is a drawing, see Logo.
 
@@ -141,15 +141,15 @@ Content sits in 1200 px with 24 px gutters. Sections are separated by dashed rai
 
 ## Elevation & Depth
 
-Depth comes from light, not shadows: a radial glow behind a frame, the horizon arc of a planet's edge, a soft glow under a cube. Shadows are long, dark and low-contrast. Glass (backdrop blur) only on the floating header.
+Depth comes from light, not shadows: a radial glow behind a frame, a still ray on the edge of the product window, a soft glow under a cube. Shadows are long, dark and low-contrast. Glass (backdrop blur) only on the floating header.
 
 ## Shapes
 
-Radius 4 px for buttons, inputs and chips; 8 px for cards, frames, the header and the dock; full for pills. No radius above 14 px.
+Radius 4 px for buttons, inputs and chips; 8 px for cards, frames, the header; full for pills. No radius above 14 px.
 
 ## Motion
 
-- **Rise** (900 ms, `cubic-bezier(0.2, 0.8, 0.2, 1)`): text and cubes of the first screen come up 18–22 px. The headline only moves, it is never hidden, so it paints at once.
+- **Rise** (900 ms, `cubic-bezier(0.2, 0.8, 0.2, 1)`): the text of the first screen comes up 18–22 px. The headline only moves, it is never hidden, so it paints at once.
 - **Swap** (600 ms ease): screens in the product frame cross-fade.
 - **Fan** (900 ms, slight overshoot, 90 ms stagger): the letters of the footer wordmark lie flat and stand up one after another, hinged at their bottom edge, when the footer comes in; they fold back when it leaves.
 - **Breath**: cubes drift a few degrees and blink, at 30 frames a second, only on screen.
@@ -164,7 +164,7 @@ Short, concrete, about the work: what an agent does, who approves, what it costs
 
 - **Buttons**: primary is a light gradient with dark ink; ghost is surface with a thin line. Height 36 or 42 px.
 - **Shot**: a piece of the real UI in a frame, fading out to the right and down, with at most one small animation on top.
-- **Cube**: the agent avatar, drawn by the same geometry as the app.
+- **Cube**: the agent avatar, drawn by the same geometry as the app. On the landing page the cubes sit on the edge of the product window, look at the pointer and switch the screens; in the hero they drift freely around the text, blink, and turn around with joy after a click or a sign-up.
 - **Boat**: the mascot on a 12×12 grid, six colours from the sea palette; as ASCII in the final section.
 
 ## Do's and Don'ts

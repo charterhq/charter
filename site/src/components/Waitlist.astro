@@ -10,7 +10,7 @@ const { place } = Astro.props
 ---
 
 <div class="wait" data-waitlist={place} data-key={w.turnstile} data-words={JSON.stringify(w.states)}>
-  <p class="wait-title"><strong>{w.title}</strong> {w.lead}</p>
+  <p class="wait-title">{w.lead}</p>
   <form data-join>
     <input type="email" name="email" required maxlength="254" autocomplete="email" placeholder={w.placeholder} aria-label={w.label} />
     <input class="wait-trap" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" />

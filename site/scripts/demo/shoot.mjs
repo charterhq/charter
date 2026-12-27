@@ -26,14 +26,14 @@ const screen = async (page, name) => {
   await sharp(png).resize(1000).webp({ quality: 76 }).toFile(join(shots, `${name}-1000.webp`))
   console.log(`screen ${name}`)
 }
-// a crop of an element; maxWidth cuts it from the left, the card fades the rest out anyway
-const crop = async (page, name, locator, pad = 1, maxWidth = Infinity) => {
+// a piece of the screen for a feature card, from the left top corner of an element; the card fades it out
+const crop = async (page, name, locator, { width = 620, height = 420, dx = 0, dy = 0 } = {}) => {
   await locator.waitFor()
   const b = await locator.boundingBox()
   const png = join(tmp, `${name}.png`)
-  await page.screenshot({ path: png, clip: { x: b.x - pad, y: b.y - pad, width: Math.min(maxWidth, b.width + pad * 2), height: b.height + pad * 2 } })
+  await page.screenshot({ path: png, clip: { x: b.x + dx, y: b.y + dy, width, height } })
   await sharp(png).webp({ quality: 82 }).toFile(join(shots, `${name}.webp`))
-  console.log(`crop ${name} ${Math.round(b.width)}×${Math.round(b.height)}`)
+  console.log(`crop ${name}`)
 }
 
 try {
@@ -56,7 +56,7 @@ try {
   await view('?view=agents')
   await page.waitForTimeout(1500)
   await screen(page, 'agents')
-  await crop(page, 'c-waits', page.getByText('Waiting for you').first().locator('xpath=ancestor::*[contains(@class,"rounded")][1]'), 1, 660)
+  await crop(page, 'c-waits', page.getByText('Waiting for you').first().locator('xpath=ancestor::*[contains(@class,"rounded")][1]'))
 
   await page.keyboard.press('Meta+k')
   await page.waitForTimeout(1200)
@@ -67,7 +67,7 @@ try {
   await view('?view=agents&agent=incident-digest')
   await page.waitForTimeout(1500)
   const title = page.locator('h1:visible', { hasText: 'incident-digest' })
-  await crop(page, 'c-paused', title.locator('xpath=ancestor::*[.//*[starts-with(normalize-space(.), "Paused by")]][1]'), 12, 680)
+  await crop(page, 'c-paused', title, { dx: -100, dy: -20 })
 
   // the journal with one run open; the steps of the run
   await view('?view=journal')
@@ -75,7 +75,7 @@ try {
   await page.getByText('ticket-router', { exact: true }).nth(1).click()
   await page.waitForTimeout(2000)
   await screen(page, 'journal')
-  await crop(page, 'c-run', page.getByText('Steps', { exact: true }).first().locator('xpath=ancestor::*[contains(@class,"rounded")][1]'))
+  await crop(page, 'c-run', page.getByText('Steps', { exact: true }).first(), { width: 520, dx: -16, dy: -14 })
   await context.close()
 
   // the link preview

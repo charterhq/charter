@@ -4,13 +4,12 @@
 export const DOCS = 'https://docs.charterhq.io'
 export const REPO = 'https://github.com/charterhq/charter'
 export const QUICKSTART = `${DOCS}/`
-export const RUN = 'docker compose -f deploy/compose/quickstart.yml up -d'
 
 export const meta = {
-  title: 'Charter – run AI agents you can trust with real work',
+  title: 'Charter – AI agents for any job you can describe',
   description:
     'Charter is an open-source platform for AI agents on your own servers. An agent is a package in git with tests, budgets and approvals, and every run is recorded step by step.',
-  ogAlt: 'Charter – AI agents you can trust with real work',
+  ogAlt: 'Charter – AI agents for any job you can describe',
 }
 
 export const nav = {
@@ -21,21 +20,33 @@ export const nav = {
     { label: 'Docs', href: DOCS },
     { label: 'GitHub', href: REPO },
   ],
-  cta: { label: 'Get started', href: QUICKSTART },
+  cta: { label: 'Join the waitlist', href: '/#start' },
 }
 
 export const hero = {
-  title: 'AI agents you can trust',
-  titleDim: 'with real work.',
-  lead: 'Describe the job, and Charter drafts an agent with tests, limits and the actions a person must approve. It runs the same way every time and records every step. Open source, on your servers.',
-  cta: { label: 'Get started', href: QUICKSTART },
-  command: { label: 'docker compose up', copy: RUN, copied: 'Copied', copyLabel: 'docker compose up: copy the command that starts Charter' },
-  pill: { title: 'New: the builder', text: 'Describe a job in a chat, get an agent package →', href: `${DOCS}/packages/` },
+  title: ['AI agents for any job', 'you can describe'],
+  lead: 'Charter builds them for you. You see every step, get the results, and make the big calls. Open source, on your own servers.',
+  pill: { title: 'Charter Cloud is on the way', text: '10% off for the waitlist →', href: '/#start' },
+}
+
+// the panel with the two ways to start
+export const start = {
+  label: 'How to start',
+  cloud: 'Cloud',
+  own: {
+    tab: 'Self-hosted',
+    lead: 'Give this to your AI agent, and it installs Charter for you.',
+    prompt: 'Install Charter: follow https://charterhq.io/install.md',
+    copy: 'Copy',
+    copied: 'Copied',
+    copyLabel: 'Copy the instruction for your AI agent',
+    needs: 'You need Docker and a model provider',
+    hand: { label: 'Install by hand', href: QUICKSTART },
+  },
 }
 
 export const waitlist = {
   turnstile: '0x4AAAAAAHEJuCMF3tYm_lUO', // the public key of the check for bots
-  title: 'Charter Cloud is on the way.',
   lead: 'Join the waitlist and get 10% off your first 3 months.',
   label: 'Your email for the Charter Cloud waitlist',
   placeholder: 'you@example.com',
@@ -43,9 +54,9 @@ export const waitlist = {
   ask: { label: 'What would you hand to an agent first?', placeholder: 'Sort the support inbox', button: 'Send' },
   close: 'Back to the page',
   done: {
-    joined: 'Thank you, you are on the list.',
-    left: 'You are off the list.',
-    failed: 'The link did not work.',
+    joined: 'Thank you, you are on the list',
+    left: 'You are off the list',
+    failed: 'The link did not work',
   },
   or: 'Or wait in',
   telegram: { label: 'Telegram', href: 'https://t.me/charter_ai?start=' },
@@ -74,41 +85,42 @@ export const waitlist = {
 }
 
 export const product = {
-  kicker: 'One place for every agent.',
-  kickerDim: 'Build, run, approve and audit.',
   dockLabel: 'Screens of Charter',
   screens: [
-    { key: 'builder', color: 'sky', title: 'Describe the job.', text: 'The builder asks about a real case and drafts the package with you.', alt: 'Charter: the builder drafts a new agent in a conversation' },
-    { key: 'agents', color: 'teal', title: 'See every agent.', text: 'Which agents work, which wait for you and which are paused.', alt: 'Charter: every agent with its state, mode and runs of the day' },
-    { key: 'palette', color: 'amber', title: 'Decide in a keystroke.', text: '⌘K lists what waits for your decision and opens it.', alt: 'Charter: the command palette with the decisions waiting for you' },
-    { key: 'journal', color: 'violet', title: 'Every run on record.', text: 'The steps, tokens and cost of each run on a timeline.', alt: 'Charter: the journal of runs with the steps of one run' },
+    { key: 'builder', color: 'sky', title: 'Describe the job', text: 'The builder asks about a real case and drafts the package with you.', alt: 'Charter: the builder drafts a new agent in a conversation' },
+    { key: 'agents', color: 'teal', title: 'See every agent', text: 'Which agents work, which wait for you and which are paused.', alt: 'Charter: every agent with its state, mode and runs of the day' },
+    { key: 'palette', color: 'amber', title: 'Decide in a keystroke', text: '⌘K lists what waits for your decision and opens it.', alt: 'Charter: the command palette with the decisions waiting for you' },
+    { key: 'journal', color: 'violet', title: 'Every run on record', text: 'The steps, tokens and cost of each run on a timeline.', alt: 'Charter: the journal of runs with the steps of one run' },
   ],
 }
 
 export const features = {
-  title: "Built for work you can't get wrong.",
-  lead: 'An agent in Charter is a package with limits, not a prompt with hopes.',
+  title: 'Stop hoping your agents get it right',
+  lead: 'Charter keeps every agent within your limits, on the record, and out of trouble.',
   approve: {
-    title: 'People decide',
-    text: 'A new agent starts in shadow mode and acts only when you let it. An approval covers the exact action; if the draft changes, it no longer counts.',
+    title: 'You make the call',
+    text: "New agents start in shadow mode and don't act until you let them. When you approve an action, you approve exactly that. If anything changes, you'll need to approve it again.",
     alt: 'Charter: two actions wait for a person',
     button: 'Approve',
     done: 'Approved',
   },
   limits: {
-    title: 'Limits that hold',
-    text: 'Budgets of time, steps, tokens and runs per day stop a run. A kill switch stops an agent at once.',
+    title: 'Limits you set',
+    text: 'Cap the time, steps, tokens, and runs per day. At the limit, an agent finishes its current job, then stops. Switch it off yourself, and it stops right away.',
     alt: 'Charter: an agent paused by its owner, with the reason',
-    meter: 'runs today 1,940 of 2,000',
   },
   journal: {
-    title: 'A journal of everything',
-    text: 'Every model call, tool call, token and dollar, as a tree and a timeline.',
+    title: 'Every step on record',
+    text: 'See every model call and tool call, and what each one cost in tokens and dollars. View it all as a tree or a timeline.',
     alt: 'Charter: the steps of a run with their time and cost',
   },
   code: {
     title: 'Agents as code',
-    text: 'A package lives in git, with versions, tests and review like any other code. Every run takes the same ten steps: accept, filter, prepare, model, validate, check, approve, act, respond, record.',
+    text: 'A package lives in git, with versions, tests and review like any other code. Every run takes the same ten steps.',
+    facts: [
+      { label: 'Every run', value: '10 steps' },
+      { label: 'Every version', value: 'in git' },
+    ],
   },
   stack: {
     title: 'Your stack',
@@ -125,10 +137,7 @@ export const facts = [
 ]
 
 export const cta = {
-  title: 'Run your first agent today.',
-  lead: 'You need Docker, a model provider and one compose file.',
-  primary: { label: 'Read the quick start', href: QUICKSTART },
-  secondary: { label: 'Star on GitHub', href: REPO },
+  title: 'Run your first agent today',
 }
 
 export const footer = {
@@ -157,11 +166,11 @@ export const learn = {
   from: (time: string) => `Watch from ${time}`,
   broken: 'The film did not load. The whole lesson is in the text below.',
   deeper: 'Go deeper',
-  tryIt: { title: 'Build your own agent', text: 'Charter is open source and runs on your servers. Describe the job, and it drafts the agent with tests, limits and approvals.' },
+  tryIt: { title: 'Build your own agent', text: 'Charter is open source and runs on your servers. Describe the job, and it drafts the agent with tests, limits and approvals.', button: 'Read the quick start' },
 }
 
 export const notFound = {
-  title: 'This page sailed away.',
+  title: 'This page sailed away',
   lead: 'The address is wrong or the page moved to the guide.',
   home: 'Back to Charter',
   docs: 'Open the guide',

@@ -76,7 +76,10 @@ function onSubmit(block: HTMLElement, form: HTMLFormElement, send: (data: Record
     say(block, 'sending')
     const error = await send(Object.fromEntries(new FormData(form)) as Record<string, string>)
     button.disabled = false
-    if (!error) form.hidden = true
+    if (!error) {
+      form.hidden = true
+      dispatchEvent(new Event('charter:joy')) // cube.ts
+    }
     say(block, error ?? done, !!error)
   })
 }
@@ -111,6 +114,7 @@ async function fromLetter() {
       say(b, 'joined')
     }
   }
+  if (state === 'joined') dispatchEvent(new Event('charter:joy'))
   if (!done.open) done.showModal()
 }
 

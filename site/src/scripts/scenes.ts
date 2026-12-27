@@ -1,4 +1,4 @@
-// The scroll scenes of the landing (brand/DESIGN.md, Motion): smooth scroll, the light and the cubes
+// The scroll scenes of the landing (brand/DESIGN.md, Motion): smooth scroll, the light
 // of the hero, the product frame straightening, the dock, the feature cards, the footer fan.
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
@@ -15,7 +15,7 @@ export function smoothScroll() {
   gsap.ticker.lagSmoothing(0)
 }
 
-// The light drifts with the pointer and sinks as the page scrolls; the cubes float up at their own speed.
+// The light drifts with the pointer and sinks as the page scrolls.
 export function hero() {
   const beams = $('[data-beams]')
   if (beams) {
@@ -28,8 +28,7 @@ export function hero() {
   }
   const range = { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
   gsap.to('.beams-in', { yPercent: 18, opacity: 0.35, ease: 'none', scrollTrigger: range })
-  $$('[data-float]').forEach((c) => gsap.to(c, { y: Number(c.dataset.float), ease: 'none', scrollTrigger: range }))
-  gsap.to('.hero-copy', { y: -60, opacity: 0, ease: 'none', scrollTrigger: { ...range, start: '30% top' } })
+  gsap.to('.hero-copy', { y: -40, opacity: 0.2, ease: 'none', scrollTrigger: { ...range, start: '55% top' } })
 }
 
 // The product frame comes up tilted 26° and is straight by the time its top reaches 20% of the screen.
@@ -41,7 +40,7 @@ export function frame() {
   )
 }
 
-// The dock switches the screens; it walks through them every 4.5 s on its own until someone clicks.
+// The cubes on the window switch the screens; it walks through them every 4.5 s on its own until someone clicks.
 export function dock(auto: boolean) {
   const data = $('[data-screens]')
   const caption = $('[data-caption]')
@@ -68,7 +67,7 @@ export function dock(auto: boolean) {
     strong.textContent = s.title
     const span = document.createElement('span')
     span.textContent = s.text
-    caption.replaceChildren(strong, ' ', span)
+    caption.replaceChildren(strong, span)
     if (auto) gsap.fromTo(caption, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.45 })
   }
   $$('[data-tab]').forEach((b, k) =>

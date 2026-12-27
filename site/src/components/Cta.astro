@@ -1,5 +1,5 @@
 ---
-import Waitlist from './Waitlist.astro'
+import Start from './Start.astro'
 import { BOAT } from '../content/boat'
 import { cta } from '../content/copy'
 
@@ -33,10 +33,5 @@ const wave = (r: number) =>
 <section class="cta">
   <pre class="ascii" data-ascii aria-hidden="true">{rows.map((runs) => (<>{runs.map((r) => (r.c === '.' ? r.text : <span class={`a-${color[r.c]}`} data-set={glyphs[r.c]}>{r.text}</span>))}{'\n'}</>))}<span class="a-s" data-wave="0">{wave(0)}</span>{'\n'}<span class="a-d" data-wave="1">{wave(1)}</span></pre>
   <h2>{cta.title}</h2>
-  <p>{cta.lead}</p>
-  <div class="actions">
-    <a class="btn light big" href={cta.primary.href}>{cta.primary.label}</a>
-    <a class="btn ghost big" href={cta.secondary.href}>{cta.secondary.label}</a>
-  </div>
-  <Waitlist place="end" />
+  <Start place="end" />
 </section>

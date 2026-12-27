@@ -88,17 +88,21 @@ export type Shape = {
   outline: string
   sides: ({ d: string; fill: string } | null)[]
   face: string
+  // false while the face is turned away
+  faces: boolean
   eyes: { x: string; y: string; width: string; height: string; rx: string }[]
 }
 
 // The cube at time t (seconds): idle breathing – a slow drift in three axes, the gaze wanders, a blink
-// now and then; sway adds a slow turn left and right, in degrees.
-export function shape(t: number, seed: number, sway = 0): Shape {
+// now and then; sway adds a slow turn left and right, in degrees. look is where the cube looks, -1 to 1
+// on both axes: only the site has it, for the cubes that follow the pointer. turn and jump
+// are the joy of a cube: a whole turn in degrees and a hop in halves of the cube.
+export function shape(t: number, seed: number, sway = 0, look = { x: 0, y: 0, turn: 0, jump: 0 }): Shape {
   const clock = t + seed
-  const yaw = BASE_YAW + (4 * sin((TAU * clock) / 7.1) + sway * sin((TAU * clock) / 9)) * DEG
+  const yaw = BASE_YAW + (4 * sin((TAU * clock) / 7.1) + sway * sin((TAU * clock) / 9) + 12 * look.x + look.turn) * DEG
   const roll = 2.4 * sin((TAU * clock) / 5.5 + 0.7) * DEG
   const pitch = 1.6 * sin((TAU * clock) / 6.3 + 2) * DEG
-  const lift = 0.04 * sin((TAU * clock) / 3.8)
+  const lift = 0.04 * sin((TAU * clock) / 3.8) + look.jump
   const gx = 0.15 * sin((TAU * clock) / 8.7 + 0.4)
   const gy = 0.06 * sin((TAU * clock) / 6.1 + 1.1)
   const turn = turnOf(yaw, roll, pitch)
@@ -131,9 +135,9 @@ export function shape(t: number, seed: number, sway = 0): Shape {
   const face = `matrix(${[s * cu[0], -s * cu[1], -s * cv[0], s * cv[1], X(cn[0]), Y(cn[1])].map((x) => x.toFixed(4)).join(' ')})`
   const h = Math.max(0.3 * L.eyeW, L.eyeH * (1 - blinkAt(clock)))
   const eyes = [-1, 1].map((side) => {
-    const cx = side * L.eyeX + gx * 6
-    const cy = L.eyeY + gy * 6
+    const cx = side * L.eyeX + gx * 6 + 7 * look.x
+    const cy = L.eyeY + gy * 6 - 7 * look.y
     return { x: r2(cx - L.eyeW / 2), y: r2(cy - h / 2), width: r2(L.eyeW), height: r2(h), rx: r2(L.eyeW / 2) }
   })
-  return { outline: rounded(hull(corners), L.radius), sides, face, eyes }
+  return { outline: rounded(hull(corners), L.radius), sides, face, faces: cn[2] > 0, eyes }
 }

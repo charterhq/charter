@@ -8,10 +8,20 @@ const set = (key: string) => `/shots/${key}-1000.webp 1000w, /shots/${key}-1400.
 ---
 
 <section class="product" id="product">
-  <div class="horizon" aria-hidden="true"></div>
-  <p class="kicker"><strong>{product.kicker}</strong><span>{product.kickerDim}</span></p>
   <div class="frame-wrap" data-frame-wrap>
     <div class="frame" data-frame>
+      <div class="ray" aria-hidden="true"></div>
+      {/* the agents live on the edge of the window, and each one opens its screen */}
+      <div class="crew" role="tablist" aria-label={product.dockLabel}>
+        {
+          product.screens.map((s, i) => (
+            <button type="button" role="tab" data-tab={s.key} class={i === 0 ? 'on' : ''} aria-selected={i === 0 ? 'true' : 'false'} aria-label={s.title}>
+              <span class="tip" aria-hidden="true">{s.title}</span>
+              <Cube color={s.color} size="md" data-look />
+            </button>
+          ))
+        }
+      </div>
       <div class="screen">
         {
           product.screens.map((s, i) => (
@@ -26,16 +36,6 @@ const set = (key: string) => `/shots/${key}-1000.webp 1000w, /shots/${key}-1400.
               loading="lazy"
               decoding="async"
             />
-          ))
-        }
-      </div>
-      <div class="dock" role="tablist" aria-label={product.dockLabel}>
-        {
-          product.screens.map((s, i) => (
-            <button type="button" role="tab" data-tab={s.key} class={i === 0 ? 'on' : ''} aria-selected={i === 0 ? 'true' : 'false'} aria-label={s.title}>
-              <Cube color={s.color} size="sm" />
-              <span class="tip">{s.title.replace('.', '')}</span>
-            </button>
           ))
         }
       </div>

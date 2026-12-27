@@ -9,6 +9,7 @@ import { shimmer } from './ascii'
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
 
 copyButtons()
+toStart()
 requestAnimationFrame(() => setTimeout(drawBeams, 0))
 
 const later = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 300))
@@ -35,6 +36,20 @@ function copyButtons() {
       setTimeout(() => (b.textContent = label), 1400)
     })
   }
+}
+
+// The links to the waitlist open the cloud side of the panel and put the cursor into its field.
+function toStart() {
+  const field = document.querySelector<HTMLInputElement>('#start input[type=email]')
+  const cloud = document.querySelector<HTMLInputElement>('#start [value=cloud]')
+  if (!field || !cloud) return
+  for (const a of document.querySelectorAll('[data-to-start]'))
+    a.addEventListener('click', (e) => {
+      e.preventDefault()
+      cloud.checked = true
+      field.focus({ preventScroll: true })
+      field.scrollIntoView({ block: 'center', behavior: motion ? 'smooth' : 'auto' })
+    })
 }
 
 function whenNear(el: HTMLElement, f: () => void) {

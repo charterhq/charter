@@ -1,0 +1,30 @@
+---
+// The two ways to start, in the hero and at the end of the page: wait for the cloud, or let an AI
+// agent install Charter here. The switch is two radio buttons, so it works without JavaScript.
+import Waitlist from './Waitlist.astro'
+import { start as s } from '../content/copy'
+
+interface Props {
+  place: 'hero' | 'end'
+}
+const { place } = Astro.props
+---
+
+<div class="start" data-start>
+  <fieldset class="switch">
+    <legend class="sr">{s.label}</legend>
+    <label><input type="radio" name={`way-${place}`} value="cloud" checked /><span>{s.cloud}</span></label>
+    <label><input type="radio" name={`way-${place}`} value="own" /><span>{s.own.tab}</span></label>
+  </fieldset>
+  <div class="ways">
+    <div class="way way-cloud"><Waitlist place={place} /></div>
+    <div class="way way-own">
+      <p class="wait-title">{s.own.lead}</p>
+      <div class="prompt">
+        <code>{s.own.prompt}</code>
+        <button class="btn light big" type="button" data-copy={s.own.prompt} data-copied={s.own.copied} aria-label={s.own.copyLabel}>{s.own.copy}</button>
+      </div>
+      <p class="wait-more"><span>{s.own.needs}</span><a href={s.own.hand.href}>{s.own.hand.label}</a></p>
+    </div>
+  </div>
+</div>

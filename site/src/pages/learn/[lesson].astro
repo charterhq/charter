@@ -4,7 +4,7 @@ import Base from '../../layouts/Base.astro'
 import Nav from '../../components/Nav.astro'
 import Footer from '../../components/Footer.astro'
 import LessonCover from '../../components/LessonCover.astro'
-import { learn, cta } from '../../content/copy'
+import { start, learn } from '../../content/copy'
 import { clock, lessons, nextTo, type Lesson } from '../../content/lessons'
 import '../../styles/learn.css'
 
@@ -89,7 +89,7 @@ const about = [
             <h2>{learn.tryIt.title}</h2>
             <p>{learn.tryIt.text}</p>
           </div>
-          <a class="btn light big" href={cta.primary.href}>{cta.primary.label}</a>
+          <a class="btn light big" href={start.own.hand.href}>{learn.tryIt.button}</a>
         </aside>
       </article>
     </div>
