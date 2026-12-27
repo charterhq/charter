@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/netguard"
 )
 
 // Error is a failure of a request to a server, told without the path, the query and the headers of the
@@ -47,6 +48,9 @@ func (e *Error) SignIn() bool { return e.signIn }
 // Redirected says the server answered with another address.
 func (e *Error) Redirected() bool { return e.Class == classRedirect }
 
+// Private says the address leads into a network the core does not go to.
+func (e *Error) Private() bool { return e.Class == classPrivate }
+
 // NotMCP says something answered at the address, and it is no MCP server.
 func (e *Error) NotMCP() bool { return e.Class == classNotMCP }
 
@@ -59,6 +63,7 @@ const (
 	classRedirect     = "redirect refused"
 	classNotMCP       = "not an MCP server"
 	classTooBig       = "the answer is too big"
+	classPrivate      = "a network the core does not go to"
 	classLongList     = "the list of functions has no end"
 )
 
@@ -201,6 +206,8 @@ func classify(err error) string {
 	var dns *net.DNSError
 	var op *net.OpError
 	switch {
+	case errors.Is(err, netguard.ErrPrivate), errors.Is(err, netguard.ErrPort):
+		return classPrivate
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, context.Canceled):

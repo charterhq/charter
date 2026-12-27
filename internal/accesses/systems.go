@@ -43,6 +43,8 @@ type Systems struct {
 	Sync func(ctx context.Context) error
 	// Resolver is for tests; nil is the one of the host.
 	Resolver *net.Resolver
+	// PrivateAddresses is who may let the core go to an address that is no public one: "", operator or off.
+	PrivateAddresses string
 }
 
 // checkTimeout bounds the calls that prove a key: a person waits for them.
@@ -78,6 +80,9 @@ type SystemItem struct {
 	Held string `json:"held_reason,omitempty"`
 	// Taken: the system takes the key of one person here, and somebody else has one.
 	Taken bool `json:"taken,omitempty"`
+	// Server is where the key goes and AddedBy who added the system, for one of the organization.
+	Server  string `json:"server,omitempty"`
+	AddedBy string `json:"added_by,omitempty"`
 	// Own: the package of the agent describes the system, so its key is of this agent alone and has no name.
 	Own bool `json:"own,omitempty"`
 	// Key is the key of the owner it works with; nil – the key is of this agent alone.
@@ -312,6 +317,9 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
 		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name)}
+	if y.OfOrg() {
+		it.Server, it.AddedBy = y.URL, y.Added.AddedBy
+	}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
 		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
@@ -718,10 +726,14 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 		}
 		return text
 	}
-	args, _ := json.Marshal(y.Check.Args)
-	res, err := b.Call(ctx, "", y.Check.Function, args)
+	var res json.RawMessage
 	var te *driver.ToolError
 	var u driver.Unauthorized
+	called := !y.OfOrg() || y.Added.Proof == integration.ProofFunction
+	if called {
+		args, _ := json.Marshal(y.Check.Args)
+		res, err = b.Call(ctx, "", y.Check.Function, args)
+	}
 	switch {
 	case errors.As(err, &te):
 		return proof{}, notAccepted(y, clean(said(te.Text)))
@@ -732,11 +744,15 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 	case err != nil:
 		return proof{}, s.unproved(y, err)
 	}
-	if _, ok := integration.Find(res, y.Check.Path); !ok {
+	if called && !checked(y, res) {
 		return proof{}, notAccepted(y, clean(said(string(res))))
 	}
 	var p proof
-	if p.defs, err = b.List(ctx, ""); err != nil {
+	p.defs, err = b.List(ctx, "")
+	if y.OfOrg() && (errors.As(err, &u) && u.Unauthorized() || errors.Is(err, driver.ErrRefused)) {
+		return proof{}, notAccepted(y, "")
+	}
+	if err != nil {
 		return proof{}, s.unproved(y, err)
 	}
 	p.digests = tools.Digests(y, p.defs)
@@ -752,6 +768,16 @@ func (s *Systems) prove(ctx context.Context, y *integration.System, address stri
 		}
 	}
 	return p, nil
+}
+
+// checked says whether the answer of the check is that of a good key: the installation names a path that must be there;
+// of a system an organization added only the server says that something went wrong.
+func checked(y *integration.System, res json.RawMessage) bool {
+	if y.OfOrg() {
+		return !integration.Failed(res)
+	}
+	_, ok := integration.Find(res, y.Check.Path)
+	return ok
 }
 
 // recipient reads the name of who gets the messages: the owner sees whom they named and not an id. A value the

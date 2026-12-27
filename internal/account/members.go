@@ -61,6 +61,13 @@ type Person struct {
 	Username string `json:"username"`
 }
 
+// Administrators are the names of who administers org, and how many people are in it; the service account is nobody.
+func (s *Store) Administrators(ctx context.Context, org uuid.UUID) (names []string, people int, err error) {
+	err = s.Pool.QueryRow(ctx, `SELECT coalesce(array_agg(coalesce(nullif(a.name, ''), a.username) ORDER BY a.username) FILTER (WHERE m.role = 'admin'), '{}'), count(*)
+		FROM organization_members m JOIN accounts a ON a.id = m.account_id WHERE m.org_id = $1 AND a.issuer <> $2`, org, ServiceIssuer).Scan(&names, &people)
+	return names, people, err
+}
+
 // AddMember makes person a member of org with role, or gives a member the role. The account is
 // found or made over every organization; whether it existed is not told (the API answers 204 either way).
 func (s *Store) AddMember(ctx context.Context, org uuid.UUID, p Person, role string, by audit.Actor) error {

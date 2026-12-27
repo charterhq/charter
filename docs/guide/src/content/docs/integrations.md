@@ -146,6 +146,7 @@ owners:
 | `CHARTER_CANARY_FAILS` | `3` | runs of the canaries that fail in a row before an integration is broken |
 | `CHARTER_CANARY_EVERY` | `15m` | how often the canaries of an integration run |
 | `CHARTER_CANARY_TIMEOUT` | `60s` | one run of the canaries of an integration, under `CHARTER_STEP_TIMEOUT` |
+| `CHARTER_PRIVATE_ADDRESSES` | not set | who may let Charter go to a private address for an MCP server added in the interface. Not set: whoever has the platform role, and the administrators when the installation has one organization. `operator`: only the platform role. `off`: nobody, and addresses allowed before are closed |
 
 The variables of trials are in [Code a model wrote](/generated-code/#limits-of-a-trial).
 

@@ -34,15 +34,17 @@ type BackendConfig struct {
 	// made whatever the server answered: a refusal of the key or a redirect is no proof that nothing was done.
 	Headers map[string]string
 	Origin  string
-	// HTTP is the base client; its transport carries the requests.
+	// HTTP is the base client; its transport carries the requests, and Close ends its idle connections.
 	HTTP    *http.Client
 	Version string
 }
 
 // Backend is a client of one MCP server. Sessions open lazily, one per agent.
 type Backend struct {
-	cfg    BackendConfig
-	origin string
+	cfg BackendConfig
+	// ownHTTP: the client came with the config and is of this backend alone
+	ownHTTP bool
+	origin  string
 
 	mu       sync.Mutex
 	sessions map[string]*sdk.ClientSession
@@ -56,13 +58,14 @@ func NewBackend(cfg BackendConfig) (*Backend, error) {
 	if cfg.MaxResultBytes <= 0 || cfg.MaxResultBytes > HardResultLimit {
 		cfg.MaxResultBytes = HardResultLimit
 	}
-	if cfg.HTTP == nil {
+	ownHTTP := cfg.HTTP != nil
+	if !ownHTTP {
 		cfg.HTTP = &http.Client{}
 	}
 	if cfg.Version == "" {
 		cfg.Version = "dev"
 	}
-	b := &Backend{cfg: cfg, sessions: map[string]*sdk.ClientSession{}}
+	b := &Backend{cfg: cfg, ownHTTP: ownHTTP, sessions: map[string]*sdk.ClientSession{}}
 	if u, err := parseURL(cfg.URL); err == nil {
 		b.origin = originOf(u)
 	}
@@ -357,6 +360,9 @@ func (b *Backend) Close() error {
 	for agent, cs := range b.sessions {
 		_ = cs.Close()
 		delete(b.sessions, agent)
+	}
+	if b.ownHTTP {
+		b.cfg.HTTP.CloseIdleConnections()
 	}
 	return nil
 }

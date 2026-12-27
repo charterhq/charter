@@ -62,8 +62,10 @@ type KeyItem struct {
 	CheckedAt   *time.Time `json:"checked_at,omitempty"`
 	RevokedAt   *time.Time `json:"revoked_at,omitempty"`
 	// Links: the links the person sends to its address are read with it.
-	Links  bool       `json:"links,omitempty"`
-	Agents []KeyAgent `json:"agents"`
+	Links bool `json:"links,omitempty"`
+	// Unproved: the server did not show that it looks at keys, so nobody knows whether this one is good.
+	Unproved bool       `json:"unproved,omitempty"`
+	Agents   []KeyAgent `json:"agents"`
 }
 
 // KeyAgent is an agent that works with a key, or a draft (Object, then Agent is "").
@@ -483,6 +485,7 @@ func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]K
 		it.ID, it.Title = id.String(), it.System
 		if y := s.named(ctx, it.System); y != nil {
 			it.Title, it.AddressGone = y.Title, !y.AddressAllowed(live.Owners, it.Address)
+			it.Unproved = y.OfOrg() && y.Added.Proof == integration.ProofNone
 		} else {
 			it.AddressGone = true
 		}

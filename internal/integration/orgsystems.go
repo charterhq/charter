@@ -2,9 +2,15 @@ package integration
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/url"
+	"slices"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -157,3 +163,106 @@ func (s *System) KeyFits(c *SystemConnection) bool {
 
 // ErrOtherServer is a key that was entered for another server than the one the name means now.
 var ErrOtherServer = errors.New("integration: the key was entered for another server")
+
+// KeyField is the field with the key of a system an organization adds: the form asks for one.
+const KeyField = "key"
+
+// OrgDraft is a system as an administrator describes it.
+type OrgDraft struct {
+	Name, Title, About, Category string
+	URL                          string
+	// Header carries the key after Prefix; both empty – Authorization: Bearer.
+	Header, Prefix string
+	// CheckFunction is a function that reads and tells a good key from a wrong one, when the list does not.
+	CheckFunction string
+}
+
+// keptHeads are headers of the protocol itself: a key does not go in one.
+var keptHeads = []string{"accept", "content-type", "last-event-id", "user-agent"}
+
+// NewOrgSystem makes the system of a draft; a problem names the field and says what is wrong with it. The address is
+// checked apart, with who lets the core go there.
+func NewOrgSystem(d OrgDraft, origin string) (*System, string, string) {
+	line := func(v string, limit int) bool {
+		return utf8.RuneCountInString(v) <= limit && !strings.ContainsFunc(v, func(r rune) bool { return r < 0x20 || r == 0x7f })
+	}
+	d.Title, d.About, d.Category = strings.TrimSpace(d.Title), strings.TrimSpace(d.About), strings.TrimSpace(d.Category)
+	d.Header, d.Prefix = strings.TrimSpace(d.Header), strings.TrimSpace(d.Prefix)
+	if d.Header == "" && d.Prefix == "" {
+		d.Header, d.Prefix = "Authorization", "Bearer"
+	}
+	low := strings.ToLower(d.Header)
+	u, err := url.Parse(d.URL)
+	switch {
+	case d.Title == "" || !line(d.Title, maxListedTitle):
+		return nil, "title", fmt.Sprintf("one line of up to %d characters", maxListedTitle)
+	case !line(d.About, maxAbout):
+		return nil, "about", fmt.Sprintf("one line of up to %d characters", maxAbout)
+	case !line(d.Category, maxCategory):
+		return nil, "category", fmt.Sprintf("one line of up to %d characters", maxCategory)
+	case err != nil || u.RawQuery != "" || u.Fragment != "" || len(d.URL) > 2000:
+		return nil, "url", "an address without a query or fragment: a key goes in a header"
+	case !tokenRe.MatchString(d.Header) || slices.Contains(badHeads, low) || slices.Contains(keptHeads, low) || strings.HasPrefix(low, "proxy-") || strings.HasPrefix(low, "mcp-"):
+		return nil, "header", "this header cannot carry a key"
+	case !line(d.Prefix, 40) || strings.ContainsAny(d.Prefix, "{}"):
+		return nil, "prefix", "up to 40 characters without braces"
+	}
+	s := &System{Name: d.Name, Owner: OwnerOrg, Title: d.Title, About: d.About, Category: d.Category, URL: d.URL, Origin: origin, CallTimeout: DefaultCallTimeout, ListTTL: DefaultListTTL,
+		MaxResultBytes: DefaultSystemResultBytes, Addresses: []string{}, Orgs: []string{}, AnyOrg: true, AnyTool: true, Functions: map[string]SystemFunction{},
+		Auth:  SystemAuth{Fields: []SystemField{{Name: KeyField, Secret: true}}, Headers: []SystemHeader{{Name: d.Header, Value: strings.TrimSpace(d.Prefix + " {" + KeyField + "}")}}},
+		Check: SystemCall{Function: d.CheckFunction}, Added: &OrgSystem{}}
+	return s, "", ""
+}
+
+// OrgSystemName says whether a system of an organization may have the name.
+func OrgSystemName(name string) bool {
+	return ownNameRe.MatchString(name) && name != ScriptRef && name != CoreRef
+}
+
+// MaxShown is how many functions of a server the core keeps.
+const MaxShown = maxListed
+
+// ShownDigest tells what a server showed from what it shows later: names, whether each reads, arguments.
+func (s *System) ShownDigest(shown []ShownTool) string {
+	l, _ := s.listed(shown)
+	h := sha256.New()
+	for _, t := range l {
+		_, _ = fmt.Fprintf(h, "%s\x1f%v\x1f%s\x1e", t.Name, t.Read, t.Digest)
+	}
+	return "sha256:" + hex.EncodeToString(h.Sum(nil))
+}
+
+// AddOrgSystem writes a new system of the organization of ctx with what its server showed. Added has what people said:
+// whose keys it takes, what proved the key and who let the core go to the address.
+func AddOrgSystem(ctx context.Context, tx pgx.Tx, s *System, shown []ShownTool, by uuid.UUID) (*System, error) {
+	l, schemas := s.listed(shown)
+	known := []string{}
+	for _, t := range l {
+		if !t.Read {
+			known = append(known, t.Name)
+		}
+	}
+	tools, _ := json.Marshal(l)
+	args, _ := json.Marshal(schemas)
+	var id uuid.UUID
+	if err := tx.QueryRow(ctx, `INSERT INTO org_systems (name, spec, keys, keys_by, keys_at, proof, private_by, private_at, added_by, tools, schemas, known)
+		VALUES ($1, $2, $3, CASE WHEN $4 THEN $7::uuid END, CASE WHEN $4 THEN now() END, $5, CASE WHEN $6 THEN $7::uuid END, CASE WHEN $6 THEN now() END, $7, $8, $9, $10) RETURNING id`,
+		s.Name, []byte(systemJSON(s)), s.Added.Keys, s.Added.Asked, s.Added.Proof, s.Added.Private, by, tools, args, known).Scan(&id); err != nil {
+		return nil, err
+	}
+	return scanOrgSystem(tx.QueryRow(ctx, `SELECT `+orgSystemColumns+` FROM org_systems o WHERE o.id = $1`, id))
+}
+
+// ChangeOrgSystem writes the words of a system of the organization and whose keys it takes.
+func ChangeOrgSystem(ctx context.Context, tx pgx.Tx, s *System, asked bool, by uuid.UUID) error {
+	bare := s.withListed(nil)
+	_, err := tx.Exec(ctx, `UPDATE org_systems SET spec = $2, keys = $3, keys_by = CASE WHEN $4 THEN $5::uuid ELSE keys_by END, keys_at = CASE WHEN $4 THEN now() ELSE keys_at END,
+		rev = rev + 1, updated_at = now() WHERE id = $1`, s.Added.ID, []byte(systemJSON(bare)), s.Added.Keys, asked, by)
+	return err
+}
+
+// CheckWords says what is wrong with the words of a system, "" – nothing.
+func CheckWords(title, about, category string) (field, problem string) {
+	_, field, problem = NewOrgSystem(OrgDraft{Name: "x", Title: title, About: about, Category: category, URL: "https://x"}, "https://x")
+	return field, problem
+}

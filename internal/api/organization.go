@@ -57,7 +57,30 @@ func (s *Server) organization(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, "internal error")
 		return
 	}
+	if err := s.orgPeople(r, out); err != nil {
+		s.Log.Error("organization", "err", err)
+		writeErr(w, http.StatusInternalServerError, "internal error")
+		return
+	}
 	writeJSON(w, http.StatusOK, out)
+}
+
+// orgPeople says to a member who administers the organization, whether they are alone in it – then nobody is spoken of as
+// somebody else – and whether the caller may let the core go to a private address.
+func (s *Server) orgPeople(r *http.Request, out map[string]any) error {
+	ctx, org := r.Context(), who(r.Context()).Org
+	if org == uuid.Nil {
+		return nil
+	}
+	admins, people, err := s.accounts().Administrators(ctx, org)
+	if err != nil {
+		return err
+	}
+	out["administrators"], out["alone"], out["may_allow_private"] = admins, people <= 1, false
+	if s.Systems != nil && s.admin(ctx) {
+		out["may_allow_private"], err = s.Systems.MayAllowPrivate(ctx, s.platform(ctx))
+	}
+	return err
 }
 
 // putOrgState: PUT /v1/organization/state {state, reason} – an administrator pauses (read_only), stops

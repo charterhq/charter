@@ -100,6 +100,10 @@ const (
 	SystemSwitched Action = "system.switched"
 	SystemClosed   Action = "system.closed"
 	SystemResume   Action = "system.resumed"
+	// SystemAdded and the others are a system an administrator added for the organization.
+	SystemAdded   Action = "system.added"
+	SystemEdited  Action = "system.edited"
+	SystemRemoved Action = "system.removed"
 
 	// PackagePublish is a version published by the API or by an agent's @publish; PackageApply by
 	// agentd apply.
@@ -158,7 +162,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
-	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SystemSwitched, SystemClosed,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SystemSwitched, SystemClosed, SystemAdded, SystemEdited, SystemRemoved,
 	LinkKeySet, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

@@ -93,5 +93,5 @@ The texts for a pressed button are in [Architecture](/architecture/#drivers-and-
 | `CHARTER_SECRETS_*`, `CHARTER_SECRET_*`, `CHARTER_VAULT_*` | [Secrets](/secrets/) |
 | `CHARTER_RUNNER_*`, `CHARTER_SCRIPTS_*` | [Package scripts](/scripts/) |
 | `CHARTER_REGISTRY_APPLIERS` | [The integrations file](/integrations-file/#apply-the-file) |
-| `CHARTER_ACCESS_*`, `CHARTER_TRIAL_*`, `CHARTER_CANARY_*` | [Installation settings](/integrations/#installation-settings) |
+| `CHARTER_ACCESS_*`, `CHARTER_TRIAL_*`, `CHARTER_CANARY_*`, `CHARTER_PRIVATE_ADDRESSES` | [Installation settings](/integrations/#installation-settings) |
 | `CHARTER_JOURNAL_BODIES`, `CHARTER_JOURNAL_MAX_*` | [Journal](/journal/) |

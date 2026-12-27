@@ -269,8 +269,12 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		}
 		// the only tools port of the core: the engine holds it, a model driver gets a scoped handle per step
 		calls := budget.New(pool, id, accessRate(), log)
-		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners })
-		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync}
+		private, err := config.PrivateAddresses()
+		if err != nil {
+			return err
+		}
+		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners }, private)
+		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync, PrivateAddresses: private}
 		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log,
 			Systems: dial, Connections: systems, Budget: calls})
 		drv.Tools = guard
@@ -619,7 +623,7 @@ func backends(srv *integration.Server, header integration.HeaderFunc) (tools.Bac
 
 // systemBackend builds the clients of systems, each for one connection: of the MCP server of the system, or of the
 // system itself when the installation describes its requests.
-func systemBackend(owners func() integration.Owners) tools.SystemFactory {
+func systemBackend(owners func() integration.Owners, private string) tools.SystemFactory {
 	return func(y *integration.System, address string, headers map[string]string) (tools.Backend, error) {
 		if y.URL == "" {
 			o := owners()
@@ -628,12 +632,16 @@ func systemBackend(owners func() integration.Owners) tools.SystemFactory {
 			}
 			return connector.New(y, address, headers, connector.PolicyOf(y, o, address).Client(0, nil))
 		}
-		return mcpSystem(y, headers)
+		return mcpSystem(y, headers, private)
 	}
 }
 
-func mcpSystem(y *integration.System, headers map[string]string) (tools.Backend, error) {
-	return mcp.NewBackend(mcp.BackendConfig{URL: y.URL, MaxResultBytes: mcp.HardResultLimit, Headers: headers, Origin: y.Origin, Version: version})
+func mcpSystem(y *integration.System, headers map[string]string, private string) (tools.Backend, error) {
+	client, err := accesses.ServerClient(y, private)
+	if err != nil {
+		return nil, err
+	}
+	return mcp.NewBackend(mcp.BackendConfig{HTTP: client, URL: y.URL, MaxResultBytes: mcp.HardResultLimit, Headers: headers, Origin: y.Origin, Version: version})
 }
 
 // checkServer lists a server with a key, for apply and the checks of replicas.

@@ -1,14 +1,19 @@
 package api_test
 
 import (
+	"bytes"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
@@ -32,7 +37,7 @@ func (e systemEnv) addOwn(t *testing.T, org uuid.UUID, y *integration.System, ke
 	t.Helper()
 	spec, _ := json.Marshal(y)
 	var id uuid.UUID
-	if err := e.pool.QueryRow(testdb.Ctx(t, org), `INSERT INTO org_systems (name, spec, keys, proof, added_by) VALUES ($1, $2, $3, 'list', $4) RETURNING id`, y.Name, spec, keys, e.alice).Scan(&id); err != nil {
+	if err := e.pool.QueryRow(testdb.Ctx(t, org), `INSERT INTO org_systems (name, spec, keys, proof, added_by, private_at) VALUES ($1, $2, $3, 'list', $4, now()) RETURNING id`, y.Name, spec, keys, e.alice).Scan(&id); err != nil {
 		t.Fatal(err)
 	}
 	e.reread(t)
@@ -202,7 +207,7 @@ func TestOrgSystemReplacedMeanwhile(t *testing.T) {
 	dial := e.systems.Dial
 	e.systems.Dial = func(y *integration.System, address string, h map[string]string) (tools.Backend, error) {
 		if _, err := e.pool.Exec(tenant.Background(), `WITH gone AS (DELETE FROM org_systems WHERE id = $1 RETURNING name, spec, proof)
-			INSERT INTO org_systems (name, spec, proof) SELECT name || '-2', spec, proof FROM gone`, id); err != nil {
+			INSERT INTO org_systems (name, spec, proof, private_at) SELECT name || '-2', spec, proof, now() FROM gone`, id); err != nil {
 			t.Error(err)
 		}
 		if _, err := e.pool.Exec(tenant.Background(), `UPDATE org_systems SET name = 'tracker'`); err != nil {
@@ -213,5 +218,276 @@ func TestOrgSystemReplacedMeanwhile(t *testing.T) {
 	code, raw := e.call(t, "POST", "/v1/me/keys", "alice", map[string]any{"system": "tracker", "name": "Late", "fields": map[string]string{"key": annaKey}})
 	if code != http.StatusConflict || !strings.Contains(raw, "stale") || e.one(t, `SELECT count(*)::text FROM system_keys WHERE name = 'Late'`) != "0" {
 		t.Errorf("%d %s", code, raw)
+	}
+}
+
+// adding is a stand with an administrator, alice, and no file.
+func newAddingEnv(t *testing.T) systemEnv {
+	t.Helper()
+	e := newKeysEnv(t).systemEnv
+	for _, sql := range []string{`DELETE FROM system_connections`, `DELETE FROM system_keys`, `DELETE FROM integration_systems`,
+		`UPDATE organization_members SET role = 'admin' WHERE account_id = '` + e.alice.String() + `'`} {
+		if _, err := e.pool.Exec(tenant.Background(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	e.reread(t)
+	return e
+}
+
+func form(url string, more map[string]any) map[string]any {
+	f := map[string]any{"title": "Holidays", "url": url, "auth": map[string]any{"type": "header"}, "values": map[string]string{"key": annaKey}, "allow_private": true}
+	for k, v := range more {
+		f[k] = v
+	}
+	return f
+}
+
+type checkedView struct {
+	Reads, Changes      int
+	Proof, Digest, Name string
+	Code                string
+	MayAllow            bool `json:"may_allow"`
+	Origin, Why, Free   string
+	Tools               []struct {
+		Name, Effect string
+		Checks       bool
+	}
+}
+
+func (e systemEnv) ask(t *testing.T, method, path, who string, body any) (int, checkedView, string) {
+	t.Helper()
+	code, raw := rawCall(t, e.env, method, "/v1/organization/systems"+path, who, body)
+	if strings.Contains(raw, "MARK") {
+		t.Fatalf("%s %s shows the key: %s", method, path, raw)
+	}
+	var v checkedView
+	_ = json.Unmarshal([]byte(raw), &v)
+	return code, v, raw
+}
+
+// An administrator adds a server by its address: it is checked, kept with their key, used by an agent, opened to the
+// others, and removed with everything of it.
+func TestAddSystem(t *testing.T) {
+	e := newAddingEnv(t)
+	srv := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"assign_issue"}, Keys: map[string]string{"anna": annaKey, "boris": borisKey},
+		Schemas: map[string]map[string]any{"get_issue": {"type": "object", "properties": map[string]any{"issue_key": map[string]any{"type": "string"}}, "required": []any{"issue_key"}}},
+		Answers: map[string]string{"get_issue": `{"summary":"seen by {key}"}`}})
+
+	// a private address waits for a word, and nothing goes there before it
+	code, v, raw := e.ask(t, "POST", "/check", "alice", form(srv.URL, map[string]any{"allow_private": false}))
+	if code != 403 || v.Code != "address_private" || !v.MayAllow || v.Origin != srv.URL || srv.Requests() != 0 {
+		t.Fatalf("before a word: %d %s, %d requests", code, raw, srv.Requests())
+	}
+	code, v, raw = e.ask(t, "POST", "/check", "alice", form(srv.URL, map[string]any{"name": "tracker"}))
+	if code != 200 || v.Reads != 1 || v.Changes != 1 || v.Proof != integration.ProofList || v.Name != "tracker" {
+		t.Fatalf("check: %d %s", code, raw)
+	}
+	if n := e.one(t, `SELECT ((SELECT count(*) FROM org_systems) + (SELECT count(*) FROM system_keys) + (SELECT count(*) FROM secret_values))::text`); n != "0" {
+		t.Errorf("a check kept something: %s", n)
+	}
+	if code, _, _ := e.ask(t, "POST", "/check", "bob", form(srv.URL, nil)); code != 403 {
+		t.Errorf("a member checks: %d", code)
+	}
+	if code, v, _ := e.ask(t, "POST", "", "alice", form(srv.URL, map[string]any{"name": "tracker", "digest": "sha256:x"})); code != 409 || v.Code != "changed" {
+		t.Errorf("another digest: %d %+v", code, v)
+	}
+	code, _, raw = e.ask(t, "POST", "", "alice", form(srv.URL, map[string]any{"name": "tracker", "digest": v.Digest}))
+	if code != 201 || !strings.Contains(raw, `"keys_asked":false`) || !strings.Contains(raw, `"key_count":1`) || !strings.Contains(raw, `"private":true`) {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+
+	// the key of the administrator serves an agent of theirs
+	key := e.one(t, `SELECT id::text FROM system_keys`)
+	if code, v, raw := e.do(t, "PUT", "sorter/systems/tracker", "alice", map[string]any{"key": key}); code != 200 || !strings.Contains(raw, `"added_by":"alice"`) || !strings.Contains(raw, srv.URL) {
+		t.Fatalf("connect: %d %+v %s", code, v, raw)
+	}
+	_, x, _ := e.do(t, "GET", "sorter/systems/tracker", "alice", nil)
+	if code, x, raw := e.do(t, "POST", "sorter/systems/tracker/consent", "alice", map[string]any{"digest": x.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval"}}}); code != 200 || x.of("get_issue") != "ok:" {
+		t.Fatalf("agree: %d %s", code, raw)
+	}
+	if out, err := e.read("sorter", e.alice); err != nil || !strings.Contains(out, "seen by anna") {
+		t.Fatalf("read: %s %v", out, err)
+	}
+	if code, _, raw := e.do(t, "POST", "sorter/systems/tracker/consent", "alice", map[string]any{"digest": x.Digest, "functions": map[string]any{"assign_issue": map[string]any{"mode": "auto"}}}); code == 200 {
+		t.Errorf("a change by itself: %d %s", code, raw)
+	}
+
+	// the name is taken, and a free one is offered
+	if code, v, raw := e.ask(t, "POST", "", "alice", form(srv.URL, map[string]any{"name": "tracker", "digest": v.Digest})); code != 409 || v.Code != "name_taken" || v.Free != "tracker-2" {
+		t.Errorf("the name again: %d %s", code, raw)
+	}
+
+	// the others
+	bobs := map[string]any{"system": "tracker", "fields": map[string]string{"key": borisKey}}
+	if code, raw := rawCall(t, e.env, "POST", "/v1/me/keys", "bob", bobs); code != 409 || !strings.Contains(raw, "one_owner") {
+		t.Errorf("bob before: %d %s", code, raw)
+	}
+	if code, _, raw := e.ask(t, "PATCH", "/tracker", "alice", map[string]any{"keys": "each", "title": "Our holidays"}); code != 200 || !strings.Contains(raw, `"keys_asked":true`) || !strings.Contains(raw, "Our holidays") {
+		t.Fatalf("open: %d %s", code, raw)
+	}
+	if code, raw := rawCall(t, e.env, "POST", "/v1/me/keys", "bob", bobs); code >= 300 {
+		t.Errorf("bob after: %d %s", code, raw)
+	}
+	if code, v, raw := e.ask(t, "PATCH", "/tracker", "alice", map[string]any{"keys": "one"}); code != 409 || v.Code != "several_owners" {
+		t.Errorf("closed with two keys: %d %s", code, raw)
+	}
+	if out, err := e.read("sorter", e.alice); err != nil {
+		t.Errorf("other words stopped the agent: %s %v", out, err)
+	}
+
+	// removed with everything
+	if code, _, raw := e.ask(t, "DELETE", "/tracker", "alice", nil); code != 204 {
+		t.Fatalf("remove: %d %s", code, raw)
+	}
+	if n := e.one(t, `SELECT ((SELECT count(*) FROM org_systems) + (SELECT count(*) FROM system_keys) + (SELECT count(*) FROM secret_values) + (SELECT count(*) FROM system_connections WHERE state <> 'revoked'))::text`); n != "0" {
+		t.Errorf("left: %s", n)
+	}
+	if out, err := e.read("sorter", e.alice); err == nil {
+		t.Errorf("a removed system answered: %s", out)
+	}
+	if got := e.one(t, `SELECT string_agg(action || ' ' || coalesce(details ->> 'server', details ->> 'keys'), ', ' ORDER BY at, id) FROM audit_log WHERE action IN ('system.added', 'system.edited', 'system.removed')`); got != "system.added "+srv.URL+", system.edited each, system.removed "+srv.URL {
+		t.Errorf("the audit: %s", got)
+	}
+	if code, v, raw := e.ask(t, "POST", "/check", "alice", form(srv.URL, map[string]any{"name": "tracker"})); code != 200 || v.Name != "tracker" {
+		t.Errorf("the name is not free: %d %s", code, raw)
+	}
+}
+
+// What a server says of keys: nothing, or only by a function; and a server that is slow or full has said nothing.
+func TestCheckTellsKeys(t *testing.T) {
+	e := newAddingEnv(t)
+	open := testmcp.Start(t, testmcp.Config{Read: []string{"whoami", "get_issue"}, Schemas: map[string]map[string]any{"get_issue": {"type": "object", "required": []any{"id"}, "properties": map[string]any{"id": map[string]any{"type": "string"}}}}})
+	code, v, raw := e.ask(t, "POST", "/check", "alice", form(open.URL, nil))
+	if code != 200 || v.Proof != integration.ProofNone {
+		t.Fatalf("a server that looks at no key: %d %s", code, raw)
+	}
+	add := form(open.URL, map[string]any{"name": "open", "digest": v.Digest, "keys": "each"})
+	if code, v, _ := e.ask(t, "POST", "", "alice", add); code != 422 || v.Code != "not_proved" {
+		t.Errorf("opened to everybody: %d %+v", code, v)
+	}
+	add["keys"] = "one"
+	if code, _, raw := e.ask(t, "POST", "", "alice", add); code != 201 {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+	if code, v, _ := e.ask(t, "PATCH", "/open", "alice", map[string]any{"keys": "each"}); code != 422 || v.Code != "not_proved" {
+		t.Errorf("opened later: %d %+v", code, v)
+	}
+	if _, raw := rawCall(t, e.env, "GET", "/v1/me/keys", "alice", nil); !strings.Contains(raw, `"unproved":true`) {
+		t.Errorf("the key is not marked: %s", raw)
+	}
+	for fn, want := range map[string]string{"get_issue": "invalid", "nothing": "invalid"} {
+		if code, v, _ := e.ask(t, "POST", "/check", "alice", form(open.URL, map[string]any{"check_function": fn})); code != 422 || v.Code != want {
+			t.Errorf("check by %s: %d %+v", fn, code, v)
+		}
+	}
+	if code, v, raw := e.ask(t, "POST", "/check", "alice", form(open.URL, map[string]any{"check_function": "whoami"})); code != 200 || v.Proof != integration.ProofNone {
+		t.Errorf("a function that tells nothing: %d %s", code, raw)
+	}
+
+	// the list is for anybody, a function looks at the key; a wrong key gets one of these answers there
+	for name, tc := range map[string]struct {
+		wrong http.HandlerFunc
+		code  int
+		proof string
+	}{
+		"refuses":  {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(401) }, 200, integration.ProofFunction},
+		"no right": {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(403) }, 200, integration.ProofFunction},
+		"busy":     {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(429) }, 502, ""},
+		"broken":   {func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(500) }, 502, ""},
+	} {
+		inner := testmcp.New(testmcp.Config{Read: []string{"whoami"}})
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			b, _ := io.ReadAll(r.Body)
+			r.Body = io.NopCloser(bytes.NewReader(b))
+			if bytes.Contains(b, []byte(`"tools/call"`)) && r.Header.Get("Authorization") != "Bearer "+annaKey {
+				tc.wrong(w, r)
+				return
+			}
+			inner.ServeHTTP(w, r)
+		}))
+		code, v, raw := e.ask(t, "POST", "/check", "alice", form(ts.URL, map[string]any{"check_function": "whoami"}))
+		if code != tc.code || v.Proof != tc.proof {
+			t.Errorf("%s: %d %s", name, code, raw)
+		}
+		ts.Close()
+	}
+}
+
+// What is wrong with an address or a server is said apart, and nothing of the key.
+func TestCheckRefusals(t *testing.T) {
+	e := newAddingEnv(t)
+	status := func(code int, header, value, body string) string {
+		ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			if header != "" {
+				w.Header().Set(header, value)
+			}
+			w.WriteHeader(code)
+			_, _ = io.WriteString(w, body)
+		}))
+		t.Cleanup(ts.Close)
+		return ts.URL
+	}
+	many := make([]string, integration.MaxShown+1)
+	for i := range many {
+		many[i] = fmt.Sprint("f", i)
+	}
+	for name, tc := range map[string]struct {
+		body map[string]any
+		code int
+		want string
+	}{
+		"a wrong key":    {form(status(401, "", "", ""), nil), 422, "not_accepted"},
+		"sign in":        {form(status(401, "WWW-Authenticate", `Bearer resource_metadata="https://x.example.com/r"`, ""), nil), 422, "sign_in_needed"},
+		"a redirect":     {form(status(302, "Location", "https://elsewhere.example.com", ""), nil), 422, "redirected"},
+		"a page":         {form(status(200, "Content-Type", "text/html", "<html>"), nil), 422, "not_mcp"},
+		"down":           {form("http://127.0.0.1:1", nil), 502, "server_unreachable"},
+		"metadata":       {form("http://169.254.169.254/mcp", nil), 422, "address_closed"},
+		"plain":          {form("http://mcp.example.com/mcp", map[string]any{"allow_private": false}), 403, "address_private"},
+		"a key in it":    {form("https://mcp.example.com/mcp?key=1", nil), 422, "invalid"},
+		"a user in it":   {form("https://u:p@mcp.example.com/mcp", nil), 422, "invalid"},
+		"a cookie":       {form("https://mcp.example.com", map[string]any{"auth": map[string]any{"type": "header", "header": "Cookie"}}), 422, "invalid"},
+		"no title":       {form("https://mcp.example.com", map[string]any{"title": " "}), 422, "invalid"},
+		"no key":         {form("https://mcp.example.com", map[string]any{"values": map[string]string{}}), 422, "fields"},
+		"nothing":        {form(testmcp.Start(t, testmcp.Config{}).URL, nil), 422, "no_tools"},
+		"too many":       {form(testmcp.Start(t, testmcp.Config{Read: many}).URL, nil), 422, "too_many_tools"},
+		"another way in": {form("https://mcp.example.com", map[string]any{"auth": map[string]any{"type": "oauth"}}), 422, "invalid"},
+	} {
+		if code, v, raw := e.ask(t, "POST", "/check", "alice", tc.body); code != tc.code || v.Code != tc.want {
+			t.Errorf("%s: %d %s, want %d %s", name, code, raw, tc.code, tc.want)
+		}
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM audit_log WHERE action = 'key.rejected'`); n != "1" {
+		t.Errorf("rejected keys in the audit: %s", n)
+	}
+}
+
+// Who may let Charter into a private network: an administrator of the only organization, who runs the installation, or
+// nobody, as the installation says; what was let before is closed with it.
+func TestWhoAllowsPrivate(t *testing.T) {
+	e := newAddingEnv(t)
+	srv := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": annaKey}})
+	try := func(when string, want int, may bool) {
+		t.Helper()
+		if code, _, raw := e.ask(t, "POST", "/check", "alice", form(srv.URL, nil)); code != want {
+			t.Errorf("%s: %d %s", when, code, raw)
+		}
+		if _, raw := rawCall(t, e.env, "GET", "/v1/organization", "alice", nil); !strings.Contains(raw, fmt.Sprintf(`"may_allow_private":%v`, may)) || !strings.Contains(raw, `"alone":false`) || !strings.Contains(raw, `"administrators":["alice"]`) {
+			t.Errorf("%s: %s", when, raw)
+		}
+	}
+	try("the only organization", 200, true)
+	e.systems.PrivateAddresses = accesses.PrivateByOperator
+	try("operator", 403, false)
+	e.systems.PrivateAddresses = accesses.PrivateOff
+	try("off", 403, false)
+	e.systems.PrivateAddresses = ""
+	if _, err := e.pool.Exec(tenant.System(tenant.Background(), tenant.Installation), `INSERT INTO organizations (name, slug) VALUES ('Other', 'other')`); err != nil {
+		t.Fatal(err)
+	}
+	try("several organizations", 403, false)
+	y := &integration.System{Name: "x", Owner: integration.OwnerOrg, URL: srv.URL, Added: &integration.OrgSystem{Private: true}}
+	if _, err := accesses.ServerClient(y, accesses.PrivateOff); err == nil {
+		t.Error("let before, and still open")
 	}
 }

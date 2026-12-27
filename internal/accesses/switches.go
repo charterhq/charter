@@ -233,14 +233,22 @@ func (s *Systems) checkSwitch(ctx context.Context, person uuid.UUID, system stri
 		return off, on, 0, nil
 	}
 	// a core of the release before does not know a switch: until it is gone "off" would not be true
-	cores, err := replica.List(ctx, s.Pool)
-	if err != nil {
+	if err := s.coresKnow(ctx, switchesSince); err != nil {
 		return nil, nil, 0, err
 	}
-	if slices.ContainsFunc(cores, func(c replica.View) bool { return !c.Lost && c.Schema < switchesSince }) {
-		return nil, nil, 0, refuse(http.StatusConflict, "core_updating", "an earlier core is still at work here and knows no switches: try again in a few minutes")
-	}
 	return off, on, len(agents), nil
+}
+
+// coresKnow refuses while a core of an earlier release is at work that does not know the migration.
+func (s *Systems) coresKnow(ctx context.Context, migration int64) error {
+	cores, err := replica.List(ctx, s.Pool)
+	if err != nil {
+		return err
+	}
+	if slices.ContainsFunc(cores, func(c replica.View) bool { return !c.Lost && c.Schema < migration }) {
+		return refuse(http.StatusConflict, "core_updating", "an earlier core is still at work here and does not know this: try again in a few minutes")
+	}
+	return nil
 }
 
 // changeSwitches writes a change of switches. The row of the system is locked as a stop of it does: a change of the

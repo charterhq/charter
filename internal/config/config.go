@@ -175,6 +175,18 @@ func Platform() map[string]bool {
 	return out
 }
 
+// PrivateAddresses reads CHARTER_PRIVATE_ADDRESSES: who may let the core go to an address of a private network for a system
+// added in the interface. Empty – whoever runs the installation, and an administrator of its only organization; operator –
+// only the first; off – nobody, and what was let before is closed.
+func PrivateAddresses() (string, error) {
+	switch v := strings.TrimSpace(Env("CHARTER_PRIVATE_ADDRESSES")); v {
+	case "", "operator", "off":
+		return v, nil
+	default:
+		return "", fmt.Errorf("CHARTER_PRIVATE_ADDRESSES is operator or off, or left out, got %q", v)
+	}
+}
+
 // Builder reads CHARTER_BUILDER, "<agent>/<connection>": the agent that writes agents and the
 // connection people talk to it through. Empty means the installation has none.
 func Builder() (agent, connection string, err error) {

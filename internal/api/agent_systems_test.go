@@ -118,7 +118,11 @@ systems:
 		if y.URL == "" {
 			return (*direct)(y, address, h)
 		}
-		b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin})
+		client, err := accesses.ServerClient(y, "")
+		if err != nil {
+			return nil, err
+		}
+		b, err := mcp.NewBackend(mcp.BackendConfig{URL: y.URL, Headers: h, Origin: y.Origin, HTTP: client})
 		if err != nil || back == nil {
 			return b, err
 		}
