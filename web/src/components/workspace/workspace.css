@@ -53,10 +53,10 @@
 }
 
 /* A message off the screen is not laid out or painted until it comes near: a long thread costs what is seen of
-   it. Every message is laid out once first (.ws-still comes a moment after the thread), and that height holds
+   it. Every message is laid out once first (.ws-still comes a moment after it), and that height holds
    its place: by a guessed one the thread would jump as it is scrolled. The padding keeps rings and buttons at the
    edge from being cut. */
-.ws-still .ws-msg { content-visibility: auto; }
+.ws-msg.ws-still { content-visibility: auto; }
 .ws-msg { contain-intrinsic-size: auto 180px; margin: -8px; padding: 8px; }
 
 /* a menu unrolls from the edge it hangs on */

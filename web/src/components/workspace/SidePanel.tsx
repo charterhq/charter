@@ -11,6 +11,7 @@ import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
 import { Changes, MoveChanges } from "./Changes";
 import { Actions, Move } from "./Decisions";
+import { Earlier } from "./Earlier";
 import { holds, next, wayOf } from "./next";
 import { Examples } from "./Examples";
 import { small } from "./Rail";
@@ -246,7 +247,8 @@ export function AgentPanel({ row, agent, room, tab, onTab, ...frame }: Frame & {
 function Deeds({ room }: { room?: Room }) {
   const t = useT();
   const calls = (room?.messages ?? []).flatMap((m) => (m.parts ?? []).flatMap((p) => (p.type === "tool-call" ? [{ ...p, key: `${m.seq}:${p.id}`, live: m.status === "running" }] : [])));
-  if (!calls.length)
+  const earlier = room?.earlier && <Earlier key={room.messages[0]?.seq} room={room.id} label={t.ws.earlierDeeds} />;
+  if (!calls.length && !earlier)
     return (
       <div className="px-4 py-10 text-center text-ui">
         <p className="font-medium text-muted-foreground">{t.ws.noDeeds}</p>
@@ -256,6 +258,7 @@ function Deeds({ room }: { room?: Room }) {
   const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
   return (
     <div className="space-y-1">
+      {earlier}
       {calls.map((c) => (
         <ToolCall
           key={c.key}

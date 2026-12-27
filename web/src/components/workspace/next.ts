@@ -132,7 +132,10 @@ export function stepNow(d: Draft): Step {
 // offeredBefore: the agent has offered the preparation in this thread and the talk went on; the button of that
 // offer is gone with it.
 export function offeredBefore(d: Draft): boolean {
-  const all = d.rooms.find((r) => r.id === d.room)?.messages ?? [];
+  const room = d.rooms.find((r) => r.id === d.room);
+  const all = room?.messages ?? [];
   const last = lastAnswer(all);
-  return all.some((m) => m !== last && callsOf(m, START_TOOL).some((p) => scenarioOf(p) === PREPARE));
+  const offers = (m: Message | undefined) => callsOf(m, START_TOOL).some((p) => scenarioOf(p) === PREPARE);
+  // a long thread is read from its end: the offer may stand in what is not read yet
+  return all.some((m) => m !== last && offers(m)) || (!!room?.earlier && !offers(last));
 }

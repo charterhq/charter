@@ -1579,6 +1579,8 @@ export const en = {
     },
     aiNote: "Answers are written by AI and may be wrong",
     deeds: "Actions",
+    earlier: "Show earlier messages",
+    earlierDeeds: "Show earlier calls",
     noDeeds: "Nothing done yet",
     noDeedsHint: "What the agent calls in this thread shows up here",
     newAgent: "New agent",

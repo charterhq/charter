@@ -12,7 +12,7 @@ import {
   type ThreadMessageLike,
 } from "@assistant-ui/react";
 import { ArrowRight, Check, ChevronDown, CircleAlert, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
-import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
 import { AttachmentChip, ImageTile } from "../blocks/Attachment";
 import { Collapse } from "../blocks/Collapse";
@@ -26,6 +26,7 @@ import type { StepStatus } from "../blocks/status";
 import { OpenSystems } from "./OpenSystems";
 import { askedIn, asksIn, CONNECT_TOOL, onceEach } from "./asks";
 import { ConnectCard, HookCard } from "./ConnectCard";
+import { Earlier } from "./Earlier";
 import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
 import { reopens, START_TOOL, stepNow } from "./next";
 import { StartCard } from "./StartCard";
@@ -97,7 +98,7 @@ function convert(m: Message): ThreadMessageLike {
 
 // The core opens a thread with a greeting of the package. A thread here starts with the words of the
 // person, so the greeting before them is not drawn; one that nobody answered yet is.
-const greets = (ms: Message[]) => ms[0]?.role === "agent" && !ms[0].run_id && !!ms[0].seq && ms[1]?.role === "user";
+const greets = (ms: Message[], earlier?: boolean) => !earlier && ms[0]?.role === "agent" && !ms[0].run_id && !!ms[0].seq && ms[1]?.role === "user";
 
 const endedSilently = (m: Message) => m.role === "agent" && (m.status === "failed" || m.status === "stopped") && !m.text && !m.parts?.some((p) => p.type === "text" && p.text);
 
@@ -126,29 +127,36 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   );
   const att = useAttachments(d.id, room?.id ?? "");
   const all = room?.messages ?? NONE;
+  const earlier = !!room?.earlier;
   // a thread opened on its greeting alone keeps it when the person answers
-  const [greeted] = useState(() => !greets(all) && all.length > 0);
+  const [greeted] = useState(() => !earlier && !greets(all) && all.length > 0);
   const messages = useMemo(() => {
-    const shown = !greeted && greets(all) ? all.slice(1) : all;
+    const shown = !greeted && greets(all, earlier) ? all.slice(1) : all;
     // an answer that failed: the note of the stream says why; after a reload only the core's empty row is left
     return shown.flatMap((m) =>
       !endedSilently(m) ? [m] : m.status === "stopped" ? [{ ...m, text: t.chat.stopped }] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [{ ...m, text: t.chat.noAnswer }],
     );
-  }, [all, greeted, t]);
+  }, [all, earlier, greeted, t]);
   const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);
   const cards = useMemo(() => {
     const last = all.filter((m) => m.role === "agent").at(-1);
     return asksIn(last).map((a) => a.asked.name);
   }, [all]);
   // a thread opens with its messages in place: only what comes later moves in
-  const [seen] = useState(() => new Set(all.map(keyOf)));
-  const [still, setStill] = useState(false);
+  const [lastSeq] = useState(() => all.reduce((n, m) => Math.max(n, m.seq), 0));
+  const seen = useMemo(() => new Set(all.filter((m) => m.seq && m.seq <= lastSeq).map(keyOf)), [all, lastSeq]);
+  // the messages laid out once: only they may be skipped off the screen. What comes later joins them after a moment.
+  const [laid, setLaid] = useState<Set<string>>();
   const loaded = !!room?.loaded;
+  const top = all[0] && keyOf(all[0]);
+  const now = useRef(all);
+  now.current = all;
   useEffect(() => {
     if (!loaded) return;
-    const id = window.setTimeout(() => setStill(true), 800);
+    const id = window.setTimeout(() => setLaid(new Set(now.current.map(keyOf))), 800);
     return () => window.clearTimeout(id);
-  }, [loaded]);
+  }, [loaded, top, all.length]);
+  const row = (id: string) => cn("ws-msg min-w-0", laid?.has(id) && "ws-still", !seen.has(id) && "ws-in");
   const runtime = useExternalStoreRuntime<Message>({
     messages,
     isRunning: !!room?.running,
@@ -170,17 +178,18 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
         {room ? (
           <ThreadPrimitive.Root className="flex min-h-0 flex-1 flex-col">
             <ThreadPrimitive.Viewport className="min-h-0 flex-1 overflow-y-auto px-4 [scrollbar-gutter:stable_both-edges]">
-              <div className={cn("mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10", still && "ws-still")}>
+              <div className="mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10">
+                {earlier && laid && <Earlier key={top} room={room.id} label={t.ws.earlier} auto />}
                 <ThreadPrimitive.Messages>
                   {({ message }) =>
                     // an answer the run closed without saying anything: the failure note stands for it
                     message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : connectedIn(message.metadata.custom.parts) ? (
-                      <MessagePrimitive.Root className={cn("ws-msg flex min-w-0 items-start gap-2 text-ui text-muted-foreground", !seen.has(message.id) && "ws-in")}>
+                      <MessagePrimitive.Root className={cn(row(message.id), "flex items-start gap-2 text-ui text-muted-foreground")}>
                         <Check size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
                         <span className="min-w-0 [overflow-wrap:anywhere]">{t.connect.made(connectedIn(message.metadata.custom.parts)!)}</span>
                       </MessagePrimitive.Root>
                     ) : message.role === "user" ? (
-                      <MessagePrimitive.Root className={cn("ws-msg flex max-w-[85%] min-w-0 flex-col items-end gap-1.5 self-end", !seen.has(message.id) && "ws-in")}>
+                      <MessagePrimitive.Root className={cn(row(message.id), "flex max-w-[85%] flex-col items-end gap-1.5 self-end")}>
                         <SentAttachments objectId={d.id} />
                         {message.content.some((p) => p.type === "text" && p.text) && (
                           <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -189,7 +198,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
                         )}
                       </MessagePrimitive.Root>
                     ) : (
-                      <MessagePrimitive.Root className={cn("ws-msg min-w-0", !seen.has(message.id) && "ws-in")}>
+                      <MessagePrimitive.Root className={row(message.id)}>
                         <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} onKey={closed || d.reading || room.running ? undefined : (title) => void say(room.id, t.links.done(title))} />
                         {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
                       </MessagePrimitive.Root>

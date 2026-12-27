@@ -65,6 +65,8 @@ export type Room = {
   title: string;
   messages: Message[];
   loaded: boolean;
+  // The core has messages before the first one here: they are read as the person scrolls up to them.
+  earlier?: boolean;
   // A run answering this room is under way: the chat shows "typing".
   running: boolean;
   // The last run about this room as the object's stream reports it: the chat shows its phase.
@@ -302,14 +304,48 @@ let unsubscribe: (() => void) | undefined;
 // pathOf is where the calls about a room go: a conversation about the object, or a talk.
 const pathOf = (object: string, room: string) => (object ? `/objects/${object}` : "") + `/conversations/${room}`;
 
-// messagesOf reads the messages of a conversation.
-const messagesOf = (object: string, room: string) => api<{ messages: Message[] }>("GET", `${pathOf(object, room)}/messages?limit=200`).then((r) => r.messages);
+// messagesOf reads a page of the messages of a conversation: the newest, or the ones before a seq. Earlier ones come
+// in smaller pages: they are drawn while the person scrolls, and a big one is felt on a slow computer.
+const PAGE = 50;
+const EARLIER = 20;
+const messagesOf = (object: string, room: string, before?: number) =>
+  api<{ messages: Message[] }>("GET", `${pathOf(object, room)}/messages?limit=${before ? `${EARLIER}&before=${before}` : PAGE}`).then((r) => r.messages);
+
+const firstSeq = (messages: Message[]) => messages.find((m) => m.seq)?.seq ?? 0;
+
+// opened puts the newest page into a room. What the stream brought before it and the page does not reach is left
+// for the pages to come: between the two there may be messages nobody has read.
+function opened(r: Room, page: Message[]): Room {
+  const earlier = page.length === PAGE;
+  const from = earlier ? firstSeq(page) : 0;
+  return { ...r, loaded: true, earlier, messages: merge(page, r.messages.filter((m) => !m.seq || m.seq >= from)) };
+}
+
+// loadEarlier reads the page before the first message of a room; why it did not come is said in a notice.
+const reading = new Map<string, Promise<void>>();
+export function loadEarlier(roomId: string): Promise<void> {
+  const under = reading.get(roomId);
+  if (under) return under;
+  const object = state.id;
+  const r = state.rooms.find((x) => x.id === roomId);
+  if (!r?.earlier) return Promise.resolve();
+  const before = firstSeq(r.messages);
+  const read = messagesOf(object, roomId, before)
+    .then(
+      // the thread was read anew meanwhile: this page is not the one before it any more
+      (page) => updateRoom(roomId, (x) => (firstSeq(x.messages) === before ? { earlier: page.length === EARLIER, messages: merge(page, x.messages) } : {})),
+      (e) => draft.set({ notice: e instanceof Error ? e.message : String(e) }),
+    )
+    .finally(() => reading.delete(roomId));
+  reading.set(roomId, read);
+  return read;
+}
 
 // arrived takes the messages of a room that opens. An answer under way: its events before the snapshot are gone.
 function arrived(r: Room, messages: Message[]): Room {
   const said = messages.at(-1);
   const running = said?.status === "running" || (said?.role === "user" && state.talks.some((c) => c.id === r.id && c.running));
-  return { ...r, loaded: true, running, messages: merge(messages, r.messages) };
+  return { ...opened(r, messages), running };
 }
 
 // load reads the snapshot of an object and the messages of its open conversation, puts them on screen
@@ -745,7 +781,7 @@ export async function selectRoom(id: string) {
   if (state.id !== object) return;
   draft.set((d) => ({
     ...(n === selecting ? { room: id } : {}),
-    rooms: d.rooms.map((r) => (r.id === id ? { ...r, loaded: true, messages: merge(messages, r.messages) } : r)),
+    rooms: d.rooms.map((r) => (r.id === id ? opened(r, messages) : r)),
   }));
   if (n === selecting) remember(object, id);
 }
@@ -760,7 +796,7 @@ export function prefetchRooms() {
     fetching.add(r.id);
     void messagesOf(object, r.id)
       .then((messages) => {
-        if (state.id === object) updateRoom(r.id, (x) => (x.loaded ? {} : { loaded: true, messages: merge(messages, x.messages) }));
+        if (state.id === object) updateRoom(r.id, (x) => (x.loaded ? {} : opened(x, messages)));
       })
       .catch(() => undefined)
       .finally(() => fetching.delete(r.id));
@@ -1014,6 +1050,8 @@ function merge(core: Message[], local: Message[]): Message[] {
 function addMessage(m: Message) {
   // the stream does not carry the reader's rating: the copy here keeps it
   updateRoom(m.conversation, (r) => {
+    // a change of a message before the pages read here comes with its own page
+    if (r.earlier && m.seq && m.seq < firstSeq(r.messages)) return {};
     const had = r.messages.find((x) => x.seq && x.seq === m.seq);
     return { messages: merge([had?.rating && !("rating" in m) ? { ...m, rating: had.rating } : m], r.messages) };
   });
