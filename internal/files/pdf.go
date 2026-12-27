@@ -50,5 +50,9 @@ func PDFText(data []byte) (text string, err error) {
 	if len(out) > pdfChars {
 		out, _ = Clip(out, pdfChars)
 	}
+	if out != "" && r.NumPage() > pdfPages {
+		// whoever reads the text knows that it is not all of the document
+		out += fmt.Sprintf("\n\n[Charter: only the first %d of %d pages of the document are here]", pdfPages, r.NumPage())
+	}
 	return out, nil
 }

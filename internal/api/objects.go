@@ -5,7 +5,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"io"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
@@ -194,8 +194,24 @@ func (s *Server) owner(r *http.Request, v run.ObjectView) (bool, error) {
 	return s.ownsAgent(r, v.Agent)
 }
 
+// bodyMost is the largest body of a request but a file.
+const bodyMost = 1 << 20
+
+// bodyTooLarge answers 413 when a body was over the limit; what to do about it is said by whoever sent it.
+func bodyTooLarge(w http.ResponseWriter, err error) bool {
+	var over *http.MaxBytesError
+	if !errors.As(err, &over) {
+		return false
+	}
+	writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": fmt.Sprintf("the body is larger than %d bytes", over.Limit), "code": "too_large", "limit": over.Limit})
+	return true
+}
+
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
-	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(v); err != nil {
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, bodyMost)).Decode(v); err != nil {
+		if bodyTooLarge(w, err) {
+			return false
+		}
 		writeErr(w, http.StatusBadRequest, "body is not JSON: "+err.Error())
 		return false
 	}

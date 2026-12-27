@@ -1,6 +1,7 @@
 package run
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -57,8 +58,10 @@ func (shipArgs) Kind() string { return "charter_journal_ship" }
 
 // runRow is a run with its scenario, as a step sees it.
 type runRow struct {
-	ID    uuid.UUID
-	Agent string
+	// TakesKeys: people are asked for keys in conversations with the agent (keys.go).
+	TakesKeys bool
+	ID        uuid.UUID
+	Agent     string
 	// Org, Owner and OwnerAdmin are the subject the actions of the run act as (spec 021)
 	Org, Owner uuid.UUID
 	OwnerAdmin bool
@@ -134,6 +137,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb), v.package -> 'systems',
+		       EXISTS (SELECT 1 FROM jsonb_each(v.package -> 'scenarios') s WHERE s.value -> 'tools' ?| $2),
 		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.job_attempt, st.attempt, 0), coalesce(st.entry, 0),
 		       r.handed_model_calls, r.handed_tool_calls,
 		       (SELECT count(*) FROM run_steps c WHERE c.run_id = r.id AND c.kind <> 'stage'),
@@ -154,10 +158,10 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		                   WHERE s.run_id = r.id AND s.kind = 'stage' AND s.status = 'running' LIMIT 1) st ON true
 		LEFT JOIN LATERAL (SELECT j.data FROM journal_events j
 		                   WHERE j.run_id = r.id AND j.kind = 'run.cancelled' ORDER BY j.id LIMIT 1) c ON true
-		WHERE r.id = $1`, id).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
+		WHERE r.id = $1`, id, keyTools).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
-		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own,
+		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own, &r.TakesKeys,
 		&r.StageSeq, &r.StageAttempt, &r.StageJob, &r.StageEntry, &r.HandedModel, &r.HandedTools, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
 		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
@@ -902,7 +906,36 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	if err != nil {
 		return outcome{}, err
 	}
-	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects || links) {
+	// the texts people attached: whole as they fit, else their ends and a tool to open the rest
+	images, err := e.stepImages(ctx, r.Input)
+	if err != nil {
+		return outcome{}, err
+	}
+	var texts attachedTexts
+	var left *readBudget
+	reads := false
+	if object, err := uuid.Parse(r.Env.Object.ID); err == nil && r.Env.Conversation != nil {
+		texts = objectTexts{q: e.pool, object: object, hide: r.TakesKeys}
+		if left, reads, err = e.carry(ctx, r.Scn, &req, texts, images); err != nil {
+			return outcome{}, err
+		}
+		// a package whose tools the installation cannot serve fails as it did, and not half done
+		reads = reads && r.Scn.Memory == "object" && (e.drv.Tools != nil || len(declaredTools(r.Scn.Tools)) == 0)
+		if !bytes.Equal(req.Input, r.Input) {
+			if _, err := e.pool.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(req.Input)); err != nil {
+				return outcome{}, err
+			}
+			r.Input = req.Input
+		}
+	} else {
+		req.Attachments = images
+	}
+	req.Instructions = withFileNotes(req.Instructions, len(req.Attachments) > 0, reads)
+	if reads {
+		req.Tools = append(slices.Clone(req.Tools), ReadTool) // the driver offers the port when the step has tools
+		req.Extra, req.ExtraSteps = []string{ReadTool}, readSteps
+	}
+	if len(r.Scn.Tools) > 0 && (e.drv.Tools != nil || files || connects || links) || reads {
 		scope := e.toolScope(r, driver.ViaLoop)
 		scope.Reads, scope.ReadsMax = runSink{e: e, run: r.ID.String(), stage: r.StageSeq, attempt: r.StageAttempt}, e.sourcesMax
 		var port driver.ScopedTools = noTools{}
@@ -921,7 +954,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			port = newConnectPort(port, e.connections(r), scope, e.mask.JSON)
 		}
 		if links {
-			port = newLinkPort(port, e.linkReader(r), scope, e.mask.JSON)
+			p := newLinkPort(port, e.linkReader(r), scope, e.mask.JSON)
+			if left != nil && left.told {
+				p.spent.tokens = left
+			}
+			port = p
+		}
+		if reads {
+			port = newReadPort(port, texts, left, scope, e.mask.JSON)
 		}
 		req.ToolPort = ownPort{ScopedTools: port, e: e, r: r}
 		// a new attempt knows what earlier ones read, without calling again
@@ -930,6 +970,8 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			return outcome{}, err
 		}
 		req.Sources = readSources(calls)
+		// what the model read of the files by the tool of the core is not taken from what the package allows
+		req.ToolCallsSpent -= countReads(calls)
 		// every attempt and every entry: a call of an earlier one with an unknown outcome stops the run
 		// before the model could repeat it; the done ones go to the model as "already done"
 		if out, stop, err := e.toolHistory(ctx, r, &req); err != nil || stop {
@@ -943,9 +985,6 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	if len(r.Error) > len(validationPrefix) && r.Error[:len(validationPrefix)] == validationPrefix {
 		req.Feedback = feedback(r.Error[len(validationPrefix):], r.Output)
 		req.Rejected = withSaid(withOutcome(r.Output, r.OutcomeSaid), r.Said)
-	}
-	if req.Attachments, err = e.stepAttachments(ctx, r.Input); err != nil {
-		return outcome{}, err
 	}
 	w.instructions(req.Instructions)
 	res, err := e.drv.Model.Run(ctx, req)

@@ -31,8 +31,11 @@ type message struct {
 // 403 means the author may not talk to the agent here: the driver tells the author so.
 func (s *Server) converse(w http.ResponseWriter, r *http.Request) {
 	agent, connection, source := chi.URLParam(r, "agent"), chi.URLParam(r, "connection"), chi.URLParam(r, "source")
-	body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, bodyMost))
 	if err != nil {
+		if bodyTooLarge(w, err) {
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}

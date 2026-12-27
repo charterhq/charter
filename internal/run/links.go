@@ -152,7 +152,9 @@ type linkBudget struct {
 	left  int
 	asked map[string]linkItem
 	mine  bool // the last call was of LinksTool
-	round bool // and asked only for what it had been answered
+	// tokens is what is left to read by calls of files and links together; nil – the links have only their own limit
+	tokens *readBudget
+	round  bool // and asked only for what it had been answered
 }
 
 func newLinkPort(under driver.ScopedTools, read linkRead, scope driver.ToolScope, mask func(json.RawMessage) json.RawMessage) linkPort {
@@ -229,8 +231,11 @@ func (p linkPort) Call(ctx context.Context, tool string, args json.RawMessage) (
 			it.Size = len(it.Text)
 			rest := it.Text[in.Offset:]
 			it.Text = driver.Cut(rest, min(linkPart, left, p.spent.left))
+			if p.spent.tokens != nil {
+				it.Text = p.spent.tokens.take(it.Text)
+			}
 			if len(it.Text) < len(rest) {
-				if it.Next = in.Offset + len(it.Text); p.spent.left-len(it.Text) < utf8.UTFMax {
+				if it.Next = in.Offset + len(it.Text); p.spent.left-len(it.Text) < utf8.UTFMax || p.spent.tokens != nil && p.spent.tokens.over() {
 					it.Reason = "this answer has read as much as one may: go on in the next message of the person"
 				}
 			}
@@ -289,26 +294,27 @@ func lostTexts(kept string) bool {
 	return json.Unmarshal([]byte(kept), &a) == nil && slices.ContainsFunc(a.Items, func(it linkItem) bool { return hasText(it.State) })
 }
 
-// withoutTexts takes the texts of links out of the events of a step before a journal or a message sees them. The
+// withoutTexts takes the texts of links and of attached files out of the events of a step before a journal or a message sees them. The
 // next call of the model carries the answer of the tool, known by the id of its call.
 func withoutTexts(next func(driver.StepEvent)) func(driver.StepEvent) {
 	var mu sync.Mutex
-	calls := map[string]bool{}
+	calls := map[string]string{} // the tool by the id of the call
 	return func(ev driver.StepEvent) {
 		switch {
-		case ev.Kind == driver.ToolCalled && ev.Tool == LinksTool:
+		case ev.Kind == driver.ToolCalled && (ev.Tool == LinksTool || ev.Tool == ReadTool):
 			mu.Lock()
-			calls[ev.ID] = true
+			calls[ev.ID] = ev.Tool
 			mu.Unlock()
-		case ev.Kind == driver.ToolAnswered && ev.Tool == LinksTool && ev.Error == "":
-			ev.Output = bareLinks(ev.Output)
+		case ev.Kind == driver.ToolAnswered && ev.Error == "":
+			ev.Output, _ = bareAnswer(ev.Tool, ev.Output)
 		case ev.Kind == driver.ModelCallStarted && ev.Call != nil:
 			mu.Lock()
 			call := *ev.Call
 			call.Messages = slices.Clone(call.Messages)
 			for i, m := range call.Messages {
-				if m.Source == driver.SourceTool && calls[m.ToolCallID] && json.Valid([]byte(m.Text)) {
-					call.Messages[i].Text = string(bareLinks(json.RawMessage(m.Text)))
+				if m.Source == driver.SourceTool && calls[m.ToolCallID] != "" && json.Valid([]byte(m.Text)) {
+					bare, _ := bareAnswer(calls[m.ToolCallID], json.RawMessage(m.Text))
+					call.Messages[i].Text = string(bare)
 				}
 			}
 			mu.Unlock()

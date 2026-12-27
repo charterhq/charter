@@ -293,8 +293,8 @@ func (e *Engine) attachFiles(ctx context.Context, in *MessageInput, mySeq int64,
 	return nil
 }
 
-// stepAttachments reads the files the input marks attached, oldest turn first.
-func (e *Engine) stepAttachments(ctx context.Context, input json.RawMessage) ([]driver.Attachment, error) {
+// stepImages reads the images the input marks attached, oldest turn first. Texts go as they fit (carry).
+func (e *Engine) stepImages(ctx context.Context, input json.RawMessage) ([]driver.Attachment, error) {
 	var in struct {
 		Message struct {
 			Files []FileRef `json:"files"`
@@ -323,7 +323,7 @@ func (e *Engine) stepAttachments(ctx context.Context, input json.RawMessage) ([]
 		return nil, nil
 	}
 	rows, err := e.pool.Query(ctx, `SELECT id::text, name, kind, media_type, data, coalesce(text, '')
-		FROM conversation_files WHERE id::text = ANY($1) AND message_seq IS NOT NULL`, ids)
+		FROM conversation_files WHERE id::text = ANY($1) AND message_seq IS NOT NULL AND kind = 'image'`, ids)
 	if err != nil {
 		return nil, err
 	}
@@ -336,14 +336,7 @@ func (e *Engine) stepAttachments(ctx context.Context, input json.RawMessage) ([]
 		if err := rows.Scan(&a.ID, &a.Name, &kind, &a.MediaType, &data, &text); err != nil {
 			return nil, err
 		}
-		switch kind {
-		case files.Image:
-			a.Data = data
-		case files.Text:
-			a.Text, _ = files.Clip(string(data), fileChars)
-		case files.PDF:
-			a.Text, _ = files.Clip(text, fileChars)
-		}
+		a.Data = data
 		got[a.ID] = a
 	}
 	if err := rows.Err(); err != nil {

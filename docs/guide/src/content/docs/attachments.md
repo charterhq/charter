@@ -58,11 +58,19 @@ Images go to the model as images. Texts and the text layer of a PDF go as text. 
 
 | In one model step | Limit |
 |---|---|
-| text of a file | 100,000 characters |
-| text of all files | 200,000 characters |
+| texts of the message | what the context window has left, at most 120,000 tokens. 90,000 when [`CHARTER_MODEL_WINDOWS`](/model-provider/) does not name the window |
+| texts of earlier messages | what is left after them, at most 30,000 tokens, the newest first |
 | images | 10, and 15 MB together |
 
-The input of the scenario only lists the files, with `attached` and, for a text that was cut, `truncated`. Their content goes beside the input (`StepRequest.Attachments`), so the journal keeps no file content. The Bifrost driver sends images as `image_url` data URLs.
+A text that does not fit comes by its beginning and end, with a mark of what is left out. The model then gets the built-in tool `charter.read_attachment`: it searches the files people sent about the object and opens any place. Nothing has to be declared in the package.
+
+- The tool gives nothing the person has not sent, and the files of other objects are not there.
+- It is offered for 4 steps over `max_steps` and is not counted in `max_tool_calls`. Tools of the package get no more steps because of it.
+- One attempt reads at most 60,000 tokens this way, together with [links](/conversation-tools/#read-links-people-send).
+- An agent that asks people for keys does not see what looks like a key in a file.
+- Of a PDF the first 300 pages are kept, and the text says so.
+
+The input of the scenario only lists the files, with `attached` and, for a text that is not there whole, `truncated`. Their content goes beside the input (`StepRequest.Attachments`), so the journal keeps no file content. The Bifrost driver sends images as `image_url` data URLs.
 
 If the model refuses the request with HTTP 400, 413, 415 or 422, the run fails at once and the model is not asked again.
 

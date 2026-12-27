@@ -103,7 +103,6 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		Agent: agent, Scenario: scn.Name, ModelClass: scn.ModelClass, Params: scn.ModelParams,
 		Instructions: "", Input: input, OutputSchema: ask.schema(outcomeSchema(scn)),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
-		Attachments: caseAttachments(input, opts.Files),
 	}
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}
@@ -155,11 +154,6 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.ToolPort, again = links, links.attempt
 		req.Tools = append(slices.Clone(req.Tools), BuiltinLinks)
 	}
-	called := &calledPort{}
-	if req.ToolPort != nil {
-		called.ScopedTools = req.ToolPort
-		req.ToolPort = called
-	}
 	runParams := evalParams(scn, conn, params)
 	area := catalogArea{org: opts.Scope.Org(), all: opts.Scope.Admin(), owners: opts.Scope.Owners()}
 	if opts.area != nil {
@@ -170,11 +164,36 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		return res, err
 	}
 	req.Instructions = withEarlier(ask.instructions(outcomeInstructions(scn, prompt)), input)
+	reopen := func() {}
+	if len(opts.Files) > 0 {
+		texts := caseFileTexts{names: fileNames(input), texts: opts.Files}
+		left, reads, err := e.carry(ctx, scn, &req, texts, nil)
+		if err != nil {
+			return res, err
+		}
+		reads = reads && scn.Memory == "object"
+		req.Instructions = withFileNotes(req.Instructions, len(req.Attachments) > 0, reads)
+		if reads {
+			if req.ToolPort == nil {
+				req.ToolPort = noTools{}
+			}
+			port, whole := newReadPort(req.ToolPort, texts, left, driver.ToolScope{Reads: read}, e.mask.JSON), left.left
+			req.ToolPort, req.Tools = port, append(slices.Clone(req.Tools), ReadTool)
+			req.Extra, req.ExtraSteps = []string{ReadTool}, readSteps
+			reopen = func() { port.again(whole) }
+		}
+	}
+	called := &calledPort{}
+	if req.ToolPort != nil {
+		called.ScopedTools = req.ToolPort
+		req.ToolPort = called
+	}
 	defer func() { res.Called = called.names() }()
 	for res.Attempts < maxAnswers {
 		res.Attempts++
 		called.attempt()
 		again()
+		reopen()
 		out, err := e.drv.Model.Run(ctx, req)
 		if err != nil {
 			return res, err
@@ -212,7 +231,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.Feedback = feedback(res.Problem, res.Output)
 		req.Rejected = out.Output
 		req.Sources = readSources(read.rows())
-		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls, res.Usage.ModelCalls
+		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls-countReads(read.rows()), res.Usage.ModelCalls
 	}
 	if res.Problem == "" {
 		for _, a := range changes {
@@ -562,6 +581,16 @@ func caseAttachments(input json.RawMessage, texts map[string]string) []driver.At
 		if text, ok := texts[f.ID]; ok && f.Attached {
 			out = append(out, driver.Attachment{ID: f.ID, Name: f.Name, MediaType: f.Type, Text: text})
 		}
+	}
+	return out
+}
+
+// fileNames are the names of the files the input names, by id.
+func fileNames(input json.RawMessage) map[string]string {
+	now, past := inputFileRefs(input)
+	out := map[string]string{}
+	for _, f := range append(past, now...) {
+		out[f.ID] = f.Name
 	}
 	return out
 }

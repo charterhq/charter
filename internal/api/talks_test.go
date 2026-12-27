@@ -343,3 +343,19 @@ func TestTalkMemory(t *testing.T) {
 		t.Fatalf("%d reads in the audit log, %v", read, err)
 	}
 }
+
+// A message over the limit is refused by its size and not as broken JSON.
+func TestMessageTooLarge(t *testing.T) {
+	e, _ := setupObjects(t, `{"reply":"ok","letter":null}`)
+	mailer(t, e)
+	huge := map[string]any{"message_id": "m1", "text": strings.Repeat("word ", 300_000)}
+	for _, path := range []string{"/v1/agents/mailer/conversations", "/v1/conversations/mailer/team/people"} {
+		who := "bob-token"
+		if strings.HasSuffix(path, "people") {
+			who = "platform-token"
+		}
+		if code, out := call(t, e, "POST", path, who, huge); code != http.StatusRequestEntityTooLarge || out["code"] != "too_large" || out["limit"].(float64) != 1<<20 {
+			t.Errorf("%s: %d %v", path, code, out)
+		}
+	}
+}

@@ -11,7 +11,7 @@ import {
   useExternalStoreRuntime,
   type ThreadMessageLike,
 } from "@assistant-ui/react";
-import { ArrowRight, Check, ChevronDown, CircleAlert, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
+import { ArrowRight, Check, ChevronDown, CircleAlert, FileSearch, LoaderCircle, Mic, NotebookPen, Square, Wrench } from "lucide-react";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { AiComposer, type Suggestion } from "../blocks/AiComposer";
 import { AttachmentChip, ImageTile } from "../blocks/Attachment";
@@ -44,6 +44,7 @@ import { cn } from "@/lib/utils";
 
 // The record of brief writes a tool-call name of its own, so it renders like any other call.
 const BRIEF_WRITE = "brief.write";
+const READ_TOOL = "charter.read_attachment";
 
 // An answer without parts, as an older core stored it: its text and the fields it wrote.
 function partsOf(m: Message): MessagePart[] {
@@ -378,10 +379,14 @@ function ToolPart({ part }: { part: { toolName: string; args: unknown; result?: 
   const status: StepStatus = part.isError ? "error" : part.result !== undefined ? "done" : part.status.type === "requires-action" ? "waiting" : "running";
   const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
   const args = (part.args ?? {}) as Record<string, unknown>;
+  const t = useT().blocks;
+  // the core opened the files people attached: said in words, as no package names this tool
+  const find = Array.isArray(args.find) ? args.find.join(", ") : "";
+  const title = part.toolName !== READ_TOOL ? part.toolName : find ? t.searchedFiles(find) : t.readFiles;
   return (
     <ToolCall
-      icon={<Wrench size={13} />}
-      title={part.toolName}
+      icon={part.toolName === READ_TOOL ? <FileSearch size={13} /> : <Wrench size={13} />}
+      title={title}
       status={status}
       message={part.isError ? show(part.result) : undefined}
       input={Object.fromEntries(Object.entries(args).map(([k, v]) => [k, show(v)]))}

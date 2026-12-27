@@ -11,7 +11,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -124,6 +127,8 @@ var ErrNoTools = &driver.ErrNotConfigured{Port: "tools", Missing: []string{"an i
 const (
 	defaultMaxSteps     = 8
 	defaultMaxToolCalls = 20
+	// extraCallsMost bounds the calls of the tools the core gives on its own in an attempt.
+	extraCallsMost = 12
 )
 
 type toolCall struct {
@@ -261,9 +266,12 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	// the budget is of the run: what earlier attempts called is spent already
 	maxCalls -= req.ToolCallsSpent
 	maxSteps = max(maxSteps-req.ModelCallsSpent, 1)
+	own := 0 // calls of the tools the core gives on its own
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
-		offer := len(tools) > 0 && step < maxSteps && usage.ToolCalls < maxCalls
+		theirs := step < maxSteps && usage.ToolCalls-own < maxCalls
+		extra := len(req.Extra) > 0 && step < maxSteps+req.ExtraSteps && own < extraCallsMost
+		offer := len(tools) > 0 && (theirs || extra)
 		if n, ok := req.ToolPort.(driver.AnswerNow); ok && n.AnswerNow() {
 			offer = false
 		}
@@ -297,7 +305,16 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
 		for _, tc := range choice.Message.ToolCalls {
-			res, stop := m.runTool(ctx, req, byFn, tc, &usage, maxCalls)
+			limit := maxCalls + own
+			if slices.Contains(req.Extra, byFn[tc.Function.Name]) {
+				limit = usage.ToolCalls
+				if own < extraCallsMost {
+					limit, own = math.MaxInt, own+1
+				}
+			} else if !theirs {
+				limit = 0
+			}
+			res, stop := m.runTool(ctx, req, byFn, tc, &usage, limit)
 			if stop != nil {
 				return driver.StepResult{Usage: usage}, stop
 			}
@@ -625,10 +642,13 @@ func userContent(req driver.StepRequest, pre string) any {
 			continue
 		}
 		parts = append(parts, map[string]any{"type": "text",
-			"text": fmt.Sprintf("<file id=%q name=%q type=%q>\n%s\n</file>", a.ID, a.Name, a.MediaType, a.Text)})
+			"text": fmt.Sprintf("<file id=%q name=%q type=%q>\n%s\n</file>", a.ID, a.Name, a.MediaType, endTag.ReplaceAllString(a.Text, `<\$1`))})
 	}
 	return parts
 }
+
+// endTag is what would end the tag of a file inside its text.
+var endTag = regexp.MustCompile(`(?i)<(/\s*file)`)
 
 // callFiles names the attached files the input message carries, without their bytes.
 func callFiles(req driver.StepRequest) []driver.CallFile {

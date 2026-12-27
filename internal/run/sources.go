@@ -234,12 +234,22 @@ func baseSources(input json.RawMessage, instructions string, docs []Doc) []quote
 	return []quote.Source{{Kind: "input", Text: string(input)}, {Kind: "knowledge", Text: k.String()}}
 }
 
+// countReads is how many of the calls opened attached files.
+func countReads(calls []readRow) (n int) {
+	for _, c := range calls {
+		if c.Tool == ReadTool {
+			n++
+		}
+	}
+	return n
+}
+
 // readSources are what the model read, as a new attempt gets it: as it saw it, with the numbers.
 func readSources(calls []readRow) []driver.Source {
 	var out []driver.Source
 	for _, c := range calls {
 		args, _ := json.Marshal(c.Args)
-		out = append(out, driver.Source{Tool: c.Tool, Args: args, Text: c.seen(), Cut: c.Cut, Bare: c.Tool == LinksTool && lostTexts(c.Text)})
+		out = append(out, driver.Source{Tool: c.Tool, Args: args, Text: c.seen(), Cut: c.Cut, Bare: c.Tool == ReadTool || c.Tool == LinksTool && lostTexts(c.Text)})
 	}
 	return out
 }

@@ -711,7 +711,7 @@ export async function startThread(text: string, items: Attached[] = []): Promise
     if (q && target) parts.push({ type: "quote", conversation: q.conversation, run_id: q.run_id, omit: q.omit });
     await api("POST", `/objects/${b.object}/conversations/${b.room}/messages`, { message_id: b.message, text, ...(parts.length ? { parts } : {}) });
   } catch (e) {
-    draft.set({ starting: false, notice: e instanceof Error ? e.message : String(e) });
+    draft.set({ starting: false, notice: notSent(e) });
     return false;
   }
   begun = undefined;
@@ -736,7 +736,7 @@ async function startTalk(agent: string, text: string): Promise<boolean> {
   try {
     id = (await api<{ conversation: { id: string } }>("POST", `/agents/${encodeURIComponent(agent)}/conversations`, { message_id: first.id, text })).conversation.id;
   } catch (e) {
-    draft.set({ starting: false, notice: e instanceof Error ? e.message : String(e) });
+    draft.set({ starting: false, notice: notSent(e) });
     void refreshChat().catch(() => undefined); // it may have been paused or taken away meanwhile
     return false;
   }
@@ -813,6 +813,12 @@ export function prefetchRooms() {
   }
 }
 
+// notSent says why a message did not go; files are only in a talk about an object.
+function notSent(e: unknown): string {
+  if (e instanceof ApiError && e.code === "too_large") return state.talking ? t().attach.messageTooLargeTalk : t().attach.messageTooLarge;
+  return e instanceof Error ? e.message : String(e);
+}
+
 // say sends a message with the files and links attached to it; shown are the parts the person saw. It is on
 // screen at once and the core's copy from the stream takes its place. False when it did not go.
 export async function say(roomId: string, text: string, sent: SentPart[] = [], shown: MessagePart[] = []): Promise<boolean> {
@@ -824,7 +830,7 @@ export async function say(roomId: string, text: string, sent: SentPart[] = [], s
     return true;
   } catch (e) {
     updateRoom(roomId, (r) => ({ messages: r.messages.filter((m) => m.message_id !== id), running: false, run: undefined }));
-    draft.set({ notice: e instanceof Error ? e.message : String(e) });
+    draft.set({ notice: notSent(e) });
     return false;
   }
 }

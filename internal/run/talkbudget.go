@@ -21,18 +21,24 @@ const (
 
 // historyBudget is how many tokens of the history a scenario of the model class reads.
 func (e *Engine) historyBudget(class string) int {
-	w, ok := e.windows[class]
-	if !ok {
-		w, ok = e.windows["*"]
-	}
+	w, ok := e.windowOf(class)
 	if !ok {
 		return historyUnknown
 	}
 	return min(historyMost, w/3)
 }
 
-// tokensOf estimates the tokens of a text. The core knows no tokenizer of a model: the estimate is rather high, as the room it
-// is for must not run out.
+// windowOf is the context window of the model of a class, when the installation names it.
+func (e *Engine) windowOf(class string) (int, bool) {
+	w, ok := e.windows[class]
+	if !ok {
+		w, ok = e.windows["*"]
+	}
+	return w, ok
+}
+
+// tokensOf estimates the tokens of a text. The core knows no tokenizer of a model: the estimate is close for words and up to a tenth low for
+// logs, so whoever fills a window by it leaves a margin.
 func tokensOf(s string) int {
 	hundredths := 0
 	for _, r := range s {

@@ -2035,6 +2035,8 @@ export const en = {
     showDetails: "Show details",
     hideDetails: "Hide details",
     usingTools: (n: number) => `Using ${n} ${n === 1 ? "tool" : "tools"}`,
+    searchedFiles: (what: string) => `Searched the files: ${what}`,
+    readFiles: "Read the files",
     usedTools: (n: number) => `Used ${n} ${n === 1 ? "tool" : "tools"}`,
     callInput: "Input",
     callOutput: "Output",
@@ -2134,6 +2136,8 @@ export const en = {
     folder: "Folders cannot be attached: pick the files inside.",
     quota: "Too many files waiting: send or remove some first.",
     network: "The upload broke off.",
+    messageTooLarge: "The message is over 1 MB. Attach the text as a file.",
+    messageTooLargeTalk: "The message is over 1 MB. Send it in parts.",
     uploading: "Files are still uploading",
   },
 };

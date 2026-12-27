@@ -50,6 +50,11 @@ type StepRequest struct {
 	// Attachments are files people attached to the conversation that the model should see, in the
 	// order they were sent. They stay out of Input, which is kept and journaled.
 	Attachments []Attachment `json:"-"`
+	// Extra are tools of ToolPort the core gives on its own, to read what people have already given. They are offered for
+	// ExtraSteps more calls of the model than MaxSteps, when nothing else is any more, and do not count against MaxToolCalls:
+	// a large file neither takes a tool of the package from the model nor lets it use one longer.
+	Extra      []string
+	ExtraSteps int
 	// ToolPort is the tools port with the scope the engine bound; nil means the step has no tools.
 	ToolPort ScopedTools `json:"-"`
 	// AlreadyDone are calls with side effects done (or failed) in earlier attempts and entries of this

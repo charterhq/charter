@@ -37,7 +37,7 @@ CHARTER_MODEL_PARAMS={"reasoning-light":{"max_tokens":16384,"temperature":0.2}}
 | `CHARTER_MODEL` | the model for classes `CHARTER_MODEL_CLASSES` does not name. Without that map, for every class |
 | `CHARTER_MODEL_CLASSES` | the model of each class |
 | `CHARTER_MODEL_PARAMS` | request parameters of each class |
-| `CHARTER_MODEL_WINDOWS` | the context window of each class in tokens, for example `{"fast":128000}`. `"*"` is for the other classes. With fallbacks behind a gateway give the smallest window. It sets [how much of a conversation](/conversations/#what-the-agent-gets) an agent remembers |
+| `CHARTER_MODEL_WINDOWS` | the context window of each class in tokens, for example `{"fast":128000}`. `"*"` is for the other classes. With fallbacks behind a gateway give the smallest window. It sets [how much of a conversation](/conversations/#what-the-agent-gets) an agent remembers and [how much of the files](/attachments/#what-the-model-gets) it reads at once |
 
 ## Prices
 

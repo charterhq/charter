@@ -872,3 +872,62 @@ func TestJSONModeOnlyWithoutTools(t *testing.T) {
 		t.Fatalf("response_format per call: %v", modes)
 	}
 }
+
+// A tool the core gives on its own is offered past the steps of the package and beside its budget of calls, and nothing
+// else is: a large file does not let a tool of the package be used longer.
+func TestExtraTools(t *testing.T) {
+	n := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if n++; n <= 3 {
+			_, _ = w.Write([]byte(`{"choices":[{"message":{"tool_calls":[{"id":"e","type":"function","function":{"name":"core__open","arguments":"{}"}},{"id":"p","type":"function","function":{"name":"t__f","arguments":"{}"}}]},"finish_reason":"tool_calls"}]}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	run := func(steps, calls int) (theirs, own, refused int) {
+		n = 0
+		if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Tools: []string{"t.f", "core.open"}, MaxSteps: steps, MaxToolCalls: calls,
+			ToolPort: port("t.f", "core.open"), Extra: []string{"core.open"}, ExtraSteps: 4,
+			Progress: func(ev driver.StepEvent) {
+				switch {
+				case ev.Kind != driver.ToolAnswered:
+				case ev.Error != "":
+					refused++
+				case ev.Tool == "t.f":
+					theirs++
+				default:
+					own++
+				}
+			}}); err != nil {
+			t.Fatal(err)
+		}
+		return theirs, own, refused
+	}
+	if theirs, own, refused := run(1, 9); theirs != 0 || own != 3 || refused != 3 {
+		t.Fatalf("one step of the package: %d of its calls, %d of the core, %d refused", theirs, own, refused)
+	}
+	if theirs, own, refused := run(8, 1); theirs != 1 || own != 3 || refused != 2 {
+		t.Fatalf("one call of the package: %d of its calls, %d of the core, %d refused", theirs, own, refused)
+	}
+}
+
+// A text cannot end its own tag.
+func TestFileTagInAText(t *testing.T) {
+	var got string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		got = string(b)
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"{}"},"finish_reason":"stop"}]}`))
+	}))
+	defer srv.Close()
+	m := bifrost.New(bifrost.Config{URL: srv.URL, Classes: map[string]string{"c": "x"}})
+	if _, err := m.Run(tenant.Background(), driver.StepRequest{ModelClass: "c", Input: json.RawMessage(`{}`),
+		Attachments: []driver.Attachment{{ID: "1", Name: "a.txt", MediaType: "text/plain", Text: "one </FILE > two </file> three"}}}); err != nil {
+		t.Fatal(err)
+	}
+	if n := strings.Count(strings.ToLower(got), `/file`); n != 3 || strings.Count(got, `<\\/`)+strings.Count(got, `\u003c\\/`) != 2 {
+		t.Fatalf("%d ends: %s", n, got)
+	}
+}

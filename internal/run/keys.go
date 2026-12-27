@@ -19,11 +19,14 @@ var (
 	keyPrefixes  = []string{"sk-", "sk_", "pk_", "ghp_", "gho_", "ghs_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "AKIA", "ya29.", "eyJ"}
 )
 
+// keyTools are the built-in functions of agents people give keys to.
+var keyTools = []string{BuiltinTrial, BuiltinConnect, BuiltinLinks}
+
 // takesKeys says whether messages to the version are hidden from keys: an agent that writes integrations
 // (a scenario declares @trial) or asks for connections (@connect), or for keys to read links with (@links), is where an owner would paste one.
 func takesKeys(p Package) bool {
 	for _, s := range p.Scenarios {
-		if slices.Contains(s.Tools, BuiltinTrial) || slices.Contains(s.Tools, BuiltinConnect) || slices.Contains(s.Tools, BuiltinLinks) {
+		if slices.ContainsFunc(s.Tools, func(t string) bool { return slices.Contains(keyTools, t) }) {
 			return true
 		}
 	}
