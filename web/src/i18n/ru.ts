@@ -35,6 +35,7 @@ export const ru: Messages = {
     agents: "Каталог агентов появится, когда ядро отдаст его API",
     analytics: "Здесь будут использование агентов, метрики и дашборды",
   },
+  tabs: { left: "Прокрутить вкладки влево", right: "Прокрутить вкладки вправо" },
   journal: {
     closed: "Этот прогон отвечает в треде другого человека: сказанное, ошибки и данные не показаны.",
     openTalk: "Открыть тред",
@@ -142,6 +143,10 @@ export const ru: Messages = {
       partial: "частично",
       running: "идет",
     },
+    // the steps of the machine, a trigger of a run and the units of a duration, as the journal shows them
+    stage: { accepted: "принят", filtering: "фильтр", preparing: "подготовка", model: "модель", validating: "форма ответа", checking: "проверки", approving: "подтверждение", executing: "действие", responding: "ответ", recording: "запись" } as Record<string, string>,
+    trigger: { event: "событие", schedule: "расписание", call: "вызов", object: "объект", message: "сообщение", run: "после прогона" } as Record<string, string>,
+    unit: { s: "с", m: "м", h: "ч", d: "д" },
     kind: { stage: "этап", model_call: "вызов модели", tool_call: "инструмент", action: "действие", delivery: "доставка", message: "сообщение" },
     stepStatus: { running: "идет", ok: "ok", failed: "упал", interrupted: "прерван" },
     panel: {
@@ -283,6 +288,7 @@ export const ru: Messages = {
         copyPath: "Скопировать путь",
         copied: "Скопировано",
         copyFailed: "Не удалось скопировать",
+        more: (n: number, hidden: number) => `Показать еще ${n}, скрыто ${hidden}`,
         count: (type: "array" | "object", n: number) => {
           const m10 = n % 10, m100 = n % 100;
           const form = m10 === 1 && m100 !== 11 ? 0 : m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 1 : 2;
@@ -477,7 +483,7 @@ export const ru: Messages = {
     notInVersion: "нет в текущей версии",
     objects: (n: number) => `объектов: ${n}`,
     running: (n: number) => `идет: ${n}`,
-    trigger: { event: "Событие", webhook: "Вебхук", schedule: "Расписание", conversation: "Чат", request: "Запрос", object: "Человек", call: "Вызов", run: "После" },
+    trigger: { event: "Событие", message: "Сообщение", webhook: "Вебхук", schedule: "Расписание", conversation: "Чат", request: "Запрос", object: "Человек", call: "Вызов", run: "После" },
     start: "Запустить",
     stop: "Остановить",
     pause: "Пауза",
@@ -1213,6 +1219,17 @@ export const ru: Messages = {
       not_a_change: "только читает: это не действие",
       stopped: "система остановлена",
       address_closed: "адрес системы здесь закрыли",
+      "no access": "нет доступа",
+      "not declared": "пакет ее не объявляет",
+      "not in agents": "сервер закрыт для этого агента",
+      "approval required": "только после подтверждения человеком",
+      "name clash": "функция с таким именем есть на двух серверах",
+      "not connected": "эту систему не обслуживает ни один сервер",
+      "access invalid": "доступ настроен неверно",
+      "no pool": "нет исполнителя скриптов",
+      shadow: "выключено в тени",
+      other_owner: "подключил другой владелец",
+      no_target: "не выбрано, что можно менять",
     } as Record<string, string>,
     why: {
       retries_changes: "сервер системы может повторить изменение сам",

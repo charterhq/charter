@@ -1,4 +1,4 @@
-import { locale } from "@/i18n";
+import { locale, t } from "@/i18n";
 import type { JournalRun, Step } from "@/lib/journal";
 
 // Formats of the journal screen: money, tokens, durations, times.
@@ -29,24 +29,24 @@ export const short = {
     return v < 10_000 ? `$${(v / 1000).toFixed(1)}k` : `$${short.count(v)}`;
   },
   seconds(ms: number): string {
-    const s = ms / 1000;
-    if (s < 1) return `${s.toFixed(2)} s`;
-    const [v, unit] = s < 59.95 ? [s, "s"] : s < 3597 ? [s / 60, "m"] : s < 86_220 ? [s / 3600, "h"] : [s / 86_400, "d"];
-    return `${v.toFixed(v < 9.95 || unit !== "s" ? 1 : 0)} ${unit}`;
+    const s = ms / 1000, u = t().journal.unit;
+    if (s < 1) return `${s.toFixed(2)} ${u.s}`;
+    const [v, unit] = s < 59.95 ? [s, u.s] : s < 3597 ? [s / 60, u.m] : s < 86_220 ? [s / 3600, u.h] : [s / 86_400, u.d];
+    return `${v.toFixed(v < 9.95 || unit !== u.s ? 1 : 0)} ${unit}`;
   },
 };
 
 export function seconds(ms: number | null | undefined): string {
   if (ms === null || ms === undefined) return "–";
-  const s = ms / 1000;
-  if (s < 1) return `${s.toFixed(2)} s`;
-  if (s < 60) return `${s.toFixed(1)} s`;
+  const s = ms / 1000, u = t().journal.unit;
+  if (s < 1) return `${s.toFixed(2)} ${u.s}`;
+  if (s < 60) return `${s.toFixed(1)} ${u.s}`;
   // two units at most, the larger ones past an hour: 19 h 45 m, not 1185 m 34 s
-  const t = Math.floor(s);
-  const [d, h, m] = [Math.floor(t / 86400), Math.floor((t % 86400) / 3600), Math.floor((t % 3600) / 60)];
-  if (d) return `${d} d ${h} h`;
-  if (h) return `${h} h ${m} m`;
-  return `${m} m ${t % 60} s`;
+  const n = Math.floor(s);
+  const [d, h, m] = [Math.floor(n / 86400), Math.floor((n % 86400) / 3600), Math.floor((n % 3600) / 60)];
+  if (d) return `${d} ${u.d} ${h} ${u.h}`;
+  if (h) return `${h} ${u.h} ${m} ${u.m}`;
+  return `${m} ${u.m} ${n % 60} ${u.s}`;
 }
 
 export function stepMs(s: Step, now: number): number {

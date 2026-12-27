@@ -116,12 +116,13 @@ export interface JsonViewerStrings {
   copied: string;
   copyFailed: string;
   count: (type: "array" | "object", n: number) => string;
+  more: (n: number, hidden: number) => string;
 }
 const plural = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
 export const jsonViewerStrings: JsonViewerStrings = {
   search: "Search keys and values", searchLabel: "Search JSON", previous: "Previous match", next: "Next match",
   expandAll: "Expand all", collapseAll: "Collapse all", copyValue: "Copy value", copyPath: "Copy path", copied: "Copied",
-  copyFailed: "Copy failed", count: (type, n) => type === "array" ? plural(n, "item", "items") : plural(n, "key", "keys"),
+  copyFailed: "Copy failed", more: (n, hidden) => `Show ${n} more, ${hidden} hidden`, count: (type, n) => type === "array" ? plural(n, "item", "items") : plural(n, "key", "keys"),
 };
 
 /** Every container path, for expand all. */
@@ -463,7 +464,7 @@ export const JsonViewer = forwardRef<HTMLDivElement, JsonViewerProps>(function J
 
   const describe = (row: Row) => {
     const name = row.name === null ? rootName : String(row.name);
-    if (row.kind === "more") return `Show ${Math.min(pageSize, row.hidden ?? 0)} more, ${row.hidden} hidden`;
+    if (row.kind === "more") return texts.more(Math.min(pageSize, row.hidden ?? 0), row.hidden ?? 0);
     return isBranch(row.type) ? `${name}, ${row.type}, ${countLabel(row)}` : `${name}: ${primitiveText(row.value, row.type)}`;
   };
 
@@ -510,8 +511,7 @@ export const JsonViewer = forwardRef<HTMLDivElement, JsonViewerProps>(function J
               {isActive ? <m.span layoutId="json-active" className={styles.highlight} transition={reduced || folded || keyNav ? { duration: 0 } : scrollSpring} aria-hidden="true" /> : null}
               <span className={styles.line}>
                 {row.kind === "more" ? <span className={styles.more}>
-                  <span className={styles.moreLabel}>Show {Math.min(pageSize, row.hidden ?? 0)} more</span>
-                  <span className={styles.muted}>{row.hidden} hidden</span>
+                  <span className={styles.moreLabel}>{texts.more(Math.min(pageSize, row.hidden ?? 0), row.hidden ?? 0)}</span>
                 </span> : <>
                   <span className={styles.chevron} data-open={row.open || undefined} data-branch={branch || undefined} aria-hidden="true">{branch ? <ChevronRight size={14} strokeWidth={1.75} /> : null}</span>
                   <span className={typeof row.name === "number" ? styles.index : styles.key}>

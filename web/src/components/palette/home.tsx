@@ -72,7 +72,7 @@ export function recentRows(recent: Recent[], agents: AgentRow[] | undefined, pla
       if (agents && !a) return [];
       return a ? [{ ...agentRow(a, platform, t, group), id }] : [{ id, group, title: r.title, subtitle: r.subtitle, icon: tile(<Boxes />), run: () => openAgent(r.id) }];
     }
-    if (r.kind === "run") return [{ id, group, title: r.title, subtitle: r.subtitle, icon: tile(<ScrollText />), run: () => openRun(r.id) }];
+    if (r.kind === "run") return [{ id, group, title: r.title, subtitle: t.journal.status[r.subtitle as keyof typeof t.journal.status] ?? r.subtitle, icon: tile(<ScrollText />), run: () => openRun(r.id) }];
     if (r.kind === "draft") return [{ id, group, title: r.title, subtitle: t.palette.builderHint, icon: tile(<Wand2 />), run: () => openDraft(r.id) }];
     return [{ id, group, title: r.title, subtitle: r.subtitle, icon: tile(<FileText />), run: () => openObject(r.id) }];
   });

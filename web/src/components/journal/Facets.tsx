@@ -45,6 +45,7 @@ export function Facets({
     : f === "category" ? (t.journal.category[v as keyof typeof t.journal.category] ?? v)
     : f === "polarity" ? (t.journal.polarity[v] ?? v)
     : f === "outcome_source" ? (t.journal.source[v] ?? v)
+    : f === "trigger" ? (t.journal.trigger[v] ?? v)
     : f === "outcome" || f === "owner" ? (own ?? v)
     : f === "error" ? (v === "true" ? t.journal.filters.withErrors : t.journal.filters.withoutErrors)
     : v;

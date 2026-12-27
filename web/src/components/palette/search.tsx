@@ -90,7 +90,7 @@ export function runRows(runs: FoundRun[], agents: AgentRow[] | undefined, t: Dic
       id: `found-run:${r.id}`,
       group: group ?? pt.groups.runs,
       title: `${group === "" ? `${pt.run} · ` : ""}${nameOf(r.agent)} · ${r.scenario}`,
-      subtitle: [r.status || r.state, why].filter(Boolean).join(" · "),
+      subtitle: [t.journal.status[(r.status || "running") as keyof typeof t.journal.status] ?? r.status, why].filter(Boolean).join(" · "),
       meta: formatTime(r.received_at),
       icon: tile(<ScrollText />),
       primary: pt.openRun,

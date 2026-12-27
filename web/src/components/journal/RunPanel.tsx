@@ -392,7 +392,7 @@ export function RunPanel({
   const told = (detail?.events ?? []).filter((e) => e.kind !== "run.action");
   const stages = detail?.steps.filter((s) => s.kind === "stage") ?? [];
   const repeated = [...new Set(stages.filter((s) => s.attempt > 1 || s.status !== "ok").map((s) => s.state))]
-    .map((state) => [state, stages.filter((s) => s.state === state).length] as const)
+    .map((state) => [t.journal.stage[state] ?? state, stages.filter((s) => s.state === state).length] as const)
     .filter(([, n]) => n > 1);
   const noSteps = detail && !detail.legacy && r.state === "done" && shown(r) !== "ok" && !detail.steps.some((s) => s.kind !== "stage");
 
@@ -439,7 +439,7 @@ export function RunPanel({
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 border-b px-4 py-3 text-ui sm:grid-cols-4">
           {[
             [p.agent, `${r.agent} · ${r.scenario}`],
-            [p.trigger, r.trigger || "–"],
+            [p.trigger, t.journal.trigger[r.trigger] ?? (r.trigger || "–")],
             [p.duration, seconds(runMs(r, now)) + (r.wait_ms ? ` (${p.waited(seconds(r.wait_ms))})` : "")],
             [p.usage, `${tokens(r.tokens_in + r.tokens_out) || 0} · ${money(r.cost, r.cost_unknown)}`],
           ].map(([k, v]) => (

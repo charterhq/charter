@@ -295,7 +295,7 @@ export default function Palette({ open, onOpenChange, commands, platform, onDesc
                 </Kbd>
               </span>
             </div>
-            <Command.List className="max-h-[360px] overflow-y-auto overscroll-contain px-1 pb-1 [scrollbar-width:thin]">
+            <Command.List label={pt.label} className="max-h-[360px] overflow-y-auto overscroll-contain px-1 pb-1 [scrollbar-width:thin]">
               {answered && <Command.Empty className="px-3 py-6 text-center text-ui text-faint">{pt.empty}</Command.Empty>}
               {page.kind === "results"
                 ? grouped.map(([group, list]) => (

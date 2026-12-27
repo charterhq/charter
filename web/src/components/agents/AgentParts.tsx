@@ -159,11 +159,11 @@ export function AccessTab({ access, topo, focus }: { access: ScenarioAccess[]; t
                             <Tooltip content={copied === fn ? u.copied : miss.hint}>
                               <button
                                 type="button"
-                                aria-label={`${miss.reason}: ${miss.hint}. ${u.copyHint}`}
+                                aria-label={`${t.systems.missing[miss.reason] ?? miss.reason}: ${miss.hint}. ${u.copyHint}`}
                                 onClick={() => copy(miss.hint!, fn)}
                                 className="cursor-copy text-destructive underline decoration-dotted underline-offset-2"
                               >
-                                {miss.reason}
+                                {t.systems.missing[miss.reason] ?? miss.reason}
                               </button>
                             </Tooltip>
                           ) : (

@@ -148,7 +148,7 @@ export function Feed({
                   {show("agent") && <span className="truncate font-medium">{r.agent}</span>}
                   {show("owner") && <span className="truncate text-muted-foreground">{r.owner}</span>}
                   {show("scenario") && <span className="truncate text-muted-foreground">{r.scenario}</span>}
-                  {show("trigger") && <span className="truncate text-muted-foreground">{r.trigger}</span>}
+                  {show("trigger") && <span className="truncate text-muted-foreground">{t.journal.trigger[r.trigger] ?? r.trigger}</span>}
                   {show("duration") && <span className="text-right whitespace-nowrap tabular-nums">{seconds(runMs(r, now))}</span>}
                   {show("cost") && <span className="text-right tabular-nums">{money(r.cost, r.cost_unknown)}</span>}
                 </div>
@@ -162,7 +162,7 @@ export function Feed({
                   <div className="mt-0.5 flex items-center gap-2 text-small text-faint">
                     <span className="shrink-0 tabular-nums">{when(r.received_at)}</span>
                     <span className={cn("min-w-0 truncate", stuck && "text-warning")}>
-                      {stuck ? t.journal.category.stuck : `${r.scenario} · ${r.trigger}`}
+                      {stuck ? t.journal.category.stuck : `${r.scenario} · ${t.journal.trigger[r.trigger] ?? r.trigger}`}
                     </span>
                     <span className="ml-auto shrink-0 tabular-nums">{seconds(runMs(r, now))}</span>
                   </div>
