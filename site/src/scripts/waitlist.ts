@@ -1,6 +1,6 @@
 // The waitlist forms. The link of the letter opens the page with #waitlist=<token>, or #leave=<token>
 // to remove the address; the form at the top shows what came of it.
-type Words = Record<'sending' | 'sent' | 'joined' | 'thanks' | 'left' | 'email' | 'busy' | 'human' | 'limit' | 'link' | 'failed', string>
+type Words = Record<'sending' | 'tick' | 'sent' | 'joined' | 'thanks' | 'left' | 'email' | 'busy' | 'human' | 'limit' | 'link' | 'failed', string>
 
 const blocks = [...document.querySelectorAll<HTMLElement>('[data-waitlist]')]
 
@@ -55,6 +55,8 @@ async function human(block: HTMLElement): Promise<string> {
         theme: 'dark',
         appearance: 'interaction-only',
         callback: resolve,
+        'before-interactive-callback': () => say(block, 'tick'),
+        'after-interactive-callback': () => say(block, 'sending'),
         'error-callback': () => reject(),
         'timeout-callback': () => reject(),
       })

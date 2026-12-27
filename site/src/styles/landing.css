@@ -118,6 +118,7 @@ pre,
   min-height: 100vh;
   padding: 120px 24px 80px;
   overflow: hidden;
+  overflow: clip; /* the light is wider than the section, and hidden still scrolls to a focused field */
   text-align: center;
 }
 .beams {
@@ -1065,6 +1066,7 @@ h2 {
 .wait-human:not(:empty) {
   display: flex;
   justify-content: center;
+  margin-top: 0.75rem;
 }
 .wait .wait-note {
   margin-top: 0.6rem;

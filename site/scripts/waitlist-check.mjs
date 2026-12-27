@@ -64,7 +64,7 @@ try {
     const errors = []
     let answer = 'robot'
     let loads = 0
-    await page.route('https://challenges.cloudflare.com/**', (r) => (loads++, r.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(el, o) { setTimeout(() => o.callback('${answer}'), 50); return '1' }, remove() {} }` })))
+    await page.route('https://challenges.cloudflare.com/**', (r) => (loads++, r.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(el, o) { const ask = '${answer}' === 'robot'; if (ask) o['before-interactive-callback'](); setTimeout(() => o.callback('${answer}'), ask ? 800 : 50); return '1' }, remove() {} }` })))
     page.on('pageerror', (e) => errors.push(e.message))
     const hero = page.locator('.hero .wait')
     const shot = async (name) => (await page.waitForTimeout(1200), page.screenshot({ path: `${out}/${w}-${name}.png` }))
@@ -76,7 +76,9 @@ try {
     await hero.locator('summary').click()
     await hero.locator('input[type=email]').fill(email)
     await hero.locator('[data-join] button').click()
+    await hero.getByText('Tick the box').waitFor()
     await hero.getByText('not a bot. Try again').waitFor()
+    assert.equal(await page.locator('.hero').evaluate((e) => ((e.scrollLeft = 50), e.scrollLeft)), 0, 'the hero scrolls sideways')
     assert.equal(sql(`SELECT count(*) FROM waitlist WHERE email='${email}'`), '0')
     answer = 'person'
     await page.reload({ waitUntil: 'load' })

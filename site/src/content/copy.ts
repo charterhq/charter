@@ -55,6 +55,7 @@ export const waitlist = {
     thanks: 'Thank you, we read every answer.',
     left: 'Your address is removed from the list.',
     email: 'This address does not look right. Check it and try again.',
+    tick: 'Tick the box to show that you are a person.',
     human: 'We could not check that you are not a bot. Try again, or wait with us in Telegram.',
     limit: 'Too many sign-ups from your network today. Try again tomorrow, or wait with us in Telegram.',
     busy: 'Too many people signed up today. Try again tomorrow, or wait with us on Discord.',
