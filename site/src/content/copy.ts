@@ -56,7 +56,7 @@ export const waitlist = {
   },
   states: {
     sending: 'One moment…',
-    sent: 'Check your inbox and open the link in our letter. You are on the list after that. No letter? Look in Spam.',
+    sent: 'Check your inbox and open the link in our letter. You are on the list after that. No letter? Look in Promotions and Spam.',
     joined: 'Your address is confirmed. We will write to you when Charter Cloud opens.',
     thanks: 'Thank you, we read every answer.',
     left: 'Your address is removed from the list.',
