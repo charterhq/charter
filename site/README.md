@@ -87,6 +87,7 @@ node site/scripts/demo/shoot.mjs                           # public/shots/*.webp
 node site/scripts/demo/readme.mjs                          # .github/readme/*.webp, the pictures of the README
 site/scripts/demo/map.sh                                   # one more agent, with three scenarios at work
 node site/scripts/demo/readme.mjs map                      # its map, right after: a run that stands still counts as hung
+node site/scripts/demo/readme.mjs cubes                    # places the cubes of the README anew, without the demo
 ```
 
 Then set `VERSION` in `src/content/shots.ts` to the release on the screenshots, or browsers show the old ones for a week.
