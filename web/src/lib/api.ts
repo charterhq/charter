@@ -313,6 +313,10 @@ export type PublishIntegration = {
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 
+// How much of a conversation its agent remembers: up to boundary_seq by the summary only, after it word for word.
+export type Notes = Partial<Record<"goal" | "constraints" | "decided" | "facts" | "open" | "done", string[]>>;
+export type TalkMemory = { conversation: string; used: number; boundary_seq: number | null; missing: boolean; summary?: Notes; updated_at: string | null };
+
 export type Message = {
   seq: number;
   message_id?: string;

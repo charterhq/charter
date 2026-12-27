@@ -146,6 +146,17 @@ func (s *Server) talkMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
+// talkMemory: GET /v1/conversations/{id}/memory → {"conversation", "used", "boundary_seq", "missing", "summary"?, "updated_at"}: how
+// much of the talk the agent remembers. Messages up to boundary_seq it knows by the summary only.
+func (s *Server) talkMemory(w http.ResponseWriter, r *http.Request) {
+	m, err := s.Engine.TalkMemory(r.Context(), chi.URLParam(r, "id"))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
 // sayTalk: POST /v1/conversations/{id}/messages {"message_id", "text"} → 202 {"run_id", "seq", "duplicate"}.
 func (s *Server) sayTalk(w http.ResponseWriter, r *http.Request) {
 	m, ok := readTalkMessage(w, r)

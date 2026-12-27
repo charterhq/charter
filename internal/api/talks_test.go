@@ -287,3 +287,59 @@ func jsonOf(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// How much of a talk the agent remembers: nothing is said of a short one; a full one comes to its people as an event without
+// the notes; the notes are for those who may read the talk, and an administrator who reads them is written down.
+func TestTalkMemory(t *testing.T) {
+	e, _ := setupObjects(t, `{"reply":"Here it is","letter":null}`)
+	mailer(t, e)
+	id, first := startTalk(t, e, "mailer", "bob-token", "m1", "hello")
+	waitStatus(t, e, first)
+	base := "/v1/conversations/" + id
+	code, m := call(t, e, "GET", base+"/memory", "bob-token", nil)
+	if code != http.StatusOK || m["conversation"] != id || m["used"].(float64) > 0.1 || m["boundary_seq"] != nil || m["missing"] != false || m["summary"] != nil {
+		t.Fatalf("a short talk: %d %v", code, m)
+	}
+	ctx := tenant.Background()
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		if _, err := e.pool.Exec(ctx, sql, args...); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// 12 000 tokens of the 16 000 an unknown window gives
+	exec(`INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, message_id)
+		SELECT 'mailer', 'team', $1, CASE WHEN n % 2 = 1 THEN 'user' ELSE 'agent' END, 'bob', repeat('word ', 48), '' FROM generate_series(1, 120) n`, id)
+	_, sent := call(t, e, "POST", base+"/messages", "bob-token", map[string]any{"message_id": "m2", "text": "go on"})
+	waitStatus(t, e, sent["run_id"].(string))
+	var event string
+	waitUntil(t, "the event of the memory", func() bool {
+		return e.pool.QueryRow(ctx, `SELECT data::text FROM conversation_events WHERE conversation_id = $1 AND type = 'memory'`, id).Scan(&event) == nil
+	})
+	var ev map[string]any
+	if err := json.Unmarshal([]byte(event), &ev); err != nil || ev["conversation"] != id || ev["used"].(float64) < 0.7 || ev["used"].(float64) >= 0.8 {
+		t.Fatalf("the event: %s", event)
+	}
+	exec(`INSERT INTO conversation_memory (agent, connection, conversation, first_seq, through_seq, summary)
+		SELECT 'mailer', 'team', $1, min(seq), min(seq) + 60, '{"facts":["the plan is secret"]}' FROM conversation_messages WHERE conversation = $1`, id)
+	if _, m = call(t, e, "GET", base+"/memory", "bob-token", nil); m["boundary_seq"] == nil || m["updated_at"] == nil || !strings.Contains(jsonOf(m["summary"]), "the plan is secret") || m["used"].(float64) >= ev["used"].(float64) {
+		t.Fatalf("with notes: %v", m)
+	}
+	// more than the budget before the notes catch up: the boundary moves up to where the history begins
+	exec(`INSERT INTO conversation_messages (agent, connection, conversation, role, author, text, message_id)
+		SELECT 'mailer', 'team', $1, 'user', 'bob', repeat('word ', 48), '' FROM generate_series(1, 200) n`, id)
+	was := m["boundary_seq"].(float64)
+	if _, m = call(t, e, "GET", base+"/memory", "bob-token", nil); m["missing"] != true || m["used"].(float64) != 1 || m["boundary_seq"].(float64) <= was {
+		t.Fatalf("over the budget: %v", m)
+	}
+	if code, _ := call(t, e, "GET", base+"/memory", "alice-token", nil); code != http.StatusNotFound {
+		t.Fatalf("the owner of the agent reads the notes of the talk of bob: %d", code)
+	}
+	if code, _ := call(t, e, "GET", base+"/memory", "platform-token", nil); code != http.StatusOK {
+		t.Fatalf("an administrator: %d", code)
+	}
+	var read int
+	if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM audit_log WHERE action = 'conversation.read' AND target = $1`, id).Scan(&read); err != nil || read != 1 {
+		t.Fatalf("%d reads in the audit log, %v", read, err)
+	}
+}

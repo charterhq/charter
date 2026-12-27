@@ -56,6 +56,7 @@ The history is the whole conversation while it fits: a third of the context wind
 - `"missing": true` means that some earlier messages are neither in `history` nor in the notes yet. The model is told not to guess what was said there.
 - The model of the scenario writes the notes. The call is a step of the run that answered last and counts in its cost. When it fails, the conversation goes on and the next answer tries again.
 - The notes are deleted with the messages.
+- In the UI a small meter by the prompt box shows from 70% how full the memory is. After the first notes a line in the thread marks what the agent remembers in brief, and opens them. The same is at `GET /v1/conversations/{id}/memory`, and for a conversation about an object at `GET /v1/objects/{id}/conversations/{cid}/memory`.
 - A very long message does not push the others out: its beginning and end stay, with a note of how much is left out.
 
 ## In the UI

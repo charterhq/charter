@@ -23,10 +23,11 @@ import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
-import { OpenSystems } from "./OpenSystems";
+import { OpenSystems, SystemsMenu, useSystems } from "./OpenSystems";
 import { askedIn, asksIn, CONNECT_TOOL, onceEach } from "./asks";
 import { ConnectCard, HookCard } from "./ConnectCard";
 import { Earlier } from "./Earlier";
+import { FoldLine, MemoryUsed } from "./Memory";
 import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
 import { reopens, START_TOOL, stepNow } from "./next";
 import { StartCard } from "./StartCard";
@@ -106,7 +107,7 @@ const NONE: Message[] = [];
 
 export function Talk({ room, who, start, above, suggestions, closed, tools }: {
   room?: Room;
-  // the line over the prompt box: who answers and what it changes
+  // on the shelf under the prompt box: who answers and what it changes
   who: ReactNode;
   // the question of a new thread
   start: ReactNode;
@@ -142,6 +143,12 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
     const last = all.filter((m) => m.role === "agent").at(-1);
     return asksIn(last).map((a) => a.asked.name);
   }, [all]);
+  // the last message drawn that the agent does not read word for word: the line of its memory stands under it
+  const boundary = room?.memory?.boundary_seq ?? 0;
+  const foldId = useMemo(() => {
+    const last = boundary ? messages.filter((m) => m.seq && m.seq <= boundary).at(-1) : undefined;
+    return last && keyOf(last);
+  }, [messages, boundary]);
   // a thread opens with its messages in place: only what comes later moves in
   const [lastSeq] = useState(() => all.reduce((n, m) => Math.max(n, m.seq), 0));
   const seen = useMemo(() => new Set(all.filter((m) => m.seq && m.seq <= lastSeq).map(keyOf)), [all, lastSeq]);
@@ -165,10 +172,23 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
     onNew: async () => {}, // the prompt box sends itself: the runtime knows text only
     adapters: { dictation },
   });
+  const systems = useSystems(d.talking ? "" : d.id, d.talking ?? d.work?.agent ?? (d.name || "draft"), `${room?.id}:${all.length}`, (!!d.id || !!d.talking) && !d.reading);
   const box = (
     <div className="mx-auto w-full max-w-[680px]">
-      <p className="mb-2 flex h-[22px] min-w-0 items-center gap-2 px-1 text-ui text-faint">{who}</p>
-      <Composer room={room} att={att} suggestions={suggestions} closed={closed} tools={tools} />
+      <Composer
+        room={room}
+        att={att}
+        suggestions={suggestions}
+        closed={closed}
+        tools={tools}
+        footer={
+          <>
+            <span className="flex min-w-0 flex-1">{who}</span>
+            {room?.memory && <MemoryUsed used={room.memory.used} />}
+            <SystemsMenu systems={systems} />
+          </>
+        }
+      />
       <p className="mt-2 text-center text-small text-faint">{t.ws.aiNote}</p>
     </div>
   );
@@ -181,34 +201,38 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
               <div className="mx-auto flex w-full max-w-[680px] flex-col gap-7 pt-6 pb-10">
                 {earlier && laid && <Earlier key={top} room={room.id} label={t.ws.earlier} auto />}
                 <ThreadPrimitive.Messages>
-                  {({ message }) =>
-                    // an answer the run closed without saying anything: the failure note stands for it
-                    message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : connectedIn(message.metadata.custom.parts) ? (
-                      <MessagePrimitive.Root className={cn(row(message.id), "flex items-start gap-2 text-ui text-muted-foreground")}>
-                        <Check size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
-                        <span className="min-w-0 [overflow-wrap:anywhere]">{t.connect.made(connectedIn(message.metadata.custom.parts)!)}</span>
-                      </MessagePrimitive.Root>
-                    ) : message.role === "user" ? (
-                      <MessagePrimitive.Root className={cn(row(message.id), "flex max-w-[85%] flex-col items-end gap-1.5 self-end")}>
-                        <SentAttachments objectId={d.id} />
-                        {message.content.some((p) => p.type === "text" && p.text) && (
-                          <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
-                            <MessagePrimitive.Parts />
-                          </div>
-                        )}
-                      </MessagePrimitive.Root>
-                    ) : (
-                      <MessagePrimitive.Root className={row(message.id)}>
-                        <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} onKey={closed || d.reading || room.running ? undefined : (title) => void say(room.id, t.links.done(title))} />
-                        {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
-                      </MessagePrimitive.Root>
-                    )
-                  }
+                  {({ message }) => (
+                    <>
+                      {
+                      // an answer the run closed without saying anything: the failure note stands for it
+                      message.role !== "user" && message.status?.type !== "running" && message.content.every((p) => p.type === "text" && !p.text) ? null : connectedIn(message.metadata.custom.parts) ? (
+                        <MessagePrimitive.Root className={cn(row(message.id), "flex items-start gap-2 text-ui text-muted-foreground")}>
+                          <Check size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
+                          <span className="min-w-0 [overflow-wrap:anywhere]">{t.connect.made(connectedIn(message.metadata.custom.parts)!)}</span>
+                        </MessagePrimitive.Root>
+                      ) : message.role === "user" ? (
+                        <MessagePrimitive.Root className={cn(row(message.id), "flex max-w-[85%] flex-col items-end gap-1.5 self-end")}>
+                          <SentAttachments objectId={d.id} />
+                          {message.content.some((p) => p.type === "text" && p.text) && (
+                            <div className="max-w-full rounded-xl bg-accent px-3.5 py-2 text-body leading-[1.55] whitespace-pre-wrap [overflow-wrap:anywhere]">
+                              <MessagePrimitive.Parts />
+                            </div>
+                          )}
+                        </MessagePrimitive.Root>
+                      ) : (
+                        <MessagePrimitive.Root className={row(message.id)}>
+                          <AnswerParts run={room.run} asked={lastAsked(all)} onConnected={closed || d.reading || room.running ? undefined : (name) => void say(room.id, t.connect.done(name))} onStarted={closed || d.reading || room.running ? undefined : (label) => void say(room.id, t.start.say(label))} onKey={closed || d.reading || room.running ? undefined : (title) => void say(room.id, t.links.done(title))} />
+                          {!d.reading && <AnswerRating roomId={room.id} last={ends} />}
+                        </MessagePrimitive.Root>
+                      )}
+                      {message.id === foldId && <FoldLine room={room} />}
+                    </>
+                  )}
                 </ThreadPrimitive.Messages>
               </div>
             </ThreadPrimitive.Viewport>
-            <div className="shrink-0 overflow-x-hidden px-4 pb-2.5 [scrollbar-gutter:stable_both-edges]">
-              {d.id && !d.talking && !d.reading && !closed && !room.running && <OpenSystems object={d.id} agent={d.work?.agent ?? (d.name || "draft")} shown={cards} beat={`${room.id}:${all.length}`} />}
+            <div className="relative shrink-0 px-4 pb-2.5 [scrollbar-gutter:stable_both-edges] before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-gradient-to-t before:from-card">
+              {d.id && !d.talking && !d.reading && !closed && !room.running && <OpenSystems systems={systems} shown={cards} />}
               {above}
               {box}
             </div>
@@ -416,7 +440,7 @@ const iconButton =
 
 // The prompt box is the composer block; the text lives in the assistant-ui composer, so dictation writes
 // into it. The answer of an agent is stopped here; a talk takes no files yet.
-function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att: ReturnType<typeof useAttachments>; suggestions?: Suggestion[]; closed?: string; tools?: ReactNode }) {
+function Composer({ room, att, suggestions, closed, tools, footer }: { room?: Room; att: ReturnType<typeof useAttachments>; suggestions?: Suggestion[]; closed?: string; tools?: ReactNode; footer?: ReactNode }) {
   const t = useT();
   const aui = useAui();
   const text = useAuiState((s) => s.composer.text);
@@ -460,6 +484,7 @@ function Composer({ room, att, suggestions, closed, tools }: { room?: Room; att:
       onFiles={talking ? undefined : att.addFiles}
       onLink={talking ? undefined : att.addLink}
       tools={tools}
+      footer={footer}
       accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,text/*,.md,.log,.csv,.json,.yaml,.yml,.toml,.xml,.sql,.go,.py,.ts,.tsx,.js,.sh"
       hasAttachments={att.ready}
       blocked={att.blocked}

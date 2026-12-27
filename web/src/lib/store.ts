@@ -46,6 +46,7 @@ import {
   type Transition,
   type Wait,
   type Answered,
+  type TalkMemory,
   type Question,
 } from "./api";
 
@@ -67,6 +68,8 @@ export type Room = {
   loaded: boolean;
   // The core has messages before the first one here: they are read as the person scrolls up to them.
   earlier?: boolean;
+  // How much of the thread the agent remembers; the notes themselves are read when asked for.
+  memory?: TalkMemory;
   // A run answering this room is under way: the chat shows "typing".
   running: boolean;
   // The last run about this room as the object's stream reports it: the chat shows its phase.
@@ -311,14 +314,21 @@ const EARLIER = 20;
 const messagesOf = (object: string, room: string, before?: number) =>
   api<{ messages: Message[] }>("GET", `${pathOf(object, room)}/messages?limit=${before ? `${EARLIER}&before=${before}` : PAGE}`).then((r) => r.messages);
 
+// memoryOf reads how much of a conversation the agent remembers. A thread opens without it too.
+export const memoryOf = (object: string, room: string) => api<TalkMemory>("GET", `${pathOf(object, room)}/memory`).catch(() => undefined);
+
+// roomOf reads what a room opens with, in one step.
+const roomOf = (object: string, room: string) => Promise.all([messagesOf(object, room), memoryOf(object, room)]).then(([messages, memory]) => ({ messages, memory }));
+type Opening = { messages: Message[]; memory?: TalkMemory };
+
 const firstSeq = (messages: Message[]) => messages.find((m) => m.seq)?.seq ?? 0;
 
 // opened puts the newest page into a room. What the stream brought before it and the page does not reach is left
 // for the pages to come: between the two there may be messages nobody has read.
-function opened(r: Room, page: Message[]): Room {
+function opened(r: Room, { messages: page, memory }: Opening): Room {
   const earlier = page.length === PAGE;
   const from = earlier ? firstSeq(page) : 0;
-  return { ...r, loaded: true, earlier, messages: merge(page, r.messages.filter((m) => !m.seq || m.seq >= from)) };
+  return { ...r, loaded: true, earlier, memory: memory ?? r.memory, messages: merge(page, r.messages.filter((m) => !m.seq || m.seq >= from)) };
 }
 
 // loadEarlier reads the page before the first message of a room; why it did not come is said in a notice.
@@ -342,10 +352,10 @@ export function loadEarlier(roomId: string): Promise<void> {
 }
 
 // arrived takes the messages of a room that opens. An answer under way: its events before the snapshot are gone.
-function arrived(r: Room, messages: Message[]): Room {
-  const said = messages.at(-1);
+function arrived(r: Room, page: Opening): Room {
+  const said = page.messages.at(-1);
   const running = said?.status === "running" || (said?.role === "user" && state.talks.some((c) => c.id === r.id && c.running));
-  return { ...opened(r, messages), running };
+  return { ...opened(r, page), running };
 }
 
 // load reads the snapshot of an object and the messages of its open conversation, puts them on screen
@@ -368,9 +378,9 @@ async function load(id: string, asked?: string) {
   const open = rooms.find((r) => r.id === room);
   let ready = rooms;
   if (open && !open.loaded) {
-    const messages = await messagesOf(o.id, room).catch(() => undefined);
+    const page = await roomOf(o.id, room).catch(() => undefined);
     if (n !== loads) return;
-    if (messages) ready = rooms.map((r) => (r.id === room ? arrived(r, messages) : r));
+    if (page) ready = rooms.map((r) => (r.id === room ? arrived(r, page) : r));
   }
   unsubscribe?.();
   // another draft starts clean: nothing of the last one stays but the person and the list
@@ -405,9 +415,9 @@ export async function openTalk(agent?: string, room?: string) {
     try {
       const v = await api<TalkView>("GET", `/conversations/${room}`);
       if (n !== loads) return;
-      const messages = await messagesOf("", room);
+      const page = await roomOf("", room);
       if (n !== loads) return;
-      const r = arrived({ id: v.id, title: v.title, messages: [], loaded: false, running: false }, messages);
+      const r = arrived({ id: v.id, title: v.title, messages: [], loaded: false, running: false }, page);
       const waiting = v.waits.length > 0;
       open = { agent: v.agent, talking: v.agent, reading: v.own ? undefined : v.opened_by, waits: v.waits, room: v.id,
         rooms: [{ ...r, running: v.running, run: v.running ? { phase: waiting ? "waiting" : "running" } : undefined }] };
@@ -777,11 +787,11 @@ export async function selectRoom(id: string) {
     remember(object, id);
     return;
   }
-  const messages = await messagesOf(object, id);
+  const page = await roomOf(object, id);
   if (state.id !== object) return;
   draft.set((d) => ({
     ...(n === selecting ? { room: id } : {}),
-    rooms: d.rooms.map((r) => (r.id === id ? opened(r, messages) : r)),
+    rooms: d.rooms.map((r) => (r.id === id ? opened(r, page) : r)),
   }));
   if (n === selecting) remember(object, id);
 }
@@ -794,9 +804,9 @@ export function prefetchRooms() {
   for (const r of state.rooms) {
     if (r.loaded || fetching.has(r.id)) continue;
     fetching.add(r.id);
-    void messagesOf(object, r.id)
-      .then((messages) => {
-        if (state.id === object) updateRoom(r.id, (x) => (x.loaded ? {} : opened(x, messages)));
+    void roomOf(object, r.id)
+      .then((page) => {
+        if (state.id === object) updateRoom(r.id, (x) => (x.loaded ? {} : opened(x, page)));
       })
       .catch(() => undefined)
       .finally(() => fetching.delete(r.id));
@@ -1097,6 +1107,9 @@ function apply(e: ObjectEvent) {
       break;
     case "message":
       addMessage(d);
+      break;
+    case "memory":
+      updateRoom(d.conversation, () => ({ memory: d }));
       break;
     case "wait.opened":
       draft.set((s) => ({ waits: [...s.waits.filter((w) => w.id !== d.id), d], moving: undefined }));

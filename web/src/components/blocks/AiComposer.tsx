@@ -36,6 +36,8 @@ export type AiComposerProps = {
   // Toggles and menus between attach and send: "Web search", a model picker, dictation.
   tools?: ReactNode;
   trailing?: ReactNode;
+  // The shelf the box stands on: who answers, what it works with.
+  footer?: ReactNode;
   // Starting points under the box; a pick fills the box.
   suggestions?: Suggestion[];
   disabled?: boolean;
@@ -66,89 +68,92 @@ export function AiComposer(p: AiComposerProps) {
 
   return (
     <div className="min-w-0">
-      <form
-        onSubmit={(e) => {
-          e.preventDefault();
-          send();
-        }}
-        className="rounded-2xl border bg-card shadow-[var(--elevation-raised)] transition-[border-color] focus-within:border-border-strong"
-      >
-        {p.attachments && <div className="flex flex-wrap gap-2 px-3 pt-3">{p.attachments}</div>}
-        <textarea
-          ref={area}
-          rows={1}
-          value={p.value}
-          disabled={p.disabled}
-          aria-label={p.label}
-          aria-describedby={p.notice ? `${hint} ${noticeId}` : hint}
-          placeholder={p.placeholder}
-          aria-invalid={p.notice ? true : undefined}
-          onChange={(e) => p.onChange(e.target.value)}
-          onPaste={(e) => {
-            const files = Array.from(e.clipboardData.files);
-            if (files.length && p.onFiles) {
-              e.preventDefault();
-              p.onFiles(files);
-              return;
-            }
-            const text = e.clipboardData.getData("text/plain").trim();
-            if (p.onLink && /^https?:\/\/\S+$/i.test(text)) {
-              e.preventDefault();
-              p.onLink(text);
-            }
+      <div className={cn("rounded-2xl", p.footer && "border bg-surface shadow-[var(--elevation-raised)] dark:bg-background")}>
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            send();
           }}
-          onKeyDown={(e) => {
-            if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
-              e.preventDefault();
-              send();
-            }
-          }}
-          className="block max-h-48 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-body outline-none transition-[height] duration-150 ease-[cubic-bezier(.16,1,.3,1)] placeholder:text-faint"
-        />
-        <p id={hint} className="sr-only">
-          {t.blocks.composerHint}
-        </p>
-        <div className="flex items-center gap-1 p-2 pt-1">
-          {attach && (
-            <button type="button" onClick={attach} disabled={p.disabled} aria-label={t.blocks.attach} title={t.blocks.attachHint} className={tool}>
-              <Plus size={16} aria-hidden />
-            </button>
-          )}
-          {p.onFiles && (
-            <input
-              ref={picker}
-              type="file"
-              multiple
-              hidden
-              accept={p.accept}
-              onChange={(e) => {
-                const files = Array.from(e.target.files ?? []);
-                e.target.value = ""; // the same file can be picked again
-                if (files.length) p.onFiles?.(files);
-                area.current?.focus();
-              }}
-            />
-          )}
-          <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{p.tools}</div>
-          {p.trailing}
-          {p.running && p.onStop ? (
-            <button type="button" onClick={p.onStop} aria-label={t.blocks.stop} title={t.blocks.stop} className="relative grid size-8 shrink-0 place-items-center rounded-full bg-surface text-foreground">
-              <StopRing progress={p.progress} />
-              <Square size={10} className="fill-current" aria-hidden />
-            </button>
-          ) : (
-            <button
-              type="submit"
-              disabled={!canSend}
-              aria-label={t.blocks.send}
-              title={t.blocks.send}
-              className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover disabled:bg-surface disabled:text-faint"
-            >
-              <ArrowUp size={16} aria-hidden />
-            </button>
-          )}
-        </div>
-      </form>
+          className={cn("rounded-2xl border bg-card transition-[border-color] focus-within:border-border-strong", p.footer ? "-m-px" : "shadow-[var(--elevation-raised)]")}
+        >
+          {p.attachments && <div className="flex flex-wrap gap-2 px-3 pt-3">{p.attachments}</div>}
+          <textarea
+            ref={area}
+            rows={1}
+            value={p.value}
+            disabled={p.disabled}
+            aria-label={p.label}
+            aria-describedby={p.notice ? `${hint} ${noticeId}` : hint}
+            placeholder={p.placeholder}
+            aria-invalid={p.notice ? true : undefined}
+            onChange={(e) => p.onChange(e.target.value)}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length && p.onFiles) {
+                e.preventDefault();
+                p.onFiles(files);
+                return;
+              }
+              const text = e.clipboardData.getData("text/plain").trim();
+              if (p.onLink && /^https?:\/\/\S+$/i.test(text)) {
+                e.preventDefault();
+                p.onLink(text);
+              }
+            }}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+                e.preventDefault();
+                send();
+              }
+            }}
+            className="block max-h-48 min-h-11 w-full resize-none bg-transparent px-4 pt-3 pb-1 text-body outline-none transition-[height] duration-150 ease-[cubic-bezier(.16,1,.3,1)] placeholder:text-faint"
+          />
+          <p id={hint} className="sr-only">
+            {t.blocks.composerHint}
+          </p>
+          <div className="flex items-center gap-1 p-2 pt-1">
+            {attach && (
+              <button type="button" onClick={attach} disabled={p.disabled} aria-label={t.blocks.attach} title={t.blocks.attachHint} className={tool}>
+                <Plus size={16} aria-hidden />
+              </button>
+            )}
+            {p.onFiles && (
+              <input
+                ref={picker}
+                type="file"
+                multiple
+                hidden
+                accept={p.accept}
+                onChange={(e) => {
+                  const files = Array.from(e.target.files ?? []);
+                  e.target.value = ""; // the same file can be picked again
+                  if (files.length) p.onFiles?.(files);
+                  area.current?.focus();
+                }}
+              />
+            )}
+            <div className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">{p.tools}</div>
+            {p.trailing}
+            {p.running && p.onStop ? (
+              <button type="button" onClick={p.onStop} aria-label={t.blocks.stop} title={t.blocks.stop} className="relative grid size-8 shrink-0 place-items-center rounded-full bg-surface text-foreground">
+                <StopRing progress={p.progress} />
+                <Square size={10} className="fill-current" aria-hidden />
+              </button>
+            ) : (
+              <button
+                type="submit"
+                disabled={!canSend}
+                aria-label={t.blocks.send}
+                title={t.blocks.send}
+                className="grid size-8 shrink-0 place-items-center rounded-full bg-primary text-primary-foreground hover:bg-primary-hover disabled:bg-surface disabled:text-faint"
+              >
+                <ArrowUp size={16} aria-hidden />
+              </button>
+            )}
+          </div>
+        </form>
+        {p.footer && <div className="flex h-10 min-w-0 items-center gap-2 px-3 text-ui text-muted-foreground">{p.footer}</div>}
+      </div>
       {p.notice && (
         <p id={noticeId} role="alert" className="mt-1.5 px-2 text-ui text-destructive">
           {p.notice}

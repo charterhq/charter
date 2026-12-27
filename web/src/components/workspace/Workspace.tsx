@@ -15,6 +15,7 @@ import { ModeMenu, type Mode } from "./ModeMenu";
 import { Rail, small, type RailItem, type RailThread } from "./Rail";
 import { AgentPanel, DraftPanel, type AgentTab, type Tab } from "./SidePanel";
 import { Talk } from "./Talk";
+import { Who } from "./Who";
 import { useT, type Messages } from "@/i18n";
 import { useEntitlement } from "@/lib/entitlements";
 import { openAgent as openAgentPage } from "@/lib/nav";
@@ -231,24 +232,18 @@ export default function Workspace() {
             suggestions={isNew && !whyNot ? t.ws.starters.map((s) => ({ id: s, label: s })) : undefined}
             who={
               talker ? (
-                <>
-                  <Cube name={talker.name} color={talker.color} state={room?.running && room.run?.phase !== "waiting" ? "working" : "idle"} size={20} />
-                  <b className="max-w-[45%] shrink-0 truncate font-medium text-foreground">{talker.title}</b>
-                  <span title={place?.talk.why && t.ws.shadowWhy[place.talk.why]} className="min-w-0 truncate">
-                    {place?.talk.mode === "shadow" ? t.ws.worksShadow : t.ws.works}
-                  </span>
-                </>
+                <Who
+                  mark={<Cube name={talker.name} color={talker.color} state={room?.running && room.run?.phase !== "waiting" ? "working" : "idle"} size={20} />}
+                  name={talker.title}
+                  // that nothing real happens is seen without a click
+                  badge={place?.talk.mode === "shadow" ? t.agentsView.modes.shadow : undefined}
+                  about={place?.talk.mode === "shadow" ? t.ws.worksShadow : t.ws.works}
+                  why={place?.talk.why && t.ws.shadowWhy[place.talk.why]}
+                />
               ) : own ? (
-                <>
-                  <Boat size={20} />
-                  <b className="shrink-0 font-medium text-foreground">{t.chat.builder}</b>
-                  <span className="min-w-0 truncate">{d.work ? t.ws.changing(d.work.current) : d.stage > 0 ? t.ws.after : t.ws.building}</span>
-                </>
+                <Who mark={<Boat size={20} />} name={t.chat.builder} about={d.work ? t.ws.changing(d.work.current) : d.stage > 0 ? t.ws.after : t.ws.building} />
               ) : (
-                <>
-                  <Cube name={d.agent} color={d.agents.find((a) => a.name === d.agent)?.color} state={room?.running ? "working" : "idle"} size={20} />
-                  <b className="min-w-0 truncate font-medium text-foreground">{d.agents.find((a) => a.name === d.agent)?.alias || d.agent}</b>
-                </>
+                <Who mark={<Cube name={d.agent} color={d.agents.find((a) => a.name === d.agent)?.color} state={room?.running ? "working" : "idle"} size={20} />} name={d.agents.find((a) => a.name === d.agent)?.alias || d.agent} />
               )
             }
             start={

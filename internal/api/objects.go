@@ -583,6 +583,16 @@ func (s *Server) listMessages(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"messages": msgs})
 }
 
+// conversationMemory: GET /v1/objects/{id}/conversations/{cid}/memory, as talkMemory.
+func (s *Server) conversationMemory(w http.ResponseWriter, r *http.Request) {
+	m, err := s.Engine.ConversationMemory(r.Context(), chi.URLParam(r, "id"), chi.URLParam(r, "cid"))
+	if err != nil {
+		s.objectErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
+}
+
 func (s *Server) messagePage(r *http.Request) run.MessagePage {
 	q := r.URL.Query()
 	var p run.MessagePage

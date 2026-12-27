@@ -230,6 +230,7 @@ func isolationMatrix(t *testing.T) {
 		"POST /v1/objects/{id}/conversations":                                         {"POST", ob + "/conversations", map[string]any{}, 201, nil, true},
 		"PATCH /v1/objects/{id}/conversations/{cid}":                                  {"PATCH", conv, map[string]any{"title": "t"}, 200, nil, true},
 		"GET /v1/objects/{id}/conversations/{cid}/messages":                           {"GET", conv + "/messages", nil, 200, nil, true},
+		"GET /v1/objects/{id}/conversations/{cid}/memory":                             {"GET", conv + "/memory", nil, 200, nil, true},
 		"POST /v1/objects/{id}/conversations/{cid}/messages":                          {"POST", conv + "/messages", map[string]any{"message_id": "m-" + missing, "text": ""}, 400, nil, true},
 		"PUT /v1/objects/{id}/conversations/{cid}/messages/{seq}/rating":              {"PUT", conv + "/messages/1/rating", map[string]any{"value": nil}, 0, nil, true},
 		"POST /v1/objects/{id}/conversations/{cid}/files":                             {"POST", conv + "/files?name=a.txt", nil, 0, nil, true},
