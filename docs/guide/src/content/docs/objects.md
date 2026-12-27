@@ -79,6 +79,7 @@ Every change is checked against the form of the schema: the types, and not `requ
 | `x-charter-readonly: model` | the model may not change the field |
 | `x-charter-collection: true` | the field is an array of objects with an `id`, changed one item at a time |
 | `x-charter-check: package` | a collection of `{path, content}` has to load as an agent package at every write, as `agentctl validate` loads it |
+| `x-charter-check: systems` | in a collection of `{path, content}` each file `systems/<name>.yml` has to read as [a system](/package-systems/) at every write |
 | `x-charter-files: changes` | the collection keeps the changed files of a [draft](/agent-drafts/#set-up-the-agent-that-changes-others) |
 | `x-charter-clone: skip` | a copy of the object leaves the field out |
 | `x-charter-clone: {set: <value>}` | a copy starts with this value |
@@ -87,7 +88,7 @@ Every change is checked against the form of the schema: the types, and not `requ
 
 `x-charter-node` is `input`, `subject`, `limits`, `output`, `check`, `note` or `none`. Only one field may be `subject` and only one `limits`. A field with `none` is not in the flow, and a view leads to it. The core only passes this mark and `x-charter-short` on.
 
-With `x-charter-check: package` a person who writes a broken package gets 422 `invalid`, and the model gets one more try.
+With `x-charter-check` a person who writes broken files gets 422 `invalid`, and the model gets one more try.
 
 :::caution
 Objects outlive versions of the agent. A new version may add fields to the schema. It may not remove a field or change its type.

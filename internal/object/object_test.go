@@ -265,8 +265,9 @@ func TestCheckSchemaCheck(t *testing.T) {
 	ps := strings.Join(CheckSchema(json.RawMessage(`{"type":"object","properties":{
 		"a":{"type":"string","x-charter-check":"package"},
 		"b":{"type":"array","x-charter-collection":true,"x-charter-check":"spell","items":{"type":"object","properties":{"id":{"type":"string"}}}},
-		"c":{"type":"array","x-charter-collection":true,"x-charter-check":"package","items":{"type":"object","properties":{"id":{"type":"string"}}}}}}`)), "; ")
-	if !strings.Contains(ps, "field a: x-charter-check") || !strings.Contains(ps, "field b: x-charter-check") || strings.Contains(ps, "field c") {
+		"c":{"type":"array","x-charter-collection":true,"x-charter-check":"package","items":{"type":"object","properties":{"id":{"type":"string"}}}},
+		"d":{"type":"array","x-charter-collection":true,"x-charter-check":"systems","items":{"type":"object","properties":{"id":{"type":"string"}}}}}}`)), "; ")
+	if !strings.Contains(ps, "field a: x-charter-check") || !strings.Contains(ps, "field b: x-charter-check") || strings.Contains(ps, "field c") || strings.Contains(ps, "field d") {
 		t.Fatalf("problems: %s", ps)
 	}
 	f, _ := Fields(json.RawMessage(`{"type":"object","properties":{"c":{"type":"array","x-charter-collection":true,"x-charter-check":"package"}}}`))

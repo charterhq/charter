@@ -693,7 +693,8 @@
       "x-charter-short": "Integration",
       "title": "Integration",
       "description": "The files of the integration the builder wrote for a system: its operations and functions, the evidence for each operation, open questions and the personal data it touches.",
-      "x-charter-collection": true, "x-charter-files": "changes",
+      "x-charter-collection": true, "x-charter-check": "systems",
+      "x-charter-files": "changes",
       "items": {
         "type": "object",
         "additionalProperties": false,

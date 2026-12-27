@@ -49,6 +49,8 @@ The core keeps the conversation in `conversation_messages` and answers its messa
 {"conversation": "...", "message": {"author": "...", "text": "..."}, "history": [{"role": "user|agent", "author": "...", "text": "...", "at": "..."}]}
 ```
 
+`input_schema` of the scenario has to accept this: `{"type": "object", "required": ["message"]}` is enough. A package whose schema asks for a field of its own, or allows no other fields, does not load: its agent would refuse every message.
+
 The history is the whole conversation while it fits: a third of the context window of the model, at most 40,000 tokens. Name the window in [`CHARTER_MODEL_WINDOWS`](/model-provider/), without it the limit is 16,000 tokens. The core estimates tokens by the text.
 
 - When the conversation takes 80% of the limit, the core folds its oldest messages into notes after an answer: what the person wants, what was agreed, names and numbers. The newest quarter stays word for word. The messages themselves are not changed.

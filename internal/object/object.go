@@ -12,6 +12,8 @@
 //	                             input, subject, limits, output, check, note or none (see Nodes)
 //	x-charter-short: <label>     the label of the field where its title does not fit
 //	x-charter-check: package     a collection of {path, content} that must load as an agent package
+//	x-charter-check: systems     a collection of {path, content} whose files systems/<name>.yml must each read as
+//	                             a system a package describes
 //	x-charter-files: changes     a collection of {path, content, deleted}: the files a draft changes over
 //	                             the version it was opened from; read whole by the core, edited by place
 //	x-charter-clone: skip        a new object made from this one does not take the field;
@@ -61,6 +63,9 @@ type Field struct {
 // A field with "none" is not drawn in the flow at all: a view of the object leads to it.
 // CheckPackage is the check of a collection of {path, content} that must load as an agent package.
 const CheckPackage = "package"
+
+// CheckSystems is the check of files a package will get: each systems/<name>.yml has to read as a system.
+const CheckSystems = "systems"
 
 var Nodes = map[string]bool{"input": true, "subject": true, "limits": true, "output": true, "check": true, "note": true, "none": true}
 
@@ -180,8 +185,8 @@ func CheckSchema(schemaJSON json.RawMessage) []string {
 		if p.Node != "" && !Nodes[p.Node] {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-node must be one of input, subject, limits, output, check, note, none", f.Name))
 		}
-		if p.Check != "" && (p.Check != CheckPackage || !f.Collection) {
-			ps = append(ps, fmt.Sprintf("field %s: x-charter-check must be package, on a collection", f.Name))
+		if p.Check != "" && (p.Check != CheckPackage && p.Check != CheckSystems || !f.Collection) {
+			ps = append(ps, fmt.Sprintf("field %s: x-charter-check must be package or systems, on a collection", f.Name))
 		}
 		if p.Files != "" && (p.Files != "changes" || !f.Collection) {
 			ps = append(ps, fmt.Sprintf("field %s: x-charter-files must be changes, on a collection", f.Name))

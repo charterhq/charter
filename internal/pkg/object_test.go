@@ -99,6 +99,7 @@ func TestWebMessageSource(t *testing.T) {
 	m := example(t)
 	replace(m, "scenarios/classify/scenario.yml", "    - {type: event, source: tickets}\n", "    - {type: message, source: tickets}\n")
 	replace(m, "connections/support.yml", "tickets: {receiver: raw}", "tickets: {receiver: web}")
+	replace(m, "scenarios/classify/input.schema.json", `"required": ["ticket"],`, "")
 	if _, problems := pkg.Load(m); problems != nil {
 		t.Fatalf("problems:\n%v", problems)
 	}

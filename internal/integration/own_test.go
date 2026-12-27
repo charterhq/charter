@@ -55,6 +55,11 @@ func TestOwnSystem(t *testing.T) {
 		}
 	}
 	own := OwnSystems{"trackly": y}
+	asks := []PublishedScenario{{Name: "read", Tools: []string{"trackly.me", "nowhere.x"}}}
+	known := &Snapshot{Systems: map[string]*System{"other": {Name: "other"}}}
+	if ws := strings.Join(known.With(own).PackageWarnings(access.DefaultAgent("helper"), asks), "\n"); strings.Contains(ws, "trackly") || !strings.Contains(ws, "ref nowhere: no server") {
+		t.Errorf("warnings of a system the package describes: %s", ws)
+	}
 	key := access.DefaultAgent("helper")
 	for _, tc := range []struct {
 		owners     Owners

@@ -157,7 +157,7 @@ func Load(fsys fs.FS) (*Package, Problems) {
 					ps.add(file, "scenario %q is not in the agent", sc)
 				}
 			}
-			checkConnectionTriggers(file, &c, p.Scenarios, &ps)
+			checkConnectionTriggers(file, &c, p.Agent.Spec.Memory, p.Scenarios, &ps)
 			checkEventMaps(file, &c, p.Scenarios, &ps, &p.Warnings)
 			if _, dup := p.Connections[c.Metadata.Name]; dup {
 				ps.add(file, "duplicate connection name %q", c.Metadata.Name)
@@ -636,7 +636,7 @@ func transitionAction(fsys fs.FS, p *Package, tr Transition, at string, agentToo
 
 // checkConnectionTriggers: every trigger of a connection binds a source of a scenario the connection
 // enables, receiver goes with event sources, schedule and input with schedule sources.
-func checkConnectionTriggers(file string, c *Connection, scenarios map[string]*Scenario, ps *Problems) {
+func checkConnectionTriggers(file string, c *Connection, memory string, scenarios map[string]*Scenario, ps *Problems) {
 	kinds := map[string]map[string]bool{}      // source -> trigger types
 	byType := map[string]map[string][]string{} // source -> type -> scenarios
 	for _, sn := range c.Spec.Scenarios {
@@ -683,6 +683,9 @@ func checkConnectionTriggers(file string, c *Connection, scenarios map[string]*S
 		for _, sn := range byType[src]["schedule"] {
 			checkScheduleInput(file, src, sn, t.Input, scenarios[sn].InputSchema, ps)
 		}
+		for _, sn := range byType[src]["message"] {
+			checkMessageInput(file, src, sn, memory, scenarios[sn].InputSchema, ps)
+		}
 		if (len(t.Users) > 0 || len(t.Channels) > 0) && !k["message"] {
 			ps.add(file, "trigger %q: users and channels are only meaningful for message sources", src)
 		}
@@ -711,6 +714,24 @@ func checkScheduleInput(file, src, scenario string, input map[string]any, inputS
 	}
 	for _, msg := range schema.Check(inputSchema, b) {
 		ps.add(file, "trigger %q: the input of the schedule does not match input_schema of scenario %s: %s (a schedule brings only the input written here; what the agent reads by tools is not input)", src, scenario, msg)
+	}
+}
+
+// checkMessageInput: the core fills the input of a message (run.MessageInput), so a schema that asks for other fields
+// or refuses these fails the answer to every message. An object the conversation is about is of its own shape.
+func checkMessageInput(file, src, scenario, memory string, inputSchema json.RawMessage, ps *Problems) {
+	if len(inputSchema) == 0 || memory == "object" {
+		return
+	}
+	in := run.MessageInput{Conversation: "a conversation", History: []run.Turn{}}
+	in.Message.Author, in.Message.Text = "a person", "What are the news of today?"
+	b, err := json.Marshal(in)
+	if err != nil {
+		ps.add(file, "trigger %q: %v", src, err)
+		return
+	}
+	for _, msg := range schema.Check(inputSchema, b) {
+		ps.add(file, "trigger %q: what a message brings does not match input_schema of scenario %s: %s (a message brings message.text, message.author, conversation and history)", src, scenario, msg)
 	}
 }
 

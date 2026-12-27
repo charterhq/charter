@@ -83,6 +83,15 @@ func ParseOwnSystem(name string, body []byte) (*System, []string) {
 	return s, nil
 }
 
+// OwnSystemOf is the name of the system a file of a package describes: systems/<name>.yml.
+func OwnSystemOf(path string) (name string, ok bool) {
+	rest, ok := strings.CutPrefix(path, "systems/")
+	if !ok || strings.Contains(rest, "/") {
+		return "", false
+	}
+	return strings.CutSuffix(rest, ".yml")
+}
+
 // CheckOwnSystems says what is wrong with the systems of one package together.
 func CheckOwnSystems(own OwnSystems) string {
 	if len(own) > maxOwnSystemsOfAgent {

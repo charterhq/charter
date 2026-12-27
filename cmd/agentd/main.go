@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -574,7 +575,9 @@ func publisher(pool *pgxpool.Pool, points *entitlement.Points, drv driver.Set, l
 			if err != nil {
 				return nil
 			}
-			return live.Snapshot().PackageWarnings(agent, a.Scenarios)
+			var p run.Package
+			_ = json.Unmarshal(stored, &p)
+			return live.Snapshot().With(p.Systems).PackageWarnings(agent, a.Scenarios)
 		}}
 }
 

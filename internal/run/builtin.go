@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/object"
 )
 
@@ -477,19 +478,48 @@ func (e *Engine) waitBuiltin(ctx context.Context, waitID string) (string, error)
 	return w.builtin, err
 }
 
+// systemChecks reads the systems among the files of the fields marked with x-charter-check: systems. Whoever writes a
+// file learns what is wrong with it at once, and not when the package is put together of it.
+func systemChecks(fields []object.Field, state map[string]any, touched map[string]bool) []string {
+	var ps []string
+	for _, f := range fields {
+		if f.Check != object.CheckSystems || !touched[f.Name] {
+			continue
+		}
+		b, _ := json.Marshal(state[f.Name])
+		var files []struct {
+			Path, Content string
+			Deleted       bool
+		}
+		_ = json.Unmarshal(b, &files)
+		for _, x := range files {
+			name, ok := integration.OwnSystemOf(x.Path)
+			if !ok || x.Deleted {
+				continue
+			}
+			_, problems := integration.ParseOwnSystem(name, []byte(x.Content))
+			for _, w := range problems {
+				ps = append(ps, f.Name+": "+x.Path+": "+w)
+			}
+		}
+	}
+	return ps
+}
+
 // fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a
 // package field must load as a package, under a name free or of owner (the creator of the object).
 // With the object (o, nil in an evaluation) the package is the draft its @publish takes on the new state –
 // the field and what the template joins to it, such as an integration in its own field. Without a
 // publisher nothing checks packages.
 func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state map[string]any, changed []string, owner uuid.UUID, o *objectRow) []string {
-	if e.pkgs == nil {
-		return nil
-	}
 	touched := map[string]bool{}
 	for _, c := range changed {
 		f, _, _ := strings.Cut(c, "/")
 		touched[f] = true
+	}
+	ps := systemChecks(fields, state, touched)
+	if e.pkgs == nil {
+		return ps
 	}
 	// the draft of a publication on the new state, and whether the change moved it: a field the template
 	// joins to the package (an integration in its own field) changes the package too
@@ -513,7 +543,6 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 			}
 		}
 	}
-	var ps []string
 	for _, f := range fields {
 		if f.Check != object.CheckPackage || !touched[f.Name] && !moved {
 			continue

@@ -2,6 +2,7 @@ package pkg_test
 
 import (
 	"encoding/json"
+	"io/fs"
 	"os"
 	"strings"
 	"testing"
@@ -229,6 +230,42 @@ func TestScheduleInput(t *testing.T) {
 	for name, m := range map[string]fstest.MapFS{"filled": filled, "empty": empty} {
 		if _, problems := pkg.Load(m); problems != nil {
 			t.Fatalf("%s: %v", name, problems)
+		}
+	}
+}
+
+// A message brings what the core writes. A schema that asks for a field of its own, or closes itself to these, would
+// refuse every message of every person.
+func TestMessageInput(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"type":"object","required":["message"]}`: "",
+		`{"type":"object","required":["message"],"properties":{"message":{"type":"object","required":["text"]}}}`:          "",
+		`{"type":"object","required":["question"],"properties":{"question":{"type":"string"}}}`:                            "missing property 'question'",
+		`{"type":"object","required":["message"],"properties":{"message":{"type":"object"}},"additionalProperties":false}`: "additional properties",
+	} {
+		m := fstest.MapFS{}
+		root := os.DirFS("../../examples/builder/scenarios/intake/eval/packages/release-notes")
+		if err := fs.WalkDir(root, ".", func(f string, d fs.DirEntry, err error) error {
+			if err != nil || d.IsDir() {
+				return err
+			}
+			b, err := fs.ReadFile(root, f)
+			m[f] = &fstest.MapFile{Data: b}
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		m["scenarios/answer/input.schema.json"] = &fstest.MapFile{Data: []byte(in)}
+		m["scenarios/answer/eval/cases/sso.yml"] = &fstest.MapFile{Data: []byte("id: sso\ninput: {message: {text: hello}, question: hello}\nexpected: {version: \"4.2\"}\n")}
+		_, problems := pkg.Load(m)
+		var got string
+		for _, p := range problems {
+			if p.File == "connections/support.yml" {
+				got += p.Msg
+			}
+		}
+		if (want == "") != (got == "") || !strings.Contains(got, want) {
+			t.Errorf("%s: %q, want %q", in, got, want)
 		}
 	}
 }

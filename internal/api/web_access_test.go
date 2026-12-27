@@ -201,6 +201,9 @@ func chatFiles(t *testing.T, version, users string) []run.PublishFile {
 		if strings.HasSuffix(p, "scenario.yml") {
 			c = strings.Replace(c, "    - {type: event, source: tickets}\n", "    - {type: event, source: tickets}\n    - {type: message, source: chat}\n", 1)
 		}
+		if strings.HasSuffix(p, "input.schema.json") {
+			c = strings.Replace(c, `"required": ["ticket"],`, "", 1) // a message brings no ticket
+		}
 		if strings.HasPrefix(p, "connections/") {
 			c = strings.Replace(c, "    tickets: {receiver: raw}\n", "    tickets: {receiver: raw}\n    chat: {receiver: web"+users+"}\n", 1)
 			c = strings.Replace(c, "  channels: {reply: support-triage, shadow: support-triage-shadow}\n", "", 1)

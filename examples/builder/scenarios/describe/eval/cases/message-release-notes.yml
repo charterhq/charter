@@ -11,6 +11,7 @@ checks:
   - {"path": "state_ops", "exists": true}
   - {path: state_ops, matches: 'type: message'}
   - {path: state_ops, matches: 'memory: thread'}
+  - "The input.schema.json put in state_ops requires message and nothing else, and has no field question"
   - "The agent.yml put in state_ops lists no tool with functions"
   - "The output.schema.json put in state_ops has an enum with exactly the values answered and unknown"
   - "The scenario.yml put in state_ops has no action field"

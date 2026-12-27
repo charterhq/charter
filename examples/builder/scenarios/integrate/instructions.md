@@ -88,7 +88,7 @@ auth:
   hint: <how to get a key with the least rights, in the words of the system's own screens>
   fields: [{name: key, secret: true}]                 # and {name: login, label: "<label>", secret: false} when it needs one
   headers: [{name: Authorization, value: "Bearer {key}"}]   # or {name: Authorization, basic: [login, key]}
-check: {function: <a function that reads>, expect: "<path of a value that is there only when the key works>"}
+check: {function: <a function that reads>, expect: "<path of a value that is there only when the key works, also while the system holds nothing: who the key belongs to, not the first of a list>"}
 functions:
   <function>:
     title: <what it does, for people, in the brief's language>
@@ -100,7 +100,7 @@ functions:
   <function that lists>:
     title: <what it does>
     effect: read
-    description: <one line; "The first page only: not all of them." when there may be more>
+    description: <one line; that it is the first page only and not all of them, when there may be more>
     input_schema: {type: object, additionalProperties: false, properties: {}}
     request: {method: GET, path: /api/v2/things, query: {limit: "50"}}
     answer:
@@ -115,11 +115,12 @@ functions:
     request: {method: PATCH, path: "/api/v2/things/{<id>}", body: {<field>: "{<value>}"}}
 ```
 
+- Every text of a person in double quotes: a colon with a space after it breaks the file, and nothing is saved.
 - `{arg}` stands for an argument as a whole: a piece of the path between slashes, a whole value of the query, a whole value of the body. Never a part of a text ("Dear {name}" is written by the model into one argument). An argument in the path is in `required`. An optional argument that is not given takes its place out of the request.
-- One function per thing the agent does: what `data` needs it reads, and of the changes only those of `actions` with an approval or its own decision, never one of `limits.never`. No function "any request".
+- One function per thing the agent does: what `data` needs it reads, and of the changes only those of `actions` with an approval or its own decision, never one of `limits.never`. No function "any request". No function "in case it helps": when the first page of a list answers the work, one more that reads a single item is not needed.
 - `answer` names only the fields the agent needs. A change needs no `answer`.
 - Several fields of the items of a list always go as `fields` of one record, never as lists side by side: those come apart when an item has no value.
-- A list longer than a page: Charter sends one request and does not turn pages. Ask for the largest page the documentation allows, give the mark of the next page as a plain field, say "The first page only: not all of them." in `description`, and that the list may be not whole in `unknowns.md` and in `reply`. When the work is wrong without the whole list (a total, "all without exception"), do not describe the system and say why.
+- A list longer than a page: Charter sends one request and does not turn pages. Ask for the largest page the documentation allows, give the mark of the next page as a plain field, say in `description`, in its own language, that it is the first page only and not all of them, and that the list may be not whole in `unknowns.md` and in `reply`. When the work is wrong without the whole list (a total, "all without exception"), do not describe the system and say why.
 - A GET that changes something or marks things as read (it confirms messages, takes a job from a queue) is not reading: do not describe it, name it in `unknowns.md`.
 - Each change there waits for a person, always: Charter does not take a mark of yours that it is easily put back.
 - A key that goes into the query or the path, a list of more than one page that the agent needs whole, or a body that is not JSON do not fit: write no `systems/<name>.yml`, say why in `unknowns.md` and in plain words in `reply`.

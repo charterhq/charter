@@ -170,7 +170,7 @@ func (s *Server) publish(w http.ResponseWriter, r *http.Request) {
 	if s.Live != nil {
 		// what the installation says of the tools of the package: it never stops a publication
 		if a, err := integration.DecodeAgent(m.Name, m.Version, stored); err == nil {
-			for _, msg := range s.Live.Snapshot().PackageWarnings(access.AgentOf(ctx, m.Name), a.Scenarios) {
+			for _, msg := range s.Live.Snapshot().With(p.Systems).PackageWarnings(access.AgentOf(ctx, m.Name), a.Scenarios) {
 				warnings = append(warnings, pkg.Problem{File: "agent.yml", Msg: msg})
 			}
 		}

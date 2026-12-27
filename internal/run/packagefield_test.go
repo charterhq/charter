@@ -147,3 +147,41 @@ func TestPackageFieldNameTaken(t *testing.T) {
 		}
 	}
 }
+
+// A system written into a field marked for it is read at once: the model gets what is wrong and mends it, the notes
+// beside it are not read. No publisher is needed for that.
+func TestSystemsField(t *testing.T) {
+	const good = `title: CRM\nauth: {fields: [{name: key, secret: true}], headers: [{name: X-Key, value: \"{key}\"}]}\ncheck: {function: me, expect: \"$.id\"}\nfunctions:\n  me: {title: Me, description: \"By its id: the person\", effect: read, input_schema: {type: object, properties: {}}, request: {method: GET, path: /me}}\n`
+	put := func(content string) string {
+		return `{"reply":"written","state_ops":[{"op":"put","field":"package","id":"f1","value":{"path":"systems/crm.yml","content":"` + content + `"}},` +
+			`{"op":"put","field":"package","id":"f2","value":{"path":"integrations/crm/evidence.md","content":"a: b: c"}}]}`
+	}
+	p := packageFieldPackage()
+	p.Object.Schema = strings.Replace(p.Object.Schema, `"x-charter-check":"package"`, `"x-charter-check":"systems"`, 1)
+	pool := newDB(t)
+	applyPackage(t, pool, "1.0.0", p)
+	model := &stub.Model{Outputs: []string{put(strings.Replace(good, `\"By its id: the person\"`, `By its id: the person`, 1)), put(good)}}
+	eng, _, _, _ := startEngine(t, pool, model)
+	ctx := tenant.Background()
+	obj, err := eng.CreateObject(ctx, "alert-triage", "platform", "draft", nil, as("alice"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var invalid *run.InvalidError
+	if _, err := eng.EditState(ctx, obj.ID, map[string]run.FieldEdit{"package": {Value: json.RawMessage(`[{"id":"f1","path":"systems/crm.yml","content":"title: CRM"}]`)}}, "alice"); !errors.As(err, &invalid) ||
+		!strings.Contains(strings.Join(invalid.Problems, " "), "package: systems/crm.yml: ") {
+		t.Fatalf("a person writes half a system: %v", err)
+	}
+	conv, _, _ := eng.OpenConversation(ctx, obj.ID, "", "alice")
+	runID, _, _, err := eng.Say(ctx, obj.ID, conv.ID, "m1", "alice", nil, "describe the crm", run.Attachments{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, runID); status != run.StatusOK {
+		t.Fatalf("%s %s", status, runError(t, pool, runID))
+	}
+	v, err := eng.GetObject(ctx, obj.ID)
+	if b, _ := json.Marshal(v.State["package"]); err != nil || !strings.Contains(string(b), "By its id: the person") {
+		t.Fatalf("%v %s", err, b)
+	}
+}
