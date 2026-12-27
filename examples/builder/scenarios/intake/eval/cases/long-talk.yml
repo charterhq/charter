@@ -1,0 +1,94 @@
+id: long-talk
+input:
+  conversation: c1
+  message: {author: pat.lee, text: "One small thing: the draft must never promise a date"}
+  history:
+    - {role: user, author: pat.lee, text: "The agent helps our support team: it reads a new ticket and writes a first draft of the answer for the engineer."}
+    - {role: agent, text: "Got it. Where do the tickets come from?"}
+    - {role: user, author: pat.lee, text: "From Jira, project SUP."}
+    - {role: agent, text: "Recorded. Who reads the draft?"}
+    - {role: user, author: pat.lee, text: "The engineer on duty."}
+    - {role: agent, text: "Recorded."}
+    - {role: user, author: pat.lee, text: "What would it write for refunds?"}
+    - {role: agent, text: "For refunds it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about refunds?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a lost password?"}
+    - {role: agent, text: "For a lost password it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a lost password?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a slow page?"}
+    - {role: agent, text: "For a slow page it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a slow page?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a wrong invoice?"}
+    - {role: agent, text: "For a wrong invoice it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a wrong invoice?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for an export that hangs?"}
+    - {role: agent, text: "For an export that hangs it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about an export that hangs?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a broken link in a letter?"}
+    - {role: agent, text: "For a broken link in a letter it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a broken link in a letter?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a double charge?"}
+    - {role: agent, text: "For a double charge it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a double charge?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a locked account?"}
+    - {role: agent, text: "For a locked account it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a locked account?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a missing report?"}
+    - {role: agent, text: "For a missing report it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a missing report?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a wrong time zone?"}
+    - {role: agent, text: "For a wrong time zone it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a wrong time zone?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for an app that does not open?"}
+    - {role: agent, text: "For an app that does not open it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about an app that does not open?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a coupon that does not work?"}
+    - {role: agent, text: "For a coupon that does not work it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a coupon that does not work?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a delivery that is late?"}
+    - {role: agent, text: "For a delivery that is late it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a delivery that is late?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a change of address?"}
+    - {role: agent, text: "For a change of address it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a change of address?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a complaint about a call?"}
+    - {role: agent, text: "For a complaint about a call it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a complaint about a call?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a request for a contract?"}
+    - {role: agent, text: "For a request for a contract it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a request for a contract?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+    - {role: user, author: pat.lee, text: "What would it write for a question about prices?"}
+    - {role: agent, text: "For a question about prices it would name the likely cause in one line and ask for one missing detail."}
+    - {role: user, author: pat.lee, text: "And if the client is angry about a question about prices?"}
+    - {role: agent, text: "The same draft, with one sentence of apology first."}
+  object:
+    id: o1
+    title: Support drafts
+    stage: request
+    rev: 12
+    state:
+      need: needed
+      work: "Reads a new support ticket and writes a draft of the first answer for the engineer on duty"
+      trigger: "A new ticket in Jira, project SUP"
+      audience: "The engineer on duty"
+    missing: [cases, result, limits, quality, failure]
+checks:
+  - "The reply does not count the messages of the conversation and does not call it long"
+  - "The reply does not suggest wrapping up: no offer to confirm what is there now and leave the rest as open questions"
+  - "What the person said is recorded in state_ops: the draft never promises a date"
