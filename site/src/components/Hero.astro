@@ -1,5 +1,6 @@
 ---
 import Cube from './Cube.astro'
+import Waitlist from './Waitlist.astro'
 import { hero } from '../content/copy'
 
 // the bands of light: position, width, opacity; beams.ts draws them once into a canvas
@@ -33,6 +34,7 @@ const beams = [
       <a class="btn light big" href={hero.cta.href}>{hero.cta.label}</a>
       <button class="cmd" type="button" data-copy={hero.command.copy} data-copied={hero.command.copied} aria-label={hero.command.copyLabel}>{hero.command.label}</button>
     </div>
+    <div data-rise><Waitlist place="hero" /></div>
     <a class="pill" href={hero.pill.href} data-rise>
       <Cube color="sky" size="xs" />
       <span><strong>{hero.pill.title}</strong><em>{hero.pill.text}</em></span>

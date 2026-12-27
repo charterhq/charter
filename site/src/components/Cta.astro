@@ -1,4 +1,5 @@
 ---
+import Waitlist from './Waitlist.astro'
 import { BOAT } from '../content/boat'
 import { cta } from '../content/copy'
 
@@ -37,4 +38,5 @@ const wave = (r: number) =>
     <a class="btn light big" href={cta.primary.href}>{cta.primary.label}</a>
     <a class="btn ghost big" href={cta.secondary.href}>{cta.secondary.label}</a>
   </div>
+  <Waitlist place="end" />
 </section>

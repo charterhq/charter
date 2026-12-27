@@ -876,7 +876,7 @@ h2 {
 
 /* cta with the ASCII boat */
 .cta {
-  padding: 40px 24px 140px;
+  padding: 40px 24px 96px;
   text-align: center;
 }
 .ascii {
@@ -1008,6 +1008,113 @@ h2 {
   gap: 1.5rem;
 }
 
+/* the waitlist of Charter Cloud: one panel in the hero and under the last call */
+.wait form {
+  display: flex;
+  gap: 0.5rem;
+}
+.wait form[hidden] {
+  display: none;
+}
+.wait input {
+  flex: 1;
+  min-width: 0;
+  height: 42px;
+  padding: 0 14px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--charter-rounded-sm);
+  background: rgba(5, 7, 10, 0.72);
+  color: var(--ink);
+  font: inherit;
+}
+.wait input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.wait input:focus-visible {
+  border-color: var(--sea-2);
+  outline: 2px solid rgba(91, 155, 213, 0.35);
+}
+.wait .btn {
+  flex: none;
+  border: 0;
+  font-family: inherit;
+  cursor: pointer;
+}
+.wait .btn:disabled {
+  opacity: 0.6;
+}
+.wait .wait-trap {
+  position: absolute;
+  left: -9999px;
+}
+.wait p {
+  max-width: none;
+  margin: 0;
+  font-size: 1rem;
+}
+.wait .wait-title {
+  margin-bottom: 0.75rem;
+  text-wrap: balance;
+}
+.wait-title strong {
+  color: var(--ink);
+  font-weight: 500;
+}
+.wait .wait-note {
+  margin-top: 0.6rem;
+  font-size: 0.92rem;
+}
+.wait .wait-note:empty {
+  display: none;
+}
+.wait-note.bad {
+  color: #e59a95;
+}
+.wait-more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1.25rem;
+  margin-top: 0.75rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.wait-more a:hover,
+.wait-more summary:hover {
+  color: var(--ink);
+}
+.wait-more summary {
+  cursor: pointer;
+}
+.wait-more details[open] {
+  flex-basis: 100%;
+}
+.wait .wait-more p {
+  margin-top: 0.4rem;
+  color: var(--muted);
+  font-size: 0.88rem;
+}
+.wait {
+  max-width: 32rem;
+  margin: 2.5rem auto 0;
+  padding: 1rem;
+  border: 1px solid var(--line);
+  border-radius: var(--charter-rounded-md);
+  background: rgba(8, 11, 16, 0.9);
+}
+[data-rise]:has(.wait) + .pill {
+  margin-top: 1.5rem;
+}
+.wait .wait-title strong {
+  display: block;
+}
+.wait .wait-more {
+  justify-content: center;
+}
+.cta .wait {
+  margin-top: 4rem;
+}
+
 @media (max-width: 60rem) {
   .nav nav {
     margin-right: 0;
@@ -1058,6 +1165,12 @@ h2 {
   .actions {
     flex-direction: column;
     align-items: center;
+  }
+  .wait form {
+    flex-direction: column;
+  }
+  .wait input {
+    flex: none;
   }
   .code pre {
     font-size: 0.7rem;

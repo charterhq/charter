@@ -33,6 +33,31 @@ export const hero = {
   pill: { title: 'New: the builder', text: 'Describe a job in a chat, get an agent package →', href: `${DOCS}/packages/` },
 }
 
+export const waitlist = {
+  title: 'Charter Cloud is on the way.',
+  lead: 'We run the servers, you run the agents.',
+  label: 'Your email for the Charter Cloud waitlist',
+  placeholder: 'you@example.com',
+  button: 'Join the waitlist',
+  ask: { label: 'What would you hand to an agent first?', placeholder: 'First job for an agent?', button: 'Send' },
+  discord: { label: 'Or wait with us on Discord', href: '/discord' },
+  privacy: {
+    label: 'What we keep',
+    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address.',
+  },
+  states: {
+    sending: 'One moment…',
+    sent: 'Check your inbox and open the link in our letter. You are on the list after that.',
+    joined: 'You are on the list. We will write when Charter Cloud opens.',
+    thanks: 'Thank you, we read every answer.',
+    left: 'Your address is removed from the list.',
+    email: 'This address does not look right. Check it and try again.',
+    busy: 'Too many people signed up today. Try again tomorrow, or wait with us on Discord.',
+    link: 'This link no longer works. Enter your address again to get a new one.',
+    failed: 'It did not work. Try again a little later, or wait with us on Discord.',
+  },
+}
+
 export const product = {
   kicker: 'One place for every agent.',
   kickerDim: 'Build, run, approve and audit.',
