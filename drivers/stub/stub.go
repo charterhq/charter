@@ -439,6 +439,13 @@ func (j *Journal) Count() int {
 	return len(j.Records)
 }
 
+// CallList returns the recorded calls, "agent/function", in their order.
+func (t *Tools) CallList() []string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return append([]string{}, t.Calls...)
+}
+
 // CallCount returns how many tool calls were made.
 func (t *Tools) CallCount() int {
 	t.mu.Lock()

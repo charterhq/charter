@@ -168,14 +168,21 @@ func (e *Engine) cancelRun(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cance
 		fmt.Sprintf("cancelled by %s: %s", by, reason), e.now(), 1); err != nil {
 		return err
 	}
-	// nothing was done outside before the action: the same input may run again, delivered anew too
-	if r.idem != "" {
+	// nothing was done outside: the same input may run again, delivered anew too. After a change it may not, it would
+	// make the change twice
+	var changed bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)`, id).Scan(&changed); err != nil {
+		return err
+	}
+	if r.idem != "" && !changed {
 		if _, err := tx.Exec(ctx, `DELETE FROM idempotency WHERE key = $1 AND run_id = $2`, r.idem, id); err != nil {
 			return err
 		}
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM deliveries WHERE run_id = $1`, id); err != nil {
-		return err
+	if !changed {
+		if _, err := tx.Exec(ctx, `DELETE FROM deliveries WHERE run_id = $1`, id); err != nil {
+			return err
+		}
 	}
 	if r.state == Modeling {
 		// the cut call may not get to write its usage before the run records

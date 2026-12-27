@@ -21,6 +21,8 @@ type changeRow struct {
 	Bound  any
 	// Called: it was marked as sent.
 	Called bool
+	// stored is where the row says the step is; what was read out of it is in State.
+	stored StepState
 }
 
 const (
@@ -100,6 +102,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 			r.Bound = json.RawMessage(bound)
 		}
 		r.State, r.Ask, r.Approved = StepState(state), confirm == confirmPerson, kind != ""
+		r.stored = r.State
 		earlier := r.ID == ""
 		if earlier {
 			steps := scn.Changes()
@@ -127,11 +130,11 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 // savePlan writes where the steps are now, only those that moved.
 func savePlan(ctx context.Context, tx pgx.Tx, rows []changeRow, now []PlanStep) error {
 	for i, s := range now {
-		if was := rows[i].PlanStep; was.State == s.State && was.Reason == s.Reason && was.Detail == s.Detail {
+		if was := rows[i]; was.stored == s.State && was.Reason == s.Reason && was.Detail == s.Detail {
 			continue
 		}
 		// a step that ended stays as it ended
-		tag, err := tx.Exec(ctx, `UPDATE drafts SET state = $2, reason = $3, detail = $4 WHERE id = $1 AND coalesce(state, 'planned') IN ('planned', 'waiting')`,
+		tag, err := tx.Exec(ctx, `UPDATE drafts SET state = $2, reason = $3, detail = $4 WHERE id = $1 AND (coalesce(state, 'planned') IN ('planned', 'waiting') OR state = $2)`,
 			rows[i].Draft, string(s.State), s.Reason, s.Detail)
 		if err != nil {
 			return err

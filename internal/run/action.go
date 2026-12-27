@@ -85,12 +85,24 @@ const (
 )
 
 func (e *Engine) loadDraft(ctx context.Context, runID uuid.UUID) (draftRow, bool, error) {
+	return e.draftBy(ctx, `d.run_id = $1 ORDER BY d.created_at DESC LIMIT 1`, runID)
+}
+
+// stepDraft is the action of the run, of the step it is narrowed to (runRow.only).
+func (e *Engine) stepDraft(ctx context.Context, r runRow) (draftRow, bool, error) {
+	if r.Draft != uuid.Nil {
+		return e.draftBy(ctx, `d.id = $1`, r.Draft)
+	}
+	return e.loadDraft(ctx, r.ID)
+}
+
+func (e *Engine) draftBy(ctx context.Context, where string, id uuid.UUID) (draftRow, bool, error) {
 	var d draftRow
 	err := e.pool.QueryRow(ctx, `
 		SELECT d.id, d.action, d.result, d.approved_by, d.approved_kind, d.approved_account, d.approved_platform,
 		       EXISTS (SELECT 1 FROM waits w WHERE w.draft_id = d.id), d.called_at,
 		       d.access_id::text, coalesce(d.bound, '{}'), d.fingerprint
-		FROM drafts d WHERE d.run_id = $1 ORDER BY d.created_at DESC LIMIT 1`, runID).
+		FROM drafts d WHERE `+where, id).
 		Scan(&d.ID, &d.Action, &d.Result, &d.By, &d.ApprovedKind, &d.ApprovedAccount, &d.ApprovedPlatform, &d.Approval, &d.CalledAt, &d.Access, &d.Bound, &d.Fingerprint)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, false, nil
@@ -100,6 +112,9 @@ func (e *Engine) loadDraft(ctx context.Context, runID uuid.UUID) (draftRow, bool
 
 // actionPart is the action the run made as a call in its answer; nothing when it made none.
 func (e *Engine) actionPart(ctx context.Context, r runRow) ([]Part, error) {
+	if r.Scn.listed() {
+		return e.listParts(ctx, r)
+	}
 	d, ok, err := e.loadDraft(ctx, r.ID)
 	if err != nil || !ok || d.CalledAt == nil {
 		return nil, err
@@ -134,6 +149,10 @@ func openText(res json.RawMessage) json.RawMessage {
 // the buttons, so people get the outcome (block done or rejected); without one, the answer itself
 // with .action filled in.
 func (e *Engine) outcomeMessage(ctx context.Context, r runRow) (driver.Message, []string, bool, error) {
+	if r.Scn.listed() {
+		m, parts, err := e.listMessage(ctx, r)
+		return m, parts, err == nil, err
+	}
 	d, ok, err := e.loadDraft(ctx, r.ID)
 	if err != nil || !ok {
 		return driver.Message{}, nil, false, err
@@ -205,6 +224,9 @@ func (e *Engine) supersede(ctx context.Context, r runRow, mySeq int64) error {
 		}
 		tag, err := tx.Exec(ctx, `UPDATE waits SET state = 'rejected', resolved_by = 'superseded', resolved_at = now()
 			WHERE id = $1 AND state = 'open'`, p.wait)
+		if err == nil && tag.RowsAffected() == 1 {
+			err = rejectRest(ctx, tx, p.run)
+		}
 		if err == nil && tag.RowsAffected() == 1 {
 			err = e.transition(ctx, tx, p.run, Approving, Recording, StatusCancelled, "superseded by a newer message", e.now(), 1)
 		}

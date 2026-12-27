@@ -147,6 +147,8 @@ type WaitView struct {
 	Summary *PublishSummary `json:"summary,omitempty"`
 	// Change is what a change of a system by the connection of the owner does: only the owner of the agent answers it.
 	Change *integration.Change `json:"change,omitempty"`
+	// Steps are the plan of a run that makes several changes, those that are done too; the waiting ones are asked about.
+	Steps []StepView `json:"steps,omitempty"`
 }
 
 // ObjectView is the snapshot of an object people and the UI see.

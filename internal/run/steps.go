@@ -109,6 +109,8 @@ type runRow struct {
 	StoppedBy, StoppedReason string
 	// UnknownCalls are the functions of calls whose outcome is unknown, for the notice of a stop.
 	UnknownCalls string
+	// Draft is the row of the step the run is narrowed to (only); uuid.Nil – the run as it is.
+	Draft uuid.UUID
 }
 
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
@@ -227,6 +229,8 @@ type outcome struct {
 	stay    bool // the step parked the run itself (approval wait)
 	// usage is what a model stage that ends without apply consumed: settled before the transition
 	usage *stepError
+	// unknown: the action may have been done
+	unknown bool
 }
 
 type stepWorker struct {
@@ -616,6 +620,9 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 	case Validating:
 		return e.validate(ctx, r)
 	case Checking:
+		if r.Scn.listed() {
+			return e.checkList(ctx, r)
+		}
 		switch {
 		case r.Env.Shadow:
 			// a connection in shadow does not act, people see the draft – unless the platform let this very
@@ -660,8 +667,14 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 			return outcome{next: Responding}, nil
 		}
 	case Approving:
+		if r.Scn.listed() {
+			return e.approveList(ctx, r)
+		}
 		return e.approve(ctx, r)
 	case Executing:
+		if r.Scn.listed() {
+			return e.executeList(ctx, r, w)
+		}
 		return e.execute(ctx, r, w)
 	case Responding:
 		// taken out of the live mode meanwhile, the agent says nothing more, but for what it has done
@@ -1271,7 +1284,7 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 	ctx, finished := driver.Finish(ctx, 0)
 	defer finished()
 	// with an approval the action runs with the approved draft, exactly; without one, with the output
-	d, hasDraft, err := e.loadDraft(ctx, r.ID)
+	d, hasDraft, err := e.stepDraft(ctx, r)
 	if err != nil {
 		return outcome{}, err
 	}
@@ -1500,7 +1513,7 @@ func notConfigured(state State, nc *driver.ErrNotConfigured) outcome {
 
 // unknownOutcome ends a run whose action may or may not have happened: people check by hand.
 func unknownOutcome(why string) outcome {
-	return outcome{next: Recording, status: StatusFailed,
+	return outcome{next: Recording, status: StatusFailed, unknown: true,
 		errText: "action outcome unknown, it may have been done: check by hand before repeating (" + why + ")"}
 }
 
@@ -1509,8 +1522,15 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	if status == "" {
 		status = StatusOK
 	}
+	end, tell, writeEnd, planned, err := e.endOfList(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	if planned {
+		status = end.Status
+	}
 	var notice *failureNotice
-	if status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
+	if planned && tell || status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
 		status == StatusCancelled && r.Stopped {
 		notice = e.notifyFailure(ctx, r, status)
 	}
@@ -1522,6 +1542,15 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 	write, err := e.recorded(ctx, r, status, notice)
 	if err != nil {
 		return outcome{}, err
+	}
+	if planned {
+		rest := write
+		write = func(ctx context.Context, tx pgx.Tx) error {
+			if err := writeEnd(ctx, tx); err != nil {
+				return err
+			}
+			return rest(ctx, tx)
+		}
 	}
 	return outcome{next: Done, status: status, apply: write}, nil
 }
@@ -1671,6 +1700,9 @@ func (w *deadlineWorker) Work(ctx context.Context, job *river.Job[deadlineArgs])
 	if _, err := tx.Exec(ctx, `UPDATE waits SET state = 'expired', resolved_at = now() WHERE id = $1`, job.Args.WaitID); err != nil {
 		return err
 	}
+	if err := rejectRest(ctx, tx, runID); err != nil {
+		return err
+	}
 	if err := e.transition(ctx, tx, runID, Approving, Responding, StatusCancelled, "approval expired", e.now(), job.Attempt); err != nil {
 		if errors.Is(err, errStale) {
 			return nil
@@ -1783,6 +1815,11 @@ func (e *Engine) answerParts(r runRow) (driver.Message, []string) {
 func (e *Engine) awaited(ctx context.Context, r runRow) bool {
 	if r.Env.Conversation != nil {
 		return true
+	}
+	if r.Scn.listed() {
+		var asked bool
+		err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits WHERE run_id = $1)`, r.ID).Scan(&asked)
+		return err == nil && asked
 	}
 	_, ok, err := e.loadDraft(ctx, r.ID)
 	return err == nil && ok

@@ -111,7 +111,7 @@ func (e *Engine) executeChange(ctx context.Context, r runRow, w *stepWriter) (ou
 	if _, ok := e.drv.Tools.(systemActions); !ok {
 		return outcome{}, false, nil
 	}
-	d, has, err := e.loadDraft(ctx, r.ID)
+	d, has, err := e.stepDraft(ctx, r)
 	if err != nil {
 		return outcome{}, false, err
 	}
@@ -469,6 +469,11 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 			what += " · " + v
 		}
 	}
+	if r.Scn.listed() {
+		if what, err = e.restTitle(ctx, r.Scn, r.ID); err != nil {
+			return false, err
+		}
+	}
 	text := fmt.Sprintf("**%s**: %s?", r.Agent, what)
 	if e.publicURL != "" {
 		text += " " + strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + r.ID.String()
@@ -507,9 +512,15 @@ func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channe
 	var wait, fp string
 	var action json.RawMessage
 	var deadline time.Time
-	if err := e.pool.QueryRow(ctx, `SELECT w.id::text, d.fingerprint, d.action, w.deadline FROM waits w JOIN drafts d ON d.id = w.draft_id
+	if err := e.pool.QueryRow(ctx, `SELECT w.id::text, coalesce(w.fingerprint, d.fingerprint), d.action, w.deadline FROM waits w JOIN drafts d ON d.id = w.draft_id
 		WHERE d.id = $1 AND w.state = 'open'`, draft).Scan(&wait, &fp, &action, &deadline); err != nil {
 		return err
+	}
+	if r.Scn.listed() {
+		var err error
+		if action, err = e.restAction(ctx, r.Scn, uuid.MustParse(wait)); err != nil {
+			return err
+		}
 	}
 	var v any
 	if err := json.Unmarshal(action, &v); err != nil {

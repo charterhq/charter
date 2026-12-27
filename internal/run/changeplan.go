@@ -50,7 +50,7 @@ type PlanStep struct {
 	Ask, Approved bool
 	State         StepState
 	Reason        string
-	// Detail names the step the reason is about.
+	// Detail is the id of the step the reason is about; of a refused one, what refused it.
 	Detail string
 }
 

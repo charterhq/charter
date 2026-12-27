@@ -1,0 +1,750 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+	"github.com/riverqueue/river"
+
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/outage"
+)
+
+// A run whose scenario holds a list of changes: the plan is written once the output is checked, then every entry into
+// executing sends one step, and one question asks about the rest. What goes next is said by Next (changeplan.go); here
+// is only the carrying out. A step on its own is a run with a scenario of one action, so the rights, the mark before a
+// change and what follows from it are the ones every action has.
+
+// notSentTries is how many times a change that did not leave is tried while other steps wait behind it.
+const notSentTries = 3
+
+// ErrStepsChanged: the ticked steps are not what the card would show for them now.
+var ErrStepsChanged = errors.New("the steps agreed to are not those the question leaves")
+
+// listed says whether the scenario holds a list of changes; a version stored before there was one goes the way of a
+// single action.
+func (s Scenario) listed() bool { return s.Autonomy == "act" && len(s.Actions) > 0 }
+
+// step finds a step of the list.
+func (s Scenario) step(id string) ActionStep {
+	for _, a := range s.Changes() {
+		if a.ID == id {
+			return a
+		}
+	}
+	return ActionStep{ID: id, Title: id}
+}
+
+func (a ActionStep) name() string {
+	if a.Title != "" {
+		return a.Title
+	}
+	return a.ID
+}
+
+// only is the run as if the step were its single action; draft is the row of the step, uuid.Nil before there is one.
+func (r runRow) only(a ActionStep, draft uuid.UUID) runRow {
+	r.Scn.Action, r.Scn.ActionInput, r.Scn.ActionRender, r.Scn.ActionOutcome = a.Function, a.Input, a.Render, a.Outcome
+	r.Scn.Approval = nil
+	if a.Ask {
+		if r.Scn.Approval = r.Scn.Question; r.Scn.Approval == nil {
+			r.Scn.Approval = &Approval{}
+		}
+	}
+	r.Draft = draft
+	return r
+}
+
+// makePlan decides every step from the output: what is left out, what may not go, what a person has to look at.
+func (e *Engine) makePlan(ctx context.Context, r runRow) ([]changeRow, error) {
+	var rows []changeRow
+	for _, a := range r.Scn.Actions {
+		c := changeRow{PlanStep: PlanStep{ID: a.ID, Important: a.Important, Needs: a.Needs, Ask: a.Ask, State: StepPlanned},
+			Draft: changeID(r.ID, a.ID), Function: a.Function}
+		if err := e.planStep(ctx, r.only(a, uuid.Nil), &c); err != nil {
+			return nil, err
+		}
+		rows = append(rows, c)
+	}
+	return rows, nil
+}
+
+func (e *Engine) planStep(ctx context.Context, r runRow, c *changeRow) error {
+	refuse := func(why string) error {
+		c.State, c.Reason, c.Detail = StepRefused, "", e.mask.In(ctx).String(why)
+		return nil
+	}
+	args, ok, err := e.actionArgs(r)
+	switch {
+	case err != nil:
+		return refuse(err.Error())
+	case !ok:
+		c.State, c.Reason = StepSkipped, WhyCondition
+		return nil
+	}
+	c.Action = e.mask.In(ctx).JSON(args)
+	if c.Fingerprint, err = Fingerprint(args); err != nil {
+		return refuse(err.Error())
+	}
+	if r.Env.Shadow {
+		acts, err := e.actsInShadow(ctx, r)
+		if err != nil {
+			return err
+		}
+		if !acts {
+			c.State, c.Reason = StepNotRun, WhyShadow
+			return nil
+		}
+	}
+	if out, stop, err := e.checkAction(ctx, r); err != nil {
+		return err
+	} else if stop {
+		return refuse(out.errText)
+	}
+	need, out, stop, err := e.needOf(ctx, r, args)
+	if err != nil {
+		return err
+	}
+	if stop {
+		return refuse(out.errText)
+	}
+	if need != nil {
+		c.Access, c.Bound = need.access(), json.RawMessage(need.bound())
+		c.Ask = c.Ask || need.Person
+	}
+	if c.Ask && r.Env.Shadow {
+		c.State, c.Reason = StepNotRun, WhyShadow // nobody is asked in shadow
+	}
+	return nil
+}
+
+// checkList plans the changes of a run. Whether people can be asked at all is looked at here: with the first steps done
+// it would be too late.
+func (e *Engine) checkList(ctx context.Context, r runRow) (outcome, error) {
+	if nc, off := driver.NotConfigured("tools", e.drv.Tools); off {
+		return notConfigured(r.State, nc), nil
+	}
+	rows, err := e.makePlan(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	if slices.ContainsFunc(rows, func(c changeRow) bool { return c.Ask && c.open() }) {
+		if out, no, err := e.cannotAsk(ctx, r, rows); err != nil || no {
+			return out, err
+		}
+	}
+	return e.goOnList(r, rows, planOf(rows), func(ctx context.Context, tx pgx.Tx) error {
+		return writePlan(ctx, tx, r.ID, r.Env.Initiator.ID, rows)
+	}), nil
+}
+
+// cannotAsk says why nobody could answer a question about the open steps.
+func (e *Engine) cannotAsk(ctx context.Context, r runRow, rows []changeRow) (outcome, bool, error) {
+	if d, err := e.waitAllowed(ctx, r); err != nil {
+		return outcome{}, false, err
+	} else if d != nil {
+		return outcome{next: Recording, status: StatusSuspended, errText: d.Error()}, true, nil
+	}
+	owner := slices.ContainsFunc(rows, func(c changeRow) bool { return c.open() && c.Access != nil })
+	if !r.quiet() && !owner {
+		// people answer in a chat; the owner of a key does it in the UI
+		m := driver.Message{Identities: r.Identities, Target: r.target()}
+		var nc *driver.ErrNotConfigured
+		if _, err := e.channelFor(&m); errors.As(err, &nc) {
+			return notConfigured(r.State, nc), true, nil
+		}
+	}
+	return outcome{}, false, nil
+}
+
+// planNow is the plan of the run at the start of its step. A core of an earlier release may have brought the run here
+// without one.
+func (e *Engine) planNow(ctx context.Context, r runRow) ([]changeRow, error) {
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, true)
+	if err != nil || len(rows) > 0 {
+		return rows, err
+	}
+	if rows, err = e.makePlan(ctx, r); err != nil {
+		return nil, err
+	}
+	if err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		if err := own(ctx, tx, r); err != nil {
+			return err
+		}
+		return writePlan(ctx, tx, r.ID, r.Env.Initiator.ID, rows)
+	}); err != nil {
+		return nil, err
+	}
+	return readPlan(ctx, e.pool, r.ID, r.Scn, true)
+}
+
+// goOnList is where the run goes after its steps have come to now. before is what the transaction writes first.
+func (e *Engine) goOnList(r runRow, rows []changeRow, now []PlanStep, before func(context.Context, pgx.Tx) error) outcome {
+	next, status, errText := afterPlan(r.Scn, now)
+	return outcome{next: next, status: status, errText: errText, apply: func(ctx context.Context, tx pgx.Tx) error {
+		if before != nil {
+			if err := before(ctx, tx); err != nil {
+				return err
+			}
+		}
+		return savePlan(ctx, tx, rows, now)
+	}}
+}
+
+// afterPlan settles the steps and says which state comes next. The steps of a question that is not open yet stay
+// planned: they wait once there is something to answer.
+func afterPlan(scn Scenario, now []PlanStep) (next State, status, errText string) {
+	switch move, _ := Next(now, false); move {
+	case MoveSend:
+		return Executing, "", ""
+	case MoveAsk:
+		for i := range now {
+			if now[i].State == StepWaiting {
+				now[i].State = StepPlanned
+			}
+		}
+		return Approving, "", ""
+	case MoveWait:
+		return Approving, "", ""
+	}
+	end := EndOf(now, NotStopped)
+	next = Responding
+	if end.Silent {
+		next = Recording
+	}
+	if end.Status != StatusOK {
+		status, errText = end.Status, strings.Join(missing(scn, now), "; ")
+	}
+	return next, status, errText
+}
+
+// missing says of every step that was to be done and is not what became of it, a line each.
+func missing(scn Scenario, steps []PlanStep) []string {
+	var out []string
+	for _, s := range steps {
+		if s.missed() {
+			out = append(out, scn.step(s.ID).name()+": "+s.words(scn))
+		}
+	}
+	return out
+}
+
+// words is why a step was not done.
+func (s PlanStep) words(scn Scenario) string {
+	about := func(what string) string { return fmt.Sprintf(what, scn.step(s.Detail).name()) }
+	switch s.State {
+	case StepRefused:
+		if s.Detail != "" {
+			return s.Detail
+		}
+		return "not done"
+	case StepUnknown:
+		return "the outcome is unknown, it may have been done: check by hand before repeating"
+	case StepRejected:
+		return "not agreed to"
+	case StepDeclined:
+		switch s.Reason {
+		case WhyNeeds:
+			return about("left out with %q")
+		case WhyImportant:
+			return about("left out with %q, an important step")
+		}
+		return "left out by a person"
+	case StepSkipped:
+		if s.Reason == WhyNeeds {
+			return about("not done, for %q is not")
+		}
+		return "not needed this time"
+	case StepNotRun:
+		switch s.Reason {
+		case WhyImportant:
+			return about("not done, for %q is not, and it is important")
+		case WhyShadow:
+			return "not done in shadow"
+		}
+		return "not done, the run ended before it"
+	}
+	return string(s.State)
+}
+
+// executeList sends the next step of the plan and nothing more: between two steps the run may go to another core.
+func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	rows, err := e.planNow(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
+	now := planOf(rows)
+	move, i := Next(now, false)
+	if move != MoveSend {
+		return e.goOnList(r, rows, planOf(rows), nil), nil
+	}
+	out, err := e.execute(ctx, r.only(r.Scn.step(now[i].ID), rows[i].Draft), w)
+	if err != nil {
+		var snooze *river.JobSnoozeError
+		if errors.Is(err, errTaken) || driver.HandingOver(ctx) || errors.As(err, &snooze) || !e.gaveUp(r, err, now[i+1:]) {
+			return outcome{}, err
+		}
+		// what was marked and not taken back may have gone
+		var called bool
+		if qerr := e.pool.QueryRow(ctx, `SELECT called_at IS NOT NULL FROM drafts WHERE id = $1`, rows[i].Draft).Scan(&called); qerr != nil {
+			return outcome{}, err
+		}
+		out = outcome{next: Recording, status: StatusFailed, errText: err.Error()}
+		if called {
+			out = unknownOutcome(err.Error())
+		}
+	}
+	if out.status == StatusFailed && !out.unknown {
+		// refused, for the agent was stopped at that very moment: then its turn did not come
+		if off, stopped, err := e.suspended(ctx, r, " before the action", true); err != nil || stopped {
+			return off, err
+		}
+	}
+	switch {
+	case out.status == StatusSuspended:
+		return out, nil // the agent was stopped: the record says of every step that its turn did not come
+	case out.status == "":
+		now[i].State = StepDone
+	case out.unknown:
+		now[i].State = StepUnknown
+	default:
+		now[i].State, now[i].Detail = StepRefused, e.mask.In(ctx).String(strings.TrimPrefix(out.errText, "not done: "))
+	}
+	return e.goOnList(r, rows, now, out.apply), nil
+}
+
+// gaveUp says whether a step that could not be sent is tried no more: while others wait behind it the core does not
+// keep them for long. A database that is away is not the fault of the step.
+func (e *Engine) gaveUp(r runRow, err error, behind []PlanStep) bool {
+	if r.JobAttempt >= stepMaxAttempts {
+		return true
+	}
+	return r.JobAttempt >= notSentTries && errors.Is(err, driver.ErrNotSent) && !outage.Down(err) && slices.ContainsFunc(behind, PlanStep.open)
+}
+
+// approveList asks one question about the rest of the plan.
+func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
+	if out, off, err := e.suspended(ctx, r, " before approval", true); err != nil || off {
+		return out, err
+	}
+	var wait, draft uuid.UUID
+	var fp string
+	var deadline time.Time
+	var told bool
+	err := e.pool.QueryRow(ctx, `SELECT id, draft_id, coalesce(fingerprint, ''), deadline, asked_at IS NOT NULL FROM waits WHERE run_id = $1 AND state = 'open'`, r.ID).
+		Scan(&wait, &draft, &fp, &deadline, &told)
+	if told {
+		return outcome{stay: true}, nil // an earlier attempt asked and was lost after it
+	}
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+		return outcome{}, err
+	}
+	rows, perr := e.planNow(ctx, r)
+	if perr != nil {
+		return outcome{}, perr
+	}
+	if errors.Is(err, pgx.ErrNoRows) {
+		now := planOf(rows)
+		if move, _ := Next(now, false); move != MoveAsk {
+			return e.goOnList(r, rows, planOf(rows), nil), nil
+		}
+		if out, no, err := e.cannotAsk(ctx, r, rows); err != nil {
+			return outcome{}, err
+		} else if no {
+			// some steps may be done already: the ones nobody can be asked about are not, and the run ends by its count
+			for i := range now {
+				if now[i].State == StepWaiting {
+					now[i].State, now[i].Detail = StepRefused, out.errText
+				}
+			}
+			return e.goOnList(r, rows, now, nil), nil
+		}
+		if wait, draft, fp, deadline, err = e.openQuestion(ctx, r, rows, now); err != nil {
+			return outcome{}, err
+		}
+	}
+	if err := own(ctx, e.pool, r); err != nil {
+		return outcome{}, err
+	}
+	if told, err := e.tellOwner(ctx, r, draft); err != nil {
+		return outcome{}, err
+	} else if told || r.quiet() {
+		return e.asked(ctx, wait), nil
+	}
+	action, err := e.restAction(ctx, r.Scn, wait)
+	if err != nil {
+		return outcome{}, err
+	}
+	if _, err := e.askApproval(ctx, driver.ApprovalRequest{
+		Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
+			Target: r.target(), Text: e.answer(r).Text},
+		WaitID: wait.String(), DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline,
+	}); err != nil {
+		return outcome{}, err
+	}
+	return e.asked(ctx, wait), nil
+}
+
+// openQuestion writes the question about the waiting steps of now.
+func (e *Engine) openQuestion(ctx context.Context, r runRow, rows []changeRow, now []PlanStep) (wait, draft uuid.UUID, fp string, deadline time.Time, err error) {
+	var rest []changeRow
+	for i, s := range now {
+		if s.State == StepWaiting {
+			rest = append(rest, rows[i])
+		}
+	}
+	// whoever reads a question by its draft learns from it who may answer: one that goes by the key of the owner says it
+	// for all of them
+	draft = rest[0].Draft
+	if i := slices.IndexFunc(rest, func(c changeRow) bool { return c.Access != nil }); i >= 0 {
+		draft = rest[i].Draft
+	}
+	if fp, err = restFingerprint(rest); err != nil {
+		return
+	}
+	var set Approval
+	if q := r.Scn.Asking(); q != nil {
+		set = *q
+	}
+	if set.Timeout == 0 {
+		set.Timeout = Duration(defaultApprovalTimeout)
+	}
+	if set.OnTimeout == "" {
+		set.OnTimeout = "cancel"
+	}
+	wait, deadline = uuid.New(), e.now().Add(time.Duration(set.Timeout))
+	err = pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+		// people may have answered another core meanwhile: a second wait would stay for ever
+		if err := own(ctx, tx, r); err != nil {
+			return err
+		}
+		if err := savePlan(ctx, tx, rows, now); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state, fingerprint) VALUES ($1, $2, 'approval', $3, $4, $5, 'open', $6)`,
+			wait, r.ID, draft, deadline, set.OnTimeout, fp); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE drafts SET wait_id = $2 WHERE run_id = $1 AND state = 'waiting'`, r.ID, wait); err != nil {
+			return err
+		}
+		if r.Env.Conversation != nil {
+			// the draft is the agent's turn: the next message is read against it
+			if err := saveAgentMessage(ctx, tx, r, answerText(e.answer(r).Text, r.Output)); err != nil {
+				return err
+			}
+		}
+		if err := e.emitWait(ctx, tx, r, wait); err != nil {
+			return err
+		}
+		if _, err := e.client.InsertTx(ctx, tx, deadlineArgs{WaitID: wait.String(), Org: r.Org}, &river.InsertOpts{ScheduledAt: deadline}); err != nil {
+			return err
+		}
+		if !r.Env.Talk {
+			return nil
+		}
+		to, _ := streamOf(r.Env)
+		_, err := to.append(ctx, tx, "wait.opened", WaitView{ID: wait.String(), RunID: r.ID.String(), Action: json.RawMessage(`null`), Fingerprint: fp, Deadline: deadline,
+			Initiator: r.Env.Initiator.ID, Distinct: set.DistinctApprover, Steps: stepViews(r.Scn, rows, now)})
+		return err
+	})
+	return
+}
+
+// restFingerprint is what a person agrees to: the steps of the question in their order, how they hang together, and what
+// was decided about each.
+func restFingerprint(rest []changeRow) (string, error) {
+	type part struct {
+		ID, Function, Fingerprint string
+		Important                 bool
+		Needs                     []string
+		Bound                     any
+	}
+	parts := make([]part, len(rest))
+	for i, c := range rest {
+		parts[i] = part{c.ID, c.Function, c.Fingerprint, c.Important, c.Needs, c.Bound}
+	}
+	b, err := json.Marshal(parts)
+	if err != nil {
+		return "", err
+	}
+	return Fingerprint(b)
+}
+
+// StepView is a step of a plan as people see it.
+type StepView struct {
+	ID        string          `json:"id"`
+	Title     string          `json:"title"`
+	Function  string          `json:"function"`
+	Args      json.RawMessage `json:"args"`
+	Important bool            `json:"important"`
+	Needs     []string        `json:"needs,omitempty"`
+	State     StepState       `json:"state"`
+	Reason    string          `json:"reason,omitempty"`
+	Detail    string          `json:"detail,omitempty"`
+	// Change is what a change by the connection of the owner does.
+	Change any `json:"change,omitempty"`
+}
+
+func stepViews(scn Scenario, rows []changeRow, now []PlanStep) []StepView {
+	out := make([]StepView, len(rows))
+	for i, c := range rows {
+		s := now[i]
+		args := c.Action
+		if len(args) == 0 {
+			args = json.RawMessage(`null`)
+		}
+		out[i] = StepView{ID: s.ID, Title: scn.step(s.ID).name(), Function: c.Function, Args: args, Important: s.Important, Needs: s.Needs,
+			State: s.State, Reason: s.Reason, Detail: s.Detail, Change: c.Bound}
+	}
+	return out
+}
+
+// restAction is the question as a channel shows it: every waiting step with exactly what it would send.
+func (e *Engine) restAction(ctx context.Context, scn Scenario, wait uuid.UUID) (json.RawMessage, error) {
+	rows, err := e.pool.Query(ctx, `SELECT step, function, action FROM drafts WHERE wait_id = $1 AND state = 'waiting' ORDER BY idx`, wait)
+	if err != nil {
+		return nil, err
+	}
+	type part struct {
+		Title    string          `json:"title"`
+		Function string          `json:"function"`
+		Args     json.RawMessage `json:"args"`
+	}
+	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p part, err error) {
+		err = row.Scan(&p.Title, &p.Function, &p.Args)
+		p.Title = scn.step(p.Title).name()
+		return p, err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return json.Marshal(parts)
+}
+
+// restTitle names the waiting steps in one line.
+func (e *Engine) restTitle(ctx context.Context, scn Scenario, runID uuid.UUID) (string, error) {
+	rows, err := e.pool.Query(ctx, `SELECT step FROM drafts WHERE run_id = $1 AND state = 'waiting' ORDER BY idx`, runID)
+	if err != nil {
+		return "", err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	for i, id := range ids {
+		ids[i] = plain(scn.step(id).name())
+	}
+	return strings.Join(ids, ", "), err
+}
+
+// answerRest writes a yes to the ticked steps of a question, nil – to all of them, in the transaction that closes it.
+func answerRest(ctx context.Context, tx pgx.Tx, runID uuid.UUID, ticked []string, by, kind string, account *uuid.UUID, platform bool) error {
+	rows, err := readPlan(ctx, tx, runID, Scenario{}, false)
+	if err != nil {
+		return err
+	}
+	steps := planOf(rows)
+	if ticked == nil {
+		for _, s := range steps {
+			if s.State == StepWaiting {
+				ticked = append(ticked, s.ID)
+			}
+		}
+	}
+	now, ok := Agree(steps, ticked)
+	if !ok {
+		return ErrStepsChanged
+	}
+	if err := savePlan(ctx, tx, rows, now); err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE drafts SET approved_by = $3, approved_kind = $4, approved_account = $5, approved_platform = $6 WHERE run_id = $1 AND step = ANY($2)`,
+		runID, ticked, by, kind, account, platform)
+	return err
+}
+
+// rejectRest says no to every waiting step of a run; a run without a plan has none.
+func rejectRest(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
+	_, err := tx.Exec(ctx, `UPDATE drafts SET state = $2, reason = '', detail = '' WHERE run_id = $1 AND state = 'waiting'`, runID, string(StepRejected))
+	return err
+}
+
+// PreviewAnswer says what becomes of every step of an open question when only the ticked ones are agreed to.
+func (e *Engine) PreviewAnswer(ctx context.Context, waitID string, ticked []string) ([]StepView, error) {
+	ctx, err := e.inWaitOrg(ctx, waitID)
+	if err != nil {
+		return nil, err
+	}
+	var runID uuid.UUID
+	var raw []byte
+	err = e.pool.QueryRow(ctx, `SELECT w.run_id, v.package -> 'scenarios' -> r.scenario FROM waits w JOIN runs r ON r.id = w.run_id JOIN agent_versions v ON v.id = r.agent_version_id
+		WHERE w.id = $1 AND w.state = 'open' AND w.fingerprint IS NOT NULL`, waitID).Scan(&runID, &raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, ErrWaitClosed
+	}
+	if err != nil {
+		return nil, err
+	}
+	var scn Scenario
+	if err := json.Unmarshal(raw, &scn); err != nil {
+		return nil, err
+	}
+	rows, err := readPlan(ctx, e.pool, runID, scn, false)
+	if err != nil {
+		return nil, err
+	}
+	return stepViews(scn, rows, Preview(planOf(rows), ticked)), nil
+}
+
+// refuseWaiting ends the steps of open questions that cannot go any more: their key, their system or their function is
+// gone. The others are still asked about; a question without steps is closed and the run goes on. It returns how many
+// questions it closed.
+func (e *Engine) refuseWaiting(ctx context.Context, steps map[string][]uuid.UUID, by, why string) (int, error) {
+	n := 0
+	for wait, drafts := range steps {
+		closed := false
+		err := pgx.BeginFunc(ctx, e.pool, func(tx pgx.Tx) error {
+			closed = false
+			var runID uuid.UUID
+			var raw []byte
+			err := tx.QueryRow(ctx, `SELECT w.run_id, v.package -> 'scenarios' -> r.scenario FROM waits w JOIN runs r ON r.id = w.run_id
+				JOIN agent_versions v ON v.id = r.agent_version_id WHERE w.id = $1 AND w.state = 'open' FOR UPDATE OF w`, wait).Scan(&runID, &raw)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil // answered meanwhile: the step is refused before it is sent
+			}
+			if err != nil {
+				return err
+			}
+			var scn Scenario
+			if err := json.Unmarshal(raw, &scn); err != nil {
+				return err
+			}
+			rows, err := readPlan(ctx, tx, runID, scn, false)
+			if err != nil {
+				return err
+			}
+			now := planOf(rows)
+			for i := range now {
+				if now[i].State == StepWaiting && slices.Contains(drafts, rows[i].Draft) {
+					now[i].State, now[i].Detail = StepRefused, why
+				}
+			}
+			next, status, errText := afterPlan(scn, now)
+			if err := savePlan(ctx, tx, rows, now); err != nil || next == Approving {
+				return err
+			}
+			if err := closeWait(ctx, tx, wait, by); err != nil {
+				return err
+			}
+			closed = true
+			return e.transition(ctx, tx, runID, Approving, next, status, errText, e.now(), 1)
+		})
+		if errors.Is(err, errStale) {
+			continue
+		}
+		if err != nil {
+			return n, err
+		}
+		if closed {
+			n++
+		}
+	}
+	return n, nil
+}
+
+// endOfList is how a run with a plan ends, whatever brought it to its record: a step cut on its way is unknown, one whose
+// turn did not come is not run. ok is false for a run that ended before it had a plan.
+func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice bool, write func(context.Context, pgx.Tx) error, ok bool, err error) {
+	if !r.Scn.listed() {
+		return end, false, nil, false, nil
+	}
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, true)
+	if err != nil || len(rows) == 0 {
+		return end, false, nil, false, err
+	}
+	now := planOf(rows)
+	cut := slices.ContainsFunc(now, PlanStep.open)
+	Next(now, true)
+	stop := NotStopped
+	switch {
+	case r.Stopped:
+		stop = StoppedByUser
+	case r.Status == StatusSuspended:
+		stop = StoppedAgent
+	}
+	end = EndOf(now, stop)
+	if r.Status == StatusFailed && !cut {
+		end.Status = StatusFailed // every step has ended, and the answer did not reach people
+	}
+	// an answer tells people of the steps itself; a run that never answered needs the notice
+	notice = end.Status == StatusFailed || end.Status == StatusPartial && cut
+	return end, notice, func(ctx context.Context, tx pgx.Tx) error {
+		if err := savePlan(ctx, tx, rows, now); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE runs SET changes_total = $2, changes_done = $3 WHERE id = $1`, r.ID, end.Total, end.Done)
+		return err
+	}, true, nil
+}
+
+// listMessage is the answer of a run with a plan: what the agent says and what became of the steps, when people were
+// asked or something is not done.
+func (e *Engine) listMessage(ctx context.Context, r runRow) (driver.Message, []string, error) {
+	m, parts := e.answerParts(r)
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, false)
+	if err != nil {
+		return m, nil, err
+	}
+	now := planOf(rows)
+	var asked bool
+	if err := e.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM waits WHERE run_id = $1)`, r.ID).Scan(&asked); err != nil {
+		return m, nil, err
+	}
+	end := EndOf(now, NotStopped)
+	tail := ""
+	if asked || end.Status != StatusOK {
+		tail = fmt.Sprintf("**%s**: done %d of %d.", r.Agent, end.Done, end.Total)
+		for _, s := range now {
+			if s.missed() || s.State == StepDeclined {
+				tail += "\n- " + scnWords(r.Scn, s)
+			}
+		}
+	}
+	switch {
+	case tail == "":
+	case asked:
+		m.Text, parts = tail, nil // the answer was shown with the question
+	default:
+		m.Text = answerText(m.Text, r.Output) + "\n\n" + tail
+		if len(parts) > 0 {
+			parts = append(slices.Clone(parts[:len(parts)-1]), parts[len(parts)-1]+"\n\n"+tail)
+		}
+	}
+	return m, parts, nil
+}
+
+func scnWords(scn Scenario, s PlanStep) string {
+	return escapeMentions(scn.step(s.ID).name() + ": " + s.words(scn))
+}
+
+// listParts are the changes of a run as calls in its answer in a talk.
+func (e *Engine) listParts(ctx context.Context, r runRow) ([]Part, error) {
+	rows, err := e.pool.Query(ctx, `SELECT id::text, function, action, coalesce(result, 'null'::jsonb) FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL ORDER BY idx`, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(row pgx.CollectableRow) (Part, error) {
+		p := Part{Type: "tool-call", State: "output-available"}
+		var action, result json.RawMessage
+		err := row.Scan(&p.ID, &p.Tool, &action, &result)
+		p.ID = "action-" + p.ID
+		p.Input, _ = capJSON(action, partLimit)
+		p.Output, p.Truncated = capJSON(result, partLimit)
+		return p, err
+	})
+}

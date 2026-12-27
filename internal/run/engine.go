@@ -862,6 +862,8 @@ type Approver struct {
 	Groups []string
 	Token  string
 	Login  string
+	// Steps are the ticked steps of a question about several changes; nil – all of them, empty – none, which is a no.
+	Steps []string
 }
 
 // ResolveAsSystem answers a wait for a token of the core: the draft counts as approved by a system,
@@ -892,6 +894,7 @@ func (e *Engine) ResolveAsPerson(ctx context.Context, waitID string, a Approver,
 
 func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerprint string, approve, owner bool, kind string) error {
 	by, account := a.Name, a.Account
+	approve = approve && (a.Steps == nil || len(a.Steps) > 0)
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return err
@@ -900,18 +903,19 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 
 	var runID uuid.UUID
 	var agent, connection, draftFP, initiator, initiatorAccount string
-	var distinct, isOwner, system, holds bool
+	var distinct, isOwner, system, holds, list bool
 	// a person answers as a role on the object: the approvers of the scenario, an owner by default
 	err = tx.QueryRow(ctx, `
-		SELECT w.run_id, r.agent, r.connection, d.fingerprint, d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
-		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false),
-		       `+approverRole("$2")+`, d.access_id IS NOT NULL, `+mayAnswer("$2", "true")+`
+		SELECT w.run_id, r.agent, r.connection, coalesce(w.fingerprint, d.fingerprint), d.initiator, coalesce(r.envelope -> 'initiator' ->> 'account', ''),
+		       coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool,
+		                (v.package -> 'scenarios' -> r.scenario -> 'question' ->> 'distinct_approver')::bool, false),
+		       `+approverRole("$2")+`, d.access_id IS NOT NULL, `+mayAnswer("$2", "true")+`, w.fingerprint IS NOT NULL
 		FROM waits w
 		JOIN drafts d ON d.id = w.draft_id
 		JOIN runs r ON r.id = w.run_id
 		JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE w.id = $1 AND w.state = 'open'
-		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner, &system, &holds)
+		FOR UPDATE OF w`, waitID, nullAccount(account)).Scan(&runID, &agent, &connection, &draftFP, &initiator, &initiatorAccount, &distinct, &isOwner, &system, &holds, &list)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return ErrWaitClosed
 	}
@@ -979,7 +983,16 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		waitID, state, by); err != nil {
 		return err
 	}
-	if approve {
+	switch {
+	case list && approve:
+		if err := answerRest(ctx, tx, runID, a.Steps, by, kind, nullAccount(account), a.Platform); err != nil {
+			return err
+		}
+	case list:
+		if err := rejectRest(ctx, tx, runID); err != nil {
+			return err
+		}
+	case approve:
 		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3, approved_account = $4, approved_platform = $5
 			FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
 			waitID, by, kind, nullAccount(account), a.Platform); err != nil {
@@ -1051,65 +1064,49 @@ func (e *Engine) CancelWaits(ctx context.Context, agent, connection, by string) 
 // owner took back.
 func (e *Engine) CancelSystemWaits(ctx context.Context, agent, system, by string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
-		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
+		SELECT w.id::text, d.id, w.fingerprint IS NOT NULL FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON (d.id = w.draft_id AND w.fingerprint IS NULL OR d.wait_id = w.id)
 		WHERE w.state = 'open' AND r.agent = $1 AND d.access_id IS NOT NULL AND d.bound ->> 'system' = $2`, agent, system)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
-	return e.closeWaits(ctx, ids, by, "the owner took the connection to "+system+" back")
+	return e.closeChanges(ctx, rows, by, "the owner took the connection to "+system+" back")
 }
 
 // CancelConnectionWaits closes the open waits of the changes that would go by the connections: their key is another one
 // now, or gone.
 func (e *Engine) CancelConnectionWaits(ctx context.Context, connections []string, by string) (int, error) {
-	rows, err := e.pool.Query(ctx, `SELECT w.id::text FROM waits w JOIN drafts d ON d.id = w.draft_id WHERE w.state = 'open' AND d.access_id = ANY($1::uuid[])`, connections)
+	rows, err := e.pool.Query(ctx, `SELECT w.id::text, d.id, w.fingerprint IS NOT NULL FROM waits w JOIN drafts d ON (d.id = w.draft_id AND w.fingerprint IS NULL OR d.wait_id = w.id) WHERE w.state = 'open' AND d.access_id = ANY($1::uuid[])`, connections)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
-	return e.closeWaits(ctx, ids, by, "the key of the connection was changed or taken away")
+	return e.closeChanges(ctx, rows, by, "the key of the connection was changed or taken away")
 }
 
 // CancelFunctionWaits closes the open waits of the changes that would go by functions of a system that are off now: for the
 // agents of owner, or of everybody in the organization of ctx when it is uuid.Nil.
 func (e *Engine) CancelFunctionWaits(ctx context.Context, owner uuid.UUID, system string, functions []string, by string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
-		SELECT w.id::text FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN system_connections c ON c.id = d.access_id
+		SELECT w.id::text, d.id, w.fingerprint IS NOT NULL FROM waits w JOIN drafts d ON (d.id = w.draft_id AND w.fingerprint IS NULL OR d.wait_id = w.id) JOIN system_connections c ON c.id = d.access_id
 		WHERE w.state = 'open' AND c.org_id = charter_org() AND ($1 = '00000000-0000-0000-0000-000000000000'::uuid OR c.owner_account = $1)
 			AND c.system = $2 AND d.bound ->> 'function' = ANY($3)`, owner, system, functions)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
-	return e.closeWaits(ctx, ids, by, "the function was switched off")
+	return e.closeChanges(ctx, rows, by, "the function was switched off")
 }
 
 // CancelLeaverWaits closes the open waits of the changes the agents of owner would make with keys that were erased when
 // owner was removed from the organization of ctx.
 func (e *Engine) CancelLeaverWaits(ctx context.Context, owner uuid.UUID, by string) (int, error) {
 	rows, err := e.pool.Query(ctx, `
-		SELECT w.id::text FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id
+		SELECT w.id::text, d.id, w.fingerprint IS NOT NULL FROM waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON (d.id = w.draft_id AND w.fingerprint IS NULL OR d.wait_id = w.id)
 			JOIN system_connections c ON c.org_id = r.org_id AND c.agent = r.agent AND c.system = d.bound ->> 'system'
 		WHERE w.state = 'open' AND d.access_id IS NOT NULL AND r.org_id = charter_org()
 			AND c.owner_account = $1 AND c.object_id IS NULL AND c.check_reason = $2`, owner, integration.OwnerLeft)
 	if err != nil {
 		return 0, err
 	}
-	ids, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, err
-	}
-	return e.closeWaits(ctx, ids, by, "the owner of the agent was removed from the organization")
+	return e.closeChanges(ctx, rows, by, "the owner of the agent was removed from the organization")
 }
 
 // cancelWaits is CancelWaits for a set of agents in one query, nil – for the organization of ctx whole; why is the reason in the journal.
@@ -1125,6 +1122,32 @@ func (e *Engine) cancelWaits(ctx context.Context, agents []string, connection, b
 		return 0, err
 	}
 	return e.closeWaits(ctx, ids, by, why)
+}
+
+// closeChanges ends what waits for people and cannot go any more, by rows of a question, a draft of it and whether it is
+// about several changes: such a question loses only its steps, any other is closed.
+func (e *Engine) closeChanges(ctx context.Context, rows pgx.Rows, by, why string) (int, error) {
+	var single []string
+	steps := map[string][]uuid.UUID{}
+	var wait string
+	var draft uuid.UUID
+	var list bool
+	if _, err := pgx.ForEachRow(rows, []any{&wait, &draft, &list}, func() error {
+		if list {
+			steps[wait] = append(steps[wait], draft)
+		} else {
+			single = append(single, wait)
+		}
+		return nil
+	}); err != nil {
+		return 0, err
+	}
+	n, err := e.closeWaits(ctx, single, by, why)
+	if err != nil {
+		return n, err
+	}
+	m, err := e.refuseWaiting(ctx, steps, by, why)
+	return n + m, err
 }
 
 func (e *Engine) closeWaits(ctx context.Context, ids []string, by, why string) (int, error) {
