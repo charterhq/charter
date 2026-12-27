@@ -1563,6 +1563,7 @@ export const en = {
         "object.prepare_stop": "Preparation stopped",
         "object.answer": "Questions answered",
         "run.cancel": "Run stopped",
+        "wait.answer": "Question of an agent answered",
         "journal.body": "Step body read",
         "journal.context": "Call context read",
         "scripts.eval": "Script in an eval",

@@ -356,7 +356,11 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
-		eng, err := run.New(pool, drv, run.Config{ID: id, ModelWindows: windows, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
+		maxChanges, err := config.RunChanges(run.DefaultMaxChanges, run.MaxChangesLimit)
+		if err != nil {
+			return err
+		}
+		eng, err := run.New(pool, drv, run.Config{ID: id, ModelWindows: windows, MaxChanges: maxChanges, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
 			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
 		if err != nil {

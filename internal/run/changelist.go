@@ -13,6 +13,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/riverqueue/river"
 
+	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/outage"
 )
@@ -274,8 +275,16 @@ func (s PlanStep) words(scn Scenario) string {
 	return string(s.State)
 }
 
+// stoppedList ends a run a person stopped between two changes; the record says of the steps left that they were not made.
+func stoppedList(r runRow) outcome {
+	return outcome{next: Recording, status: StatusCancelled, errText: fmt.Sprintf("cancelled by %s: %s", r.StoppedBy, r.StoppedReason)}
+}
+
 // executeList sends the next step of the plan and nothing more: between two steps the run may go to another core.
 func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	if r.Stopped {
+		return stoppedList(r), nil
+	}
 	rows, err := e.planNow(ctx, r)
 	if err != nil {
 		return outcome{}, err
@@ -285,7 +294,15 @@ func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outc
 	if move != MoveSend {
 		return e.goOnList(r, rows, planOf(rows), nil), nil
 	}
-	out, err := e.execute(ctx, r.only(r.Scn.step(now[i].ID), rows[i].Draft), w)
+	var out outcome
+	if sent := countCalled(rows); sent >= e.maxChanges {
+		out = outcome{status: StatusFailed, errText: fmt.Sprintf("a run makes at most %d changes in this installation", e.maxChanges)}
+	} else {
+		out, err = e.execute(ctx, r.only(r.Scn.step(now[i].ID), rows[i].Draft), w)
+	}
+	if errors.Is(err, errRunStopped) {
+		return outcome{}, err // the next attempt reads who stopped it
+	}
 	if err != nil {
 		var snooze *river.JobSnoozeError
 		if errors.Is(err, errTaken) || driver.HandingOver(ctx) || errors.As(err, &snooze) || !e.gaveUp(r, err, now[i+1:]) {
@@ -303,8 +320,13 @@ func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outc
 	}
 	if out.status == StatusFailed && !out.unknown {
 		// refused, for the agent was stopped at that very moment: then its turn did not come
-		if off, stopped, err := e.suspended(ctx, r, " before the action", true); err != nil || stopped {
+		if off, held, err := e.suspended(ctx, r, " before the action", true); err != nil || held {
 			return off, err
+		}
+		if stopped, err := stoppedNow(ctx, e.pool, r.ID); err != nil {
+			return outcome{}, err
+		} else if stopped && strings.Contains(out.errText, errRunStopped.Error()) {
+			return outcome{}, errRunStopped
 		}
 	}
 	switch {
@@ -320,6 +342,15 @@ func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outc
 	return e.goOnList(r, rows, now, out.apply), nil
 }
 
+func countCalled(rows []changeRow) (n int) {
+	for _, c := range rows {
+		if c.Called {
+			n++
+		}
+	}
+	return n
+}
+
 // gaveUp says whether a step that could not be sent is tried no more: while others wait behind it the core does not
 // keep them for long. A database that is away is not the fault of the step.
 func (e *Engine) gaveUp(r runRow, err error, behind []PlanStep) bool {
@@ -331,6 +362,9 @@ func (e *Engine) gaveUp(r runRow, err error, behind []PlanStep) bool {
 
 // approveList asks one question about the rest of the plan.
 func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
+	if r.Stopped {
+		return stoppedList(r), nil
+	}
 	if out, off, err := e.suspended(ctx, r, " before approval", true); err != nil || off {
 		return out, err
 	}
@@ -424,6 +458,11 @@ func (e *Engine) openQuestion(ctx context.Context, r runRow, rows []changeRow, n
 		// people may have answered another core meanwhile: a second wait would stay for ever
 		if err := own(ctx, tx, r); err != nil {
 			return err
+		}
+		if stopped, err := stoppedNow(ctx, tx, r.ID); err != nil {
+			return err
+		} else if stopped {
+			return errRunStopped // it came with the last change before the question
 		}
 		if err := savePlan(ctx, tx, rows, now); err != nil {
 			return err
@@ -574,6 +613,16 @@ func rejectRest(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
 	return err
 }
 
+// auditAnswer writes who answered a question and what they said of each step.
+func auditAnswer(ctx context.Context, tx pgx.Tx, who audit.Actor, waitID string, runID uuid.UUID, answer string) error {
+	var agreed, left []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(step ORDER BY idx) FILTER (WHERE state = 'planned'), '{}'), coalesce(array_agg(step ORDER BY idx) FILTER (WHERE state <> 'planned'), '{}')
+		FROM drafts WHERE wait_id = $1`, waitID).Scan(&agreed, &left); err != nil {
+		return err
+	}
+	return writeAudit(ctx, tx, who, audit.WaitAnswer, waitID, map[string]any{"run": runID.String(), "answer": answer, "steps": agreed, "declined": left})
+}
+
 // PreviewAnswer says what becomes of every step of an open question when only the ticked ones are agreed to.
 func (e *Engine) PreviewAnswer(ctx context.Context, waitID string, ticked []string) ([]StepView, error) {
 	ctx, err := e.inWaitOrg(ctx, waitID)
@@ -672,7 +721,7 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice b
 	Next(now, true)
 	stop := NotStopped
 	switch {
-	case r.Stopped:
+	case r.Stopped && cut: // a stop that came with the last change stopped nothing
 		stop = StoppedByUser
 	case r.Status == StatusSuspended:
 		stop = StoppedAgent
@@ -687,8 +736,19 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice b
 		if err := savePlan(ctx, tx, rows, now); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `UPDATE runs SET changes_total = $2, changes_done = $3 WHERE id = $1`, r.ID, end.Total, end.Done)
-		return err
+		if _, err := tx.Exec(ctx, `UPDATE runs SET changes_total = $2, changes_done = $3 WHERE id = $1`, r.ID, end.Total, end.Done); err != nil {
+			return err
+		}
+		if stop != StoppedByUser {
+			return nil
+		}
+		// stopped before any change left: the same event may start again
+		for _, q := range []string{`DELETE FROM idempotency WHERE run_id = $1`, `DELETE FROM deliveries WHERE run_id = $1`} {
+			if _, err := tx.Exec(ctx, q+` AND NOT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)`, r.ID); err != nil {
+				return err
+			}
+		}
+		return nil
 	}, true, nil
 }
 

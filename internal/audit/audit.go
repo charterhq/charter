@@ -143,6 +143,8 @@ const (
 	// ObjectAnswer: a person answered questions of a preparation; which ones, never what was said.
 	ObjectAnswer Action = "object.answer"
 	RunCancel    Action = "run.cancel"
+	// WaitAnswer is an answer to a question about the changes of a run: what was agreed to and what was left out.
+	WaitAnswer Action = "wait.answer"
 	// DraftOpen and DraftRebase are of the draft of a published agent: opened, moved to a newer version.
 	DraftOpen   Action = "draft.open"
 	DraftRebase Action = "draft.rebase"
@@ -168,7 +170,7 @@ var Actions = []Action{
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
 	ChannelConfirm, OrganizationSettings,
 	WebhookKeySet, WebhookKeyRevoke, WebhookBody, WebhookReplay, WebhookClear,
-	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, ObjectPrepare, ObjectPrepareStop, ObjectAnswer, RunCancel,
+	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, ObjectPrepare, ObjectPrepareStop, ObjectAnswer, RunCancel, WaitAnswer,
 	DraftOpen, DraftRebase,
 	ConversationRead, JournalBody, JournalContext, ScriptsEval, EvalRun,
 }

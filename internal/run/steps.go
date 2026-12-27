@@ -1305,6 +1305,9 @@ func (e *Engine) execute(ctx context.Context, r runRow, w *stepWriter) (outcome,
 		if err := own(ctx, tx, r); err != nil {
 			return err
 		}
+		if err := stillGoing(ctx, tx, r); err != nil {
+			return err
+		}
 		if !hasDraft {
 			if _, err := tx.Exec(ctx, `INSERT INTO drafts (id, run_id, action, fingerprint, initiator) VALUES ($1, $2, $3, $4, $5)
 				ON CONFLICT (id) DO NOTHING`, d.ID, r.ID, []byte(e.mask.In(ctx).JSON(d.Action)), d.Fingerprint, r.Env.Initiator.ID); err != nil {

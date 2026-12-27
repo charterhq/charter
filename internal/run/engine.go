@@ -88,7 +88,16 @@ type Config struct {
 	Metrics *metrics.Metrics
 	// ID names this core in the queue; "" – River makes one.
 	ID string
+	// MaxChanges is how many changes a run makes at most (DefaultMaxChanges).
+	MaxChanges int
 }
+
+// DefaultMaxChanges is how many changes a run makes at most, MaxChangesLimit the most an installation may set
+// (CHARTER_RUN_CHANGES_MAX).
+const (
+	DefaultMaxChanges = 50
+	MaxChangesLimit   = 500
+)
 
 // DefaultWorkers is how many steps run at once by default, MaxWorkers the most an installation may set
 // (CHARTER_WORKERS).
@@ -149,6 +158,7 @@ type Engine struct {
 	stepWriteHook func(context.Context) error
 	callCloseHook func()
 	pauseHook     func(state, point string)
+	maxChanges    int
 	metrics       *metrics.Metrics
 }
 
@@ -209,6 +219,9 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	if cfg.RetentionBudget == 0 {
 		cfg.RetentionBudget = defaultRetainTime
 	}
+	if cfg.MaxChanges == 0 {
+		cfg.MaxChanges = DefaultMaxChanges
+	}
 	if cfg.MaxBody == 0 {
 		cfg.MaxBody = 262144
 	}
@@ -217,7 +230,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	}
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
-		metrics: cfg.Metrics, rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays,
+		metrics: cfg.Metrics, rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays, maxChanges: cfg.MaxChanges,
 		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, windows: cfg.ModelWindows, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes
@@ -996,6 +1009,15 @@ func (e *Engine) resolve(ctx context.Context, waitID string, a Approver, fingerp
 		if _, err := tx.Exec(ctx, `UPDATE drafts d SET approved_by = $2, approved_kind = $3, approved_account = $4, approved_platform = $5
 			FROM waits w WHERE w.id = $1 AND d.id = w.draft_id`,
 			waitID, by, kind, nullAccount(account), a.Platform); err != nil {
+			return err
+		}
+	}
+	if list {
+		answer := "no"
+		if approve {
+			answer = "yes"
+		}
+		if err := auditAnswer(ctx, tx, audit.Actor{Name: by, Account: account}, waitID, runID, answer); err != nil {
 			return err
 		}
 	}

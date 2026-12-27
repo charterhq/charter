@@ -331,6 +331,9 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 		if err := own(ctx, tx, r); err != nil {
 			return err
 		}
+		if err := stillGoing(ctx, tx, r); err != nil {
+			return changed(err.Error())
+		}
 		tag, err := tx.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE id = $1 AND called_at IS NULL`, d.ID)
 		if err != nil {
 			return err

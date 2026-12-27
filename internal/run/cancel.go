@@ -36,6 +36,8 @@ type CancelResult struct {
 	By       string `json:"by"`
 	Reason   string `json:"reason"`
 	Already  bool   `json:"already"`
+	// Stopping: a change is on its way and ends, the ones after it are not made.
+	Stopping bool `json:"stopping,omitempty"`
 	// FinishedStatus is the status of a finished run when Cancel returns ErrRunFinished.
 	FinishedStatus string `json:"-"`
 	// State is the state of a run that acts when Cancel returns ErrRunActing.
@@ -116,6 +118,15 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, who audit.Actor, 
 	case state == Done:
 		res.FinishedStatus = status
 		return res, ErrRunFinished
+	case state == Executing:
+		if ok, err := e.stopBetween(ctx, tx, id, cancelled{state: state, agent: agent, scenario: scenario, idem: idem}, who, reason); err != nil {
+			return res, err
+		} else if ok {
+			res.By, res.Reason, res.StateWas, res.Stopping = by, reason, string(state), true
+			return res, tx.Commit(ctx)
+		}
+		res.State = string(state)
+		return res, ErrRunActing
 	case !cancellable[state]:
 		res.State = string(state)
 		return res, ErrRunActing
@@ -196,6 +207,56 @@ func (e *Engine) cancelRun(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cance
 	}
 	if err := writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(r.state)}); err != nil {
 		return err
+	}
+	return nil
+}
+
+// stopBetween stops a run that makes several changes between two of them: the one on its way ends, no other begins. A
+// change is marked in a transaction that holds the row of the step and looks for the stop (stoppedNow), so the stop
+// comes before the mark or after it. false – the run makes a single change.
+func (e *Engine) stopBetween(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cancelled, who audit.Actor, reason string) (bool, error) {
+	var seq int64
+	err := tx.QueryRow(ctx, `SELECT s.seq FROM run_steps s WHERE s.run_id = $1 AND s.kind = 'stage' AND s.state = $2 AND s.status = 'running'
+		AND EXISTS (SELECT 1 FROM drafts d WHERE d.run_id = s.run_id AND d.step IS NOT NULL) FOR UPDATE OF s`, id, string(Executing)).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		var listed, executing bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND step IS NOT NULL), (SELECT state = $2 FROM runs WHERE id = $1)`,
+			id, string(Executing)).Scan(&listed, &executing); err != nil {
+			return false, err
+		}
+		if listed || !executing {
+			return false, errStale // between two rows: look again
+		}
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventCancelled, RunID: &id, Agent: r.agent, Scenario: r.scenario,
+		Data: cancelData{By: who.Name, Reason: reason, State: string(r.state)}}); err != nil {
+		return false, err
+	}
+	return true, writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(r.state)})
+}
+
+// stoppedNow says whether a person has stopped the run, in a transaction that holds the row of its step (own).
+func stoppedNow(ctx context.Context, q Querier, id uuid.UUID) (yes bool, err error) {
+	err = q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM journal_events WHERE run_id = $1 AND kind = $2)`, id, eventCancelled).Scan(&yes)
+	return yes, err
+}
+
+// errRunStopped: a person stopped the run before its next change.
+var errRunStopped = errors.New("the run was stopped")
+
+// stillGoing is errRunStopped for a step of a list whose run was stopped; a single action is not stopped once it begins.
+func stillGoing(ctx context.Context, tx pgx.Tx, r runRow) error {
+	if r.Draft == uuid.Nil {
+		return nil
+	}
+	if stopped, err := stoppedNow(ctx, tx, r.ID); err != nil {
+		return err
+	} else if stopped {
+		return errRunStopped
 	}
 	return nil
 }

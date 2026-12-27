@@ -103,6 +103,19 @@ func Workers(def, most int) (int, error) {
 	return n, nil
 }
 
+// RunChanges reads CHARTER_RUN_CHANGES_MAX: how many changes of systems a run makes at most. Unset means def.
+func RunChanges(def, most int) (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_RUN_CHANGES_MAX"))
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > most {
+		return 0, fmt.Errorf("CHARTER_RUN_CHANGES_MAX must be a number from 1 to %d, got %q", most, v)
+	}
+	return n, nil
+}
+
 // Drain reads how a core stops: CHARTER_DRAIN_TIMEOUT is how long it waits for the work it has begun before another
 // core takes it (the limit of a step when unset, 0 – not at all), CHARTER_DRAIN_NOTICE the least time from the signal
 // to the end of HTTP, for a proxy to see that the core is leaving (0 when unset).

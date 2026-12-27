@@ -1570,6 +1570,7 @@ export const ru: Messages = {
         "object.prepare_stop": "Подготовка остановлена",
         "object.answer": "Ответы на вопросы",
         "run.cancel": "Прогон остановлен",
+        "wait.answer": "Ответ на вопрос агента",
         "journal.body": "Прочитано тело шага",
         "journal.context": "Прочитан контекст вызова",
         "scripts.eval": "Скрипт в проверке",

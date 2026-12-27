@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -343,4 +344,172 @@ func TestListKeyTakenBack(t *testing.T) {
 	if err := l.eng.Resolve(ctx, q.WaitID, "lead", q.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) && err == nil {
 		t.Error("a closed question is answered")
 	}
+}
+
+// A core dies at the start and at the end of a step of every change, and around the question; another ends the run.
+// Whatever was marked is not made again, everything else is made once, and one question is asked.
+func TestListTakeover(t *testing.T) {
+	places := make(chan struct{}, 3)
+	fns := []string{"tracker.comment", "tracker.assign", "tracker.label", "tracker.move", "chat.send"}
+	for _, c := range []struct {
+		stage run.State
+		nth   int // which entry into the stage
+	}{{run.Checking, 1}, {run.Executing, 1}, {run.Executing, 2}, {run.Approving, 1}, {run.Executing, 3}, {run.Executing, 5}, {run.Responding, 1}, {run.Recording, 1}} {
+		for _, point := range []string{"begun", "done"} {
+			t.Run(fmt.Sprintf("%s %d %s", c.stage, c.nth, point), func(t *testing.T) {
+				t.Parallel()
+				places <- struct{}{}
+				t.Cleanup(func() { <-places })
+				pool, ctx := newDB(t), tenant.Background()
+				applyAgent(t, pool, five(nil))
+				drv1, tools1, ch1, _ := stub.Set(&stub.Model{Outputs: []string{allFive}})
+				one, g := namedCore(t, pool, "one", drv1, "", "")
+				var seen atomic.Int32
+				run.SetPause(one, func(s, p string) {
+					if s == string(c.stage) && p == point && int(seen.Add(1)) == c.nth {
+						_ = g.wait(context.Background())
+					}
+				})
+				id, _, err := one.Accept(ctx, "alert-triage", "triage", envelope("d1", "fp1"))
+				if err != nil {
+					t.Fatal(err)
+				}
+				answered := false
+				answer := func(eng *run.Engine) {
+					t.Helper()
+					var wait, fp string
+					waitFor(t, "the question", func() bool {
+						return pool.QueryRow(ctx, `SELECT id::text, fingerprint FROM waits WHERE run_id = $1 AND state = 'open' AND asked_at IS NOT NULL`, id).Scan(&wait, &fp) == nil
+					})
+					if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+						t.Fatal(err)
+					}
+					answered = true
+				}
+				if c.stage == run.Executing && c.nth > 2 || c.stage == run.Responding || c.stage == run.Recording {
+					answer(one)
+				}
+				g.came(t)
+				ended := asleep(t, one)
+				drv2, tools2, ch2, _ := stub.Set(&stub.Model{Outputs: []string{allFive}})
+				two, _ := namedCore(t, pool, "two", drv2, "", "")
+				takeOver(t, two, pool, 1)
+				if !answered {
+					answer(two)
+				}
+				status := waitDone(t, pool, id)
+				close(g.out)
+				drained(t, ended)
+
+				want := run.StatusOK
+				if c.stage == run.Executing && point == "done" {
+					want = run.StatusPartial // the change was made and nobody knows: people look
+				}
+				l := &listRun{pool: pool, id: id}
+				if status != want {
+					t.Errorf("status %q, want %q: %s, %s", status, want, l.steps(t), runError(t, pool, id))
+				}
+				made := append(tools1.CallList(), tools2.CallList()...)
+				for _, fn := range fns {
+					if n := len(slices.DeleteFunc(slices.Clone(made), func(s string) bool { return s != "alert-triage/"+fn })); n != 1 {
+						t.Errorf("%s was called %d times", fn, n)
+					}
+				}
+				if n := count(t, pool, `SELECT count(*) FROM waits WHERE run_id = $1`, id); n != 1 {
+					t.Errorf("%d questions", n)
+				}
+				if n := ch1.PostCount() + ch2.PostCount(); n != 1 {
+					t.Errorf("%d answers", n)
+				}
+			})
+		}
+	}
+}
+
+// Stopped while a change is on its way: that one ends, the next is not made.
+func TestListStoppedMidway(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	applyAgent(t, pool, five(nil))
+	drv, tools, ch, _ := stub.Set(&stub.Model{Outputs: []string{allFive}})
+	eng, g := namedCore(t, pool, "one", drv, string(run.Executing), "done")
+	id, _, err := eng.Accept(ctx, "alert-triage", "triage", replied("d1", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.came(t)
+	res, err := eng.Cancel(ctx, uuid.MustParse(id), "lead", "enough")
+	if err != nil || !res.Stopping {
+		t.Fatalf("%+v %v", res, err)
+	}
+	if again, err := eng.Cancel(ctx, uuid.MustParse(id), "other", "me too"); err != nil || !again.Already || again.By != "lead" {
+		t.Fatalf("a second stop: %+v %v", again, err)
+	}
+	close(g.out)
+	l := &listRun{pool, eng, tools, ch, id}
+	l.ends(t, run.StatusCancelled, "1/5", "note=done assign=not_run/stopped label=not_run/stopped status=not_run/stopped tell=not_run/stopped", "tracker.comment", "lead", "enough")
+	if n := count(t, pool, `SELECT count(*) FROM deliveries WHERE run_id = $1`, id); n != 1 {
+		t.Error("the event of a run that changed something may start it again")
+	}
+}
+
+// Stopped before the first change left: nothing was done, the event may come again.
+func TestListStoppedBeforeTheFirst(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	applyAgent(t, pool, five(nil))
+	drv, tools, ch, _ := stub.Set(&stub.Model{Outputs: []string{allFive}})
+	eng, g := namedCore(t, pool, "one", drv, string(run.Executing), "begun")
+	id, _, err := eng.Accept(ctx, "alert-triage", "triage", replied("d1", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g.came(t)
+	if res, err := eng.Cancel(ctx, uuid.MustParse(id), "lead", "enough"); err != nil || !res.Stopping {
+		t.Fatalf("%+v %v", res, err)
+	}
+	close(g.out)
+	l := &listRun{pool, eng, tools, ch, id}
+	l.ends(t, run.StatusCancelled, "0/5", "note=not_run/stopped assign=not_run/stopped label=not_run/stopped status=not_run/stopped tell=not_run/stopped", "")
+	if n := count(t, pool, `SELECT count(*) FROM deliveries WHERE run_id = $1`, id); n != 0 {
+		t.Error("the event does not come again")
+	}
+}
+
+func TestListLimit(t *testing.T) {
+	pool, ctx := newDB(t), tenant.Background()
+	applyAgent(t, pool, five(func(s []run.ActionStep) { s[2].Ask, s[3].Ask = false, false }))
+	cfg := testConfig()
+	cfg.MaxChanges = 3
+	drv, tools, ch, _ := stub.Set(&stub.Model{Outputs: []string{allFive}})
+	eng, err := run.New(pool, drv, cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := eng.Start(ctx); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = eng.StopAndCancel(context.WithoutCancel(ctx)) })
+	id, _, err := eng.Accept(ctx, "alert-triage", "triage", replied("d1", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	l := &listRun{pool, eng, tools, ch, id}
+	l.ends(t, run.StatusPartial, "3/5", "note=done assign=done label=done status=refused tell=refused", "tracker.comment tracker.assign tracker.label", "at most 3 changes")
+}
+
+// Who answered and what they left out is in the audit.
+func TestListAnswerInAudit(t *testing.T) {
+	l := startList(t, five(nil), allFive, nil)
+	q, ctx := l.asked(t), tenant.Background()
+	if err := l.eng.ResolveAsPerson(ctx, q.WaitID, run.Approver{Name: "alice", Account: people["alice"], Steps: []string{"label", "tell"}}, q.Fingerprint, true, true); err != nil {
+		t.Fatal(err)
+	}
+	var by uuid.UUID
+	var details string
+	if err := l.pool.QueryRow(ctx, `SELECT actor_account, details::text FROM audit_log WHERE action = 'wait.answer' AND target = $1`, q.WaitID).Scan(&by, &details); err != nil {
+		t.Fatal(err)
+	}
+	if by != people["alice"] || !strings.Contains(details, `"declined": ["status"]`) || !strings.Contains(details, `"steps": ["label", "tell"]`) || !strings.Contains(details, `"answer": "yes"`) {
+		t.Errorf("%s: %s", by, details)
+	}
+	waitDone(t, l.pool, l.id)
 }
