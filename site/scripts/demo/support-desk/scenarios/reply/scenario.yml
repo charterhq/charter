@@ -1,0 +1,18 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata: {name: reply, description: "drafts a reply, a person approves it"}
+spec:
+  triggers: [{type: event, source: replies}]
+  level: 2
+  autonomy: act
+  tools: [crm.get_customer, kb.search]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/
+  actions:
+    - {id: reply, title: Reply to the customer, function: tickets.reply, input: reply, confirm: person}
+  approval: {timeout: 4h}

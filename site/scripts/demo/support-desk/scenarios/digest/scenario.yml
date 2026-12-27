@@ -1,0 +1,17 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata: {name: digest, description: "sends the digest of the day before"}
+spec:
+  triggers: [{type: schedule, source: morning, schedule: "0 9 * * *"}]
+  level: 2
+  autonomy: act
+  tools: [tickets.search]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/
+  actions:
+    - {id: tell, title: Write to the channel, function: chat.send, input: message, confirm: none}

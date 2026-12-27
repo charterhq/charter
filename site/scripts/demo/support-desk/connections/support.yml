@@ -1,0 +1,12 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata: {name: support, team: support, owner: jane.doe}
+spec:
+  agent: {name: support-desk, versions: "^1"}
+  scenarios: [triage, reply, digest]
+  triggers:
+    tickets: {receiver: raw}
+    replies: {receiver: raw}
+    morning: {schedule: "0 9 * * *", input: {ticket: "all"}}
+  channels: {reply: support, shadow: support-shadow}
+  status: active

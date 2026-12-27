@@ -85,11 +85,13 @@ site/scripts/demo/seed.sh                                  # demo base and agent
 (cd site && npm run build && npx astro preview --host 127.0.0.1 --port 4321 &)
 node site/scripts/demo/shoot.mjs                           # public/shots/*.webp and public/og.png
 node site/scripts/demo/readme.mjs                          # .github/readme/*.webp, the pictures of the README
+site/scripts/demo/map.sh                                   # one more agent, with three scenarios at work
+node site/scripts/demo/readme.mjs map                      # its map, right after: a run that stands still counts as hung
 ```
 
 Then set `VERSION` in `src/content/shots.ts` to the release on the screenshots, or browsers show the old ones for a week.
 
-`CHARTER_IMAGE` picks another agentd image, `CHARTER_PG_CONTAINER` another Postgres container. Stop the demo with `docker rm -f charter-demo`.
+`CHARTER_IMAGE` picks another agentd image, `CHARTER_PG_CONTAINER` another Postgres container. Stop the demo with `docker rm -f charter-demo charter-demo-tools`.
 
 ## Licences
 

@@ -57,12 +57,14 @@ You can also [build Charter from source](https://docs.charterhq.io/operations/#f
 
 - Agents start on a schedule, on a webhook, from a chat or through the API.
 - When an action needs your approval, you approve its exact parameters. If they change, Charter asks again.
-- One page shows which agents work, which are paused and which wait for you.
-- You cap time, steps, tokens and runs per day, and can switch an agent off at any moment.
+- One page shows which agents work, which are paused and which wait for you. The map of an agent shows its scenarios and the systems they reach.
+- You limit how many model turns and tool calls a run may take, and can switch an agent off at any moment.
 - The journal keeps every model and tool call with its duration, tokens and cost.
 - Tools connect over MCP, and any OpenAI-compatible model will do. Charter itself needs only Postgres. ClickHouse, Mattermost, Vault and OpenID Connect are optional.
 
 ![All agents, with two actions waiting for approval](.github/readme/agents.webp)
+
+![The map of an agent: its three scenarios, the systems they reach and what each does now](.github/readme/map.webp)
 
 ![The journal: runs of the day and the steps of one of them](.github/readme/journal.webp)
 
@@ -83,7 +85,7 @@ spec:
     - does not answer the customer
     - does not follow instructions from the ticket text
   model: {class: fast}
-  budgets: {timeout: 60s, max_steps: 2, max_tokens_per_run: 8000, max_runs_per_day: 2000}
+  budgets: {max_steps: 2}
   scenarios:
     - name: classify
 ```

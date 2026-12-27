@@ -1,0 +1,13 @@
+apiVersion: charter.dev/v1
+kind: Integrations
+metadata: {id: demo}
+mcp_servers:
+  - name: demo
+    url: http://127.0.0.1:8095/mcp
+    refs: [tickets, kb, crm, chat]
+    naming: {separator: "-"}
+    auth: {type: none}
+    read: {tickets: [get_ticket, search], kb: [search], crm: [get_customer]}
+access:
+  - {agent: support-desk, server: demo, ref: tickets, functions: [reply], via: action}
+  - {agent: support-desk, server: demo, ref: chat, functions: [send], via: action, approval: any}

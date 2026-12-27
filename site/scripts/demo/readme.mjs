@@ -1,7 +1,9 @@
-// Takes the pictures of the README from the demo stand (site/scripts/demo/seed.sh): three screens with
+// Takes the pictures of the README from the demo stand (site/scripts/demo/seed.sh): screens with
 // agent cubes looking out from behind the top and the bottom edge, on a transparent background, so one
 // picture fits both themes of GitHub. They land in .github/readme. Run from the repo root:
-//   node site/scripts/demo/readme.mjs [ui url]
+//   node site/scripts/demo/readme.mjs          the builder, the agents, the journal
+//   node site/scripts/demo/readme.mjs map      the map of an agent, after site/scripts/demo/map.sh
+// CHARTER_DEMO_UI is the address of the UI, http://127.0.0.1:8096/ui/ by default.
 // Needs Node 22.18 or newer and Google Chrome or the Chromium of Playwright.
 import { mkdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -10,13 +12,14 @@ import { chromium } from 'playwright-core'
 import sharp from 'sharp'
 import { shape } from '../../src/scripts/cube-geometry.ts'
 
-const [ui = 'http://127.0.0.1:8096/ui/'] = process.argv.slice(2)
+const ui = process.env.CHARTER_DEMO_UI ?? 'http://127.0.0.1:8096/ui/'
+const map = process.argv[2] === 'map'
 const root = fileURLToPath(new URL('../../../', import.meta.url))
 const out = join(root, '.github/readme')
 mkdirSync(out, { recursive: true })
 
 const W = 1440
-const H = 930
+const H = map ? 1010 : 930
 const PAD = 116 // room above and below the screen for the cubes
 const colors = Object.fromEntries(
   [...readFileSync(join(root, 'brand/DESIGN.md'), 'utf8').matchAll(/^ {4}(\w+): (oklch\([^)]*\))/gm)].map((m) => [m[1], m[2]]),
@@ -33,6 +36,11 @@ const CUBES = {
     { edge: 'top', x: 930, size: 146, out: 0.86, color: 'orchid', look: [-0.6, -0.6] },
     { edge: 'bottom', x: 270, size: 128, out: 0.6, color: 'sky', look: [0.7, 0.6] },
     { edge: 'bottom', x: 1190, size: 146, out: 0.62, color: 'rose', look: [-0.8, 0.7] },
+  ],
+  map: [
+    { edge: 'top', x: 330, size: 146, out: 0.86, color: 'rose', look: [0.7, -0.5] },
+    { edge: 'top', x: 1010, size: 124, out: 0.86, color: 'teal', look: [-0.7, -0.5] },
+    { edge: 'bottom', x: 1090, size: 144, out: 0.6, color: 'orchid', look: [-0.6, 0.8] },
   ],
   journal: [
     { edge: 'top', x: 420, size: 128, out: 0.86, color: 'violet', look: [0.7, -0.5] },
@@ -80,6 +88,17 @@ try {
   await view('./')
   await page.fill('input[type=password]', 'ops-token-0123456789')
   await page.getByRole('button', { name: /Sign in/ }).click()
+  await page.getByText('On-call helper').first().waitFor()
+
+  if (map) {
+    await view('?view=agents&agent=support-desk')
+    await page.getByText('3 scenarios').waitFor()
+    await page.waitForTimeout(2500)
+    await save('map')
+    await browser.close()
+    process.exit()
+  }
+
   await page.getByText('On-call helper').first().click()
   await page.getByText('Should it answer every alert').waitFor()
   await page.waitForTimeout(1500)

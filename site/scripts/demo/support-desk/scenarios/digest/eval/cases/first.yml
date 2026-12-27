@@ -1,0 +1,4 @@
+id: first
+input: {ticket: "T-1"}
+checks:
+  - the text names the ticket

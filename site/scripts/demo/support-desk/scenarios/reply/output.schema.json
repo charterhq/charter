@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["text", "reply"], "properties": {"text": {"type": "string"}, "reply": {"type": ["object", "null"], "additionalProperties": false, "required": ["ticket", "body"], "properties": {"ticket": {"type": "string"}, "body": {"type": "string"}}}}}

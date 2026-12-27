@@ -1,0 +1,15 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata: {name: triage, description: "sorts a new ticket into a queue"}
+spec:
+  triggers: [{type: event, source: tickets}]
+  level: 2
+  autonomy: advise
+  tools: [tickets.get_ticket, kb.search]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  response: {template: response.md.tmpl}
+  idempotency: {key: [input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/
