@@ -21,6 +21,7 @@ import { Feedback } from "../blocks/Feedback";
 import { ImageViewer } from "../blocks/ImageViewer";
 import { Quote } from "../blocks/Quote";
 import { Shimmer } from "../blocks/Shimmer";
+import { StepsDone } from "../blocks/Steps";
 import { ToolCall, ToolCallGroup } from "../blocks/ToolCall";
 import type { StepStatus } from "../blocks/status";
 import { OpenSystems, SystemsMenu, useSystems } from "./OpenSystems";
@@ -32,7 +33,7 @@ import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard
 import { reopens, START_TOOL, stepNow } from "./next";
 import { StartCard } from "./StartCard";
 import { locale, useT } from "@/i18n";
-import { fileUrl, type Message, type MessagePart } from "@/lib/api";
+import { fileUrl, type Message, type MessagePart, type StepEnd } from "@/lib/api";
 import { useAttachments } from "@/lib/attachments";
 import { draft, fieldOf, fixAnswer, focusField, label, omitQuote, placeOf, rate, say, startThread, stopTalk, useDraft, type Room, type RoomRun } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -324,7 +325,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
             return <ToolPart part={part} />;
           }
           case "data":
-            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : part.name === "failure" ? <Failure {...(part.data as { status: string; error?: string })} /> : <></>;
+            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : part.name === "failure" ? <Failure {...(part.data as { status: string; error?: string })} /> : part.name === "changes" ? <Changes {...(part.data as { steps: StepEnd[] })} /> : <></>;
           default:
             return <></>;
         }
@@ -350,6 +351,15 @@ function Unsaved({ problem }: { problem: string }) {
         </details>
       )}
     </div>
+  );
+}
+
+// Changes are what became of the steps of the answer, in the language of the person: the same list as in the journal.
+function Changes({ steps }: { steps: StepEnd[] }) {
+  return (
+    <section aria-label={useT().blocks.changesOf} className="mt-3 rounded-xl border bg-card px-4 py-3">
+      <StepsDone steps={steps} />
+    </section>
   );
 }
 

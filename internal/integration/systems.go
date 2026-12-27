@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -110,6 +111,8 @@ type FileSystemFunction struct {
 	Recipient  *FileRecipient `yaml:"recipient"`
 	// Args are the arguments worth knowing before the system is connected: name and what goes there.
 	Args map[string]string `yaml:"args"`
+	// Show says, by argument, how the core learns the name of a value people would see as a number.
+	Show map[string]Show `yaml:"show"`
 	// What the core sends by itself, for a system without mcp: the words and the arguments the model sees, the
 	// request and what of the answer it gets.
 	Description string                 `yaml:"description"`
@@ -254,6 +257,8 @@ type SystemFunction struct {
 	Recipient *Recipient `json:"recipient,omitempty"`
 	// Args are the arguments, by name, and what goes there: a scenario with this action is written by them.
 	Args map[string]string `json:"args,omitempty"`
+	// Show are the arguments people see by a name: a number says nothing to who is asked.
+	Show map[string]Show `json:"show,omitempty"`
 	// Request is what the core sends itself; nil – the MCP server of the system does. Description and Schema are
 	// what the model sees then, Answer what of the answer it gets.
 	Description string                 `json:"description,omitempty"`
@@ -265,6 +270,66 @@ type SystemFunction struct {
 	Listed       bool   `json:"-"`
 	Words        string `json:"-"`
 	ListedDigest string `json:"-"`
+}
+
+// Show is a call that reads and where in its answer the name of a value is: among Items the one whose Match is the value
+// has it at Title. A value "{name}" of Args is the argument name of the change. It only shows: what goes to the system
+// stays as it is.
+type Show struct {
+	Function string         `yaml:"function" json:"function"`
+	Args     map[string]any `yaml:"args" json:"args,omitempty"`
+	Items    string         `yaml:"items" json:"items"`
+	Match    string         `yaml:"match" json:"match"`
+	Title    string         `yaml:"title" json:"title"`
+}
+
+// Call is the arguments of the call for a change with args; false – the change lacks one of them.
+func (w Show) Call(args map[string]any) (json.RawMessage, bool) {
+	out := make(map[string]any, len(w.Args))
+	for k, v := range w.Args {
+		if s, ok := v.(string); ok {
+			if name, whole := wholeArg(s); whole {
+				if v = args[name]; v == nil {
+					return nil, false
+				}
+			}
+		}
+		out[k] = v
+	}
+	b, err := json.Marshal(out)
+	return b, err == nil
+}
+
+// Name is the name of value in an answer of the call; "" – it is not there, or there are several.
+func (w Show) Name(answer json.RawMessage, value any) string {
+	name := ""
+	for _, it := range eventmap.SelectAll(AnswerOf(answer), w.Items) {
+		if id, ok := eventmap.Select(it, w.Match); !ok || plainValue(id) == "" || plainValue(id) != plainValue(value) {
+			continue
+		}
+		got, _ := eventmap.Select(it, w.Title)
+		s, _ := got.(string)
+		s = strings.Join(strings.Fields(s), " ")
+		if s == "" || len([]rune(s)) > maxShown || name != "" && name != s {
+			return ""
+		}
+		name = s
+	}
+	return name
+}
+
+// maxShown bounds a name, in runes.
+const maxShown = 200
+
+// plainValue is a string or a number as text: a system writes the same id both ways.
+func plainValue(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	}
+	return ""
 }
 
 // Recipient is the argument with who gets a message; Lookup reads its name, LookupArg takes the value.
@@ -497,6 +562,20 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 					add(at+".arg", "name the argument that takes the recipient")
 				}
 			}
+			for a, w := range fn.Show {
+				at := p + ".functions." + n + ".show." + a
+				reads(at+".function", w.Function)
+				path(at+".items", w.Items)
+				path(at+".match", w.Match)
+				path(at+".title", w.Title)
+				for k, v := range w.Args {
+					if s, ok := v.(string); ok && len(fn.Args) > 0 {
+						if name, whole := wholeArg(s); whole && fn.Args[name] == "" {
+							add(at+".args."+k, "%s is not among args", name)
+						}
+					}
+				}
+			}
 		}
 		validateLinks(p+".links", fs.Links, s, add)
 		d.Systems = append(d.Systems, s)
@@ -637,7 +716,7 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			add(at+".title", "say what the function does: people agree to it by these words")
 		}
 		out := SystemFunction{Title: strings.TrimSpace(f.Title), Effect: f.Effect, Undo: f.Undo, Closed: f.Allowed != nil && !*f.Allowed,
-			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args, ClosedArgs: f.ClosedArgs}
+			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args, ClosedArgs: f.ClosedArgs, Show: f.Show}
 		if out.Reason != "" && !out.Closed {
 			add(at+".reason", "only with allowed: false")
 		}
@@ -646,8 +725,8 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 		}
 		switch f.Effect {
 		case EffectRead:
-			if f.Undo || len(f.Target) > 0 || f.Expect != "" || f.Recipient != nil {
-				add(at, "undo, target, expect and recipient are of a change")
+			if f.Undo || len(f.Target) > 0 || f.Expect != "" || f.Recipient != nil || len(f.Show) > 0 {
+				add(at, "undo, target, expect, recipient and show are of a change")
 			}
 		case EffectChange:
 			if !out.Closed {
@@ -669,6 +748,11 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			add(at+".effect", "read or change")
 		}
 		named := func(arg string) bool { _, ok := f.Args[arg]; return len(f.Args) == 0 || ok }
+		for a := range f.Show {
+			if !named(a) {
+				add(at+".show", "%s is not among args", a)
+			}
+		}
 		for _, a := range f.Target {
 			if a != "" && !named(a) {
 				add(at+".target", "%s is not among args", a)

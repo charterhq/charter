@@ -19,6 +19,8 @@ type changeRow struct {
 	// Access is the connection of the owner it goes by, Bound what was decided about it; empty – it goes another way.
 	Access *string
 	Bound  any
+	// Shown are the names of values people would see as numbers, by argument.
+	Shown map[string]string
 	// Called: it was marked as sent.
 	Called bool
 	// stored is where the row says the step is; what was read out of it is in State.
@@ -46,6 +48,7 @@ func planOf(rows []changeRow) []PlanStep {
 
 // writePlan writes the steps of a run once: another attempt, or a core that wrote them first, changes nothing.
 func writePlan(ctx context.Context, tx pgx.Tx, runID uuid.UUID, initiator string, rows []changeRow) error {
+	var written []uuid.UUID
 	for i, r := range rows {
 		confirm := confirmNone
 		if r.Ask {
@@ -59,15 +62,36 @@ func writePlan(ctx context.Context, tx pgx.Tx, runID uuid.UUID, initiator string
 		if len(action) == 0 {
 			action = json.RawMessage(`null`) // left out: there is nothing to do it with
 		}
-		if _, err := tx.Exec(ctx, `
+		tag, err := tx.Exec(ctx, `
 			INSERT INTO drafts (id, run_id, step, idx, function, action, fingerprint, initiator, confirm, important, needs, state, reason, detail, access_id, bound)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
 			ON CONFLICT DO NOTHING`, changeID(runID, r.ID), runID, r.ID, i, r.Function, []byte(action), r.Fingerprint, initiator, confirm, r.Important,
-			needs, string(r.State), r.Reason, r.Detail, r.Access, r.Bound); err != nil {
+			needs, string(r.State), r.Reason, r.Detail, r.Access, r.Bound)
+		if err != nil {
 			return fmt.Errorf("step %s: %w", r.ID, err)
 		}
+		if tag.RowsAffected() > 0 {
+			written = append(written, changeID(runID, r.ID))
+		}
+		rows[i].stored = r.State // savePlan writes only what moves after this
 	}
-	return nil
+	return stepsEnded(ctx, tx, written)
+}
+
+// eventAction says what became of a step: {"id", "function", "state", "reason"}. Neither what it sent nor what it got is
+// in it, so there is nothing to mask.
+const eventAction = "run.action"
+
+// stepsEnded writes the events of those of the steps that have ended. It is called once for a step: when it ends.
+func stepsEnded(ctx context.Context, tx pgx.Tx, steps []uuid.UUID) error {
+	if len(steps) == 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `
+		INSERT INTO journal_events (kind, run_id, agent, scenario, data)
+		SELECT $2, r.id, r.agent, r.scenario, jsonb_build_object('id', coalesce(d.step, $3), 'function', coalesce(d.function, ''), 'state', d.state, 'reason', coalesce(d.reason, ''))
+		FROM drafts d JOIN runs r ON r.id = d.run_id WHERE d.id = ANY($1) AND d.state NOT IN ('planned', 'waiting') ORDER BY d.idx`, steps, eventAction, SingleAction)
+	return err
 }
 
 // readPlan reads the steps of a run in their order; none – no plan is written yet. past: the attempt that marked a step
@@ -79,7 +103,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 	rows, err := q.Query(ctx, `
 		SELECT id, coalesce(step, ''), coalesce(function, ''), action, fingerprint, coalesce(confirm, ''), coalesce(important, false),
 		       coalesce(needs, 'null'::jsonb), coalesce(state, ''), coalesce(reason, ''), coalesce(detail, ''), approved_kind, access_id::text, bound,
-		       called_at IS NOT NULL, result IS NOT NULL
+		       called_at IS NOT NULL, result IS NOT NULL, shown
 		FROM drafts WHERE run_id = $1 ORDER BY step IS NULL DESC, idx, created_at DESC`, runID)
 	if err != nil {
 		return nil, err
@@ -92,7 +116,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 		var needs, bound []byte
 		var answered bool
 		if err := rows.Scan(&r.Draft, &r.ID, &r.Function, &r.Action, &r.Fingerprint, &confirm, &r.Important, &needs, &state, &r.Reason, &r.Detail,
-			&kind, &r.Access, &bound, &r.Called, &answered); err != nil {
+			&kind, &r.Access, &bound, &r.Called, &answered, &r.Shown); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(needs, &r.Needs); err != nil {
@@ -130,6 +154,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 
 // savePlan writes where the steps are now, only those that moved.
 func savePlan(ctx context.Context, tx pgx.Tx, rows []changeRow, now []PlanStep) error {
+	var moved []uuid.UUID
 	for i, s := range now {
 		if was := rows[i]; was.stored == s.State && was.Reason == s.Reason && was.Detail == s.Detail {
 			continue
@@ -143,6 +168,7 @@ func savePlan(ctx context.Context, tx pgx.Tx, rows []changeRow, now []PlanStep) 
 		if tag.RowsAffected() == 0 {
 			return fmt.Errorf("step %s has ended already", s.ID)
 		}
+		moved = append(moved, rows[i].Draft)
 	}
-	return nil
+	return stepsEnded(ctx, tx, moved)
 }

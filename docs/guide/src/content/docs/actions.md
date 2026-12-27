@@ -57,6 +57,10 @@ The person sees what is done already and exactly what each step would send. They
 - a step that is `after` an unticked one goes with it;
 - everything after an unticked `important` step goes with it.
 
+A value that is only a number has its name next to it when the installation [says how to read it](/integrations-file/#functions-of-a-system).
+
+Exactly what the person saw is sent, even hours later. A function that replaces a whole value, such as all the labels of an issue, also overwrites what others added meanwhile. Where you can, use a function that adds.
+
 In a chat each step has a button that turns it off and on. More than six steps are chosen in the interface: the message has the link.
 
 **Deny**, or no answer in time, leaves out all the steps of the question. What is done stays done.
@@ -71,7 +75,7 @@ In a chat each step has a button that turns it off and on. More than six steps a
 | an `important` step is not done | the steps after it are not made |
 | a step named in `after` is not done | this one is not made |
 
-A run that made some of its changes ends with the status `partial`, and its answer lists what is missing.
+The journal has an event `run.action` for each step that ended. A run that made some of its changes ends with the status `partial`, and its answer lists what is missing.
 
 You can stop a run between two changes. The one on its way ends, the next ones are not made, and the same event does not make the first ones again.
 

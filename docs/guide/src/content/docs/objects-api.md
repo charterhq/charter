@@ -83,6 +83,7 @@ Parts have the names of the AI SDK UI message parts:
 | `reasoning` | reasoning the model shares |
 | `tool-call` with `state` | a call with its input. Its output or error then comes in place of the call |
 | `tool-call` of `brief.write` | a field the run wrote |
+| `data` named `changes` | what became of the [steps](/actions/) of the answer. `text` says the same in words |
 
 An input or an output of a tool longer than 64 KB is cut (`truncated`). The trace keeps it whole.
 

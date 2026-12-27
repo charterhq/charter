@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -15,6 +16,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charterhq/charter/internal/registry"
+	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
@@ -105,5 +108,84 @@ func TestLoadOfWorkers(t *testing.T) {
 				t.Errorf("want every run ok, %d calls at once and no step lost", workers)
 			}
 		})
+	}
+}
+
+// What long lists of changes take when they are more than the places of a core, and how long a short run waits among
+// them: a step gives its place back after every change. CHARTER_TEST_LOAD=1 runs it.
+func TestLoadOfChanges(t *testing.T) {
+	if os.Getenv("CHARTER_TEST_LOAD") == "" {
+		t.Skip("CHARTER_TEST_LOAD is not set")
+	}
+	const key, workers, long, steps, short = "a-key-of-the-tracker-0123", 20, 40, 50, 20
+	t.Setenv("CHARTER_SECRET_JIRA", key)
+	pool, ctx := testdb.New(t), tenant.Background()
+	tracker := testmcp.Start(t, testmcp.Config{Mutating: []string{"create_issue"}, Keys: map[string]string{"s": key}, Mode: "slow=50ms"})
+	applyTracker(t, pool, tracker.URL)
+	schema := json.RawMessage(`{"type":"object","required":["summary"]}`)
+	many := run.Scenario{Name: "triage", Level: 2, ModelClass: "balanced", Autonomy: "act", OutputSchema: schema}
+	var list []run.ActionStep
+	for i := range steps {
+		list = append(list, run.ActionStep{ID: fmt.Sprintf("s%d", i), Function: "jira.create_issue"})
+	}
+	many.SetActions(list, nil)
+	p, _ := json.Marshal(run.Package{Scenarios: map[string]run.Scenario{"triage": many, "quick": {Name: "quick", Level: 2, ModelClass: "balanced", Autonomy: "advise", OutputSchema: schema}},
+		Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"triage", "quick"}, Status: run.ConnActive}}})
+	if _, err := registry.Apply(ctx, pool, registry.Agent{Name: "alert-triage", Team: "sre"}, "1.1.0", "many", p); err != nil {
+		t.Fatal(err)
+	}
+	model, _ := slowModel(t, 200*time.Millisecond)
+	var up proxy
+	up.add(startCore(t, buildCore(t), append(coreEnv(pool, model), "CHARTER_WORKERS="+strconv.Itoa(workers))...))
+	send := func(scenario string, n int) {
+		t.Helper()
+		for i := range n {
+			if err := up.post("/v1/launches/raw?agent=alert-triage&scenario="+scenario+"&connection=sre", fmt.Sprintf(`{"n":%d,"at":%d}`, i, time.Now().UnixNano())); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	left := func(scenario string) (n int) {
+		t.Helper()
+		if err := pool.QueryRow(ctx, `SELECT count(*) FROM runs WHERE state <> 'done' AND scenario = $1`, scenario).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	until := func(scenario string) {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Minute); left(scenario) > 0; time.Sleep(100 * time.Millisecond) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%d runs of %s do not end", left(scenario), scenario)
+			}
+		}
+	}
+	send("quick", short)
+	until("quick")
+	began := time.Now()
+	send("triage", long)
+	for tracker.Count("create_issue") < workers {
+		time.Sleep(20 * time.Millisecond)
+	}
+	send("quick", short)
+	until("quick")
+	busy := left("triage")
+	until("triage")
+	took := time.Since(began)
+	var ok, once int
+	var alone, among float64
+	if err := pool.QueryRow(ctx, `SELECT (SELECT count(*) FROM runs WHERE scenario = 'triage' AND status = 'ok' AND changes_done = $1),
+		(SELECT count(*) FROM drafts WHERE state = 'done'),
+		(SELECT max(extract(epoch FROM finished_at - received_at)) FROM runs WHERE scenario = 'quick' AND received_at < $2),
+		(SELECT max(extract(epoch FROM finished_at - received_at)) FROM runs WHERE scenario = 'quick' AND received_at >= $2)`, steps, began).Scan(&ok, &once, &alone, &among); err != nil {
+		t.Fatal(err)
+	}
+	t.Logf("%d runs of %d changes over %d places in %s: %.0f changes a second; a short run takes %.1fs at most alone and %.1fs among them (%d long ones were still at work)",
+		long, steps, workers, took.Round(time.Second/10), float64(long*steps)/took.Seconds(), alone, among, busy)
+	if n := tracker.Count("create_issue"); ok != long || once != long*steps || n != long*steps {
+		t.Errorf("%d runs ok, %d changes kept, %d made; want %d and %d", ok, once, n, long, long*steps)
+	}
+	if busy == 0 {
+		t.Error("the short runs met nothing at work")
 	}
 }

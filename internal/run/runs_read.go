@@ -88,6 +88,13 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 				FROM run_steps s WHERE s.run_id = r.id AND s.kind = 'stage' AND s.outcome IS NOT NULL), '[]'::jsonb),
 			'waits', coalesce((SELECT jsonb_agg(jsonb_build_object('id', w.id, 'kind', w.kind, 'state', w.state,
 				'deadline', w.deadline, 'resolved_by', w.resolved_by)) FROM waits w WHERE w.run_id = r.id), '[]'::jsonb))
+		|| CASE WHEN EXISTS (SELECT 1 FROM drafts d WHERE d.run_id = r.id AND d.step IS NOT NULL) THEN jsonb_build_object(
+			'changes_done', r.changes_done, 'changes_total', r.changes_total,
+			'actions', (SELECT jsonb_agg(jsonb_build_object('id', d.step, 'title', coalesce((SELECT a ->> 'title'
+					FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), d.step),
+				'function', d.function, 'important', coalesce(d.important, false), 'needs', coalesce(d.needs, '[]'::jsonb), 'state', d.state, 'reason', coalesce(d.reason, ''),
+				'detail', CASE WHEN `+own+` OR d.state <> 'refused' THEN coalesce(d.detail, '') ELSE '' END, 'args', CASE WHEN `+own+` THEN d.action END) ORDER BY d.idx)
+				FROM drafts d WHERE d.run_id = r.id AND d.step IS NOT NULL)) ELSE '{}'::jsonb END
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE r.id = $1`, b...).Scan(&doc)
 	if errors.Is(err, pgx.ErrNoRows) {

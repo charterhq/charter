@@ -1169,7 +1169,7 @@ function apply(e: ObjectEvent) {
           running: d.state !== "done",
           run: { id: d.run_id, phase: d.state, status: d.status, error: d.error },
         }));
-      if (d.state === "done" && d.status && d.status !== "ok" && d.status !== "cancelled" && d.conversation) {
+      if (d.state === "done" && d.status && d.status !== "ok" && d.status !== "cancelled" && d.status !== "partial" && d.conversation) {
         addMessage({
           seq: 0,
           conversation: d.conversation,

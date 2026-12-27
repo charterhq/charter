@@ -541,6 +541,8 @@ const (
 type ApprovalStep struct {
 	ID, Title string
 	Args      json.RawMessage
+	// Shown are the names of values of Args that say nothing by themselves, by argument: a channel shows both.
+	Shown map[string]string
 	// State is waiting, done or how else the step ended; Why says in words why it is not done or will not be.
 	State, Why string
 	Important  bool

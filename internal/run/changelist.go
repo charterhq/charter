@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -401,6 +402,7 @@ func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
 			}
 			return e.goOnList(r, rows, now, nil), nil
 		}
+		e.readNames(ctx, r, rows, now)
 		if wait, draft, fp, deadline, err = e.openQuestion(ctx, r, rows, now); err != nil {
 			return outcome{}, err
 		}
@@ -429,6 +431,35 @@ func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
 		return outcome{}, err
 	}
 	return e.asked(ctx, wait), nil
+}
+
+// namesTimeout is how long a question waits for the names of its values: people see the numbers of the rest.
+const namesTimeout = 10 * time.Second
+
+// readNames reads the names of what the waiting steps would show as numbers, before the question and outside of its
+// transaction.
+func (e *Engine) readNames(ctx context.Context, r runRow, rows []changeRow, now []PlanStep) {
+	p, ok := e.drv.Tools.(interface {
+		Shown(ctx context.Context, s driver.ToolScope, tool string, args json.RawMessage) map[string]string
+	})
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(ctx, namesTimeout)
+	defer cancel()
+	places := make(chan struct{}, 4) // a system is not asked of fifty steps at once
+	var wg sync.WaitGroup
+	for i, s := range now {
+		if s.State != StepWaiting || rows[i].Access == nil {
+			continue
+		}
+		places <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-places }()
+			rows[i].Shown = p.Shown(ctx, e.toolScope(r.only(r.Scn.step(s.ID), rows[i].Draft), driver.ViaAction), rows[i].Function, rows[i].Action)
+		})
+	}
+	wg.Wait()
 }
 
 // openQuestion writes the question about the waiting steps of now.
@@ -475,6 +506,14 @@ func (e *Engine) openQuestion(ctx context.Context, r runRow, rows []changeRow, n
 		if _, err := tx.Exec(ctx, `INSERT INTO waits (id, run_id, kind, draft_id, deadline, on_timeout, state, fingerprint) VALUES ($1, $2, 'approval', $3, $4, $5, 'open', $6)`,
 			wait, r.ID, draft, deadline, set.OnTimeout, fp); err != nil {
 			return err
+		}
+		for _, c := range rest {
+			if c.Shown == nil {
+				continue
+			}
+			if _, err := tx.Exec(ctx, `UPDATE drafts SET shown = $2 WHERE id = $1`, c.Draft, c.Shown); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE drafts SET wait_id = $2 WHERE run_id = $1 AND state = 'waiting'`, r.ID, wait); err != nil {
 			return err
@@ -524,15 +563,17 @@ func restFingerprint(rest []changeRow) (string, error) {
 
 // StepView is a step of a plan as people see it.
 type StepView struct {
-	ID        string          `json:"id"`
-	Title     string          `json:"title"`
-	Function  string          `json:"function"`
-	Args      json.RawMessage `json:"args"`
-	Important bool            `json:"important"`
-	Needs     []string        `json:"needs,omitempty"`
-	State     StepState       `json:"state"`
-	Reason    string          `json:"reason,omitempty"`
-	Detail    string          `json:"detail,omitempty"`
+	ID       string          `json:"id"`
+	Title    string          `json:"title"`
+	Function string          `json:"function"`
+	Args     json.RawMessage `json:"args"`
+	// Shown are the names of values that say nothing by themselves, by argument.
+	Shown     map[string]string `json:"shown,omitempty"`
+	Important bool              `json:"important"`
+	Needs     []string          `json:"needs,omitempty"`
+	State     StepState         `json:"state"`
+	Reason    string            `json:"reason,omitempty"`
+	Detail    string            `json:"detail,omitempty"`
 	// Change is what a change by the connection of the owner does.
 	Change any `json:"change,omitempty"`
 }
@@ -545,7 +586,7 @@ func stepViews(scn Scenario, rows []changeRow, now []PlanStep) []StepView {
 		if len(args) == 0 {
 			args = json.RawMessage(`null`)
 		}
-		out[i] = StepView{ID: s.ID, Title: scn.step(s.ID).name(), Function: c.Function, Args: args, Important: s.Important, Needs: s.Needs,
+		out[i] = StepView{ID: s.ID, Title: scn.step(s.ID).name(), Function: c.Function, Args: args, Shown: c.Shown, Important: s.Important, Needs: s.Needs,
 			State: s.State, Reason: s.Reason, Detail: s.Detail, Change: c.Bound}
 	}
 	return out
@@ -617,8 +658,15 @@ func answerRest(ctx context.Context, tx pgx.Tx, runID uuid.UUID, ticked []string
 
 // rejectRest says no to every waiting step of a run; a run without a plan has none.
 func rejectRest(ctx context.Context, tx pgx.Tx, runID uuid.UUID) error {
-	_, err := tx.Exec(ctx, `UPDATE drafts SET state = $2, reason = '', detail = '' WHERE run_id = $1 AND state = 'waiting'`, runID, string(StepRejected))
-	return err
+	rows, err := tx.Query(ctx, `UPDATE drafts SET state = $2, reason = '', detail = '' WHERE run_id = $1 AND state = 'waiting' RETURNING id`, runID, string(StepRejected))
+	if err != nil {
+		return err
+	}
+	ids, err := pgx.CollectRows(rows, pgx.RowTo[uuid.UUID])
+	if err != nil {
+		return err
+	}
+	return stepsEnded(ctx, tx, ids)
 }
 
 // auditAnswer writes who answered a question and what they said of each step.
@@ -643,7 +691,7 @@ func (e *Engine) askedSteps(ctx context.Context, r runRow) ([]driver.ApprovalSte
 func approvalSteps(scn Scenario, views []StepView) []driver.ApprovalStep {
 	out := make([]driver.ApprovalStep, len(views))
 	for i, v := range views {
-		out[i] = driver.ApprovalStep{ID: v.ID, Title: v.Title, Args: v.Args, State: string(v.State), Important: v.Important}
+		out[i] = driver.ApprovalStep{ID: v.ID, Title: v.Title, Args: v.Args, Shown: v.Shown, State: string(v.State), Important: v.Important}
 		if v.State != StepWaiting && v.State != StepDone {
 			out[i].Why = PlanStep{ID: v.ID, State: v.State, Reason: v.Reason, Detail: v.Detail}.words(scn)
 		}
@@ -758,9 +806,23 @@ func (e *Engine) refuseWaiting(ctx context.Context, steps map[string][]uuid.UUID
 	return n, nil
 }
 
+// listEnd is how a plan ended with its steps, as the record of the run keeps them.
+type listEnd struct {
+	PlanEnd
+	Actions []ActionEnd
+}
+
+// ActionEnd is what became of a step, without what it sent or got.
+type ActionEnd struct {
+	ID       string    `json:"id"`
+	Function string    `json:"function"`
+	State    StepState `json:"state"`
+	Reason   string    `json:"reason,omitempty"`
+}
+
 // endOfList is how a run with a plan ends, whatever brought it to its record: a step cut on its way is unknown, one whose
 // turn did not come is not run. ok is false for a run that ended before it had a plan.
-func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice bool, write func(context.Context, pgx.Tx) error, ok bool, err error) {
+func (e *Engine) endOfList(ctx context.Context, r runRow) (end listEnd, notice bool, write func(context.Context, pgx.Tx) error, ok bool, err error) {
 	if !r.Scn.listed() {
 		return end, false, nil, false, nil
 	}
@@ -778,9 +840,12 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end PlanEnd, notice b
 	case r.Status == StatusSuspended:
 		stop = StoppedAgent
 	}
-	end = EndOf(now, stop)
+	end.PlanEnd = EndOf(now, stop)
 	if r.Status == StatusFailed && !cut {
 		end.Status = StatusFailed // every step has ended, and the answer did not reach people
+	}
+	for i, s := range now {
+		end.Actions = append(end.Actions, ActionEnd{ID: s.ID, Function: rows[i].Function, State: s.State, Reason: s.Reason})
 	}
 	// an answer tells people of the steps itself; a run that never answered needs the notice
 	notice = end.Status == StatusFailed || end.Status == StatusPartial && cut
@@ -827,15 +892,7 @@ func (e *Engine) listMessage(ctx context.Context, r runRow) (driver.Message, []s
 		return m, nil, err
 	}
 	end := EndOf(now, NotStopped)
-	tail := ""
-	if asked || end.Status != StatusOK {
-		tail = fmt.Sprintf("**%s**: done %d of %d.", r.Agent, end.Done, end.Total)
-		for _, s := range now {
-			if s.missed() || s.State == StepDeclined {
-				tail += "\n- " + scnWords(r.Scn, s)
-			}
-		}
-	}
+	tail := listTail(r, now, asked)
 	rr := e.renderRun(r, StatusOK)
 	if rr.Steps, err = e.stepsData(ctx, r, now); err != nil {
 		return m, nil, err
@@ -868,6 +925,56 @@ func (e *Engine) listMessage(ctx context.Context, r runRow) (driver.Message, []s
 		m.Text = answerText("", r.Output) + "\n\n" + tail
 	}
 	return m, parts, nil
+}
+
+// listTail is what the core says of the steps under an answer: when people were asked or something is not done.
+func listTail(r runRow, now []PlanStep, asked bool) string {
+	end := EndOf(now, NotStopped)
+	if !asked && end.Status == StatusOK {
+		return ""
+	}
+	tail := fmt.Sprintf("**%s**: done %d of %d.", r.Agent, end.Done, end.Total)
+	for _, s := range now {
+		if s.missed() || s.State == StepDeclined {
+			tail += "\n- " + scnWords(r.Scn, s)
+		}
+	}
+	return tail
+}
+
+// changesPart names the part of an answer with what became of the steps: a client says it in the language of the
+// person, one that cannot has the words of the core in Text.
+const changesPart = "changes"
+
+// stepEnd is a step in that part, the same as in the journal.
+type stepEnd struct {
+	ID        string    `json:"id"`
+	Title     string    `json:"title"`
+	Function  string    `json:"function"`
+	Important bool      `json:"important"`
+	State     StepState `json:"state"`
+	Reason    string    `json:"reason,omitempty"`
+	Detail    string    `json:"detail,omitempty"`
+}
+
+// tailPart is that part for an answer that ends with the words of the core; ok is false for any other.
+func (e *Engine) tailPart(ctx context.Context, r runRow, text string) (p Part, ok bool, err error) {
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, false)
+	if err != nil {
+		return p, false, err
+	}
+	now := planOf(rows)
+	var tail string
+	// whether people were asked changes nothing of the words, only whether they are said: the answer shows that
+	if tail = listTail(r, now, true); !strings.HasSuffix(text, tail) {
+		return p, false, nil
+	}
+	steps := make([]stepEnd, len(rows))
+	for i, s := range now {
+		steps[i] = stepEnd{ID: s.ID, Title: r.Scn.step(s.ID).name(), Function: rows[i].Function, Important: s.Important, State: s.State, Reason: s.Reason, Detail: s.Detail}
+	}
+	b, err := json.Marshal(map[string]any{"steps": steps})
+	return Part{Type: "data", ID: changesPart, Name: changesPart, Text: tail, Data: b}, err == nil, err
 }
 
 // stepsData is what a template sees as .steps.

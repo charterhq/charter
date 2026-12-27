@@ -22,6 +22,7 @@ Add these up over the cores.
 | `charter_core_ready` | 1 while the core takes work, 0 while it starts and once it is told to stop |
 | `charter_steps_running`, `charter_steps_limit` | the work it does now, and the most it does at once: [`CHARTER_WORKERS`](/settings/#steps-at-once) |
 | `charter_runs_started_total`, `charter_runs_finished_total` | runs it began and ended, the ended ones by `status` |
+| `charter_run_changes_total` | the [changes](/actions/) its ended runs had to make, by `state`: `done`, `refused`, `unknown`, `rejected`, `declined`, `skipped`, `not_run` |
 | `charter_run_duration_seconds` | how long runs take without the wait for people, by `status` |
 | `charter_model_calls_total` | calls of models in runs, by `class` and `result`: `ok`, `rate_limited`, `timeout`, `rejected`, `cancelled`, `error` |
 | `charter_model_call_duration_seconds` | how long they take, by `class` |

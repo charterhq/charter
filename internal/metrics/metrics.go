@@ -25,7 +25,7 @@ type Metrics struct {
 	classes []string
 
 	started, takeovers, shipErrors prometheus.Counter
-	finished, calls                *prometheus.CounterVec
+	finished, calls, changes       *prometheus.CounterVec
 	runTime, callTime              *prometheus.HistogramVec
 	databaseUp                     prometheus.Gauge
 
@@ -48,6 +48,8 @@ func New(version string, workers int, classes []string) *Metrics {
 	m.takeovers = counter("charter_takeovers_total", "Jobs this core took over from lost cores.")
 	m.shipErrors = counter("charter_journal_ship_errors_total", "Failed attempts of this core to send the journal to its store.")
 	m.finished = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "charter_runs_finished_total", Help: "Runs this core ended, by status."}, []string{"status"})
+	m.changes = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "charter_run_changes_total",
+		Help: "Changes the runs this core ended had to make, by what became of each: done, refused, unknown, rejected, declined, skipped, not_run."}, []string{"state"})
 	m.calls = prometheus.NewCounterVec(prometheus.CounterOpts{Name: "charter_model_calls_total",
 		Help: "Calls of models in runs, by class and result: ok, rate_limited, timeout, rejected, cancelled, error."}, []string{"class", "result"})
 	m.runTime = prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "charter_run_duration_seconds",
@@ -59,7 +61,7 @@ func New(version string, workers int, classes []string) *Metrics {
 	build.WithLabelValues(version).Set(1)
 	limit := prometheus.NewGauge(prometheus.GaugeOpts{Name: "charter_steps_limit", Help: "Steps this core does at once at most (CHARTER_WORKERS)."})
 	limit.Set(float64(workers))
-	m.reg.MustRegister(m.finished, m.calls, m.runTime, m.callTime, m.databaseUp, build, limit, shared{m},
+	m.reg.MustRegister(m.finished, m.changes, m.calls, m.runTime, m.callTime, m.databaseUp, build, limit, shared{m},
 		collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
@@ -90,6 +92,13 @@ func (m *Metrics) RunFinished(status string, took time.Duration) {
 	if m != nil {
 		m.finished.WithLabelValues(status).Inc()
 		m.runTime.WithLabelValues(status).Observe(max(took, 0).Seconds())
+	}
+}
+
+// RunChanges counts n changes of a finished run that ended as state.
+func (m *Metrics) RunChanges(state string, n int) {
+	if m != nil {
+		m.changes.WithLabelValues(state).Add(float64(n))
 	}
 }
 

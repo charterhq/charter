@@ -78,7 +78,7 @@ func newSystemEnvWith(t *testing.T, more, status string, model *stub.Model, back
 	e.srv = testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami", "get_channel"}, Mutating: []string{"assign_issue", "delete_issue", "post_message"}, Header: "X-Tracker-Token",
 		Keys:    map[string]string{"anna": annaKey, "boris": borisKey},
 		Schemas: map[string]map[string]any{"get_issue": schema, "assign_issue": schema},
-		Answers: map[string]string{"list_projects": `[{"key":"OPS"}]`, "whoami": `{"login":"{key}"}`, "get_issue": `{"summary":"seen by {key}"}`, "assign_issue": `{"key":"OPS-1"}`, "get_channel": `{"display_name":"Duty"}`}})
+		Answers: map[string]string{"list_projects": `[{"key":"OPS"},{"key":"OPS-1","name":"The printer"}]`, "whoami": `{"login":"{key}"}`, "get_issue": `{"summary":"seen by {key}"}`, "assign_issue": `{"key":"OPS-1"}`, "get_channel": `{"display_name":"Duty"}`}})
 	file := `apiVersion: charter.dev/v1
 kind: Integrations
 metadata: {id: prod}

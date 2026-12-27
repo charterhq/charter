@@ -173,7 +173,7 @@ function StepsKit() {
     { id: "assign", title: "Assign the issue", function: "tracker.assign", important: false, state: "refused", detail: "no such person", args: null },
     { id: "create", title: "Create the issue for the team", function: "tracker.create_issue", important: true, state: "waiting", args: { summary: "No metrics on two hosts of the print service", project: "OPS" }, change: { ...tracker, function_title: "Create an issue", target: undefined } },
     { id: "label", title: "Set the label", function: "tracker.add_label", important: false, state: "waiting", args: { issue_key: "OPS-311", label: "monitoring" }, change: { ...tracker, function_title: "Add a label" } },
-    { id: "status", title: "Change the status", function: "tracker.move", important: false, state: "waiting", args: { issue_key: "OPS-311", status: "In progress" }, change: { ...tracker, function_title: "Change the status" } },
+    { id: "status", title: "Change the status", function: "tracker.move", important: false, state: "waiting", args: { issue_key: "OPS-311", transition_id: "31" }, shown: { transition_id: "In progress" }, change: { ...tracker, function_title: "Change the status" } },
     { id: "tell", title: "Write to the channel", function: "chat.send", important: false, needs: ["status"], state: "waiting", args: { text: "We took OPS-311: without metrics nobody can say what is wrong with the hosts.\nThe next word is in an hour." } },
   ];
   const preview = async (ids: string[]) => {

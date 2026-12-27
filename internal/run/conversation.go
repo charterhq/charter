@@ -6,6 +6,7 @@ import (
 	"errors"
 	"math"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -237,7 +238,14 @@ func saveAgentMessage(ctx context.Context, tx pgx.Tx, r runRow, text string, dee
 	if err != nil {
 		return err
 	}
-	final, err := json.Marshal(append(deeds, finalParts(text, changed)...))
+	// the history keeps what the core says of the steps in its words, the parts have it as data under the answer
+	shown := text
+	var under []Part
+	if i := slices.IndexFunc(deeds, func(p Part) bool { return p.Name == changesPart }); i >= 0 {
+		shown, under = strings.TrimSpace(strings.TrimSuffix(text, deeds[i].Text)), []Part{deeds[i]}
+		deeds = slices.Delete(slices.Clone(deeds), i, i+1)
+	}
+	final, err := json.Marshal(slices.Concat(deeds, finalParts(shown, changed), under))
 	if err != nil {
 		return err
 	}

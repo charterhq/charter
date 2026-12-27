@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -514,9 +515,10 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channel, text string) error {
 	var wait, fp string
 	var action json.RawMessage
+	var shown map[string]string
 	var deadline time.Time
-	if err := e.pool.QueryRow(ctx, `SELECT w.id::text, coalesce(w.fingerprint, d.fingerprint), d.action, w.deadline FROM waits w JOIN drafts d ON d.id = w.draft_id
-		WHERE d.id = $1 AND w.state = 'open'`, draft).Scan(&wait, &fp, &action, &deadline); err != nil {
+	if err := e.pool.QueryRow(ctx, `SELECT w.id::text, coalesce(w.fingerprint, d.fingerprint), d.action, w.deadline, d.shown FROM waits w JOIN drafts d ON d.id = w.draft_id
+		WHERE d.id = $1 AND w.state = 'open'`, draft).Scan(&wait, &fp, &action, &deadline, &shown); err != nil {
 		return err
 	}
 	if r.Scn.listed() && len(r.Scn.Actions) > 1 {
@@ -539,8 +541,12 @@ func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channe
 	values, _ := json.MarshalIndent(v, "", "  ")
 	// a value could close the block and draw words of its own over the buttons
 	safe := strings.ReplaceAll(string(values), "`", "'")
+	names := ""
+	for _, arg := range slices.Sorted(maps.Keys(shown)) {
+		names += "\n" + plain(arg) + ": " + plain(shown[arg])
+	}
 	_, err := e.askApproval(ctx, driver.ApprovalRequest{Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey,
-		Target: driver.Target{Channel: channel}, Text: text + "\n```json\n" + safe + "\n```"}, WaitID: wait, DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline})
+		Target: driver.Target{Channel: channel}, Text: text + names + "\n```json\n" + safe + "\n```"}, WaitID: wait, DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline})
 	return err
 }
 

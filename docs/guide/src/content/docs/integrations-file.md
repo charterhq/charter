@@ -68,8 +68,23 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | `expect` | for a change: the path of the answer that says it is done |
 | `undo`, `target` | the change can be put back, and which argument says what it changes |
 | `recipient` | who a message goes to |
+| `show` | for a change: how to read the name of a value people would see as a number |
 | `allowed: false`, `reason` | the function is closed, and why |
 | `closed_args` | arguments no call may have; the model does not see them. Only with `mcp` |
+
+A status is often a number. With `show` the person who is asked reads "In progress", and the number next to it:
+
+```yaml
+move_issue:
+  title: Change the status
+  effect: change
+  target: issue_key
+  expect: "$.issue.key"
+  show:
+    transition_id: {function: list_transitions, args: {issue_key: "{issue_key}"}, items: "$[*]", match: "$.id", title: "$.name"}
+```
+
+Charter calls `function` before it asks. Among `items` it takes the one whose `match` is the value, and shows its `title`. The agent has to have the right to that function too. When the name is not found, people see the number. `show` changes nothing in what is sent.
 
 `GET /v1/systems` lists the systems of the organization. An agent with `{builtin: catalog}` in its knowledge reads the same list, without the addresses of servers.
 

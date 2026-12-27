@@ -269,7 +269,7 @@ export type WaitChange = { title: string; function_title: string; acts_as?: stri
 // A step of the plan: what became of it and why. detail is the id of the step the reason is about, or what refused it.
 export type StepState = "planned" | "waiting" | "done" | "refused" | "unknown" | "skipped" | "rejected" | "declined" | "not_run";
 export type StepEnd = { id: string; title: string; function: string; important: boolean; state: StepState | ""; reason?: string; detail?: string };
-export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; needs?: string[]; change?: WaitChange };
+export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; shown?: Record<string, string>; needs?: string[]; change?: WaitChange };
 // PublishSummary is what publishing a package from the object does in this installation.
 export type PublishSummary = {
   access?: WebAccess;
@@ -356,7 +356,7 @@ export type MessagePart =
       error?: string;
     }
   | { type: "source"; id: string; url: string; title?: string }
-  | { type: "data"; id?: string; name: string; data: unknown }
+  | { type: "data"; id?: string; name: string; text?: string; data: unknown }
   // In a person's message: a file they attached and a link.
   | { type: "file"; id: string; name: string; media_type: string; size: number }
   | { type: "link"; url: string }

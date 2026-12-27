@@ -388,6 +388,8 @@ export function RunPanel({
   if (fresh && (selOf?.run !== run.id || selOf.seq !== sel)) setSelOf({ run: run.id, seq: sel });
   const seq = fresh ? sel : selOf?.run === detail?.run.id ? selOf?.seq : sel;
   const step = detail?.steps.find((s) => s.seq === seq);
+  // what became of each change is in the list of them above
+  const told = (detail?.events ?? []).filter((e) => e.kind !== "run.action");
   const stages = detail?.steps.filter((s) => s.kind === "stage") ?? [];
   const repeated = [...new Set(stages.filter((s) => s.attempt > 1 || s.status !== "ok").map((s) => s.state))]
     .map((state) => [state, stages.filter((s) => s.state === state).length] as const)
@@ -546,11 +548,11 @@ export function RunPanel({
             {step ? <StepDetail runId={detail.run.id} step={step} events={detail.events} now={now} onOpenStep={setSel} /> : <div className="text-ui text-faint">{p.select}</div>}
           </div>
         )}
-        {detail && detail.events.length > 0 && (
+        {told.length > 0 && (
           <div className="border-t px-4 py-3 text-ui">
             <div className="mb-1.5 text-caption text-faint">{p.events}</div>
             <ul className="space-y-1">
-              {detail.events.map((e) => (
+              {told.map((e) => (
                 <li key={e.id} className="text-muted-foreground">
                   {eventText(e, t)}
                 </li>

@@ -62,6 +62,9 @@ export function StepsDone({ steps, all = steps, className }: { steps: StepEnd[];
 
 const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null, 2));
 
+// named is a value with the name the system has for it: "In progress · 31".
+const named = (s: ChangeStep, k: string, v: unknown) => (s.shown?.[k] ? `${s.shown[k]} · ${show(v)}` : show(v));
+
 // facts are what the core itself says of a change, apart from the values the agent wrote.
 function facts(s: ChangeStep, t: Messages): [string, string][] {
   const c = s.change;
@@ -79,7 +82,7 @@ function facts(s: ChangeStep, t: Messages): [string, string][] {
 // brief is a step in one line: what is changed and the values, each once. Everything is in the details.
 function brief(s: ChangeStep): string {
   const c = s.change;
-  return [...new Set([c?.target, c?.recipient_title, ...Object.values(s.args ?? {}).filter((v) => !c?.recipient || v !== c.recipient).map((v) => show(v).replace(/\s+/g, " "))].filter(Boolean))].join(" · ");
+  return [...new Set([c?.target, c?.recipient_title, ...Object.entries(s.args ?? {}).filter(([, v]) => !c?.recipient || v !== c.recipient).map(([k, v]) => (s.shown?.[k] ?? show(v)).replace(/\s+/g, " "))].filter(Boolean))].join(" · ");
 }
 
 // Steps is a question about several changes: a tick each, exactly what goes under it, and one answer for all. What falls
@@ -167,7 +170,7 @@ export function Steps({
           const fell = !byHand && s.state === "declined";
           const shown = open.includes(id);
           const said = byHand && s.state === "waiting" ? t.blocks.step.off : s.state === "waiting" ? "" : words(s, seen, t, true);
-          const rows = [...facts(s, t), ...Object.entries(s.args ?? {}).map(([k, v]) => [k, show(v)] as [string, string])];
+          const rows = [...facts(s, t), ...Object.entries(s.args ?? {}).map(([k, v]) => [k, named(s, k, v)] as [string, string])];
           return (
             <li key={id} className="px-3.5 py-2.5">
               <div className="flex min-w-0 items-start gap-2.5">

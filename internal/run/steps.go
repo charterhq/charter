@@ -103,6 +103,8 @@ type runRow struct {
 	OutcomeSaid *string
 	// Said is what the model answered in the other fields of the core in its last attempt.
 	Said said
+	// End is how the plan of the run ended, known at its record; nil – it had none.
+	End *listEnd
 	// Stopped says the platform stopped the run (event run.cancelled): who and why. A cancelled status
 	// without it is a rejected, expired or superseded approval, which tells nobody.
 	Stopped                  bool
@@ -414,6 +416,18 @@ func (e *Engine) countRun(ctx context.Context, r runRow, next State) {
 		return
 	}
 	e.metrics.RunFinished(status, time.Duration(seconds*float64(time.Second)))
+	if !r.Scn.listed() {
+		return
+	}
+	rows, err := e.pool.Query(ctx, `SELECT state, count(*) FROM drafts WHERE run_id = $1 AND state NOT IN ('planned', 'waiting') GROUP BY state`, r.ID)
+	if err == nil {
+		var state string
+		var n int
+		_, err = pgx.ForEachRow(rows, []any{&state, &n}, func() error { e.metrics.RunChanges(state, n); return nil })
+	}
+	if err != nil {
+		e.log.Warn("metrics: the changes of a run not counted", "run_id", r.ID, "err", err)
+	}
 }
 
 // pause is where a test holds a step: "begun" – the stage is open and nothing is done, "done" – everything is done
@@ -699,6 +713,13 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 				var err error
 				if deeds, err = e.actionPart(ctx, r); err != nil {
 					return outcome{}, err
+				}
+				if r.Scn.listed() {
+					if p, ok, err := e.tailPart(ctx, r, text); err != nil {
+						return outcome{}, err
+					} else if ok {
+						deeds = append(deeds, p)
+					}
 				}
 			}
 			out.apply = func(ctx context.Context, tx pgx.Tx) error { return saveAgentMessage(ctx, tx, r, text, deeds...) }
@@ -1530,7 +1551,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 		return outcome{}, err
 	}
 	if planned {
-		status = end.Status
+		status, r.End = end.Status, &end
 	}
 	var notice *failureNotice
 	if planned && tell || status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
@@ -1646,6 +1667,10 @@ func Record(r runRow, status string, finished time.Time) map[string]any {
 		"agentic.run.tool_errors":              r.Usage.ToolErrors,
 		"agentic.error":                        r.Error,
 		"trace_id":                             r.Env.Trace.TraceID,
+	}
+	if r.End != nil {
+		rec["agentic.run.changes_done"], rec["agentic.run.changes_total"] = r.End.Done, r.End.Total
+		rec["agentic.run.actions"] = r.End.Actions
 	}
 	return rec
 }

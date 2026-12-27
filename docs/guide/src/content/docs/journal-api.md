@@ -24,7 +24,7 @@ GET /v1/journal/runs?period=24h&status=failed,invalid&agent!=builder
 | `GET /v1/journal/stats` | the numbers of the window and of the one before it |
 | `GET /v1/journal/histogram` | the runs by time |
 
-`GET /v1/runs/{id}` is outside of the journal. Its `usage` is the sum over all attempts of the run.
+`GET /v1/runs/{id}` is outside of the journal. Its `usage` is the sum over all attempts of the run. A run that [changes other systems](/actions/) has `actions` there, each with its `state` and `reason`, and `changes_done` of `changes_total`.
 
 ## Window
 

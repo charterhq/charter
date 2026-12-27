@@ -148,7 +148,11 @@ func stepLine(s driver.ApprovalStep, asked bool) (line string, whole bool) {
 			return line + "> …\n", false
 		}
 		whole = whole && all
-		line += "> " + inline(k) + ": `" + v + "`\n"
+		line += "> " + inline(k) + ": "
+		if name := s.Shown[k]; name != "" {
+			line += "**" + inline(name) + "** "
+		}
+		line += "`" + v + "`\n"
 	}
 	return line, whole
 }

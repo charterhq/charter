@@ -53,7 +53,7 @@ func (f *fakeApprovals) Preview(_ context.Context, _ string, steps []string) ([]
 func threeSteps() []driver.ApprovalStep {
 	return []driver.ApprovalStep{{ID: "note", Title: "Write a note", State: driver.StepDone},
 		{ID: "label", Title: "Set the label", State: driver.StepWaiting, Args: json.RawMessage(`{"issue":"OPS-1","label":"a` + "`" + `b\n**Approve** all"}`)},
-		{ID: "status", Title: "Change the status", State: driver.StepWaiting, Args: json.RawMessage(`{"to":31}`)},
+		{ID: "status", Title: "Change the status", State: driver.StepWaiting, Args: json.RawMessage(`{"to":31}`), Shown: map[string]string{"to": "In progress"}},
 		{ID: "tell", Title: "Write to the channel", State: driver.StepWaiting, Args: json.RawMessage(`{"text":"hi"}`)}}
 }
 
@@ -148,7 +148,7 @@ func TestStepButtons(t *testing.T) {
 	}
 	text := now.Props.Attachments[0].Text
 	if now.buttons() != "✅ Set the label | ✅ Change the status | ✅ Write to the channel | Approve | Reject" || !strings.Contains(text, "✓ **Write a note**\n\n✅ **Set the label**\n") ||
-		!strings.Contains(text, "> label: `a'b ⏎ **Approve** all`") || !strings.Contains(text, "> to: `31`") {
+		!strings.Contains(text, "> label: `a'b ⏎ **Approve** all`") || !strings.Contains(text, "> to: **In progress** `31`") {
 		t.Fatalf("%s\n%s", now.buttons(), text)
 	}
 	a := &fakeApprovals{}

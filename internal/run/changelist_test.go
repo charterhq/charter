@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync/atomic"
@@ -18,6 +19,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/metrics"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
@@ -51,12 +53,15 @@ type listRun struct {
 	id    string
 }
 
-func startList(t *testing.T, scn run.Scenario, output string, before func(l *listRun)) *listRun {
+func startList(t *testing.T, scn run.Scenario, output string, before func(l *listRun), edit ...func(c *run.Config)) *listRun {
 	t.Helper()
 	l := &listRun{pool: newDB(t)}
 	applyAgent(t, l.pool, scn)
 	cfg := testConfig()
 	cfg.RetryPolicy = nowRetry{}
+	for _, f := range edit {
+		f(&cfg)
+	}
 	var drv driver.Set
 	drv, l.tools, l.ch, _ = stub.Set(&stub.Model{Outputs: []string{output, output}})
 	var err error
@@ -500,6 +505,54 @@ func TestListLimit(t *testing.T) {
 }
 
 // Who answered and what they left out is in the audit.
+// Each step says once how it ended: in the journal, in the numbers and in the record for the store.
+func TestListTold(t *testing.T) {
+	m := metrics.New("1", 20, []string{"balanced"})
+	l := startList(t, five(func(s []run.ActionStep) { s[4].Needs = []string{"label"} }), allFive, func(l *listRun) {
+		l.tools.Deny = map[string]error{"tracker.assign": fmt.Errorf("%w: no access", driver.ErrDenied)}
+	}, func(c *run.Config) { c.Metrics = m })
+	q, ctx := l.asked(t), tenant.Background()
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"status"}); err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, l.pool, l.id)
+	const ends = "assign=refused/ note=done/ label=declined/person tell=declined/needs status=done/"
+	var got string
+	if err := l.pool.QueryRow(ctx, `SELECT string_agg(data ->> 'id' || '=' || (data ->> 'state') || '/' || (data ->> 'reason'), ' ' ORDER BY id) FROM journal_events
+		WHERE run_id = $1 AND kind = 'run.action' AND agent = 'alert-triage' AND scenario = 'triage' AND data ->> 'function' <> ''`, l.id).Scan(&got); err != nil {
+		t.Fatal(err)
+	}
+	if got != ends {
+		t.Errorf("events %s\nwant   %s", got, ends)
+	}
+	w := httptest.NewRecorder()
+	waitFor(t, "the numbers", func() bool {
+		w = httptest.NewRecorder()
+		m.Handler().ServeHTTP(w, httptest.NewRequest("GET", "/metrics", nil))
+		return strings.Contains(w.Body.String(), "charter_run_changes_total")
+	})
+	for _, s := range []string{`{state="done"} 2`, `{state="refused"} 1`, `{state="declined"} 2`} {
+		if !strings.Contains(w.Body.String(), "charter_run_changes_total"+s+"\n") {
+			t.Errorf("no %s among the numbers", s)
+		}
+	}
+	var rec struct {
+		Done    int             `json:"agentic.run.changes_done"`
+		Total   int             `json:"agentic.run.changes_total"`
+		Actions []run.ActionEnd `json:"agentic.run.actions"`
+	}
+	var raw []byte
+	if err := l.pool.QueryRow(ctx, `SELECT record FROM journal_outbox WHERE run_id = $1`, l.id).Scan(&raw); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &rec); err != nil {
+		t.Fatal(err)
+	}
+	if rec.Done != 2 || rec.Total != 3 || len(rec.Actions) != 5 || rec.Actions[2] != (run.ActionEnd{ID: "label", Function: "tracker.label", State: run.StepDeclined, Reason: run.WhyPerson}) {
+		t.Errorf("the record: %+v", rec)
+	}
+}
+
 func TestListAnswerInAudit(t *testing.T) {
 	l := startList(t, five(nil), allFive, nil)
 	q, ctx := l.asked(t), tenant.Background()
