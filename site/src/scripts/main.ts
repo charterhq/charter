@@ -1,16 +1,16 @@
 // The order of things on the landing page. The first screen is HTML and CSS: the text rises by a CSS
-// animation and the cubes are drawn at build time. The light comes right after the first frame;
-// smooth scroll, the scenes and the breathing of the cubes wait until the browser is idle, so a slow
-// phone paints the headline first. Under reduced motion nothing moves (brand/DESIGN.md, Motion).
-import { drawBeams } from './beams'
+// animation, the cubes are drawn at build time and the sea is CSS. Smooth scroll, the scenes and the
+// breathing of the cubes wait until the browser is idle, so a slow phone paints the headline first.
+// Under reduced motion nothing moves (brand/DESIGN.md, Motion).
 import { animateCubes } from './cube'
+import { sea } from './sea'
 import { shimmer } from './ascii'
 
 const motion = !matchMedia('(prefers-reduced-motion: reduce)').matches
 
 copyButtons()
 toStart()
-requestAnimationFrame(() => setTimeout(drawBeams, 0))
+requestAnimationFrame(() => setTimeout(sea, 0))
 
 const later = (f: () => void) => ('requestIdleCallback' in window ? requestIdleCallback(f, { timeout: 1500 }) : setTimeout(f, 300))
 later(async () => {

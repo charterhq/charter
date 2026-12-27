@@ -1,4 +1,4 @@
-// The scroll scenes of the landing (brand/DESIGN.md, Motion): smooth scroll, the light
+// The scroll scenes of the landing (brand/DESIGN.md, Motion): smooth scroll, the words
 // of the hero, the product frame straightening, the dock, the feature cards, the footer fan.
 import gsap from 'gsap'
 import { ScrollTrigger } from 'gsap/ScrollTrigger'
@@ -15,19 +15,9 @@ export function smoothScroll() {
   gsap.ticker.lagSmoothing(0)
 }
 
-// The light drifts with the pointer and sinks as the page scrolls.
+// The words of the hero step back as the page scrolls on.
 export function hero() {
-  const beams = $('[data-beams]')
-  if (beams) {
-    const bx = gsap.quickTo(beams, 'x', { duration: 1.2, ease: 'power3.out' })
-    const by = gsap.quickTo(beams, 'y', { duration: 1.2, ease: 'power3.out' })
-    addEventListener('pointermove', (e) => {
-      bx((e.clientX / innerWidth - 0.5) * -40)
-      by((e.clientY / innerHeight - 0.5) * -24)
-    })
-  }
   const range = { trigger: '.hero', start: 'top top', end: 'bottom top', scrub: true }
-  gsap.to('.beams-in', { yPercent: 18, opacity: 0.35, ease: 'none', scrollTrigger: range })
   gsap.to('.hero-copy', { y: -40, opacity: 0.2, ease: 'none', scrollTrigger: { ...range, start: '55% top' } })
 }
 

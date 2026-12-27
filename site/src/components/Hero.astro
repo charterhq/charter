@@ -2,31 +2,30 @@
 import Cube from './Cube.astro'
 import Start from './Start.astro'
 import { hero } from '../content/copy'
+import { bands, profile } from '../scripts/sea'
 
-// the bands of light: position, width, opacity; beams.ts draws them once into a canvas
-const beams = [
-  { x: 8, w: 9, o: 0.55 },
-  { x: 22, w: 13, o: 0.9 },
-  { x: 38, w: 7, o: 0.7 },
-  { x: 50, w: 3, o: 0.8, coral: true },
-  { x: 58, w: 12, o: 0.95 },
-  { x: 76, w: 8, o: 0.6 },
-  { x: 90, w: 5, o: 0.4 },
-]
+// the bands before the script draws them (scripts/sea.ts)
+const paint = (b: (typeof bands)[number]) =>
+  `linear-gradient(90deg, ${profile.map(([at, part, cool, warm]) => `rgba(${b.warm ? warm : cool},${(part * b.light).toFixed(3)}) ${at}%`).join(', ')})`
 ---
 
 <section class="hero">
-  <div class="beams" data-beams aria-hidden="true">
-    <div class="beams-in">
-      {beams.map((b) => <i class:list={{ coral: b.coral }} style={`--x: ${b.x}%; --w: ${b.w}vw; --o: ${b.o}`} />)}
-    </div>
+  <div class="sea" aria-hidden="true">
+    <div class="sea-warm"></div>
+    <div class="sea-fade"><div class="sea-calm"><div class="sea-bands">
+      {bands.map((b, i) => <i style={`left: ${b.x}%; width: ${b.w}%; animation-duration: ${b.s}s; animation-direction: ${i % 2 ? 'alternate-reverse' : 'alternate'}; background: ${paint(b)}`} />)}
+    </div></div></div>
   </div>
   {/* the agents drift in the open: they blink, look at the pointer and are happy about a click */}
   <div class="drift" aria-hidden="true">
-    <Cube color="sky" data-look data-joy="1" />
-    <Cube color="violet" data-look data-joy="2" />
+    <Cube color="violet" data-look data-joy="1" />
+    <Cube color="amber" data-look data-joy="2" />
     <Cube color="teal" data-look data-joy="3" />
-    <Cube color="amber" data-look data-joy="4" />
+    <Cube color="sky" data-look data-joy="4" />
+    <Cube color="violet" data-look data-joy="5" />
+    <Cube color="teal" data-look data-joy="6" />
+    <Cube color="sky" data-look data-joy="7" />
+    <Cube color="rose" data-look data-joy="8" />
   </div>
   <div class="hero-copy">
     <a class="pill" href={hero.pill.href} data-rise data-to-start>

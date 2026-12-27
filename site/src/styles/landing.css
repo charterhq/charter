@@ -22,6 +22,10 @@
 }
 * {
   box-sizing: border-box;
+  scrollbar-width: none; /* the pages scroll without a visible bar */
+}
+::-webkit-scrollbar {
+  display: none;
 }
 html {
   background: var(--bg);
@@ -115,38 +119,76 @@ pre,
 /* hero */
 .hero {
   position: relative;
-  display: grid;
-  place-items: center;
-  padding: 132px 24px 72px;
+  min-height: 100svh; /* the first screen is the hero alone, the product window waits on the second */
+  padding: 126px 24px 150px;
   overflow: hidden;
   overflow: clip; /* the light is wider than the section, and hidden still scrolls to a focused field */
+  background:
+    radial-gradient(62% 46% at 40% 66%, rgba(74, 97, 125, 0.3) 0%, rgba(74, 97, 125, 0.25) 20%, rgba(74, 97, 125, 0.16) 42%, rgba(74, 97, 125, 0.07) 64%, rgba(74, 97, 125, 0.018) 84%, transparent 100%),
+    linear-gradient(180deg, var(--bg) 0%, #06090e 12%, #091019 24%, #0b1422 37%, #0f1b30 50%, #132340 61%, #142644 69%, #111f38 77%, #0c1627 85%, #080d17 93%, var(--bg) 100%);
   text-align: center;
 }
-.beams {
-  position: absolute;
-  inset: -10%;
-  /* one even strength over the whole section, so the words read well and no shape shows under them */
-  opacity: 0.42;
-  -webkit-mask: linear-gradient(180deg, #000 45%, transparent 88%);
-  mask: linear-gradient(180deg, #000 45%, transparent 88%);
-}
-.beams-in {
+/* the night sea of the hero: a warm glow on the right, bands of light that sway a little */
+.sea,
+.sea-fade,
+.sea-calm {
   position: absolute;
   inset: 0;
+  overflow: hidden;
 }
-.beams i {
+.sea-warm {
   position: absolute;
-  top: -20%;
-  left: var(--x);
-  width: var(--w);
-  height: 140%;
-  opacity: var(--o);
-  transform: rotate(38deg);
-  transform-origin: center;
-  background: linear-gradient(90deg, transparent, #0e3f86 20%, #2f7de1 55%, #8cc8ff 85%, transparent);
+  inset: 0 -20%;
+  opacity: 0.8;
+  background: radial-gradient(36% 40% at 68% 62%, rgba(158, 88, 80, 0.56) 0%, rgba(152, 85, 79, 0.47) 20%, rgba(138, 78, 76, 0.29) 42%, rgba(118, 68, 72, 0.125) 64%, rgba(100, 60, 70, 0.03) 84%, transparent 100%);
+  animation: glow 30s ease-in-out infinite alternate;
 }
-.beams i.coral {
-  background: linear-gradient(90deg, transparent, #7a2a2a 30%, var(--flag) 70%, transparent);
+.sea-fade {
+  -webkit-mask: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, #000 22%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
+  mask: linear-gradient(180deg, rgba(0, 0, 0, 0.55) 0%, #000 22%, #000 58%, rgba(0, 0, 0, 0.5) 80%, transparent 100%);
+}
+/* quieter under the words */
+.sea-calm {
+  -webkit-mask: radial-gradient(47% 50% at 50% 49%, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.18) 48%, rgba(0, 0, 0, 0.42) 72%, rgba(0, 0, 0, 0.8) 90%, #000 100%);
+  mask: radial-gradient(47% 50% at 50% 49%, rgba(0, 0, 0, 0.16) 0%, rgba(0, 0, 0, 0.18) 48%, rgba(0, 0, 0, 0.42) 72%, rgba(0, 0, 0, 0.8) 90%, #000 100%);
+}
+.sea-bands {
+  position: absolute;
+  left: -30%;
+  top: -70%;
+  width: 160%;
+  height: 240%;
+  transform: rotate(40deg);
+}
+.sea-bands i {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  animation: sway ease-in-out infinite;
+}
+/* sea.ts puts these in place of .sea-fade */
+.sea canvas {
+  position: absolute;
+  inset: -32px;
+  width: calc(100% + 64px);
+  height: calc(100% + 64px);
+  animation: drift-sea 34s ease-in-out infinite alternate;
+}
+.sea canvas.odd {
+  animation-duration: 29s;
+  animation-direction: alternate-reverse;
+}
+@keyframes drift-sea {
+  from { transform: translate(calc(-1 * var(--dx)), calc(-1 * var(--dy))); }
+  to { transform: translate(var(--dx), var(--dy)); }
+}
+@keyframes glow {
+  from { transform: translateX(-2%); }
+  to { transform: translateX(2%); }
+}
+@keyframes sway {
+  from { transform: translateX(-26px); }
+  to { transform: translateX(26px); }
 }
 /* the first screen rises by CSS, before any script: the headline only moves, so it paints at once */
 @keyframes rise {
@@ -169,18 +211,16 @@ h1[data-rise] {
 [data-rise]:nth-child(2) { animation-delay: 0.08s; }
 [data-rise]:nth-child(3) { animation-delay: 0.16s; }
 [data-rise]:nth-child(4) { animation-delay: 0.24s; }
-.beams canvas {
-  animation: fade 1.4s ease both;
-}
-@keyframes fade {
-  from {
-    opacity: 0;
-  }
-}
 .hero-copy {
   position: relative;
   z-index: 2;
   max-width: 64rem;
+  margin: 0 auto;
+  pointer-events: none; /* the box is wider than the words, and the agents beside them take clicks */
+}
+.hero-copy > :not(#start),
+#start > * {
+  pointer-events: auto;
 }
 h1 {
   margin: 0;
@@ -193,12 +233,22 @@ h1 {
 h1 .dim {
   color: var(--muted);
 }
+.hero h1 {
+  max-width: min(800px, 10em);
+  margin: 0 auto;
+  font-size: clamp(40px, 5.7vw, 82px);
+  line-height: 1.02;
+  letter-spacing: -0.04em;
+  text-shadow: 0 0 60px rgba(134, 168, 207, 0.35);
+  text-wrap: balance;
+}
 .hero-copy .lead {
-  max-width: 36rem;
-  margin: 1.5rem auto 0;
-  color: #e6edf5;
-  font-size: 1.15rem;
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.6);
+  max-width: 520px;
+  margin: 22px auto 0;
+  color: #d5deea;
+  font-size: 17px;
+  line-height: 1.55;
+  text-wrap: pretty;
 }
 .actions {
   display: flex;
@@ -226,7 +276,7 @@ h1 .dim {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
-  margin-bottom: 2rem;
+  margin-bottom: 26px;
   padding: 0.6rem 1rem 0.6rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--charter-rounded-md);
@@ -263,15 +313,6 @@ h1 .dim {
   color: var(--muted);
   font-size: 0.82rem;
   font-style: normal;
-}
-.beams-in i {
-  display: none;
-}
-.beams canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
 }
 
 /* the agent cube of the app (cube.ts draws it) */
@@ -898,7 +939,7 @@ h2 {
 /* the two ways to start: a switch over one panel; both ways take one place, so nothing jumps */
 .start {
   max-width: 38rem;
-  margin: 2.25rem auto 0;
+  margin: 40px auto 0;
   padding: 8px;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--charter-rounded-md);
@@ -1018,26 +1059,43 @@ h2 {
   pointer-events: none;
 }
 
-/* the agents of the hero, near and far; under them the text stays free */
+/* the agents of the hero, near and far, each tilted its own way; the words between them stay free */
 .drift {
   position: absolute;
   inset: 0;
-  max-width: 1500px;
-  margin: 0 auto;
 }
 .drift .cube {
   position: absolute;
   cursor: pointer;
-  animation: drift 9s ease-in-out infinite alternate;
+  animation: bob 8s ease-in-out infinite alternate;
 }
-/* four corners at four heights: on the left the near one is low, on the right it is high */
-.drift [data-joy='1'] { --s: 76px; top: 19%; left: 14%; animation-duration: 8s; }
-.drift [data-joy='2'] { --s: 98px; top: 35%; right: 6%; animation-duration: 10s; animation-delay: -3s; }
-.drift [data-joy='3'] { --s: 104px; top: 60%; left: 6%; animation-duration: 11s; animation-delay: -6s; }
-.drift [data-joy='4'] { --s: 74px; top: 77%; right: 16%; animation-duration: 9s; animation-delay: -2s; }
-@keyframes drift {
-  from { transform: translate(-5px, 9px) rotate(-3deg); }
-  to { transform: translate(6px, -11px) rotate(4deg); }
+.drift .cube-svg {
+  scale: 1.18; /* the cube fills its place: the drawing leaves room for the turn */
+}
+.drift .cube::before {
+  content: '';
+  position: absolute;
+  inset: -30%;
+  background: radial-gradient(closest-side, var(--halo), transparent);
+}
+.drift [data-joy='1'] { --s: 138px; left: 5%; top: 46%; rotate: -12deg; animation-duration: 9s; animation-delay: -4s; }
+.drift [data-joy='2'] { --s: 54px; left: 18%; top: 21%; rotate: 16deg; animation-duration: 6.2s; animation-delay: -1s; }
+.drift [data-joy='3'] { --s: 36px; left: 6.5%; top: 25%; rotate: -20deg; animation-duration: 5.4s; animation-delay: -3s; }
+.drift [data-joy='4'] { --s: 62px; left: 25%; top: 81%; rotate: 14deg; animation-duration: 7s; animation-delay: -2s; }
+.drift [data-joy='5'] { --s: 32px; left: 60%; top: 87%; rotate: -9deg; animation-duration: 5.8s; animation-delay: -4.5s; }
+.drift [data-joy='6'] { --s: 86px; right: 16%; top: 70%; rotate: 11deg; animation-duration: 7.8s; animation-delay: -6s; }
+.drift [data-joy='7'] { --s: 114px; right: 4.5%; top: 26%; rotate: 9deg; animation-duration: 8.6s; animation-delay: -2.5s; }
+.drift [data-joy='8'] { --s: 44px; right: 14%; top: 52%; rotate: -18deg; animation-duration: 6s; animation-delay: -5s; }
+/* the colours of the night sea are a little quieter than in the app */
+.drift [data-cube] { --body: #4f83b5; --halo: rgba(79, 131, 181, 0.3); }
+.drift [data-cube='violet'] { --body: #7d6fc4; --halo: rgba(125, 111, 196, 0.3); }
+.drift [data-cube='teal'] { --body: #43897a; --halo: rgba(67, 137, 122, 0.3); }
+.drift [data-cube='amber'] { --body: #c39a55; --halo: rgba(195, 154, 85, 0.3); }
+.drift [data-cube='rose'] { --body: #b5665c; --halo: rgba(181, 102, 92, 0.3); }
+.drift .cube-svg { --cube-body: var(--body) !important; }
+@keyframes bob {
+  from { transform: translateY(-9px) rotate(-6deg); }
+  to { transform: translateY(11px) rotate(7deg); }
 }
 /* the joy of a cube: cube.ts turns it around, a few pixels of its colour fly off */
 .drift .cube::after {
@@ -1050,15 +1108,11 @@ h2 {
   margin: -3px;
   border-radius: 1.5px;
   opacity: 0;
-  --p: var(--charter-color-cube-sky);
-  color: var(--p);
+  color: var(--body);
   box-shadow:
     -52px -38px, -22px -62px var(--foam), 18px -66px, 50px -44px var(--foam),
     64px -4px, 46px 40px var(--foam), -62px 2px var(--foam), -44px 42px;
 }
-.drift [data-cube='violet']::after { --p: var(--charter-color-cube-violet); }
-.drift [data-cube='teal']::after { --p: var(--charter-color-cube-teal); }
-.drift [data-cube='amber']::after { --p: var(--charter-color-cube-amber); }
 .drift .cube.joy::after {
   animation: burst 0.8s cubic-bezier(0.1, 0.7, 0.3, 1);
 }
@@ -1142,10 +1196,18 @@ h2 {
 /* between a phone and a wide screen the sides are narrow */
 @media (max-width: 75rem) {
   .drift .cube { scale: 0.72; }
-  .drift [data-joy='1'] { left: 5%; }
-  .drift [data-joy='2'] { right: 1%; }
-  .drift [data-joy='3'] { left: 2%; }
-  .drift [data-joy='4'] { right: 5%; }
+  .drift [data-joy='1'] { left: 1%; }
+  .drift [data-joy='2'] { left: 11%; }
+  .drift [data-joy='6'] { right: 6%; }
+  .drift [data-joy='7'] { right: 0; }
+  .drift [data-joy='8'] { right: 6%; }
+}
+@media (max-width: 60rem) {
+  .drift .cube { scale: 0.5; }
+  .drift [data-joy='1'] { left: -4%; }
+  .drift [data-joy='6'] { right: 0; top: 80%; }
+  .drift [data-joy='7'] { right: -4%; }
+  .drift [data-joy='8'] { right: 0; }
 }
 @media (max-width: 60rem) {
   .nav nav {
@@ -1184,21 +1246,20 @@ h2 {
 }
 @media (max-width: 34rem) {
   /* the text takes the whole width: two beside the pill, two under the panel */
-  .drift [data-joy='1'] { --s: 38px; top: 112px; left: 18px; }
-  .drift [data-joy='2'] { --s: 40px; top: 128px; right: 14px; }
-  .drift [data-joy='3'] { --s: 56px; top: auto; bottom: 6px; left: 12%; }
-  .drift [data-joy='4'] { --s: 46px; top: auto; bottom: 16px; right: 14%; }
-  .drift .cube { scale: 1; }
-  .hero {
-    padding-top: 104px;
-    padding-bottom: 96px;
-  }
   .hero h1 {
-    font-size: 2.45rem;
-    text-wrap: balance;
+    font-size: min(40px, 9.6vw); /* the first line ends with "job" on a phone too */
   }
-  .hero h1 br {
-    display: none;
+  .drift .cube { scale: 1; }
+  .drift [data-joy='1'],
+  .drift [data-joy='2'],
+  .drift [data-joy='6'],
+  .drift [data-joy='8'] { display: none; }
+  .drift [data-joy='3'] { left: 18px; top: 112px; }
+  .drift [data-joy='7'] { --s: 40px; right: 14px; top: 124px; }
+  .drift [data-joy='4'] { --s: 58px; left: 14%; top: auto; bottom: 48px; }
+  .drift [data-joy='5'] { left: auto; right: 18%; top: auto; bottom: 74px; }
+  .hero {
+    padding: 104px 24px 150px;
   }
   .nav {
     gap: 1rem;
