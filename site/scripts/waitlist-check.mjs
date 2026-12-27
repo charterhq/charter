@@ -8,7 +8,7 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import assert from 'node:assert/strict'
-import { chromium } from 'playwright-core'
+import { chromium, firefox } from 'playwright-core'
 
 const out = process.argv[2] ?? '/tmp/waitlist-check'
 const PORT = 8791
@@ -57,7 +57,8 @@ try {
   const sql = (q) => execFileSync('sqlite3', ['-cmd', '.timeout 5000', files[0], q], { encoding: 'utf8' }).trim()
   sql('.read db/waitlist.sql')
 
-  browser = await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
+  // node scripts/waitlist-check.mjs <folder> firefox
+  browser = process.argv[3] === 'firefox' ? await firefox.launch() : await chromium.launch({ channel: 'chrome' }).catch(() => chromium.launch())
   for (const [w, h] of [[1440, 900], [390, 844]]) {
     const email = `ann${w}@example.com`
     const page = await browser.newPage({ viewport: { width: w, height: h } })
@@ -67,6 +68,7 @@ try {
     await page.route('https://challenges.cloudflare.com/**', (r) => (loads++, r.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(el, o) { const ask = '${answer}' === 'robot'; if (ask) o['before-interactive-callback'](); setTimeout(() => o.callback('${answer}'), ask ? 800 : 50); return '1' }, remove() {} }` })))
     page.on('pageerror', (e) => errors.push(e.message))
     const hero = page.locator('.hero .wait')
+    const done = page.locator('[data-done]')
     const shot = async (name) => (await page.waitForTimeout(1200), page.screenshot({ path: `${out}/${w}-${name}.png` }))
     await page.goto(base, { waitUntil: 'load', timeout: 10_000 })
     await shot('1-hero')
@@ -92,17 +94,24 @@ try {
 
     await page.goto('about:blank')
     await page.goto(text.match(/\S+#waitlist=\S+/)[0], { waitUntil: 'load', timeout: 10_000 })
-    await hero.getByText('You are on the list').waitFor()
+    await done.getByText('Thank you, you are on the list').waitFor()
     assert.equal(new URL(page.url()).hash, '')
     await shot('4-joined')
-    await hero.locator('input[name=answer]').fill("Sort the support inbox; don't drop it")
-    await hero.locator('[data-ask] button').click()
-    await hero.getByText('Thank you').waitFor()
+    await done.locator('input[name=answer]').fill("Sort the support inbox; don't drop it")
+    await done.locator('[data-ask] button').click()
+    await done.getByText('we read every answer').waitFor()
+    await done.getByText('Back to the page').click()
+    assert(!(await done.isVisible()))
+    assert(!(await hero.locator('[data-join]').isVisible()))
     assert.equal(sql(`SELECT confirmed_at IS NOT NULL, answer FROM waitlist WHERE email='${email}'`), "1|Sort the support inbox; don't drop it")
 
     await page.goto('about:blank')
     await page.goto(text.match(/\S+#leave=\S+/)[0], { waitUntil: 'load', timeout: 10_000 })
-    await hero.getByText('is removed').waitFor()
+    await done.getByText('is removed').waitFor()
+    await page.goto('about:blank')
+    await page.goto(text.match(/\S+#waitlist=\S+/)[0], { waitUntil: 'load' })
+    await done.getByText('no longer works').waitFor()
+    await done.getByText('Back to the page').click()
     assert.equal(sql(`SELECT count(*) FROM waitlist WHERE email='${email}'`), '0')
 
     const foot = page.locator('.cta .wait')

@@ -1017,7 +1017,8 @@ h2 {
 .wait form[hidden] {
   display: none;
 }
-.wait input {
+.wait input,
+.done input {
   flex: 1;
   min-width: 0;
   height: 42px;
@@ -1028,11 +1029,13 @@ h2 {
   color: var(--ink);
   font: inherit;
 }
-.wait input::placeholder {
+.wait input::placeholder,
+.done input::placeholder {
   color: var(--muted);
   opacity: 1;
 }
-.wait input:focus-visible {
+.wait input:focus-visible,
+.done input:focus-visible {
   border-color: var(--sea-2);
   outline: 2px solid rgba(91, 155, 213, 0.35);
 }
@@ -1123,6 +1126,52 @@ h2 {
 }
 .cta .wait {
   margin-top: 4rem;
+}
+
+.done {
+  width: min(28rem, calc(100% - 32px));
+  padding: 2rem;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--charter-rounded-md);
+  background: var(--panel);
+  color: var(--ink);
+  text-align: center;
+  outline: none;
+}
+.done::backdrop {
+  background: rgba(5, 7, 10, 0.75);
+}
+.done .cube {
+  margin: 0 auto 1rem;
+}
+.done h2 {
+  margin: 0;
+  font-size: 1.75rem;
+  line-height: 1.2;
+}
+.done p {
+  margin: 0.75rem 0 1.5rem;
+  color: var(--muted);
+}
+.done form {
+  display: grid;
+  gap: 0.5rem;
+}
+.done form[hidden] {
+  display: none;
+}
+.done-ask {
+  margin-bottom: 0.5rem;
+  text-align: left;
+}
+.done .btn {
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-family: inherit;
+  cursor: pointer;
+}
+.done .btn.light {
+  color: var(--charter-color-ink);
 }
 
 @media (max-width: 60rem) {

@@ -1,0 +1,18 @@
+---
+// The window over the landing page for a person who came from the letter of the waitlist: they are on
+// the list, off it, or the link is old. src/scripts/waitlist.ts opens it.
+import Cube from './Cube.astro'
+import { waitlist as w } from '../content/copy'
+---
+
+<dialog class="done" data-done data-titles={JSON.stringify(w.done)} aria-labelledby="done-title" autofocus>
+  <Cube color="teal" size="md" />
+  <h2 id="done-title" data-title></h2>
+  <p role="status" data-text></p>
+  <form class="done-ask" data-ask hidden>
+    <label for="done-answer">{w.ask.label}</label>
+    <input id="done-answer" type="text" name="answer" required maxlength="500" autocomplete="off" placeholder={w.ask.placeholder} />
+    <button class="btn light big" type="submit">{w.ask.button}</button>
+  </form>
+  <form method="dialog"><button class="btn ghost big" type="submit">{w.close}</button></form>
+</dialog>

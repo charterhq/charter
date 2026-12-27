@@ -16,10 +16,6 @@ const { place } = Astro.props
     <input class="wait-trap" type="text" name="company" tabindex="-1" autocomplete="off" aria-hidden="true" />
     <button class="btn light big" type="submit">{w.button}</button>
   </form>
-  <form data-ask hidden>
-    <input type="text" name="answer" required maxlength="500" autocomplete="off" placeholder={w.ask.placeholder} aria-label={w.ask.label} />
-    <button class="btn light big" type="submit">{w.ask.button}</button>
-  </form>
   <div class="wait-human" data-human></div>
   <p class="wait-note" role="status" data-status></p>
   <div class="wait-more">

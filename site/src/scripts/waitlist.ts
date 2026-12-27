@@ -1,5 +1,5 @@
 // The waitlist forms. The link of the letter opens the page with #waitlist=<token>, or #leave=<token>
-// to remove the address; the form at the top shows what came of it.
+// to remove the address; a window over the page shows what came of it.
 type Words = Record<'sending' | 'tick' | 'sent' | 'joined' | 'thanks' | 'left' | 'email' | 'busy' | 'human' | 'limit' | 'link' | 'failed', string>
 
 const blocks = [...document.querySelectorAll<HTMLElement>('[data-waitlist]')]
@@ -81,29 +81,54 @@ function onSubmit(block: HTMLElement, form: HTMLFormElement, send: (data: Record
   })
 }
 
-let token = ''
 for (const block of blocks) {
   onSubmit(block, part(block, '[data-join]'), async (d) => {
     const token = await human(block).catch(() => '')
     return token ? call('POST', { ...d, place: block.dataset.waitlist, human: token }) : 'human'
   }, 'sent')
   part(block, '[data-join]').addEventListener('focusin', () => turnstile().catch(() => {}), { once: true })
-  onSubmit(block, part(block, '[data-ask]'), (d) => call('PATCH', { ...d, token }), 'thanks')
 }
+
+const done = document.querySelector<HTMLDialogElement>('[data-done]')
+let token = ''
 
 async function fromLetter() {
   const [, action, value] = location.hash.match(/^#(waitlist|leave)=([\w-]+)$/) ?? []
   const block = blocks[0]
-  if (!action || !block) return
+  if (!action || !block || !done) return
   history.replaceState(null, '', location.pathname + location.search) // the token stays out of copied links
   token = value
-  say(block, 'sending')
   const error = await call(action === 'leave' ? 'DELETE' : 'PATCH', { token })
-  if (!error) {
-    part(block, '[data-join]').hidden = true
-    part(block, '[data-ask]').hidden = action === 'leave'
+  const state = error ? 'failed' : action === 'leave' ? 'left' : 'joined'
+  const w = words(block)
+  part(done, '[data-title]').textContent = JSON.parse(done.dataset.titles!)[state]
+  part(done, '[data-text]').textContent = w[(error ?? state) as keyof Words] ?? w.failed
+  part(done, '[data-ask]').hidden = state !== 'joined'
+  // someone on the list has nothing to fill in
+  if (state === 'joined') {
+    for (const b of blocks) {
+      part(b, '[data-join]').hidden = true
+      say(b, 'joined')
+    }
   }
-  say(block, error ?? (action === 'leave' ? 'left' : 'joined'), !!error)
+  if (!done.open) done.showModal()
+}
+
+if (done) {
+  const ask = part<HTMLFormElement>(done, '[data-ask]')
+  const button = part<HTMLButtonElement>(ask, 'button')
+  ask.addEventListener('submit', async (e) => {
+    e.preventDefault()
+    if (button.disabled) return
+    button.disabled = true
+    const error = await call('PATCH', { token, answer: new FormData(ask).get('answer') })
+    button.disabled = false
+    ask.hidden = !error
+    const w = words(blocks[0])
+    part(done, '[data-text]').textContent = error ? w.failed : w.thanks
+  })
+  // a click beside the window closes it
+  done.addEventListener('click', (e) => e.target === done && done.close())
 }
 addEventListener('hashchange', fromLetter)
 fromLetter()
