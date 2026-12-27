@@ -1,10 +1,11 @@
 ---
+import { shot } from '../content/shots'
 import Cube from './Cube.astro'
 import { product } from '../content/copy'
 
 const first = product.screens[0]
 // only the first screen loads with the page; scenes.ts loads the next one before the dock shows it
-const set = (key: string) => `/shots/${key}-1000.webp 1000w, /shots/${key}-1400.webp 1400w, /shots/${key}.webp 2000w`
+const set = (key: string) => `${shot(`${key}-1000`)} 1000w, ${shot(`${key}-1400`)} 1400w, ${shot(key)} 2000w`
 ---
 
 <section class="product" id="product">
@@ -26,7 +27,7 @@ const set = (key: string) => `/shots/${key}-1000.webp 1000w, /shots/${key}-1400.
         {
           product.screens.map((s, i) => (
             <img
-              {...(i === 0 ? { src: `/shots/${s.key}-1000.webp`, srcset: set(s.key) } : { 'data-srcset': set(s.key) })}
+              {...(i === 0 ? { src: shot(`${s.key}-1000`), srcset: set(s.key) } : { 'data-srcset': set(s.key) })}
               sizes="(max-width: 1240px) 100vw, 1200px"
               alt={s.alt}
               width="2000"

@@ -87,6 +87,8 @@ node site/scripts/demo/shoot.mjs                           # public/shots/*.webp
 node site/scripts/demo/readme.mjs                          # .github/readme/*.webp, the pictures of the README
 ```
 
+Then set `VERSION` in `src/content/shots.ts` to the release on the screenshots, or browsers show the old ones for a week.
+
 `CHARTER_IMAGE` picks another agentd image, `CHARTER_PG_CONTAINER` another Postgres container. Stop the demo with `docker rm -f charter-demo`.
 
 ## Licences
