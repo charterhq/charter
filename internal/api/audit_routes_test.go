@@ -118,6 +118,7 @@ var routeAudit = map[string]any{
 	"POST /v1/waits/{id}/resolve":                                    "the decision is in the journal of the run; what the agent does after it is written as the agent's on behalf of who decided",
 	"POST /v1/waits/{id}/preview":                                    "a read: nothing is written",
 	"PATCH /v1/objects/{id}/state":                                   "work on an object: its stream of events keeps who changed what",
+	"PATCH /v1/objects/{id}/draft/steps":                             "work on an object: its stream of events keeps who changed what",
 	"POST /v1/objects/{id}/conversations":                            "work on an object: its stream of events keeps it",
 	"PATCH /v1/objects/{id}/conversations/{cid}":                     "work on an object: its stream of events keeps it",
 	"POST /v1/objects/{id}/conversations/{cid}/messages":             "work on an object: its stream of events keeps it",

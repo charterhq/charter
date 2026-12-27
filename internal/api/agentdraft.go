@@ -6,12 +6,18 @@ import (
 
 	"github.com/go-chi/chi/v5"
 
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/run"
 )
 
 // draftErr answers the errors of the draft of a published agent.
 func (s *Server) draftErr(w http.ResponseWriter, err error) {
+	var ce *run.ConnectError
 	switch {
+	case errors.Is(err, run.ErrNoStep):
+		writeErrCode(w, http.StatusUnprocessableEntity, "step_unknown", err.Error())
+	case errors.As(err, &ce):
+		writeErrCode(w, http.StatusUnprocessableEntity, ce.Code, ce.Msg)
 	case errors.Is(err, run.ErrNoDraft), errors.Is(err, run.ErrNoDraftFile):
 		writeNotFound(w)
 	default:
@@ -69,6 +75,32 @@ func (s *Server) getDraft(w http.ResponseWriter, r *http.Request) {
 func (s *Server) getDraftFile(w http.ResponseWriter, r *http.Request) {
 	f, err := s.Engine.GetDraftFile(r.Context(), chi.URLParam(r, "id"), r.URL.Query().Get("path"))
 	s.answerDraft(w, f, err)
+}
+
+// getDraftSteps: GET /v1/objects/{id}/draft/steps – what the draft changes in other systems, step by step.
+func (s *Server) getDraftSteps(w http.ResponseWriter, r *http.Request) {
+	d, err := s.Engine.DraftSteps(r.Context(), chi.URLParam(r, "id"))
+	s.answerDraft(w, d, err)
+}
+
+// setDraftStep: PATCH /v1/objects/{id}/draft/steps {"scenario", "step", "asks"?, "important"?} – what a person chooses for
+// a step by hand.
+func (s *Server) setDraftStep(w http.ResponseWriter, r *http.Request) {
+	var req struct {
+		Scenario  string `json:"scenario"`
+		Step      string `json:"step"`
+		Asks      *bool  `json:"asks"`
+		Important *bool  `json:"important"`
+	}
+	if !readJSON(w, r, &req) {
+		return
+	}
+	if req.Scenario == "" || req.Step == "" || req.Asks == nil && req.Important == nil {
+		writeErr(w, http.StatusBadRequest, "scenario, step and one of asks and important are required")
+		return
+	}
+	d, err := s.Engine.SetDraftStep(r.Context(), chi.URLParam(r, "id"), req.Scenario, req.Step, draft.StepChoice{Ask: req.Asks, Important: req.Important}, caller(r.Context()))
+	s.answerDraft(w, d, err)
 }
 
 // rebaseDraft: POST /v1/objects/{id}/draft/rebase – moves the changes to the current version.

@@ -1672,6 +1672,13 @@ func (e *Engine) checkStateOps(ctx context.Context, r runRow) (after *objectRow,
 	if ps := twice(o.Fields, res.State); len(ps) > 0 {
 		return nil, "state after state_ops: " + strings.Join(ps, "; ")
 	}
+	state, _, p, err := e.keepChoices(ctx, e.pool, r, o, ops, res.State)
+	if err != nil {
+		return nil, "object: " + err.Error()
+	} else if p != "" {
+		return nil, p
+	}
+	res.State = state
 	if p := e.writesSystems(ctx, r, o, w, res.State); p != "" {
 		return nil, p
 	}
@@ -1744,6 +1751,22 @@ func (e *Engine) applyStateOps(ctx context.Context, tx pgx.Tx, r runRow) error {
 	res, problems := object.Apply(o.Fields, o.State, ops, func(p string) bool { return held[p] }, w.text)
 	if len(problems) > 0 {
 		return &InvalidError{Problems: problems} // checked at step 5; the state changed shape meanwhile
+	}
+	state, gone, problem, err := e.keepChoices(ctx, tx, r, o, ops, res.State)
+	if err != nil {
+		return err
+	}
+	if problem != "" {
+		return &InvalidError{Problems: []string{problem}} // chosen since the check
+	}
+	for _, c := range gone {
+		if _, err := tx.Exec(ctx, `DELETE FROM draft_step_choices WHERE object_id = $1 AND scenario = $2 AND step = $3`, o.ID, c.Scenario, c.Step); err != nil {
+			return err
+		}
+	}
+	res.State = state
+	if err := tellSteps(ctx, tx, r, o, w, res.State); err != nil {
+		return err
 	}
 	conv := ""
 	if r.Env.Conversation != nil {

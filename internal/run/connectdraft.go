@@ -143,11 +143,16 @@ func (e *Engine) PlaceSystem(ctx context.Context, tx pgx.Tx, object uuid.UUID, w
 	if w.link == nil || o.ArchivedAt != nil {
 		return noConnect("stale", "the draft is published or archived by now: open the agent")
 	}
-	before := changesOf(o)
 	files, place, err := e.place(ctx, o, w, y, wish, placed)
 	if err != nil || len(place.Files) == 0 {
 		return err
 	}
+	return e.writeFiles(ctx, tx, o, files, by)
+}
+
+// writeFiles puts files into the draft of an object, locked, in the name of a person. Those that are the same stay.
+func (e *Engine) writeFiles(ctx context.Context, tx pgx.Tx, o objectRow, files []PublishFile, by string) (err error) {
+	before := changesOf(o)
 	if o.frozen() {
 		// a change opens the draft again as a message does
 		i := slices.IndexFunc(o.Spec.Transitions, func(t TransitionView) bool { return t.From == o.Stage && t.On == "message" && t.Action == "" })
@@ -157,7 +162,7 @@ func (e *Engine) PlaceSystem(ctx context.Context, tx pgx.Tx, object uuid.UUID, w
 		if err := e.moveObject(ctx, tx, o.ID, o.Spec.Transitions[i], audit.Actor{Name: by, Kind: audit.KindSystem}); err != nil {
 			return err
 		}
-		if o, err = e.loadObject(ctx, tx, object.String(), true); err != nil {
+		if o, err = e.loadObject(ctx, tx, o.ID.String(), true); err != nil {
 			return err
 		}
 	}

@@ -210,6 +210,8 @@ func isolationMatrix(t *testing.T) {
 		"POST /v1/agents/{name}/draft":                                                {"POST", "/v1/agents/b-demo/draft", nil, 200, nil, false},
 		"GET /v1/objects/{id}/draft":                                                  {"GET", dr, nil, 200, nil, true},
 		"GET /v1/objects/{id}/draft/files":                                            {"GET", dr + "/files?path=persona.md", nil, 200, nil, true},
+		"GET /v1/objects/{id}/draft/steps":                                            {"GET", dr + "/steps", nil, 200, nil, true},
+		"PATCH /v1/objects/{id}/draft/steps":                                          {"PATCH", dr + "/steps", map[string]any{"scenario": "x", "step": "x", "asks": true}, 422, nil, true},
 		"POST /v1/objects/{id}/draft/rebase":                                          {"POST", dr + "/rebase", nil, 200, nil, true},
 		"POST /v1/objects/{id}/draft/resolve":                                         {"POST", dr + "/resolve", map[string]any{"path": "persona.md", "take": "x"}, 400, nil, true},
 		"GET /v1/objects/{id}/draft/examples":                                         {"GET", dr + "/examples", nil, 0, nil, true},

@@ -11,6 +11,7 @@ import { BriefCard } from "../BriefCard";
 import { StateView } from "../StateView";
 import { Changes, MoveChanges } from "./Changes";
 import { Actions, Move } from "./Decisions";
+import { DraftSteps } from "./DraftSteps";
 import { Earlier } from "./Earlier";
 import { holds, next, wayOf } from "./next";
 import { Examples } from "./Examples";
@@ -80,6 +81,7 @@ export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d:
         <div key={at} className="h-full overflow-y-auto px-4 pt-4 pb-6 [scrollbar-width:none]">
           {d.stages.length > 1 && !d.work && <Stages d={d} />}
           {d.stage === 0 && at !== "changes" && at !== "examples" && <Actions d={d} />}
+          {at === "scheme" && packed(d) && <DraftSteps d={d} className={cn("mb-4", frame.wide && "mx-auto max-w-[720px]")} />}
           {/* a published agent is drawn as it runs; what the draft changes is on the tab beside */}
           {at === "scheme" &&
             (d.work && row && live !== "failed" ? (

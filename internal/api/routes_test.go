@@ -79,6 +79,8 @@ var routeTable = map[string]routeClass{
 	"GET /v1/waits/{id}":                               classObject,
 	"GET /v1/objects/{id}/draft":                       classObject,
 	"GET /v1/objects/{id}/draft/files":                 classObject,
+	"GET /v1/objects/{id}/draft/steps":                 classObject,
+	"PATCH /v1/objects/{id}/draft/steps":               classObject,
 	"POST /v1/objects/{id}/draft/rebase":               classObject,
 	"POST /v1/objects/{id}/draft/resolve":              classObject,
 	"POST /v1/objects/{id}/draft/reset":                classObject,

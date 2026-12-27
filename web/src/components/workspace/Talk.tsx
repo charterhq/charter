@@ -28,6 +28,7 @@ import type { StepStatus } from "../blocks/status";
 import { OpenSystems, SystemsMenu, useSystems } from "./OpenSystems";
 import { askedIn, asksIn, CONNECT_TOOL, onceEach } from "./asks";
 import { ConnectCard, HookCard } from "./ConnectCard";
+import { DraftSteps } from "./DraftSteps";
 import { Earlier } from "./Earlier";
 import { FoldLine, MemoryUsed } from "./Memory";
 import { asksKey, LINK_TOOL, LinkCard, readIn, withoutRepeats } from "./LinkCard";
@@ -83,8 +84,8 @@ function toContent(p: MessagePart): Content {
 const keyOf = (m: Message) => m.message_id || `seq-${m.seq}`;
 
 // What an answer starts or offers stands under its words, whenever the core wrote it.
-// So does the card that asks for a key to read a link with.
-const isStart = (p: MessagePart) => p.type === "tool-call" && (p.tool === START_TOOL || (p.tool === LINK_TOOL && !p.error && asksKey(p.output)));
+// So do the card that asks for a key to read a link with and the steps an answer changed.
+const isStart = (p: MessagePart) => (p.type === "data" && p.name === "steps") || (p.type === "tool-call" && (p.tool === START_TOOL || (p.tool === LINK_TOOL && !p.error && asksKey(p.output))));
 const startsLast = (parts: MessagePart[]) => (parts.some(isStart) ? [...parts.filter((p) => !isStart(p)), ...parts.filter(isStart)] : parts);
 
 function convert(m: Message): ThreadMessageLike {
@@ -272,6 +273,8 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
   // Failed calls by index, for the group header: the runtime's own tally does not count isError.
   const parts = useAuiState((s) => s.message.parts);
   const fresh = useAuiState((s) => s.message.isLast);
+  // the words come after the parts: a card that stands under them waits, or they would push it down
+  const writing = useAuiState((s) => s.message.status?.type === "running");
   // Two experts end at different times: the button of the second stays while the person goes through the first,
   // and goes away once its own result was asked for.
   const seq = useAuiState((s) => (s.message.metadata?.custom?.seq ?? 0) as number);
@@ -327,7 +330,7 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
             return <ToolPart part={part} />;
           }
           case "data":
-            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : part.name === "failure" ? <Failure {...(part.data as { status: string; error?: string })} /> : part.name === "changes" ? <Changes {...(part.data as { steps: StepEnd[] })} /> : <></>;
+            return part.name === "unsaved" ? <Unsaved problem={String((part.data as { problem?: string } | undefined)?.problem ?? "")} /> : part.name === "failure" ? <Failure {...(part.data as { status: string; error?: string })} /> : part.name === "steps" ? fresh && d.id && !writing ? <DraftSteps d={d} only={(part.data as { scenarios?: string[] })?.scenarios} className="mt-3" /> : <></> : part.name === "changes" ? <Changes {...(part.data as { steps: StepEnd[] })} /> : <></>;
           default:
             return <></>;
         }

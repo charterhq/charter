@@ -473,6 +473,11 @@ export type DraftFile = { path: string; status?: string; binary?: boolean; base:
 
 export const openAgentDraft = (agent: string) => api<AgentDraft>("POST", `/agents/${encodeURIComponent(agent)}/draft`);
 export const agentDraft = (object: string) => api<AgentDraft>("GET", `/objects/${object}/draft`);
+// DraftStep is a change of a draft: held is why it asks whatever is chosen.
+export type DraftStep = { id: string; title: string; function: string; asks: boolean; important: boolean; needs: string[]; by_hand: boolean; held?: "system" | "created" | "agreement" };
+export type DraftSteps = { scenarios: { name: string; steps: DraftStep[] }[]; closed: boolean };
+export const draftSteps = (object: string) => api<DraftSteps>("GET", `/objects/${object}/draft/steps`);
+export const setDraftStep = (object: string, body: { scenario: string; step: string; asks?: boolean; important?: boolean }) => api<DraftSteps>("PATCH", `/objects/${object}/draft/steps`, body);
 export const draftFile = (object: string, path: string) => api<DraftFile>("GET", `/objects/${object}/draft/files?path=${encodeURIComponent(path)}`);
 export const rebaseDraft = (object: string) => api<AgentDraft>("POST", `/objects/${object}/draft/rebase`);
 export const resolveDraft = (object: string, path: string, take: "draft" | "base") => api<AgentDraft>("POST", `/objects/${object}/draft/resolve`, { path, take });

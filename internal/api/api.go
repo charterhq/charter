@@ -301,6 +301,8 @@ func (s *Server) Handler() http.Handler {
 				r.Put("/v1/objects/{id}/members", s.setMembers)
 				r.Get("/v1/objects/{id}/draft", s.getDraft)
 				r.Get("/v1/objects/{id}/draft/files", s.getDraftFile)
+				r.Get("/v1/objects/{id}/draft/steps", s.getDraftSteps)
+				r.Patch("/v1/objects/{id}/draft/steps", s.setDraftStep)
 				r.Post("/v1/objects/{id}/draft/rebase", s.rebaseDraft)
 				r.Post("/v1/objects/{id}/draft/resolve", s.resolveDraft)
 				r.Post("/v1/objects/{id}/draft/reset", s.resetDraft)

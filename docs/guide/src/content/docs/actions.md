@@ -76,6 +76,20 @@ Charter takes the value from the answer of the system. The model does not write 
 
 The publication answers `core_too_old` while a core of 0.40 or earlier is at work.
 
+## Set the steps by hand
+
+The panel of a draft shows what the agent changes, step by step. The same list stands under an answer of the builder that changed it.
+
+Two things of a step are set there: whether it asks, and whether it is important. For the order, the links and the values tell the builder in words.
+
+What you set stays when the builder writes the agent anew. It changes when you ask the builder to change that very step.
+
+A step may ask whatever is set:
+
+- the installation lets nobody make this change without a person;
+- it changes what the agent has just created;
+- the owner allowed it with a question. Then "By itself" opens the rights of the agent in that system.
+
 ## When people are asked
 
 The steps go in their order. The first one that needs a person stops the run, and one question asks about it and everything after it.

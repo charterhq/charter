@@ -141,6 +141,8 @@ checks:
 | `GET /v1/objects/{id}/draft/files?path=` | the text on both sides, `base` and `draft`. A binary file has `binary` and no text |
 | `POST /v1/objects/{id}/draft/rebase` | moves the changes to the current version. Changes of one text in different places are put together, the others are in `conflicts` |
 | `POST /v1/objects/{id}/draft/resolve` | `{"path", "take": "draft"}` or `{"path", "take": "base"}` decides a conflict |
+| `GET /v1/objects/{id}/draft/steps` | [what the agent changes](/actions/#set-the-steps-by-hand) in other systems, by scenario |
+| `PATCH /v1/objects/{id}/draft/steps` | `{"scenario", "step", "asks", "important"}`: what a person sets for a step |
 | `POST /v1/objects/{id}/draft/reset` | `{"path"}` forgets the change of a file. Without it all changes are forgotten |
 
 Opening a draft is refused with:
