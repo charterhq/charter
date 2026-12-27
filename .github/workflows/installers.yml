@@ -1,0 +1,35 @@
+# The installers, only when they change: install.sh runs for real on Linux with an image of this checkout.
+# install.ps1 is linted and not run: hosted Windows runners have no WSL 2 for Docker Desktop.
+name: installers
+on:
+  push:
+    branches: [main]
+    paths: &paths
+      - "install/**"
+      - "deploy/compose/release.yml"
+      - ".github/workflows/installers.yml"
+  pull_request:
+    paths: *paths
+
+permissions:
+  contents: read
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: shellcheck install/install.sh install/check.sh deploy/compose/image-check.sh
+      - run: docker build -q -t charter:check .
+      - run: install/check.sh charter:check
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: PSScriptAnalyzer
+        shell: powershell
+        run: |
+          Install-Module PSScriptAnalyzer -Force -Scope CurrentUser
+          $issues = Invoke-ScriptAnalyzer -Path install/install.ps1 -Severity Warning, Error -ExcludeRule PSAvoidUsingWriteHost, PSUseShouldProcessForStateChangingFunctions
+          $issues | Format-Table -AutoSize -Wrap
+          if ($issues) { exit 1 }

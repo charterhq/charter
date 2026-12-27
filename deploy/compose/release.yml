@@ -1,0 +1,58 @@
+# Charter from released images, for install/install.sh and install/install.ps1. A release carries this file
+# with its own version in place of `latest`, as the asset compose.release.yml (.github/workflows/images.yml).
+# The settings are in .env beside it; the installer writes them.
+name: charter
+
+x-charter: &charter
+  image: ${CHARTER_IMAGE:-ghcr.io/charterhq/charter:latest}
+  env_file: .env
+  # a model that runs on this machine: http://host.docker.internal:<port>/v1
+  extra_hosts: ["host.docker.internal:host-gateway"]
+
+services:
+  postgres:
+    image: postgres:17
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: charter
+      POSTGRES_DB: charter
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run the installer, it writes .env}
+      CHARTER_APP_PASSWORD: ${CHARTER_APP_PASSWORD:?run the installer, it writes .env}
+    volumes: [postgres:/var/lib/postgresql/data]
+    configs:
+      - { source: app-role, target: /docker-entrypoint-initdb.d/10-charter-app.sh, mode: 0755 }
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U charter -d charter"]
+      interval: 2s
+      retries: 60
+
+  # Applies the reference builder of this version (and migrates the database), then exits.
+  builder:
+    <<: *charter
+    command: ["apply", "/examples/builder"]
+    restart: "no"
+    depends_on:
+      postgres: {condition: service_healthy}
+
+  agentd:
+    <<: *charter
+    command: ["serve"]
+    restart: unless-stopped
+    stop_grace_period: 13m # a core told to stop ends the steps it has begun
+    ports: ["127.0.0.1:${CHARTER_PORT:-8080}:8080"]
+    depends_on:
+      builder: {condition: service_completed_successfully}
+
+volumes:
+  postgres:
+
+configs:
+  # The role the core works under, neither a superuser nor the owner of the tables (initdb/10-charter-app.sh).
+  # It is here and not in a file beside: a checkout or an editor on Windows would end its lines with CR.
+  app-role:
+    content: |
+      #!/bin/sh
+      set -eu
+      psql -v ON_ERROR_STOP=1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB" -v password="$$CHARTER_APP_PASSWORD" <<'SQL'
+      CREATE ROLE charter_app LOGIN PASSWORD :'password';
+      SQL

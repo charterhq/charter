@@ -2,6 +2,8 @@
 # A version tag builds them; they become `latest` only after the quick start came up from them on both
 # processors. By hand (workflow_dispatch) an earlier tag gets its images too: its sources, the Dockerfiles of
 # the branch the workflow runs from.
+# After that the GitHub Release of the tag gets the files people download: compose.release.yml with this version
+# in it, which install/install.sh and install.ps1 take, and agentctl for Linux, macOS and Windows.
 name: images
 on:
   push:
@@ -101,3 +103,40 @@ jobs:
           newest=$(git tag -l 'v*' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -1)
           if [ "$TAG" != "$newest" ]; then echo "$TAG is not the newest release ($newest): latest stays"; exit 0; fi
           for image in "$CORE" "$RUNNER"; do docker buildx imagetools create -t "$image:latest" "$image:${TAG#v}"; done
+
+  files:
+    needs: latest
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: ci }
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { path: src, ref: "refs/tags/${{ env.TAG }}" }
+      - uses: actions/setup-go@v5
+        with: { go-version-file: src/go.mod, cache-dependency-path: src/go.sum }
+      - run: mkdir files
+      - name: compose.release.yml of this version
+        run: |
+          sed "s#$CORE:latest#$CORE:${TAG#v}#" ci/deploy/compose/release.yml > files/compose.release.yml
+          grep -qF "$CORE:${TAG#v}}" files/compose.release.yml
+      - name: agentctl
+        working-directory: src
+        run: |
+          for target in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${target%/*} arch=${target#*/} ext=
+            [ "$os" != windows ] || ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags "-s -w -X main.version=$TAG" \
+              -o "../files/agentctl-${os/darwin/macos}-$arch$ext" ./cmd/agentctl
+          done
+          ../files/agentctl-linux-amd64 version | grep -qF "$TAG"
+      - run: cd files && sha256sum agentctl-* compose.release.yml > SHA256SUMS && cat SHA256SUMS
+      # the release is written by hand after the tag, so it may not be there yet
+      - name: Add the files to the release
+        run: |
+          for _ in $(seq 60); do gh release view "$TAG" >/dev/null 2>&1 && break; sleep 20; done
+          gh release upload "$TAG" files/* --clobber
