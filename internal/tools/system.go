@@ -455,6 +455,9 @@ func (g *Guard) compare(ctx context.Context, sys *integration.System, c *integra
 	cl.mu.Lock()
 	defer cl.mu.Unlock()
 	if fresh || cl.digests == nil || g.now().Sub(cl.listed) > sys.ListTTL {
+		if fresh {
+			ctx = driver.Fresh(ctx)
+		}
 		defs, err := cl.b.List(ctx, "")
 		if err != nil {
 			return err

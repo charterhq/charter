@@ -235,6 +235,29 @@ func TestSystemKeys(t *testing.T) {
 	}
 }
 
+// 403 is a right the key does not have: the read fails, a change is refused for good and does not repeat, and the key
+// goes on working for the other agents with it.
+func TestSystemForbidden(t *testing.T) {
+	st := newStand(t)
+	st.srv.SetMode("403")
+	if _, err := st.call("get_issue"); err == nil || !strings.Contains(err.Error(), "no right") {
+		t.Errorf("a read: %v", err)
+	}
+	sc := st.scope
+	st.store.defs["assign_issue"] = driver.ToolDef{Name: "assign_issue", InputSchema: json.RawMessage(`{"type":"object"}`)}
+	sc.Via, sc.BeforeSend = driver.ViaAction, func(context.Context, json.RawMessage) error { return nil }
+	if _, err := st.guard.Call(driver.AtMostOnce(tenant.Background()), sc, "tracker.assign_issue", json.RawMessage(`{"key":"OPS-1"}`)); !errors.Is(err, driver.ErrRefused) || errors.Is(err, driver.ErrNotSent) {
+		t.Errorf("a change: %v", err)
+	}
+	if len(st.store.refused) != 0 {
+		t.Errorf("the key is marked: %v", st.store.refused)
+	}
+	st.srv.SetMode("ok")
+	if out, err := st.call("get_issue"); err != nil || !strings.Contains(out, "anna") {
+		t.Errorf("after it: %s %v", out, err)
+	}
+}
+
 // Two owners at one server at once: every answer is of the key of the caller.
 func TestSystemTwoOwners(t *testing.T) {
 	st := newStand(t)

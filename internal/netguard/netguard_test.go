@@ -120,3 +120,62 @@ func atoi(s string) int {
 	}
 	return n
 }
+
+// A server a person adds: a public name by https goes at once, on any port; the rest only once it is allowed.
+func TestServer(t *testing.T) {
+	for raw, tc := range map[string]struct {
+		origin string
+		err    error
+	}{
+		"https://mcp.example.com/mcp":      {"https://mcp.example.com", nil},
+		"https://MCP.example.com:8443/mcp": {"https://mcp.example.com:8443", nil},
+		"http://mcp.example.com/mcp":       {"http://mcp.example.com", netguard.ErrPlain},
+		"http://mcp-tracker:8000/mcp":      {"http://mcp-tracker:8000", netguard.ErrLocal},
+		"http://localhost:8000/mcp":        {"http://localhost:8000", netguard.ErrLocal},
+		"http://192.168.1.5:8000":          {"http://192.168.1.5:8000", netguard.ErrLocal},
+		"http://[::1]:8000":                {"http://[::1]:8000", netguard.ErrLocal},
+	} {
+		if o, _, _, err := netguard.Server(raw, false); !errors.Is(err, tc.err) || o != tc.origin {
+			t.Errorf("%s: %q %v", raw, o, err)
+		}
+		if o, _, p, err := netguard.Server(raw, true); err != nil || o != tc.origin || !p.Private {
+			t.Errorf("%s allowed: %q %v", raw, o, err)
+		}
+	}
+	for raw, want := range map[string]error{
+		"http://169.254.169.254/latest": netguard.ErrPrivate, "http://[fd00:ec2::254]/": netguard.ErrPrivate, "http://0.0.0.0:80": netguard.ErrPrivate,
+		"http://[2002:7f00:1::]/": netguard.ErrPrivate, "ftp://mcp.example.com": netguard.ErrScheme, "https://u:p@mcp.example.com": netguard.ErrUserinfo,
+	} {
+		if _, _, _, err := netguard.Server(raw, true); !errors.Is(err, want) {
+			t.Errorf("%s: %v, want %v", raw, err, want)
+		}
+	}
+}
+
+// What nobody opens stays closed whatever is allowed, at the connection too: a name may lead there later.
+func TestNever(t *testing.T) {
+	for _, p := range []netguard.Policy{{Private: true}, {PrivateNetworks: []string{"0.0.0.0/0", "::/0"}}} {
+		for _, addr := range []string{"169.254.169.254", "::ffff:169.254.169.254", "fd00:ec2::254", "100.100.100.200", "0.0.0.0", "::", "fe80::1", "224.0.0.1"} {
+			if p.Allowed(netip.MustParseAddr(addr)) {
+				t.Errorf("%s is open", addr)
+			}
+		}
+		for _, addr := range []string{"127.0.0.1", "::1", "10.1.2.3", "192.168.1.5", "fd00::1"} {
+			if !p.Allowed(netip.MustParseAddr(addr)) {
+				t.Errorf("%s is closed", addr)
+			}
+		}
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
+	defer srv.Close()
+	// a public name that leads to the loopback: not without a word of a person
+	byName := "http://localhost" + srv.URL[strings.LastIndex(srv.URL, ":"):]
+	if _, err := (netguard.Policy{AnyPort: true, AllowHTTP: true}).Client(5*time.Second, nil).Get(byName); !errors.Is(err, netguard.ErrPrivate) {
+		t.Fatalf("a name that leads into the loopback: %v", err)
+	}
+	resp, err := (netguard.Policy{AnyPort: true, AllowHTTP: true, Private: true}).Client(5*time.Second, nil).Get(byName)
+	if err != nil {
+		t.Fatalf("an allowed address: %v", err)
+	}
+	_ = resp.Body.Close()
+}

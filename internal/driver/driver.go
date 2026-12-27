@@ -640,7 +640,7 @@ var ErrNotSent = errors.New("request not sent")
 // answer. Only a client that knows the protocol of the system says so.
 var ErrRefused = errors.New("the system refused")
 
-// ErrKeyRefused is a server that refused the key (401 or 403): nothing was done, the core read the key
+// ErrKeyRefused is a server that refused the key of the installation (401 or 403): nothing was done, the core read the key
 // again. It comes wrapped with ErrNotSent; an action repeats its step once, then fails.
 var ErrKeyRefused = errors.New("the server refused the key")
 
@@ -663,6 +663,17 @@ func AtMostOnce(ctx context.Context) context.Context {
 // IsAtMostOnce says whether the call is marked with AtMostOnce.
 func IsAtMostOnce(ctx context.Context) bool {
 	v, _ := ctx.Value(atMostOnceKey{}).(bool)
+	return v
+}
+
+type freshKey struct{}
+
+// Fresh marks a list of functions that must be what the server shows now, not what it showed and said to keep.
+func Fresh(ctx context.Context) context.Context { return context.WithValue(ctx, freshKey{}, true) }
+
+// IsFresh says whether the list is marked with Fresh.
+func IsFresh(ctx context.Context) bool {
+	v, _ := ctx.Value(freshKey{}).(bool)
 	return v
 }
 

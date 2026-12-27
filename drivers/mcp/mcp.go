@@ -84,12 +84,13 @@ func (b *Backend) session(ctx context.Context, agent string) (*sdk.ClientSession
 	hc := *b.cfg.HTTP
 	hc.Transport = keyed{base: base, agent: agent, header: b.cfg.Header, headers: b.cfg.Headers, bound: b.cfg.Origin}
 	hc.CheckRedirect = func(*http.Request, []*http.Request) error { return errors.New("redirect refused") }
+	ctx, h := listening(ctx)
 	client := sdk.NewClient(&sdk.Implementation{Name: "charter", Version: b.cfg.Version}, nil)
 	cs, err := client.Connect(ctx, &sdk.StreamableClientTransport{
 		Endpoint: b.cfg.URL, HTTPClient: &hc, MaxRetries: 1, DisableStandaloneSSE: true,
 	}, nil)
 	if err != nil {
-		return nil, b.clean("connect", err)
+		return nil, b.clean("connect", err, h)
 	}
 	b.mu.Lock()
 	if old := b.sessions[agent]; old != nil {
@@ -114,7 +115,10 @@ func (b *Backend) drop(agent string, cs *sdk.ClientSession) {
 
 // clean replaces an error of the client with one that names no path, query or header: what the
 // transport classified, else the operation, the origin and a class. A connect that failed sent nothing.
-func (b *Backend) clean(op string, err error) error {
+func (b *Backend) clean(op string, err error, h *heard) error {
+	if h.tooBig.Load() {
+		return &Error{Op: op, Origin: b.origin, Class: classTooBig, notSent: op == "connect"}
+	}
 	var te *Error
 	if errors.As(err, &te) {
 		return te
@@ -133,7 +137,17 @@ func (b *Backend) clean(op string, err error) error {
 	case errors.Is(err, sdk.ErrSessionMissing):
 		class = "session gone"
 	}
+	if op == "connect" && (class == "failure" || class == "connection closed") && answered(int(h.status.Load())) {
+		class = classNotMCP
+	}
 	return &Error{Op: op, Origin: b.origin, Class: class, notSent: op == "connect"}
+}
+
+// answered says the status is of something that works and does not talk the protocol: a page, no such path or method.
+// A server that is down or busy (429, 5xx) may be one that does.
+func answered(status int) bool {
+	return status >= 200 && status < 300 || status == http.StatusBadRequest || status == http.StatusNotFound ||
+		status == http.StatusMethodNotAllowed || status == http.StatusNotAcceptable || status == http.StatusUnsupportedMediaType
 }
 
 // retry runs f on the agent's session and once more on a fresh one if the first attempt failed at the
@@ -146,7 +160,7 @@ func (b *Backend) retry(ctx context.Context, agent string, f func(*sdk.ClientSes
 	if err != nil {
 		return err
 	}
-	if err = f(cs); err == nil || ctx.Err() != nil || !transportError(err) {
+	if err = f(cs); err == nil || ctx.Err() != nil || !transportError(err) || tooBig(ctx) {
 		return err
 	}
 	b.drop(agent, cs)
@@ -154,6 +168,12 @@ func (b *Backend) retry(ctx context.Context, agent string, f func(*sdk.ClientSes
 		return err
 	}
 	return f(cs)
+}
+
+// tooBig says an answer of this operation was cut for its size: asking again brings the same.
+func tooBig(ctx context.Context) bool {
+	h, _ := ctx.Value(heardKey{}).(*heard)
+	return h != nil && h.tooBig.Load()
 }
 
 // once runs a call that must not repeat when its outcome is unknown. A stale session is found by a
@@ -208,12 +228,32 @@ func transportError(err error) bool {
 	return errors.Is(err, sdk.ErrConnectionClosed) || errors.Is(err, sdk.ErrSessionMissing)
 }
 
-// List lists every function of the server the agent's key shows, by their names on the server.
+// Bounds of a list: a server gives it in pages and says itself whether there is one more.
+const (
+	maxPages = 50
+	maxTools = 2000
+)
+
+// cachesLists is the first version of the protocol whose lists the client keeps as long as the server says.
+const cachesLists = "2026-07-28"
+
+// List lists every function of the server the agent's key shows, by their names on the server. With driver.Fresh it is
+// what the server says now and not what it said to keep.
 func (b *Backend) List(ctx context.Context, agent string) ([]driver.ToolDef, error) {
+	ctx, h := listening(ctx)
+	if driver.IsFresh(ctx) {
+		b.mu.Lock()
+		cs := b.sessions[agent]
+		b.mu.Unlock()
+		if cs != nil && cs.InitializeResult() != nil && cs.InitializeResult().ProtocolVersion >= cachesLists {
+			b.drop(agent, cs)
+		}
+	}
 	var all []*sdk.Tool
 	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
 		all = all[:0]
 		params := &sdk.ListToolsParams{}
+		seen := map[string]bool{}
 		for {
 			res, err := cs.ListTools(ctx, params)
 			if err != nil {
@@ -223,11 +263,15 @@ func (b *Backend) List(ctx context.Context, agent string) ([]driver.ToolDef, err
 			if res.NextCursor == "" {
 				return nil
 			}
+			seen[params.Cursor] = true
+			if seen[res.NextCursor] || len(seen) >= maxPages || len(all) > maxTools {
+				return &Error{Op: "list", Origin: b.origin, Class: classLongList}
+			}
 			params = &sdk.ListToolsParams{Cursor: res.NextCursor}
 		}
 	})
 	if err != nil {
-		return nil, b.clean("list", err)
+		return nil, b.clean("list", err, h)
 	}
 	out := make([]driver.ToolDef, 0, len(all))
 	for _, tl := range all {
@@ -264,6 +308,7 @@ func (b *Backend) Call(ctx context.Context, agent, function string, args json.Ra
 	if a == nil {
 		a = map[string]any{} // some servers take no arguments as an empty object only, never as null
 	}
+	ctx, h := listening(ctx)
 	var res *sdk.CallToolResult
 	err := b.retry(ctx, agent, func(cs *sdk.ClientSession) error {
 		var err error
@@ -274,7 +319,7 @@ func (b *Backend) Call(ctx context.Context, agent, function string, args json.Ra
 		return nil, &ToolError{Text: we.Message}
 	}
 	if err != nil {
-		return nil, b.clean("call", err)
+		return nil, b.clean("call", err, h)
 	}
 	var parts []string
 	for _, c := range res.Content {

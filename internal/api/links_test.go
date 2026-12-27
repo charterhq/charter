@@ -335,6 +335,14 @@ func TestReadLink(t *testing.T) {
 	if s := state(e.say(t, "builder", "alice", "again", ask(page1))); s != run.LinkRead {
 		t.Errorf("the copy after it: %s", s)
 	}
+	// the key has no right to the page: nothing is read, and the key stays good
+	e.wiki.SetMode("403")
+	if s := state(e.say(t, "builder", "bob", "anew", fresh)); s != run.LinkNotOpened {
+		t.Errorf("a page the key has no right to: %s", s)
+	}
+	if r := e.reads(t, "bob"); r.State != "ok" {
+		t.Errorf("the key after it: %+v", r)
+	}
 	// refused by the system: marked, and the next read does not ask it
 	e.wiki.SetMode("401")
 	if s := state(e.say(t, "builder", "bob", "anew", fresh)); s != run.LinkRefused {

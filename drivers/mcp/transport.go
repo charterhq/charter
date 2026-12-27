@@ -8,7 +8,9 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
+	"sync/atomic"
 
 	"github.com/charterhq/charter/internal/driver"
 )
@@ -19,22 +21,89 @@ import (
 type Error struct {
 	Op, Origin, Class string
 	notSent           bool
+	signIn            bool
 }
 
 func (e *Error) Error() string { return fmt.Sprintf("%s %s: %s", e.Op, e.Origin, e.Class) }
 
-// Unwrap makes a request that was not sent driver.ErrNotSent.
+// Unwrap makes a request that was not sent driver.ErrNotSent, and one the key has no right to driver.ErrRefused.
 func (e *Error) Unwrap() error {
-	if e.notSent {
+	switch {
+	case e.notSent && e.Class == classForbidden:
+		return driver.ErrRefused
+	case e.notSent:
 		return driver.ErrNotSent
 	}
 	return nil
 }
 
-// Unauthorized says the server refused the key (401 or 403).
+// Unauthorized says the server refused the key: 401, and 403 where the key is of the installation. A key of a
+// person is good after 403: it has no right to this one thing.
 func (e *Error) Unauthorized() bool { return e.Class == classUnauthorized }
 
-const classUnauthorized = "unauthorized"
+// SignIn says the server refused the key and named where people sign in for one (WWW-Authenticate).
+func (e *Error) SignIn() bool { return e.signIn }
+
+// Redirected says the server answered with another address.
+func (e *Error) Redirected() bool { return e.Class == classRedirect }
+
+// NotMCP says something answered at the address, and it is no MCP server.
+func (e *Error) NotMCP() bool { return e.Class == classNotMCP }
+
+// TooBig says the server answered with more than the core reads.
+func (e *Error) TooBig() bool { return e.Class == classTooBig || e.Class == classLongList }
+
+const (
+	classUnauthorized = "unauthorized"
+	classForbidden    = "the key has no right to this"
+	classRedirect     = "redirect refused"
+	classNotMCP       = "not an MCP server"
+	classTooBig       = "the answer is too big"
+	classLongList     = "the list of functions has no end"
+)
+
+// maxBody bounds one answer as it comes, before anything reads it whole: more than HardResultLimit, for a text in
+// JSON is longer than the text.
+const maxBody = 2 * HardResultLimit
+
+// heard is what came back while one operation went on: the client of the protocol gives its errors without it.
+type heard struct {
+	status atomic.Int32
+	tooBig atomic.Bool
+}
+
+type heardKey struct{}
+
+// listening gives a context whose requests are heard.
+func listening(ctx context.Context) (context.Context, *heard) {
+	h := &heard{}
+	return context.WithValue(ctx, heardKey{}, h), h
+}
+
+var errTooBig = errors.New("mcp: the answer is too big")
+
+// bounded is the body of an answer that ends with an error after maxBody bytes.
+type bounded struct {
+	io.ReadCloser
+	left  int64
+	heard *heard
+}
+
+func (b *bounded) Read(p []byte) (int, error) {
+	if b.left <= 0 {
+		if b.heard != nil {
+			b.heard.tooBig.Store(true)
+		}
+		_ = b.Close() // nobody drains the rest of it
+		return 0, errTooBig
+	}
+	if int64(len(p)) > b.left {
+		p = p[:b.left]
+	}
+	n, err := b.ReadCloser.Read(p)
+	b.left -= int64(n)
+	return n, err
+}
 
 // keyed is the transport of one agent's session: it puts the key on every request, so a new value of
 // the secret goes out without reconnecting, and only to the origin the secret is bound to. It follows
@@ -85,16 +154,31 @@ func (k keyed) RoundTrip(r *http.Request) (*http.Response, error) {
 	if err != nil {
 		return nil, fail(classify(err), notReached(err))
 	}
+	h, _ := r.Context().Value(heardKey{}).(*heard)
+	if h != nil {
+		h.status.Store(int32(resp.StatusCode))
+	}
 	switch {
+	case resp.StatusCode == http.StatusForbidden && k.headers != nil:
+		drain(resp)
+		return nil, fail(classForbidden, !left)
 	case resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden:
 		drain(resp)
-		return nil, fail(classUnauthorized, !left)
+		return nil, &Error{Op: op, Origin: origin, Class: classUnauthorized, notSent: !left, signIn: signIn(resp)}
 	case resp.StatusCode >= 300 && resp.StatusCode < 400 && resp.Header.Get("Location") != "":
 		drain(resp)
 		// the key would follow to another host: the server must be named by the address it answers on
-		return nil, fail("redirect refused", !left)
+		return nil, fail(classRedirect, !left)
 	}
+	resp.Body = &bounded{ReadCloser: resp.Body, left: maxBody, heard: h}
 	return resp, nil
+}
+
+// signIn says whether a refusal names the metadata of the resource: how a person signs in there.
+func signIn(resp *http.Response) bool {
+	return slices.ContainsFunc(resp.Header.Values("WWW-Authenticate"), func(v string) bool {
+		return strings.Contains(strings.ToLower(v), "resource_metadata=")
+	})
 }
 
 func drain(resp *http.Response) {

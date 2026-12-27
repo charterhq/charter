@@ -135,6 +135,11 @@ func (g *Guard) changeSystem(ctx context.Context, s driver.ToolScope, tool strin
 			_ = g.systemFailure(ctx, s, sys, c, tool, err, false) // the connection is marked
 			return nil, &SystemError{Tool: tool, Reason: integration.ReasonKeyRefused, Text: sys.Title + " refuses the key: the owner of the agent gives a new one"}
 		}
+		if errors.Is(err, driver.ErrRefused) {
+			// the key is good and has no right there: the same comes back however often the step repeats
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": "forbidden"})
+			return nil, fmt.Errorf("%w: %s", driver.ErrRefused, clip(g.mask(ctx, err.Error()), maxErrorText))
+		}
 		g.event(ctx, s, EventServerUnavailable, map[string]any{"server": ref, "reason": g.mask(ctx, err.Error())})
 		return nil, later(sys.Title + " does not answer now")
 	}
