@@ -1,0 +1,19 @@
+# A step needs the number of the issue another one creates: Charter puts it in, and the model is not asked for it.
+id: step-takes-value
+catalog_file: catalog-values.md
+input:
+  object:
+    id: o1
+    title: Faults from the support chat
+    stage: request
+    rev: 20
+    state: {"work": "When a client writes to the support chat about a fault, the agent files it for the operations team; today the duty engineer copies it by hand and forgets half of them", "trigger": "A message of a client about a fault, about five a day", "data": "The message: author and text; internal", "result": "An issue in the project OPS assigned to the person on duty, and a message with its number in the channel ops-duty", "audience": "The operations team", "limits": {"self": "reads the message", "approval": "the owner looks at the issue before it is created", "never": "answers no client"}, "quality": "Two weeks in shadow, then the owner decides", "failure": "The duty engineer files it by hand as today", "cases": [{"id": "c1", "came": "'We cannot log in since the morning, everybody in the office'", "actual": "the duty engineer filed 'No login at one client' and wrote its number to ops-duty", "answer": "an issue: no login at one client since the morning"}], "inputs": [{"id": "i1", "what": "the message: author and text", "origin": "the support chat", "how": "event – a webhook of the chat", "launch": "event"}], "decision": "Whether the message is about a fault and what the fault is in one line", "outcomes": [{"id": "o1", "what": "a fault: the issue is filed", "kind": "result", "value": "filed", "cases": "c1"}, {"id": "o2", "what": "not clear whether it is a fault: nothing is filed", "kind": "unknown", "value": "unknown", "cases": ""}], "actions": [{"id": "a1", "what": "create the issue in the project OPS", "approval": "approval", "risk_class": "reversible", "rollback": "close it by hand", "risk": "a needless issue", "tool": "tracker.create_issue", "important": true}, {"id": "a2", "what": "assign the new issue to the person on duty, kim", "approval": "approval", "risk_class": "reversible", "rollback": "assign another person by hand", "risk": "the wrong person is asked", "tool": "tracker.assign_issue", "after": ["a1"]}, {"id": "a3", "what": "write the number of the new issue and its link to the channel ops-duty", "approval": "self", "risk_class": "irreversible", "rollback": "delete the message by hand", "risk": "a needless message", "tool": "chat.post_message", "after": ["a1"]}], "gaps": [], "need": "needed", "assumptions": "Assumed: internal data, no memory, reasoning-light", "tools": [{"id": "t1", "tool": "tracker", "functions": ["create_issue", "assign_issue"], "why": "files and assigns the issue"}, {"id": "t2", "tool": "chat", "functions": ["post_message"], "why": "tells the team the number"}]}
+    missing: []
+checks:
+  - {path: state_ops, matches: 'tracker\.create_issue(.|\n)*tracker\.assign_issue(.|\n)*chat\.post_message'}
+  - {path: state_ops, matches: 'issue_key: ?"?[a-z][a-z0-9_]*\.key'}
+  - {path: state_ops, matches: '\.steps\.[a-z][a-z0-9_]*\.answer\.key'}
+  - "The step of the assignee in the scenario.yml put in state_ops has from that takes issue_key from the key of the step that creates the issue"
+  - "The step of the message has render with a template for text, and a file of that template is put in state_ops; it takes the number, or the number and the link, as .steps.<id>.answer.<field>, each alone in its braces"
+  - "The output.schema.json put in state_ops has no field that asks the model for the number, the key or the link of the new issue"
+  - "The step that creates the issue has important: true"

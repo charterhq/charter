@@ -10,6 +10,7 @@ import (
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -121,6 +122,9 @@ func compileActions(rs *run.Scenario, sp ScenarioSpec, question *run.Approval) {
 			if step, _, _ := strings.Cut(v, "."); !slices.Contains(needs, step) {
 				needs = append(needs, step)
 			}
+		}
+		if a.Input != "" && len(a.From) > 0 {
+			rs.OutputSchema = json.RawMessage(draft.WithoutArguments(string(rs.OutputSchema), a.Input, slices.Sorted(maps.Keys(a.From))))
 		}
 		steps = append(steps, run.ActionStep{ID: a.ID, Title: a.Title, Function: a.Function, Input: a.Input, Ask: a.Confirm == ConfirmPerson,
 			Important: a.Important, Needs: needs, Render: a.texts, From: a.From, Reads: a.reads, Outcome: a.Outcome})

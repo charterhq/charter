@@ -1,0 +1,30 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: fault-desk
+  team: support
+  owner: jane.doe
+  version: 0.2.0
+  status: shadow
+spec:
+  description: files a fault a client writes about and tells the team
+  goals:
+    - a fault is filed within minutes
+  duties:
+    - reads the message of a client and files the fault
+  not_duties:
+    - answers no client
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0.1}
+  data_classes: [internal]
+  tools:
+    - {ref: chat, functions: [post_message]}
+    - {ref: tracker, functions: [create_issue, assign_issue]}
+  budgets: {timeout: 60s, max_steps: 4, max_tokens_per_run: 20000, max_runs_per_day: 50, concurrency: 5}
+  memory: none
+  scenarios:
+    - name: file
+  fallback: the duty engineer files the fault by hand
+  review_every_days: 90

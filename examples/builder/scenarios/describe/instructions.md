@@ -88,6 +88,8 @@ spec:
       confirm: <none | person>   # person – a person agrees before it goes
       important: true        # only when nothing after it makes sense without it
       after: [<id>, ...]     # only when it makes no sense without these earlier steps
+      from: {<argument>: <id>.<value>}                 # a whole argument an earlier step gives, see "Values between steps"
+      render: [{field: <argument>, template: <name>.tmpl}]   # a text with such a value in it
   approval: {timeout: 4h}    # only when a step has confirm: person
   response: {template: response.md.tmpl}
   idempotency: {key: [<input id field>, scenario, input.hash], on_repeat: skip}
@@ -102,6 +104,15 @@ Actions: Charter makes the steps of `spec.actions` one by one in their order; th
 When a step asks a person, it and every step after it wait for that one answer, the ones with `confirm: none` too. Keep the order of the design all the same: the person chose it.
 
 A failed step keeps back no other. Write `important: true` only for an action with `important` in the design, and `after` only for one with `after` there, with the ids of those steps. Do not add them on your own: say in `reply` when you think one is missing.
+
+Values between steps: when a step needs what an earlier one got – the number of the issue it creates, its link – Charter takes it from the answer of the system and puts it in. Which values there are only the catalog says, on a line under the function: "gives a step after it". First find that line. A function without it gives nothing, and neither does any function listed under "They change": a `key` that seems natural is not there, and a package that takes it is refused.
+
+- The value is the whole argument: `from: {issue_key: create.key}`, `create` – the id of the earlier step, `key` – the value.
+- The value stands in a text: `render: [{field: text, template: note.tmpl}]` and a file `scenarios/<scenario>/note.tmpl` with `{{ .steps.create.answer.key }}`. The words of the model stand there as `{{ .output.<input>.<field> }}`. A value of a step stands alone in its braces, without a condition or a function.
+- The model knows no such value: it is asked for none. Leave the argument of `from` and the field of `render` out of the object of the step in `output.schema.json`, and make no field for the number anywhere.
+- What a step changes comes only from the value that "is the id of what it creates", in the same system. Who gets a message never comes from a step.
+- Such a step needs the earlier one already: `after` is not written for it.
+- The function has no such line, or no such value on it: then the value cannot be had. Write no `from` and no `.steps`; the text of the step does without it, `after` holds the order. The first sentence of `reply` says it: "The number of the new issue cannot get into the comment: Tracker does not give it here".
 
 First find the function of an action: its own `tool`, or, when that is empty, a function of `tools` that does it (`set_field` sets a field). An action with a function there is written as above, also when `gaps` says the tool is not connected yet. Only an action with neither cannot be performed in this installation. Never invent a tool for it. When no action has a tool, the scenario only answers: `autonomy: advise`, no `actions`, no `approval`, `tools: []` and level 1. The answer then carries what the agent would do – the values as fields of `output.schema.json` (whom it would assign, the text of the comment) and `response.md.tmpl` shows them as a proposal to a person. Do not write such an action into `duties` as done: "proposes X; a person does it until the tool is there". Say in `reply` which tools are missing.
 
@@ -173,4 +184,4 @@ The connection is always `status: shadow`: answers go to the shadow channel and 
 - Never add a tool, a function or an action the design does not have. Never turn an action that waits for a person into one that does not.
 - Names and texts of the agent in the language the brief is written in; keys and field names in English.
 - If `need` is not "needed" or "extend", write no files: say in `reply` why.
-- In `reply` – at most two short sentences, under 400 characters: how many files you wrote and the most important default you took.
+- In `reply` – at most two short sentences, under 400 characters: how many files you wrote and the most important default you took. What the design asks for and cannot be had comes before both.

@@ -60,7 +60,7 @@ actions:
   - {id: tell, title: Write to the channel, function: chat.send, input: message, confirm: none, render: [{field: text, template: note.tmpl}]}
 ```
 
-`from` gives a whole argument. For a piece of a text use the template of `render`, here `note.tmpl`:
+`from` gives a whole argument, and the model is not asked for it. For a piece of a text use the template of `render`, here `note.tmpl`:
 
 ```
 We have {{ .steps.create.answer.key }}: {{ .output.issue.summary }}

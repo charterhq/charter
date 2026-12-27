@@ -1,0 +1,14 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: default
+  team: support
+  owner: jane.doe
+spec:
+  agent: {name: fault-desk, versions: "^0"}
+  scenarios: [file]
+  channels:
+    shadow: ch-ops-duty
+  triggers:
+    faults: {receiver: raw}
+  status: shadow

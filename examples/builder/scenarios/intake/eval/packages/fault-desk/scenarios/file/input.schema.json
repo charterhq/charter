@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["message_id", "text"], "properties": {"message_id": {"type": "string"}, "author": {"type": "string"}, "text": {"type": "string"}}}

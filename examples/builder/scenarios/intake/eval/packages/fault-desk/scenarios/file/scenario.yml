@@ -1,0 +1,21 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: file
+  description: files a fault a client writes about
+spec:
+  triggers:
+    - {type: event, source: faults}
+  level: 1
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: act
+  actions:
+    - {id: post_message, title: Write a message, function: chat.post_message, input: post_message, confirm: none}
+    - {id: create_issue, title: Create an issue, function: tracker.create_issue, input: create_issue, confirm: person}
+    - {id: assign_issue, title: Assign an issue, function: tracker.assign_issue, input: assign_issue, confirm: person}
+  response: {template: response.md.tmpl}
+  idempotency: {key: [message_id, file, input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

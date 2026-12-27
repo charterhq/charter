@@ -88,7 +88,7 @@ func TestCatalogSystems(t *testing.T) {
 		  "auth":{"headers":[{"name":"X-Tracker-Token","value":"{key}"}]},
 		  "functions":{"get_issue":{"title":"Read an issue","effect":"read"},
 		    "assign_issue":{"title":"Assign an issue","effect":"change","undo":true,"target":["issue_key"],"expect":"$.key","args":{"issue_key":"the key of the issue","assignee":"the login of the person"}},
-		    "close_issue":{"title":"Close an issue","effect":"change","expect":"$.key"},
+		    "close_issue":{"title":"Close an issue","effect":"change","expect":"$.key","answer":{"key":{"path":"$.key"},"all":{"path":"$.all[*]","list":true},"url":{"path":"$.url"}},"creates":"key"},
 		    "delete_issue":{"title":"Delete an issue","effect":"change","closed":true,"reason":"people delete issues"}}}`); err != nil {
 		t.Fatal(err)
 	}
@@ -106,6 +106,9 @@ func TestCatalogSystems(t *testing.T) {
 	}
 	b, _ := json.Marshal(c)
 	text := run.CatalogText(c)
+	if !strings.Contains(text, "- `tracker.close_issue` – Close an issue: changes; always waits for a person\n  - gives a step after it: `key`, `url`; `key` is the id of what it creates\n") {
+		t.Errorf("what a step gives the next one is not said:\n%s", text)
+	}
 	if c.OwnCode || !strings.Contains(text, "does not run code a model wrote: describe reading by requests") {
 		t.Errorf("nothing runs code a model wrote, and the catalog says:\n%s", text)
 	}

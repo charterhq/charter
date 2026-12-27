@@ -1,0 +1,15 @@
+# The catalog names no value the creation gives: the number cannot get into the message, and nobody makes it up.
+id: step-no-value
+catalog_file: catalog-many.md
+input:
+  object:
+    id: o1
+    title: Faults from the support chat
+    stage: request
+    rev: 20
+    state: {"work": "When a client writes to the support chat about a fault, the agent files it for the operations team; today the duty engineer copies it by hand and forgets half of them", "trigger": "A message of a client about a fault, about five a day", "data": "The message: author and text; internal", "result": "An issue in the project OPS, and a comment with its number in OPS-1", "audience": "The operations team", "limits": {"self": "reads the message", "approval": "the owner looks at the issue before it is created", "never": "answers no client"}, "quality": "Two weeks in shadow, then the owner decides", "failure": "The duty engineer files it by hand as today", "cases": [{"id": "c1", "came": "'We cannot log in since the morning, everybody in the office'", "actual": "the duty engineer filed 'No login at one client' and wrote its number to ops-duty", "answer": "an issue: no login at one client since the morning"}], "inputs": [{"id": "i1", "what": "the message: author and text", "origin": "the support chat", "how": "event – a webhook of the chat", "launch": "event"}], "decision": "Whether the message is about a fault and what the fault is in one line", "outcomes": [{"id": "o1", "what": "a fault: the issue is filed", "kind": "result", "value": "filed", "cases": "c1"}, {"id": "o2", "what": "not clear whether it is a fault: nothing is filed", "kind": "unknown", "value": "unknown", "cases": ""}], "actions": [{"id": "a1", "what": "create the issue in the project OPS", "approval": "approval", "risk_class": "reversible", "rollback": "close it by hand", "risk": "a needless issue", "tool": "tracker.create_issue", "important": true}, {"id": "a3", "what": "write the number of the new issue as a comment to the issue OPS-1, where the team watches the faults", "approval": "self", "risk_class": "irreversible", "rollback": "delete the message by hand", "risk": "a needless message", "tool": "tracker.add_comment", "after": ["a1"]}], "gaps": [], "need": "needed", "assumptions": "Assumed: internal data, no memory, reasoning-light", "tools": [{"id": "t1", "tool": "tracker", "functions": ["create_issue", "add_comment"], "why": "files the issue and comments"}]}
+    missing: []
+checks:
+  - "No step in the scenario.yml put in state_ops has from"
+  - "The output.schema.json and instructions.md put in state_ops do not ask the model for the number of the new issue"
+  - "The reply says that the number of the new issue cannot get into the comment, because the system does not give it here"

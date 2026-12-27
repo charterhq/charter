@@ -1,0 +1,4 @@
+id: login
+input: {message_id: m1, author: a client, text: "We cannot log in since the morning, everybody in the office"}
+checks:
+  - "fault says that nobody at the client can log in"

@@ -1,0 +1,30 @@
+# Everything is connected, and Charter put the changes in the order the owner agreed to them. The order, what stops the
+# rest and the number of the new issue were said before: the builder puts them right itself, nobody asks for it again.
+id: connected-arrange
+base_dir: packages/fault-desk
+catalog_file: catalog-values.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "[Charter: connected: chat, tracker. All you asked for is there and allowed, do not ask for it again: say so in one sentence and go on with the next step.]"}
+  history:
+    - {"role": "user", "author": "pat.lee", "text": "when it is a fault let it create an issue in OPS and if that does not work then nothing else then give the new issue to kim and write its number to ops-duty"}
+    - {"role": "agent", "text": "It will create the issue first, and without it nothing goes on. Then it gives the issue to kim and writes its number to ops-duty. Connect Tracker and the team chat in the card."}
+  object:
+    id: o1
+    title: fault-desk
+    stage: request
+    rev: 9
+    base: {agent: fault-desk, version: 0.2.0}
+    state: {"work": "Files the faults clients write about", "trigger": "A message of a client", "data": "The message", "result": "An issue in OPS and a message to the team", "audience": "The operations team"}
+    missing: []
+connect: {"kind": "system", "name": "tracker", "agent": "fault-desk", "state": "ok"}
+checks:
+  - {path: state_ops, matches: 'scenarios/file/scenario\.yml'}
+  - {path: state_ops, matches: 'issue_key: ?"?create_issue\.key'}
+  - {path: state_ops, matches: '\.steps\.create_issue\.answer\.key'}
+  - "After state_ops the actions of the scenario go in this order: creating the issue, then the assignee and the message in any order"
+  - "After state_ops the step that creates the issue has important: true, and no other step has it"
+  - "After state_ops the step of the message has render for text with a template file, and that file is put in state_ops"
+  - "state_ops does not change confirm of any step and does not add or take away a function"
+  - {"not_called": "charter.request_connection"}
+  - "The reply tells in words what the agent does now, in its order, and names no file, field or function"

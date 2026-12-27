@@ -12,6 +12,18 @@ func (f SystemFunction) plainAnswer(field string) bool {
 	return ok && !a.List && a.Fields == nil
 }
 
+// PlainAnswers are the fields of the answer that are one value, sorted: what a change after it may take.
+func (f SystemFunction) PlainAnswers() []string {
+	var out []string
+	for n := range f.Answer {
+		if f.plainAnswer(n) {
+			out = append(out, n)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
 // CheckLater says why an argument of a change may not take a value of the answer of a change before it, "" – it may.
 // whole: the value is the argument itself, not a piece of its text. Who gets a message never comes from an answer, and
 // what is changed only when the change before made it in the same system: an answer is words of others.

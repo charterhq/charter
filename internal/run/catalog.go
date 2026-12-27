@@ -88,6 +88,9 @@ type CatalogFunction struct {
 	Recipient bool `json:"needs_recipient"`
 	// Args are its arguments and what goes there, when the installation names them.
 	Args map[string]string `json:"args,omitempty"`
+	// Gives are the values of the answer of a change a step after it may take, Creates the one that names what it made.
+	Gives   []string `json:"gives,omitempty"`
+	Creates string   `json:"creates,omitempty"`
 	// Listed: only the server names the function; Words are its own of it.
 	Listed bool   `json:"listed,omitempty"`
 	Words  string `json:"words,omitempty"`
@@ -111,8 +114,12 @@ func CatalogSystems(systems []*integration.System) []CatalogSystem {
 		for _, n := range s.FunctionNames() {
 			f := s.Functions[n]
 			ok, why := s.Allowed(n)
+			var gives []string
+			if f.Effect == integration.EffectChange {
+				gives = f.PlainAnswers()
+			}
 			c.Functions = append(c.Functions, CatalogFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, Allowed: ok, Reason: why,
-				Auto: s.AutoAllowed(n), Recipient: f.Recipient != nil, Args: f.Args, Listed: f.Listed, Words: f.Words})
+				Auto: s.AutoAllowed(n), Recipient: f.Recipient != nil, Args: f.Args, Gives: gives, Creates: f.Creates, Listed: f.Listed, Words: f.Words})
 		}
 		out = append(out, c)
 	}
@@ -538,6 +545,13 @@ func systemsText(s *strings.Builder, systems []CatalogSystem) {
 			}
 			if f.Allowed && len(f.Args) > 0 {
 				argsText(s, f.Args)
+			}
+			if f.Allowed && len(f.Gives) > 0 {
+				fmt.Fprintf(s, "  - gives a step after it: `%s`", strings.Join(f.Gives, "`, `"))
+				if f.Creates != "" {
+					fmt.Fprintf(s, "; `%s` is the id of what it creates", f.Creates)
+				}
+				s.WriteString("\n")
 			}
 		}
 		listedText(s, y)
