@@ -116,9 +116,9 @@ export const features = {
   },
   code: {
     title: 'Agents as code',
-    text: 'A package lives in git, with versions, tests and review like any other code. Every run takes the same ten steps.',
+    text: 'A package lives in git, with versions, tests and review like any other code. Charter checks every answer before the agent acts, and asks a person when you want it to.',
     facts: [
-      { label: 'Every run', value: '10 steps' },
+      { label: 'Every run', value: 'on record' },
       { label: 'Every version', value: 'in git' },
     ],
   },
@@ -133,7 +133,7 @@ export const facts = [
   { label: 'License', value: 'AGPL-3.0' },
   { label: 'Runs on', value: 'Your servers' },
   { label: 'Models', value: 'Any OpenAI-compatible' },
-  { label: 'Every run', value: '10 steps, on record' },
+  { label: 'Every run', value: 'on record' },
 ]
 
 export const cta = {
