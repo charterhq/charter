@@ -207,6 +207,7 @@ export const en = {
       noNeighbors: "No other runs of this object or conversation",
       neighborsFailed: "The neighbors could not be loaded",
       keys: "↑ ↓ step · ← → run",
+      memory: "Notes of the conversation",
       messageMain: "main message",
       messageThread: (n: number) => `thread ${n}`,
       messageMore: "the rest",

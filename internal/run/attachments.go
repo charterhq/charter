@@ -366,14 +366,23 @@ func (e *Engine) cleanupDrafts(ctx context.Context, now time.Time) (int64, error
 
 // partLinks are the addresses of the link parts of a person's message.
 func partLinks(raw []byte) []string {
+	return partsOf(raw, "link", func(p Part) string { return p.URL })
+}
+
+// partFiles are the names of the files among the parts of a message.
+func partFiles(raw []byte) []string {
+	return partsOf(raw, "file", func(p Part) string { return p.Name })
+}
+
+func partsOf(raw []byte, kind string, of func(Part) string) []string {
 	var parts []Part
 	if json.Unmarshal(raw, &parts) != nil {
 		return nil
 	}
 	var out []string
 	for _, p := range parts {
-		if p.Type == "link" {
-			out = append(out, p.URL)
+		if p.Type == kind {
+			out = append(out, of(p))
 		}
 	}
 	return out

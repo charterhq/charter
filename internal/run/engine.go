@@ -232,6 +232,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	river.AddWorker(workers, &trialWorker{e: e})
 	river.AddWorker(workers, &canaryTickWorker{e: e})
 	river.AddWorker(workers, &canaryWorker{e: e})
+	river.AddWorker(workers, &memoryWorker{e: e})
 
 	periodic := []*river.PeriodicJob{
 		river.NewPeriodicJob(river.PeriodicInterval(6*time.Hour),
@@ -288,7 +289,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	client, err := river.NewClient(riverpgxv5.New(queue), &river.Config{
 		ID:                   cfg.ID,
 		Middleware:           []rivertype.Middleware{jobWatch{b: e.begun}},
-		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}},
+		Queues:               map[string]river.QueueConfig{river.QueueDefault: {MaxWorkers: cfg.Workers}, memoryQueue: {MaxWorkers: memoryWorkers}},
 		Workers:              workers,
 		FetchPollInterval:    cfg.FetchPollInterval,
 		FetchCooldown:        cfg.FetchCooldown,

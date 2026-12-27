@@ -61,6 +61,7 @@ export function stepLabel(s: Step, t: ReturnType<typeof useT>): string {
     const extra = [s.entry > 1 && t.journal.panel.entry(s.entry), s.attempt > 1 && t.journal.panel.attempt(s.attempt)].filter(Boolean);
     return extra.length ? `${s.state} · ${extra.join(" · ")}` : s.state;
   }
+  if (s.kind === "model_call" && s.name === "memory") return t.journal.panel.memory;
   if (s.kind === "model_call") return s.model || t.journal.kind.model_call;
   if (s.kind === "delivery") return s.name ? `${t.journal.kind.delivery} · ${s.name}` : t.journal.kind.delivery;
   if (s.kind === "message") {

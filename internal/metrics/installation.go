@@ -124,7 +124,7 @@ func read(ctx context.Context, pool *pgxpool.Pool, journal bool) (*installation,
 	b := &pgx.Batch{}
 	// the order of the queue, by its index: the first are the oldest
 	b.Queue(`SELECT CASE WHEN kind = 'charter_run_step' THEN 'step' ELSE 'other' END, count(*)::float8, greatest(extract(epoch FROM now() - min(scheduled_at)), 0)::float8
-		FROM (SELECT kind, scheduled_at FROM river_job WHERE state = 'available' AND queue = 'default' AND priority = 1 ORDER BY scheduled_at, id LIMIT $1) q GROUP BY 1`, queueMost).
+		FROM (SELECT kind, scheduled_at FROM river_job WHERE state = 'available' AND queue IN ('default', 'memory') AND priority = 1 ORDER BY scheduled_at, id LIMIT $1) q GROUP BY 1`, queueMost).
 		Query(func(rows pgx.Rows) error {
 			var kind string
 			var w waiting

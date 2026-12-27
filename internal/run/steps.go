@@ -1546,6 +1546,9 @@ func (e *Engine) recorded(ctx context.Context, r runRow, status string, notice *
 		if err := e.agentOutcome(ctx, tx, r, status); err != nil {
 			return err
 		}
+		if err := e.askMemory(ctx, tx, r, status); err != nil {
+			return err
+		}
 		// the notice is not a step: without the event people reading the journal cannot tell it went
 		if notice != nil {
 			if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventFailureNotice, RunID: &r.ID,

@@ -66,6 +66,7 @@ var allowed = map[string][]string{
 		"internal/run/intake.go",    // a message works in the organization of its agent
 		"internal/run/steps.go",     // a job of a step or a wait works in the organization of its run
 		"internal/run/canary.go",    // a job of canaries works in the organization of the agent
+		"internal/run/memory.go",    // a job of the memory works in the organization of the conversation
 		"internal/run/drain.go",     // a core that stops asks after each run in its organization
 		"internal/run/engine.go",    // a message of a listener works in the organization it names
 		"internal/run/object.go",    // an idle object is archived in its organization

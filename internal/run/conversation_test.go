@@ -252,7 +252,6 @@ func TestConversationHistoryBudget(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	ctx := tenant.Background()
-	calls := 0
 	say := func(conv, id string) (in run.MessageInput) {
 		t.Helper()
 		r, _, err := eng.Accept(ctx, "alert-triage", "talk", message(conv, id, "alice", "now"))
@@ -262,10 +261,10 @@ func TestConversationHistoryBudget(t *testing.T) {
 		if status := waitDone(t, pool, r); status != run.StatusOK {
 			t.Fatalf("%s: status %s", conv, status)
 		}
-		if err := json.Unmarshal(model.InputAt(calls), &in); err != nil {
+		// of the run: the model is asked for the notes of a long talk too
+		if err := pool.QueryRow(ctx, `SELECT input FROM runs WHERE id = $1`, r).Scan(&in); err != nil {
 			t.Fatal(err)
 		}
-		calls++
 		return in
 	}
 	past := func(conv, text string, n int) {

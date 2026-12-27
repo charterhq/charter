@@ -51,7 +51,11 @@ The core keeps the conversation in `conversation_messages` and answers its messa
 
 The history is the whole conversation while it fits: a third of the context window of the model, at most 40,000 tokens. Name the window in [`CHARTER_MODEL_WINDOWS`](/model-provider/), without it the limit is 16,000 tokens. The core estimates tokens by the text.
 
-- When the conversation is longer, the oldest messages are left out. The input then has `"earlier": {"missing": true}`, and the core tells the model not to guess what was said there. Your `input_schema` need not name this field.
+- When the conversation takes 80% of the limit, the core folds its oldest messages into notes after an answer: what the person wants, what was agreed, names and numbers. The newest quarter stays word for word. The messages themselves are not changed.
+- The input then has `"earlier": {"summary": {...}, "until": "...", "missing": false}`, and the core tells the model what it is. Your `input_schema` need not name this field.
+- `"missing": true` means that some earlier messages are neither in `history` nor in the notes yet. The model is told not to guess what was said there.
+- The model of the scenario writes the notes. The call is a step of the run that answered last and counts in its cost. When it fails, the conversation goes on and the next answer tries again.
+- The notes are deleted with the messages.
 - A very long message does not push the others out: its beginning and end stay, with a note of how much is left out.
 
 ## In the UI

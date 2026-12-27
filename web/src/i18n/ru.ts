@@ -206,6 +206,7 @@ export const ru: Messages = {
       noNeighbors: "Других прогонов этого объекта или разговора нет",
       neighborsFailed: "Не удалось загрузить соседей",
       keys: "↑ ↓ шаг · ← → прогон",
+      memory: "Память разговора",
       messageMain: "основное",
       messageThread: (n: number) => `тред ${n}`,
       messageMore: "остальное",

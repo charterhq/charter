@@ -48,10 +48,10 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 	}
 	c := CallContext{Calls: []ContextCall{}, Partial: true}
 	err := j.read(ctx, func(tx pgx.Tx) error {
-		var kind string
+		var kind, name string
 		var parent *int64
-		err := tx.QueryRow(ctx, `SELECT kind, parent_seq FROM run_steps WHERE run_id = $1::uuid AND seq = $2`, id, seq).
-			Scan(&kind, &parent)
+		err := tx.QueryRow(ctx, `SELECT kind, name, parent_seq FROM run_steps WHERE run_id = $1::uuid AND seq = $2`, id, seq).
+			Scan(&kind, &name, &parent)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ErrStepNotFound
 		}
@@ -60,6 +60,15 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 		}
 		if kind != "model_call" || parent == nil {
 			return ErrNotModelCall
+		}
+		if name == "memory" {
+			// the notes of the conversation (spec 040): a call of its own, which has read neither the input of the run nor its calls
+			c.Calls = []ContextCall{{Seq: seq}}
+			err := tx.QueryRow(ctx, `SELECT input, output FROM run_step_bodies WHERE run_id = $1::uuid AND seq = $2`, id, seq).Scan(&c.Calls[0].Input, &c.Calls[0].Output)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return err
 		}
 
 		var input *string
@@ -73,7 +82,7 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 		rows, err := tx.Query(ctx, `
 			SELECT s.seq, b.run_id IS NOT NULL, b.input, b.output
 			FROM run_steps s LEFT JOIN run_step_bodies b ON b.run_id = s.run_id AND b.seq = s.seq
-			WHERE s.run_id = $1::uuid AND s.parent_seq = $2 AND s.kind = 'model_call' AND s.seq <= $3
+			WHERE s.run_id = $1::uuid AND s.parent_seq = $2 AND s.kind = 'model_call' AND s.name <> 'memory' AND s.seq <= $3
 			ORDER BY s.seq`, id, *parent, seq)
 		if err != nil {
 			return err

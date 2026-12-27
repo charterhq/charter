@@ -25,6 +25,7 @@ type Turn struct {
 	// Quote is the answer of a published agent the message showed.
 	Quote *Quote `json:"quote,omitempty"`
 	seq   int64
+	names []string // of the files of the message
 }
 
 // MessageInput is the run input of a message trigger. The scenario input schema describes this shape.
@@ -134,13 +135,22 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 		in.Object = obj
 	}
 	if r.Scn.Memory == "thread" || r.Scn.Memory == "object" {
-		past := pastTurns{budget: e.historyBudget(r.Scn.ModelClass)}
-		if err := e.readPast(ctx, r, mySeq, &past); err != nil {
+		m, err := e.memoryOf(ctx, e.pool, r.Agent, r.Connection, c.ID)
+		if err != nil {
+			return nil, err
+		}
+		budget := e.historyBudget(r.Scn.ModelClass)
+		// notes made for a larger model leave the messages half of a smaller budget
+		past := pastTurns{budget: max(budget-m.notes.cost(), budget/2)}
+		if err := e.readPast(ctx, r, mySeq, m.through, &past); err != nil {
 			return nil, err
 		}
 		in.History = past.take()
-		if past.full {
-			in.Earlier = &Earlier{Missing: true}
+		if m.notes != nil || past.full {
+			in.Earlier = &Earlier{Summary: m.notes, Missing: past.full}
+			if m.notes != nil {
+				in.Earlier.Until = &m.until
+			}
 		}
 	}
 	if r.Scn.Memory == "object" && r.Env.Object.ID != "" {
@@ -157,30 +167,24 @@ func (e *Engine) conversationInput(ctx context.Context, r runRow) (json.RawMessa
 	return json.Marshal(in)
 }
 
-// readPast reads the turns before the message of the run, the newest first, until they are over or take the whole budget.
-func (e *Engine) readPast(ctx context.Context, r runRow, mySeq int64, past *pastTurns) error {
+// readPast reads the turns before the message of the run and after the ones in the notes, the newest first, until they are over or take the whole budget.
+func (e *Engine) readPast(ctx context.Context, r runRow, mySeq, after int64, past *pastTurns) error {
 	for before := int64(math.MaxInt64); ; {
 		rows, err := e.pool.Query(ctx, `
 			SELECT seq, role, author, text, created_at, parts FROM conversation_messages
-			WHERE agent = $1 AND connection = $2 AND conversation = $3 AND seq < $5
+			WHERE agent = $1 AND connection = $2 AND conversation = $3 AND seq < $5 AND seq > $7
 			  AND (seq < $4 OR role = 'agent') -- turns are answered in order, so every agent reply is earlier than this turn
 			  AND status = 'done' -- not the answer this run is writing, not one that broke
-			ORDER BY seq DESC LIMIT $6`, r.Agent, r.Connection, r.Env.Conversation.ID, mySeq, before, historyPage)
+			ORDER BY seq DESC LIMIT $6`, r.Agent, r.Connection, r.Env.Conversation.ID, mySeq, before, historyPage, after)
 		if err != nil {
 			return err
 		}
 		n := 0
 		for rows.Next() && !past.full {
-			var t Turn
-			var parts []byte
-			if err := rows.Scan(&t.seq, &t.Role, &t.Author, &t.Text, &t.At, &parts); err != nil {
+			t, err := scanTurn(rows)
+			if err != nil {
 				rows.Close()
 				return err
-			}
-			if t.Role == "user" {
-				t.Links, t.Quote = partLinks(parts), partQuote(parts)
-			} else if wasUnsaved(parts) {
-				t.Text += unsavedNote
 			}
 			before = t.seq
 			n++
@@ -194,6 +198,20 @@ func (e *Engine) readPast(ctx context.Context, r runRow, mySeq int64, past *past
 			return nil
 		}
 	}
+}
+
+// scanTurn reads a message as a turn: seq, role, author, text, created_at, parts.
+func scanTurn(row pgx.Row) (t Turn, err error) {
+	var parts []byte
+	if err := row.Scan(&t.seq, &t.Role, &t.Author, &t.Text, &t.At, &parts); err != nil {
+		return t, err
+	}
+	if t.Role == "user" {
+		t.Links, t.Quote, t.names = partLinks(parts), partQuote(parts), partFiles(parts)
+	} else if wasUnsaved(parts) {
+		t.Text += unsavedNote
+	}
+	return t, nil
 }
 
 // unsavedNote stands in the history after an answer whose changes were dropped: its words say they were made.
