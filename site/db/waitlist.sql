@@ -17,3 +17,10 @@ CREATE TABLE IF NOT EXISTS telegram (
   created_at INTEGER NOT NULL,
   answer     TEXT
 );
+
+-- Sign-ups by network for one day, against floods: a keyed hash and no IP address.
+CREATE TABLE IF NOT EXISTS tries (
+  mark TEXT NOT NULL,
+  at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS tries_mark ON tries (mark);

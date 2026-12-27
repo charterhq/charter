@@ -1,6 +1,6 @@
 // The waitlist forms. The link of the letter opens the page with #waitlist=<token>, or #leave=<token>
 // to remove the address; the form at the top shows what came of it.
-type Words = Record<'sending' | 'sent' | 'joined' | 'thanks' | 'left' | 'email' | 'busy' | 'link' | 'failed', string>
+type Words = Record<'sending' | 'sent' | 'joined' | 'thanks' | 'left' | 'email' | 'busy' | 'human' | 'limit' | 'link' | 'failed', string>
 
 const blocks = [...document.querySelectorAll<HTMLElement>('[data-waitlist]')]
 
@@ -24,6 +24,47 @@ function say(block: HTMLElement, key: string, bad = false) {
   status.classList.toggle('bad', bad)
 }
 
+// Cloudflare Turnstile tells a person from a script. It loads when someone touches the form, so the
+// page itself stays light, and shows a box only when it is in doubt.
+interface Turnstile {
+  render(el: HTMLElement, options: Record<string, unknown>): string
+  remove(id: string): void
+}
+let loading: Promise<Turnstile> | undefined
+const turnstile = () =>
+  (loading ??= new Promise<Turnstile>((resolve, reject) => {
+    const s = document.createElement('script')
+    s.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit'
+    s.onload = () => resolve((window as unknown as { turnstile: Turnstile }).turnstile)
+    s.onerror = () => {
+      loading = undefined
+      s.remove()
+      reject()
+    }
+    document.head.append(s)
+  }))
+
+async function human(block: HTMLElement): Promise<string> {
+  const t = await turnstile()
+  const el = part(block, '[data-human]')
+  let id: string | undefined
+  try {
+    return await new Promise<string>((resolve, reject) => {
+      id = t.render(el, {
+        sitekey: block.dataset.key,
+        theme: 'dark',
+        appearance: 'interaction-only',
+        callback: resolve,
+        'error-callback': () => reject(),
+        'timeout-callback': () => reject(),
+      })
+    })
+  } finally {
+    if (id) t.remove(id)
+    el.replaceChildren()
+  }
+}
+
 function onSubmit(block: HTMLElement, form: HTMLFormElement, send: (data: Record<string, string>) => Promise<string | null>, done: string) {
   const button = part<HTMLButtonElement>(form, 'button')
   form.addEventListener('submit', async (e) => {
@@ -40,7 +81,11 @@ function onSubmit(block: HTMLElement, form: HTMLFormElement, send: (data: Record
 
 let token = ''
 for (const block of blocks) {
-  onSubmit(block, part(block, '[data-join]'), (d) => call('POST', { ...d, place: block.dataset.waitlist }), 'sent')
+  onSubmit(block, part(block, '[data-join]'), async (d) => {
+    const token = await human(block).catch(() => '')
+    return token ? call('POST', { ...d, place: block.dataset.waitlist, human: token }) : 'human'
+  }, 'sent')
+  part(block, '[data-join]').addEventListener('focusin', () => turnstile().catch(() => {}), { once: true })
   onSubmit(block, part(block, '[data-ask]'), (d) => call('PATCH', { ...d, token }), 'thanks')
 }
 

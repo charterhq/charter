@@ -34,6 +34,7 @@ export const hero = {
 }
 
 export const waitlist = {
+  turnstile: '0x4AAAAAAHEJuCMF3tYm_lUO', // the public key of the check for bots
   title: 'Charter Cloud is on the way.',
   lead: 'We run the servers, you run the agents.',
   label: 'Your email for the Charter Cloud waitlist',
@@ -45,7 +46,7 @@ export const waitlist = {
   discord: { label: 'Discord', href: '/discord' },
   privacy: {
     label: 'What we keep',
-    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address. In Telegram we keep the number of your chat and your answer until you send /stop.',
+    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address. In Telegram we keep the number of your chat and your answer until you send /stop. Cloudflare Turnstile checks that you are not a bot, and for a day we keep a hash of your network to stop floods.',
   },
   states: {
     sending: 'One moment…',
@@ -54,6 +55,8 @@ export const waitlist = {
     thanks: 'Thank you, we read every answer.',
     left: 'Your address is removed from the list.',
     email: 'This address does not look right. Check it and try again.',
+    human: 'We could not check that you are not a bot. Try again, or wait with us in Telegram.',
+    limit: 'Too many sign-ups from your network today. Try again tomorrow, or wait with us in Telegram.',
     busy: 'Too many people signed up today. Try again tomorrow, or wait with us on Discord.',
     link: 'This link no longer works. Enter your address again to get a new one.',
     failed: 'It did not work. Try again a little later, or wait with us on Discord.',

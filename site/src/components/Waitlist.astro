@@ -9,7 +9,7 @@ interface Props {
 const { place } = Astro.props
 ---
 
-<div class="wait" data-waitlist={place} data-words={JSON.stringify(w.states)}>
+<div class="wait" data-waitlist={place} data-key={w.turnstile} data-words={JSON.stringify(w.states)}>
   <p class="wait-title"><strong>{w.title}</strong> {w.lead}</p>
   <form data-join>
     <input type="email" name="email" required maxlength="254" autocomplete="email" placeholder={w.placeholder} aria-label={w.label} />
@@ -20,6 +20,7 @@ const { place } = Astro.props
     <input type="text" name="answer" required maxlength="500" autocomplete="off" placeholder={w.ask.placeholder} aria-label={w.ask.label} />
     <button class="btn light big" type="submit">{w.ask.button}</button>
   </form>
+  <div class="wait-human" data-human></div>
   <p class="wait-note" role="status" data-status></p>
   <div class="wait-more">
     <span>{w.or} <a href={w.telegram.href + place}>{w.telegram.label}</a> or <a href={w.discord.href}>{w.discord.label}</a></span>

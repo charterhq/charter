@@ -1,5 +1,6 @@
 // The whole way of the waitlist in a browser: sign up, open the letter, answer, leave. It runs the
-// built page with the function, a local base and a fake mail service; no real letter goes out.
+// built page with the function, a local base, a fake mail service and a fake Turnstile;
+// no real letter goes out.
 //   npm run build && node scripts/waitlist-check.mjs /tmp/waitlist-check
 import { execFileSync, spawn } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
@@ -23,6 +24,7 @@ const mail = createServer((req, res) => {
   let body = ''
   req.on('data', (d) => (body += d))
   req.on('end', () => {
+    if (req.url === '/human') return res.end(JSON.stringify({ success: new URLSearchParams(body).get('response') === 'person' }))
     if (!refuse) letters.push(JSON.parse(body))
     res.writeHead(refuse ? 500 : 200, { 'Content-Type': 'application/json' }).end('{"id":"1"}')
   })
@@ -31,7 +33,7 @@ const mail = createServer((req, res) => {
 const server = spawn(
   'npx',
   [...wrangler, 'pages', 'dev', 'dist', '--ip', '127.0.0.1', '--port', String(PORT), '--persist-to', state, '--compatibility-date', '2026-10-01',
-    '--d1', 'DB=waitlist', '-b', 'RESEND_API_KEY=test', '-b', 'TELEGRAM_WEBHOOK_SECRET=hush', '-b', 'WAITLIST_FROM=Charter <test@example.com>', '-b', `RESEND_URL=http://127.0.0.1:${MAIL}`],
+    '--d1', 'DB=waitlist', '-b', 'RESEND_API_KEY=test', '-b', 'TELEGRAM_WEBHOOK_SECRET=hush', '-b', 'WAITLIST_FROM=Charter <test@example.com>', '-b', 'TURNSTILE_SECRET=test', '-b', `TURNSTILE_URL=http://127.0.0.1:${MAIL}/human`, '-b', `RESEND_URL=http://127.0.0.1:${MAIL}`],
   { stdio: ['ignore', 'pipe', 'pipe'], detached: true },
 )
 let log = ''
@@ -39,7 +41,7 @@ server.stdout.on('data', (d) => (log += d))
 server.stderr.on('data', (d) => (log += d))
 
 const call = (method, body, origin = base) =>
-  fetch(`${base}/api/waitlist`, { method, headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
+  fetch(`${base}/api/waitlist`, { method, headers: { Origin: origin, 'Content-Type': 'application/json' }, body: JSON.stringify(method === 'POST' ? { human: 'person', ...body } : body) })
 
 let browser
 try {
@@ -60,14 +62,24 @@ try {
     const email = `ann${w}@example.com`
     const page = await browser.newPage({ viewport: { width: w, height: h } })
     const errors = []
+    let answer = 'robot'
+    let loads = 0
+    await page.route('https://challenges.cloudflare.com/**', (r) => (loads++, r.fulfill({ contentType: 'text/javascript', body: `window.turnstile = { render(el, o) { setTimeout(() => o.callback('${answer}'), 50); return '1' }, remove() {} }` })))
     page.on('pageerror', (e) => errors.push(e.message))
     const hero = page.locator('.hero .wait')
     const shot = async (name) => (await page.waitForTimeout(1200), page.screenshot({ path: `${out}/${w}-${name}.png` }))
     await page.goto(base, { waitUntil: 'load', timeout: 10_000 })
     await shot('1-hero')
+    assert.equal(loads, 0, 'Turnstile loads before anyone touches the form')
     await hero.locator('summary').click()
     await shot('2-privacy')
     await hero.locator('summary').click()
+    await hero.locator('input[type=email]').fill(email)
+    await hero.locator('[data-join] button').click()
+    await hero.getByText('not a bot. Try again').waitFor()
+    assert.equal(sql(`SELECT count(*) FROM waitlist WHERE email='${email}'`), '0')
+    answer = 'person'
+    await page.reload({ waitUntil: 'load' })
     await hero.locator('input[type=email]').fill(email)
     await hero.locator('[data-join] button').click()
     await hero.getByText('Check your inbox').waitFor()
@@ -127,6 +139,7 @@ try {
   await tell({ my_chat_member: { chat: { id: 7, type: 'private' }, new_chat_member: { status: 'kicked' } } })
   assert.equal(listed(), '')
 
+  sql('DELETE FROM tries')
   // two quick requests send one letter, and the same answer comes to both
   let n = letters.length
   const twice = await Promise.all([1, 2].map(() => call('POST', { email: 'Two@Example.com' })))
@@ -143,6 +156,17 @@ try {
   assert.equal((await call('POST', { email: 'a@example.com' }, 'https://evil.example')).status, 400)
   assert.equal((await call('POST', { email: 'bot@example.com', company: 'x' })).status, 200)
   assert.equal((await call('PATCH', { token: 'nobody' })).status, 404)
+  assert.equal((await call('POST', { email: 'robot@example.com', human: 'robot' })).status, 403)
+  assert.equal((await call('POST', { email: 'robot@example.com', human: undefined })).status, 403)
+  assert.equal(letters.length, n)
+  // one network has ten tries a day, and the base does not hold its address
+  sql('DELETE FROM tries')
+  const flood = []
+  for (let i = 0; i < 12; i++) flood.push((await call('POST', { email: `flood${i}@example.com` })).status)
+  assert.deepEqual(flood, [...Array(10).fill(200), 429, 429])
+  assert.match(sql('SELECT DISTINCT mark FROM tries'), /^[0-9a-f]{64}$/)
+  sql('DELETE FROM tries')
+  n = letters.length
   // the cap of letters a day
   sql(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<90) INSERT INTO waitlist SELECT 'c'||i, 'c'||i, 'hero', ${Date.now()}, ${Date.now()}, NULL, NULL FROM c`)
   assert.equal((await call('POST', { email: 'over@example.com' })).status, 429)

@@ -38,7 +38,7 @@ Under the form there is the Telegram bot `@charter_ai`: Telegram sends its messa
 `wrangler.toml` binds the base `charter-waitlist` in production; previews have none. What is not in git:
 
 - The table, after a change of `db/waitlist.sql`: `npx wrangler d1 execute charter-waitlist --remote --file db/waitlist.sql`.
-- The secrets of the Pages project, `npx wrangler pages secret put <NAME> --project-name charter`: `RESEND_API_KEY`, a key that may only send, and `TELEGRAM_WEBHOOK_SECRET`, any random string. A new value reaches the next deployment only.
+- The secrets of the Pages project, `npx wrangler pages secret put <NAME> --project-name charter`: `RESEND_API_KEY`, a key that may only send, and `TELEGRAM_WEBHOOK_SECRET`, any random string, and `TURNSTILE_SECRET` of the Turnstile widget `charterhq.io-waitlist` (its public key is in `src/content/copy.ts`). A new value reaches the next deployment only.
 - The webhook of the bot, with the same secret, after the function is published:
 
   ```sh
@@ -47,7 +47,7 @@ Under the form there is the Telegram bot `@charter_ai`: Telegram sends its messa
     -d 'allowed_updates=["message","my_chat_member"]'
   ```
 
-- A rate limiting rule for `/api/waitlist` in the Cloudflare zone, so one visitor cannot use up the letters of the day.
+Against floods the function lets through only those who pass Turnstile, ten sign-ups a day from one network, a letter an hour to one address and 90 letters a day in all (`LETTERS_A_DAY`, raise it with the plan of Resend).
 
 The people who confirmed, for the letter about the launch:
 
