@@ -21,7 +21,7 @@ const nobody: FunctionItem["agents"] = [];
 
 // Tools are what agents can do in the system, with a switch for each: the ceiling of every agent of the person, or of
 // the organization for an administrator. What an agent may do under it is agreed in its own settings.
-export function Tools({ system, version }: { system: CatalogSystem; version: number }) {
+export function Tools({ system, version, alone }: { system: CatalogSystem; version: number; alone: boolean }) {
   const t = useT();
   const u = t.keys;
   const say = useSay();
@@ -99,7 +99,8 @@ export function Tools({ system, version }: { system: CatalogSystem; version: num
             {system.all_tools && !system.functions.some((f) => f.listed) && ` ${u.canLearn}`}
           </p>
         </div>
-        {admin && person && (
+        {/* one person is the whole organization: there is nobody else to close for */}
+        {admin && person && !alone && (
           <SegmentedControl
             label={u.forWhom}
             value={scope}

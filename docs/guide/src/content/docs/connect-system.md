@@ -3,7 +3,24 @@ title: Connect a system
 description: Add a system to the installation, then connect an agent to it with a key of its owner.
 ---
 
-There are two steps. The platform team describes the system once, in the [integrations file](/integrations-file/). After that every owner connects their agent to it with a key of their own.
+There are two steps. The system is added once: by its address in the interface, or in the [integrations file](/integrations-file/). After that every owner connects their agent to it with a key of their own.
+
+## Add an MCP server in the interface
+
+An administrator opens **Settings**, **Integrations** and presses **Add your MCP**. No file and no restart is needed.
+
+1. Enter a name, the address of the server and a key. The key goes in `Authorization: Bearer`; another header is under **More**.
+2. If the address is private or has no https, Charter asks before it goes there. Who may allow it is set by [`CHARTER_PRIVATE_ADDRESSES`](/integrations/#installation-settings).
+3. Charter shows what the server can read and change, by the server's own word, and whether it refused a wrong key.
+4. Press **Add**. The server and the key are kept together.
+
+When there are several people in the organization, the form asks who can connect: only you, or everybody with their own key. A server that takes a wrong key too stays with the key of one person.
+
+The address of a server does not change later: remove the server and add it anew. Removing it erases every key to it.
+
+For Charter in Docker, `localhost` is the container of Charter itself. Use the name of the service or `host.docker.internal`.
+
+The rest of this page is for the file.
 
 ## 1. Describe the system
 

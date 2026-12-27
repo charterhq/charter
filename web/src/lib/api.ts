@@ -866,6 +866,11 @@ export type SystemItem = {
   key?: { id: string; name: string };
   // the system takes the key of one person here, and somebody else has one
   taken?: boolean;
+  // an administrator added the system: where the key goes, and who added it
+  server?: string;
+  added_by?: string;
+  // its server did not show that it looks at keys
+  unproved?: boolean;
   // the package of the agent describes the system: its key is of this agent alone and has no name
   own?: boolean;
   // the owner was removed from the organization and the key was erased
@@ -892,6 +897,12 @@ export type CatalogSystem = {
   // the functions the server shows are of the system too
   all_tools?: boolean;
   taken?: boolean;
+  // organization – an administrator added it by its address; the rest is only of such a system
+  source?: "file" | "organization";
+  server?: string;
+  added_by?: string;
+  keys?: "one" | "each";
+  proof?: "list" | "function" | "none";
   addresses: string[];
   own_address?: boolean;
   hint?: string;

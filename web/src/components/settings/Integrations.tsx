@@ -10,12 +10,14 @@ import { AddKeyDialog, agentTitle, DeleteKeyDialog, keyWord, RenameKeyDialog, Re
 import { LinkKeyDialog } from "../agents/LinkKey";
 import { SystemDialog, systemActionsOf } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
+import { AddMcpDialog, EditMcpDialog, RemoveMcpDialog, WhoseKeys } from "./OwnMcp";
 import { SearchField } from "./SearchField";
 import { Tools } from "./Tools";
 import { Whole } from "./Whole";
 import { formatDateTime, useT } from "@/i18n";
 import { agentSystem, catalogSystems, mySystems, putMySystem, type CatalogSystem, type LinkItem, type LinkReads, type Of, type SystemItem } from "@/lib/api";
 import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
+import { orgPeople, type OrgPeople } from "@/lib/org-systems";
 import { openAgent, openDraft, openSettings } from "@/lib/nav";
 import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
@@ -36,6 +38,13 @@ const readLinks = () => {
   );
 };
 
+// who is in the organization: without an answer nobody is spoken of
+let shownPeople: OrgPeople | undefined;
+const readPeople = () => orgPeople().then(
+  (r) => (shownPeople = r),
+  () => (shownPeople ??= { administrators: [], alone: true }),
+);
+
 // Row is a system as the person has it: from the catalogue, or left of it by a key.
 type Row = { name: string; title: string; system?: CatalogSystem; keys: Key[]; link?: LinkItem };
 const broken = (r: Row) => r.keys.some((k) => !works(k));
@@ -51,13 +60,18 @@ export default function Integrations() {
   const open = useSearch().get("system");
   const [systems, setSystems] = useState(shownSystems);
   const [links, setLinks] = useState(shownLinks);
+  const [people, setPeople] = useState(shownPeople);
+  const [adding, setAdding] = useState(false);
+  const { admin, person } = useDraft();
+  const { toast } = useToastStack();
   const [failed, setFailed] = useState(false);
   const load = useCallback(async () => {
     setFailed(false);
     try {
-      const [s, l] = await Promise.all([readSystems(), readLinks(), loadKeys()]);
+      const [s, l, p] = await Promise.all([readSystems(), readLinks(), readPeople(), loadKeys()]);
       setSystems(s);
       setLinks(l);
+      setPeople(p);
     } catch {
       setFailed(true);
     }
@@ -66,7 +80,7 @@ export default function Integrations() {
   // the keyboard and a reader follow the page: to the title of a system, and back to the card it was opened from
   const main = useRef<HTMLElement>(null);
   const before = useRef(open);
-  const ready = !!systems && !!keys && !!links;
+  const ready = !!systems && !!keys && !!links && !!people;
   useEffect(() => {
     if (!ready || before.current === open) return;
     const from = before.current;
@@ -74,7 +88,7 @@ export default function Integrations() {
     const to = open ? main.current?.querySelector<HTMLElement>("h1") : main.current?.querySelector<HTMLElement>(`[data-system="${CSS.escape(from ?? "")}"]`);
     to?.focus({ preventScroll: !!open });
   }, [open, ready]);
-  if (!systems || !keys || !links) return <Whole failed={failed} onRetry={load} />;
+  if (!systems || !keys || !links || !people) return <Whole failed={failed} onRetry={load} />;
 
   const linkOf = (name: string) => links.find((l) => l.name === name);
   const rows: Row[] = systems.map((s) => ({ name: s.name, title: s.title, system: s, keys: keys.items.filter((k) => k.system === s.name), link: linkOf(s.name) }));
@@ -86,22 +100,34 @@ export default function Integrations() {
     else rows.push({ name: k.system, title: k.title, keys: [k] });
   }
   const row = rows.find((r) => r.name === open);
+  // a server is added with a key, and only a person has one
+  const adds = !!admin && !!person;
   return (
     // each page starts at its top
     <main ref={main} key={row?.name ?? ""} className="flex-1 overflow-y-auto [scrollbar-gutter:stable]">
       <div className="mx-auto w-full max-w-5xl px-4 py-5 md:px-6 md:py-8">
         {row ? (
-          <SystemPage row={row} all={keys.items} onChange={load} />
+          <SystemPage row={row} all={keys.items} alone={people.alone} onChange={load} />
         ) : (
           <>
-            <h1 className="text-title font-semibold tracking-tight">{u.title}</h1>
-            <p className="mt-1 max-w-3xl text-item text-muted-foreground">{u.intro}</p>
+            <div className="flex flex-wrap items-start gap-x-6 gap-y-3">
+              <div className="min-w-0 flex-1 basis-80">
+                <h1 className="text-title font-semibold tracking-tight">{u.title}</h1>
+                <p className="mt-1 max-w-3xl text-item text-muted-foreground">{u.intro}</p>
+                {person && !admin && !people.alone && <p className="mt-1 text-ui text-muted-foreground">{t.mcp.onlyAdmin(people.administrators.join(", "))}</p>}
+              </div>
+              {adds && (
+                <Button onClick={() => setAdding(true)}>
+                  <Plus size={15} aria-hidden /> {t.mcp.add}
+                </Button>
+              )}
+            </div>
             {rows.length === 0 ? (
               <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
-                <EmptyState title={u.noSystems} description={u.noSystemsText} />
+                <EmptyState title={u.noSystems} description={adds ? t.mcp.noSystemsText : u.noSystemsText} />
               </div>
             ) : (
-              <Catalogue rows={rows} />
+              <Catalogue rows={rows} adds={adds} />
             )}
             {keys.own.length > 0 && (
               <section className="mt-8">
@@ -121,6 +147,21 @@ export default function Integrations() {
           </>
         )}
       </div>
+      {adds && (
+        <AddMcpDialog
+          open={adding}
+          alone={people.alone}
+          onClose={() => setAdding(false)}
+          onAdded={(s) => {
+            // its page opens once the lists know it
+            void load().then(() => {
+              setAdding(false);
+              toast({ type: "success", title: t.mcp.added(s.title) });
+              openSettings("integrations", s.name);
+            });
+          }}
+        />
+      )}
     </main>
   );
 }
@@ -129,8 +170,9 @@ type Show = "all" | "used" | "free";
 // what is looked for stays while the person opens a system and comes back
 const looked: { word: string; show: Show; category?: string } = { word: "", show: "all" };
 
-function Catalogue({ rows }: { rows: Row[] }) {
-  const u = useT().keys;
+function Catalogue({ rows, adds }: { rows: Row[]; adds: boolean }) {
+  const t = useT();
+  const u = t.keys;
   const [, redraw] = useState(0);
   const look = (next: Partial<typeof looked>) => {
     Object.assign(looked, next);
@@ -184,7 +226,7 @@ function Catalogue({ rows }: { rows: Row[] }) {
       )}
       {!list.length && (
         <div className="mt-5 rounded-xl border bg-card py-10 shadow-panel">
-          <EmptyState title={u.noneFound} description={u.noneFoundText} />
+          <EmptyState title={u.noneFound} description={adds ? t.mcp.noneFoundText : u.noneFoundText} />
         </div>
       )}
       {groups.map(
@@ -233,7 +275,7 @@ function State({ r, u }: { r: Row; u: ReturnType<typeof useT>["keys"] }) {
   const bad = r.keys.find((k) => !works(k));
   if (bad) return <span className="text-destructive">{keyWord(bad, u)}</span>;
   if (r.keys.some(needsLook)) return <span className="text-warning">{u.waits}</span>;
-  if (r.keys.length) return <span className="text-success">{`${u.state.ok} · ${agents ? u.agentsN(agents) : r.keys.some((k) => k.links) ? u.readsLinks : u.unused}`}</span>;
+  if (r.keys.length) return <span className={r.keys.every((k) => k.unproved) ? "text-muted-foreground" : "text-success"}>{`${keyWord(r.keys[0], u)} · ${agents ? u.agentsN(agents) : r.keys.some((k) => k.links) ? u.readsLinks : u.unused}`}</span>;
   if (r.system?.taken) return <span className="text-muted-foreground">{u.taken}</span>;
   return <span className="text-muted-foreground">{u.needsKey}</span>;
 }
@@ -247,7 +289,7 @@ const Tile = ({ name, title }: { name: string; title: string }) => (
 );
 
 // SystemPage is one system: the keys of the person with their agents, and what agents can do there.
-function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: () => Promise<void> }) {
+function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone: boolean; onChange: () => Promise<void> }) {
   const t = useT();
   const u = t.keys;
   const say = useSay();
@@ -266,7 +308,10 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
     return onChange();
   }, [onChange]);
   // a session of a token has no keys and no agents of its own
-  const person = useDraft().person;
+  const { person, admin, me } = useDraft();
+  const own = system?.source === "organization" ? system : undefined;
+  const [editing, setEditing] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
   // a stopped system takes no key and answers no check
   const takes = !!person && !!system && !system.stopped && !system.taken;
@@ -274,7 +319,7 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
     setChecking(k.id);
     try {
       const r = await checkKey(k.id);
-      toast(works(r) ? { type: "success", title: u.checkedOk } : { type: "error", title: keyWord(r, u) });
+      toast(works(r) ? (r.unproved ? { type: "info", title: t.mcp.checkedUnproved } : { type: "success", title: u.checkedOk }) : { type: "error", title: keyWord(r, u) });
     } catch (e) {
       toast({ type: "error", title: say(e) });
     } finally {
@@ -301,7 +346,27 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
         <div className="min-w-0 flex-1 basis-60">
           <h1 tabIndex={-1} className="text-title font-semibold tracking-tight outline-none">{row.title}</h1>
           <p className="text-ui text-muted-foreground">{[system?.category && (u.categories[system.category] ?? system.category), system?.about].filter(Boolean).join(" · ")}</p>
+          {own && (
+            <p className="mt-0.5 text-small text-muted-foreground [overflow-wrap:anywhere]">
+              {t.mcp.server}: {own.server}
+              {own.added_by && own.added_by !== me && ` · ${t.mcp.addedBy(own.added_by)}`}
+            </p>
+          )}
         </div>
+        {own && admin && (
+          <DropdownMenu
+            label={t.mcp.actions}
+            trigger={
+              <Button size="sm" variant="ghost" aria-label={t.mcp.actions}>
+                <Ellipsis size={16} aria-hidden />
+              </Button>
+            }
+            items={[
+              ...(person ? [{ label: t.mcp.edit, icon: <Pencil size={14} />, onSelect: () => setEditing(true) }] : []),
+              { label: t.mcp.remove, icon: <Trash2 size={14} />, destructive: true, separatorBefore: !!person, onSelect: () => setRemoving(true) },
+            ]}
+          />
+        )}
       </div>
       {note && <p className="mt-4 text-ui text-warning [overflow-wrap:anywhere]">{note}</p>}
 
@@ -343,12 +408,24 @@ function SystemPage({ row, all, onChange }: { row: Row; all: Key[]; onChange: ()
         </section>
       )}
 
-      {system && <Tools system={system} version={version} />}
+      {own && admin && person && !alone && <WhoseKeys system={own} onChange={refresh} />}
+
+      {system && <Tools system={system} version={version} alone={alone} />}
 
       <AddKeyDialog system={adding ? row.name : undefined} form={system} keys={all} onClose={() => setAdding(false)} onDone={() => (setAdding(false), refresh())} />
       <ReplaceKeyDialog k={replacing} form={system} onClose={() => setReplacing(undefined)} onDone={() => (setReplacing(undefined), refresh())} />
       <RenameKeyDialog k={renaming} onClose={() => setRenaming(undefined)} onDone={() => (setRenaming(undefined), refresh())} />
       <DeleteKeyDialog k={deleting} keys={all} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), refresh())} />
+      <EditMcpDialog system={editing ? own : undefined} onClose={() => setEditing(false)} onDone={() => (setEditing(false), void refresh())} />
+      <RemoveMcpDialog
+        system={removing ? own : undefined}
+        onClose={() => setRemoving(false)}
+        onDone={() => {
+          toast({ type: "success", title: t.mcp.removed(row.title) });
+          setParams({ system: null }, true);
+          void onChange();
+        }}
+      />
       <SystemDialog item={asked?.item} actions={actions} onClose={() => setAsked(undefined)} />
     </>
   );

@@ -7,22 +7,24 @@ import { Select } from "../arc/select/select";
 import { useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
 import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
+import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
 // The parts of a key of a person (037), the same in the card of a connection and on the screen of integrations.
 
 // useSay is a refusal of the core in the words of the interface.
-export function useSay() {
+// first are the words of the place itself, where a code means something else there.
+export function useSay(first?: Record<string, string>) {
   const u = useT().systems;
   return (e: unknown) => {
     if (!(e instanceof ApiError)) return String(e);
-    const text = u.error[e.code] ?? e.message;
+    const text = first?.[e.code] ?? u.error[e.code] ?? e.message;
     return typeof e.body.detail === "string" && e.body.detail ? `${text} ${u.said(e.body.detail)}` : text;
   };
 }
 
 // what a person enters to get into a system
-export type KeyForm = Pick<SystemItem, "title" | "addresses" | "own_address" | "hint" | "fields">;
+export type KeyForm = Pick<SystemItem, "title" | "addresses" | "own_address" | "hint" | "fields" | "server" | "added_by">;
 
 // useKeyFields holds what is typed; clear drops it as soon as the core has it.
 // onEdit: another value is typed, what was asked about the one before does not hold.
@@ -54,8 +56,10 @@ export function useKeyFields(form?: KeyForm, kept?: string, onEdit?: () => void)
 export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
   const u = useT().systems;
   const { address, setAddress, values, setValue } = state;
+  const { me } = useDraft();
   return (
     <>
+      {form.server && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{form.added_by && form.added_by !== me ? u.goesToOf(form.server, form.added_by) : u.goesTo(form.server)}</p>}
       {form.hint?.trim() && (
         <div>
           <div className="text-ui font-medium">{u.howKey}</div>
@@ -499,4 +503,4 @@ export function KeyChoice({ keys, value, onValue, onReplace, legend }: { legend?
 }
 
 // keyWord is the state of a key in one word or two.
-export const keyWord = (k: Key, u: ReturnType<typeof useT>["keys"]) => (k.state === "revoked" ? u.state.revoked : k.address_gone ? u.state.gone : u.state[k.state]);
+export const keyWord = (k: Key, u: ReturnType<typeof useT>["keys"]) => (k.state === "revoked" ? u.state.revoked : k.address_gone ? u.state.gone : k.state === "ok" && k.unproved ? u.state.unproved : u.state[k.state]);

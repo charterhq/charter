@@ -108,19 +108,20 @@ func (s *Systems) draft(ctx context.Context, n NewSystem, operator bool) (*integ
 		return nil, e
 	}
 	origin, host, _, err := netguard.Server(n.URL, n.AllowPrivate)
+	// not even when allowed: the metadata of a cloud machine and the like
+	never := errors.Is(err, netguard.ErrPrivate)
 	if err == nil && !n.AllowPrivate {
 		err = netguard.Policy{AnyPort: true}.Resolve(ctx, s.Resolver, host)
 	}
 	why := ""
 	switch {
 	case err == nil:
+	case never:
+		return nil, refuse(http.StatusUnprocessableEntity, "address_closed", "Charter goes to this address in no case")
 	case errors.Is(err, netguard.ErrPlain):
 		why = "not_encrypted"
-	case errors.Is(err, netguard.ErrLocal), errors.Is(err, netguard.ErrPrivate) && !n.AllowPrivate:
+	case errors.Is(err, netguard.ErrLocal), errors.Is(err, netguard.ErrPrivate):
 		why = "private"
-	case errors.Is(err, netguard.ErrPrivate):
-		// not even when allowed: the metadata of a cloud machine and the like
-		return nil, refuse(http.StatusUnprocessableEntity, "address_closed", "Charter goes to this address in no case")
 	case origin == "":
 		return nil, invalid("url", "the address of the server is https:// and a name, without a user name in it")
 	default:

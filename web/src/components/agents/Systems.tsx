@@ -144,7 +144,7 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
                     </Button>
                   )}
                   {!keyless(state) && state !== "stopped" && !it.unused && (
-                    <Button size="sm" variant="secondary" disabled={busy === it.name} onClick={act(it.name, () => actions.recheck(it.name), u.works)}>
+                    <Button size="sm" variant="secondary" disabled={busy === it.name} onClick={act(it.name, () => actions.recheck(it.name), it.unproved ? u.unproved : u.works)}>
                       {u.recheck}
                     </Button>
                   )}
@@ -191,8 +191,8 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
 }
 
 // Functions are what the agent does in the system in two lists, by the words of the installation: reading is
-// apart from changing, and what is closed says why.
-export function Functions({ items }: { items: SystemFunction[] }) {
+// apart from changing, and what is closed says why. told: the place says already whose the words are.
+export function Functions({ items, told }: { items: SystemFunction[]; told?: boolean }) {
   const u = useT().systems;
   const lists: [string, typeof BookOpenText, SystemFunction[]][] = [
     [u.reads, BookOpenText, items.filter((f) => f.effect === "read" && f.state !== "forbidden")],
@@ -220,7 +220,7 @@ export function Functions({ items }: { items: SystemFunction[] }) {
                       {f.state === "changed" && <Mark text={f.reason === "not_listed" ? u.isGone : u.isChanged} />}
                       {f.state === "forbidden" && f.reason && <span className="text-muted-foreground">: {u.why[f.reason] ?? f.reason}</span>}
                       {f.off && <span className="block text-small text-warning">{u.off[f.off]}</span>}
-                      {f.words && <span className="block text-small text-muted-foreground">{u.serverSays(f.words)}</span>}
+                      {f.words && <span className="block text-small text-muted-foreground">{told ? f.words : u.serverSays(f.words)}</span>}
                     </li>
                   ))}
                 </ul>
@@ -401,7 +401,7 @@ export function SystemDialog({
             {!asksKey && (
               <p className="flex items-start gap-2 text-ui">
                 <CircleCheck size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
-                {it.acts_as ? u.worksAs(it.acts_as) : u.works}
+                {it.acts_as ? u.worksAs(it.acts_as) : it.unproved ? u.unproved : u.works}
               </p>
             )}
             {!asksKey && it.held_reason && (

@@ -83,6 +83,8 @@ type SystemItem struct {
 	// Server is where the key goes and AddedBy who added the system, for one of the organization.
 	Server  string `json:"server,omitempty"`
 	AddedBy string `json:"added_by,omitempty"`
+	// Unproved: the server did not show that it looks at keys, so nobody knows whether the key is good.
+	Unproved bool `json:"unproved,omitempty"`
 	// Own: the package of the agent describes the system, so its key is of this agent alone and has no name.
 	Own bool `json:"own,omitempty"`
 	// Key is the key of the owner it works with; nil – the key is of this agent alone.
@@ -318,7 +320,7 @@ func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarge
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
 		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name)}
 	if y.OfOrg() {
-		it.Server, it.AddedBy = y.URL, y.Added.AddedBy
+		it.Server, it.AddedBy, it.Unproved = y.URL, y.Added.AddedBy, y.Added.Proof == integration.ProofNone
 	}
 	mine := c != nil && c.owner == t.Owner
 	if mine {

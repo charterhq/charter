@@ -443,6 +443,7 @@ func TestCheckRefusals(t *testing.T) {
 		"a page":         {form(status(200, "Content-Type", "text/html", "<html>"), nil), 422, "not_mcp"},
 		"down":           {form("http://127.0.0.1:1", nil), 502, "server_unreachable"},
 		"metadata":       {form("http://169.254.169.254/mcp", nil), 422, "address_closed"},
+		"metadata first": {form("http://169.254.169.254/mcp", map[string]any{"allow_private": false}), 422, "address_closed"},
 		"plain":          {form("http://mcp.example.com/mcp", map[string]any{"allow_private": false}), 403, "address_private"},
 		"a key in it":    {form("https://mcp.example.com/mcp?key=1", nil), 422, "invalid"},
 		"a user in it":   {form("https://u:p@mcp.example.com/mcp", nil), 422, "invalid"},

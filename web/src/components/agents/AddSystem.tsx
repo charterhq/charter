@@ -5,6 +5,8 @@ import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import { useT } from "@/i18n";
 import { agentSystem, ApiError, catalogSystems, openAgentDraft, type CatalogSystem, type Of, type SystemItem } from "@/lib/api";
+import { openSettings } from "@/lib/nav";
+import { useDraft } from "@/lib/store";
 import { FunctionName, SystemDialog, systemActionsOf, stateOf } from "./Systems";
 
 // a longer list is looked through by a word
@@ -20,7 +22,9 @@ const Told = ({ f }: { f: CatalogSystem["functions"][number] }) => (
 // AddSystem connects a system of the installation to an agent without a word to a model (030): the system, what
 // the agent does there, then the same dialog as in the conversation. The core writes it into the draft.
 export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => void }) {
-  const u = useT().systems;
+  const t = useT();
+  const u = t.systems;
+  const { admin, person } = useDraft();
   const [open, setOpen] = useState(false);
   const [all, setAll] = useState<CatalogSystem[]>();
   const [system, setSystem] = useState<CatalogSystem>();
@@ -112,7 +116,16 @@ export function AddSystem({ agent, onDraft }: { agent: string; onDraft: () => vo
                   </button>
                 </li>
               ))}
-              {all?.length === 0 && <li className="px-3 py-2.5 text-ui text-muted-foreground">{u.noSystems}</li>}
+              {all?.length === 0 && (
+                <li className="space-y-2.5 px-3 py-2.5 text-ui text-muted-foreground">
+                  <p>{admin && person ? t.mcp.noSystemsText : u.noSystems}</p>
+                  {admin && person && (
+                    <Button size="sm" variant="secondary" onClick={() => openSettings("integrations")}>
+                      {t.mcp.toSettings}
+                    </Button>
+                  )}
+                </li>
+              )}
             </ul>
           ) : (
             <form

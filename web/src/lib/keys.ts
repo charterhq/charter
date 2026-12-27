@@ -30,6 +30,8 @@ export type Key = {
   set_at: string;
   checked_at?: string;
   revoked_at?: string;
+  // its server did not show that it looks at keys: nobody knows whether this one is good
+  unproved?: boolean;
   // links the person sends are read with it
   links?: boolean;
   agents: KeyAgent[];
