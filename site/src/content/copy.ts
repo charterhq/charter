@@ -36,7 +36,7 @@ export const hero = {
 export const waitlist = {
   turnstile: '0x4AAAAAAHEJuCMF3tYm_lUO', // the public key of the check for bots
   title: 'Charter Cloud is on the way.',
-  lead: 'We run the servers, you run the agents.',
+  lead: 'Join the waitlist and get 10% off your first 3 months.',
   label: 'Your email for the Charter Cloud waitlist',
   placeholder: 'you@example.com',
   button: 'Join the waitlist',
@@ -50,14 +50,17 @@ export const waitlist = {
   or: 'Or wait in',
   telegram: { label: 'Telegram', href: 'https://t.me/charter_ai?start=' },
   discord: { label: 'Discord', href: '/discord' },
-  privacy: {
-    label: 'What we keep',
-    text: 'Your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address. In Telegram we keep the number of your chat and your answer until you send /stop. Cloudflare Turnstile checks that you are not a bot, and for a day we keep a hash of your network to stop floods.',
+  details: {
+    label: 'Details',
+    text: [
+      'The discount is for everyone who joins the waitlist before Charter Cloud opens, by email, in Telegram or on Discord. It applies to the subscription, not to model usage.',
+      'We keep your address, when and where on the site you left it, and your answer if you give one. The list is stored at Cloudflare and Resend sends the letters. We write only about Charter Cloud, and the link in the letter removes your address. In Telegram we keep the number of your chat and your answer until you send /stop. Cloudflare Turnstile checks that you are not a bot, and for a day we keep a hash of your network to stop floods.',
+    ],
   },
   states: {
     sending: 'One moment…',
     sent: 'Check your inbox and open the link in our letter. You are on the list after that. No letter? Look in Promotions and Spam.',
-    joined: 'Your address is confirmed. We will write to you when Charter Cloud opens.',
+    joined: 'We will write to you when Charter Cloud opens. Your 10% off the first 3 months is saved.',
     thanks: 'Thank you, we read every answer.',
     left: 'Your address is removed from the list.',
     email: 'This address does not look right. Check it and try again.',

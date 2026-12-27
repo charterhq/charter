@@ -21,8 +21,8 @@ const { place } = Astro.props
   <div class="wait-more">
     <span>{w.or} <a href={w.telegram.href + place}>{w.telegram.label}</a> or <a href={w.discord.href}>{w.discord.label}</a></span>
     <details>
-      <summary>{w.privacy.label}</summary>
-      <p>{w.privacy.text}</p>
+      <summary>{w.details.label}</summary>
+      {w.details.text.map((t) => <p>{t}</p>)}
     </details>
   </div>
   <noscript><style is:inline>[data-join] { display: none !important; }</style></noscript>
