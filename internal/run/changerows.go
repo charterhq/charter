@@ -1,0 +1,144 @@
+package run
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+)
+
+// changeRow is a step of the plan of a run as it is stored: what the rules see of it and what the change is.
+type changeRow struct {
+	PlanStep
+	Draft       uuid.UUID
+	Function    string
+	Action      json.RawMessage
+	Fingerprint string
+	// Access is the connection of the owner it goes by, Bound what was decided about it; empty – it goes another way.
+	Access *string
+	Bound  any
+	// Called: it was marked as sent.
+	Called bool
+}
+
+const (
+	confirmNone   = "none"
+	confirmPerson = "person"
+)
+
+// changeID is the id of the row of a step: every attempt and every core make the same one.
+func changeID(runID uuid.UUID, step string) uuid.UUID {
+	return uuid.NewSHA1(runID, []byte("change/"+step))
+}
+
+// planOf are the steps as the rules see them. They are copies: savePlan writes what the rules made of them.
+func planOf(rows []changeRow) []PlanStep {
+	out := make([]PlanStep, len(rows))
+	for i, r := range rows {
+		out[i] = r.PlanStep
+	}
+	return out
+}
+
+// writePlan writes the steps of a run once: another attempt, or a core that wrote them first, changes nothing.
+func writePlan(ctx context.Context, tx pgx.Tx, runID uuid.UUID, initiator string, rows []changeRow) error {
+	for i, r := range rows {
+		confirm := confirmNone
+		if r.Ask {
+			confirm = confirmPerson
+		}
+		needs, err := json.Marshal(r.Needs)
+		if err != nil {
+			return err
+		}
+		action := r.Action
+		if len(action) == 0 {
+			action = json.RawMessage(`null`) // left out: there is nothing to do it with
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO drafts (id, run_id, step, idx, function, action, fingerprint, initiator, confirm, important, needs, state, reason, detail, access_id, bound)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			ON CONFLICT DO NOTHING`, changeID(runID, r.ID), runID, r.ID, i, r.Function, []byte(action), r.Fingerprint, initiator, confirm, r.Important,
+			needs, string(r.State), r.Reason, r.Detail, r.Access, r.Bound); err != nil {
+			return fmt.Errorf("step %s: %w", r.ID, err)
+		}
+	}
+	return nil
+}
+
+// readPlan reads the steps of a run in their order; none – no plan is written yet. past: the attempt that marked a step
+// is over, so one marked without an end has an unknown outcome. Whoever only looks at a run says false.
+//
+// A core of an earlier release writes no step: its row is the only step of the scenario, and where that one stands is
+// read from what it did.
+func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, past bool) ([]changeRow, error) {
+	rows, err := q.Query(ctx, `
+		SELECT id, coalesce(step, ''), coalesce(function, ''), action, fingerprint, coalesce(confirm, ''), coalesce(important, false),
+		       coalesce(needs, 'null'::jsonb), coalesce(state, ''), coalesce(reason, ''), coalesce(detail, ''), approved_kind, access_id::text, bound,
+		       called_at IS NOT NULL, result IS NOT NULL
+		FROM drafts WHERE run_id = $1 ORDER BY step IS NULL DESC, idx, created_at DESC`, runID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var out []changeRow
+	for rows.Next() {
+		var r changeRow
+		var confirm, state, kind string
+		var needs, bound []byte
+		var answered bool
+		if err := rows.Scan(&r.Draft, &r.ID, &r.Function, &r.Action, &r.Fingerprint, &confirm, &r.Important, &needs, &state, &r.Reason, &r.Detail,
+			&kind, &r.Access, &bound, &r.Called, &answered); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal(needs, &r.Needs); err != nil {
+			return nil, err
+		}
+		if bound != nil {
+			r.Bound = json.RawMessage(bound)
+		}
+		r.State, r.Ask, r.Approved = StepState(state), confirm == confirmPerson, kind != ""
+		earlier := r.ID == ""
+		if earlier {
+			steps := scn.Changes()
+			if len(steps) != 1 {
+				return nil, fmt.Errorf("a draft without a step in a run of %d", len(steps))
+			}
+			r.ID, r.Function, r.Ask, r.State = steps[0].ID, steps[0].Function, steps[0].Ask, StepPlanned
+		}
+		if r.open() && r.Called {
+			switch {
+			case answered:
+				r.State = StepDone
+			case past:
+				r.State = StepUnknown
+			}
+		}
+		out = append(out, r)
+		if earlier {
+			break // the plan a new core wrote beside it is of the same step
+		}
+	}
+	return out, rows.Err()
+}
+
+// savePlan writes where the steps are now, only those that moved.
+func savePlan(ctx context.Context, tx pgx.Tx, rows []changeRow, now []PlanStep) error {
+	for i, s := range now {
+		if was := rows[i].PlanStep; was.State == s.State && was.Reason == s.Reason && was.Detail == s.Detail {
+			continue
+		}
+		// a step that ended stays as it ended
+		tag, err := tx.Exec(ctx, `UPDATE drafts SET state = $2, reason = $3, detail = $4 WHERE id = $1 AND coalesce(state, 'planned') IN ('planned', 'waiting')`,
+			rows[i].Draft, string(s.State), s.Reason, s.Detail)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return fmt.Errorf("step %s has ended already", s.ID)
+		}
+	}
+	return nil
+}

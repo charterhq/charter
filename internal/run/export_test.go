@@ -65,3 +65,15 @@ func SetPause(e *Engine, f func(state, point string)) { e.pauseHook = f }
 func (e *Engine) FillDocs(ctx context.Context, docs []Doc, input json.RawMessage) ([]Doc, error) {
 	return e.fillDocs(ctx, docs, "", catalogArea{}, input)
 }
+
+// The stored plan of a run, for the tests with a database.
+type ChangeRow = changeRow
+
+var (
+	WritePlan = writePlan
+	ReadPlan  = readPlan
+	SavePlan  = savePlan
+	PlanOf    = planOf
+	ChangeID  = changeID
+	States    = states
+)

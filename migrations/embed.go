@@ -11,7 +11,7 @@ import (
 var FS embed.FS
 
 // Go are the migrations written in Go: their number is in the file name and in goose.NewGoMigration.
-var Go = []*goose.Migration{backfill, indexes, outcomesIndex, toolEvents, connectionLive, searchIndexesMigration, runsOrg, orgEverywhere, objectKeyConnection}
+var Go = []*goose.Migration{backfill, indexes, outcomesIndex, toolEvents, connectionLive, searchIndexesMigration, runsOrg, orgEverywhere, objectKeyConnection, changeStepsIndex}
 
 // Oldest is the last migration a build has to know to work with the schema this build makes: the migrations after it
 // only added. The migration that removes what earlier builds use raises it, here and in core_schema (CONTRIBUTING.md,
