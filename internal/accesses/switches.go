@@ -3,7 +3,6 @@ package accesses
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"maps"
 	"net/http"
 	"slices"
@@ -256,11 +255,10 @@ func (s *Systems) changeSwitches(ctx context.Context, by audit.Actor, system str
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
 			return err
 		}
-		var one int
-		if err := tx.QueryRow(ctx, `SELECT 1 FROM integration_systems WHERE name = $1 FOR UPDATE`, system).Scan(&one); errors.Is(err, pgx.ErrNoRows) {
-			return refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s", system)
-		} else if err != nil {
+		if y, err := integration.SystemNow(ctx, tx, system, true); err != nil {
 			return err
+		} else if y == nil {
+			return refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s", system)
 		}
 		action, err := write(tx)
 		if err != nil {

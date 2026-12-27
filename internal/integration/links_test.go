@@ -69,7 +69,7 @@ func linkSystems(t *testing.T) []*integration.System {
 	if res, e = apply(t, pool, systemsFile(wiki+code), platform, integration.Options{}); e != nil || res.Unchanged {
 		t.Errorf("%+v %+v", res, e)
 	}
-	return snap.LinkSystems("default")
+	return snap.LinkSystems(tenant.DefaultOrg)
 }
 
 // An address of a person goes into a call with their key: what is taken of it, and what is no address at all.

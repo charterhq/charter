@@ -68,8 +68,7 @@ func (s *Systems) readKey(ctx context.Context, q pgxRows, account uuid.UUID, sys
 
 // linkSystems are the systems of the organization of ctx whose links are read.
 func (s *Systems) linkSystems(ctx context.Context) []*integration.System {
-	snap := s.Live()
-	return snap.LinkSystems(snap.SystemOrgs[access.AgentOf(ctx, "").Norm().Org])
+	return s.Live().LinkSystems(access.AgentOf(ctx, "").Norm().Org)
 }
 
 func (s *Systems) linkSystem(ctx context.Context, name string) (*integration.System, error) {

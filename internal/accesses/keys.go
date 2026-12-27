@@ -15,6 +15,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 )
@@ -92,13 +93,15 @@ type keyRow struct {
 	secrets                                              []string
 	// readsLinks: the person chose it to read the links to its address.
 	readsLinks bool
+	// orgSystem and server are what the key was entered for, "" – a system of the file.
+	orgSystem, server string
 }
 
-const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets, reads_links`
+const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets, reads_links, coalesce(org_system::text, ''), server`
 
 func scanKey(row pgx.Row) (*keyRow, error) {
 	k := &keyRow{}
-	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets, &k.readsLinks)
+	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets, &k.readsLinks, &k.orgSystem, &k.server)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// a key of somebody else is no key either: the answer does not tell them apart
 		return nil, refuse(http.StatusNotFound, "key_unknown", "you have no such key")
@@ -117,7 +120,7 @@ func (s *Systems) key(ctx context.Context, q pgxQuerier, owner, id uuid.UUID, lo
 
 // keyValues reads the value of a key.
 func (s *Systems) keyValues(ctx context.Context, y *integration.System, k *keyRow) (map[string]string, error) {
-	c := &integration.SystemConnection{ValuesName: k.values, Fields: k.fields, Key: k.id.String()}
+	c := &integration.SystemConnection{ValuesName: k.values, Fields: k.fields, Key: k.id.String(), KeySystem: k.orgSystem, KeyServer: k.server}
 	v, err := s.Live().ConnectionValues(ctx, s.Store, y, c)
 	if err != nil {
 		return nil, refuse(http.StatusConflict, "no_value", "the key of %s cannot be read: enter it again", y.Title)
@@ -256,20 +259,49 @@ func (s *Systems) addKey(ctx context.Context, tx pgx.Tx, by audit.Actor, owner u
 		return nil, err
 	}
 	fields, _ := json.Marshal(e.plain)
-	k, err := scanKey(tx.QueryRow(ctx, `INSERT INTO system_keys (account_id, system, address, name, fields, secrets, values_name, acts_as, state, checked_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ok', now()) RETURNING `+keyColumns, owner, y.Name, e.address, name, fields, names, values, e.proved.actsAs))
+	of, server := enteredFor(y)
+	k, err := scanKey(tx.QueryRow(ctx, `INSERT INTO system_keys (account_id, system, address, name, fields, secrets, values_name, acts_as, state, checked_at, org_system, server)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, 'ok', now(), $9, $10) RETURNING `+keyColumns, owner, y.Name, e.address, name, fields, names, values, e.proved.actsAs, of, server))
 	if err != nil {
 		return nil, nameTaken(err)
 	}
 	return k, audit.Write(ctx, tx, by.Entry(audit.KeySet, "key:"+k.id.String(), map[string]any{"system": y.Name, "address": e.address, "acts_as": e.proved.actsAs}))
 }
 
-// alone refuses a second owner of a system that may mix their keys.
+// enteredFor is what a key of the system is kept with: the system and its address, nothing for one of the file.
+func enteredFor(y *integration.System) (*uuid.UUID, string) {
+	if !y.OfOrg() {
+		return nil, ""
+	}
+	return &y.Added.ID, y.URL
+}
+
+// stillThere refuses a key that was proved at a system that is another one by now: removed, changed or added under the
+// same name meanwhile. The state of the registry is locked.
+func (s *Systems) stillThere(ctx context.Context, tx pgx.Tx, y *integration.System) error {
+	var id uuid.UUID
+	var rev int
+	err := tx.QueryRow(ctx, `SELECT id, rev FROM org_systems WHERE org_id = charter_org() AND name = $1`, y.Name).Scan(&id, &rev)
+	switch {
+	case errors.Is(err, pgx.ErrNoRows) && !y.OfOrg():
+		return nil
+	case err == nil && y.OfOrg() && y.Added.ID == id && y.Added.Rev == rev:
+		return nil
+	case err != nil && !errors.Is(err, pgx.ErrNoRows):
+		return err
+	}
+	return refuse(http.StatusConflict, "stale", "%s was changed meanwhile: look at it again", y.Title)
+}
+
+// alone refuses a second owner of a system that may mix their keys, and a key for a system that is there no more.
 func (s *Systems) alone(ctx context.Context, tx pgx.Tx, y *integration.System, owner uuid.UUID) error {
+	if err := s.stillThere(ctx, tx, y); err != nil {
+		return err
+	}
 	if y.IsolatedKeys {
 		return nil
 	}
-	others, err := s.others(ctx, tx, y.Name, owner)
+	others, err := s.others(ctx, tx, y, owner)
 	if err == nil && others {
 		err = refuse(http.StatusConflict, "one_owner", "%s takes the key of one owner here, and somebody has one: they delete it, or an administrator takes it back", y.Title)
 	}
@@ -303,11 +335,13 @@ func (s *Systems) commitKeys(ctx context.Context, tx pgx.Tx) error {
 	return nil
 }
 
-// catalogued says whether the installation names the system: only then its key serves several agents. A system a
-// package describes is known to that agent alone, and its key stays with the connection.
-func (s *Systems) catalogued(name string) bool {
-	live := s.Live()
-	return live != nil && live.Systems[name] != nil
+// catalogued says whether the organization or the installation names the system: only then its key serves several
+// agents. A system a package describes is known to that agent alone, and its key stays with the connection.
+func (s *Systems) catalogued(ctx context.Context, name string) bool { return s.named(ctx, name) != nil }
+
+// named is the system the name means in the organization of ctx, nil – none or one of a package.
+func (s *Systems) named(ctx context.Context, name string) *integration.System {
+	return s.Live().Named(access.AgentOf(ctx, "").Norm().Org, name)
 }
 
 // Connect lets an agent work with a key of its owner: one they have, or a new one. What the agent may do is agreed to
@@ -317,7 +351,7 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 	if err != nil {
 		return SystemItem{}, err
 	}
-	if !s.catalogued(y.Name) {
+	if !s.catalogued(ctx, y.Name) {
 		if g.Key != uuid.Nil {
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "key_unfit", "%s is described by this agent alone: it has a key of its own", y.Title)
 		}
@@ -447,7 +481,7 @@ func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]K
 		}
 		it.Links = it.Links && slices.Contains(read[it.System], it.Address)
 		it.ID, it.Title = id.String(), it.System
-		if y := live.Systems[it.System]; y != nil {
+		if y := s.named(ctx, it.System); y != nil {
 			it.Title, it.AddressGone = y.Title, !y.AddressAllowed(live.Owners, it.Address)
 		} else {
 			it.AddressGone = true
@@ -490,7 +524,7 @@ func (s *Systems) OwnKeys(ctx context.Context, owner uuid.UUID) ([]OwnKey, error
 		if err := rows.Scan(&k.System, &k.Agent, &k.Object, &k.Title, &k.ActsAs, &k.State); err != nil {
 			return nil, err
 		}
-		if !s.catalogued(k.System) {
+		if !s.catalogued(ctx, k.System) {
 			out = append(out, k)
 		}
 	}
@@ -507,7 +541,7 @@ func (s *Systems) Taken(ctx context.Context, y *integration.System, owner uuid.U
 		return false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	return s.others(ctx, tx, y.Name, owner)
+	return s.others(ctx, tx, y, owner)
 }
 
 type pgxRows interface {
@@ -770,8 +804,9 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 		return KeyItem{}, nil, err
 	}
 	fields, _ := json.Marshal(e.plain)
+	entered, server := enteredFor(y)
 	if _, err := tx.Exec(ctx, `UPDATE system_keys SET address = $2, fields = $3, secrets = $4, values_name = $5, acts_as = $6, state = 'ok', check_reason = '',
-		checked_at = now(), set_at = now(), revoked_at = NULL WHERE id = $1`, id, e.address, fields, names, values, actsAs); err != nil {
+		checked_at = now(), set_at = now(), revoked_at = NULL, org_system = $7, server = $8 WHERE id = $1`, id, e.address, fields, names, values, actsAs, entered, server); err != nil {
 		return KeyItem{}, nil, err
 	}
 	touched, err := moveAgents(ctx, tx, agents, id, e.address, actsAs, held)
@@ -934,7 +969,6 @@ func (s *Systems) OrgKeys(ctx context.Context) ([]OrgKey, error) {
 		return nil, err
 	}
 	defer rows.Close()
-	live := s.Live()
 	out := []OrgKey{}
 	var ids []uuid.UUID
 	for rows.Next() {
@@ -944,7 +978,7 @@ func (s *Systems) OrgKeys(ctx context.Context) ([]OrgKey, error) {
 			return nil, err
 		}
 		k.ID, k.Title = id.String(), k.System
-		if y := live.Systems[k.System]; y != nil {
+		if y := s.named(ctx, k.System); y != nil {
 			k.Title = y.Title
 		}
 		out, ids = append(out, k), append(ids, id)

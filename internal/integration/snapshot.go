@@ -70,6 +70,13 @@ func LoadSnapshot(ctx context.Context, q querier) (*Snapshot, error) {
 	for _, y := range systems {
 		s.Systems[y.Name] = y
 	}
+	added, err := loadOrgSystems(ctx, q, "")
+	if err != nil {
+		return nil, err
+	}
+	for _, y := range added {
+		s.AddOrgSystem(y)
+	}
 	if s.SystemOrgs, err = loadSystemOrgs(ctx, q); err != nil {
 		return nil, err
 	}

@@ -79,6 +79,8 @@ type SystemConnection struct {
 	KeyRev int
 	// Key is the key of its owner it works with; "" – the value is of the connection alone. ValuesName is where it is.
 	Key, ValuesName string
+	// KeySystem and KeyServer are what the key was entered for: a system of the organization and its address, "" – of the file.
+	KeySystem, KeyServer string
 	// Held is why the agreement does not hold though the key works: the owner agrees anew.
 	Held   string
 	ActsAs string
@@ -133,8 +135,9 @@ func (s *Snapshot) SystemOf(agent access.AgentKey, name string) *System {
 	if s == nil {
 		return nil
 	}
-	y := s.Systems[name]
-	if y == nil || !y.OpenTo(s.SystemOrgs[agent.Norm().Org]) {
+	org := agent.Norm().Org
+	y := s.Named(org, name)
+	if y == nil || !y.OpenTo(s.SystemOrgs[org]) {
 		return nil
 	}
 	return y
@@ -209,7 +212,7 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 		return ReasonStopped
 	}
 	off := func(owner string) string {
-		if !y.OfInstallation() {
+		if !y.Catalogued() {
 			return ""
 		}
 		return s.SwitchesOf(ref, agent.Norm().Org, owner).Off(y, function, f.Effect)
@@ -222,6 +225,8 @@ func (s *Snapshot) SystemReason(agent access.AgentKey, object, ref, function, pa
 		return ReasonNotConnectedSystem
 	case c.State == ConnectionRevoked:
 		return ReasonRevoked
+	case !y.KeyFits(c):
+		return ReasonNotConnectedSystem
 	case off(c.Owner) != "":
 		return ReasonSwitchedOff
 	case c.Held != "":
@@ -289,6 +294,9 @@ func (s *Snapshot) connectionRefs() []secret.Ref {
 // ConnectionValues reads the values of the fields of a connection: the plain ones it holds, the secret ones
 // from the store.
 func (s *Snapshot) ConnectionValues(ctx context.Context, store *secret.Store, y *System, c *SystemConnection) (map[string]string, error) {
+	if !y.KeyFits(c) {
+		return nil, ErrOtherServer
+	}
 	out := map[string]string{}
 	for k, v := range c.Fields {
 		out[k] = v
@@ -454,7 +462,7 @@ func loadSystemOrgs(ctx context.Context, q querier) (map[uuid.UUID]string, error
 func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemConnection, error) {
 	rows, err := q.Query(ctx, `SELECT c.id::text, c.agent, c.org_id, coalesce(c.object_id::text, ''), c.system, c.owner_account::text, c.address,
 		coalesce(k.fields, c.fields), coalesce(k.secrets, c.secrets), c.key_rev, c.acts_as, c.state, c.functions, c.seen, c.draft,
-		coalesce(k.id::text, ''), coalesce(k.values_name, ''), c.held_reason
+		coalesce(k.id::text, ''), coalesce(k.values_name, ''), c.held_reason, coalesce(k.org_system::text, ''), coalesce(k.server, '')
 		FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id`)
 	if err != nil {
 		return nil, err
@@ -464,7 +472,7 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 	for rows.Next() {
 		c := &SystemConnection{}
 		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.Secrets, &c.KeyRev, &c.ActsAs, &c.State,
-			&c.Functions, &c.Seen, &c.Draft, &c.Key, &c.ValuesName, &c.Held); err != nil {
+			&c.Functions, &c.Seen, &c.Draft, &c.Key, &c.ValuesName, &c.Held, &c.KeySystem, &c.KeyServer); err != nil {
 			return nil, err
 		}
 		k := accessKeyOf(access.AgentKey{Org: c.Org, Name: c.Agent}, c.System)

@@ -200,6 +200,8 @@ type System struct {
 	Links []SystemLink `json:"links,omitempty"`
 	// Stopped is why people stopped the system for the organization that asks (SystemsOf); nil – it works.
 	Stopped *string `json:"-"`
+	// Added is set for a system an administrator added for the organization (org_systems).
+	Added *OrgSystem `json:"-"`
 }
 
 // SystemAuth is what the owner enters and the headers the core puts it in.
@@ -737,8 +739,8 @@ func oneOwner(ctx context.Context, tx pgx.Tx, d *Desired) error {
 	}
 	var taken []string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(system), '{}') FROM (SELECT system FROM (
-			SELECT system, owner_account FROM system_connections WHERE state <> 'revoked' UNION SELECT system, account_id FROM system_keys WHERE state <> 'revoked') o
-		WHERE system = ANY($1) GROUP BY system HAVING count(DISTINCT owner_account) > 1) x`, names).Scan(&taken); err != nil {
+			SELECT system, owner_account, org_id FROM system_connections WHERE state <> 'revoked' UNION SELECT system, account_id, org_id FROM system_keys WHERE state <> 'revoked') o
+		WHERE system = ANY($1) AND NOT EXISTS (SELECT 1 FROM org_systems y WHERE y.org_id = o.org_id AND y.name = o.system) GROUP BY system HAVING count(DISTINCT owner_account) > 1) x`, names).Scan(&taken); err != nil {
 		return err
 	}
 	if err := set(mode); err != nil {
@@ -798,7 +800,7 @@ func loadSystems(ctx context.Context, q querier, where string) ([]*System, error
 	return out, rows.Err()
 }
 
-// SystemsOf are the systems open to the organization of ctx.
+// SystemsOf are the systems open to the organization of ctx: its own and those of the file with other names.
 func SystemsOf(ctx context.Context, q querier) ([]*System, error) {
 	out, err := loadSystems(ctx, q, `WHERE s.orgs IS NULL OR EXISTS (
 		SELECT 1 FROM organizations o WHERE o.id = charter_org() AND o.slug = ANY(s.orgs))`)
@@ -808,7 +810,19 @@ func SystemsOf(ctx context.Context, q querier) ([]*System, error) {
 	if err := attachListed(ctx, q, out); err != nil {
 		return nil, err
 	}
-	rows, err := q.Query(ctx, `SELECT DISTINCT ON (system) system, reason FROM system_stops WHERE org IS NULL OR org = charter_org() ORDER BY system, org NULLS FIRST`)
+	own, err := loadOrgSystems(ctx, q, `WHERE o.org_id = charter_org()`)
+	if err != nil {
+		return nil, err
+	}
+	if len(own) > 0 {
+		out = slices.DeleteFunc(out, func(y *System) bool {
+			return slices.ContainsFunc(own, func(o *System) bool { return o.Name == y.Name })
+		})
+		out = append(out, own...)
+		sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	}
+	rows, err := q.Query(ctx, `SELECT DISTINCT ON (system) system, reason FROM system_stops s WHERE org = charter_org()
+		OR org IS NULL AND NOT EXISTS (SELECT 1 FROM org_systems o WHERE o.org_id = charter_org() AND o.name = s.system) ORDER BY system, org NULLS FIRST`)
 	if err != nil {
 		return nil, err
 	}

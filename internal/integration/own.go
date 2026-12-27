@@ -75,7 +75,7 @@ func ParseOwnSystem(name string, body []byte) (*System, []string) {
 		return nil, problems
 	}
 	s := d.Systems[0]
-	s.Owner = "package"
+	s.Owner = OwnerPackage
 	return s, nil
 }
 
@@ -87,7 +87,8 @@ func CheckOwnSystems(own OwnSystems) string {
 	return ""
 }
 
-// With is the snapshot as an agent with systems of its package sees it. A system of the installation keeps its name;
+// With is the snapshot as an agent with systems of its package sees it. A system of the installation keeps its name, and
+// one an administrator added comes before that of the package (Named);
 // what owners may do with systems of their own the installation says: without a word of it they are closed, and
 // changes are closed apart.
 func (s *Snapshot) With(own OwnSystems) *Snapshot {

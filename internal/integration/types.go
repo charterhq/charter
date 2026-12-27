@@ -203,6 +203,8 @@ type Snapshot struct {
 	Systems           map[string]*System
 	SystemOrgs        map[uuid.UUID]string
 	SystemConnections map[string]*SystemConnection
+	// OrgSystems are the systems administrators added, each for its organization (Named).
+	OrgSystems map[orgSystem]*System
 	// SystemStops are the systems people stopped, by name.
 	SystemStops map[string][]Stop
 	// SystemClosed, SystemChoices and SystemKnown are the switches of functions (SwitchesOf).
@@ -228,7 +230,7 @@ type accessKey struct{ agent, ref, function string }
 // Empty says the registry has no servers, no systems, no pools of script runners and lets nobody have systems of
 // their own: the tools port is off.
 func (s *Snapshot) Empty() bool {
-	return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0 && len(s.Systems) == 0 && !s.Owners.Enabled)
+	return s == nil || (len(s.Servers) == 0 && len(s.Pools) == 0 && len(s.Systems) == 0 && len(s.OrgSystems) == 0 && !s.Owners.Enabled)
 }
 
 // index builds the lookups of a snapshot.

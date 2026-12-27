@@ -267,7 +267,7 @@ func (s *Systems) Kept(ctx context.Context, t SystemTarget, used []string) ([]Sy
 	}
 	var out []SystemItem
 	for _, n := range names {
-		y := s.Live().Systems[n]
+		y := s.named(ctx, n)
 		if y == nil {
 			y = &integration.System{Name: n, Title: n}
 		}
@@ -276,7 +276,7 @@ func (s *Systems) Kept(ctx context.Context, t SystemTarget, used []string) ([]Sy
 		if err != nil {
 			return nil, err
 		}
-		it := s.item(y, t, c)
+		it := s.item(ctx, y, t, c)
 		it.Unused, it.Addresses, it.Fields = true, []string{}, []integration.SystemField{}
 		out = append(out, it)
 	}
@@ -293,11 +293,11 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 	if err != nil {
 		return SystemItem{}, err
 	}
-	it := s.item(y, t, c)
+	it := s.item(ctx, y, t, c)
 	if why, stopped := s.Live().Stopped(t.System, access.AgentOf(ctx, "").Norm().Org); stopped {
 		it.Stopped = &why
 	}
-	if y.OfInstallation() {
+	if y.Catalogued() {
 		w := s.Live().SwitchesOf(y.Name, access.AgentOf(ctx, "").Norm().Org, t.Owner.String())
 		for i, f := range it.Functions {
 			if f.State != StateForbidden {
@@ -309,9 +309,9 @@ func (s *Systems) Item(ctx context.Context, t SystemTarget) (SystemItem, error) 
 	return it, err
 }
 
-func (s *Systems) item(y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
+func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarget, c *connectionRow) SystemItem {
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
-		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(y.Name)}
+		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name)}
 	mine := c != nil && c.owner == t.Owner
 	if mine {
 		it.State, it.OwnerLeft = c.state, c.state == integration.ConnectionRevoked && c.reason == integration.OwnerLeft
@@ -482,7 +482,7 @@ func (s *Systems) enterOwn(ctx context.Context, by audit.Actor, byAccount uuid.U
 	defer func() { _ = tx.Rollback(ctx) }()
 	// one at a time: who else has the system is counted under the lock of the registry
 	if !y.IsolatedKeys {
-		others, err := s.others(ctx, tx, y.Name, t.Owner)
+		others, err := s.others(ctx, tx, y, t.Owner)
 		if err != nil {
 			return SystemItem{}, err
 		}
@@ -601,9 +601,16 @@ func (s *Systems) begin(ctx context.Context, t SystemTarget, first ...func(pgx.T
 	return tx, nil
 }
 
-// others says whether another owner of the installation has the system connected. The rows of every organization
-// are seen for this one query of the transaction.
-func (s *Systems) others(ctx context.Context, tx pgx.Tx, system string, owner uuid.UUID) (bool, error) {
+// others says whether another owner has the system connected: of the installation, or of the organization that added it.
+// The rows of every organization are seen for this one query of the transaction; one that has a system of its own by the
+// name uses that one.
+func (s *Systems) others(ctx context.Context, tx pgx.Tx, y *integration.System, owner uuid.UUID) (bool, error) {
+	if y.OfOrg() {
+		var yes bool
+		err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_connections WHERE org_id = $3 AND system = $1 AND owner_account <> $2 AND state <> 'revoked')
+			OR EXISTS (SELECT 1 FROM system_keys WHERE org_id = $3 AND system = $1 AND account_id <> $2 AND state <> 'revoked')`, y.Name, owner, y.Added.Org).Scan(&yes)
+		return yes, err
+	}
 	var mode string
 	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('charter.mode', true), '')`).Scan(&mode); err != nil {
 		return false, err
@@ -616,9 +623,10 @@ func (s *Systems) others(ctx context.Context, tx pgx.Tx, system string, owner uu
 		return false, err
 	}
 	var yes bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_connections
-		WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked')
-		OR EXISTS (SELECT 1 FROM system_keys WHERE system = $1 AND account_id <> $2 AND state <> 'revoked')`, system, owner).Scan(&yes); err != nil {
+	if err := tx.QueryRow(ctx, `WITH own AS (SELECT org_id FROM org_systems WHERE name = $1)
+		SELECT EXISTS (SELECT 1 FROM system_connections
+			WHERE system = $1 AND owner_account <> $2 AND state <> 'revoked' AND org_id NOT IN (SELECT org_id FROM own))
+		OR EXISTS (SELECT 1 FROM system_keys WHERE system = $1 AND account_id <> $2 AND state <> 'revoked' AND org_id NOT IN (SELECT org_id FROM own))`, y.Name, owner).Scan(&yes); err != nil {
 		return false, err
 	}
 	return yes, set(mode)
@@ -1123,13 +1131,14 @@ func (s *Systems) Stop(ctx context.Context, by audit.Actor, name string, org uui
 	if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
 		return err
 	}
-	var one int
-	err = tx.QueryRow(ctx, `SELECT 1 FROM integration_systems WHERE name = $1 FOR UPDATE`, name).Scan(&one)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s", name)
+	now := integration.SystemNow
+	if org == uuid.Nil {
+		now = integration.FileSystemNow // everywhere is the system of the file: what an organization added is another
 	}
-	if err != nil {
+	if y, err := now(ctx, tx, name, true); err != nil {
 		return err
+	} else if y == nil {
+		return refuse(http.StatusNotFound, "system_unknown", "the installation has no system %s", name)
 	}
 	var of *uuid.UUID
 	if org != uuid.Nil {

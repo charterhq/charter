@@ -277,13 +277,13 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 			return changed("the installation closed the function")
 		}
 		var stopped bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_stops WHERE system = $1 AND (org IS NULL OR org = $2))`, ch.System, org).Scan(&stopped); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM system_stops WHERE system = $1 AND (org IS NULL AND NOT $3 OR org = $2))`, ch.System, org, y.OfOrg()).Scan(&stopped); err != nil {
 			return err
 		}
 		if stopped {
 			return changed(y.Title + " is stopped")
 		}
-		if y.OfInstallation() {
+		if y.Catalogued() {
 			w, err := integration.SwitchesNow(ctx, tx, ch.System, owner)
 			if err != nil {
 				return err
@@ -365,7 +365,7 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 	return err
 }
 
-// systemNow is the system of a change as it is described now: of the installation, its row locked, or of the package
+// systemNow is the system of a change as it is described now: of the organization or the installation, its row locked, or of the package
 // of the run, within what the installation lets owners do. nil – there is none.
 func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string) (*integration.System, integration.Owners, error) {
 	snap := &integration.Snapshot{}
@@ -376,14 +376,8 @@ func (e *Engine) systemNow(ctx context.Context, tx pgx.Tx, r runRow, name string
 	if err := json.Unmarshal(owners, &snap.Owners); err != nil {
 		return nil, snap.Owners, err
 	}
-	var spec []byte
-	err := tx.QueryRow(ctx, `SELECT spec FROM integration_systems WHERE name = $1 FOR SHARE`, name).Scan(&spec)
-	if err == nil {
-		var y integration.System
-		return &y, snap.Owners, json.Unmarshal(spec, &y)
-	}
-	if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, snap.Owners, err
+	if y, err := integration.SystemNow(ctx, tx, name, false); err != nil || y != nil {
+		return y, snap.Owners, err
 	}
 	if r.Systems[name] == nil {
 		return nil, snap.Owners, nil

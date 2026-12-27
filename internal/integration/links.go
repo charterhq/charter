@@ -12,6 +12,8 @@ import (
 	"strings"
 	"unicode/utf8"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/internal/eventmap"
 )
 
@@ -567,11 +569,12 @@ func validateLinks(p string, links []FileLink, s *System, add func(string, strin
 	}
 }
 
-// LinkSystems are the systems of the organization with the slug whose links are read, by name.
-func (s *Snapshot) LinkSystems(slug string) []*System {
+// LinkSystems are the systems of the organization whose links are read, by name. One the organization added has none: what
+// is read by a link the file describes.
+func (s *Snapshot) LinkSystems(org uuid.UUID) []*System {
 	var out []*System
 	for _, y := range s.Systems {
-		if len(y.Links) > 0 && y.OpenTo(slug) {
+		if len(y.Links) > 0 && y.OpenTo(s.SystemOrgs[org]) && s.Named(org, y.Name) == y {
 			out = append(out, y)
 		}
 	}

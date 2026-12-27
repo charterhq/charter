@@ -90,9 +90,11 @@ type Stop struct {
 	Reason string
 }
 
-// Stopped says whether a system is stopped for an organization, and why.
+// Stopped says whether a system is stopped for an organization, and why. A stop everywhere is of the system of the file:
+// one the organization added is another, whatever its name.
 func (s *Snapshot) Stopped(system string, org uuid.UUID) (string, bool) {
-	i := slices.IndexFunc(s.SystemStops[system], func(p Stop) bool { return p.Org == uuid.Nil || p.Org == org })
+	own := s.OrgSystems[orgSystem{org, system}] != nil
+	i := slices.IndexFunc(s.SystemStops[system], func(p Stop) bool { return p.Org == uuid.Nil && !own || p.Org == org })
 	if i < 0 {
 		return "", false
 	}

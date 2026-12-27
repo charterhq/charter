@@ -188,7 +188,11 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 		var url string
 		var was []listedTool
 		var known bool // a core of the release before kept the list without saying what is not new
-		err := q.QueryRow(ctx, `SELECT url, tools, EXISTS (SELECT 1 FROM system_known WHERE system = $1) FROM system_tools WHERE system = $1`, s.Name).Scan(&url, &was, &known)
+		look, of := `SELECT url, tools, EXISTS (SELECT 1 FROM system_known WHERE system = $1) FROM system_tools WHERE system = $1`, any(s.Name)
+		if s.OfOrg() {
+			look, of = `SELECT spec ->> 'url', tools, known IS NOT NULL FROM org_systems WHERE id = $1 AND tools IS NOT NULL`, s.Added.ID
+		}
+		err := q.QueryRow(ctx, look, of).Scan(&url, &was, &known)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && url != s.URL {
 			return fresh, args, true, nil
 		}
@@ -223,6 +227,23 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 		}
 		tools, _ := json.Marshal(l)
 		raw, _ := json.Marshal(schemas)
+		// what the server shows first is not new, what comes later is
+		var changes []string
+		for _, t := range l {
+			if !t.Read {
+				changes = append(changes, t.Name)
+			}
+		}
+		if s.OfOrg() {
+			tag, err := tx.Exec(ctx, `UPDATE org_systems SET tools = $3, schemas = CASE WHEN $5 THEN $4 ELSE schemas || $4 END, known = coalesce(known, $6::text[], '{}')
+				WHERE id = $1 AND spec ->> 'url' = $2`, s.Added.ID, s.URL, tools, raw, whole, changes)
+			if err != nil || tag.RowsAffected() == 0 {
+				return err
+			}
+			changed = true
+			_, err = tx.Exec(ctx, `UPDATE integrations_state SET generation = generation + 1`)
+			return err
+		}
 		// a core with an older file does not write over the list of the new server
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO system_tools (system, url, tools, schemas)
@@ -233,13 +254,6 @@ func KeepShown(ctx context.Context, db Beginner, s *System, shown []ShownTool, w
 			return err
 		}
 		changed = true
-		// what the server shows first is not new, what comes later is
-		var changes []string
-		for _, t := range l {
-			if !t.Read {
-				changes = append(changes, t.Name)
-			}
-		}
 		if _, err := tx.Exec(ctx, `INSERT INTO system_known (system, functions) VALUES ($1, coalesce($2::text[], '{}')) ON CONFLICT DO NOTHING`, s.Name, changes); err != nil {
 			return err
 		}
@@ -257,8 +271,11 @@ func ShownArgs(ctx context.Context, q querier, s *System, names []string) (map[s
 		return out, nil
 	}
 	var raw map[string]json.RawMessage
-	err := q.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(k, schemas -> k), '{}') FROM system_tools, unnest($2::text[]) k
-		WHERE system = $1 AND url = $3 AND schemas ? k`, s.Name, names, s.URL).Scan(&raw)
+	from, of := `system_tools, unnest($2::text[]) k WHERE system = $1 AND url = $3`, any(s.Name)
+	if s.OfOrg() {
+		from, of = `org_systems, unnest($2::text[]) k WHERE id = $1 AND spec ->> 'url' = $3`, s.Added.ID
+	}
+	err := q.QueryRow(ctx, `SELECT coalesce(jsonb_object_agg(k, schemas -> k), '{}') FROM `+from+` AND schemas ? k`, of, names, s.URL).Scan(&raw)
 	if err != nil {
 		return nil, err
 	}

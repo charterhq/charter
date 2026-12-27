@@ -52,5 +52,8 @@ func lastCall(snap *integration.Snapshot, script time.Duration) time.Duration {
 	for _, s := range snap.Systems {
 		longest = max(longest, s.CallTimeout)
 	}
+	for _, s := range snap.OrgSystems {
+		longest = max(longest, s.CallTimeout)
+	}
 	return longest + finishMargin
 }

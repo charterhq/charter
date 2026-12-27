@@ -52,7 +52,11 @@ func (w Switches) Off(y *System, function, effect string) string {
 
 // SwitchesOf are the switches of a person in a system of the installation; owner "" – those of the organization alone.
 func (s *Snapshot) SwitchesOf(system string, org uuid.UUID, owner string) Switches {
-	return Switches{Closed: s.SystemClosed[orgSystem{org, system}], Choices: s.SystemChoices[ownerSystem{org, owner, system}], Known: s.SystemKnown[system]}
+	known := s.SystemKnown[system]
+	if y := s.OrgSystems[orgSystem{org, system}]; y != nil {
+		known = y.Added.known
+	}
+	return Switches{Closed: s.SystemClosed[orgSystem{org, system}], Choices: s.SystemChoices[ownerSystem{org, owner, system}], Known: known}
 }
 
 type orgSystem struct {
@@ -64,9 +68,6 @@ type ownerSystem struct {
 	org           uuid.UUID
 	owner, system string
 }
-
-// OfInstallation says whether the installation names the system, and not the package of one agent.
-func (s *System) OfInstallation() bool { return s.Owner == OwnerFile }
 
 func (s *Snapshot) loadSwitches(ctx context.Context, q querier) error {
 	s.SystemClosed, s.SystemChoices, s.SystemKnown = map[orgSystem]map[string]bool{}, map[ownerSystem]map[string]Choice{}, map[string]map[string]bool{}
@@ -134,7 +135,8 @@ func SwitchesNow(ctx context.Context, q querier, system string, owner uuid.UUID)
 	var closed, known []string
 	err := q.QueryRow(ctx, `SELECT coalesce((SELECT array_agg(function) FROM system_closed WHERE org_id = charter_org() AND system = $1), '{}'),
 		coalesce((SELECT functions FROM system_choices WHERE org_id = charter_org() AND account_id = $2 AND system = $1), '{}'),
-		coalesce((SELECT functions FROM system_known WHERE system = $1), '{}')`, system, owner).Scan(&closed, &w.Choices, &known)
+		coalesce(CASE WHEN o.id IS NULL THEN (SELECT functions FROM system_known WHERE system = $1) ELSE o.known END, '{}')
+		FROM (SELECT 1) one LEFT JOIN org_systems o ON o.org_id = charter_org() AND o.name = $1`, system, owner).Scan(&closed, &w.Choices, &known)
 	w.Closed, w.Known = setOf(closed), setOf(known)
 	return w, err
 }

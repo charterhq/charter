@@ -212,7 +212,7 @@ func CheckIntegrations(stored []byte, key access.AgentKey, owner uuid.UUID, snap
 		return nil, nil
 	}
 	for n := range st.Systems {
-		if snap != nil && snap.Systems[n] != nil {
+		if snap.Named(key.Norm().Org, n) != nil {
 			// one name is one system: the agent would send the key of one to the other
 			return nil, &run.PublishError{Code: "system_taken", Msg: "the installation has a system " + n + " already: use it, or name the one of the package otherwise"}
 		}
