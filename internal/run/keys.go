@@ -1,6 +1,7 @@
 package run
 
 import (
+	"encoding/json"
 	"math"
 	"regexp"
 	"slices"
@@ -27,6 +28,24 @@ func takesKeys(p Package) bool {
 		}
 	}
 	return false
+}
+
+// withText is the payload of a message with another text: the payload says once more what the conversation does.
+func withText(payload json.RawMessage, text string) json.RawMessage {
+	var p map[string]json.RawMessage
+	if json.Unmarshal(payload, &p) != nil || p["text"] == nil {
+		return payload
+	}
+	b, err := json.Marshal(text)
+	if err != nil {
+		return payload
+	}
+	p["text"] = b
+	out, err := json.Marshal(p)
+	if err != nil {
+		return payload
+	}
+	return out
 }
 
 // hideKeys replaces the strings of text that look like keys: long, without spaces, of several kinds of

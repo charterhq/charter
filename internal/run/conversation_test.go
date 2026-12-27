@@ -215,7 +215,9 @@ func TestConversationHidesKeys(t *testing.T) {
 	model := &stub.Model{Outputs: []string{`{"reply":"ok"}`}}
 	eng, _, _, _ := startEngine(t, pool, model)
 	const key = "sk-" + "proj-4fJk29dLqP0xVbN7wQe" // made up, in parts for secret scanners
-	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "talk", message("t", "m1", "alice", "here is the key "+key))
+	msg := message("t", "m1", "alice", "here is the key "+key)
+	msg.Payload = json.RawMessage(`{"author":"alice","text":"here is the key ` + key + `"}`) // as a message comes from the UI and a channel
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "talk", msg)
 	if err != nil {
 		t.Fatal(err)
 	}

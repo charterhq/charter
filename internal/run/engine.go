@@ -410,6 +410,7 @@ func (e *Engine) Accept(ctx context.Context, agent, scenario string, env Envelop
 		c := *env.Conversation
 		c.Text, _ = hideKeys(c.Text)
 		env.Conversation = &c
+		env.Payload = withText(env.Payload, c.Text) // the same words as they came
 	}
 	if byKey && env.Denied == nil {
 		if err := keyObject(ctx, tx, cv, agent, &env); err != nil {
