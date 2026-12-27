@@ -237,6 +237,7 @@ func isolationMatrix(t *testing.T) {
 		"DELETE /v1/objects/{id}":                                                     {"DELETE", "/v1/objects/" + obj2["id"].(string), nil, 0, nil, true},
 		"POST /v1/agents/{name}/conversations":                                        {"POST", "/v1/agents/b-demo/conversations", map[string]any{"message_id": "m", "text": "hi"}, 409, nil, false},
 		"GET /v1/waits/{id}":                                                          {"GET", "/v1/waits/" + waitID, nil, 200, nil, false},
+		"POST /v1/waits/{id}/preview":                                                 {"POST", "/v1/waits/" + missing + "/preview", map[string]any{"steps": []string{}}, 404, nil, false},
 		"POST /v1/waits/{id}/resolve":                                                 {"POST", "/v1/waits/" + missing + "/resolve", map[string]any{"decision": "reject"}, 404, nil, false},
 		"GET /v1/agents/{name}/settings":                                              {"GET", "/v1/agents/b-demo/settings", nil, 501, nil, false},
 		"POST /v1/agents/{name}/settings/preview":                                     {"POST", "/v1/agents/b-demo/settings/preview", map[string]any{}, 501, nil, false},

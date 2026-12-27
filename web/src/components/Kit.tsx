@@ -1,4 +1,5 @@
 import { Approval } from "./blocks/Approval";
+import { Steps, StepsDone } from "./blocks/Steps";
 import { LazyMotion, domMax } from "motion/react";
 import { Bell, Bold, Italic, Pencil, Trash2, Underline } from "lucide-react";
 import { lazy, Suspense, useState, type ReactNode } from "react";
@@ -22,6 +23,7 @@ import { Integrations } from "./agents/Integrations";
 import { AddSystem } from "./agents/AddSystem";
 import { Systems } from "./agents/Systems";
 import { ApiError, type IntegrationItem, type PublishIntegration, type SystemItem } from "@/lib/api";
+import type { ChangeStep } from "@/lib/api";
 
 // A development page with every base component in our theme: open the UI with ?kit.
 // It is loaded lazily and only in development, so it never reaches the build.
@@ -163,7 +165,50 @@ function ConnectKit() {
   );
 }
 
+// StepsKit: a question about several changes on made-up data, with the rules of the core played here.
+function StepsKit() {
+  const tracker = { title: "Tracker", acts_as: "charter-bot", address: "https://tracker.example.com", target: "OPS-311" };
+  const steps: ChangeStep[] = [
+    { id: "note", title: "Write a note", function: "tracker.comment", important: false, state: "done", args: null },
+    { id: "assign", title: "Assign the issue", function: "tracker.assign", important: false, state: "refused", detail: "no such person", args: null },
+    { id: "create", title: "Create the issue for the team", function: "tracker.create_issue", important: true, state: "waiting", args: { summary: "No metrics on two hosts of the print service", project: "OPS" }, change: { ...tracker, function_title: "Create an issue", target: undefined } },
+    { id: "label", title: "Set the label", function: "tracker.add_label", important: false, state: "waiting", args: { issue_key: "OPS-311", label: "monitoring" }, change: { ...tracker, function_title: "Add a label" } },
+    { id: "status", title: "Change the status", function: "tracker.move", important: false, state: "waiting", args: { issue_key: "OPS-311", status: "In progress" }, change: { ...tracker, function_title: "Change the status" } },
+    { id: "tell", title: "Write to the channel", function: "chat.send", important: false, needs: ["status"], state: "waiting", args: { text: "We took OPS-311: without metrics nobody can say what is wrong with the hosts.\nThe next word is in an hour." } },
+  ];
+  const preview = async (ids: string[]) => {
+    await new Promise((r) => setTimeout(r, 120));
+    const gone = steps[2].state === "waiting" && !ids.includes("create");
+    return steps.map((s): ChangeStep => {
+      if (s.state !== "waiting") return s;
+      if (!ids.includes(s.id)) return { ...s, state: "declined", reason: s.id !== "create" && gone ? "important" : "person", detail: gone ? "create" : "" };
+      if (gone) return { ...s, state: "declined", reason: "important", detail: "create" };
+      if (s.needs?.some((n) => !ids.includes(n))) return { ...s, state: "declined", reason: "needs", detail: "status" };
+      return s;
+    });
+  };
+  const wait = { id: "w1", run_id: "r1", fingerprint: "f", deadline: "2026-12-28T09:15:00Z", action: {}, steps };
+  return (
+    <main className="mx-auto max-w-[680px] space-y-6 p-4 sm:p-8">
+      <Steps wait={wait} preview={preview} onAnswer={async (yes, ids) => void (document.title = yes ? `yes ${ids?.join(" ")}` : "no")} />
+      <Steps wait={wait} why="Someone else has to answer this" onAnswer={async () => {}} />
+      <div className="rounded-xl border bg-card px-4 py-3">
+        <StepsDone
+          steps={[
+            { ...steps[0] },
+            { ...steps[3], state: "unknown" },
+            { ...steps[4], state: "refused", detail: "Tracker answered: no such transition" },
+            { ...steps[5], state: "skipped", reason: "needs", detail: "status" },
+            { ...steps[1], state: "declined", reason: "person", detail: "" },
+          ]}
+        />
+      </div>
+    </main>
+  );
+}
+
 export default function Kit() {
+  if (new URLSearchParams(location.search).get("kit") === "steps") return <LazyMotion features={domMax}><StepsKit /></LazyMotion>;
   // ?kit=publish: the systems in the confirmation of a publication on made-up data
   if (new URLSearchParams(location.search).get("kit") === "publish")
     return (

@@ -287,6 +287,7 @@ func (s *Server) Handler() http.Handler {
 				r.With(s.orgActive).Post("/events/{event}/replay", s.replayWebhookEvent)
 			})
 			r.Post("/v1/waits/{id}/resolve", s.resolve)
+			r.Post("/v1/waits/{id}/preview", s.previewWait)
 			r.With(s.orgActive).Post("/v1/agents/{agent}/objects", s.createObject)
 			r.Get("/v1/agents/{agent}/objects", s.listObjects)
 			// everything about one object asks one function: access.ObjectVisible
@@ -799,13 +800,15 @@ func raw(r *http.Request, body []byte) ([]run.Envelope, error) {
 	return []run.Envelope{env}, nil
 }
 
-// resolve answers an approval wait from the CLI or the API: bearer token and {"decision", "fingerprint"}.
+// resolve answers an approval wait from the CLI or the API: bearer token and {"decision", "fingerprint", "steps"}.
 // Chat buttons reach the core through their channel driver (driver.Callbacks).
 func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	waitID := chi.URLParam(r, "id")
 	var req struct {
 		Decision    string `json:"decision"`
 		Fingerprint string `json:"fingerprint"`
+		// Steps are the ticked steps of a question about several changes; without it all of them, an empty list is a no
+		Steps *[]string `json:"steps"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<20)).Decode(&req); err != nil {
 		writeErr(w, http.StatusBadRequest, "body is not JSON")
@@ -825,6 +828,9 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 	by := caller(r.Context())
 	p := s.talker(r.Context())
 	approver := run.Approver{Name: by, Account: sc.Account(), Platform: sc.Admin(), Groups: p.Groups, Token: p.Token, Login: p.Login}
+	if req.Steps != nil {
+		approver.Steps = append([]string{}, *req.Steps...)
+	}
 	if req.Decision == "approve" {
 		// a publication of a package: the creator of the object or the platform confirms it, over an
 		// existing agent only its owner or the platform
@@ -854,6 +860,8 @@ func (s *Server) resolve(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{"wait_id": waitID, "decision": req.Decision, "by": by})
 	case errors.Is(err, run.ErrWaitClosed):
 		writeErrCode(w, http.StatusConflict, "wait_closed", err.Error())
+	case errors.Is(err, run.ErrStepsChanged):
+		writeErrCode(w, http.StatusUnprocessableEntity, "steps_changed", err.Error())
 	case errors.Is(err, run.ErrFingerprint):
 		writeErrCode(w, http.StatusConflict, "fingerprint_mismatch", err.Error())
 	case errors.Is(err, run.ErrSameApprover):

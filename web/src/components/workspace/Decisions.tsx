@@ -203,7 +203,7 @@ export function Approvals({ d }: { d: Draft }) {
     <Collapse open={d.waits.length > 0}>
       <div className="mx-auto w-full max-w-[680px] space-y-2 pb-4">
         {(d.waits.length ? d.waits : last).map((w) => (
-          <Approval key={w.id} wait={w} why={d.reading || w.distinct ? t.blocks.approveOther : w.approvers?.length && !w.approvers.includes("owner") ? t.canvas.confirmWaiting(w.approvers.join(", ")) : undefined} onAnswer={(yes) => answerWait(w, yes)} />
+          <Approval key={w.id} wait={w} why={d.reading || w.distinct ? t.blocks.approveOther : w.approvers?.length && !w.approvers.includes("owner") ? t.canvas.confirmWaiting(w.approvers.join(", ")) : undefined} onAnswer={(yes, steps) => answerWait(w, yes, steps)} />
         ))}
       </div>
     </Collapse>

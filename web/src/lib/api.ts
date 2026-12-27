@@ -261,8 +261,15 @@ export type Wait = {
   // what a built-in action will do, in words people check: for @publish the agent and what it may call
   summary?: PublishSummary;
   // a change of a system with the key of the owner of the agent: only they answer it
-  change?: { title: string; function_title: string; acts_as?: string; address: string; target?: string; recipient?: string; recipient_title?: string };
+  change?: WaitChange;
+  // the plan of a run that makes several changes: the waiting steps are asked about, a tick each
+  steps?: ChangeStep[];
 };
+export type WaitChange = { title: string; function_title: string; acts_as?: string; address: string; target?: string; recipient?: string; recipient_title?: string };
+// A step of the plan: what became of it and why. detail is the id of the step the reason is about, or what refused it.
+export type StepState = "planned" | "waiting" | "done" | "refused" | "unknown" | "skipped" | "rejected" | "declined" | "not_run";
+export type StepEnd = { id: string; title: string; function: string; important: boolean; state: StepState | ""; reason?: string; detail?: string };
+export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; needs?: string[]; change?: WaitChange };
 // PublishSummary is what publishing a package from the object does in this installation.
 export type PublishSummary = {
   access?: WebAccess;

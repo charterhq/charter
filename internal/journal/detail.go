@@ -123,10 +123,24 @@ type Skill struct {
 	OwnerVersion string `json:"owner_version,omitempty"`
 }
 
+// Change is a step of the plan of a run: what it changes and what became of it.
+type Change struct {
+	ID        string `json:"id"`
+	Title     string `json:"title"`
+	Function  string `json:"function"`
+	Important bool   `json:"important"`
+	// State and Reason are of run.StepState; Detail is the id of the step the reason is about, or what refused it.
+	State  string `json:"state"`
+	Reason string `json:"reason,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // Detail is a run with its steps and the events of its journal.
 type Detail struct {
-	Run            RunDetail     `json:"run"`
-	Wait           *Wait         `json:"wait"`
+	Run  RunDetail `json:"run"`
+	Wait *Wait     `json:"wait"`
+	// Changes are the steps of a run that makes several changes, in their order.
+	Changes        []Change      `json:"changes,omitempty"`
 	Outcome        *OutcomeView  `json:"outcome"`
 	OutcomeHistory []OutcomeView `json:"outcome_history"`
 	Ratings        []RatingView  `json:"ratings"`
@@ -184,6 +198,18 @@ func (j *Reader) detail(ctx context.Context, scope access.Scope, id string, sinc
 		case err == nil:
 			d.Wait = &w
 		case !errors.Is(err, pgx.ErrNoRows):
+			return err
+		}
+
+		changes, err := tx.Query(ctx, `
+			SELECT d.step, coalesce((SELECT a ->> 'title' FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), d.step),
+			       d.function, coalesce(d.important, false), coalesce(d.state, ''), coalesce(d.reason, ''), CASE WHEN $2 AND d.state = 'refused' THEN '' ELSE coalesce(d.detail, '') END
+			FROM drafts d JOIN runs r ON r.id = d.run_id JOIN agent_versions v ON v.id = r.agent_version_id
+			WHERE d.run_id = $1::uuid AND d.step IS NOT NULL ORDER BY d.idx`, id, r.ContentClosed)
+		if err != nil {
+			return err
+		}
+		if d.Changes, err = pgx.CollectRows(changes, pgx.RowToStructByPos[Change]); err != nil {
 			return err
 		}
 

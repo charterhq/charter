@@ -2,7 +2,9 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 
@@ -234,29 +236,32 @@ func (s *Server) waitSeen(w http.ResponseWriter, r *http.Request, id string) (of
 // the read goes to the audit log.
 func (s *Server) getWait(w http.ResponseWriter, r *http.Request) {
 	id := chi.URLParam(r, "id")
-	of, anyWait, ok := s.waitSeen(w, r, id)
-	if !ok {
+	if !s.waitRead(w, r, id) {
 		return
 	}
-	sc := s.scope(r.Context())
-	if !anyWait {
-		may, err := s.Engine.MayAnswer(r.Context(), id, sc.Account())
-		if err != nil {
-			s.objectErr(w, err)
-			return
-		}
-		if !may {
-			writeNotFound(w)
-			return
-		}
-	}
-	if of.Author != uuid.Nil && of.Author != sc.Account() {
-		if err := s.Engine.TalkRead(r.Context(), actor(r.Context()), id, "wait"); err != nil {
-			s.objectErr(w, err)
-			return
-		}
-	}
 	v, err := s.Engine.OpenWait(r.Context(), id)
+	s.writeWait(w, v, err)
+}
+
+// previewWait: POST /v1/waits/{id}/preview {"steps": [ids]} → {"steps": [...]}: what becomes of every step when only
+// these are agreed to. Nothing is written; an answer names the steps that are still waiting here.
+func (s *Server) previewWait(w http.ResponseWriter, r *http.Request) {
+	id := chi.URLParam(r, "id")
+	var req struct {
+		Steps []string `json:"steps"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 1<<16)).Decode(&req); err != nil {
+		writeErr(w, http.StatusBadRequest, "body is not JSON")
+		return
+	}
+	if !s.waitRead(w, r, id) {
+		return
+	}
+	steps, err := s.Engine.PreviewAnswer(r.Context(), id, req.Steps)
+	s.writeWait(w, map[string]any{"steps": steps}, err)
+}
+
+func (s *Server) writeWait(w http.ResponseWriter, v any, err error) {
 	if errors.Is(err, run.ErrWaitClosed) {
 		writeErrCode(w, http.StatusConflict, "wait_closed", err.Error())
 		return
@@ -266,4 +271,31 @@ func (s *Server) getWait(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, v)
+}
+
+// waitRead lets whoever may answer a wait read it; it writes the refusal itself.
+func (s *Server) waitRead(w http.ResponseWriter, r *http.Request, id string) bool {
+	of, anyWait, ok := s.waitSeen(w, r, id)
+	if !ok {
+		return false
+	}
+	sc := s.scope(r.Context())
+	if !anyWait {
+		may, err := s.Engine.MayAnswer(r.Context(), id, sc.Account())
+		if err != nil {
+			s.objectErr(w, err)
+			return false
+		}
+		if !may {
+			writeNotFound(w)
+			return false
+		}
+	}
+	if of.Author != uuid.Nil && of.Author != sc.Account() {
+		if err := s.Engine.TalkRead(r.Context(), actor(r.Context()), id, "wait"); err != nil {
+			s.objectErr(w, err)
+			return false
+		}
+	}
+	return true
 }

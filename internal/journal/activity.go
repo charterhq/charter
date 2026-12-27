@@ -17,7 +17,7 @@ import (
 // Statuses of a finished run as the state of an agent counts them (data-model.md): failed ones break
 // it, neutral ones do not count at all.
 const (
-	failedStatuses  = `('failed', 'invalid', 'budget_exceeded')`
+	failedStatuses  = `('failed', 'invalid', 'budget_exceeded', 'partial')`
 	neutralStatuses = `('cancelled', 'suspended', 'skipped')`
 )
 

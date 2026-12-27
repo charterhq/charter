@@ -1,8 +1,8 @@
-import { api } from "./api";
+import { api, type StepEnd } from "./api";
 
 // The journal of runs for the platform (GET /v1/journal/*, contracts/journal-api.md of spec 004).
 
-export type RunStatus = "" | "ok" | "invalid" | "failed" | "skipped" | "budget_exceeded" | "suspended" | "cancelled";
+export type RunStatus = "" | "ok" | "invalid" | "failed" | "skipped" | "budget_exceeded" | "suspended" | "cancelled" | "partial";
 
 export type JournalRun = {
   id: string;
@@ -98,6 +98,8 @@ export type RunDetail = {
     skills?: SkillInfo[];
   };
   wait: { id: string; kind: string; deadline: string; state: string } | null;
+  // the steps of a run that makes several changes
+  changes?: StepEnd[];
   outcome: OutcomeView | null;
   outcome_history: OutcomeView[];
   ratings: RatingView[];
@@ -260,7 +262,7 @@ export function cancelRun(id: string, reason: string): Promise<{ status: string;
 }
 
 // States before the action: a run there can be stopped.
-export const STOPPABLE = new Set(["accepted", "filtering", "preparing", "model", "validating", "checking", "approving"]);
+export const STOPPABLE = new Set(["accepted", "filtering", "preparing", "model", "validating", "checking", "approving", "executing"]);
 
 export type StepBodyDoc = {
   state: "stored" | "expired" | "none";

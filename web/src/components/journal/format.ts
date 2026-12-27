@@ -80,6 +80,7 @@ export function shown(r: JournalRun): Shown {
 
 export const STATUS_TONE: Record<Shown, string> = {
   ok: "text-success",
+  partial: "text-warning",
   failed: "text-destructive",
   invalid: "text-warning",
   budget_exceeded: "text-warning",

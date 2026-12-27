@@ -149,6 +149,8 @@ type WaitView struct {
 	Change *integration.Change `json:"change,omitempty"`
 	// Steps are the plan of a run that makes several changes, those that are done too; the waiting ones are asked about.
 	Steps []StepView `json:"steps,omitempty"`
+	// scenario is the one of a question about several changes, for the titles of its steps.
+	scenario []byte
 }
 
 // ObjectView is the snapshot of an object people and the UI see.

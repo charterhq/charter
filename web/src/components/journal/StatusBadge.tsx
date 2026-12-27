@@ -4,6 +4,7 @@ import type { Shown } from "./format";
 
 const TONE: Record<Shown, BadgeTone> = {
   ok: "success",
+  partial: "warning",
   failed: "danger",
   invalid: "warning",
   budget_exceeded: "warning",

@@ -1014,9 +1014,9 @@ export async function startTransition(to: string, places?: Record<string, string
 }
 
 // answerWait confirms or refuses the parameters of a wait; the stream reports how it ended.
-export async function answerWait(w: Wait, approve: boolean) {
+export async function answerWait(w: Wait, approve: boolean, steps?: string[]) {
   try {
-    await api("POST", `/waits/${w.id}/resolve`, { decision: approve ? "approve" : "reject", fingerprint: w.fingerprint });
+    await api("POST", `/waits/${w.id}/resolve`, { decision: approve ? "approve" : "reject", fingerprint: w.fingerprint, steps });
   } catch (e) {
     draft.set({ notice: e instanceof ApiError && e.code === "agent_closed" ? t().store.agentClosed : e instanceof Error ? e.message : String(e) });
   }

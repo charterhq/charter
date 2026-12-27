@@ -11,9 +11,10 @@ import { clock, dayClock } from "./format";
 // a column under the pointer tells its time and counts; a right click on a column zooms into it, with
 // one outcome or all.
 
-const ORDER = ["ok", "invalid", "budget_exceeded", "failed", "cancelled", "skipped", "suspended", "running"] as const;
+const ORDER = ["ok", "partial", "invalid", "budget_exceeded", "failed", "cancelled", "skipped", "suspended", "running"] as const;
 const FILL: Record<string, string> = {
   ok: "fill-success",
+  partial: "fill-warning",
   invalid: "fill-warning",
   budget_exceeded: "fill-warning",
   failed: "fill-destructive",
@@ -24,6 +25,7 @@ const FILL: Record<string, string> = {
 };
 const DOT: Record<string, string> = {
   ok: "bg-success",
+  partial: "bg-warning",
   invalid: "bg-warning",
   budget_exceeded: "bg-warning",
   failed: "bg-destructive",

@@ -349,7 +349,7 @@ func TestListKeyTakenBack(t *testing.T) {
 // A core dies at the start and at the end of a step of every change, and around the question; another ends the run.
 // Whatever was marked is not made again, everything else is made once, and one question is asked.
 func TestListTakeover(t *testing.T) {
-	places := make(chan struct{}, 3)
+	places := make(chan struct{}, 2) // each has two cores and their connections
 	fns := []string{"tracker.comment", "tracker.assign", "tracker.label", "tracker.move", "chat.send"}
 	for _, c := range []struct {
 		stage run.State

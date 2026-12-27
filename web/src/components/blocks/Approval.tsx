@@ -2,11 +2,16 @@ import { useState } from "react";
 import { Button } from "../arc/button/button";
 import { formatDateTime, useT } from "@/i18n";
 import type { Wait } from "@/lib/api";
+import { Steps } from "./Steps";
 import { cn } from "@/lib/utils";
 
 // An action of an agent that waits for a person: exactly what goes out, and the answer. why – why this
 // person does not answer it.
-export function Approval({ wait, why, onAnswer, className }: { wait: Wait; why?: string; onAnswer: (approve: boolean) => Promise<void>; className?: string }) {
+export function Approval(props: { wait: Wait; why?: string; onAnswer: (approve: boolean, steps?: string[]) => Promise<void>; className?: string }) {
+  return props.wait.steps?.length ? <Steps {...props} /> : <One {...props} />;
+}
+
+function One({ wait, why, onAnswer, className }: { wait: Wait; why?: string; onAnswer: (approve: boolean) => Promise<void>; className?: string }) {
   const t = useT();
   const [busy, setBusy] = useState<"yes" | "no">();
   const c = wait.change;

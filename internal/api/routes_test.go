@@ -110,6 +110,7 @@ var routeTable = map[string]routeClass{
 	"DELETE /v1/skills/snapshots":                      classOperator,
 	"POST /v1/eval":                                    classOwn,
 	"POST /v1/waits/{id}/resolve":                      classObject,
+	"POST /v1/waits/{id}/preview":                      classObject,
 
 	"GET /v1/journal/runs":                          classOwn,
 	"GET /v1/journal/runs/{id}":                     classOwn,

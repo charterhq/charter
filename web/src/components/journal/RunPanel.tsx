@@ -5,6 +5,7 @@ import { Dialog, DialogContent } from "../arc/dialog/dialog";
 import { Skeleton } from "../arc/skeleton/skeleton";
 import { Textarea } from "../arc/textarea/textarea";
 import { Approval } from "../blocks/Approval";
+import { StepsDone } from "../blocks/Steps";
 import { api, ApiError, type Wait } from "@/lib/api";
 import { useT } from "@/i18n";
 import { openAgent, openThread } from "@/lib/nav";
@@ -290,7 +291,7 @@ function OpenWait({ id, own, text }: { id: string; own: boolean; text: string })
   useEffect(() => {
     let live = true;
     // a wait over an object is answered there, but for a change with the key of the owner: it is asked in its run
-    void api<Wait>("GET", `/waits/${id}`).then((w) => live && (own || w.change) && setWait(w)).catch(() => undefined);
+    void api<Wait>("GET", `/waits/${id}`).then((w) => live && (own || w.change || w.steps) && setWait(w)).catch(() => undefined);
     return () => {
       live = false;
     };
@@ -298,7 +299,7 @@ function OpenWait({ id, own, text }: { id: string; own: boolean; text: string })
   if (!wait || done) return <div className="border-b px-4 py-2.5 text-ui text-muted-foreground">{text}</div>;
   return (
     <div className="border-b px-4 py-3">
-      <Approval wait={wait} onAnswer={(yes) => answerWait(wait, yes).then(() => setDone(true))} className="shadow-none" />
+      <Approval wait={wait} onAnswer={(yes, steps) => answerWait(wait, yes, steps).then(() => setDone(true))} className="shadow-none" />
     </div>
   );
 }
@@ -500,6 +501,13 @@ export function RunPanel({
               <Button size="sm" variant="ghost" className="-ml-2" onClick={() => openThread(r.conversation_id!)}>
                 <MessageSquare size={14} aria-hidden /> {t.journal.openTalk}
               </Button>
+            </div>
+          )}
+          {/* while a question is open its card shows the steps; after it, and without one, they are here */}
+          {!!detail?.changes?.length && detail.wait?.state !== "open" && (
+            <div className="border-b px-4 py-3">
+              <div className="mb-1.5 text-caption text-faint">{t.blocks.changesOf}</div>
+              <StepsDone steps={detail.changes} />
             </div>
           )}
           {detail?.wait && detail.wait.state === "open" && <OpenWait key={detail.wait.id} id={detail.wait.id} own={!detail.run.object_id} text={p.wait(detail.wait.kind, detail.wait.state)} />}

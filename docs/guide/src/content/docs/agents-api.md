@@ -112,6 +112,8 @@ With `check: true` the call sends nothing. It answers 200 `{channel, title, conf
 |---|---|
 | `GET /v1/waits[?agent=&after=]` | the open approvals you may answer, the oldest first, 200 a page |
 | `GET /v1/waits/{id}` | one open approval: the action, its parameters and the fingerprint an answer names |
+| `POST /v1/waits/{id}/preview` | `{"steps": [ids]}`: what becomes of every step of a question about several changes when only these are agreed to |
+| `POST /v1/waits/{id}/resolve` | `{"decision": "approve" or "reject", "fingerprint", "steps": [ids]}`: an answer. `steps` are the ones agreed to, without it all; 422 `steps_changed` when they are not what the preview leaves |
 
 - `next`, when there are more, is the `after` of the next page. `total` counts from `after` on.
 - The list follows the same rule an answer is checked with.

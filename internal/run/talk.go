@@ -431,21 +431,49 @@ func (e *Engine) Talk(ctx context.Context, account uuid.UUID, id string) (TalkVi
 	t.Own = t.account == account
 	t.Waits, err = collect(ctx, tx, `SELECT `+waitColumns+` FROM `+waitTables+` WHERE r.conversation_id = $1 AND w.state = 'open' ORDER BY w.created_at`,
 		func(rows pgx.Rows) (WaitView, error) { return scanWait(rows) }, t.ID)
+	for i := range t.Waits {
+		if err == nil {
+			err = t.Waits[i].withSteps(ctx, tx)
+		}
+	}
 	return t, err
 }
 
 const (
-	waitColumns = `w.id::text, w.run_id::text, d.action, d.fingerprint, w.deadline, d.initiator, d.summary, d.bound,
+	waitColumns = `w.id::text, w.run_id::text, d.action, coalesce(w.fingerprint, d.fingerprint), w.deadline, d.initiator, d.summary, d.bound,
 	coalesce(v.package -> 'scenarios' -> r.scenario ->> 'action', ''),
 	coalesce(v.package -> 'scenarios' -> r.scenario -> 'approval' -> 'approvers', '[]'),
-	coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool, false)`
+	coalesce((v.package -> 'scenarios' -> r.scenario -> 'approval' ->> 'distinct_approver')::bool,
+		(v.package -> 'scenarios' -> r.scenario -> 'question' ->> 'distinct_approver')::bool, false),
+	CASE WHEN w.fingerprint IS NOT NULL THEN v.package -> 'scenarios' -> r.scenario END`
 	waitTables = `waits w JOIN runs r ON r.id = w.run_id JOIN drafts d ON d.id = w.draft_id JOIN agent_versions v ON v.id = r.agent_version_id`
 )
 
 func scanWait(row pgx.CollectableRow) (WaitView, error) {
 	var w WaitView
-	err := row.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &w.Initiator, &w.Summary, &w.Change, &w.Tool, &w.Approvers, &w.Distinct)
+	err := row.Scan(&w.ID, &w.RunID, &w.Action, &w.Fingerprint, &w.Deadline, &w.Initiator, &w.Summary, &w.Change, &w.Tool, &w.Approvers, &w.Distinct, &w.scenario)
 	return w, err
+}
+
+// withSteps adds to a question about several changes the plan it is of; any other stays as it is.
+func (w *WaitView) withSteps(ctx context.Context, q Querier) error {
+	if w.scenario == nil {
+		return nil
+	}
+	var scn Scenario
+	if err := json.Unmarshal(w.scenario, &scn); err != nil {
+		return err
+	}
+	id, err := uuid.Parse(w.RunID)
+	if err != nil {
+		return err
+	}
+	rows, err := readPlan(ctx, q, id, scn, false)
+	if err != nil {
+		return err
+	}
+	w.Tool, w.Action, w.Steps = "", json.RawMessage(`null`), stepViews(scn, rows, planOf(rows))
+	return nil
 }
 
 // OpenWait is an open wait with the parameters people confirm: for whoever may answer it.
@@ -457,6 +485,9 @@ func (e *Engine) OpenWait(ctx context.Context, id string) (WaitView, error) {
 	w, err := pgx.CollectExactlyOneRow(rows, scanWait)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return w, ErrWaitClosed
+	}
+	if err == nil {
+		err = w.withSteps(ctx, e.pool)
 	}
 	return w, err
 }
