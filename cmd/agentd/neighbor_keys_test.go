@@ -22,7 +22,7 @@ import (
 
 // The core of an earlier release knows a key as a part of one connection. What it does with a connection whose key
 // serves another agent too, at this core, takes nothing from the other: it enters a key, takes one back, hands the
-// agent over.
+// agent over. Since 0.39 a key is of a person, and there is nothing of this to check.
 func TestNeighborKeys(t *testing.T) {
 	earlier := os.Getenv("CHARTER_NEIGHBOR_AGENTD")
 	if earlier == "" {
@@ -157,7 +157,11 @@ systems:
 
 	// a key for links entered at the earlier core reads them at this one, replaced there too; gone here, it is gone there
 	const links = "/v1/me/systems/tracker"
-	if code, it := call(old, "GET", links, "alice", nil); code == 200 { // the oldest release reads no links
+	code, it := call(old, "GET", links, "alice", nil)
+	if code == 200 && len(it.Reads) > 0 {
+		t.Skip("the earlier core keeps keys apart from connections, as this one does")
+	}
+	if code == 200 { // the oldest release reads no links
 		if it.State != "no_access" {
 			t.Fatalf("links before any key: %s", it.State)
 		}
