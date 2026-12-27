@@ -62,6 +62,18 @@ export function animateCubes() {
   happy.forEach((c) => c.host.addEventListener('click', () => cheer(c)))
   addEventListener('charter:joy', () => happy.forEach((c, i) => setTimeout(cheer, i * 110, c)))
 
+  // On their own: all of them once when the page is there, then now and then a random one, never the
+  // same twice in a row. They keep still while nobody sees them and while a person fills in the form.
+  const greet = 700
+  happy.forEach((c, i) => setTimeout(() => c.on && cheer(c), greet + i * 140))
+  let before: Cube | undefined
+  const now = () => {
+    const free = happy.filter((c) => c.on && !c.joy && c !== before)
+    if (free.length && !field && !document.hidden) cheer((before = free[Math.floor(Math.random() * free.length)]))
+    setTimeout(now, 1800 + Math.random() * 2700)
+  }
+  setTimeout(now, greet + happy.length * 140 + 2500)
+
   let last = 0
   const loop = (ms: number) => {
     requestAnimationFrame(loop)

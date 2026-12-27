@@ -164,7 +164,7 @@ Short, concrete, about the work: what an agent does, who approves, what it costs
 
 - **Buttons**: primary is a light gradient with dark ink; ghost is surface with a thin line. Height 36 or 42 px.
 - **Shot**: a piece of the real UI in a frame, fading out to the right and down, with at most one small animation on top.
-- **Cube**: the agent avatar, drawn by the same geometry as the app. On the landing page the cubes sit on the edge of the product window, look at the pointer and switch the screens; in the hero eight of them drift freely around the text, near and far, blink, and turn around with joy after a click or a sign-up.
+- **Cube**: the agent avatar, drawn by the same geometry as the app. On the landing page the cubes sit on the edge of the product window, look at the pointer and switch the screens; in the hero eight of them drift freely around the text, near and far, blink, and turn around with joy after a click, after a sign-up and now and then on their own, one at a time.
 - **Boat**: the mascot on a 12×12 grid, six colours from the sea palette; as ASCII in the final section.
 
 ## Do's and Don'ts
