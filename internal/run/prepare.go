@@ -90,6 +90,8 @@ type Preparation struct {
 	ID    string `json:"id"`
 	To    string `json:"to"`
 	State string `json:"state"`
+	// First is a scenario over the object that runs before the steps: it mends what they are made of.
+	First string `json:"first,omitempty"`
 	// Step is the scenario that runs, or the last one; Repairing says it runs to repair.
 	Step      string `json:"step,omitempty"`
 	RunID     string `json:"run_id,omitempty"`
@@ -197,19 +199,24 @@ func nextStep(p *PrepareSpec, cc checkContext) string {
 // StartPrepare starts the preparation of the transition to stage to; started is false when one goes on
 // already or everything is ready.
 func (e *Engine) StartPrepare(ctx context.Context, objectID, to string, who audit.Actor) (p Preparation, started bool, err error) {
+	return e.StartPrepareFrom(ctx, objectID, to, "", who)
+}
+
+// StartPrepareFrom is StartPrepare with a scenario over the object before its steps, whatever ran already.
+func (e *Engine) StartPrepareFrom(ctx context.Context, objectID, to, first string, who audit.Actor) (p Preparation, started bool, err error) {
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
 		return p, false, err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
-	if p, started, err = e.startPrepare(ctx, tx, objectID, to, who, initiatorOf(who)); err != nil || !started {
+	if p, started, err = e.startPrepare(ctx, tx, objectID, to, first, who, initiatorOf(who)); err != nil || !started {
 		return p, false, err
 	}
 	return p, true, tx.Commit(ctx)
 }
 
 // startPrepare is StartPrepare in tx. A refusal writes nothing.
-func (e *Engine) startPrepare(ctx context.Context, tx pgx.Tx, objectID, to string, who audit.Actor, by Initiator) (Preparation, bool, error) {
+func (e *Engine) startPrepare(ctx context.Context, tx pgx.Tx, objectID, to, first string, who audit.Actor, by Initiator) (Preparation, bool, error) {
 	o, err := e.loadObject(ctx, tx, objectID, true)
 	switch {
 	case err != nil:
@@ -233,7 +240,10 @@ func (e *Engine) startPrepare(ctx context.Context, tx pgx.Tx, objectID, to strin
 	if last != nil && last.State == PrepareRunning && last.To == tr.To {
 		return *last, false, nil
 	}
-	p := &Preparation{ID: uuid.NewString(), To: tr.To, State: PrepareRunning, By: who.Name}
+	if first != "" && !slices.ContainsFunc(o.Spec.Actions, func(a ObjectAction) bool { return a.Scenario == first }) {
+		return Preparation{}, false, ErrNoAction
+	}
+	p := &Preparation{ID: uuid.NewString(), To: tr.To, State: PrepareRunning, By: who.Name, First: first}
 	started, err := e.leadOn(ctx, tx, o, tr, p, who, by)
 	if err != nil || !started {
 		p.ID = "" // it is written nowhere
@@ -252,6 +262,9 @@ func (e *Engine) leadOn(ctx context.Context, tx pgx.Tx, o objectRow, tr Transiti
 		return false, err
 	}
 	step := nextStep(tr.Prepare, cc)
+	if p.First != "" && p.Step == "" {
+		step = p.First
+	}
 	if step == "" {
 		p.Problems = transitionProblems(o, tr, cc)
 		switch {

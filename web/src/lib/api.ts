@@ -198,6 +198,8 @@ export type Preparation = {
   to: string;
   state: "running" | "ready" | "blocked" | "stopped" | "failed";
   step?: string;
+  // a scenario that ran before the steps: it mends what they are made of
+  first?: string;
   repairing?: boolean;
   repaired?: boolean;
   restored?: boolean;
@@ -316,7 +318,9 @@ export type PublishIntegration = {
   domain: string;
   rights: IntegrationRight[];
   visible_to: string[];
-  samples: { function: string; data: string; cut?: boolean }[];
+  // system – the package describes it by requests; missing are the fields it did not give
+  kind?: "system";
+  samples: { function: string; data: string; cut?: boolean; missing?: string[]; records?: number }[];
 };
 export type Conversation = { id: string; title: string; opened_by: string; created_at: string };
 
@@ -935,6 +939,15 @@ export const agreeSystem = (of: Of, name: string, body: { digest: string; functi
   api<SystemItem>("POST", systemPath(of, name, "/consent"), body);
 export type SystemChoice = { mode?: "approval" | "auto"; recipient?: string; when?: string };
 export const checkSystem = (of: Of, name: string) => api<SystemItem>("POST", systemPath(of, name, "/check"));
+// What came of reading a system the draft describes: an outcome for each function, names of fields and no value. fix is
+// the scenario that mends the description.
+export type SystemCall = { function: string; outcome: string; statuses: number[]; missing?: string[]; ambiguous?: string[]; records?: number; of?: string };
+export type SystemFix = { scenario: string; label: string; rev: number; to?: string };
+export type SystemTried = { state: string; calls: SystemCall[]; fix?: SystemFix };
+// startFix mends the description of a system, and the preparation of the agent goes on after it when there is one.
+export const startFix = (object: string, f: SystemFix) =>
+  f.to ? api<unknown>("POST", `/objects/${object}/prepare`, { to: f.to, first: f.scenario }) : api<unknown>("POST", `/objects/${object}/runs`, { scenario: f.scenario, rev: f.rev });
+export const trySystem = (of: Of, name: string) => api<SystemTried>("POST", systemPath(of, name, "/try"));
 export const deleteSystem = (of: Of, name: string) => api<void>("DELETE", systemPath(of, name));
 // What reads the links a person sends (028, 037): one of their keys for each address of a system. choose – they have
 // several and said nothing yet.

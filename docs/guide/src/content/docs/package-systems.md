@@ -57,6 +57,33 @@ In a record `null` stays `null`. When the system stops giving a field or the who
 
 `ambiguous` beside it names a field whose path found several values.
 
+## Say how to try it
+
+`canaries` are the reads Charter tries the system with. They only read, five at most.
+
+```yaml
+canaries:
+  - {function: list_deals, sample: true}
+  - {function: get_deal, from: {id: {function: list_deals, path: "$.deals[0].id"}}}
+```
+
+- `args` are the arguments of the call.
+- `from` takes an argument from the answer of another canary: the id of a record nobody knows beforehand.
+- `sample: true` shows the first records to the person who publishes. At least one canary needs it.
+
+When the owner of a draft allows the reading, Charter tries the canaries at once and says in the same window what came of it: a field the system does not give, a request it does not take. **Fix** lets the agent that wrote the draft mend the description and puts the draft together again. The try needs no [runners](/scripts/#start-a-runner).
+
+A draft whose scenarios read such a system is published from a conversation only with a working key:
+
+| Code | What to do |
+|---|---|
+| `no_canary` | add `canaries` |
+| `access_missing` | the owner connects the system with a key |
+| `needs_consent` | the owner allows what the version reads |
+| `trial_failed` | a canary did not answer, or a whole list is gone. `problems` names it |
+
+A field that is missing does not stop the publication, since many systems leave out what is empty: the confirmation names it. A package applied from git is not tried.
+
 ## What does not fit
 
 - A list of several pages: the core sends one request.

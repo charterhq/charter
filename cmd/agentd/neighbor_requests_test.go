@@ -59,7 +59,7 @@ owners: {enabled: true, allow_http: true, ports: [` + port + `], private_network
 	if _, err := integration.Apply(ctx, pool, []byte(file), integration.Caller{Name: "pat", Platform: true}, integration.Options{}, integration.Env{}); err != nil {
 		t.Fatal(err)
 	}
-	publish := func(version, answer string) {
+	publish := func(version, answer, more string) {
 		t.Helper()
 		y, bad := integration.ParseOwnSystem("crm", []byte(`title: CRM
 auth: {fields: [{name: key, secret: true}], headers: [{name: X-Api-Key, value: "{key}"}]}
@@ -67,7 +67,7 @@ check: {function: me, expect: "$.id"}
 functions:
   me: {title: Whose key it is, effect: read, input_schema: {type: object, properties: {}}, request: {method: GET, path: /me}}
   deals: {title: Deals, effect: read, input_schema: {type: object, properties: {}}, request: {method: GET, path: /deals}, answer: `+answer+`}
-`))
+`+more))
 		if len(bad) > 0 {
 			t.Fatal(bad)
 		}
@@ -77,7 +77,7 @@ functions:
 			t.Fatal(err)
 		}
 	}
-	publish("1.0.0", `{ids: {path: "$.items[*].id", list: true}}`)
+	publish("1.0.0", `{ids: {path: "$.items[*].id", list: true}}`, "")
 	const origin = "http://charter.example.com"
 	env := append(coreEnv(pool, "http://127.0.0.1:9"), "CHARTER_PUBLIC_URL="+origin, "CHARTER_SECRETS_KEY=MDEyMzQ1Njc4OTAxMjM0NTY3ODkwMTIzNDU2Nzg5MDE=",
 		"CHARTER_TENANT_STRICT=") // an installation does not run strict, and a strict core does not poll the registry
@@ -146,7 +146,8 @@ functions:
 	is("agreed at the earlier core, there", old, "ok")
 	is("agreed at the earlier core, here", now, "ok")
 
-	publish("2.0.0", `{deals: {path: "$.items[*]", fields: {id: {path: "$.id"}}}}`)
+	const records = `{deals: {path: "$.items[*]", fields: {id: {path: "$.id"}}}}`
+	publish("2.0.0", records, "")
 	is("records for the first time, here", now, "changed")
 	agree(now, call(now, "GET", "", nil).Digest)
 	is("agreed here, here", now, "ok")
@@ -161,4 +162,9 @@ functions:
 	}
 	is("agreed here, at the earlier core", old, there)
 	is("after the earlier core looked, here", now, "ok")
+
+	// how to try a system is nothing the owner agrees to: a core that does not know the canaries works as before
+	publish("3.0.0", records, "canaries:\n  - {function: deals, sample: true}\n")
+	is("canaries, here", now, "ok")
+	is("canaries, at the earlier core", old, there)
 }

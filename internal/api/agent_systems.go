@@ -289,6 +289,61 @@ func (s *Server) agreeAgentSystem(w http.ResponseWriter, r *http.Request) {
 	s.systemAnswer(w, it, err)
 }
 
+// tryAgentSystem reads a system the draft describes by its canaries, with the key its owner has just given: does it
+// answer as the package says. The answer has outcomes and names of fields, never a value; fix is the scenario that writes
+// the description, to start with POST /v1/objects/{id}/runs.
+//
+//	POST /v1/agents/{name}/systems/{system}/try?object=<id>
+//	→ 200 {"state": "ok", "calls": [{"function": "list_deals", "outcome": "ok", "statuses": [200], "records": 20, "missing": ["deals.amount"]}],
+//	       "fix": {"scenario": "...", "label": "...", "rev": 7}}
+func (s *Server) tryAgentSystem(w http.ResponseWriter, r *http.Request) {
+	u, ok := s.systemUse(w, r)
+	if !ok || !s.ownerOnly(w, r, u) {
+		return
+	}
+	if who(r.Context()).Kind != KindPerson {
+		writeErrCode(w, http.StatusForbidden, "person_only", "a person tries a system with their key, not a token")
+		return
+	}
+	if u.Object == uuid.Nil || u.Own[u.System] == nil {
+		writeErrCode(w, http.StatusUnprocessableEntity, "not_a_draft", "only a system the draft of an agent describes itself is tried")
+		return
+	}
+	res, err := s.Engine.TrySystem(r.Context(), actor(r.Context()), u.Object, u.Agent, u.System)
+	var pe *run.PublishError
+	switch {
+	case errors.Is(err, run.ErrNoTrials):
+		writeErrCode(w, http.StatusNotImplemented, "trials_off", err.Error())
+		return
+	case errors.As(err, &pe):
+		writeErrCode(w, http.StatusUnprocessableEntity, pe.Code, pe.Msg)
+		return
+	case err != nil:
+		s.accessErr(w, err)
+		return
+	}
+	// the shapes are for the model that writes descriptions
+	var tried struct {
+		State string `json:"state"`
+		Calls []struct {
+			Function  string   `json:"function"`
+			Outcome   string   `json:"outcome"`
+			Statuses  []int    `json:"statuses"`
+			Missing   []string `json:"missing,omitempty"`
+			Ambiguous []string `json:"ambiguous,omitempty"`
+			Records   *int     `json:"records,omitempty"`
+			Of        string   `json:"of,omitempty"`
+		} `json:"calls"`
+		Fix *run.SystemFix `json:"fix,omitempty"`
+	}
+	if err := json.Unmarshal(res.Tried, &tried); err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	tried.Fix = res.Fix
+	writeJSON(w, http.StatusOK, tried)
+}
+
 // agreeAndPlace writes the system into the draft with the word of its owner: both or neither.
 func (s *Server) agreeAndPlace(w http.ResponseWriter, r *http.Request, u run.SystemUse, wish run.SystemWish, digest string, choices map[string]accesses.Choice) {
 	placed := run.SystemPlaced{When: map[string]string{}, Auto: map[string]bool{}}

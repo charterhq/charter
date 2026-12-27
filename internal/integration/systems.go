@@ -205,6 +205,8 @@ type System struct {
 	Links []SystemLink `json:"links,omitempty"`
 	// Stopped is why people stopped the system for the organization that asks (SystemsOf); nil – it works.
 	Stopped *string `json:"-"`
+	// Canaries are the reads a package gives to try the system with.
+	Canaries []SystemCanary `json:"canaries,omitempty"`
 	// Added is set for a system an administrator added for the organization (org_systems).
 	Added *OrgSystem `json:"-"`
 }

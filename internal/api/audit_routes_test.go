@@ -95,6 +95,7 @@ var routeAudit = map[string]any{
 	"PUT /v1/agents/{name}/systems/{system}":          audit.AccessSet,
 	"DELETE /v1/agents/{name}/systems/{system}":       audit.AccessRevoked,
 	"POST /v1/agents/{name}/systems/{system}/consent": audit.AccessConsented,
+	"POST /v1/agents/{name}/systems/{system}/try":     audit.AccessChecked,
 	"POST /v1/agents/{name}/systems/{system}/check":   audit.AccessChecked,
 
 	"POST /v1/agents/{name}/trials":      audit.EvalRun,

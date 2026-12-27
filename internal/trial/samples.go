@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"slices"
 	"sort"
+	"strings"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -27,17 +28,19 @@ const (
 	sampleBytes = 2 << 10
 )
 
-// Samples calls the canaries with sample: true of each integration of the files on the access of owner:
+// Samples calls the canaries with sample: true of each integration of the files, and of each system they describe and
+// read, on the access of the owner of the publication:
 // the people who confirm a publication see what the agent will read, built from the operations, who will
 // see it, and the first elements of the owner's own data, masked. A canary that does not answer ok refuses
 // the publication (trial_failed); so does an integration without a working access (access_missing).
-func (r *Runner) Samples(ctx context.Context, files []run.PublishFile, owner uuid.UUID) ([]run.PublishIntegration, error) {
+func (r *Runner) Samples(ctx context.Context, files []run.PublishFile, pub run.Publication) ([]run.PublishIntegration, error) {
+	owner := pub.Owner
 	l, err := r.load(ctx, files)
 	if err != nil {
 		return nil, &run.PublishError{Code: "invalid", Msg: err.Error()}
 	}
 	ins := l.Package.Agent.Spec.Integrations
-	if len(ins) == 0 {
+	if len(ins) == 0 && len(readBy(l.Package)) == 0 {
 		return nil, nil
 	}
 	agent := l.Package.Agent.Metadata.Name
@@ -49,18 +52,16 @@ func (r *Runner) Samples(ctx context.Context, files []run.PublishFile, owner uui
 		visible = append(visible, name)
 	}
 	sort.Strings(visible)
-	timeout := r.Timeout
-	if timeout <= 0 {
-		timeout = DefaultTimeout
-	}
-	ctx, cancel := context.WithTimeout(ctx, timeout)
+	ctx, cancel := r.bounded(ctx)
 	defer cancel()
 	left := r.Calls
 	if left <= 0 {
 		left = DefaultCalls
 	}
-	var out []run.PublishIntegration
-	var failed []string
+	out, failed, err := r.systemSamples(ctx, l.Package, pub, visible)
+	if err != nil {
+		return nil, err
+	}
 	for _, in := range ins {
 		snap := r.Live()
 		acc := snap.IntegrationAccessOf(access.AgentOf(ctx, agent), in.Name)
@@ -129,8 +130,12 @@ func (r *Runner) sample(raw json.RawMessage) (string, bool) {
 	if err := d.Decode(&v); err != nil {
 		return "", true
 	}
-	b, _ := json.MarshalIndent(first(v), "", "  ")
-	s := string(b)
+	var out bytes.Buffer
+	enc := json.NewEncoder(&out)
+	enc.SetEscapeHTML(false) // people read it: an ampersand is an ampersand
+	enc.SetIndent("", "  ")
+	_ = enc.Encode(first(v))
+	s := strings.TrimSpace(out.String())
 	if r.Mask != nil {
 		s = r.Mask(s)
 	}

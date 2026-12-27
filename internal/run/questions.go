@@ -277,7 +277,7 @@ func (e *Engine) goOn(ctx context.Context, tx pgx.Tx, o objectRow, tr Transition
 	if err != nil {
 		return err
 	}
-	p, started, err := e.startPrepare(ctx, sp, o.ID.String(), tr.To, who, initiatorOf(who))
+	p, started, err := e.startPrepare(ctx, sp, o.ID.String(), tr.To, "", who, initiatorOf(who))
 	if err == nil {
 		if started {
 			out.Preparation = &p

@@ -114,7 +114,8 @@ export function Integrations({ items, actions, bare, main = true }: { items: Int
 }
 
 // Rights are the lines of what the agent may read: the facts large, the words of the package small.
-export function Rights({ rights }: { rights: IntegrationRight[] }) {
+// exact: the request itself and nothing beside it.
+export function Rights({ rights, exact }: { rights: IntegrationRight[]; exact?: boolean }) {
   const u = useT().integrations;
   return (
     <ul className="space-y-1">
@@ -126,7 +127,7 @@ export function Rights({ rights }: { rights: IntegrationRight[] }) {
           <code className="break-all font-mono text-small">
             {r.host ? r.host + r.path : <span className="font-sans italic">{u.hostUnknown + r.path}</span>}
           </code>{" "}
-          {u.rightUnder}
+          {!exact && u.rightUnder}
           {r.label && <span className="ml-2 text-small text-muted-foreground">{r.label}</span>}
         </li>
       ))}

@@ -124,6 +124,9 @@ type canaryBaseline struct {
 func keepCanaries(ctx context.Context, tx pgx.Tx, agent, version string, ins []PublishIntegration) error {
 	bump := false
 	for _, pi := range ins {
+		if pi.Kind != "" {
+			continue // a system has no canaries of its published version yet
+		}
 		base := map[string]canaryBaseline{}
 		for _, s := range pi.Samples {
 			base[s.Function] = canaryBaseline{Shape: s.Shape, Expect: pi.Expect[s.Function]}

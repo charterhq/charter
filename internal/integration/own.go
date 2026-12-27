@@ -38,6 +38,7 @@ type fileOwnSystem struct {
 	Check     FileSystemCall                `yaml:"check"`
 	ActsAs    *FileSystemRead               `yaml:"acts_as"`
 	Functions map[string]FileSystemFunction `yaml:"functions"`
+	Canaries  []SystemCanary                `yaml:"canaries"`
 }
 
 // ParseOwnSystem reads a system of a package and says what is wrong with it. A mark that a change is easily put back,
@@ -80,6 +81,13 @@ func ParseOwnSystem(name string, body []byte) (*System, []string) {
 	}
 	s := d.Systems[0]
 	s.Owner = OwnerPackage
+	if s.Canaries = o.Canaries; len(s.Canaries) > 0 {
+		s.checkCanaries(add)
+	}
+	if len(problems) > 0 {
+		slices.Sort(problems)
+		return nil, problems
+	}
 	return s, nil
 }
 

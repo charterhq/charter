@@ -194,6 +194,7 @@ func isolationMatrix(t *testing.T) {
 		"PUT /v1/agents/{name}/systems/{system}":          {"PUT", "/v1/agents/b-demo/systems/x", map[string]any{}, 501, nil, false},
 		"DELETE /v1/agents/{name}/systems/{system}":       {"DELETE", "/v1/agents/b-demo/systems/x", nil, 501, nil, false},
 		"POST /v1/agents/{name}/systems/{system}/consent": {"POST", "/v1/agents/b-demo/systems/x/consent", map[string]any{}, 501, nil, false},
+		"POST /v1/agents/{name}/systems/{system}/try":     {"POST", "/v1/agents/b-demo/systems/x/try", nil, 501, nil, false},
 		"POST /v1/agents/{name}/systems/{system}/check":   {"POST", "/v1/agents/b-demo/systems/x/check", nil, 501, nil, false},
 		// accesses are off in this server (no accesses.Service): the owner gets 501, everyone else the canonical 404
 		"GET /v1/agents/{name}/integrations":                                          {"GET", "/v1/agents/b-demo/integrations", nil, 501, nil, false},

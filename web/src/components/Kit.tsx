@@ -136,6 +136,7 @@ function ConnectKit() {
       own: true,
       functions: [
         { name: "list_deals", title: "The latest deals", effect: "read", undo: false, state: "ok", auto_allowed: false, request: "GET /api/v2/deals?limit=50&stage={stage}", answer: ["deals.amount", "deals.company", "deals.id", "deals.title", "next_page"] },
+        { name: "get_deal", title: "One deal", effect: "read", undo: false, state: "ok", auto_allowed: false, request: "GET /api/v2/deals/{id}", answer: ["stage"] },
         { name: "add_note", title: "Add a note to a deal", effect: "change", undo: false, state: "needs_consent", auto_allowed: false, request: 'POST /api/v2/deals/{id}/notes {"text":"{text}"}' },
       ],
     }),
@@ -155,7 +156,15 @@ function ConnectKit() {
             if (fields.key === "wrong-key") throw new ApiError(422, "not_accepted", "");
             return next({ ...first, state: "ok", acts_as: "charter-bot", address, digest: "sha256:y" });
           },
-          agree: async (it, choices) => next({ ...it, functions: trackerFns("ok").map((f) => ({ ...f, mode: choices[f.name]?.mode, recipient: choices[f.name]?.recipient ? { arg: "channel_id", value: choices[f.name].recipient!, title: "Duty" } : undefined })) }),
+          agree: async (it, choices) => it.name === "crm" ? { ...it, functions: it.functions.map((f) => ({ ...f, state: "ok" as const })) } : next({ ...it, functions: trackerFns("ok").map((f) => ({ ...f, mode: choices[f.name]?.mode, recipient: choices[f.name]?.recipient ? { arg: "channel_id", value: choices[f.name].recipient!, title: "Duty" } : undefined })) }),
+          // ?kit=connect&tried=missing|gone|ok: what came of reading the system of a draft
+          tryOut: async () => {
+            await new Promise((r) => setTimeout(r, 700));
+            const how = new URLSearchParams(location.search).get("tried") ?? "missing";
+            const list = { function: "list_deals", outcome: "ok", statuses: [200], records: how === "gone" ? 0 : 20, ...(how === "missing" && { missing: ["deals.amount"] }) };
+            return { state: "ok", calls: [list, how === "gone" ? { function: "get_deal", outcome: "untried", statuses: [], of: "list_deals" } : { function: "get_deal", outcome: how === "ok" ? "ok" : "http_4xx", statuses: [how === "ok" ? 200 : 404] }], fix: { scenario: "integrate", label: "Connect a system", rev: 7 } };
+          },
+          fix: async () => undefined,
           recheck: async () => items[1],
           disconnect: async () => {},
         }}

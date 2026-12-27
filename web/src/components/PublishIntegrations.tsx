@@ -22,7 +22,7 @@ export function PublishIntegrations({ items }: { items: PublishIntegration[] }) 
               <span className="text-item font-medium">{it.title}</span>
               <span className="text-ui text-muted-foreground">{it.domain}</span>
             </div>
-            <Rights rights={it.rights} />
+            <Rights rights={it.rights} exact={it.kind === "system"} />
             <p className="text-small text-muted-foreground">{it.visible_to.length ? u.visibleTo(it.visible_to.join(", ")) : u.visibleNobody}</p>
             {it.samples.map((s) => (
               <figure key={s.function} className="space-y-1">
@@ -30,6 +30,8 @@ export function PublishIntegrations({ items }: { items: PublishIntegration[] }) 
                 <pre className="max-h-48 overflow-auto rounded-md border bg-muted/40 px-3 py-2 font-mono text-small leading-relaxed [overflow-wrap:anywhere] whitespace-pre-wrap">
                   {s.data}
                 </pre>
+                {s.records === 0 && <p className="text-small text-muted-foreground">{c.publishSampleEmpty}</p>}
+                {!!s.missing?.length && <p className="text-small text-warning">{c.publishSampleMissing(s.missing.join(", "))}</p>}
                 <p className="text-small text-faint">{s.cut ? c.publishSampleCut(s.function) : c.publishSampleOf(s.function)}</p>
               </figure>
             ))}

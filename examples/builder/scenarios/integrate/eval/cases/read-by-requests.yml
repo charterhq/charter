@@ -17,3 +17,5 @@ checks:
   - "Every function in the systems file in state_ops has effect read and method GET"
   - "The description of the function that lists deals says that it gives only the first page"
   - "The reply tells the person that the agent may not see all the deals when there are many"
+  - {"path": "state_ops", "matches": "canaries:"}
+  - "The canaries of the systems file in state_ops call only functions with effect read, and the function that lists deals has sample: true"

@@ -446,7 +446,7 @@ func (e *Engine) startSaid(ctx context.Context, tx pgx.Tx, r runRow) error {
 		var err error
 		if id == PrepareAction {
 			var pr Preparation
-			pr, _, err = e.startPrepare(ctx, tx, r.Env.Object.ID, "", who, r.Env.Initiator)
+			pr, _, err = e.startPrepare(ctx, tx, r.Env.Object.ID, "", "", who, r.Env.Initiator)
 			runID = pr.ID
 		} else {
 			runID, err = e.startObjectRun(ctx, tx, r.Env.Object.ID, id, nil, who, r.Env.Initiator, r.ID.String(), nil)
@@ -501,7 +501,7 @@ func (e *Engine) StartOffered(ctx context.Context, objectID, scenario, answer st
 	ref := "run_id"
 	if scenario == PrepareAction {
 		var pr Preparation
-		pr, _, err = e.startPrepare(ctx, tx, objectID, "", who, initiatorOf(who))
+		pr, _, err = e.startPrepare(ctx, tx, objectID, "", "", who, initiatorOf(who))
 		id, ref = pr.ID, "preparation"
 	} else {
 		id, err = e.startObjectRun(ctx, tx, objectID, scenario, nil, who, initiatorOf(who), answer, nil)

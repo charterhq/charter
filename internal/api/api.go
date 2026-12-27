@@ -274,6 +274,7 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/agents/{name}/systems/{system}", s.getAgentSystem)
 			r.With(s.orgActive).Put("/v1/agents/{name}/systems/{system}", s.putAgentSystem)
 			r.With(s.orgActive).Post("/v1/agents/{name}/systems/{system}/consent", s.agreeAgentSystem)
+			r.With(s.orgActive).Post("/v1/agents/{name}/systems/{system}/try", s.tryAgentSystem)
 			r.With(s.orgActive).Post("/v1/agents/{name}/systems/{system}/check", s.checkAgentSystem)
 			r.Delete("/v1/agents/{name}/systems/{system}", s.deleteAgentSystem)
 			// webhooks of agents (spec 026)

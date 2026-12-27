@@ -74,6 +74,8 @@ type PublishSummary struct {
 // PublishIntegration is an integration of a publication as people confirm it: the rights built from its
 // operations, who will see what it reads, and samples – "is this your data?".
 type PublishIntegration struct {
+	// Kind is system for one the package describes by requests; "" – an integration with scripts.
+	Kind   string `json:"kind,omitempty"`
 	Name   string `json:"name"`
 	Title  string `json:"title"`
 	Origin string `json:"origin"`
@@ -101,6 +103,9 @@ type PublishSample struct {
 	Data     string          `json:"data"`
 	Cut      bool            `json:"cut,omitempty"`
 	Shape    json.RawMessage `json:"shape,omitempty"`
+	// Missing are the fields the system did not give, Records how many there are; nil – no list of records.
+	Missing []string `json:"missing,omitempty"`
+	Records *int     `json:"records,omitempty"`
 }
 
 // PublishFunction is a package script of a publication.
@@ -260,8 +265,10 @@ func (e *Engine) checkPublishCommand(ctx context.Context, o objectRow, tr Transi
 	if err != nil {
 		return err
 	}
-	_, err = e.pkgs.Prepare(ctx, files, pub)
-	return err
+	if _, err = e.pkgs.Prepare(ctx, files, pub); err != nil || e.trials == nil {
+		return err
+	}
+	return e.trials.Ready(ctx, files, pub)
 }
 
 // publishRefused ends a run whose publication the registry refuses: people fix the files and start
@@ -377,7 +384,7 @@ func (e *Engine) publishSummary(ctx context.Context, r runRow, args json.RawMess
 	}
 	// samples only here, once per wait: they call the systems of the owner
 	if e.trials != nil {
-		if s.Integrations, err = e.trials.Samples(ctx, files, pub.Owner); err != nil {
+		if s.Integrations, err = e.trials.Samples(ctx, files, pub); err != nil {
 			return nil, err
 		}
 	}

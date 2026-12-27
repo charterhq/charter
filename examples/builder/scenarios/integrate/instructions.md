@@ -36,7 +36,7 @@ Use only the documentation in `systems[].docs`. Never invent an address, a param
 First decide which of two ways the system goes; one system never goes both:
 
 - **the agent only reads there** – look at what the catalog says under "Systems that are not here". "This installation does not run code a model wrote" – a system by requests, section "A system by requests" below: a script would never start there, write none. Otherwise an integration with scripts, the rest of this step;
-- **an action of `actions` changes something there** (create, change, a note, a message) and the catalog says under "Systems that are not here" that changes are allowed – a system by requests, section "A system by requests" below, the reads too. Steps 4 and 6 are not for it: there are no canaries, no scripts and nothing to try.
+- **an action of `actions` changes something there** (create, change, a note, a message) and the catalog says under "Systems that are not here" that changes are allowed – a system by requests, section "A system by requests" below, the reads too. Of step 4 it needs the hint and the canaries, in the form of that section; step 6 is for it as for an integration.
 
 An integration reads only. Take from `data`, `result` and `cases` what the agent must read, and give it exactly that:
 
@@ -69,6 +69,7 @@ Charter tries the read functions of the draft on the key the person entered: cal
 - `integration` is empty – nothing to try: write the files.
 - the state is `access_missing` – the person has not entered the key yet: ask them to connect the system in the form of the access; `needs_consent` – they agree to the new rights there, without the key; `generated_off` or `scripts_off` – this installation does not run code you write: say so.
 - `ok` – the function works; compare the shape with what `data` needs and with `evidence.md`.
+- Of a system by requests (`kind: system`) a call may be `ok` and still have `missing`: names of your `answer` the system does not give. Find where the value is in `system_shape` and fix the path; when it is nowhere there, take the field out of `answer` and tell the person. `untried` – the canary named in `of` gave no value for the argument: nothing to fix when the system holds no records. `answer_path` – the path of `fields` leads to a list: add `[*]`; `invalid_json` – the address answers with a page and not with data.
 - `http_4xx` – a wrong path or parameter, or a key with too few rights; `http_5xx` – the system failed, try again later; `denied_operation` – the function reads outside the operations: fix the path or the prefix; `exit_code` or `invalid_json` – the script failed or printed no JSON object; `timeout`, `limit` – it reads too much.
 
 The trial beats the documentation: when they disagree, fix the function by the trial and write the difference into `unknowns.md`.
@@ -113,9 +114,13 @@ functions:
     description: <one line>
     input_schema: {type: object, additionalProperties: false, required: [<id>, <value>], properties: {<id>: {type: string}, <value>: {type: string}}}
     request: {method: PATCH, path: "/api/v2/things/{<id>}", body: {<field>: "{<value>}"}}
+canaries:
+  - {function: <function that lists>, sample: true}
+  - {function: <function that reads one>, from: {<arg>: {function: <function that lists>, path: "$.things[0].id"}}}
 ```
 
 - Every text of a person in double quotes: a colon with a space after it breaks the file, and nothing is saved.
+- `canaries` – the reads Charter tries the system with: one for every function the agent reads by, with the smallest arguments that return data, the main one with `sample: true`: the person sees its first records and confirms that they are theirs. Only functions that read, five at most. An argument nobody can know beforehand, like the id of a record, is taken from the answer of another canary: `from: {<arg>: {function: <function that lists>, path: "$.things[0].id"}}` – the path is in the answer as the agent gets it. Without canaries the agent is not published.
 - `{arg}` stands for an argument as a whole: a piece of the path between slashes, a whole value of the query, a whole value of the body. Never a part of a text ("Dear {name}" is written by the model into one argument). An argument in the path is in `required`. An optional argument that is not given takes its place out of the request.
 - One function per thing the agent does: what `data` needs it reads, and of the changes only those of `actions` with an approval or its own decision, never one of `limits.never`. No function "any request". No function "in case it helps": when the first page of a list answers the work, one more that reads a single item is not needed.
 - `answer` names only the fields the agent needs. A change needs no `answer`.
@@ -126,7 +131,7 @@ functions:
 - A key that goes into the query or the path, a list of more than one page that the agent needs whole, or a body that is not JSON do not fit: write no `systems/<name>.yml`, say why in `unknowns.md` and in plain words in `reply`.
 - `evidence.md`, `unknowns.md` and `data.md` go to `integrations/<name>/` as for an integration, without `integration.yml`.
 
-**Done when** every action of `actions` this system does and every read `data` needs is a function, each with its quote.
+**Done when** every action of `actions` this system does and every read `data` needs is a function, each with its quote, and every function that reads has a canary.
 
 ## Files
 
@@ -178,4 +183,4 @@ if status != 200:
 
 ## reply
 
-To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read, and what it will change, each time after their yes; what the person does next (get a key and which rights to give it, named – "only reading deals" –, paste it with the address where they work in the system); what stays open. When the brief asks for more than you connected ("everything", "all of it"), one sentence is the question of step 3: which other data, besides what you connected, the agent needs. Never ask for the key in the conversation: it goes only into the access form. When you fixed a `failing` or `broken` integration, say instead what changed in the system, that the agent is fixed for it, and that the person publishes a new version – "Fix", then "Publish" – and confirms what the agent will read; the key stays as it is.
+To the person, in the language the field `work` of the brief is written in – never another language, the same for `label`, `hint` and descriptions – without the words "API", "endpoint", "token", "JSON", at most five short sentences: what the agent will be able to read, and what it will change, each time after their yes; what the person does next (get a key and which rights to give it, named – "only reading deals" –, paste it with the address where they work in the system); what stays open. When the brief asks for more than you connected ("everything", "all of it"), one sentence is the question of step 3: which other data, besides what you connected, the agent needs. Never ask for the key in the conversation: it goes only into the access form. When the trial called the system, the key is there and works: ask for no key, say what the system answered differently and what the agent reads now. When you fixed a `failing` or `broken` integration, say instead what changed in the system, that the agent is fixed for it, and that the person publishes a new version – "Fix", then "Publish" – and confirms what the agent will read; the key stays as it is.

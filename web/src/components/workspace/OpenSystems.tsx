@@ -62,7 +62,7 @@ export function OpenSystems({ systems, shown }: { systems: TalkSystems; shown: s
           ))}
         </ul>
       )}
-      <SystemDialog item={left.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={systems.actions} />
+      <SystemDialog item={systems.items.find((i) => i.name === open)} onClose={() => setOpen(undefined)} actions={systems.actions} />
     </>
   );
 }

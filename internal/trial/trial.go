@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -58,6 +59,8 @@ type Runner struct {
 	Drafts Drafts
 	// Scripts is nil without a listener of runners: nothing runs.
 	Scripts Scripts
+	// Systems reads the systems a draft describes by requests: no runner is needed.
+	Systems Systems
 	Live    func() *integration.Snapshot
 	// Formats are the formats of connections of the installation, to load a draft as a publication does.
 	Formats map[string]bool
@@ -93,6 +96,8 @@ type Result struct {
 // Integration is the trial of one integration: its state and the calls of its canaries.
 type Integration struct {
 	Name string `json:"name"`
+	// Kind is system for one the package describes by requests; "" – an integration with scripts.
+	Kind string `json:"kind,omitempty"`
 	// State: ok – the canaries were called; access_missing, access_refused, needs_consent, generated_off,
 	// scripts_off, no_canaries – nothing was called and why.
 	State string `json:"state"`
@@ -123,6 +128,14 @@ type Call struct {
 	Outcome  string          `json:"outcome"`
 	Statuses []int           `json:"statuses"`
 	Shape    json.RawMessage `json:"shape,omitempty"`
+	// Of a system described by requests. Missing are the fields the description names and the system does not give,
+	// Ambiguous those with several values; SystemShape is what the system sent, when something is missing.
+	Missing     []string        `json:"missing,omitempty"`
+	Ambiguous   []string        `json:"ambiguous,omitempty"`
+	Records     *int            `json:"records,omitempty"`
+	SystemShape json.RawMessage `json:"system_shape,omitempty"`
+	// Of is the canary whose answer gave no value for the arguments: the outcome is untried.
+	Of string `json:"of,omitempty"`
 }
 
 // Trial tries the integrations of the draft of the object; args may name one integration.
@@ -173,6 +186,15 @@ func (r *Runner) Trial(ctx context.Context, objectID string, args json.RawMessag
 		if it.Published, err = r.published(ctx, agent, in.Name); err != nil {
 			return nil, err
 		}
+		res.Integrations = append(res.Integrations, it)
+	}
+	draft := tools.SystemTry{Agent: agent, Object: objectID, Owner: d.Creator, Own: l.Package.Systems}
+	for _, name := range slices.Sorted(maps.Keys(l.Package.Systems)) {
+		if a.Integration != "" && name != a.Integration {
+			continue
+		}
+		known = true
+		it, _ := r.system(ctx, draft, l.Package.Systems[name], false, false)
 		res.Integrations = append(res.Integrations, it)
 	}
 	if a.Integration != "" && !known {

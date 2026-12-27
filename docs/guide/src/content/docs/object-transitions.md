@@ -103,7 +103,7 @@ transitions:
       notes: object/publish-notes.tmpl
 ```
 
-`POST /v1/objects/{id}/prepare {"to"}` starts it, and `DELETE` on the same address stops it. A conversation starts it as `@prepare` in `spec.starts`. The input of that conversation has `object.next`: whether the transition is open, what holds it, the notes and how the last preparation went.
+`POST /v1/objects/{id}/prepare {"to"}` starts it, and `DELETE` on the same address stops it. With `first`, the name of a scenario over the object, that scenario runs before the steps: it mends what they are made of. A conversation starts it as `@prepare` in `spec.starts`. The input of that conversation has `object.next`: whether the transition is open, what holds it, the notes and how the last preparation went.
 
 The core starts with the first step that:
 

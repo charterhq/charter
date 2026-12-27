@@ -99,6 +99,28 @@ func prepareEnd(t *testing.T, view func() run.ObjectView) run.ObjectView {
 	return v
 }
 
+// What the steps are made of is mended first, then they run again by themselves: nobody is left with an agent put
+// together of what was wrong.
+func TestPrepareFrom(t *testing.T) {
+	eng, view, ran, _ := prepareBench(t, &stub.Model{Outputs: []string{says("trigger", "built"), says("notes", "fine"),
+		says("work", "mended"), says("trigger", "built of it"), says("notes", "fine again")}})
+	ctx := tenant.Background()
+	if v := prepare(t, eng, view); v.Preparation.State != run.PrepareReady {
+		t.Fatalf("%+v", v.Preparation)
+	}
+	if _, _, err := eng.StartPrepareFrom(ctx, view().ID, "review", "nothing", as("alice")); !errors.Is(err, run.ErrNoAction) {
+		t.Fatalf("a scenario that is none: %v", err)
+	}
+	p, started, err := eng.StartPrepareFrom(ctx, view().ID, "review", "other", as("alice"))
+	if err != nil || !started || p.First != "other" || p.Step != "other" {
+		t.Fatalf("%+v %v %v", p, started, err)
+	}
+	if v := prepareEnd(t, view); v.Preparation.State != run.PrepareReady || v.State["work"] != "mended" || len(v.Transitions[0].Problems) != 0 {
+		t.Fatalf("%+v %v %v", v.Preparation, v.State, v.Transitions[0].Problems)
+	}
+	ranAre(t, "the steps after it", ran("ok"), "build", "check", "other", "build", "check")
+}
+
 func edit(t *testing.T, eng *run.Engine, v run.ObjectView, field, value string) {
 	t.Helper()
 	raw, _ := json.Marshal(value)

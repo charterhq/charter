@@ -41,8 +41,8 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
   const [notes, setNotes] = useState(false);
   const listId = useId();
   const trials = useTrials(d.id, end === "ready", `${w?.p?.id}:${d.rev}`);
-  const steps = w?.tr.prepare?.steps ?? [];
   const p = w?.p;
+  const steps = [...(p?.first ? [{ scenario: p.first, label: d.actions?.find((a) => a.scenario === p.first)?.label ?? p.first }] : []), ...(w?.tr.prepare?.steps ?? [])];
   const at = steps.findIndex((s) => s.scenario === p?.step);
   const list = w?.tr.notes ?? [];
   const title = w?.running ? (p?.repairing ? t.repairing : t.running) : end ? t[end] : "";

@@ -3,10 +3,9 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
-
-	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/driver"
 )
@@ -26,9 +25,14 @@ var Builtins = []string{BuiltinTrial, BuiltinFiles, BuiltinConnect, BuiltinLinks
 // model may learn of the calls – outcomes, statuses, the shape of the answers without values.
 type Trials interface {
 	Trial(ctx context.Context, objectID string, args json.RawMessage) (json.RawMessage, error)
-	// Samples calls the canaries with samples of the integrations of the files on the access of owner for
+	// Samples calls the canaries with samples of the integrations of the files on the access of the owner for
 	// the summary of a publication; a failed one refuses it (trial_failed).
-	Samples(ctx context.Context, files []PublishFile, owner uuid.UUID) ([]PublishIntegration, error)
+	Samples(ctx context.Context, files []PublishFile, pub Publication) ([]PublishIntegration, error)
+	// Ready says without a call what keeps Samples from being shown: no key, no agreement, nothing to call.
+	Ready(ctx context.Context, files []PublishFile, pub Publication) error
+	// System tries one system the draft of the object describes, for the person who has just agreed to it: outcomes and
+	// names of fields, never values.
+	System(ctx context.Context, objectID, system string) (json.RawMessage, error)
 	// Canary runs the canaries of an integration of the published version of an agent and writes the
 	// result (integration_canaries); the canary tick queues it.
 	Canary(ctx context.Context, agent, integration string) error
@@ -50,9 +54,10 @@ type trialPort struct {
 // trialDef is the trial as the model sees it.
 var trialDef = driver.ToolDef{Name: TrialTool, ReadOnlyHint: true,
 	Description: "Try the read functions of the integrations of the draft package of this object on the access its owner " +
-		"entered: each canary of an integration is called once. The answer says for each call an outcome (ok, exit_code, " +
+		"entered, and those of the systems it describes by requests: each canary is called once. The answer says for each call an outcome (ok, exit_code, " +
 		"timeout, limit, denied_<reason>, http_4xx, http_5xx, invalid_json, ...), the HTTP statuses the system answered and " +
-		"the shape of the answer as a JSON Schema without values; never the data. For an agent already published it says too how " +
+		"the shape of the answer as a JSON Schema without values; never the data. Of a system (kind: system) missing are the fields your description names and " +
+		"the system does not give, system_shape is what it sent instead, untried – the canary of gave no value for the arguments. For an agent already published it says too how " +
 		"the canaries of the published version go (published: ok, failing, broken, with the fields that changed). Save the draft " +
 		"first: the trial reads the saved files. The same files and access give the same answer without calling the system again.",
 	InputSchema: json.RawMessage(`{"type":"object","properties":{"integration":{"type":"string","description":"only this integration; all by default"}},"additionalProperties":false}`)}
@@ -85,8 +90,14 @@ func (f fixedTrial) Trial(context.Context, string, json.RawMessage) (json.RawMes
 	return json.RawMessage(f), nil
 }
 
-func (fixedTrial) Samples(context.Context, []PublishFile, uuid.UUID) ([]PublishIntegration, error) {
+func (fixedTrial) Samples(context.Context, []PublishFile, Publication) ([]PublishIntegration, error) {
 	return nil, nil
+}
+
+func (fixedTrial) Ready(context.Context, []PublishFile, Publication) error { return nil }
+
+func (fixedTrial) System(context.Context, string, string) (json.RawMessage, error) {
+	return nil, errors.New("an evaluation tries no system")
 }
 
 func (fixedTrial) Canary(context.Context, string, string) error { return nil }

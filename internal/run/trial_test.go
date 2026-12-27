@@ -6,8 +6,6 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/google/uuid"
-
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/tenant"
 )
@@ -25,8 +23,14 @@ func (f *fakeTools) Call(_ context.Context, tool string, _ json.RawMessage) (jso
 
 type fakeTrials struct{ object string }
 
-func (f *fakeTrials) Samples(context.Context, []PublishFile, uuid.UUID) ([]PublishIntegration, error) {
+func (f *fakeTrials) Samples(context.Context, []PublishFile, Publication) ([]PublishIntegration, error) {
 	return nil, nil
+}
+
+func (*fakeTrials) Ready(context.Context, []PublishFile, Publication) error { return nil }
+
+func (*fakeTrials) System(context.Context, string, string) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
 }
 
 func (f *fakeTrials) Canary(context.Context, string, string) error { return nil }

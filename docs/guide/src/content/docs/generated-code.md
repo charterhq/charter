@@ -41,7 +41,7 @@ Without gVisor the sandbox is the seccomp filter of the runner on the kernel of 
 
 ## Try a draft
 
-A scenario that declares the built-in `@trial` offers the model `charter.trial`. It runs the canaries of the draft's integrations on the access of the object's creator. The model learns:
+A scenario that declares the built-in `@trial` offers the model `charter.trial`. It runs the canaries of the draft's integrations, and of the [systems it describes by requests](/package-systems/#say-how-to-try-it), on the access of the object's creator. The model learns:
 
 - the outcome of each call and the statuses of the system;
 - the shape of the answer as a JSON Schema, without values;

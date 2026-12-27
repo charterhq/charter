@@ -463,6 +463,8 @@ func (s *Server) startObjectRun(w http.ResponseWriter, r *http.Request) {
 func (s *Server) startPrepare(w http.ResponseWriter, r *http.Request) {
 	var req struct {
 		To string `json:"to"`
+		// First is a scenario over the object to run before the steps: it mends what they are made of.
+		First string `json:"first"`
 	}
 	if !readJSON(w, r, &req) {
 		return
@@ -474,7 +476,7 @@ func (s *Server) startPrepare(w http.ResponseWriter, r *http.Request) {
 	if !s.mayRunOn(w, r, chi.URLParam(r, "id")) {
 		return
 	}
-	p, started, err := s.Engine.StartPrepare(r.Context(), chi.URLParam(r, "id"), req.To, actor(r.Context()))
+	p, started, err := s.Engine.StartPrepareFrom(r.Context(), chi.URLParam(r, "id"), req.To, req.First, actor(r.Context()))
 	if err != nil {
 		s.objectErr(w, err)
 		return

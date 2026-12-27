@@ -142,6 +142,7 @@ var routeTable = map[string]routeClass{
 	"PUT /v1/agents/{name}/systems/{system}":          classAgent,
 	"DELETE /v1/agents/{name}/systems/{system}":       classAgent,
 	"POST /v1/agents/{name}/systems/{system}/consent": classAgent,
+	"POST /v1/agents/{name}/systems/{system}/try":     classAgent,
 	"POST /v1/agents/{name}/systems/{system}/check":   classAgent,
 
 	"GET /v1/agents/{name}/integrations": classAgent,

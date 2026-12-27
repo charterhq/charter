@@ -272,7 +272,7 @@ func TestSamples(t *testing.T) {
 	r := runner(t, s, sc, nil)
 	r.Mask = func(s string) string { return strings.ReplaceAll(s, "tok-SECRET-1", "***") }
 	files := r.Drafts.(drafts).d.Files
-	got, err := r.Samples(tenant.Background(), files, owner)
+	got, err := r.Samples(tenant.Background(), files, run.Publication{Owner: owner})
 	if err != nil || len(got) != 1 {
 		t.Fatalf("samples: %+v %v", got, err)
 	}
@@ -290,7 +290,7 @@ func TestSamples(t *testing.T) {
 	sc.next = func(driver.ScriptFunction) tools.ScriptOutcome {
 		return tools.ScriptOutcome{Output: json.RawMessage(`[{"text":"` + strings.Repeat("я", 3000) + `"}]`)}
 	}
-	if got, err := r.Samples(tenant.Background(), files, owner); err != nil || !got[0].Samples[0].Cut || len(got[0].Samples[0].Data) > 2048 {
+	if got, err := r.Samples(tenant.Background(), files, run.Publication{Owner: owner}); err != nil || !got[0].Samples[0].Cut || len(got[0].Samples[0].Data) > 2048 {
 		t.Fatalf("cut: %v", err)
 	}
 	// a sample that does not come
@@ -298,7 +298,7 @@ func TestSamples(t *testing.T) {
 		return tools.ScriptOutcome{Failure: "exit", Events: []tools.ScriptEvent{{Kind: tools.EventScriptNet, Data: map[string]any{"endpoint": "crm", "statuses": []int{503}}}}}
 	}
 	var pe *run.PublishError
-	if _, err := r.Samples(tenant.Background(), files, owner); !errors.As(err, &pe) || pe.Code != "trial_failed" || !strings.Contains(strings.Join(pe.Problems, ";"), "http_5xx") {
+	if _, err := r.Samples(tenant.Background(), files, run.Publication{Owner: owner}); !errors.As(err, &pe) || pe.Code != "trial_failed" || !strings.Contains(strings.Join(pe.Problems, ";"), "http_5xx") {
 		t.Fatalf("failed sample: %v", err)
 	}
 	for code, s := range map[string]setup{
@@ -306,7 +306,7 @@ func TestSamples(t *testing.T) {
 		"needs_consent":  {creator: owner, generated: true, access: okAccess(owner, "sha256:old")},
 		"trial_failed":   {creator: owner, access: okAccess(owner, digest(t))},
 	} {
-		if _, err := runner(t, s, sc, nil).Samples(tenant.Background(), files, owner); !errors.As(err, &pe) || pe.Code != code {
+		if _, err := runner(t, s, sc, nil).Samples(tenant.Background(), files, run.Publication{Owner: owner}); !errors.As(err, &pe) || pe.Code != code {
 			t.Errorf("%s: %v", code, err)
 		}
 	}

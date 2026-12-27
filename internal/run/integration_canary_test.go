@@ -7,8 +7,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/uuid"
-
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
@@ -25,7 +23,7 @@ func (c *canaryTrials) Trial(context.Context, string, json.RawMessage) (json.Raw
 	return nil, nil
 }
 
-func (c *canaryTrials) Samples(context.Context, []run.PublishFile, uuid.UUID) ([]run.PublishIntegration, error) {
+func (c *canaryTrials) Samples(context.Context, []run.PublishFile, run.Publication) ([]run.PublishIntegration, error) {
 	return nil, nil
 }
 
@@ -117,4 +115,10 @@ func TestCanaries(t *testing.T) {
 	if trials.count() != 2 {
 		t.Fatalf("runs %v", trials.runs)
 	}
+}
+
+func (*canaryTrials) Ready(context.Context, []run.PublishFile, run.Publication) error { return nil }
+
+func (*canaryTrials) System(context.Context, string, string) (json.RawMessage, error) {
+	return json.RawMessage(`{}`), nil
 }

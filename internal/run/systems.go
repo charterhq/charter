@@ -162,6 +162,13 @@ func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawM
 	}
 	for _, y := range open {
 		if fns := declared[y.Name]; len(fns) > 0 {
+			if p.Systems[y.Name] == y {
+				for _, c := range y.Canaries { // the core reads by them, so the owner agrees to them as well
+					if !slices.Contains(fns, c.Function) {
+						fns = append(fns, c.Function)
+					}
+				}
+			}
 			sort.Strings(fns)
 			u := use
 			u.System, u.Functions, u.Origins = y.Name, fns, origins(p.Scenarios, p.Connections, y.Name)

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookOpenText, CircleAlert, CircleCheck, KeyRound, Lock, PencilLine, Plug } from "lucide-react";
+import { BookOpenText, CircleAlert, CircleCheck, CircleDashed, KeyRound, Lock, PencilLine, Plug } from "lucide-react";
 import { Badge, type BadgeTone } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
@@ -7,7 +7,7 @@ import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Switch } from "../arc/switch/switch";
 import { formatDateTime, useT } from "@/i18n";
-import { agentSystem, agentSystems, agreeSystem, checkSystem, deleteSystem, putSystem, type KeyGiven, type Of, type SystemChoice, type SystemFunction, type SystemItem } from "@/lib/api";
+import { agentSystem, agentSystems, agreeSystem, checkSystem, deleteSystem, putSystem, startFix, trySystem, type KeyGiven, type Of, type SystemCall, type SystemChoice, type SystemFix, type SystemFunction, type SystemItem, type SystemTried } from "@/lib/api";
 import { keysOf, loadKeys, type Key } from "@/lib/keys";
 import { switchFunctions } from "@/lib/switches";
 import { cn } from "@/lib/utils";
@@ -24,6 +24,10 @@ export type SystemActions = {
   agree: (it: SystemItem, choices: Record<string, SystemChoice>) => Promise<SystemItem>;
   recheck: (name: string) => Promise<SystemItem>;
   disconnect: (name: string) => Promise<void>;
+  // tryOut reads a system the draft describes itself, at once after the word of its owner; fix starts what mends the
+  // description
+  tryOut?: (name: string) => Promise<SystemTried>;
+  fix?: (f: SystemFix) => Promise<unknown>;
 };
 
 export function systemActionsOf(of: Of, after: () => void): SystemActions {
@@ -37,6 +41,7 @@ export function systemActionsOf(of: Of, after: () => void): SystemActions {
       again(agreeSystem(of, it.name, { digest: it.digest ?? "", functions: Object.fromEntries(it.functions.filter((f) => f.state !== "forbidden").map((f) => [f.name, choices[f.name] ?? {}])) })),
     recheck: (name) => again(checkSystem(of, name)),
     disconnect: (name) => again(deleteSystem(of, name)),
+    ...(of.object && { tryOut: (name: string) => trySystem(of, name), fix: (f: SystemFix) => again(startFix(of.object!, f)) }),
   };
 }
 
@@ -291,6 +296,8 @@ export function SystemDialog({
   const [error, setError] = useState<string>();
   // the answer of the core after a step: the list behind the dialog may lag
   const [now, setNow] = useState<SystemItem>();
+  // the system a draft describes is tried once the owner agreed: "going", then what came of it
+  const [tried, setTried] = useState<SystemTried | "going">();
   const it = now && now.name === item?.name ? now : item;
   // how each change goes: what is chosen here, else what was agreed; a new one is asked about
   const [chosen, setChosen] = useState<Record<string, SystemChoice>>({});
@@ -324,6 +331,7 @@ export function SystemDialog({
     setTurned([]);
     setError(undefined);
     setNow(undefined);
+    setTried(undefined);
     onClose();
   };
   const step = async (f: () => Promise<SystemItem>) => {
@@ -337,8 +345,17 @@ export function SystemDialog({
       account.clear();
       // the answer still tells of the files as they were before the word
       if (stateOf(r.placement && !unconnected(r.state as SystemState) && r.functions.every((f) => f.state === "ok" || f.state === "forbidden") && !asksKey ? { ...r, placement: undefined } : r) === "ok") {
+        const done = { ...r, placement: undefined };
+        if (r.own && actions.tryOut) {
+          setNow(done);
+          setTried("going");
+          // the connection stands whatever comes of the trial: without an answer there is nothing to tell
+          const t = await actions.tryOut(r.name).catch(() => undefined);
+          if (mine !== opening.current) return;
+          if (t?.state === "ok" && t.calls.length) return setTried(t);
+        }
         close();
-        onDone?.({ ...r, placement: undefined });
+        onDone?.(done);
       } else setNow(r);
     } catch (e) {
       if (mine === opening.current && !account.hear(e)) setError(say(e));
@@ -387,9 +404,37 @@ export function SystemDialog({
   };
   return (
     <Dialog open={!!item && (!lists || !!keys || unread)} onOpenChange={(o) => !o && close()}>
-      <DialogContent title={replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? u.dialogTitle(it.title) : u.agreeTitle) : ""} description={replacing ? k.replaceText : asksKey ? u.dialogText : u.agreeText}>
-        {it && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
-        {it && lists && !keys && (
+      <DialogContent title={tried ? it!.title : replacing ? k.replaceTitle(replacing.name) : it ? (asksKey ? u.dialogTitle(it.title) : u.agreeTitle) : ""} description={tried ? u.triedText : replacing ? k.replaceText : asksKey ? u.dialogText : u.agreeText}>
+        {it && tried && (
+          <Tried
+            it={it}
+            tried={tried}
+            busy={busy && tried !== "going"}
+            error={error}
+            onClose={() => {
+              close();
+              onDone?.(it);
+            }}
+            onFix={
+              actions.fix &&
+              (async (f) => {
+                const mine = opening.current;
+                setBusy(true);
+                setError(undefined);
+                try {
+                  await actions.fix!(f);
+                  if (mine === opening.current) close();
+                } catch (e) {
+                  if (mine === opening.current) setError(say(e));
+                } finally {
+                  if (mine === opening.current) setBusy(false);
+                }
+              })
+            }
+          />
+        )}
+        {it && !tried && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
+        {it && !tried && lists && !keys && (
           <div className="flex flex-wrap items-center gap-3 text-ui">
             <p role="alert" className="min-w-0 flex-1">
               {k.failed}
@@ -399,7 +444,7 @@ export function SystemDialog({
             </Button>
           </div>
         )}
-        {it && !replacing && (!lists || !!keys) && (
+        {it && !tried && !replacing && (!lists || !!keys) && (
           <form
             className="space-y-4"
             onSubmit={(e) => {
@@ -529,5 +574,60 @@ export function SystemDialog({
         )}
       </DialogContent>
     </Dialog>
+  );
+}
+
+// Tried is what the core found when it read the system by the requests of the draft: each function with a word, then the
+// way to mend the description. Names of fields only, the records are shown before the publication.
+function Tried({ it, tried, busy, error, onClose, onFix }: { it: SystemItem; tried: SystemTried | "going"; busy: boolean; error?: string; onClose: () => void; onFix?: (f: SystemFix) => void }) {
+  const u = useT().systems;
+  const going = tried === "going";
+  const calls = going ? [] : tried.calls;
+  // the same rows while it is read: the window does not jump when the answer comes
+  const rows: SystemCall[] = going ? it.functions.filter((f) => f.effect === "read" && f.state !== "forbidden").map((f) => ({ function: f.name, outcome: "going", statuses: [] })) : calls;
+  const wrong = calls.some((c) => c.outcome !== "untried" && (c.outcome !== "ok" || !!c.missing?.length));
+  const titleOf = (name: string) => it.functions.find((f) => f.name === name)?.title ?? name;
+  const wordsOf = (c: SystemCall) =>
+    c.outcome === "untried"
+      ? u.triedUntried(titleOf(c.of ?? ""))
+      : c.outcome !== "ok"
+        ? (u.triedOutcome[c.outcome] ?? (c.outcome.startsWith("denied_") ? u.triedDenied : u.triedOther))
+        : c.missing?.length
+          ? u.triedMissing(c.missing.join(", "))
+          : c.records === 0
+            ? u.triedEmpty
+            : u.triedOk;
+  const fix = !going && wrong && onFix ? tried.fix : undefined;
+  return (
+    <div className="space-y-4">
+      <div role="status" className="rounded-[10px] border bg-muted/40 px-3 py-2.5 text-ui">
+        <ul className="space-y-2">
+          {rows.map((c) => {
+            const bad = c.outcome !== "going" && c.outcome !== "untried" && (c.outcome !== "ok" || !!c.missing?.length);
+            const Icon = c.outcome === "going" ? CircleDashed : bad ? CircleAlert : CircleCheck;
+            return (
+              <li key={c.function} className="flex items-start gap-2">
+                <Icon size={15} className={cn("mt-0.5 shrink-0", bad ? "text-warning" : c.outcome === "ok" ? "text-success" : "text-muted-foreground")} aria-hidden />
+                <span className="min-w-0 [overflow-wrap:anywhere]">
+                  {titleOf(c.function)}
+                  <span className="block text-small text-muted-foreground">{c.outcome === "going" ? u.reading : wordsOf(c)}</span>
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+      <Failed text={error} />
+      <div className="flex justify-end gap-2 pt-1">
+        <Button type="button" variant={fix ? "ghost" : "primary"} disabled={going} onClick={onClose}>
+          {fix ? u.triedLater : u.triedDone}
+        </Button>
+        {fix && (
+          <Button type="button" disabled={busy} onClick={() => onFix!(fix)}>
+            {u.triedFix}
+          </Button>
+        )}
+      </div>
+    </div>
   );
 }

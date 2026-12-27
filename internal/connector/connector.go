@@ -40,7 +40,10 @@ type Backend struct {
 
 // Error is a request that failed; its text names no address and no key.
 type Error struct {
-	Class    string
+	Class string
+	// Kind says what failed for whoever tells of it by a word, Status what the system answered; 0 – nothing.
+	Kind     string
+	Status   int
 	refused  bool
 	notSent  bool
 	rejected bool
@@ -58,6 +61,27 @@ func (e *Error) Unwrap() error {
 		return driver.ErrRefused
 	}
 	return nil
+}
+
+// Kinds of Error.
+const (
+	KindStatus      = "status"      // the system answered an error
+	KindTimeout     = "timeout"     // no answer in time
+	KindUnreachable = "unreachable" // no connection, or it broke
+	KindAddress     = "address"     // the core does not go there
+	KindLimit       = "limit"       // the answer is too large or cut
+	KindJSON        = "json"        // the answer is no JSON
+	KindAnswer      = "answer"      // the description does not fit it
+	KindArguments   = "arguments"   // no request can be made
+)
+
+// Reading is an answer with what the agent does not see of it.
+type Reading struct {
+	Answer json.RawMessage
+	Notice integration.Notice
+	Status int
+	// Doc is what the system sent, before the fields were taken out of it.
+	Doc any
 }
 
 // Address checks an address an owner entered: a name with https and no private network behind it. The address keeps
@@ -131,13 +155,26 @@ func (b *Backend) tells(f integration.SystemFunction) bool {
 // Call sends the request of a function. A change goes once, whatever comes back. A read a system asks to send later is
 // repeated once.
 func (b *Backend) Call(ctx context.Context, _, function string, args json.RawMessage) (json.RawMessage, error) {
+	r, err := b.call(ctx, function, args)
+	return r.Answer, err
+}
+
+// Read is Call of a function that reads, with what the system sent; any other is not sent.
+func (b *Backend) Read(ctx context.Context, function string, args json.RawMessage) (Reading, error) {
+	if f, ok := b.sys.Functions[function]; ok && (f.Effect != integration.EffectRead || f.Request == nil || f.Request.Method != http.MethodGet) {
+		return Reading{}, &Error{Class: function + " does not only read", Kind: KindArguments, notSent: true}
+	}
+	return b.call(ctx, function, args)
+}
+
+func (b *Backend) call(ctx context.Context, function string, args json.RawMessage) (Reading, error) {
 	f, ok := b.sys.Functions[function]
 	if !ok || f.Request == nil {
-		return nil, &driver.ToolError{Text: "the system has no function " + function}
+		return Reading{}, &driver.ToolError{Text: "the system has no function " + function}
 	}
 	target, body, err := f.Request.Make(args)
 	if err != nil {
-		return nil, &Error{Class: err.Error(), notSent: false, rejected: true}
+		return Reading{}, &Error{Class: err.Error(), Kind: KindArguments, notSent: false, rejected: true}
 	}
 	change := f.Effect != integration.EffectRead || driver.IsAtMostOnce(ctx)
 	for attempt := 0; ; attempt++ {
@@ -147,20 +184,20 @@ func (b *Backend) Call(ctx context.Context, _, function string, args json.RawMes
 		}
 		select {
 		case <-ctx.Done():
-			return nil, &Error{Class: "timeout"}
+			return Reading{}, &Error{Class: "timeout", Kind: KindTimeout}
 		case <-time.After(wait):
 		}
 	}
 }
 
-func (b *Backend) send(ctx context.Context, f integration.SystemFunction, target string, body []byte, change bool) (json.RawMessage, time.Duration, error) {
+func (b *Backend) send(ctx context.Context, f integration.SystemFunction, target string, body []byte, change bool) (Reading, time.Duration, error) {
 	var rd io.Reader
 	if body != nil {
 		rd = bytes.NewReader(body)
 	}
 	req, err := http.NewRequestWithContext(ctx, f.Request.Method, b.base+target, rd)
 	if err != nil {
-		return nil, 0, &Error{Class: "the arguments make no request", rejected: true}
+		return Reading{}, 0, &Error{Class: "the arguments make no request", Kind: KindArguments, rejected: true}
 	}
 	if change {
 		req.GetBody = nil // the transport never sends a change again by itself
@@ -175,52 +212,52 @@ func (b *Backend) send(ctx context.Context, f integration.SystemFunction, target
 	}
 	resp, err := b.client.Do(req)
 	if err != nil {
-		return nil, 0, failure(ctx, err)
+		return Reading{}, 0, failure(ctx, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, rerr := io.ReadAll(io.LimitReader(resp.Body, maxAnswer+1))
 	st := resp.StatusCode
 	switch {
 	case st == http.StatusUnauthorized:
-		return nil, 0, &Error{Class: "the system refused the key", refused: true, rejected: true}
+		return Reading{}, 0, &Error{Class: "the system refused the key", Kind: KindStatus, Status: st, refused: true, rejected: true}
 	case st == http.StatusTooManyRequests || st == http.StatusServiceUnavailable && !change:
-		e := &Error{Class: fmt.Sprintf("the system asks to come later (%d)", st), rejected: true}
+		e := &Error{Class: fmt.Sprintf("the system asks to come later (%d)", st), Kind: KindStatus, Status: st, rejected: true}
 		if s, err := strconv.Atoi(resp.Header.Get("Retry-After")); err == nil && time.Duration(s)*time.Second <= maxWait {
-			return nil, max(time.Duration(s)*time.Second, 100*time.Millisecond), e
+			return Reading{}, max(time.Duration(s)*time.Second, 100*time.Millisecond), e
 		}
-		return nil, 0, e
+		return Reading{}, 0, e
 	case st >= 400 && st < 500 && st != http.StatusRequestTimeout:
-		return nil, 0, &Error{Class: fmt.Sprintf("the system answered %d%s", st, words(raw)), rejected: true}
+		return Reading{}, 0, &Error{Class: fmt.Sprintf("the system answered %d%s", st, words(raw)), Kind: KindStatus, Status: st, rejected: true}
 	case st < 200 || st >= 300:
 		// a redirect is not followed, the key would go elsewhere; 5xx and 408 may come after the work was done
-		return nil, 0, &Error{Class: fmt.Sprintf("the system answered %d%s", st, words(raw))}
+		return Reading{}, 0, &Error{Class: fmt.Sprintf("the system answered %d%s", st, words(raw)), Kind: KindStatus, Status: st}
 	case rerr != nil && change:
-		return nil, 0, &Error{Class: "the answer of the system is cut"}
+		return Reading{}, 0, &Error{Class: "the answer of the system is cut", Kind: KindLimit, Status: st}
 	case rerr != nil || len(raw) > maxAnswer:
-		return nil, 0, &Error{Class: "the answer of the system is too large or cut"}
+		return Reading{}, 0, &Error{Class: "the answer of the system is too large or cut", Kind: KindLimit, Status: st}
 	}
 	if len(bytes.TrimSpace(raw)) == 0 {
-		return json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), 0, nil
+		return Reading{Answer: json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), Status: st}, 0, nil
 	}
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.UseNumber()
 	var doc any
 	if err := dec.Decode(&doc); err != nil {
 		// a page of a proxy says 200 as well: for a change that is an outcome nobody knows
-		return nil, 0, &Error{Class: "the answer of the system is not JSON"}
+		return Reading{}, 0, &Error{Class: "the answer of the system is not JSON", Kind: KindJSON, Status: st}
 	}
 	picked, notice, err := integration.PickAnswer(f.Answer, doc)
 	if err != nil && change {
-		return json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), 0, nil // the change is made, only its answer is not read
+		return Reading{Answer: json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), Status: st}, 0, nil // the change is made, only its answer is not read
 	}
 	if err != nil {
-		return nil, 0, &Error{Class: "the description of the system does not fit its answer: " + err.Error()}
+		return Reading{}, 0, &Error{Class: "the description of the system does not fit its answer: " + err.Error(), Kind: KindAnswer, Status: st}
 	}
 	if m, ok := picked.(map[string]any); ok && b.tells(f) && (notice.Absent != nil || notice.Ambiguous != nil) {
 		m[integration.NoticeField] = notice
 	}
 	out, err := json.Marshal(picked)
-	return out, 0, err
+	return Reading{Answer: out, Notice: notice, Status: st, Doc: doc}, 0, err
 }
 
 // Close ends the connections kept open.
@@ -235,15 +272,15 @@ func failure(ctx context.Context, err error) error {
 	var dns *net.DNSError
 	switch {
 	case errors.Is(err, netguard.ErrPrivate), errors.Is(err, netguard.ErrPort):
-		return &Error{Class: "the address of the system leads where the core does not go", notSent: true}
+		return &Error{Class: "the address of the system leads where the core does not go", Kind: KindAddress, notSent: true}
 	case errors.As(err, &dns):
-		return &Error{Class: "the address of the system is not found", notSent: true}
+		return &Error{Class: "the address of the system is not found", Kind: KindUnreachable, notSent: true}
 	case errors.As(err, &op) && op.Op == "dial":
-		return &Error{Class: "no connection to the system", notSent: true}
+		return &Error{Class: "no connection to the system", Kind: KindUnreachable, notSent: true}
 	case errors.Is(ctx.Err(), context.DeadlineExceeded):
-		return &Error{Class: "no answer of the system in time"}
+		return &Error{Class: "no answer of the system in time", Kind: KindTimeout}
 	}
-	return &Error{Class: "the connection to the system broke"}
+	return &Error{Class: "the connection to the system broke", Kind: KindUnreachable}
 }
 
 // words are what a system says of an error, short: the texts of a document, else its first words.

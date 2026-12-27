@@ -380,7 +380,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		if err != nil {
 			return err
 		}
-		trials := &trial.Runner{Drafts: eng, Live: live.Snapshot, Formats: pub.Formats, Calls: trialCalls, Timeout: trialTimeout, Mask: masker.String,
+		trials := &trial.Runner{Drafts: eng, Systems: guard, Live: live.Snapshot, Formats: pub.Formats, Calls: trialCalls, Timeout: trialTimeout, Mask: masker.String,
 			Pool: pool, CanaryFails: canaryFails, CanaryEvery: canaryEvery, CanaryTimeout: canaryTimeout, Log: log}
 		if scriptSvc != nil {
 			trials.Scripts = scriptSvc
