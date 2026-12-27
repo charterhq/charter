@@ -3,7 +3,7 @@
 - `message.text` – the new message from the person.
 - `history` – earlier messages of this conversation. There may be several conversations; their shared memory is the object state.
 - `object.state` – the brief and the design as they are now, `object.missing` – required fields that are still empty.
-- `message.files`, `history[].files` – files the person attached to a message; the content of attached ones (`attached: true`) comes with the message, the rest are known by name only.
+- `message.files`, `history[].files` – files the person attached to a message; the content of attached ones (`attached: true`) comes with the message, of a long one (`truncated: true`) its beginning and end; the rest you open with `charter.read_attachment` when you have it.
 - `object.attached` – the texts the person sent in any conversation about this object, by `id`; a file keeps its place here when its message is long gone.
 - `object.links` – the texts read by the addresses people gave in this draft, by `url`, with the version and the date; `charter.read_link` with the same address gives the kept copy.
 - `message.quote`, `history[].quote` – an answer of the published agent the person shows you: what it was asked, what it answered and which functions it called. The person may have taken parts of it away.
