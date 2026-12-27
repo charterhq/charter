@@ -8,7 +8,6 @@ CREATE TABLE IF NOT EXISTS waitlist (
   confirmed_at INTEGER,
   answer       TEXT                  -- what the person wants to hand to an agent
 );
-CREATE INDEX IF NOT EXISTS waitlist_sent ON waitlist (sent_at);
 
 -- The people who wait in Telegram (functions/api/telegram.ts).
 CREATE TABLE IF NOT EXISTS telegram (
@@ -24,3 +23,9 @@ CREATE TABLE IF NOT EXISTS tries (
   at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS tries_mark ON tries (mark);
+
+-- Every letter of the last day, for the cap of letters a day.
+CREATE TABLE IF NOT EXISTS letters (
+  id INTEGER PRIMARY KEY,
+  at INTEGER NOT NULL
+);

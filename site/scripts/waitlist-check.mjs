@@ -178,10 +178,22 @@ try {
   assert.match(sql('SELECT DISTINCT mark FROM tries'), /^[0-9a-f]{64}$/)
   sql('DELETE FROM tries')
   n = letters.length
-  // the cap of letters a day
-  sql(`WITH RECURSIVE c(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM c WHERE i<90) INSERT INTO waitlist SELECT 'c'||i, 'c'||i, 'hero', ${Date.now()}, ${Date.now()}, NULL, NULL FROM c`)
-  assert.equal((await call('POST', { email: 'over@example.com' })).status, 429)
-  assert.equal(letters.length, n)
+  // the cap counts letters: a refused one is not among them, a second one to the same address is
+  const count = () => Number(sql('SELECT count(*) FROM letters'))
+  assert.equal(count(), letters.length)
+  sql("UPDATE waitlist SET sent_at = 0 WHERE email = 'late@example.com'")
+  assert.equal((await call('POST', { email: 'late@example.com' })).status, 200)
+  assert.equal(count(), n + 1)
+  sql(`WITH RECURSIVE c(i) AS (SELECT ${count()} UNION ALL SELECT i+1 FROM c WHERE i<88) INSERT INTO letters (at) SELECT ${Date.now()} FROM c`)
+  assert.equal(count(), 89)
+  const last = await Promise.all(['x', 'y', 'z'].map((x) => call('POST', { email: `${x}@example.com` })))
+  assert.deepEqual(last.map((r) => r.status).sort(), [200, 429, 429])
+  assert.equal(letters.length, n + 2)
+  // a day later there is room again
+  sql(`UPDATE letters SET at = at - 86400001`)
+  sql('UPDATE waitlist SET sent_at = 0')
+  assert.equal((await call('POST', { email: 'x@example.com' })).status, 200)
+  assert.equal(count(), 1)
   console.log(`ok, shots: ${out}`)
 } catch (e) {
   console.error(log.slice(-3000))

@@ -93,8 +93,6 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
   if (tries && tries.n > TRIES_A_DAY) return reply(429, 'limit')
 
   await env.DB.prepare('DELETE FROM waitlist WHERE confirmed_at IS NULL AND created_at < ?').bind(now - UNCONFIRMED).run()
-  const sent = await env.DB.prepare('SELECT count(*) AS n FROM waitlist WHERE sent_at > ?').bind(now - DAY).first<{ n: number }>()
-  if (sent && sent.n >= LETTERS_A_DAY) return reply(429, 'busy')
 
   // one statement takes the right to send, so two quick clicks send one letter
   const row = await env.DB.prepare(
@@ -105,8 +103,21 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
     .first<{ token: string }>()
   if (!row) return reply(200)
 
+  // the person may try again at once
+  const again = () => env.DB!.prepare('UPDATE waitlist SET sent_at = 0 WHERE email = ?').bind(email).run()
+
+  // the letter takes its place under the cap before it goes out, in one statement
+  await env.DB.prepare('DELETE FROM letters WHERE at < ?').bind(now - DAY).run()
+  const place = await env.DB.prepare('INSERT INTO letters (at) SELECT ?1 WHERE (SELECT count(*) FROM letters) < ?2 RETURNING id')
+    .bind(now, LETTERS_A_DAY)
+    .first<{ id: number }>()
+  if (!place) {
+    await again()
+    return reply(429, 'busy')
+  }
+
   const { subject, text, html } = letter(new URL(request.url).origin, row.token)
-  const ok = await fetch(env.RESEND_URL ?? 'https://api.resend.com/emails', {
+  const result = await fetch(env.RESEND_URL ?? 'https://api.resend.com/emails', {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({ from: env.WAITLIST_FROM, to: [email], subject, text, html }),
@@ -114,13 +125,14 @@ export async function onRequestPost({ request, env }: Context): Promise<Response
   }).then(
     async (r) => {
       if (!r.ok) console.error('waitlist: the letter was refused', r.status, (await r.json().catch(() => ({})) as { name?: string }).name)
-      return r.ok
+      return r.ok ? 'sent' : 'refused'
     },
-    (e) => (console.error('waitlist: the letter did not go out', e.name), false),
+    (e) => (console.error('waitlist: the letter did not go out', e.name), 'unknown'),
   )
-  if (ok) return reply(200)
-  // the person may try again at once
-  await env.DB.prepare('UPDATE waitlist SET sent_at = 0 WHERE email = ?').bind(email).run()
+  if (result === 'sent') return reply(200)
+  // a refused letter gives its place back; one without an answer may have gone out and keeps it
+  if (result === 'refused') await env.DB.prepare('DELETE FROM letters WHERE id = ?').bind(place.id).run()
+  await again()
   return reply(502, 'letter')
 }
 
