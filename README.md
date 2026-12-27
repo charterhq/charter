@@ -19,7 +19,6 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/charterhq/charter/releases/latest"><img src="https://img.shields.io/github/v/release/charterhq/charter" alt="Latest release"></a>
   <a href="https://github.com/charterhq/charter/actions/workflows/ci.yml"><img src="https://github.com/charterhq/charter/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI"></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-blue" alt="License: AGPL-3.0"></a>
 </p>
