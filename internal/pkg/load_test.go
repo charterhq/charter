@@ -179,6 +179,17 @@ func TestProblems(t *testing.T) {
 		{"after a later step", func(m fstest.MapFS) {
 			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none, after: [b]}, {id: b, title: B, function: tracker.y, input: queue, confirm: none}")
 		}, `action a: after names "b", which is not a step before it`},
+		{"a value of a later step", func(m fstest.MapFS) {
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none, from: {issue_key: b.key}}, {id: b, title: B, function: tracker.y, input: queue, confirm: none}")
+		}, `action a: from.issue_key takes "b.key", and "b" is not a step before it`},
+		{"a value in a condition", func(m fstest.MapFS) {
+			m["scenarios/classify/note.tmpl"] = &fstest.MapFile{Data: []byte("{{ if .steps.a.answer.key }}x{{ end }}")}
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: b, title: B, function: tracker.y, input: queue, confirm: none, render: [{field: body, template: note.tmpl}]}")
+		}, "action b: render body: .steps.a.answer.key is not known yet"},
+		{"a template takes a value of itself", func(m fstest.MapFS) {
+			m["scenarios/classify/note.tmpl"] = &fstest.MapFile{Data: []byte("{{ .steps.b.answer.key }}")}
+			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: b, title: B, function: tracker.y, input: queue, confirm: none, render: [{field: body, template: note.tmpl}]}")
+		}, "action b: a template takes .steps.b, which is not a step before it"},
 		{"two steps with the whole output", func(m fstest.MapFS) {
 			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: b, title: B, function: tracker.y, confirm: none}")
 		}, "action b needs input"},

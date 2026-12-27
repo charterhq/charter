@@ -34,7 +34,7 @@ func (e *Engine) actionArgs(r runRow) (json.RawMessage, bool, error) {
 		}
 		args = v
 	}
-	if len(r.Scn.ActionRender) == 0 {
+	if len(r.Scn.ActionRender) == 0 && (r.Step == nil || len(r.Step.From) == 0) {
 		return args, true, nil
 	}
 	var fields map[string]json.RawMessage
@@ -46,13 +46,21 @@ func (e *Engine) actionArgs(r runRow) (json.RawMessage, bool, error) {
 		names = append(names, f)
 	}
 	sort.Strings(names)
+	rr := e.renderRun(r, "")
+	rr.Steps = r.marksFor()
 	for _, f := range names {
-		text, err := render.Output(r.Scn.ActionRender[f], e.renderRun(r, ""), r.Input, r.Output)
+		text, err := render.Output(r.Scn.ActionRender[f], rr, r.Input, r.Output)
 		if err != nil {
 			return nil, false, fmt.Errorf("action_render %s: %w", f, err)
 		}
 		v, _ := json.Marshal(text)
 		fields[f] = v
+	}
+	if r.Step != nil {
+		for arg, ref := range r.Step.From { // whatever the model wrote there, it is not its to say
+			step, field, _ := strings.Cut(ref, ".")
+			fields[arg], _ = json.Marshal(valueMark(r.ID, step, field))
+		}
 	}
 	b, err := json.Marshal(fields)
 	return b, true, err
@@ -99,7 +107,7 @@ func (e *Engine) stepDraft(ctx context.Context, r runRow) (draftRow, bool, error
 func (e *Engine) draftBy(ctx context.Context, where string, id uuid.UUID) (draftRow, bool, error) {
 	var d draftRow
 	err := e.pool.QueryRow(ctx, `
-		SELECT d.id, d.action, d.result, d.approved_by, d.approved_kind, d.approved_account, d.approved_platform,
+		SELECT d.id, coalesce(d.sent, d.action), d.result, d.approved_by, d.approved_kind, d.approved_account, d.approved_platform,
 		       EXISTS (SELECT 1 FROM waits w WHERE w.draft_id = d.id), d.called_at,
 		       d.access_id::text, coalesce(d.bound, '{}'), d.fingerprint
 		FROM drafts d WHERE `+where, id).

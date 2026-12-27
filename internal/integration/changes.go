@@ -27,7 +27,9 @@ type Change struct {
 	// Target is what is changed, by the arguments the installation named; Origin where the key of the event
 	// with the same value came from.
 	Target string `json:"target,omitempty"`
-	Origin string `json:"origin,omitempty"`
+	// TargetFrom is "step.field" of a target that is not there yet: a change before this one creates it.
+	TargetFrom string `json:"target_from,omitempty"`
+	Origin     string `json:"origin,omitempty"`
 	// Recipient is who gets the message: the value of the argument and its name, when the owner named it.
 	Recipient      string `json:"recipient,omitempty"`
 	RecipientTitle string `json:"recipient_title,omitempty"`
@@ -37,10 +39,11 @@ type Change struct {
 }
 
 // SameAs says whether the change is the one people approved: the same key and address, the function they saw,
-// the same recipient. The mode may differ.
+// the same recipient. The mode may differ. A target that was to come has come since: whether from the change people saw, the
+// run checks when it puts it in.
 func (c Change) SameAs(o Change) bool {
 	return c.Access == o.Access && c.System == o.System && c.Function == o.Function && c.KeyRev == o.KeyRev && c.Address == o.Address &&
-		c.Digest == o.Digest && c.Target == o.Target && c.Recipient == o.Recipient
+		c.Digest == o.Digest && (c.Target == o.Target || o.Target == "" && o.TargetFrom != "") && c.Recipient == o.Recipient
 }
 
 // TargetOf is what the arguments change: the values of the target of the function joined with a slash, as the key

@@ -10,7 +10,6 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
-	"github.com/charterhq/charter/internal/schema"
 )
 
 // Why a change of a system waits for a person.
@@ -37,6 +36,9 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 	ref, fn := integration.SplitTool(tool)
 	snap := g.snapshotOf(s)
 	if !snap.BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
+		if len(s.Later) > 0 {
+			return nil, &SystemError{Tool: tool, Reason: "arguments", Text: tool + " does not go by a connection of the owner: it takes no value of a step before it"}
+		}
 		return nil, nil
 	}
 	sys, c, err := g.decideSystem(ctx, snap, s, tool)
@@ -53,14 +55,18 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 	if err != nil {
 		return nil, fmt.Errorf("%w: the agreement cannot be read now", driver.ErrNotSent)
 	}
-	if problems := schema.Check(defs[fn].InputSchema, args); len(problems) > 0 {
+	args, problems, refused, targetFrom := g.checkLater(ctx, snap, s, sys, fn, defs[fn].InputSchema, args)
+	if refused != "" {
+		return nil, deny("arguments", refused)
+	}
+	if len(problems) > 0 {
 		return nil, deny("arguments", "the arguments are not those of "+tool+": "+strings.Join(problems, "; "))
 	}
 	if x := f.ClosedArg(args); x != "" {
 		return nil, deny("arguments", "the argument "+x+" of "+tool+" is closed in this installation")
 	}
 	n := &ActionNeed{Change: integration.Change{Access: c.ID, System: ref, Function: fn, Title: sys.Title, FunctionTitle: f.Title, ActsAs: c.ActsAs,
-		KeyRev: c.KeyRev, Address: c.Address, Digest: a.Digest, Mode: a.Mode, Target: f.TargetOf(args), Recipient: f.RecipientOf(args),
+		KeyRev: c.KeyRev, Address: c.Address, Digest: a.Digest, Mode: a.Mode, Target: f.TargetOf(args), TargetFrom: targetFrom, Recipient: f.RecipientOf(args),
 		Unchecked: f.Expect == "" && f.Request == nil}}
 	if f.Recipient != nil {
 		switch {

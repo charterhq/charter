@@ -7,6 +7,8 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/internal/driver"
 )
 
 // changeRow is a step of the plan of a run as it is stored: what the rules see of it and what the change is.
@@ -21,6 +23,9 @@ type changeRow struct {
 	Bound  any
 	// Shown are the names of values people would see as numbers, by argument.
 	Shown map[string]string
+	// Refs are the values Action lacks yet; filled: some were put in since the row was read.
+	Refs   []driver.LaterValue
+	filled bool
 	// Called: it was marked as sent.
 	Called bool
 	// stored is where the row says the step is; what was read out of it is in State.
@@ -63,10 +68,10 @@ func writePlan(ctx context.Context, tx pgx.Tx, runID uuid.UUID, initiator string
 			action = json.RawMessage(`null`) // left out: there is nothing to do it with
 		}
 		tag, err := tx.Exec(ctx, `
-			INSERT INTO drafts (id, run_id, step, idx, function, action, fingerprint, initiator, confirm, important, needs, state, reason, detail, access_id, bound)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16)
+			INSERT INTO drafts (id, run_id, step, idx, function, action, fingerprint, initiator, confirm, important, needs, state, reason, detail, access_id, bound, refs)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
 			ON CONFLICT DO NOTHING`, changeID(runID, r.ID), runID, r.ID, i, r.Function, []byte(action), r.Fingerprint, initiator, confirm, r.Important,
-			needs, string(r.State), r.Reason, r.Detail, r.Access, r.Bound)
+			needs, string(r.State), r.Reason, r.Detail, r.Access, r.Bound, refsJSON(r.Refs))
 		if err != nil {
 			return fmt.Errorf("step %s: %w", r.ID, err)
 		}
@@ -101,9 +106,9 @@ func stepsEnded(ctx context.Context, tx pgx.Tx, steps []uuid.UUID) error {
 // read from what it did. Of a list of several it could do nothing, so its row there says nothing.
 func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, past bool) ([]changeRow, error) {
 	rows, err := q.Query(ctx, `
-		SELECT id, coalesce(step, ''), coalesce(function, ''), action, fingerprint, coalesce(confirm, ''), coalesce(important, false),
+		SELECT id, coalesce(step, ''), coalesce(function, ''), coalesce(sent, action), fingerprint, coalesce(confirm, ''), coalesce(important, false),
 		       coalesce(needs, 'null'::jsonb), coalesce(state, ''), coalesce(reason, ''), coalesce(detail, ''), approved_kind, access_id::text, bound,
-		       called_at IS NOT NULL, result IS NOT NULL, shown
+		       called_at IS NOT NULL, result IS NOT NULL, shown, CASE WHEN sent IS NULL THEN refs END
 		FROM drafts WHERE run_id = $1 ORDER BY step IS NULL DESC, idx, created_at DESC`, runID)
 	if err != nil {
 		return nil, err
@@ -116,7 +121,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 		var needs, bound []byte
 		var answered bool
 		if err := rows.Scan(&r.Draft, &r.ID, &r.Function, &r.Action, &r.Fingerprint, &confirm, &r.Important, &needs, &state, &r.Reason, &r.Detail,
-			&kind, &r.Access, &bound, &r.Called, &answered, &r.Shown); err != nil {
+			&kind, &r.Access, &bound, &r.Called, &answered, &r.Shown, &r.Refs); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal(needs, &r.Needs); err != nil {

@@ -41,12 +41,40 @@ spec:
 | `confirm` | `person`: a person agrees first. `none`: it goes by itself |
 | `important` | `true`: when it is not done, nothing after it is done |
 | `after` | earlier steps this one makes no sense without |
+| `from` | arguments taken from the answer of an earlier step: `{issue_key: create.key}` |
 | `render` | fields of the arguments drawn by a template: `[{field: body, template: body.tmpl}]` |
 | `outcome` | the [result](/run-results/) of the run once the step is done. Of several steps the last one done sets it |
 
 `approval` says how people are asked: `timeout`, and `distinct_approver: true` when the one who started the run may not agree to it.
 
 The rights of the agent stay the limit: see [Rights of an agent](/agent-rights/). A change with the key of the owner may ask the owner even when the step has `confirm: none`.
+
+## Use a value of an earlier step
+
+A step can take what an earlier one got: create an issue, then label it and write its number to a channel.
+
+```yaml
+actions:
+  - {id: create, title: Create the issue, function: tracker.create_issue, input: issue, confirm: person}
+  - {id: label, title: Set the label, function: tracker.add_label, input: label, confirm: person, from: {issue_key: create.key}}
+  - {id: tell, title: Write to the channel, function: chat.send, input: message, confirm: none, render: [{field: text, template: note.tmpl}]}
+```
+
+`from` gives a whole argument. For a piece of a text use the template of `render`, here `note.tmpl`:
+
+```
+We have {{ .steps.create.answer.key }}: {{ .output.issue.summary }}
+```
+
+Charter takes the value from the answer of the system. The model does not write it.
+
+- The integrations file names the values in [`answer`](/integrations-file/#functions-of-a-system), a [system of the package](/package-systems/) in its own `answer`. Both steps go with the key of the owner.
+- A step that takes a value needs the earlier step: `after` is not necessary. When the earlier step is not done, or its answer has no fit value, the step is not made.
+- The question says which values come later, and after which step. A value that is there already is shown.
+- Who gets a message never comes from an answer. What a step changes comes only from `creates` of the same system.
+- In a template `.steps` stands alone, without a condition or a function.
+
+The publication answers `core_too_old` while a core of 0.40 or earlier is at work.
 
 ## When people are asked
 
@@ -73,7 +101,7 @@ In a chat each step has a button that turns it off and on. More than six steps a
 | the answer was lost | the step is not repeated: it may have been done. The run asks people to look |
 | the change did not leave | it is tried again, then the others go on |
 | an `important` step is not done | the steps after it are not made |
-| a step named in `after` is not done | this one is not made |
+| a step this one needs is not done, or has no value for it | this one is not made |
 
 The journal has an event `run.action` for each step that ended. A run that made some of its changes ends with the status `partial`, and its answer lists what is missing.
 
@@ -90,6 +118,6 @@ Without a word from you the answer names what was not done. To say it yourself, 
 {{ with .steps.comment }}{{ if eq .state "done" }}Comment: {{ .result.url }}{{ end }}{{ end }}
 ```
 
-`.steps.<id>` has `title`, `state`, `reason`, `input` and `result`. After a question the block `done` or `rejected` of the template is used, when there is one.
+`.steps.<id>` has `title`, `state`, `reason`, `input`, `result` (the whole answer of the system) and `answer` (the values named for the function). After a question the block `done` or `rejected` of the template is used, when there is one.
 
 A scenario with one step also has `.action`, with `input`, `result`, `state` and `by`.

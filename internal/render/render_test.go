@@ -2,6 +2,7 @@ package render
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/quote"
@@ -99,5 +100,34 @@ func TestChecksQuote(t *testing.T) {
 	}
 	if _, err := Checks(`{{ quote "x" 5 }}`, Run{}, nil, out, sources); err == nil {
 		t.Fatal("a source that is not a source must fail the template")
+	}
+}
+
+// A value of a step before stands alone in a template: anything decided by it would be decided by its mark.
+func TestStepValues(t *testing.T) {
+	for text, want := range map[string]string{
+		"plain {{ .output.x }}": "",
+		"{{ .steps.create.answer.key }} and {{ $.steps.create.answer.key }} {{- .steps.create.answer.url }}": "create.key create.url",
+		"{{ if .output.x }}{{ .steps.a.answer.b }}{{ else }}{{ .steps.a.answer.c }}{{ end }}":                "a.b a.c",
+		// a list of the output has a field of that name
+		"{{ range .output.items }}{{ .steps }}{{ $.steps.a.answer.b }}{{ end }}": "a.b",
+		"{{ if .steps.a.answer.b }}x{{ end }}":                                   "error",
+		"{{ .steps.a.answer.b | printf \"%s\" }}":                                "error",
+		"{{ clip 5 .steps.a.answer.b }}":                                         "error",
+		"{{ $x := .steps.a.answer.b }}{{ $x }}":                                  "error",
+		"{{ with .steps.a }}{{ .answer.b }}{{ end }}":                            "error",
+		"{{ .steps.a.result.key }}":                                              "error",
+		"{{ .steps.a.answer }}":                                                  "error",
+		"{{ (index .steps \"a\").answer.b }}":                                    "error",
+		"{{ define \"x\" }}{{ if .steps.a.answer.b }}{{ end }}{{ end }}":         "error",
+	} {
+		got, err := StepValues(text)
+		var out []string
+		for _, v := range got {
+			out = append(out, v.Step+"."+v.Field)
+		}
+		if s := strings.Join(out, " "); (err != nil) != (want == "error") || err == nil && s != want {
+			t.Errorf("%s: %q %v, want %q", text, s, err, want)
+		}
 	}
 }

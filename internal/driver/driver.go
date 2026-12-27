@@ -362,6 +362,8 @@ type ToolScope struct {
 	// Target is the key of the object of the event the run started by, TargetSource where that key came from
 	// (tools.ActionNeed); "" – the caller named it or there is no event.
 	Target, TargetSource string
+	// Later are the values an action takes from the answers of the changes before it and does not have yet.
+	Later []LaterValue
 	// BeforeSend is the last word before a change of a system by a connection leaves: it checks the rights of
 	// now and marks the call in one transaction. A change without it is refused.
 	BeforeSend func(ctx context.Context, change json.RawMessage) error
@@ -544,10 +546,25 @@ const (
 	StepDone    = "done"
 )
 
+// LaterValue is a value a change takes from the answer of a change before it.
+type LaterValue struct {
+	// Mark stands in the arguments in place of the value until it is known.
+	Mark string `json:"mark"`
+	// Arg is the argument it is in; Whole – it is the argument, not a piece of its text.
+	Arg   string `json:"arg"`
+	Whole bool   `json:"whole,omitempty"`
+	// Step and Field say where it comes from, Function made that answer.
+	Step     string `json:"step"`
+	Field    string `json:"field"`
+	Function string `json:"function"`
+}
+
 // ApprovalStep is a change a question is about.
 type ApprovalStep struct {
 	ID, Title string
 	Args      json.RawMessage
+	// Later are words for the marks in Args that stand for values a step before it gives: a mark never goes to people.
+	Later map[string]string
 	// Shown are the names of values of Args that say nothing by themselves, by argument: a channel shows both.
 	Shown map[string]string
 	// State is waiting, done or how else the step ended; Why says in words why it is not done or will not be.

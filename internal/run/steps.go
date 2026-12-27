@@ -58,6 +58,9 @@ func (shipArgs) Kind() string { return "charter_journal_ship" }
 
 // runRow is a run with its scenario, as a step sees it.
 type runRow struct {
+	// Step is the step the run is narrowed to (only), Later the values its arguments lack yet.
+	Step  *ActionStep
+	Later []driver.LaterValue
 	// TakesKeys: people are asked for keys in conversations with the agent (keys.go).
 	TakesKeys bool
 	ID        uuid.UUID
@@ -1542,6 +1545,7 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 		Attempt: r.StageAttempt, Agent: r.Agent, Scenario: r.Scenario, Via: via, Shadow: r.Env.Shadow, Initiator: r.Env.Initiator.ID,
 		Version: r.Version, Functions: r.Scn.Functions, Systems: r.Systems, Org: r.Org, Owner: r.Owner, OwnerAdmin: r.OwnerAdmin}
 	if via == driver.ViaAction {
+		s.Later = r.Later
 		s.Declared, s.ApprovalRequested = []string{r.Scn.Action}, r.Scn.Approval != nil
 		if r.Env.KeySource != "" && r.Env.Trigger.Type == "event" && r.Env.Conversation == nil {
 			s.Target, s.TargetSource = r.Env.Object.Key, r.Env.KeySource

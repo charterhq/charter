@@ -180,9 +180,16 @@
               "confirm": {"enum": ["none", "person"], "description": "person: a person agrees before it goes, and before everything after it"},
               "important": {"type": "boolean", "description": "not done, it keeps back every step after it"},
               "after": {"type": "array", "uniqueItems": true, "items": {"type": "string"}, "description": "steps before it without which it makes no sense"},
+              "from": {
+                "type": "object",
+                "minProperties": 1,
+                "description": "arguments Charter takes from the answer of a step before it, by argument: {issue_key: create.key}. The step does not go without them. The field is of answer of that function in the integrations file or in the system of the package",
+                "propertyNames": {"minLength": 1},
+                "additionalProperties": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}\\.[A-Za-z0-9_-]+$"}
+              },
               "render": {
                 "type": "array",
-                "description": "Fields of the arguments a template draws from the result, as strings.",
+                "description": "Fields of the arguments a template draws from the result, as strings. {{ .steps.<id>.answer.<field> }} there is a value of the answer of a step before it.",
                 "items": {
                   "type": "object",
                   "additionalProperties": false,

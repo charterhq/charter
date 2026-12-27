@@ -33,6 +33,7 @@ const (
 // Why a step is in a state that has several.
 const (
 	WhyCondition = "condition" // skipped: the model left the step out, or one it needs was left out
+	WhyValue     = "value"     // skipped: the answer of a step before it has no value for it
 	WhyNeeds     = "needs"     // skipped, declined: a step it needs is not done, is unticked
 	WhyImportant = "important" // declined, not_run: an important step before it
 	WhyPerson    = "person"    // declined: unticked by hand

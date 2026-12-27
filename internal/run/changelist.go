@@ -61,7 +61,7 @@ func (r runRow) only(a ActionStep, draft uuid.UUID) runRow {
 			r.Scn.Approval = &Approval{}
 		}
 	}
-	r.Draft = draft
+	r.Draft, r.Step = draft, &a
 	return r
 }
 
@@ -93,6 +93,8 @@ func (e *Engine) planStep(ctx context.Context, r runRow, c *changeRow) error {
 		return nil
 	}
 	c.Action = e.mask.In(ctx).JSON(args)
+	c.Refs = r.laterIn(args)
+	r.Later = c.Refs
 	if c.Fingerprint, err = Fingerprint(args); err != nil {
 		return refuse(err.Error())
 	}
@@ -117,6 +119,9 @@ func (e *Engine) planStep(ctx context.Context, r runRow, c *changeRow) error {
 	}
 	if stop {
 		return refuse(out.errText)
+	}
+	if need == nil && len(c.Refs) > 0 {
+		return refuse(c.Function + " does not go by a connection of the owner: it takes no value of a step before it")
 	}
 	if need != nil {
 		c.Access, c.Bound = need.access(), json.RawMessage(need.bound())
@@ -261,6 +266,9 @@ func (s PlanStep) words(scn Scenario) string {
 		}
 		return "left out by a person"
 	case StepSkipped:
+		if s.Reason == WhyValue {
+			return about("not done: the answer of %q has no value for it")
+		}
 		if s.Reason == WhyNeeds {
 			return about("not done, for %q is not")
 		}
@@ -295,6 +303,20 @@ func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outc
 	move, i := Next(now, false)
 	if move != MoveSend {
 		return e.goOnList(r, rows, planOf(rows), nil), nil
+	}
+	if len(rows[i].Refs) > 0 {
+		args, _, lost, err := e.fillStep(ctx, r, rows, i)
+		if err != nil {
+			return outcome{}, err
+		}
+		if lost != nil {
+			now[i].State, now[i].Reason, now[i].Detail = StepSkipped, WhyValue, lost.Step
+			return e.goOnList(r, rows, now, nil), nil
+		}
+		// what people agreed to stays beside what goes; the same values come out on every attempt
+		if _, err := e.pool.Exec(ctx, `UPDATE drafts SET sent = $2 WHERE id = $1 AND called_at IS NULL`, rows[i].Draft, []byte(args)); err != nil {
+			return outcome{}, err
+		}
 	}
 	var out outcome
 	if sent := countCalled(rows); sent >= e.maxChanges {
@@ -402,6 +424,12 @@ func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
 			}
 			return e.goOnList(r, rows, now, nil), nil
 		}
+		if err := e.fillAsked(ctx, r, rows, now); err != nil {
+			return outcome{}, err
+		}
+		if move, _ := Next(now, false); move != MoveWait {
+			return e.goOnList(r, rows, now, nil), nil // a value came unfit, and nothing is left to ask about
+		}
 		e.readNames(ctx, r, rows, now)
 		if wait, draft, fp, deadline, err = e.openQuestion(ctx, r, rows, now); err != nil {
 			return outcome{}, err
@@ -507,6 +535,9 @@ func (e *Engine) openQuestion(ctx context.Context, r runRow, rows []changeRow, n
 			wait, r.ID, draft, deadline, set.OnTimeout, fp); err != nil {
 			return err
 		}
+		if err := keepFilled(ctx, tx, rows); err != nil {
+			return err
+		}
 		for _, c := range rest {
 			if c.Shown == nil {
 				continue
@@ -567,6 +598,8 @@ type StepView struct {
 	Title    string          `json:"title"`
 	Function string          `json:"function"`
 	Args     json.RawMessage `json:"args"`
+	// Later are the values Args lack yet: a mark stands in their place.
+	Later []driver.LaterValue `json:"later,omitempty"`
 	// Shown are the names of values that say nothing by themselves, by argument.
 	Shown     map[string]string `json:"shown,omitempty"`
 	Important bool              `json:"important"`
@@ -586,7 +619,7 @@ func stepViews(scn Scenario, rows []changeRow, now []PlanStep) []StepView {
 		if len(args) == 0 {
 			args = json.RawMessage(`null`)
 		}
-		out[i] = StepView{ID: s.ID, Title: scn.step(s.ID).name(), Function: c.Function, Args: args, Shown: c.Shown, Important: s.Important, Needs: s.Needs,
+		out[i] = StepView{ID: s.ID, Title: scn.step(s.ID).name(), Function: c.Function, Args: args, Later: c.Refs, Shown: c.Shown, Important: s.Important, Needs: s.Needs,
 			State: s.State, Reason: s.Reason, Detail: s.Detail, Change: c.Bound}
 	}
 	return out
@@ -594,7 +627,7 @@ func stepViews(scn Scenario, rows []changeRow, now []PlanStep) []StepView {
 
 // restAction is the question as a channel shows it: every waiting step with exactly what it would send.
 func (e *Engine) restAction(ctx context.Context, scn Scenario, wait uuid.UUID) (json.RawMessage, error) {
-	rows, err := e.pool.Query(ctx, `SELECT step, function, action FROM drafts WHERE wait_id = $1 AND state = 'waiting' ORDER BY idx`, wait)
+	rows, err := e.pool.Query(ctx, `SELECT step, function, action, refs FROM drafts WHERE wait_id = $1 AND state = 'waiting' ORDER BY idx`, wait)
 	if err != nil {
 		return nil, err
 	}
@@ -604,7 +637,9 @@ func (e *Engine) restAction(ctx context.Context, scn Scenario, wait uuid.UUID) (
 		Args     json.RawMessage `json:"args"`
 	}
 	parts, err := pgx.CollectRows(rows, func(row pgx.CollectableRow) (p part, err error) {
-		err = row.Scan(&p.Title, &p.Function, &p.Args)
+		var refs []driver.LaterValue
+		err = row.Scan(&p.Title, &p.Function, &p.Args, &refs)
+		p.Args = markWords(scn, p.Args, refs)
 		p.Title = scn.step(p.Title).name()
 		return p, err
 	})
@@ -691,7 +726,7 @@ func (e *Engine) askedSteps(ctx context.Context, r runRow) ([]driver.ApprovalSte
 func approvalSteps(scn Scenario, views []StepView) []driver.ApprovalStep {
 	out := make([]driver.ApprovalStep, len(views))
 	for i, v := range views {
-		out[i] = driver.ApprovalStep{ID: v.ID, Title: v.Title, Args: v.Args, Shown: v.Shown, State: string(v.State), Important: v.Important}
+		out[i] = driver.ApprovalStep{ID: v.ID, Title: v.Title, Args: v.Args, Later: laterText(scn, v.Later), Shown: v.Shown, State: string(v.State), Important: v.Important}
 		if v.State != StepWaiting && v.State != StepDone {
 			out[i].Why = PlanStep{ID: v.ID, State: v.State, Reason: v.Reason, Detail: v.Detail}.words(scn)
 		}
@@ -979,7 +1014,7 @@ func (e *Engine) tailPart(ctx context.Context, r runRow, text string) (p Part, o
 
 // stepsData is what a template sees as .steps.
 func (e *Engine) stepsData(ctx context.Context, r runRow, now []PlanStep) (map[string]any, error) {
-	rows, err := e.pool.Query(ctx, `SELECT step, action, result FROM drafts WHERE run_id = $1 AND step IS NOT NULL`, r.ID)
+	rows, err := e.pool.Query(ctx, `SELECT step, coalesce(function, ''), coalesce(sent, action), result FROM drafts WHERE run_id = $1 AND step IS NOT NULL`, r.ID)
 	if err != nil {
 		return nil, err
 	}
@@ -987,15 +1022,19 @@ func (e *Engine) stepsData(ctx context.Context, r runRow, now []PlanStep) (map[s
 	for _, s := range now {
 		out[s.ID] = map[string]any{"title": r.Scn.step(s.ID).name(), "state": string(s.State), "reason": s.Reason}
 	}
-	var id string
+	var id, function string
 	var action, result []byte
-	_, err = pgx.ForEachRow(rows, []any{&id, &action, &result}, func() error {
+	values, _ := e.drv.Tools.(valueTools)
+	_, err = pgx.ForEachRow(rows, []any{&id, &function, &action, &result}, func() error {
 		if step, ok := out[id].(map[string]any); ok {
 			for k, raw := range map[string][]byte{"input": action, "result": result} {
 				var v any
 				if raw != nil && json.Unmarshal(raw, &v) == nil {
 					step[k] = v
 				}
+			}
+			if values != nil && result != nil {
+				step["answer"] = values.AnswerValues(ctx, e.toolScope(r, driver.ViaAction), function, result)
 			}
 		}
 		return nil
@@ -1009,7 +1048,7 @@ func scnWords(scn Scenario, s PlanStep) string {
 
 // listParts are the changes of a run as calls in its answer in a talk.
 func (e *Engine) listParts(ctx context.Context, r runRow) ([]Part, error) {
-	rows, err := e.pool.Query(ctx, `SELECT id::text, function, action, coalesce(result, 'null'::jsonb) FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL ORDER BY idx`, r.ID)
+	rows, err := e.pool.Query(ctx, `SELECT id::text, function, coalesce(sent, action), coalesce(result, 'null'::jsonb) FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL ORDER BY idx`, r.ID)
 	if err != nil {
 		return nil, err
 	}

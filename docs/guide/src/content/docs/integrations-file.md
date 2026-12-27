@@ -68,6 +68,8 @@ In a rollout, `agentd integrations apply <file> --only-if-empty` writes the file
 | `expect` | for a change: the path of the answer that says it is done |
 | `undo`, `target` | the change can be put back, and which argument says what it changes |
 | `recipient` | who a message goes to |
+| `answer` | for a change: values of its answer the [next changes](/actions/#use-a-value-of-an-earlier-step) may take, `{key: {path: "$.issue.key"}}`. Each is one string or number. The model still sees the whole answer |
+| `creates` | the field of `answer` with the id of what the change makes. A later change of the same system may work on that thing |
 | `show` | for a change: how to read the name of a value people would see as a number |
 | `allowed: false`, `reason` | the function is closed, and why |
 | `closed_args` | arguments no call may have; the model does not see them. Only with `mcp` |

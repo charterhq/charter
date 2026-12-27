@@ -119,6 +119,8 @@ type FileSystemFunction struct {
 	InputSchema map[string]any         `yaml:"input_schema"`
 	Request     *SystemRequest         `yaml:"request"`
 	Answer      map[string]AnswerField `yaml:"answer"`
+	// Creates is the field of Answer with the id of what a change makes.
+	Creates string `yaml:"creates"`
 }
 
 // FileRecipient is the argument that says who gets a message, and how the core reads its name.
@@ -267,6 +269,9 @@ type SystemFunction struct {
 	Schema      json.RawMessage        `json:"schema,omitempty"`
 	Request     *SystemRequest         `json:"request,omitempty"`
 	Answer      map[string]AnswerField `json:"answer,omitempty"`
+	// Creates is the field of Answer with the id of what the change makes: a change after it may be of that thing. For a
+	// function of a server Answer only names values for the changes after it, the model sees the whole answer.
+	Creates string `json:"creates,omitempty"`
 	// Listed: only the server names the function; Words are its first words of it and ListedDigest what it showed
 	// last. None of them is of the file.
 	Listed       bool   `json:"-"`
@@ -529,9 +534,31 @@ func validateSystems(f *File, d *Desired, maxCall time.Duration, add func(string
 						add(p+".functions."+n+".closed_args", "name arguments the function does without: not %q", a)
 					}
 				}
-				if fn.Request != nil || fn.InputSchema != nil || fn.Answer != nil {
-					add(p+".functions."+n, "request, input_schema and answer are of a system without mcp")
+				if fn.Request != nil || fn.InputSchema != nil {
+					add(p+".functions."+n, "request and input_schema are of a system without mcp")
 				}
+				if fn.Answer != nil && fn.Effect != EffectChange {
+					add(p+".functions."+n+".answer", "with mcp only of a change: it names what the changes after it may take")
+				} else if fn.Answer != nil {
+					checkAnswer(p+".functions."+n+".answer", fn.Answer, add)
+					for k, a := range fn.Answer {
+						if a.List || a.Fields != nil {
+							add(p+".functions."+n+".answer."+k, "with mcp one value: another change cannot take a list")
+						}
+					}
+					f := s.Functions[n]
+					f.Answer = fn.Answer
+					s.Functions[n] = f
+				}
+			}
+		}
+		for n, fn := range s.Functions {
+			switch at := p + ".functions." + n + ".creates"; {
+			case fn.Creates == "":
+			case fn.Effect != EffectChange:
+				add(at, "is of a change")
+			case !fn.plainAnswer(fn.Creates):
+				add(at, "%q is not one value of answer", fn.Creates)
 			}
 		}
 		reads := func(at, function string) {
@@ -718,7 +745,7 @@ func systemFunctions(p string, fns map[string]FileSystemFunction, s *System, add
 			add(at+".title", "say what the function does: people agree to it by these words")
 		}
 		out := SystemFunction{Title: strings.TrimSpace(f.Title), Effect: f.Effect, Undo: f.Undo, Closed: f.Allowed != nil && !*f.Allowed,
-			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args, ClosedArgs: f.ClosedArgs, Show: f.Show}
+			Reason: strings.TrimSpace(f.Reason), Target: f.Target, Expect: f.Expect, Args: f.Args, ClosedArgs: f.ClosedArgs, Show: f.Show, Creates: f.Creates}
 		if out.Reason != "" && !out.Closed {
 			add(at+".reason", "only with allowed: false")
 		}

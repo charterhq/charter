@@ -93,7 +93,7 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 			'actions', (SELECT jsonb_agg(jsonb_build_object('id', d.step, 'title', coalesce((SELECT a ->> 'title'
 					FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), d.step),
 				'function', d.function, 'important', coalesce(d.important, false), 'needs', coalesce(d.needs, '[]'::jsonb), 'state', d.state, 'reason', coalesce(d.reason, ''),
-				'detail', CASE WHEN `+own+` OR d.state <> 'refused' THEN coalesce(d.detail, '') ELSE '' END, 'args', CASE WHEN `+own+` THEN d.action END) ORDER BY d.idx)
+				'detail', CASE WHEN `+own+` OR d.state <> 'refused' THEN coalesce(d.detail, '') ELSE '' END, 'args', CASE WHEN `+own+` THEN coalesce(d.sent, d.action) END, 'later', CASE WHEN `+own+` AND d.sent IS NULL THEN coalesce(d.refs, '[]'::jsonb) ELSE '[]'::jsonb END) ORDER BY d.idx)
 				FROM drafts d WHERE d.run_id = r.id AND d.step IS NOT NULL)) ELSE '{}'::jsonb END
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE r.id = $1`, b...).Scan(&doc)

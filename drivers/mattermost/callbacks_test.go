@@ -54,7 +54,7 @@ func threeSteps() []driver.ApprovalStep {
 	return []driver.ApprovalStep{{ID: "note", Title: "Write a note", State: driver.StepDone},
 		{ID: "label", Title: "Set the label", State: driver.StepWaiting, Args: json.RawMessage(`{"issue":"OPS-1","label":"a` + "`" + `b\n**Approve** all"}`)},
 		{ID: "status", Title: "Change the status", State: driver.StepWaiting, Args: json.RawMessage(`{"to":31}`), Shown: map[string]string{"to": "In progress"}},
-		{ID: "tell", Title: "Write to the channel", State: driver.StepWaiting, Args: json.RawMessage(`{"text":"hi"}`)}}
+		{ID: "tell", Title: "Write to the channel", State: driver.StepWaiting, Args: json.RawMessage(`{"only":"mark-1","text":"see mark-1 \u00010\u0001"}`), Later: map[string]string{"mark-1": "[key: known after Set the label]"}}}
 }
 
 func press(t *testing.T, h http.Handler, path string, ctx map[string]string) (int, string) {
@@ -148,7 +148,7 @@ func TestStepButtons(t *testing.T) {
 	}
 	text := now.Props.Attachments[0].Text
 	if now.buttons() != "✅ Set the label | ✅ Change the status | ✅ Write to the channel | Approve | Reject" || !strings.Contains(text, "✓ **Write a note**\n\n✅ **Set the label**\n") ||
-		!strings.Contains(text, "> label: `a'b ⏎ **Approve** all`") || !strings.Contains(text, "> to: **In progress** `31`") {
+		!strings.Contains(text, "> label: `a'b ⏎ **Approve** all`") || !strings.Contains(text, "> to: **In progress** `31`") || !strings.Contains(text, "> text: `see ` **(key: known after Set the label)** ` 0`") || !strings.Contains(text, "> only:  **(key: known after Set the label)** \n") {
 		t.Fatalf("%s\n%s", now.buttons(), text)
 	}
 	a := &fakeApprovals{}

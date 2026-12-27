@@ -17,7 +17,7 @@ function words(s: StepEnd, all: StepEnd[], t: Messages, asked = false): string {
       if (s.reason === "important") return w.offImportant(of);
       return asked ? w.off : w.person;
     case "skipped":
-      return s.reason === "needs" ? w.needs(of) : w.condition;
+      return s.reason === "needs" ? w.needs(of) : s.reason === "value" ? w.value(of) : w.condition;
     case "not_run":
       return s.reason === "important" ? w.importantLost(of) : s.reason === "shadow" ? w.shadow : w.stopped;
     case "refused":
@@ -32,7 +32,7 @@ function words(s: StepEnd, all: StepEnd[], t: Messages, asked = false): string {
   return "";
 }
 
-const failed = (s: StepEnd) => s.state === "refused" || s.state === "unknown" || (s.state === "skipped" && s.reason === "needs") || (s.state === "not_run" && s.reason === "important");
+const failed = (s: StepEnd) => s.state === "refused" || s.state === "unknown" || (s.state === "skipped" && s.reason !== "condition") || (s.state === "not_run" && s.reason === "important");
 
 function Mark({ s }: { s: StepEnd }) {
   const Icon = s.state === "done" ? Check : s.state === "unknown" ? CircleHelp : s.state === "refused" ? X : Minus;
@@ -65,13 +65,34 @@ const show = (v: unknown) => (typeof v === "string" ? v : JSON.stringify(v, null
 // named is a value with the name the system has for it: "In progress · 31".
 const named = (s: ChangeStep, k: string, v: unknown) => (s.shown?.[k] ? `${s.shown[k]} · ${show(v)}` : show(v));
 
+// worded puts words in the place of what a step before is still to give: a mark of the core never goes to a person.
+const worded = (s: ChangeStep, text: string, all: StepEnd[], t: Messages) =>
+  (s.later ?? []).reduce((out, v) => out.replaceAll(v.mark, `[${t.blocks.laterValue(all.find((x) => x.id === v.step)?.title ?? v.step)}]`), text);
+
+// Value is a value in the details, with what is still to come standing apart from the words of the agent.
+function Value({ s, text, all }: { s: ChangeStep; text: string; all: StepEnd[] }) {
+  const t = useT();
+  const later = s.later ?? [];
+  if (!later.some((v) => text.includes(v.mark))) return text;
+  return text.split(new RegExp(`(${[...new Set(later.map((v) => v.mark))].join("|")})`)).map((part, i) => {
+    const v = later.find((x) => x.mark === part);
+    return v ? (
+      <span key={i} className="rounded-md border border-dashed px-1.5 py-px text-small text-muted-foreground">
+        {t.blocks.laterValue(all.find((x) => x.id === v.step)?.title ?? v.step)}
+      </span>
+    ) : (
+      part
+    );
+  });
+}
+
 // facts are what the core itself says of a change, apart from the values the agent wrote.
 function facts(s: ChangeStep, t: Messages): [string, string][] {
   const c = s.change;
   if (!c) return [];
   return (
     [
-      [t.blocks.changeTarget, c.target],
+      [t.blocks.changeTarget, c.target || s.later?.find((v) => `${v.step}.${v.field}` === c.target_from)?.mark],
       [t.blocks.changeTo, c.recipient_title ?? c.recipient],
       [t.blocks.changeAs, c.acts_as ?? t.blocks.changeOwnKey],
       [t.blocks.changeWhere, c.address?.replace(/^https?:\/\//, "")],
@@ -80,9 +101,9 @@ function facts(s: ChangeStep, t: Messages): [string, string][] {
 }
 
 // brief is a step in one line: what is changed and the values, each once. Everything is in the details.
-function brief(s: ChangeStep): string {
+function brief(s: ChangeStep, all: StepEnd[], t: Messages): string {
   const c = s.change;
-  return [...new Set([c?.target, c?.recipient_title, ...Object.entries(s.args ?? {}).filter(([, v]) => !c?.recipient || v !== c.recipient).map(([k, v]) => (s.shown?.[k] ?? show(v)).replace(/\s+/g, " "))].filter(Boolean))].join(" · ");
+  return [...new Set([c?.target, c?.recipient_title, ...Object.entries(s.args ?? {}).filter(([, v]) => !c?.recipient || v !== c.recipient).map(([k, v]) => worded(s, s.shown?.[k] ?? show(v), all, t).replace(/\s+/g, " "))].filter(Boolean))].join(" · ");
 }
 
 // Steps is a question about several changes: a tick each, exactly what goes under it, and one answer for all. What falls
@@ -194,7 +215,7 @@ export function Steps({
                     )}
                     {/* one line under the title always: what goes, or why it does not */}
                     <span className="block truncate text-small text-faint">
-                      {said || brief(s) || " "}
+                      {said || brief(s, given, t) || " "}
                     </span>
                   </span>
                   <ChevronRight size={16} aria-hidden className={cn("mt-0.5 shrink-0 text-faint transition-transform duration-150", shown && "rotate-90")} />
@@ -206,7 +227,9 @@ export function Steps({
                     // a phone has no room for two columns: the name goes above its value
                     <div key={k + i} className="grid grid-cols-1 gap-0.5 sm:grid-cols-[minmax(0,7rem)_minmax(0,1fr)] sm:gap-3">
                       <dt className="truncate text-muted-foreground">{k}</dt>
-                      <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">{v}</dd>
+                      <dd className="whitespace-pre-wrap [overflow-wrap:anywhere]">
+                        <Value s={s} text={v} all={given} />
+                      </dd>
                     </div>
                   ))}
                 </dl>

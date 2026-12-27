@@ -18,6 +18,10 @@ type ActionStep struct {
 	Important bool `json:"important,omitempty"`
 	// Needs are the steps before it that it stands on.
 	Needs []string `json:"needs,omitempty"`
+	// From are arguments taken from the answers of steps before it, "step.field" by argument; Reads are the values of them
+	// the templates of Render take. A step needs every step it takes a value from.
+	From  map[string]string `json:"from,omitempty"`
+	Reads []string          `json:"reads,omitempty"`
 	// Render are fields of the arguments a template draws from the result, by field.
 	Render map[string]string `json:"render,omitempty"`
 	// Outcome is the result of the run the step sets once it is done.

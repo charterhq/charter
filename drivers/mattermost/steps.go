@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"slices"
 	"strconv"
@@ -133,8 +134,8 @@ func stepLine(s driver.ApprovalStep, asked bool) (line string, whole bool) {
 	line, whole = boxOn+title+"\n", true
 	var args map[string]json.RawMessage
 	if json.Unmarshal(s.Args, &args) != nil {
-		v, all := value(s.Args)
-		return line + "> `" + v + "`\n", all
+		v, all := value(s.Args, s.Later)
+		return line + "> " + v + "\n", all
 	}
 	keys := make([]string, 0, len(args))
 	for k := range args {
@@ -143,7 +144,7 @@ func stepLine(s driver.ApprovalStep, asked bool) (line string, whole bool) {
 	slices.Sort(keys)
 	size := 0
 	for _, k := range keys {
-		v, all := value(args[k])
+		v, all := value(args[k], s.Later)
 		if size += utf8.RuneCountInString(v); size > maxStepText {
 			return line + "> …\n", false
 		}
@@ -152,24 +153,35 @@ func stepLine(s driver.ApprovalStep, asked bool) (line string, whole bool) {
 		if name := s.Shown[k]; name != "" {
 			line += "**" + inline(name) + "** "
 		}
-		line += "`" + v + "`\n"
+		line += v + "\n"
 	}
 	return line, whole
 }
 
 // value is what a model wrote as one line of code: no markup of its own and no line that looks like one of ours.
-func value(raw json.RawMessage) (string, bool) {
+// later are the words for the marks of what a step before is still to give: they stand outside of the code.
+func value(raw json.RawMessage, later map[string]string) (string, bool) {
 	var s string
 	if json.Unmarshal(raw, &s) != nil {
 		s = string(raw)
 	}
 	s = strings.Join(strings.FieldsFunc(s, func(r rune) bool { return r == '\n' || r == '\r' || r == '\u2028' || r == '\u2029' }), " ⏎ ")
 	s = strings.ReplaceAll(s, "`", "'")
+	s = strings.ReplaceAll(s, "\x01", "")
+	marks := slices.Sorted(maps.Keys(later))
+	for i, m := range marks {
+		s = strings.ReplaceAll(s, m, "\x01"+strconv.Itoa(i)+"\x01")
+	}
 	if s == "" {
 		s = " "
 	}
 	cut := short(s, maxArg)
-	return cut, cut == s
+	whole := cut == s
+	for i, m := range marks {
+		cut = strings.ReplaceAll(cut, "\x01"+strconv.Itoa(i)+"\x01", "` **"+inline(later[m])+"** `")
+	}
+	// a value that is only a mark leaves no code around it
+	return strings.ReplaceAll("`"+strings.ReplaceAll(cut, "\x01", "")+"`", "``", ""), whole
 }
 
 // inline is a short text of a package or the core in a line of ours.

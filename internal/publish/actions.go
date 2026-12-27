@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/replica"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/migrations"
@@ -26,7 +29,7 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 	if err := json.Unmarshal(stored, &st); err != nil {
 		return err
 	}
-	several := ""
+	several, takes := "", ""
 	for _, name := range sortedKeys(st.Scenarios) {
 		s := st.Scenarios[name]
 		if most > 0 && len(s.Actions) > most {
@@ -34,6 +37,14 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 		}
 		if s.Action == run.ActionList {
 			several = name
+		}
+		if slices.ContainsFunc(s.Actions, func(a run.ActionStep) bool { return len(a.From)+len(a.Reads) > 0 }) {
+			takes = name
+			if reg != nil {
+				if why := stepValues(reg.With(st.Systems), agent, s); why != "" {
+					return &run.PublishError{Code: "invalid", Msg: name + ": " + why}
+				}
+			}
 		}
 		if s.Question == nil || !s.Question.DistinctApprover || reg == nil {
 			continue
@@ -48,14 +59,59 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 	if several == "" {
 		return nil
 	}
-	old, err := replica.Older(ctx, conn, migrations.ChangeSteps)
+	knows, what := int64(migrations.ChangeSteps), " has several actions, and a core of an earlier release that cannot make them"
+	if takes != "" {
+		several, knows, what = takes, migrations.StepValues, " has an action that takes a value of the one before it, and a core of an earlier release that cannot give it"
+	}
+	old, err := replica.Older(ctx, conn, knows)
 	if err != nil {
 		return err
 	}
 	if len(old) > 0 {
-		return &run.PublishError{Code: "core_too_old", Msg: several + " has several actions, and a core of an earlier release that cannot make them is still at work: publish once it is gone"}
+		return &run.PublishError{Code: "core_too_old", Msg: several + what + " is still at work: publish once it is gone"}
 	}
 	return nil
+}
+
+// stepValues says what is wrong with the values the steps take from the answers of steps before them, "" – nothing.
+func stepValues(reg *integration.Snapshot, agent access.AgentKey, s run.Scenario) string {
+	function := map[string]string{}
+	system := func(tool string) (*integration.System, string) {
+		ref, fn, _ := strings.Cut(tool, ".")
+		if !reg.BySystem(agent, "", ref, fn) {
+			return nil, fn
+		}
+		return reg.SystemOf(agent, ref), fn
+	}
+	for _, a := range s.Actions {
+		check := func(ref, arg string, whole bool) string {
+			step, field, _ := strings.Cut(ref, ".")
+			to, fn := system(a.Function)
+			from, source := system(function[step])
+			if to == nil || from == nil {
+				return "action " + a.ID + " takes " + ref + ": values go only between functions of systems the owner connects with a key"
+			}
+			if why := integration.CheckLater(to, fn, arg, whole, from, source, field); why != "" {
+				return "action " + a.ID + " takes " + ref + ": " + why
+			}
+			return ""
+		}
+		for _, arg := range slices.Sorted(maps.Keys(a.From)) {
+			if why := check(a.From[arg], arg, true); why != "" {
+				return why
+			}
+		}
+		for _, arg := range slices.Sorted(maps.Keys(a.Render)) {
+			values, _ := render.StepValues(a.Render[arg]) // it was read when the package was loaded
+			for _, v := range values {
+				if why := check(v.Step+"."+v.Field, arg, false); why != "" {
+					return why
+				}
+			}
+		}
+		function[a.ID] = a.Function
+	}
+	return ""
 }
 
 // CheckActionsIn is CheckActions on a connection of the pool.

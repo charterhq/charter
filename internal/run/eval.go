@@ -242,7 +242,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 				break
 			}
 			if ok {
-				res.Actions = append(res.Actions, EvalAction{ID: a.ID, Title: a.name(), Function: a.Function, Args: args})
+				res.Actions = append(res.Actions, EvalAction{ID: a.ID, Title: a.name(), Function: a.Function, Args: markWords(scn, args, r.only(a, uuid.Nil).laterIn(args))})
 			}
 		}
 	}

@@ -334,12 +334,15 @@ type Action struct {
 	Important bool   `json:"important,omitempty"`
 	// After are the steps before it without which it makes no sense.
 	After []string `json:"after,omitempty"`
+	// From are arguments taken from the answers of steps before it: argument to "step.field".
+	From map[string]string `json:"from,omitempty"`
 	// Render are fields of the arguments a template draws from the result.
 	Render []ActionRender `json:"render,omitempty"`
 	// Outcome is the result of the run once the step is done.
 	Outcome string `json:"outcome,omitempty"`
 
 	texts map[string]string // the templates of Render, by field
+	reads []string          // the values of steps before it the templates take, "step.field"
 }
 
 // Checks are the checks of the result: a template, and what the journal counts at each check.

@@ -3,12 +3,14 @@ package pkg
 import (
 	"encoding/json"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
 
+	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/run"
 )
 
@@ -59,6 +61,19 @@ func checkActions(file string, s *Scenario, agentTools map[string][]string, ps *
 				ps.add(file, "action %s: after names %q, which is not a step before it", a.ID, n)
 			}
 		}
+		for _, arg := range slices.Sorted(maps.Keys(a.From)) {
+			if step, _, _ := strings.Cut(a.From[arg], "."); !slices.Contains(before, step) {
+				ps.add(file, "action %s: from.%s takes %q, and %q is not a step before it", a.ID, arg, a.From[arg], step)
+			}
+			if _, drawn := a.texts[arg]; drawn {
+				ps.add(file, "action %s: %s comes both from render and from from", a.ID, arg)
+			}
+		}
+		for _, v := range a.reads {
+			if step, _, _ := strings.Cut(v, "."); !slices.Contains(before, step) {
+				ps.add(file, "action %s: a template takes .steps.%s, which is not a step before it", a.ID, step)
+			}
+		}
 		before = append(before, a.ID)
 	}
 	if sp.Approval != nil && sp.Approval.DistinctApprover && !asks {
@@ -78,7 +93,20 @@ func loadActionTexts(file string, s *Scenario, read func(name, what string) (str
 			if a.texts == nil {
 				a.texts = map[string]string{}
 			}
-			a.texts[r.Field], _ = read(r.Template, "render "+r.Field)
+			text, ok := read(r.Template, "render "+r.Field)
+			a.texts[r.Field] = text
+			if !ok {
+				continue
+			}
+			values, err := render.StepValues(text)
+			if err != nil {
+				ps.add(file, "action %s: render %s: %v", a.ID, r.Field, err)
+			}
+			for _, v := range values {
+				if ref := v.Step + "." + v.Field; !slices.Contains(a.reads, ref) {
+					a.reads = append(a.reads, ref)
+				}
+			}
 		}
 	}
 }
@@ -87,8 +115,15 @@ func loadActionTexts(file string, s *Scenario, read func(name, what string) (str
 func compileActions(rs *run.Scenario, sp ScenarioSpec, question *run.Approval) {
 	var steps []run.ActionStep
 	for _, a := range sp.Actions {
+		// what a step takes from another it cannot go without
+		needs := slices.Clone(a.After)
+		for _, v := range slices.Concat(slices.Sorted(maps.Values(a.From)), a.reads) {
+			if step, _, _ := strings.Cut(v, "."); !slices.Contains(needs, step) {
+				needs = append(needs, step)
+			}
+		}
 		steps = append(steps, run.ActionStep{ID: a.ID, Title: a.Title, Function: a.Function, Input: a.Input, Ask: a.Confirm == ConfirmPerson,
-			Important: a.Important, Needs: a.After, Render: a.texts, Outcome: a.Outcome})
+			Important: a.Important, Needs: needs, Render: a.texts, From: a.From, Reads: a.reads, Outcome: a.Outcome})
 	}
 	rs.SetActions(steps, question)
 }

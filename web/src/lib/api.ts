@@ -267,11 +267,13 @@ export type Wait = {
   // the plan of a run that makes several changes: the waiting steps are asked about, a tick each
   steps?: ChangeStep[];
 };
-export type WaitChange = { title: string; function_title: string; acts_as?: string; address: string; target?: string; recipient?: string; recipient_title?: string };
+export type WaitChange = { title: string; function_title: string; acts_as?: string; address: string; target?: string; target_from?: string; recipient?: string; recipient_title?: string };
 // A step of the plan: what became of it and why. detail is the id of the step the reason is about, or what refused it.
 export type StepState = "planned" | "waiting" | "done" | "refused" | "unknown" | "skipped" | "rejected" | "declined" | "not_run";
 export type StepEnd = { id: string; title: string; function: string; important: boolean; state: StepState | ""; reason?: string; detail?: string };
-export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; shown?: Record<string, string>; needs?: string[]; change?: WaitChange };
+export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; shown?: Record<string, string>; later?: LaterValue[]; needs?: string[]; change?: WaitChange };
+// LaterValue is a value the arguments lack yet: mark stands in its place, step gives it.
+export type LaterValue = { mark: string; arg: string; whole?: boolean; step: string; field: string };
 // PublishSummary is what publishing a package from the object does in this installation.
 export type PublishSummary = {
   access?: WebAccess;

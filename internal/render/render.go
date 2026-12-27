@@ -6,7 +6,7 @@
 //	.input    the run input (decoded JSON)
 //	.run      id, short_id, agent, version, scenario, connection, autonomy, status, error, seconds
 //	.action   for a scenario with one action after it: input, result, state (done, rejected), by
-//	.steps    after the changes of a run, by id: title, state, reason, input, result
+//	.steps    after the changes of a run, by id: title, state, reason, input, result, answer
 //	.changes  how many of them count and how many are done: total, done
 //
 // A template may define a block named "failed": it renders the message for a run that
@@ -24,6 +24,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"text/template"
@@ -107,6 +108,106 @@ func Parts(text, block string, run Run, input, output, action json.RawMessage) (
 // Parse compiles a template and checks it, so a broken template fails at package load.
 func Parse(name, text string) (*template.Template, error) {
 	return template.New(name).Funcs(funcs).Option("missingkey=zero").Parse(text)
+}
+
+// StepValue is a value a template of a change takes from the answer of a change before it: {{ .steps.<step>.answer.<field> }}.
+type StepValue struct{ Step, Field string }
+
+// StepValues are those values of a template. They are not there yet when it is drawn, so each stands alone: a condition or a
+// function over one would decide by its mark.
+func StepValues(text string) ([]StepValue, error) {
+	t, err := Parse("render", text)
+	if err != nil {
+		return nil, err
+	}
+	var out []StepValue
+	moved := 0 // how many blocks around have a dot of their own: .steps there is a field of it
+	path := func(n parse.Node) ([]string, bool) {
+		switch x := n.(type) {
+		case *parse.FieldNode:
+			return x.Ident, moved == 0 && len(x.Ident) > 0 && x.Ident[0] == "steps"
+		case *parse.VariableNode:
+			return x.Ident[1:], len(x.Ident) > 1 && x.Ident[0] == "$" && x.Ident[1] == "steps"
+		}
+		return nil, false
+	}
+	var walk func(n parse.Node) error
+	pipe := func(p *parse.PipeNode) error {
+		if p == nil {
+			return nil
+		}
+		for _, c := range p.Cmds {
+			for _, a := range c.Args {
+				if err := walk(a); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	}
+	branch := func(b *parse.BranchNode, dot int) error {
+		if err := pipe(b.Pipe); err != nil {
+			return err
+		}
+		moved += dot
+		err := walk(b.List)
+		moved -= dot
+		if err != nil || b.ElseList == nil {
+			return err
+		}
+		return walk(b.ElseList)
+	}
+	walk = func(n parse.Node) error {
+		switch x := n.(type) {
+		case *parse.ListNode:
+			if x == nil {
+				return nil
+			}
+			for _, c := range x.Nodes {
+				if err := walk(c); err != nil {
+					return err
+				}
+			}
+		case *parse.ActionNode:
+			if len(x.Pipe.Decl) == 0 && len(x.Pipe.Cmds) == 1 && len(x.Pipe.Cmds[0].Args) == 1 {
+				if at, ok := path(x.Pipe.Cmds[0].Args[0]); ok {
+					if len(at) != 4 || at[2] != "answer" {
+						return fmt.Errorf(".%s: a step has only .steps.<id>.answer.<field> of the steps before it", strings.Join(at, "."))
+					}
+					if v := (StepValue{at[1], at[3]}); !slices.Contains(out, v) {
+						out = append(out, v)
+					}
+					return nil
+				}
+			}
+			return pipe(x.Pipe)
+		case *parse.IfNode:
+			return branch(&x.BranchNode, 0)
+		case *parse.RangeNode:
+			return branch(&x.BranchNode, 1)
+		case *parse.WithNode:
+			return branch(&x.BranchNode, 1)
+		case *parse.TemplateNode:
+			return pipe(x.Pipe)
+		case *parse.PipeNode:
+			return pipe(x)
+		case *parse.ChainNode:
+			return walk(x.Node)
+		default:
+			if at, ok := path(n); ok {
+				return fmt.Errorf(".%s is not known yet when the template is drawn: put it in alone, {{ .steps.<id>.answer.<field> }}, without a condition or a function", strings.Join(at, "."))
+			}
+		}
+		return nil
+	}
+	for _, d := range t.Templates() {
+		if d.Tree != nil {
+			if err := walk(d.Root); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return out, nil
 }
 
 // Output renders the answer of a successful run.
