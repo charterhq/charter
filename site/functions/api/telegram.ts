@@ -50,5 +50,5 @@ export async function onRequestPost({ request, env }: { request: Request; env: E
   }
   if (!text || text.startsWith('/')) return say(bot.help, { reply_markup })
   const { meta } = await env.DB.prepare('UPDATE telegram SET answer = ? WHERE chat_id = ?').bind(text.slice(0, 500), id).run()
-  return say(meta.changes ? bot.thanks : bot.help)
+  return meta.changes ? say(bot.thanks) : say(bot.help, { reply_markup })
 }
