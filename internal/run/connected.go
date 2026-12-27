@@ -135,7 +135,7 @@ func asksOf(parts []Part, kind, name string) (asked []connectAsk, ok bool) {
 
 // allConnected is what was asked for when all of it is connected now, nil when something is not.
 func (e *Engine) allConnected(ctx context.Context, o objectRow, asked []connectAsk) ([]ConnectedItem, error) {
-	_, _, now, err := e.connectionStates(ctx, o.Agent, o.ID.String())
+	_, now, err := e.connectionStates(ctx, o.Agent, o.ID.String())
 	var broken *trialFailure
 	if err != nil && !errors.As(err, &broken) { // a draft that makes no package yet has its agreements all the same
 		return nil, err

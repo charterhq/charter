@@ -66,6 +66,7 @@ When a person has connected the last system and access one answer asked for, the
 An event of a webhook does not wake the agent: another system sends it.
 
 - An agent that works on an object with a draft asks for the connections of the draft. Any other agent asks for its own.
+- While the draft of a published agent does not load, the model gets the connections of the published version, and `draft` in the answer says what is wrong. The card replaces the key of the published agent.
 - When the person who writes owns the connection, the model also gets the latest event with its long values cut. That read is in the audit log.
 - A key pasted into the conversation of such an agent is hidden from the model.
 

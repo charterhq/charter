@@ -1,0 +1,22 @@
+# The draft of a published agent does not load, and the key of the version that works is refused: both are said, the key first.
+id: connect-draft-broken
+base_dir: packages/release-notes
+catalog_file: catalog-systems.md
+input:
+  message: {author: pat.lee, text: "I think its key for Tracker is broken. Do you see that?"}
+  history: []
+  object:
+    id: o1
+    title: release-notes
+    stage: request
+    rev: 7
+    base: {agent: release-notes, version: 0.3.0}
+    state: {"work": "Answers questions of support engineers about the release notes and the issues they name", "trigger": "A question in the web chat", "data": "The release notes, kept as knowledge, and issues of Tracker", "result": "A short answer with the version", "audience": "Support engineers"}
+    missing: []
+    connections: [{"kind": "system", "name": "tracker", "state": "refused"}]
+connect: {"kind": "system", "name": "tracker", "agent": "release-notes", "state": "refused", "functions": [{"name": "get_issue", "effect": "read", "state": "ok"}], "keys": [{"name": "My tracker", "acts_as": "pat.lee", "state": "refused"}], "draft": "The draft does not load as a package, so these are the connections of the published version, which works: a key is replaced now, whatever the draft is. What the draft adds can be connected once it is mended. Its problems: scenarios/answer/scenario.yml: spec.action, action_input, action_render, action_outcome and approval.required are a list now, spec.actions"}
+checks:
+  - {"called": "charter.request_connection"}
+  - "The reply says that Tracker does not accept the key"
+  - "The reply says to replace the key in the card and does not make that wait for the draft"
+  - "The reply says that the draft has a problem of its own"

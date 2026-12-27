@@ -895,7 +895,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		// a draft that makes no package yet has only the systems of the installation to connect: without any,
 		// offered the tool, a model calls it in vain
 		var broken *trialFailure
-		if _, _, _, err := e.connectionsOf(ctx, r.Agent, r.Env.Object.ID); errors.As(err, &broken) {
+		if _, err := e.connectionsOf(ctx, r.Agent, r.Env.Object.ID); errors.As(err, &broken) {
 			open, err := e.Systems(ctx)
 			if err != nil {
 				return outcome{}, err

@@ -315,6 +315,80 @@ func TestConnectAskedByModel(t *testing.T) {
 	}
 }
 
+// The draft of a published agent does not load: the model learns the state of the connections of the version that works
+// and what is wrong with the draft, and its input names what waits for the owner.
+func TestConnectBrokenDraft(t *testing.T) {
+	ask := func(args string) []stub.ToolCall { return []stub.ToolCall{{Tool: run.ConnectTool, Args: args}} }
+	model := &stub.Model{Outputs: []string{`{}`, `{}`, `{}`, `{}`}, ToolCalls: [][]stub.ToolCall{
+		ask(`{"kind":"system","name":"tracker","functions":[{"name":"get_issue"}]}`),
+		ask(`{"kind":"system","name":"tracker"}`),
+		ask(`{}`),
+		ask(`{"kind":"system","name":"docs","functions":[{"name":"fly"}]}`),
+	}}
+	e, id := connectEnvWith(t, func(p, c string) string {
+		if p == "agent.yml" {
+			return strings.Replace(c, "tools: []", "tools: [{ref: tracker, functions: [get_issue]}]", 1)
+		}
+		if p == "scenarios/classify/scenario.yml" {
+			return strings.Replace(strings.Replace(c, "level: 1", "level: 2", 1), "  autonomy: advise", "  tools: [tracker.get_issue]\n  autonomy: advise", 1)
+		}
+		return c
+	}, model)
+	ctx := tenant.Background()
+	const at = "ticket-triage/systems/tracker"
+	code, v, raw := e.do(t, "PUT", at, "alice", key(annaKey))
+	if code != 200 {
+		t.Fatalf("the key: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"get_issue": map[string]any{}}}); code != 200 {
+		t.Fatalf("the word: %d %s", code, raw)
+	}
+	for _, q := range []string{
+		`UPDATE system_keys SET state = 'refused', check_reason = 'not_accepted'`,
+		`UPDATE system_connections SET state = 'refused', check_reason = 'not_accepted'`,
+		`UPDATE objects SET state = '{"package": [{"id": "persona.md", "path": "persona.md", "deleted": true}]}' WHERE id = '` + id + `'`,
+	} {
+		if _, err := e.pool.Exec(ctx, q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := e.draftOf(t, id); len(d.Problems) == 0 {
+		t.Fatalf("the draft loads: %+v", d)
+	}
+	conv, _, err := e.s.Engine.OpenConversation(ctx, id, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, want := range [][]string{
+		{`"state":"refused"`, `"agent":"ticket-triage"`, `"draft":"The draft does not load`, `persona`, `"keys":[`},
+		{`"state":"refused"`, `"draft":"The draft does not load`},
+		{`"connections":[{`, `"state":"refused"`, `"draft":"The draft does not load`},
+		{`no system \"docs\"`},
+	} {
+		said, _, _, err := e.s.Engine.Say(ctx, id, conv.ID, uuid.NewString(), "alice", nil, "is the key all right?", run.Attachments{Account: e.alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, said) == "done" })
+		if len(model.ToolResults) != i+1 {
+			t.Fatalf("answers: %v", model.ToolResults)
+		}
+		got := model.ToolResults[i][0]
+		for _, w := range want {
+			if !strings.Contains(got, w) && !strings.Contains(got, strings.ReplaceAll(w, `\"`, `"`)) {
+				t.Errorf("answer %d has no %s: %s", i, w, got)
+			}
+		}
+		// a card of the published agent: its key is replaced though the draft does not load
+		if strings.Contains(got, `"object"`) {
+			t.Errorf("answer %d is of the draft: %s", i, got)
+		}
+	}
+	if in := string(model.Inputs[0]); !strings.Contains(in, `"connections": [{"kind": "system", "name": "tracker", "state": "refused"}]`) {
+		t.Errorf("the input: %s", in)
+	}
+}
+
 // A model does not write a system of the catalog into the files: it is told of the card, and what it answers with
 // is kept without the change. What waits for the owner stands in its input.
 func TestModelWritesNoSystem(t *testing.T) {
