@@ -1144,6 +1144,7 @@ export const ru: Messages = {
     find: "Найти по слову",
     noneFound: "Ничего с таким словом.",
     serverSays: (w: string) => `Система говорит: "${w}"`,
+    gets: (names: string) => `Агент получит: ${names}`,
     pickScenario: "В каком сценарии",
     nothing: "Ничего",
     nextStep: "Дальше",

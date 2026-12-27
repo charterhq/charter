@@ -806,7 +806,8 @@ functions:
 	publish("2.0.0", doc)
 	const own = "sorter/systems/trackly"
 	owners(`{"enabled":true}`)
-	if code, v, raw := e.do(t, "GET", own, "alice", nil); code != 200 || v.of("set_owner") != "forbidden:" || !strings.Contains(raw, `"own_address":true`) || !strings.Contains(raw, `"own":true`) {
+	if code, v, raw := e.do(t, "GET", own, "alice", nil); code != 200 || v.of("set_owner") != "forbidden:" || !strings.Contains(raw, `"own_address":true`) || !strings.Contains(raw, `"own":true`) ||
+		!strings.Contains(raw, `"request":"PATCH /v2/deals/{issue_key} {\"seen\":true}"`) {
 		t.Fatalf("changes the installation did not open: %d %s", code, raw)
 	}
 	owners(`{"enabled":true,"changes":true}`)

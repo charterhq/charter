@@ -129,7 +129,7 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
               {it.owner_left && <p className="text-ui">{u.ownerLeft}</p>}
               {it.waits && <p className="text-ui text-muted-foreground">{u.waits}</p>}
               {it.unused && <p className="text-ui text-muted-foreground">{u.unused}</p>}
-              {it.functions.length > 0 && <Functions items={it.functions} />}
+              {it.functions.length > 0 && <Functions items={it.functions} own={it.own} />}
               {!unconnected(state) && (
                 <p className="text-small text-muted-foreground">
                   {it.keyless ? u.actsShared : it.acts_as ? u.actsAs(it.acts_as) : u.actsUnknown}
@@ -198,8 +198,9 @@ export function Systems({ items, actions, bare, when }: { items: SystemItem[]; a
 }
 
 // Functions are what the agent does in the system in two lists, by the words of the installation: reading is
-// apart from changing, and what is closed says why. told: the place says already whose the words are.
-export function Functions({ items, told }: { items: SystemFunction[]; told?: boolean }) {
+// apart from changing, and what is closed says why. told: the place says already whose the words are. own: the package
+// describes the system, so beside the words of whoever wrote it stands what the core sends and what the agent gets.
+export function Functions({ items, told, own }: { items: SystemFunction[]; told?: boolean; own?: boolean }) {
   const u = useT().systems;
   const lists: [string, typeof BookOpenText, SystemFunction[]][] = [
     [u.reads, BookOpenText, items.filter((f) => f.effect === "read" && f.state !== "forbidden")],
@@ -228,6 +229,8 @@ export function Functions({ items, told }: { items: SystemFunction[]; told?: boo
                       {f.state === "forbidden" && f.reason && <span className="text-muted-foreground">: {u.why[f.reason] ?? f.reason}</span>}
                       {f.off && <span className="block text-small text-warning">{u.off[f.off]}</span>}
                       {f.words && <span className="block text-small text-muted-foreground">{told ? f.words : u.serverSays(f.words)}</span>}
+                      {own && f.request && <code className="block font-mono text-small text-muted-foreground">{f.request}</code>}
+                      {own && !!f.answer?.length && <span className="block text-small text-muted-foreground">{u.gets(f.answer.join(", "))}</span>}
                     </li>
                   ))}
                 </ul>
@@ -419,7 +422,7 @@ export function SystemDialog({
             )}
             {it.functions.length > 0 && !(asksKey && another) && (
               <div className="rounded-[10px] border bg-muted/40 px-3 py-2.5">
-                <Functions items={it.functions} />
+                <Functions items={it.functions} own={it.own} />
               </div>
             )}
             {!asksKey && actions.turnOn && offs.length > 0 && (

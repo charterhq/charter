@@ -139,6 +139,40 @@ func TestAnswer(t *testing.T) {
 	}
 }
 
+// What a system stopped to give is named in the answer, and the model knows the word; only for a system a package
+// describes, and only when there is something to say.
+func TestNotice(t *testing.T) {
+	ctx := context.Background()
+	deals := map[string]integration.SystemFunction{"deals": {Effect: "read", Description: "Deals", Request: &integration.SystemRequest{Method: "GET", Path: "/deals"},
+		Answer: map[string]integration.AnswerField{"deals": {Path: "$.items[*]", Fields: map[string]integration.AnswerField{"id": {Path: "$.id"}, "sum": {Path: "$.sum"}}}}}}
+	for _, tc := range []struct{ owner, answer, want string }{
+		{integration.OwnerPackage, `{"items":[{"id":1,"sum":null}]}`, `{"deals":[{"id":1,"sum":null}]}`},
+		{integration.OwnerPackage, `{"items":[]}`, `{"deals":[]}`},
+		{integration.OwnerPackage, `{"items":[{"id":1}]}`, `{"_charter":{"absent":["deals.sum"]},"deals":[{"id":1}]}`},
+		{integration.OwnerPackage, `{"rows":[{"id":1}]}`, `{"_charter":{"absent":["deals"]},"deals":[]}`},
+		{integration.OwnerFile, `{"rows":[{"id":1}]}`, `{"deals":[]}`},
+	} {
+		srv, _ := fake(t, 200, tc.answer)
+		y := system(deals)
+		y.Owner = tc.owner
+		b, err := connector.New(y, srv.URL, nil, srv.Client())
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, err := b.Call(ctx, "", "deals", json.RawMessage(`{}`))
+		if err != nil || string(out) != tc.want {
+			t.Errorf("%s %s: %s %v, want %s", tc.owner, tc.answer, out, err, tc.want)
+		}
+		if l, _ := b.List(ctx, ""); strings.Contains(l[0].Description, integration.NoticeField) != (tc.owner == integration.OwnerPackage) {
+			t.Errorf("%s: %q", tc.owner, l[0].Description)
+		}
+	}
+	srv, _ := fake(t, 200, `{"items":[[1]]}`)
+	if _, err := back(t, srv, deals).Call(ctx, "", "deals", json.RawMessage(`{}`)); err == nil || !strings.Contains(err.Error(), "add [*]") {
+		t.Errorf("records that are lists: %v", err)
+	}
+}
+
 // An address an owner enters: a name with https, no private network, the path kept.
 func TestAddress(t *testing.T) {
 	ctx, done := context.WithTimeout(context.Background(), 5*time.Second)

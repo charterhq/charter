@@ -161,6 +161,13 @@ func leads(nodes []any, steps []step) bool {
 	return true
 }
 
+// Leads says whether a path leads somewhere from the nodes. It is false only when a name of the path is not there:
+// what is past a null or an empty list nobody can tell, and the path passes.
+func Leads(nodes []any, path string) bool {
+	steps, _ := stepsOf(path)
+	return leads(nodes, steps) // no steps: the path is the node itself
+}
+
 // elsewhere is where in a body the steps lead from below its top; loose looks for the last name alone when the whole
 // tail is nowhere.
 func elsewhere(doc any, steps []step, loose bool) []string {

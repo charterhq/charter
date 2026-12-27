@@ -132,6 +132,13 @@ function ConnectKit() {
         { name: "delete_comment", title: "Delete Comment", effect: "change", undo: false, state: "ok", mode: "approval", auto_allowed: false, listed: true, words: "Delete a comment of an issue permanently. It cannot be put back" },
       ],
     }),
+    connected("crm", "CRM", {
+      own: true,
+      functions: [
+        { name: "list_deals", title: "The latest deals", effect: "read", undo: false, state: "ok", auto_allowed: false, request: "GET /api/v2/deals?limit=50&stage={stage}", answer: ["deals.amount", "deals.company", "deals.id", "deals.title", "next_page"] },
+        { name: "add_note", title: "Add a note to a deal", effect: "change", undo: false, state: "needs_consent", auto_allowed: false, request: 'POST /api/v2/deals/{id}/notes {"text":"{text}"}' },
+      ],
+    }),
     connected("desk", "Help desk", { state: "revoked", address: undefined, functions: trackerFns("needs_consent").slice(0, 1) }),
   ];
   const next = async (it: SystemItem) => {

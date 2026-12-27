@@ -87,7 +87,7 @@ components:
         title: {type: string}
         company: {type: string}
         stage: {$ref: "#/components/schemas/Stage"}
-        amount: {type: integer, description: in whole units of the currency}
+        amount: {type: integer, nullable: true, description: in whole units of the currency}
         currency: {type: string}
         updated_at: {type: string, format: date-time}
     Note:

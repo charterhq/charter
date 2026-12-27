@@ -370,7 +370,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		pub.MaxChanges = maxChanges
 		eng, err := run.New(pool, drv, run.Config{ID: id, ModelWindows: windows, MaxChanges: maxChanges, Workers: workers, Metrics: numbers, Points: points, Logger: log, Telemetry: tel, ScheduleLocation: loc, RetentionDays: retention, StepTimeout: step, SourcesMaxBytes: sourcesMax,
 			BodyRetentionDays: bodyRetention, MaxBody: jcfg.MaxBody, MaxRunBodies: jcfg.MaxRunBodies, BodiesOff: jcfg.BodiesOff,
-			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv)})
+			Masker: masker, Packages: pub, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Catalog: catalogBase(drv, scriptCfg.Listen != "")})
 		if err != nil {
 			return err
 		}
@@ -674,8 +674,8 @@ func integrationEnv(store *secret.Store, masker *secret.Set, log *slog.Logger, s
 }
 
 // catalogBase is what the catalog of the installation takes from its settings: names, never addresses.
-func catalogBase(drv driver.Set) run.CatalogBase {
-	var b run.CatalogBase
+func catalogBase(drv driver.Set, scripts bool) run.CatalogBase {
+	b := run.CatalogBase{Scripts: scripts}
 	for name := range drv.Formats {
 		b.Receivers = append(b.Receivers, name)
 	}

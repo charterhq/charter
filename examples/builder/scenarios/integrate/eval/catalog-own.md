@@ -44,6 +44,8 @@ Charter reaches these systems already. The owner of the agent connects one with 
 
 An agent may read and change a system by the requests its package describes, when the system takes a key. Each change there waits for a person, always.
 
+This installation runs code a model wrote.
+
 ## Agents already working
 
 none

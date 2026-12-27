@@ -44,6 +44,8 @@ Charter reaches these systems already. The owner of the agent connects one with 
 
 An agent may read a system its package describes, when the system takes a key. Changes there are closed in this installation.
 
+This installation runs code a model wrote.
+
 ## Agents already working
 
 none

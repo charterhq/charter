@@ -19,6 +19,12 @@ Anything a design needs that is not here is a gap, not a reason to refuse the ag
 
 - `ledgerly` (MCP): list_invoices, get_invoice – Ledgerly, the accounting system
 
+## Systems that are not here
+
+An agent may read a system its package describes, when the system takes a key. Changes there are closed in this installation.
+
+This installation runs code a model wrote.
+
 ## Agents already working
 
 none

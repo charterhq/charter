@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -28,6 +29,101 @@ type SystemRequest struct {
 type AnswerField struct {
 	Path string `json:"path" yaml:"path"`
 	List bool   `json:"list,omitempty" yaml:"list"`
+	// Fields make a record of each value of Path: the paths of its fields start at the value. The fields of one
+	// record stay together, whatever another one misses.
+	Fields map[string]AnswerField `json:"fields,omitempty" yaml:"fields"`
+}
+
+// NoticeField is what the core itself says beside the fields of an answer; no field takes the name.
+const NoticeField = "_charter"
+
+// Notice is what an answer cannot say by its fields: Absent – what the system does not give any more, which is not the
+// same as empty; Ambiguous – a field with several values, none of them given.
+type Notice struct {
+	Absent    []string `json:"absent,omitempty"`
+	Ambiguous []string `json:"ambiguous,omitempty"`
+}
+
+// NoticeWords tell the model of a notice; they go with the description of a function that may have one.
+const NoticeWords = "In the answer " + NoticeField + ".absent names what the system does not give any more: say so, never take it for an empty value."
+
+// checkAnswer says what is wrong with the fields of an answer.
+func checkAnswer(at string, fields map[string]AnswerField, add func(string, string, ...any)) {
+	for k, a := range fields {
+		at := at + "." + k
+		if k == NoticeField {
+			add(at, "the name is of the core")
+		}
+		if err := eventmap.CheckPath(a.Path); err != nil {
+			add(at, "%v", err)
+		}
+		if a.Fields == nil {
+			continue
+		}
+		if len(a.Fields) == 0 {
+			add(at+".fields", "name the fields of a record")
+		}
+		if a.List {
+			add(at, "fields and list do not go together: fields give a list already")
+		}
+		for n, f := range a.Fields {
+			if f.Fields != nil {
+				add(at+".fields."+n, "a record has no records inside")
+			}
+		}
+		checkAnswer(at+".fields", a.Fields, add)
+	}
+}
+
+// AnswerWarnings are the lists of a function that lie apart though they come of the same records: a record without a
+// value moves the ones after it.
+func (s *System) AnswerWarnings() []string {
+	var out []string
+	for _, n := range s.FunctionNames() {
+		of := map[string][]string{}
+		for k, a := range s.Functions[n].Answer {
+			if from, rest, ok := strings.Cut(a.Path, "[*]"); ok && a.List && rest != "" {
+				of[from] = append(of[from], k)
+			}
+		}
+		for from, ks := range of {
+			if len(ks) > 1 {
+				slices.Sort(ks)
+				out = append(out, fmt.Sprintf("functions.%s.answer: %s are lists of the same records and come apart when one has no value: take fields of %s[*]", n, strings.Join(ks, ", "), from))
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// AnswerNames are the names of what a function gives, a field of a record after the name of its list.
+func (f SystemFunction) AnswerNames() []string {
+	var out []string
+	for n, a := range f.Answer {
+		if a.Fields == nil {
+			out = append(out, n)
+		}
+		for k := range a.Fields {
+			out = append(out, n+"."+k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// Shown is the request as a person reads it before they agree: with what always goes in the query and the body, for the
+// words of a function are of whoever described it. No key is in it.
+func (r *SystemRequest) Shown() string {
+	out := r.String()
+	for i, k := range slices.Sorted(maps.Keys(r.Query)) {
+		out += map[bool]string{true: "?", false: "&"}[i == 0] + k + "=" + r.Query[k]
+	}
+	if r.Body != nil {
+		b, _ := json.Marshal(r.Body)
+		out += " " + string(b)
+	}
+	return out
 }
 
 var argRe = regexp.MustCompile(`\{[a-z][a-zA-Z0-9_]*\}`)
@@ -222,30 +318,99 @@ func fill(v any, in map[string]any) (any, bool) {
 	return v, true
 }
 
-// PickAnswer is the answer of a function by its fields; the whole document without them.
-func PickAnswer(fields map[string]AnswerField, doc any) any {
+// ErrRecords is a path of records that leads to a list and not to what is in it.
+var ErrRecords = errors.New("path leads to a list, add [*]")
+
+// PickAnswer is the answer of a function by its fields, and what they cannot say; the whole document without them.
+func PickAnswer(fields map[string]AnswerField, doc any) (any, Notice, error) {
+	var no Notice
 	if len(fields) == 0 {
-		return doc
+		return doc, no, nil
 	}
 	out := map[string]any{}
 	for n, f := range fields {
 		all := eventmap.SelectAll(doc, f.Path)
+		if !eventmap.Leads([]any{doc}, f.Path) {
+			no.Absent = append(no.Absent, n)
+		}
 		switch {
+		case f.Fields != nil:
+			records, err := pickRecords(n, f.Fields, all, &no)
+			if err != nil {
+				return nil, no, err
+			}
+			out[n] = records
 		case f.List:
 			out[n] = append([]any{}, all...)
+		case len(all) > 1:
+			no.Ambiguous = append(no.Ambiguous, n)
 		case len(all) == 1 && all[0] != nil:
 			out[n] = all[0]
 		}
 	}
-	return out
+	slices.Sort(no.Absent)
+	slices.Sort(no.Ambiguous)
+	return out, no, nil
 }
 
-// functionDigest is the digest of a function of a system: of one the core sends the request of, that request too.
+// pickRecords is a record of each value. A value that is null, or under a null, is null in its record; a name that is
+// not there is not in the record either, and is told of when no record has it.
+func pickRecords(name string, fields map[string]AnswerField, values []any, no *Notice) ([]any, error) {
+	out := make([]any, len(values))
+	var whole []any
+	for i, v := range values {
+		switch v.(type) {
+		case []any:
+			return nil, fmt.Errorf("answer.%s: %w", name, ErrRecords)
+		case map[string]any:
+			out[i] = map[string]any{}
+			whole = append(whole, v)
+		}
+	}
+	for k, f := range fields {
+		if !eventmap.Leads(whole, f.Path) {
+			no.Absent = append(no.Absent, name+"."+k)
+		}
+		several := false
+		for i, v := range values {
+			rec, ok := out[i].(map[string]any)
+			if !ok {
+				continue
+			}
+			all, there := eventmap.SelectAll(v, f.Path), eventmap.Leads([]any{v}, f.Path)
+			switch {
+			case !there:
+			case f.List:
+				rec[k] = append([]any{}, all...)
+			case len(all) == 0:
+				rec[k] = nil
+			case len(all) == 1:
+				rec[k] = all[0]
+			default:
+				several = true
+			}
+		}
+		if several {
+			no.Ambiguous = append(no.Ambiguous, name+"."+k)
+		}
+	}
+	return out, nil
+}
+
+// functionDigest is the digest of a function of a system: of one the core sends the request of, that request too. Which
+// fields the answer has is not in it; that there are records is, so that a core that does not know them closes the
+// function and does not give the answer without them.
 func functionDigest(name string, f SystemFunction, input json.RawMessage) string {
 	if f.Request == nil {
 		return FunctionDigest(name, f.Effect, input)
 	}
 	r, _ := json.Marshal(f.Request)
+	for _, a := range f.Answer {
+		if a.Fields != nil {
+			r = append(r, " records"...)
+			break
+		}
+	}
 	return FunctionDigest(name+" "+string(r), f.Effect, input)
 }
 

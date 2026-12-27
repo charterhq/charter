@@ -106,6 +106,13 @@ func TestCatalogSystems(t *testing.T) {
 	}
 	b, _ := json.Marshal(c)
 	text := run.CatalogText(c)
+	if c.OwnCode || !strings.Contains(text, "does not run code a model wrote: describe reading by requests") {
+		t.Errorf("nothing runs code a model wrote, and the catalog says:\n%s", text)
+	}
+	c.OwnCode = true
+	if text := run.CatalogText(c); !strings.Contains(text, "\nThis installation runs code a model wrote.\n") {
+		t.Errorf("code a model wrote runs, and the catalog says:\n%s", text)
+	}
 	for _, want := range []string{"Each change there waits for a person, always", "### `tracker` – Tracker", "`tracker.get_issue` – Read an issue: reads", "`tracker.assign_issue` – Assign an issue: changes; waits for a person, or acts on its own when the owner says so",
 		"`tracker.close_issue` – Close an issue: changes; always waits for a person", "`tracker.delete_issue` – Delete an issue: closed in this installation: people delete issues", "only a key is missing",
 		"  - `assignee` – the login of the person\n  - `issue_key` – the key of the issue\n"} {

@@ -35,7 +35,7 @@ Use only the documentation in `systems[].docs`. Never invent an address, a param
 
 First decide which of two ways the system goes; one system never goes both:
 
-- **the agent only reads there** – an integration with scripts, the rest of this step;
+- **the agent only reads there** – look at what the catalog says under "Systems that are not here". "This installation does not run code a model wrote" – a system by requests, section "A system by requests" below: a script would never start there, write none. Otherwise an integration with scripts, the rest of this step;
 - **an action of `actions` changes something there** (create, change, a note, a message) and the catalog says under "Systems that are not here" that changes are allowed – a system by requests, section "A system by requests" below, the reads too. Steps 4 and 6 are not for it: there are no canaries, no scripts and nothing to try.
 
 An integration reads only. Take from `data`, `result` and `cases` what the agent must read, and give it exactly that:
@@ -96,7 +96,16 @@ functions:
     description: <for the model, one line>
     input_schema: {type: object, additionalProperties: false, required: [<arg>], properties: {<arg>: {type: string, description: <what goes there>}}}
     request: {method: GET, path: "/api/v2/things/{<arg>}", query: {limit: "20"}}
-    answer: {<field>: {path: "$.data.name"}, <fields>: {path: "$.items[*].name", list: true}}
+    answer: {<field>: {path: "$.data.name"}, <words>: {path: "$.tags[*]", list: true}}
+  <function that lists>:
+    title: <what it does>
+    effect: read
+    description: <one line; "The first page only: not all of them." when there may be more>
+    input_schema: {type: object, additionalProperties: false, properties: {}}
+    request: {method: GET, path: /api/v2/things, query: {limit: "50"}}
+    answer:
+      things: {path: "$.items[*]", fields: {id: {path: "$.id"}, amount: {path: "$.amount"}}}   # a record per item, the paths start at the item
+      next_page: {path: "$.next_cursor"}
   <function>:
     title: <what it changes>
     effect: change
@@ -109,8 +118,11 @@ functions:
 - `{arg}` stands for an argument as a whole: a piece of the path between slashes, a whole value of the query, a whole value of the body. Never a part of a text ("Dear {name}" is written by the model into one argument). An argument in the path is in `required`. An optional argument that is not given takes its place out of the request.
 - One function per thing the agent does: what `data` needs it reads, and of the changes only those of `actions` with an approval or its own decision, never one of `limits.never`. No function "any request".
 - `answer` names only the fields the agent needs. A change needs no `answer`.
+- Several fields of the items of a list always go as `fields` of one record, never as lists side by side: those come apart when an item has no value.
+- A list longer than a page: Charter sends one request and does not turn pages. Ask for the largest page the documentation allows, give the mark of the next page as a plain field, say "The first page only: not all of them." in `description`, and that the list may be not whole in `unknowns.md` and in `reply`. When the work is wrong without the whole list (a total, "all without exception"), do not describe the system and say why.
+- A GET that changes something or marks things as read (it confirms messages, takes a job from a queue) is not reading: do not describe it, name it in `unknowns.md`.
 - Each change there waits for a person, always: Charter does not take a mark of yours that it is easily put back.
-- A key that goes into the query or the path, a list of more than one page that the agent needs whole, or a body that is not JSON do not fit: say so in `unknowns.md` and in `reply`.
+- A key that goes into the query or the path, a list of more than one page that the agent needs whole, or a body that is not JSON do not fit: write no `systems/<name>.yml`, say why in `unknowns.md` and in plain words in `reply`.
 - `evidence.md`, `unknowns.md` and `data.md` go to `integrations/<name>/` as for an integration, without `integration.yml`.
 
 **Done when** every action of `actions` this system does and every read `data` needs is a function, each with its quote.

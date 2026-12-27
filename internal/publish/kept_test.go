@@ -72,6 +72,23 @@ func TestScriptsOfTheBase(t *testing.T) {
 	if e := prepare(pub, "persona.md", "\n", "\nBe kind.\n"); e != "" {
 		t.Fatalf("a change beside the scripts: %s", e)
 	}
+	// what the check of the files warns of reaches the person who publishes
+	files := []run.PublishFile{{Path: "systems/trackly.yml", Content: `title: Trackly
+auth: {fields: [{name: key, secret: true}], headers: [{name: X-Api-Key, value: "{key}"}]}
+check: {function: me, expect: "$.id"}
+functions:
+  me: {title: Me, effect: read, input_schema: {type: object, properties: {}}, request: {method: GET, path: /me}, answer: {ids: {path: "$.d[*].id", list: true}, names: {path: "$.d[*].name", list: true}}}
+`}}
+	for _, f := range base {
+		if f.Path == "agent.yml" {
+			f.Content, f.Base = strings.Replace(f.Content, "version: "+m.Version, "version: 9.0.0", 1), false
+		}
+		files = append(files, f)
+	}
+	if s, err := p.Prepare(ctx, files, pub); err != nil || !strings.Contains(strings.Join(s.Warnings, "\n"), "ids, names are lists of the same records") ||
+		strings.Contains(strings.Join(s.Warnings, "\n"), "not enforced") {
+		t.Fatalf("warnings: %v %v", s.Warnings, err)
+	}
 	// the folder of the scripts is one: another function may import what changed, so it is taken for changed too
 	if e := prepare(pub, "scripts/wordcount.py", "import", "import os\nimport"); !strings.Contains(e, "script_from_object") || !strings.Contains(e, "wordcount") {
 		t.Fatalf("a script changed: %s", e)

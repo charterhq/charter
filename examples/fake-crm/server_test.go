@@ -92,3 +92,31 @@ func TestFakeCRM(t *testing.T) {
 		t.Fatalf("the dropped note is stored: %v", s)
 	}
 }
+
+// A deal without an amount says null, and there are as many deals as asked for.
+func TestEmptyAndMore(t *testing.T) {
+	s := newServer("k", "a")
+	s.more(340)
+	ts := httptest.NewServer(s)
+	defer ts.Close()
+	if st, _ := call(t, ts, "POST", "/_admin/mode?set=empty", "a", "", nil); st != 200 {
+		t.Fatal(st)
+	}
+	seen, cursor := map[any]bool{}, ""
+	for {
+		_, page := call(t, ts, "GET", "/api/v2/deals?limit=50&cursor="+cursor, "k", "", nil)
+		for _, it := range page["items"].([]any) {
+			d := it.(map[string]any)
+			if v, ok := d["amount"]; !ok || (v == nil) != (d["id"] == "D-1001") {
+				t.Fatalf("amount of %v: %v", d["id"], v)
+			}
+			seen[d["id"]] = true
+		}
+		if cursor, _ = page["next_cursor"].(string); cursor == "" {
+			break
+		}
+	}
+	if len(seen) != 340 {
+		t.Errorf("%d deals", len(seen))
+	}
+}

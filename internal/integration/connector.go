@@ -11,7 +11,6 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/connectors"
-	"github.com/charterhq/charter/internal/eventmap"
 )
 
 // fileConnector is a connector of the library: a system without where it is and who may use it.
@@ -179,11 +178,7 @@ func systemRequests(p string, fns map[string]FileSystemFunction, s *System, add 
 		for _, w := range f.Request.check(f.Effect, b) {
 			add(at, "%s", w)
 		}
-		for k, a := range f.Answer {
-			if err := eventmap.CheckPath(a.Path); err != nil {
-				add(at+".answer."+k, "%v", err)
-			}
-		}
+		checkAnswer(at+".answer", f.Answer, add)
 		// the arguments a builder writes a scenario by are those of the schema
 		props, _ := f.InputSchema["properties"].(map[string]any)
 		if len(out.Args) == 0 {

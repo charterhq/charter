@@ -20,7 +20,7 @@ owners:
 
 All fields are in [Installation settings](#installation-settings).
 
-Such an integration only reads. To change something, [describe the system by requests](/package-systems/).
+Such an integration only reads, by scripts. To change something, or to read without code, [describe the system by requests](/package-systems/).
 
 ## Describe the integration
 

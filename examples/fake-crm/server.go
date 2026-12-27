@@ -18,6 +18,7 @@ const (
 	modeRevoked  = "revoked"  // every key is refused with 401
 	modeError    = "error"    // every API request fails with 500
 	modeRedirect = "redirect" // every API request redirects to another origin
+	modeEmpty    = "empty"    // the first deal has no amount: null
 	modeDrop     = "drop"     // a note is stored, then the connection is dropped without an answer
 )
 
@@ -26,7 +27,7 @@ type deal struct {
 	Title    string `json:"title"`
 	Company  string `json:"company"`
 	Stage    string `json:"stage"`
-	Amount   int    `json:"amount"`
+	Amount   *int   `json:"amount"`
 	Currency string `json:"currency"`
 	Updated  string `json:"updated_at"`
 }
@@ -50,14 +51,25 @@ type server struct {
 	posts int             // POST requests that reached the server, for tests
 }
 
+// more adds made-up deals until there are n: enough for several pages.
+func (s *server) more(n int) {
+	stages := []string{"qualification", "proposal", "negotiation", "won", "lost"}
+	for i := len(s.deals); i < n; i++ {
+		amount := 100 * (i + 1)
+		s.deals = append(s.deals, deal{fmt.Sprintf("D-%d", 1001+i), fmt.Sprintf("Order %d", i+1), "Northwind Mills", stages[i%len(stages)], &amount, "EUR",
+			time.Date(2026, 12, 1, 0, 0, 0, 0, time.UTC).Add(-time.Duration(i) * time.Hour).Format(time.RFC3339)})
+	}
+}
+
 func newServer(key, admin string) *server {
+	euros := func(n int) *int { return &n }
 	s := &server{key: key, admin: admin, mode: modeNormal, seen: map[string]note{}}
 	s.deals = []deal{
-		{"D-1001", "Annual licence renewal", "Northwind Mills", "negotiation", 12000, "EUR", "2026-12-18T09:12:00Z"},
-		{"D-1002", "Pilot for the warehouse team", "Bluefield Tools", "proposal", 4500, "EUR", "2026-12-17T15:40:00Z"},
-		{"D-1003", "Extra seats for support", "Harbor & Pine", "won", 1800, "EUR", "2026-12-16T11:05:00Z"},
-		{"D-1004", "Migration from the old system", "Quarry Lane Foods", "qualification", 22000, "EUR", "2026-12-12T08:30:00Z"},
-		{"D-1005", "Training package", "Northwind Mills", "lost", 900, "EUR", "2026-12-02T13:00:00Z"},
+		{"D-1001", "Annual licence renewal", "Northwind Mills", "negotiation", euros(12000), "EUR", "2026-12-18T09:12:00Z"},
+		{"D-1002", "Pilot for the warehouse team", "Bluefield Tools", "proposal", euros(4500), "EUR", "2026-12-17T15:40:00Z"},
+		{"D-1003", "Extra seats for support", "Harbor & Pine", "won", euros(1800), "EUR", "2026-12-16T11:05:00Z"},
+		{"D-1004", "Migration from the old system", "Quarry Lane Foods", "qualification", euros(22000), "EUR", "2026-12-12T08:30:00Z"},
+		{"D-1005", "Training package", "Northwind Mills", "lost", euros(900), "EUR", "2026-12-02T13:00:00Z"},
 	}
 	m := http.NewServeMux()
 	m.HandleFunc("GET /api/v2/me", s.api(s.me))
@@ -136,7 +148,7 @@ func (s *server) listDeals(w http.ResponseWriter, r *http.Request) {
 			all = append(all, d)
 		}
 	}
-	drift := s.mode == modeDrift
+	mode := s.mode
 	s.mu.Unlock()
 	end := min(start+limit, len(all))
 	if start > len(all) {
@@ -144,7 +156,7 @@ func (s *server) listDeals(w http.ResponseWriter, r *http.Request) {
 	}
 	items := make([]any, 0, end-start)
 	for _, d := range all[start:end] {
-		items = append(items, view(d, drift))
+		items = append(items, s.view(d, mode))
 	}
 	next := ""
 	if end < len(all) {
@@ -160,9 +172,9 @@ func (s *server) getDeal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.mu.Lock()
-	drift := s.mode == modeDrift
+	mode := s.mode
 	s.mu.Unlock()
-	writeJSON(w, http.StatusOK, view(d, drift))
+	writeJSON(w, http.StatusOK, s.view(d, mode))
 }
 
 func (s *server) listNotes(w http.ResponseWriter, r *http.Request) {
@@ -240,7 +252,7 @@ func (s *server) setMode(w http.ResponseWriter, r *http.Request) {
 	}
 	m := r.URL.Query().Get("set")
 	switch m {
-	case modeNormal, modeDrift, modeRevoked, modeError, modeRedirect, modeDrop:
+	case modeNormal, modeDrift, modeRevoked, modeError, modeRedirect, modeEmpty, modeDrop:
 	default:
 		writeErr(w, http.StatusBadRequest, "bad_mode", "unknown mode")
 		return
@@ -262,12 +274,15 @@ func (s *server) stats(w http.ResponseWriter, r *http.Request) {
 }
 
 // view renders a deal; in drift the amount moves to amount_cents, the way a vendor update breaks a client.
-func view(d deal, drift bool) any {
-	if !drift {
+func (s *server) view(d deal, mode string) any {
+	if mode == modeEmpty && d.ID == s.deals[0].ID {
+		d.Amount = nil
+	}
+	if mode != modeDrift {
 		return d
 	}
 	return map[string]any{"id": d.ID, "title": d.Title, "company": d.Company, "stage": d.Stage,
-		"amount_cents": d.Amount * 100, "currency": d.Currency, "updated_at": d.Updated}
+		"amount_cents": *d.Amount * 100, "currency": d.Currency, "updated_at": d.Updated}
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

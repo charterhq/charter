@@ -32,6 +32,8 @@ type CatalogBase struct {
 	AnyModel     bool
 	// Channels are the chat systems the core answers in.
 	Channels []string
+	// Scripts: runners of scripts may connect. Whether they run code a model wrote the registry says.
+	Scripts bool
 }
 
 // Catalog is what the installation can run.
@@ -46,9 +48,11 @@ type Catalog struct {
 	// Systems are what an owner connects an agent to with a key of their own.
 	Systems []CatalogSystem `json:"systems"`
 	// OwnRead and OwnChange: a package may describe a system that is not here and read it, and change it.
-	OwnRead   bool           `json:"own_read"`
-	OwnChange bool           `json:"own_change"`
-	Agents    []CatalogAgent `json:"agents"`
+	OwnRead   bool `json:"own_read"`
+	OwnChange bool `json:"own_change"`
+	// OwnCode: a script a model wrote runs here, as a function of an integration.
+	OwnCode bool           `json:"own_code"`
+	Agents  []CatalogAgent `json:"agents"`
 	// Flat lists for has in templates.
 	LaunchTypes []string `json:"launch_types"`
 	AgentNames  []string `json:"agent_names"`
@@ -284,6 +288,7 @@ func (e *Engine) listCatalog(ctx context.Context, area catalogArea) (Catalog, er
 		return c, err
 	}
 	c.OwnRead, c.OwnChange = may.Enabled, may.Enabled && may.Changes
+	c.OwnCode = b.Scripts && may.Enabled && may.GeneratedPool != ""
 	owners := area.owners
 	if owners == nil {
 		owners = []uuid.UUID{}
@@ -413,6 +418,12 @@ func catalogText(c Catalog) string {
 		s.WriteString("An agent may read a system its package describes, when the system takes a key. Changes there are closed in this installation.\n")
 	default:
 		s.WriteString("Closed in this installation: an agent works only with the tools and the systems above.\n")
+	}
+	switch {
+	case c.OwnCode:
+		s.WriteString("\nThis installation runs code a model wrote.\n")
+	case c.OwnRead:
+		s.WriteString("\nThis installation does not run code a model wrote: describe reading by requests.\n")
 	}
 	s.WriteString("\n## Agents already working\n\n")
 	if len(c.Agents) == 0 {

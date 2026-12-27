@@ -849,6 +849,9 @@ export type SystemFunction = {
   off?: "owner" | "new" | "organization";
   // where the target of a change without asking comes from
   origins?: string[];
+  // what the core sends itself, and the names of what the agent gets of the answer
+  request?: string;
+  answer?: string[];
 };
 export type SystemItem = {
   kind: "system";

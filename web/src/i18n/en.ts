@@ -1138,6 +1138,7 @@ export const en = {
     find: "Find by a word",
     noneFound: "Nothing with this word.",
     serverSays: (w: string) => `The system says: “${w}”`,
+    gets: (names: string) => `The agent gets: ${names}`,
     pickScenario: "In which scenario",
     nothing: "Nothing",
     nextStep: "Next",

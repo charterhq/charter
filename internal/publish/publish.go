@@ -376,6 +376,12 @@ func (p *Publisher) check(ctx context.Context, q pgx.Tx, l Loaded, pub run.Publi
 		Skills: []run.SkillInfo{}, Functions: FunctionSummaries(l.Stored, access.AgentOf(ctx, m.Name), inst)}
 	s.Skills = append(s.Skills, l.Skills...)
 	s.Warnings = append(s.Warnings, l.Warnings...)
+	for _, w := range l.Package.Warnings {
+		// the rest are fields this core does not enforce: a word for whoever writes the files
+		if strings.HasPrefix(w.File, pkg.SystemsDir+"/") {
+			s.Warnings = append(s.Warnings, w.String())
+		}
+	}
 	if p.Warnings != nil {
 		s.Warnings = append(s.Warnings, p.Warnings(access.AgentOf(ctx, m.Name), l.Stored)...)
 	}

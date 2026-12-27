@@ -112,10 +112,20 @@ func (b *Backend) List(context.Context, string) ([]driver.ToolDef, error) {
 	var out []driver.ToolDef
 	for _, n := range b.sys.FunctionNames() {
 		if f := b.sys.Functions[n]; f.Request != nil {
-			out = append(out, driver.ToolDef{Name: n, Description: f.Description, InputSchema: f.Schema, ReadOnlyHint: f.Effect == integration.EffectRead})
+			words := f.Description
+			if b.tells(f) {
+				words += "\n" + integration.NoticeWords
+			}
+			out = append(out, driver.ToolDef{Name: n, Description: words, InputSchema: f.Schema, ReadOnlyHint: f.Effect == integration.EffectRead})
 		}
 	}
 	return out, nil
+}
+
+// tells says whether an answer of the function may have a notice. Only what a package describes: nobody has checked it
+// against the system, while a field of a system of the installation may be of one kind of it and absent in another.
+func (b *Backend) tells(f integration.SystemFunction) bool {
+	return b.sys.Owner == integration.OwnerPackage && f.Effect == integration.EffectRead && len(f.Answer) > 0
 }
 
 // Call sends the request of a function. A change goes once, whatever comes back. A read a system asks to send later is
@@ -199,7 +209,17 @@ func (b *Backend) send(ctx context.Context, f integration.SystemFunction, target
 		// a page of a proxy says 200 as well: for a change that is an outcome nobody knows
 		return nil, 0, &Error{Class: "the answer of the system is not JSON"}
 	}
-	out, err := json.Marshal(integration.PickAnswer(f.Answer, doc))
+	picked, notice, err := integration.PickAnswer(f.Answer, doc)
+	if err != nil && change {
+		return json.RawMessage(fmt.Sprintf(`{"status":%d}`, st)), 0, nil // the change is made, only its answer is not read
+	}
+	if err != nil {
+		return nil, 0, &Error{Class: "the description of the system does not fit its answer: " + err.Error()}
+	}
+	if m, ok := picked.(map[string]any); ok && b.tells(f) && (notice.Absent != nil || notice.Ambiguous != nil) {
+		m[integration.NoticeField] = notice
+	}
+	out, err := json.Marshal(picked)
 	return out, 0, err
 }
 

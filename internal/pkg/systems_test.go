@@ -34,6 +34,10 @@ func TestPackageSystems(t *testing.T) {
 	if bad != "" || p.Systems["trackly"] == nil {
 		t.Fatalf("%s", bad)
 	}
+	lists := strings.Replace(trackly, "path: /v2/me}", `path: /v2/me}, answer: {ids: {path: "$.d[*].id", list: true}, names: {path: "$.d[*].name", list: true}}`, 1)
+	if p, bad := load(map[string]string{"systems/trackly.yml": lists}); bad != "" || !strings.Contains(p.Warnings.Error(), "systems/trackly.yml: functions.me.answer: ids, names") {
+		t.Errorf("lists that come apart: %s %v", bad, p.Warnings)
+	}
 	for want, more := range map[string]map[string]string{
 		"holds integration.yml":        {"integrations/trackly/evidence.md": "x"},
 		"the way of a path":            nil,

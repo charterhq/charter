@@ -134,6 +134,10 @@ type SystemFunction struct {
 	Origins []string `json:"origins,omitempty"`
 	// Off is why it is off for every agent of the owner, whatever is agreed here: owner, new, organization.
 	Off string `json:"off,omitempty"`
+	// Request is what the core sends for a function without a server, and Answer the names of what the agent gets of it:
+	// the title is of whoever described the system.
+	Request string   `json:"request,omitempty"`
+	Answer  []string `json:"answer,omitempty"`
 }
 
 // Choice is how the owner lets the agent make a change.
@@ -358,6 +362,9 @@ func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarge
 		f, known := y.For(n, agreed)
 		v := SystemFunction{Name: n, Title: f.Title, Effect: f.Effect, Undo: f.Undo, Listed: f.Listed, Words: f.Words, State: StateNeedsConsent, AutoAllowed: y.AutoAllowed(n) && (f.Recipient != nil || len(t.Origins[n]) > 0), NeedsRecipient: f.Recipient != nil,
 			Origins: t.Origins[n]}
+		if f.Request != nil {
+			v.Request, v.Answer = f.Request.Shown(), f.AnswerNames()
+		}
 		if !v.AutoAllowed && y.AutoAllowed(n) {
 			v.AutoReason = integration.ReasonNoTarget
 		}

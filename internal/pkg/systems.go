@@ -40,6 +40,9 @@ func loadSystems(fsys fs.FS, p *Package, ps *Problems) {
 			p.Systems = integration.OwnSystems{}
 		}
 		p.Systems[name] = y
+		for _, w := range y.AnswerWarnings() {
+			p.Warnings.add(file, "%s", w)
+		}
 	}
 	if w := integration.CheckOwnSystems(p.Systems); w != "" {
 		ps.add(SystemsDir, "%s", w)

@@ -94,7 +94,7 @@ A system without `mcp` is reached by the core itself.
 
 `connector: jira` with `variant: server` or `cloud` takes the way in and the requests from [the library](https://github.com/charterhq/charter/tree/main/connectors).
 
-For a system of your own each function has a `description`, an `input_schema`, a `request` (`method`, `path`, `query`, `body`) and an `answer` with the fields the model gets. `{name}` stands for a whole argument: a piece of the path, a value of the query or of the body. It does not work inside a text.
+For a system of your own each function has a `description`, an `input_schema`, a `request` (`method`, `path`, `query`, `body`) and an `answer` with the fields the model gets ([its forms](/package-systems/#say-what-the-agent-gets)). `{name}` stands for a whole argument: a piece of the path, a value of the query or of the body. It does not work inside a text.
 
 `own_address: true` lets each owner enter their address. It has to be `https://` and outside of private networks (`owners.private_networks`, `owners.hosts`).
 
