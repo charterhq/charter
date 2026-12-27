@@ -45,6 +45,8 @@ const (
 	StatusBudgetExceeded = "budget_exceeded"
 	StatusSuspended      = "suspended"
 	StatusCancelled      = "cancelled"
+	// StatusPartial: some of the changes of the run are made, some are not.
+	StatusPartial = "partial"
 )
 
 // Envelope is the launch envelope.
@@ -156,6 +158,11 @@ type Scenario struct {
 	MaxToolCalls int                     `json:"max_tool_calls,omitempty"`
 	Autonomy     string                  `json:"autonomy"` // advise, act
 	Action       string                  `json:"action,omitempty"`
+	// Actions are the changes of a run in their order; Changes reads them, also of a version stored before there
+	// was a list. The single fields beside it are written for a core of an earlier release (SetActions).
+	Actions []ActionStep `json:"actions,omitempty"`
+	// Question is how the question about the changes is asked; nil – by the defaults of the core.
+	Question *Approval `json:"question,omitempty"`
 	// ActionInput is the output field with the action arguments; empty means the whole output.
 	ActionInput string    `json:"action_input,omitempty"`
 	Approval    *Approval `json:"approval,omitempty"`
