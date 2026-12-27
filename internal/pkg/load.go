@@ -700,6 +700,9 @@ func checkConnectionTriggers(file string, c *Connection, scenarios map[string]*S
 				ps.add(file, "trigger %q: schedule %q: %v", src, t.Schedule, err)
 			}
 		}
+		for _, sn := range byType[src]["schedule"] {
+			checkScheduleInput(file, src, sn, t.Input, scenarios[sn].InputSchema, ps)
+		}
 		if (len(t.Users) > 0 || len(t.Channels) > 0) && !k["message"] {
 			ps.add(file, "trigger %q: users and channels are only meaningful for message sources", src)
 		}
@@ -709,6 +712,25 @@ func checkConnectionTriggers(file string, c *Connection, scenarios map[string]*S
 		if k["message"] && len(byType[src]["message"]) > 1 {
 			ps.add(file, "trigger %q: a message source must start one scenario, it starts %v", src, byType[src]["message"])
 		}
+	}
+}
+
+// checkScheduleInput: nobody but the connection fills the input of a scheduled run, so an input the schema
+// refuses would fail every run. Without input the run gets an empty object.
+func checkScheduleInput(file, src, scenario string, input map[string]any, inputSchema json.RawMessage, ps *Problems) {
+	if len(inputSchema) == 0 {
+		return
+	}
+	b := []byte(`{}`)
+	if len(input) > 0 {
+		var err error
+		if b, err = json.Marshal(input); err != nil {
+			ps.add(file, "trigger %q: input: %v", src, err)
+			return
+		}
+	}
+	for _, msg := range schema.Check(inputSchema, b) {
+		ps.add(file, "trigger %q: the input of the schedule does not match input_schema of scenario %s: %s (a schedule brings only the input written here; what the agent reads by tools is not input)", src, scenario, msg)
 	}
 }
 

@@ -50,7 +50,7 @@ spec:
   tools:                     # only if the design has tools; otherwise tools: []
     - {ref: <tool>, functions: [<function>, ...]}
   budgets: {timeout: 120s, max_steps: <2 without tools, 6 with tools>, max_tokens_per_run: 40000, max_runs_per_day: <load.runs_per_day ×3, at least 50>, concurrency: 5}
-  memory: <memory, default none>
+  memory: <none or thread; default none; never object, see below>
   outcomes:                  # one per outcome of the design: the journal tells by them what a run came to
     - {id: <value of the outcome>, label: <what it is, up to 80 characters>, polarity: <positive – the work is done; neutral – rightly nothing to do or a person decides; negative – of kind "unknown": could not>}
   knowledge:                 # only for files under knowledge/ of the package
@@ -60,6 +60,8 @@ spec:
   fallback: <failure: what people do when the agent is wrong or silent>
   review_every_days: 90
 ```
+
+`memory: object` in the design: write `memory: none` and no `spec.object`. A package made here keeps no object between runs, and one that names it does not load. Say in `reply` that the agent remembers nothing between runs.
 
 ## scenario.yml
 
@@ -98,6 +100,8 @@ Data without a way in – what no tool reads and the trigger does not bring – 
 Systems connected by an integration: `integration` holds the files the integration step wrote (`integrations/<name>/integration.yml` and `scripts/<function>.py`); Charter publishes them with the package and adds their functions to it. Do not copy or rewrite them, do not list them in `agent.yml`, and write no file with their paths. Give a scenario that reads the system its functions in `tools` as `script.<function>` (the names under `functions:` of `integration.yml`), and say in `instructions.md` when to call each. A scenario with them is level 2 or 3.
 
 A system by requests: `integration` may hold `systems/<name>.yml` – a system with functions that read and that change. Do not copy it. It is used as a system of the catalog is: `agent.yml` names it under `tools` as `{ref: <name>, functions: [...]}`, a scenario has the functions that read among its `tools` as `<name>.<function>`, the function that changes is its `spec.action`, `action_input` has exactly the arguments of its `input_schema`. A change there always waits for a person: `approval: {required: true}`, whatever the design says.
+
+A schedule brings nothing by itself: a run gets only the constants written as `input` in the connection, or an empty object. What the agent finds by its tools – tasks, builds, messages – is never a field of `input.schema.json`: say in `instructions.md` which function finds it and by what condition. A constant the run needs, such as the id of the channel or of the page it writes to, is a field of `input.schema.json` and is filled in `input` of the connection, from the brief letter by letter. When the brief does not have the constant, do not invent it and do not make it a field: say in `instructions.md` that without it the answer is the outcome of kind "unknown", and name it in `reply`. With no constants the schema has no fields and no `required`.
 
 ## The schemas
 
@@ -141,7 +145,7 @@ spec:
   triggers:
     <source>: {receiver: raw}             # event: a system sends a webhook
     # message:  <source>: {receiver: web}
-    # schedule: <source>: {schedule: "<cron>"}
+    # schedule: <source>: {schedule: "<cron>", input: {<field>: <constant>}}   # input only with constants
     # call:     <source>: {}
     # receiver is always a plain word, never an object
   status: shadow

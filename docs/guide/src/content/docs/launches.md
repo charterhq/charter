@@ -34,7 +34,7 @@ A source the connection does not list does not start the agent for that team.
 |---|---|
 | `scenarios` | the scenarios this team uses |
 | `triggers.<source>.receiver` | the format of the events: `raw` by default, or `alertmanager` |
-| `triggers.<source>.schedule`, `input` | the cron of the team and the input of the run |
+| `triggers.<source>.schedule`, `input` | the cron of the team and the input of the run. A schedule brings nothing else: without `input` the run gets an empty object, and a package whose input does not match `input_schema` does not load |
 | `channels.reply` | the channel ID where answers go when the launch came from no thread |
 | `channels.shadow` | the channel ID for answers in shadow |
 

@@ -150,6 +150,12 @@ func TestProblems(t *testing.T) {
 		{"schedule on event source", func(m fstest.MapFS) {
 			replace(m, "connections/support.yml", "tickets: {receiver: raw}", "tickets: {schedule: \"0 9 * * *\"}")
 		}, "only meaningful for schedule sources"},
+		{"schedule without the input the schema needs", func(m fstest.MapFS) {
+			schedule(m, "")
+		}, `trigger "digest": the input of the schedule does not match input_schema of scenario classify: /: missing property 'ticket'`},
+		{"schedule with an input the schema refuses", func(m fstest.MapFS) {
+			schedule(m, "input: {ticket: 5}")
+		}, `trigger "digest": the input of the schedule does not match`},
 		{"tool name as identity system", func(m fstest.MapFS) {
 			replace(m, "agent.yml", "  tools: []\n", "  tools: []\n  identities:\n    - {system: mattermost, account: bot}\n")
 		}, `system "mattermost" is a tool name`},
@@ -181,6 +187,27 @@ func TestProblems(t *testing.T) {
 				t.Fatalf("want problem containing %q, got:\n%v", c.want, problems)
 			}
 		})
+	}
+}
+
+// schedule adds a timetable to the example, bound by its connection with the given keys.
+func schedule(m fstest.MapFS, binding string) {
+	replace(m, "scenarios/classify/scenario.yml", "    - {type: event, source: tickets}\n",
+		"    - {type: event, source: tickets}\n    - {type: schedule, source: digest, schedule: \"0 9 * * *\"}\n")
+	replace(m, "connections/support.yml", "    tickets: {receiver: raw}\n", "    tickets: {receiver: raw}\n    digest: {"+binding+"}\n")
+}
+
+// A schedule brings the input its connection writes, an empty object without one.
+func TestScheduleInput(t *testing.T) {
+	filled := example(t)
+	schedule(filled, `input: {ticket: {id: "T-1", subject: s, body: b}}`)
+	empty := example(t)
+	schedule(empty, "")
+	replace(empty, "scenarios/classify/input.schema.json", `"required": ["ticket"],`, "")
+	for name, m := range map[string]fstest.MapFS{"filled": filled, "empty": empty} {
+		if _, problems := pkg.Load(m); problems != nil {
+			t.Fatalf("%s: %v", name, problems)
+		}
 	}
 }
 

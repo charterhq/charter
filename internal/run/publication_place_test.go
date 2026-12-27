@@ -33,7 +33,7 @@ func newAgentDraft(t *testing.T) (*run.Engine, *stub.Channel, *pgxpool.Pool, run
 		switch p {
 		case "connections/support.yml":
 			c = strings.Replace(c, ", shadow: support-triage-shadow", "", 1)
-			c = strings.Replace(c, "    tickets: {receiver: raw}\n", "    tickets: {receiver: raw}\n    daily: {schedule: \"CRON_TZ=Europe/Berlin 0 9 * * 1-5\"}\n", 1)
+			c = strings.Replace(c, "    tickets: {receiver: raw}\n", "    tickets: {receiver: raw}\n    daily: {schedule: \"CRON_TZ=Europe/Berlin 0 9 * * 1-5\", input: {ticket: {id: \"T-1\", subject: s, body: b}}}\n", 1)
 		case "scenarios/classify/scenario.yml":
 			c = strings.Replace(c, "  triggers:\n", "  triggers:\n    - {type: schedule, source: daily, schedule: \"0 1 * * *\"}\n", 1)
 		}
