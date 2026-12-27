@@ -39,8 +39,10 @@ ticket-triage/
 ## Validate a package
 
 ```sh
-go run ./cmd/agentctl validate examples/ticket-triage
+agentctl validate examples/ticket-triage
 ```
+
+[`agentctl`](/operations/#agentctl) is one file from the release. This command needs no running core.
 
 The format is ahead of the core, so some fields do nothing yet. `agentctl fields` prints what this core does with each one:
 

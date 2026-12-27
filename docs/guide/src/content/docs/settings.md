@@ -33,7 +33,7 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 |---|---|---|
 | `CHARTER_LISTEN` | `:8080` | the address of the API |
 | `CHARTER_DATABASE_URL` | none, required | PostgreSQL, with the role the core works under. It may name [several servers](/updates/#when-the-database-goes-away) |
-| `CHARTER_MIGRATE_DATABASE_URL` | none | the owner of the schema, for migrations |
+| `CHARTER_MIGRATE_DATABASE_URL` | none | the owner of the schema, for migrations: [Two roles](#two-roles-in-the-database) |
 | `CHARTER_PUBLIC_URL` | none | where the browser reaches the core: [Log in](/login/) |
 | `CHARTER_LEARN_MEDIA` | `https://media.charterhq.io/learn` | where browsers take the films of the lessons from: an address or a path on the host of the core. `off` leaves the lessons as texts, and browsers ask no other host for them |
 | `CHARTER_API_TOKENS` | none | `name:token` pairs, separated by commas or lines. A token has at least 16 characters |
@@ -45,6 +45,14 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | `CHARTER_BUILDER` | none | `<agent>/<connection>`: the agent that writes agents |
 
 `CHARTER_STEP_TIMEOUT` covers the job of the step and, a minute less, a tool call (`call_timeout` of a server). The step of a core that died does not wait for it: [another one takes it over](/updates/#when-a-core-is-lost).
+
+### Two roles in the database
+
+The core works under a role that owns no table and is no superuser, `charter_app` in `deploy/compose`. Row-level security then keeps the data of each organization to itself, even in a query that forgot its organization. The owner of the schema migrates it through `CHARTER_MIGRATE_DATABASE_URL`, and `agentd` gives the role of `CHARTER_DATABASE_URL` its rights after every migration.
+
+One role for both still works for an installation with one organization. `GET /v1/status` then says `tenancy.rls: bypassed`.
+
+Back up with a role that has `BYPASSRLS`.
 
 ### Steps at once
 

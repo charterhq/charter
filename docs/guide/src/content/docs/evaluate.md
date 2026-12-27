@@ -26,8 +26,10 @@ checks:
 ## Run the cases
 
 ```sh
-CHARTER_URL=... CHARTER_TOKEN=... go run ./cmd/agentctl eval examples/ticket-triage
+CHARTER_URL=... CHARTER_TOKEN=... agentctl eval examples/ticket-triage
 ```
+
+How to get `agentctl` is in [Running Charter](/operations/#agentctl).
 
 | Flag | What it does |
 |---|---|

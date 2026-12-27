@@ -5,10 +5,20 @@ description: Replace the core while agents work, give it time to finish, and go 
 
 You can replace a core at any time, with agents at work. With a proxy in front the UI stays up; without one it is away for a few seconds.
 
+## After the installer
+
+Run the [installer](/#quick-start) again. It downloads the latest release, keeps the data and the settings and restarts the core, [without a proxy](#without-a-proxy). For a set version:
+
+```sh
+curl -fsSL https://charterhq.io/install.sh | sh -s -- --version 0.40.0
+```
+
+## With your own compose files
+
 ```sh
 cd deploy/compose
 docker compose -f charter.yml -f proxy.yml up -d                 # once: HAProxy in front of the core
-CHARTER_IMAGE=registry.example.com/charter:new ./update.sh       # the new core starts, the old one leaves
+CHARTER_IMAGE=ghcr.io/charterhq/charter:0.40.0 ./update.sh       # the new core starts, the old one leaves
 ```
 
 After a change of the settings alone run `./update.sh --force`. If the script was broken off, run it again: it goes on from where it is.
@@ -44,7 +54,7 @@ spec:
       terminationGracePeriodSeconds: 790   # stop_grace_period_at_least of your core
       containers:
         - name: agentd
-          image: registry.example.com/charter:new
+          image: ghcr.io/charterhq/charter:0.40.0
           env:
             - {name: CHARTER_DRAIN_NOTICE, value: 10s}
           readinessProbe: {httpGet: {path: /readyz, port: 8080}}
@@ -104,7 +114,7 @@ A pooler between the core and PostgreSQL has to keep a session for each connecti
 
 ## Go back to the release before
 
-Start its image. The database needs no restore. Let the newer core end its work first.
+Start its image, or run the installer with `--version`. The first release with images is 0.40.0. The database needs no restore. Let the newer core end its work first.
 
 ## When a release does not start
 

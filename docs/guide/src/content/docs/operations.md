@@ -20,6 +20,13 @@ This page is for whoever runs an installation of Charter: the first start, the e
 
 The [installer](/#quick-start) puts Charter into the folder `charter` of your home folder: `compose.yaml` with the version, and `.env` with the settings and generated passwords. The database, the core and the reference builder are there, so you can ask for an agent at once.
 
+| System | What the machine needs |
+|---|---|
+| Linux, macOS | 1 GB of memory, 2 GB of free disk |
+| Windows 10 version 2004 or later | 4 GB of memory, 2 GB of free disk; WSL 2 and Docker Desktop, which the installer offers to install |
+
+Docker Compose has to be 2.23.1 or newer. On macOS the installer sets up Colima through Homebrew; without Homebrew install Docker Desktop first.
+
 | Option | Variable | What |
 |---|---|---|
 | `--yes` | `CHARTER_YES=1` | agree to every question; the model is left for later |
@@ -27,6 +34,7 @@ The [installer](/#quick-start) puts Charter into the folder `charter` of your ho
 | `--port` | `CHARTER_PORT` | another port than 8080 |
 | `--version` | `CHARTER_VERSION` | a set version instead of the latest release |
 | `--hide-token` | | do not print the sign-in token |
+| | `CHARTER_MODEL_URL`, `CHARTER_MODEL_KEY`, `CHARTER_MODEL` | the model provider, so that the installer does not ask |
 
 ```sh
 curl -fsSL https://charterhq.io/install.sh | sh -s -- --port 8090
@@ -38,11 +46,22 @@ In PowerShell the options are `-Yes`, `-Dir`, `-Port`, `-Version` and `-HideToke
 & ([scriptblock]::Create((irm https://charterhq.io/install.ps1))) -Port 8090
 ```
 
-After a change of `.env` run `docker compose up -d` in the folder. A model that runs on the same machine has the address `http://host.docker.internal:<port>/v1`.
+In the folder of Charter:
+
+| Command | What it does |
+|---|---|
+| `docker compose up -d` | starts Charter, or applies a change of `.env` |
+| `docker compose logs -f` | shows the logs |
+| `docker compose stop` | stops Charter and keeps the data |
+
+To upgrade, run the installer again: [Updates](/updates/#after-the-installer). A model that runs on the same machine has the address `http://host.docker.internal:<port>/v1`.
+
+Charter listens on this machine only. To open one on a server, run `ssh -L 8080:127.0.0.1:8080 <server>` on your computer.
 
 ### From a checkout
 
 ```sh
+git clone https://github.com/charterhq/charter && cd charter
 cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
 # fill in the provider, an API token and the database passwords
 CHARTER_IMAGE=charter:local docker compose -f deploy/compose/quickstart.yml up -d
@@ -63,7 +82,22 @@ agentd apply examples/ticket-triage   # load a package into the registry
 agentd serve                          # start the API on CHARTER_LISTEN
 ```
 
-`agentctl` calls the API of a running core. Every [release](https://github.com/charterhq/charter/releases/latest) has it as one file for Linux, macOS and Windows. It needs `CHARTER_URL` and `CHARTER_TOKEN`:
+It is in the image. After the installer run it in the folder of Charter, for example with a package of the image:
+
+```sh
+docker compose run --rm agentd apply /examples/ticket-triage
+```
+
+### agentctl
+
+`agentctl` calls the API of a running core. Every [release](https://github.com/charterhq/charter/releases/latest) has it as one file for Linux, macOS and Windows, on x86-64 (`amd64`) and ARM (`arm64`). For a Mac with Apple silicon:
+
+```sh
+curl -fsSL -o agentctl https://github.com/charterhq/charter/releases/latest/download/agentctl-macos-arm64
+chmod +x agentctl && sudo mv agentctl /usr/local/bin/
+```
+
+It needs `CHARTER_URL` and `CHARTER_TOKEN`. After the installer the token is in `.env`, on the line `CHARTER_API_TOKENS` after `admin:`.
 
 ```sh
 agentctl status                        # cores, drivers and runners

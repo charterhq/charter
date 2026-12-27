@@ -84,6 +84,7 @@ docker build -t charter:demo .                             # agentd from this ch
 site/scripts/demo/seed.sh                                  # demo base and agentd on http://127.0.0.1:8096/ui/
 (cd site && npm run build && npx astro preview --host 127.0.0.1 --port 4321 &)
 node site/scripts/demo/shoot.mjs                           # public/shots/*.webp and public/og.png
+node site/scripts/demo/readme.mjs                          # .github/readme/*.webp, the pictures of the README
 ```
 
 `CHARTER_IMAGE` picks another agentd image, `CHARTER_PG_CONTAINER` another Postgres container. Stop the demo with `docker rm -f charter-demo`.

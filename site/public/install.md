@@ -2,13 +2,17 @@
 
 This page is for an AI agent that installs Charter for a person. Charter is a self-hosted platform for AI agents: https://github.com/charterhq/charter. It runs in Docker with its own Postgres on Linux, macOS and Windows, and listens on this machine only.
 
-Follow the steps in order. When a step fails, show the person the error and stop. Do not delete containers, volumes or files that you did not create.
+Follow the steps in order. When a step fails, show the person the error and stop. On Windows the installer prints `Error:` and still ends with code 0, so read what it printed. Do not delete containers, volumes or files that you did not create.
 
 ## 1. Check the machine
 
-- `docker info` must reach a running Docker, and `docker compose version` must be 2.23.1 or newer. If Docker is missing or not running, tell the person and ask what to do: the installer can install it, but that changes the machine and may ask for the password of an administrator.
-- Port 8080 must be free. If it is taken, ask the person for another one and add `--port <number>` (`-Port <number>` on Windows) in step 2.
-- If the folder `charter` in the home folder has an `.env`, Charter is installed already. The same command upgrades it and keeps the data: ask before you go on.
+- Linux and macOS: 1 GB of memory. Windows: 4 GB, and Windows 10 version 2004 or later. Everywhere 2 GB of free disk and a 64-bit x86 or ARM processor. The installer checks this too.
+- `docker info` must reach a running Docker, and `docker compose version` must be 2.23.1 or newer. If Docker is missing or not running, tell the person and ask what to do: the installer can install it, but that changes the machine and needs the rights of an administrator.
+  - Linux: Docker Engine, with `sudo`. If you cannot enter a password, ask the person to run the command of step 2 in their own terminal.
+  - macOS: Colima, only if Homebrew is there. Without Homebrew the person installs Docker Desktop first.
+  - Windows: WSL 2 and Docker Desktop. The person confirms the prompts of Windows and presses **Skip** when Docker asks to sign in.
+- For a new installation port 8080 must be free. If it is taken, ask the person for another one and add `--port <number>` (`-Port <number>` on Windows) in step 2.
+- If the folder `charter` in the home folder has an `.env`, Charter is installed already. The same command upgrades it and keeps the data and the settings: ask before you go on, and skip step 3 if the model is set.
 
 ## 2. Install
 
@@ -26,7 +30,7 @@ Windows, in PowerShell:
 & ([scriptblock]::Create((irm https://charterhq.io/install.ps1))) -Yes -HideToken
 ```
 
-`--yes` agrees to every question, also to installing Docker. The download takes a few minutes on a slow line, so give the command a long timeout. It ends with the address of Charter and the folder it is in, `~/charter`.
+`--yes` agrees to every question, also to installing Docker. The download takes a few minutes on a slow line, so give the command a long timeout. It ends with the address of Charter and its folder, `charter` in the home folder. Use the address it printed in the steps below.
 
 On a Windows without WSL 2 it stops and asks for a restart: tell the person, and run the same command after it.
 
@@ -46,11 +50,13 @@ Then, in that folder:
 docker compose up -d
 ```
 
+If the installer said that it uses `sudo` for Docker, write `sudo docker compose` here and below. Charter is ready when http://127.0.0.1:8080/readyz answers 200, usually within a minute.
+
 ## 4. Hand it over
 
 Tell the person:
 
-- Charter is at http://127.0.0.1:8080/ui/.
+- Charter is at http://127.0.0.1:8080/ui/, or at the port you chose. It listens on that machine only. If it is a server, they open it from their computer after `ssh -L 8080:127.0.0.1:8080 <server>`.
 - The token to sign in is in `.env`, on the line `CHARTER_API_TOKENS`, after `admin:`. They open the file themselves.
 - The first thing to do is to press **Create an agent** and describe a job. That conversation also shows whether the address and the key of the model are right.
 - The same command as in step 2 upgrades Charter and keeps the data. `docker compose stop` in the folder stops it, `docker compose up -d` starts it again.
