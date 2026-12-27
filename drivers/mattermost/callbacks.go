@@ -2,7 +2,6 @@ package mattermost
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -30,6 +29,7 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 		var req struct {
 			UserID   string            `json:"user_id"`
 			UserName string            `json:"user_name"`
+			PostID   string            `json:"post_id"`
 			Context  map[string]string `json:"context"`
 		}
 		body, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
@@ -38,6 +38,18 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 			return
 		}
 		ctxv := req.Context
+		by := req.UserName
+		if by == "" {
+			by = req.UserID
+		}
+		if _, several := ctxv["asked"]; several {
+			if ctxv["wait_id"] != waitID || !signing.VerifyPress(c.cfg.Secret, ctxv["sig"], pressParts(ctxv)...) {
+				http.Error(w, "bad signature", http.StatusForbidden)
+				return
+			}
+			c.pressed(w, r, a, ctxv, by, req.PostID)
+			return
+		}
 		if ctxv["wait_id"] != waitID || !signing.Verify(c.cfg.Secret, waitID, ctxv["fingerprint"], ctxv["decision"], ctxv["sig"]) {
 			http.Error(w, "bad signature", http.StatusForbidden)
 			return
@@ -47,31 +59,14 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 			http.Error(w, "decision must be approve or reject", http.StatusBadRequest)
 			return
 		}
-		by := req.UserName
-		if by == "" {
-			by = req.UserID
-		}
 		err = a.Resolve(r.Context(), waitID, by, ctxv["fingerprint"], decision == "approve")
-		var text string
-		switch {
-		case err == nil && decision == "approve":
-			text = c.say(c.cfg.ApprovedText, by)
-		case err == nil:
-			text = c.say(c.cfg.RejectedText, by)
-		case errors.Is(err, driver.ErrWaitClosed):
-			text = c.cfg.ClosedText
-		case errors.Is(err, driver.ErrFingerprint):
-			text = c.cfg.ChangedText
-		case errors.Is(err, driver.ErrSameApprover):
-			text = c.cfg.SameApproverText
-		case errors.Is(err, driver.ErrSuspended):
-			text = c.cfg.SuspendedText
-		case errors.Is(err, driver.ErrNotYours):
-			text = c.cfg.NotYoursText
-		default:
-			c.log().Error("mattermost: resolve wait", "wait", waitID, "err", err)
-			http.Error(w, "internal error", http.StatusInternalServerError)
+		if err != nil {
+			c.refuse(w, waitID, err)
 			return
+		}
+		text := c.say(c.cfg.RejectedText, by)
+		if decision == "approve" {
+			text = c.say(c.cfg.ApprovedText, by)
 		}
 		// Mattermost shows ephemeral_text to the clicking user only.
 		w.Header().Set("Content-Type", "application/json")

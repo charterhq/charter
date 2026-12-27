@@ -835,6 +835,11 @@ func Fingerprint(action json.RawMessage) (string, error) {
 // A publication of a package is not confirmed from a chat: who confirms and the summary are checked
 // only in the UI and the API.
 func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+	return e.pressed(ctx, waitID, by, fingerprint, approve, nil)
+}
+
+// pressed answers a wait by a press in a chat; steps are the changes agreed to, nil – all of them.
+func (e *Engine) pressed(ctx context.Context, waitID, by, fingerprint string, approve bool, steps []string) error {
 	ctx, err := e.inWaitOrg(ctx, waitID)
 	if err != nil {
 		return err
@@ -860,9 +865,9 @@ func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, ap
 			e.log.Warn("a change with the key of an owner is answered in a chat by somebody else", "wait", waitID, "err", err)
 			return &PublishError{Code: "chat_refused", Msg: "a change with the key of the owner is confirmed by them, in the interface or in their direct messages"}
 		}
-		return e.resolve(ctx, waitID, Approver{Name: by, Account: owner}, fingerprint, approve, false, approvedByPerson)
+		return e.resolve(ctx, waitID, Approver{Name: by, Account: owner, Steps: steps}, fingerprint, approve, false, approvedByPerson)
 	}
-	return e.resolve(ctx, waitID, Approver{Name: by}, fingerprint, approve, false, approvedByPerson)
+	return e.resolve(ctx, waitID, Approver{Name: by, Steps: steps}, fingerprint, approve, false, approvedByPerson)
 }
 
 // Approver is who answers a wait: the name, the account (uuid.Nil without one) and whether as the

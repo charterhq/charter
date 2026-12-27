@@ -143,6 +143,9 @@ func TestListAsksOnceForTheRest(t *testing.T) {
 	if got := l.calls(); got != "tracker.comment tracker.assign" {
 		t.Fatalf("before the answer: %s", got)
 	}
+	if len(q.Steps) != 5 || q.Steps[0].State != driver.StepDone || q.Steps[4].State != driver.StepWaiting || q.Steps[4].Title != "Write to the channel" {
+		t.Errorf("the channel gets %+v", q.Steps)
+	}
 	if s := string(q.Action); !strings.Contains(s, "Set the label") || !strings.Contains(s, "chat.send") || strings.Contains(s, "Assign") {
 		t.Errorf("the question shows %s", s)
 	}
@@ -540,6 +543,9 @@ func TestListOfOneAnswersAsBefore(t *testing.T) {
 		if err := l.eng.Resolve(tenant.Background(), q.WaitID, "lead", q.Fingerprint, yes); err != nil {
 			t.Fatal(err)
 		}
+		if len(q.Steps) != 0 || !strings.Contains(string(q.Action), `"n"`) || strings.HasPrefix(string(q.Action), "[") {
+			t.Errorf("one action is asked about in another way: %s %+v", q.Action, q.Steps)
+		}
 		says(l, map[bool]string{true: run.StatusOK, false: run.StatusCancelled}[yes], want)
 	}
 }
@@ -564,4 +570,21 @@ func TestListTemplate(t *testing.T) {
 	if last, _ := l.ch.LastPost(); !strings.HasPrefix(last.Text, "plain\n\n") || !strings.Contains(last.Text, "done 4 of 5") {
 		t.Errorf("people read %q", last.Text)
 	}
+}
+
+// A yes from a chat to some of the steps, with what the chat is told of the rest.
+func TestListFromAChat(t *testing.T) {
+	l := startList(t, five(func(s []run.ActionStep) { s[4].Needs = []string{"status"} }), allFive, nil)
+	q, ctx := l.asked(t), tenant.Background()
+	seen, err := l.eng.Preview(ctx, q.WaitID, []string{"label", "tell"})
+	if err != nil || seen[2].State != driver.StepWaiting || seen[4].Why != `left out with "Change the status"` {
+		t.Fatalf("%v %+v", err, seen)
+	}
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"label", "tell"}); !errors.Is(err, driver.ErrStepsChanged) {
+		t.Errorf("what the chat did not show: %v", err)
+	}
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"label"}); err != nil {
+		t.Fatal(err)
+	}
+	l.ends(t, run.StatusOK, "3/3", "note=done assign=done label=done status=declined/person tell=declined/needs", "tracker.comment tracker.assign tracker.label")
 }

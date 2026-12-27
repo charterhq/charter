@@ -478,8 +478,8 @@ func (e *Engine) tellOwner(ctx context.Context, r runRow, draft uuid.UUID) (told
 		}
 	}
 	text := fmt.Sprintf("**%s**: %s?", r.Agent, what)
-	if e.publicURL != "" {
-		text += " " + strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + r.ID.String()
+	if link := e.runLink(r.ID); link != "" {
+		text += " " + link
 	}
 	// the owner proved their own direct messages: the question goes there with buttons, and who presses them is known
 	if own, err := e.ownerDirect(ctx, r.Agent); err != nil {
@@ -519,11 +519,18 @@ func (e *Engine) askOwner(ctx context.Context, r runRow, draft uuid.UUID, channe
 		WHERE d.id = $1 AND w.state = 'open'`, draft).Scan(&wait, &fp, &action, &deadline); err != nil {
 		return err
 	}
-	if r.Scn.listed() {
-		var err error
-		if action, err = e.restAction(ctx, r.Scn, uuid.MustParse(wait)); err != nil {
+	if r.Scn.listed() && len(r.Scn.Actions) > 1 {
+		action, err := e.restAction(ctx, r.Scn, uuid.MustParse(wait))
+		if err != nil {
 			return err
 		}
+		steps, err := e.askedSteps(ctx, r)
+		if err != nil {
+			return err
+		}
+		_, err = e.askApproval(ctx, driver.ApprovalRequest{Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey,
+			Target: driver.Target{Channel: channel}}, WaitID: wait, DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline, Steps: steps, Link: e.runLink(r.ID)})
+		return err
 	}
 	var v any
 	if err := json.Unmarshal(action, &v); err != nil {

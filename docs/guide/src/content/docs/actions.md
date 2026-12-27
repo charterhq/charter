@@ -57,6 +57,8 @@ The person sees what is done already and exactly what each step would send. They
 - a step that is `after` an unticked one goes with it;
 - everything after an unticked `important` step goes with it.
 
+In a chat each step has a button that turns it off and on. More than six steps are chosen in the interface: the message has the link.
+
 **Deny**, or no answer in time, leaves out all the steps of the question. What is done stays done.
 
 ## When a step fails

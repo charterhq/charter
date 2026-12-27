@@ -150,6 +150,15 @@ func (c *Channel) AskApproval(ctx context.Context, r driver.ApprovalRequest) (dr
 		p.Message = fmt.Sprintf("**%s** asks for approval. The action runs with exactly these parameters:\n```json\n%s\n```",
 			r.Agent, params)
 	}
+	if len(r.Steps) > 0 {
+		q := question{wait: r.WaitID, fp: r.Fingerprint, deadline: deadline, link: r.Link, bot: r.Identities[c.cfg.System], steps: r.Steps}
+		if p.Message = r.Text; r.Text == "" {
+			p.Message = "**" + inline(r.Agent) + "**"
+		}
+		p.Props = map[string]any{"attachments": []map[string]any{c.attachment(q, q.waiting())}}
+		c.stopTyping(r.Target)
+		return c.createAs(ctx, c.token(r.Identities), p)
+	}
 	button := func(id, name, decision string) map[string]any {
 		return map[string]any{
 			"id": id, "name": name,

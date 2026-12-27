@@ -28,7 +28,7 @@ import (
 const notSentTries = 3
 
 // ErrStepsChanged: the ticked steps are not what the card would show for them now.
-var ErrStepsChanged = errors.New("the steps agreed to are not those the question leaves")
+var ErrStepsChanged = driver.ErrStepsChanged
 
 // listed says whether the scenario holds a list of changes; a version stored before there was one goes the way of a
 // single action.
@@ -417,10 +417,14 @@ func (e *Engine) approveList(ctx context.Context, r runRow) (outcome, error) {
 	if err != nil {
 		return outcome{}, err
 	}
+	steps, err := e.askedSteps(ctx, r)
+	if err != nil {
+		return outcome{}, err
+	}
 	if _, err := e.askApproval(ctx, driver.ApprovalRequest{
 		Message: driver.Message{RunID: r.ID.String(), Agent: r.Agent, Connection: r.Connection, ObjectKey: r.ObjectKey, Identities: r.Identities,
 			Target: r.target(), Text: e.answer(r).Text},
-		WaitID: wait.String(), DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline,
+		WaitID: wait.String(), DraftID: draft.String(), Fingerprint: fp, Action: action, Deadline: deadline, Steps: steps, Link: e.runLink(r.ID),
 	}); err != nil {
 		return outcome{}, err
 	}
@@ -566,6 +570,9 @@ func (e *Engine) restAction(ctx context.Context, scn Scenario, wait uuid.UUID) (
 	if err != nil {
 		return nil, err
 	}
+	if len(scn.Actions) == 1 && len(parts) == 1 {
+		return parts[0].Args, nil // one action is asked about as it always was
+	}
 	return json.Marshal(parts)
 }
 
@@ -624,31 +631,75 @@ func auditAnswer(ctx context.Context, tx pgx.Tx, who audit.Actor, waitID string,
 	return writeAudit(ctx, tx, who, audit.WaitAnswer, waitID, map[string]any{"run": runID.String(), "answer": answer, "steps": agreed, "declined": left})
 }
 
+// askedSteps are the steps of the plan as a channel gets them; none of a scenario with one action.
+func (e *Engine) askedSteps(ctx context.Context, r runRow) ([]driver.ApprovalStep, error) {
+	if len(r.Scn.Actions) == 1 {
+		return nil, nil
+	}
+	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, false)
+	return approvalSteps(r.Scn, stepViews(r.Scn, rows, planOf(rows))), err
+}
+
+func approvalSteps(scn Scenario, views []StepView) []driver.ApprovalStep {
+	out := make([]driver.ApprovalStep, len(views))
+	for i, v := range views {
+		out[i] = driver.ApprovalStep{ID: v.ID, Title: v.Title, Args: v.Args, State: string(v.State), Important: v.Important}
+		if v.State != StepWaiting && v.State != StepDone {
+			out[i].Why = PlanStep{ID: v.ID, State: v.State, Reason: v.Reason, Detail: v.Detail}.words(scn)
+		}
+	}
+	return out
+}
+
+// runLink is the run in the interface.
+func (e *Engine) runLink(id uuid.UUID) string {
+	if e.publicURL == "" {
+		return ""
+	}
+	return strings.TrimSuffix(e.publicURL, "/") + "/ui/?view=journal&run=" + id.String()
+}
+
+// Preview implements driver.Approvals.
+func (e *Engine) Preview(ctx context.Context, waitID string, steps []string) ([]driver.ApprovalStep, error) {
+	scn, views, err := e.previewAnswer(ctx, waitID, steps)
+	return approvalSteps(scn, views), err
+}
+
+// ResolveSteps implements driver.Approvals: a yes from a chat to some of the changes of a question.
+func (e *Engine) ResolveSteps(ctx context.Context, waitID, by, fingerprint string, steps []string) error {
+	return e.pressed(ctx, waitID, by, fingerprint, true, append([]string{}, steps...))
+}
+
 // PreviewAnswer says what becomes of every step of an open question when only the ticked ones are agreed to.
 func (e *Engine) PreviewAnswer(ctx context.Context, waitID string, ticked []string) ([]StepView, error) {
+	_, views, err := e.previewAnswer(ctx, waitID, ticked)
+	return views, err
+}
+
+func (e *Engine) previewAnswer(ctx context.Context, waitID string, ticked []string) (Scenario, []StepView, error) {
+	var scn Scenario
 	ctx, err := e.inWaitOrg(ctx, waitID)
 	if err != nil {
-		return nil, err
+		return scn, nil, err
 	}
 	var runID uuid.UUID
 	var raw []byte
 	err = e.pool.QueryRow(ctx, `SELECT w.run_id, v.package -> 'scenarios' -> r.scenario FROM waits w JOIN runs r ON r.id = w.run_id JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE w.id = $1 AND w.state = 'open' AND w.fingerprint IS NOT NULL`, waitID).Scan(&runID, &raw)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return nil, ErrWaitClosed
+		return scn, nil, ErrWaitClosed
 	}
 	if err != nil {
-		return nil, err
+		return scn, nil, err
 	}
-	var scn Scenario
 	if err := json.Unmarshal(raw, &scn); err != nil {
-		return nil, err
+		return scn, nil, err
 	}
 	rows, err := readPlan(ctx, e.pool, runID, scn, false)
 	if err != nil {
-		return nil, err
+		return scn, nil, err
 	}
-	return stepViews(scn, rows, Preview(planOf(rows), ticked)), nil
+	return scn, stepViews(scn, rows, Preview(planOf(rows), ticked)), nil
 }
 
 // refuseWaiting ends the steps of open questions that cannot go any more: their key, their system or their function is

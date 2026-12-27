@@ -521,8 +521,29 @@ type ApprovalRequest struct {
 	WaitID      string
 	DraftID     string
 	Fingerprint string
-	Action      json.RawMessage
-	Deadline    time.Time
+	// Action is exactly what goes when they agree: the arguments, or a list of them of a question about several changes.
+	Action   json.RawMessage
+	Deadline time.Time
+	// Steps are the plan of a run that makes several changes, those that are done too: the waiting ones are asked about,
+	// and people may leave out some. A channel that cannot offer it asks about all of them at once and gives Link.
+	Steps []ApprovalStep
+	// Link is the question in the interface; "" – the installation has no address for people.
+	Link string
+}
+
+// States of a step a channel tells apart; every other one is not done.
+const (
+	StepWaiting = "waiting"
+	StepDone    = "done"
+)
+
+// ApprovalStep is a change a question is about.
+type ApprovalStep struct {
+	ID, Title string
+	Args      json.RawMessage
+	// State is waiting, done or how else the step ended; Why says in words why it is not done or will not be.
+	State, Why string
+	Important  bool
 }
 
 // Channel talks to people.
@@ -628,6 +649,8 @@ var (
 	ErrSameApprover = errors.New("approver must differ from initiator")
 	// ErrSuspended means the agent was switched off: the draft is cancelled, nothing is done.
 	ErrSuspended = errors.New("agent is switched off")
+	// ErrStepsChanged: the steps agreed to are not those the question leaves: people saw something else.
+	ErrStepsChanged = errors.New("the steps agreed to are not those the question leaves")
 	// ErrNotYours means a chat cannot tell that who pressed may answer: they answer in the interface.
 	ErrNotYours = errors.New("this is answered in the interface")
 )
@@ -681,6 +704,12 @@ func IsFresh(ctx context.Context) bool {
 // A channel driver calls it when a person presses a button.
 type Approvals interface {
 	Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error
+	// ResolveSteps agrees to some of the changes of a question and leaves out the rest: steps are those Preview leaves
+	// waiting, else it is ErrStepsChanged.
+	ResolveSteps(ctx context.Context, waitID, by, fingerprint string, steps []string) error
+	// Preview says what becomes of every change when only these steps are agreed to. What falls away with a step that is
+	// left out is known here alone: a channel shows it and decides nothing. Nothing is written.
+	Preview(ctx context.Context, waitID string, steps []string) ([]ApprovalStep, error)
 }
 
 // Callbacks is a driver that takes requests from its tool over HTTP (chat button presses and the like).
