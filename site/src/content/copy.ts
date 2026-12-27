@@ -40,7 +40,7 @@ export const start = {
     copy: 'Copy',
     copied: 'Copied',
     copyLabel: 'Copy the instruction for your AI agent',
-    needs: 'You need Docker and a model provider',
+    needs: 'Runs on Linux, macOS and Windows',
     hand: { label: 'Install by hand', href: QUICKSTART },
   },
 }

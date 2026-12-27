@@ -18,18 +18,39 @@ This page is for whoever runs an installation of Charter: the first start, the e
 
 ## First run
 
-You need Docker and an OpenAI-compatible model provider. From a checkout of the repository:
+The [installer](/#quick-start) puts Charter into the folder `charter` of your home folder: `compose.yaml` with the version, and `.env` with the settings and generated passwords. The database, the core and the reference builder are there, so you can ask for an agent at once.
+
+| Option | Variable | What |
+|---|---|---|
+| `--yes` | `CHARTER_YES=1` | agree to every question; the model is left for later |
+| `--dir` | `CHARTER_DIR` | another folder |
+| `--port` | `CHARTER_PORT` | another port than 8080 |
+| `--version` | `CHARTER_VERSION` | a set version instead of the latest release |
+| `--hide-token` | | do not print the sign-in token |
+
+```sh
+curl -fsSL https://charterhq.io/install.sh | sh -s -- --port 8090
+```
+
+In PowerShell the options are `-Yes`, `-Dir`, `-Port`, `-Version` and `-HideToken`:
+
+```powershell
+& ([scriptblock]::Create((irm https://charterhq.io/install.ps1))) -Port 8090
+```
+
+After a change of `.env` run `docker compose up -d` in the folder. A model that runs on the same machine has the address `http://host.docker.internal:<port>/v1`.
+
+### From a checkout
 
 ```sh
 cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
 # fill in the provider, an API token and the database passwords
-docker compose -f deploy/compose/quickstart.yml up -d
+CHARTER_IMAGE=charter:local docker compose -f deploy/compose/quickstart.yml up -d
 ```
 
-Open the UI at `ui/` under the address in `CHARTER_PUBLIC_URL`, `http://127.0.0.1:8080/ui/` in the example, and sign in with the API token. The database, the core and the reference builder are there, so you can ask for an agent at once.
+`CHARTER_IMAGE=charter:local` builds the image from the checkout; without it the image of the last release runs. `deploy/compose/quickstart-check.sh` checks the whole path, from `up` to an answer of the builder. It takes the provider from `QS_MODEL_URL`, `QS_MODEL_KEY` and `QS_MODEL`.
 
-- `CHARTER_IMAGE=charter:local` builds the image from the checkout. Use it until the image is released.
-- `deploy/compose/quickstart-check.sh` checks the whole path, from `up` to an answer of the builder. It takes the provider from `QS_MODEL_URL`, `QS_MODEL_KEY` and `QS_MODEL`.
+### For work
 
 For a lasting installation start from `deploy/compose/charter.yml`. The settings of its drivers are in `deploy/compose/charter.env.example`.
 
@@ -42,7 +63,7 @@ agentd apply examples/ticket-triage   # load a package into the registry
 agentd serve                          # start the API on CHARTER_LISTEN
 ```
 
-`agentctl` calls the API of a running core. It needs `CHARTER_URL` and `CHARTER_TOKEN`:
+`agentctl` calls the API of a running core. Every [release](https://github.com/charterhq/charter/releases/latest) has it as one file for Linux, macOS and Windows. It needs `CHARTER_URL` and `CHARTER_TOKEN`:
 
 ```sh
 agentctl status                        # cores, drivers and runners

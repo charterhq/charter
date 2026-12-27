@@ -20,16 +20,21 @@ Charter is a self-hosted platform for AI agents. You describe an agent as a pack
 
 ## Quick start
 
-You need Docker and an OpenAI-compatible model provider.
+You need an OpenAI-compatible model provider. Charter runs in Docker on Linux, macOS and Windows; the installer offers to install Docker when it is missing.
 
 ```sh
-git clone https://github.com/charterhq/charter && cd charter
-cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env
-# fill in the provider address, key and model, an API token and a Postgres password
-docker compose -f deploy/compose/quickstart.yml up -d
+curl -fsSL https://charterhq.io/install.sh | sh        # Linux and macOS
 ```
 
-Open http://127.0.0.1:8080/ui/, sign in with the API token, press **Create an agent** and describe the job.
+```powershell
+irm https://charterhq.io/install.ps1 | iex             # Windows, in PowerShell
+```
+
+It asks for the address, key and model of your provider and prints the address of Charter and a token. Sign in with it, press **Create an agent** and describe the job. Run the same command again to upgrade.
+
+Or give your AI agent this line: `Install Charter: follow https://charterhq.io/install.md`.
+
+To run Charter from a checkout, with an image built from it, see [Run Charter](https://docs.charterhq.io/operations/#from-a-checkout).
 
 ### Roles of the database
 

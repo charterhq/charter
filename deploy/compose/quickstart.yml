@@ -2,7 +2,7 @@
 #   cp deploy/compose/quickstart.env.example deploy/compose/quickstart.env   # then fill it in
 #   docker compose -f deploy/compose/quickstart.yml up -d
 # The core listens on 127.0.0.1:8080; open it at the address of CHARTER_PUBLIC_URL.
-# Before a release has the image, CHARTER_IMAGE=charter:local builds it from this checkout.
+# CHARTER_IMAGE=charter:local builds the image from this checkout. Without a checkout use install/install.sh.
 name: charter-quickstart
 
 x-charter: &charter
