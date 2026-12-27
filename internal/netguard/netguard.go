@@ -42,10 +42,10 @@ type Policy struct {
 // never are the networks nobody opens: this host, link-local addresses with the metadata of a cloud machine,
 // multicast, and addresses that carry another one inside.
 var never = prefixes("0.0.0.0/8", "169.254.0.0/16", "100.100.100.200/32", "224.0.0.0/4", "240.0.0.0/4",
-	"::/96", "fe80::/10", "ff00::/8", "fd00:ec2::254/128")
+	"::/96", "fe80::/10", "ff00::/8", "fd00:ec2::254/128", "fd20:ce::254/128", "192.0.0.192/32", "168.63.129.16/32")
 
 // embedded are networks whose addresses lead to another address, which Private says nothing of.
-var embedded = prefixes("64:ff9b::/96", "2001::/32", "2002::/16")
+var embedded = prefixes("64:ff9b::/96", "64:ff9b:1::/48", "2001::/32", "2002::/16")
 
 func prefixes(list ...string) []netip.Prefix {
 	var out []netip.Prefix
@@ -64,9 +64,9 @@ var denied = func() []netip.Prefix {
 	var out []netip.Prefix
 	for _, c := range []string{
 		"0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12",
-		"192.0.0.0/24", "192.0.2.0/24", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
+		"192.0.0.0/24", "192.0.2.0/24", "168.63.129.16/32", "192.168.0.0/16", "198.18.0.0/15", "198.51.100.0/24", "203.0.113.0/24",
 		"224.0.0.0/4", "240.0.0.0/4",
-		"::/128", "::1/128", "64:ff9b::/96", "100::/64", "2001:db8::/32", "2001::/32", "2002::/16", "fc00::/7", "fe80::/10", "ff00::/8",
+		"::/128", "::1/128", "64:ff9b::/96", "64:ff9b:1::/48", "100::/64", "2001:db8::/32", "2001::/32", "2002::/16", "fc00::/7", "fe80::/10", "ff00::/8",
 	} {
 		out = append(out, netip.MustParsePrefix(c))
 	}

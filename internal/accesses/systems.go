@@ -80,7 +80,8 @@ type SystemItem struct {
 	Held string `json:"held_reason,omitempty"`
 	// Taken: the system takes the key of one person here, and somebody else has one.
 	Taken bool `json:"taken,omitempty"`
-	// Server is where the key goes and AddedBy who added the system, for one of the organization.
+	// Server is where the key goes, without the path: a path may hold a secret of who added it. AddedBy is who added
+	// the system, for one of the organization.
 	Server  string `json:"server,omitempty"`
 	AddedBy string `json:"added_by,omitempty"`
 	// Unproved: the server did not show that it looks at keys, so nobody knows whether the key is good.
@@ -323,7 +324,7 @@ func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarge
 	it := SystemItem{Placement: t.Placement, Kind: "system", Name: y.Name, Title: y.Title, State: StateNoAccess, Addresses: y.Addresses, OwnAddress: y.OwnAddress, Hint: y.Auth.Hint, Fields: y.Auth.Fields,
 		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name), Keyless: y.Keyless()}
 	if y.OfOrg() {
-		it.Server, it.AddedBy, it.Unproved = y.URL, y.Added.AddedBy, y.Added.Proof == integration.ProofNone && !y.Keyless()
+		it.Server, it.AddedBy, it.Unproved = y.Origin, y.Added.AddedBy, y.Added.Proof == integration.ProofNone && !y.Keyless()
 	}
 	mine := c != nil && c.owner == t.Owner
 	if mine && y.Catalogued() && c.state != integration.ConnectionRevoked && c.bare != y.Keyless() {

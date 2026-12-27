@@ -880,6 +880,12 @@ export const en = {
     },
   },
   mcp: {
+    whoseAsk: "Only one person can connect for now. Let the others in, each with their own key?",
+    keepOne: "Keep it to one",
+    letAll: "Let everybody in",
+    letAllTitle: (title: string) => `Let everybody into “${title}”`,
+    letAllText: "Each person enters their own key, and their agents act in their name.",
+    letAllIf: "This is safe only if the server takes the key from each request. If it keeps the first one, people act with the keys of others. Charter cannot see that: ask whoever made the server.",
     way: "How to get in",
     byKey: "With a key",
     noKey: "Without a key",
@@ -991,6 +997,7 @@ export const en = {
     } as Record<string, string>,
   },
   keys: {
+    offOrgAlone: "Closed for the whole organization.",
     noKeyNeeded: "No key is needed",
     noKeyHow: "It is connected in the settings of an agent, and what the agent may do is allowed there too.",
     find: "Find a system",

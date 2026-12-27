@@ -192,7 +192,7 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 	if err != nil {
 		err = serverFailure(y, err)
 		if e := (*Error)(nil); errors.As(err, &e) && e.Code == "not_accepted" {
-			s.rejected(ctx, by, y, y.URL, e.Code, "")
+			s.rejected(ctx, by, y, y.Origin, e.Code, "")
 		}
 		return Checked{}, err
 	}
@@ -298,11 +298,13 @@ func (s *Systems) tells(ctx context.Context, y *integration.System, good tools.B
 
 // noKey is a value no server gave to anybody, as long as the one it stands for.
 func noKey(n int) string {
-	v := "charter-check-"
+	const mark = "charter-check-"
+	n = max(n, len(mark)+8)
+	v := mark
 	for len(v) < n {
 		v += strings.ReplaceAll(uuid.NewString(), "-", "")
 	}
-	return v[:max(n, len("charter-check-")+8)]
+	return v[:n]
 }
 
 // noArgs says whether a function may be called without arguments.
@@ -438,7 +440,7 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 	if y, err = integration.AddOrgSystem(ctx, tx, y, c.shown, person); err != nil {
 		return nil, err
 	}
-	details := map[string]any{"server": y.URL, "private": private, "reads": c.Reads, "changes": c.Changes}
+	details := map[string]any{"server": y.Origin, "private": private, "reads": c.Reads, "changes": c.Changes}
 	if y.Keyless() {
 		details["auth"] = integration.AuthNone
 	} else {
@@ -624,7 +626,7 @@ func (s *Systems) RemoveSystem(ctx context.Context, by audit.Actor, name string)
 		if err := forgetWords(ctx, tx, name); err != nil {
 			return err
 		}
-		if err := audit.Write(ctx, tx, by.Entry(audit.SystemRemoved, "system:"+name, map[string]any{"server": y.URL, "connections": len(gone), "keys": keys})); err != nil {
+		if err := audit.Write(ctx, tx, by.Entry(audit.SystemRemoved, "system:"+name, map[string]any{"server": y.Origin, "connections": len(gone), "keys": keys})); err != nil {
 			return err
 		}
 		return bump(ctx, tx)

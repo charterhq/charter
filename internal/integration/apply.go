@@ -565,7 +565,32 @@ func warnings(d *Desired, snap *Snapshot, agents []PublishedAgent, res *Result) 
 	return out
 }
 
-// keylessSince is the migration of the release that knows systems without a key: a core before it asks people for one.
+// addedNames are the names of the file an organization has given to a system of its own, by name: an earlier core does not
+// know that one and would send its keys to the server of the file.
+func addedNames(ctx context.Context, tx pgx.Tx, systems []*System) ([]string, error) {
+	names := make([]string, 0, len(systems))
+	for _, s := range systems {
+		names = append(names, s.Name)
+	}
+	var mode string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(current_setting('charter.mode', true), '')`).Scan(&mode); err != nil {
+		return nil, err
+	}
+	set := func(m string) error {
+		_, err := tx.Exec(ctx, `SELECT set_config('charter.mode', $1, true)`, m)
+		return err
+	}
+	if err := set("system"); err != nil { // the rows of every organization, for this one look
+		return nil, err
+	}
+	var taken []string
+	if err := tx.QueryRow(ctx, `SELECT coalesce(array_agg(DISTINCT name ORDER BY name), '{}') FROM org_systems WHERE name = ANY($1)`, names).Scan(&taken); err != nil {
+		return nil, err
+	}
+	return taken, set(mode)
+}
+
+// keylessSince is the migration of the release that knows systems without a key and those of organizations.
 const keylessSince = 87
 
 // write runs the transaction of an apply: sources, revisions, thresholds, the diff and the writes.
@@ -600,14 +625,21 @@ func write(ctx context.Context, pool *pgxpool.Pool, d *Desired, who Caller, opt 
 		}
 		return nil
 	}
-	if slices.ContainsFunc(d.Systems, (*System).Keyless) {
+	taken, err := addedNames(ctx, tx, d.Systems)
+	if err != nil {
+		return err
+	}
+	if keyless := slices.ContainsFunc(d.Systems, (*System).Keyless); keyless || len(taken) > 0 {
 		cores, err := replica.List(ctx, pool)
 		if err != nil {
 			return err
 		}
 		if slices.ContainsFunc(cores, func(c replica.View) bool { return !c.Lost && c.Schema < keylessSince }) {
-			return refuse(http.StatusConflict, "core_updating", "an earlier core is still at work here and does not know auth.type none: try again in a few minutes")
+			return refuse(http.StatusConflict, "core_updating", "an earlier core is still at work here and does not know systems without a key and systems of organizations: try again in a few minutes")
 		}
+	}
+	for _, n := range taken {
+		res.Warnings = append(res.Warnings, fmt.Sprintf("system %s: an organization added one of its own by this name and goes on with it", n))
 	}
 	if opt.Revision != "" && opt.Revision != base {
 		return refuse(http.StatusConflict, "revision_mismatch", fmt.Sprintf("the registry is at %s, not %s: apply the file again after a dry run", base, opt.Revision))

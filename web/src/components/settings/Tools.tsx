@@ -52,6 +52,9 @@ export function Tools({ system, version, alone }: { system: CatalogSystem; versi
   useEffect(() => load(scope), [load, scope, version]);
 
   const items = known[scope];
+  // one person is the whole organization and has nobody else to close for; what was closed for it before they open there
+  const both = useRef(!alone);
+  if (!alone || items?.some((f) => f.off === "organization")) both.current = true;
   // until the answer the same rows stand with no switch at all: nothing moves, and nothing is said that is not known
   const rows = useMemo<FunctionItem[]>(
     () => items ?? system.functions.map((f) => ({ name: f.name, title: f.title, words: f.words, effect: f.effect, listed: f.listed, on: f.allowed, off: f.allowed ? undefined : "installation", why: f.reason, agents: nobody, waits: 0 })),
@@ -99,8 +102,7 @@ export function Tools({ system, version, alone }: { system: CatalogSystem; versi
             {system.all_tools && !system.functions.some((f) => f.listed) && ` ${u.canLearn}`}
           </p>
         </div>
-        {/* one person is the whole organization: there is nobody else to close for */}
-        {admin && person && !alone && (
+        {admin && person && both.current && (
           <SegmentedControl
             label={u.forWhom}
             value={scope}
@@ -130,6 +132,7 @@ export function Tools({ system, version, alone }: { system: CatalogSystem; versi
           items={found.filter((f) => f.effect === effect)}
           scope={scope}
           whole={needle !== ""}
+          alone={alone}
           note={system.all_tools ? (effect === "read" ? u.groupReads : scope === "org" ? u.groupOrg : u.groupChanges) : undefined}
           loaded={!!items}
           disabled={busy}
@@ -148,7 +151,7 @@ const Unknown = () => <span aria-hidden className="block h-6 w-[42px] shrink-0 r
 // movable is what this side may switch: the installation is above both, an administrator above a person.
 const movable = (f: FunctionItem, scope: Scope) => f.off !== "installation" && (scope === "org" || f.off !== "organization");
 
-function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; note?: string; loaded: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void }) {
+function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; alone: boolean; note?: string; loaded: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void }) {
   const { title, items, scope } = props;
   const u = useT().keys;
   const [all, setAll] = useState(false);
@@ -183,7 +186,7 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
                 </Badge>
               )}
               {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
-              <Under f={f} scope={scope} />
+              <Under f={f} scope={scope} alone={props.alone} />
             </span>
             {!props.loaded ? (
               <Unknown />
@@ -214,10 +217,10 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
 const nameOf = (a: FunctionItem["agents"][number], u: ReturnType<typeof useT>["keys"]) => `${a.agent || u.draft(a.title ?? "")}${a.owner ? ` (${a.owner})` : ""}`;
 
 // Under says why a function is off, or who works with it.
-function Under({ f, scope }: { f: FunctionItem; scope: Scope }) {
+function Under({ f, scope, alone }: { f: FunctionItem; scope: Scope; alone: boolean }) {
   const t = useT();
   const u = t.keys;
-  const why = f.off === "installation" ? u.offInstallation(f.why ? (t.systems.why[f.why] ?? f.why) : "") : f.off === "organization" && scope === "own" ? u.offOrg : f.gone ? u.isGone : "";
+  const why = f.off === "installation" ? u.offInstallation(f.why ? (t.systems.why[f.why] ?? f.why) : "") : f.off === "organization" && scope === "own" ? (alone ? u.offOrgAlone : u.offOrg) : f.gone ? u.isGone : "";
   if (why) return <span className="block text-small text-muted-foreground">{why}</span>;
   if (!f.agents.length) return null;
   return <span className="block text-small text-muted-foreground">{u.allowedTo(f.agents.map((a) => nameOf(a, u)).join(", "))}</span>;

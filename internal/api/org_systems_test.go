@@ -15,6 +15,7 @@ import (
 
 	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testdb"
 	"github.com/charterhq/charter/internal/testmcp"
@@ -354,6 +355,34 @@ func TestAddSystem(t *testing.T) {
 	}
 }
 
+// A key is of any length the core takes, and the path of the address is for administrators: some servers have a secret there.
+func TestShortKeyAndPath(t *testing.T) {
+	e := newAddingEnv(t)
+	for _, k := range []string{"12345678", "12345678901234", "123456789012345", strings.Repeat("k", 300)} {
+		srv := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": k}})
+		if code, v, raw := e.ask(t, "POST", "/check", "alice", form(srv.URL, map[string]any{"values": map[string]string{"key": k}})); code != 200 || v.Proof != integration.ProofList {
+			t.Errorf("a key of %d: %d %s", len(k), code, raw)
+		}
+	}
+	srv := testmcp.Start(t, testmcp.Config{Read: []string{"get_issue"}, Keys: map[string]string{"anna": annaKey}})
+	url := srv.URL + "/s/path-secret/mcp"
+	_, v, _ := e.ask(t, "POST", "/check", "alice", form(url, nil))
+	if code, _, raw := e.ask(t, "POST", "", "alice", form(url, map[string]any{"name": "tracker", "digest": v.Digest})); code != 201 {
+		t.Fatalf("add: %d %s", code, raw)
+	}
+	for who, sees := range map[string]bool{"alice": true, "bob": false} {
+		if _, raw := rawCall(t, e.env, "GET", "/v1/systems", who, nil); strings.Contains(raw, "path-secret") != sees || !strings.Contains(raw, srv.URL) {
+			t.Errorf("%s sees: %s", who, raw)
+		}
+	}
+	if _, _, raw := e.do(t, "GET", "sorter/systems/tracker", "alice", nil); strings.Contains(raw, "path-secret") || !strings.Contains(raw, srv.URL) {
+		t.Errorf("the connection: %s", raw)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM audit_log WHERE details::text LIKE '%path-secret%'`); n != "0" {
+		t.Errorf("%s records of audit have the path", n)
+	}
+}
+
 // What a server says of keys: nothing, or only by a function; and a server that is slow or full has said nothing.
 func TestCheckTellsKeys(t *testing.T) {
 	e := newAddingEnv(t)
@@ -639,5 +668,59 @@ func TestFileTurnsKeyless(t *testing.T) {
 	}
 	if code, x, raw := e.do(t, "PUT", at, "alice", map[string]any{"key": e.key}); code != 200 || x.of("get_issue") != "needs_consent:" {
 		t.Errorf("back to the key: %d %s", code, raw)
+	}
+}
+
+// The whole way without a file: an administrator adds a server, connects an agent, an event starts it, the owner says yes
+// and one change goes; with a key and without one. A server removed under an open question takes the question with it.
+func TestChangeOnAddedServer(t *testing.T) {
+	for _, keyed := range []bool{true, false} {
+		t.Run(fmt.Sprintf("keyed %v", keyed), func(t *testing.T) {
+			t.Parallel()
+			e := newChangeEnv(t, run.ConnActive, "OPS-1")
+			for _, sql := range []string{`DELETE FROM integration_systems`, `INSERT INTO organization_members (org_id, account_id, role) SELECT id, '` + e.alice.String() + `', 'admin' FROM organizations ON CONFLICT (org_id, account_id) DO UPDATE SET role = 'admin'`} {
+				if _, err := e.pool.Exec(tenant.Background(), sql); err != nil {
+					t.Fatal(err)
+				}
+			}
+			e.reread(t)
+			issue := map[string]any{"type": "object", "properties": map[string]any{"issue_key": map[string]any{"type": "string"}}}
+			cfg := testmcp.Config{Read: []string{"get_issue"}, Mutating: []string{"assign_issue"}, Schemas: map[string]map[string]any{"get_issue": issue, "assign_issue": issue}, Answers: map[string]string{"assign_issue": `{"key":"OPS-1"}`}}
+			body, given := noKeyForm, map[string]any{}
+			if keyed {
+				cfg.Keys, body, given = map[string]string{"anna": annaKey}, form, key(annaKey)
+			}
+			srv := testmcp.Start(t, cfg)
+			_, v, _ := e.ask(t, "POST", "/check", "alice", body(srv.URL, nil))
+			if code, _, raw := e.ask(t, "POST", "", "alice", body(srv.URL, map[string]any{"name": "tracker", "digest": v.Digest})); code != 201 {
+				t.Fatalf("add: %d %s", code, raw)
+			}
+			code, x, raw := e.do(t, "PUT", at, "alice", given)
+			if code != 200 {
+				t.Fatalf("connect: %d %s", code, raw)
+			}
+			if code, _, raw := e.do(t, "POST", at+"/consent", "alice", map[string]any{"digest": x.Digest, "functions": map[string]any{"get_issue": map[string]any{}, "assign_issue": map[string]any{"mode": "approval"}}}); code != 200 {
+				t.Fatalf("agree: %d %s", code, raw)
+			}
+			id := e.event(t, "OPS-1", origin)
+			w, fp := e.wait(t, id)
+			if srv.Count("assign_issue") != 0 {
+				t.Fatal("a change went before the word of the owner")
+			}
+			if code, raw := e.answer(t, "alice", w, fp, "approve"); code != 200 {
+				t.Fatalf("approve: %d %s", code, raw)
+			}
+			if st, text := e.done(t, id); st != "ok" || srv.Count("assign_issue") != 1 || e.outcome(t, id) != "done:approval::alice" {
+				t.Fatalf("%s %s, %d requests, %s", st, text, srv.Count("assign_issue"), e.outcome(t, id))
+			}
+			id = e.event(t, "OPS-1", origin)
+			w, _ = e.wait(t, id)
+			if code, _, raw := e.ask(t, "DELETE", "/tracker", "alice", nil); code != 204 {
+				t.Fatalf("remove: %d %s", code, raw)
+			}
+			if st, _ := e.done(t, id); st == "ok" || srv.Count("assign_issue") != 1 || e.one(t, `SELECT state FROM waits WHERE id = $1`, w) == "open" {
+				t.Errorf("a question outlives the server: %s", st)
+			}
+		})
 	}
 }

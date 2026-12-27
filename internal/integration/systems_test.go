@@ -218,6 +218,22 @@ func TestSystemsKeyless(t *testing.T) {
 	if _, e := apply(t, pool, systemsFile(tracker), platform, integration.Options{}); e != nil {
 		t.Fatalf("a system with a key waits for nobody: %+v", e)
 	}
+	// an organization has its own by the name: the earlier core would send its keys to the server of the file
+	add := func(sql string) {
+		t.Helper()
+		if _, err := pool.Exec(tenant.System(tenant.Background(), tenant.Installation), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	add(`INSERT INTO org_systems (org_id, name, spec, proof) SELECT id, 'tracker', '{}', 'none' FROM organizations LIMIT 1`)
+	named := systemsFile(strings.Replace(tracker, "title: Tracker", "title: Theirs", 1))
+	if _, e := apply(t, pool, named, platform, integration.Options{}); e == nil || e.Code != "core_updating" {
+		t.Errorf("a name of an organization beside an earlier core: %+v", e)
+	}
+	add(`DELETE FROM core_replicas`)
+	if res, e := apply(t, pool, named, platform, integration.Options{}); e != nil || !slices.ContainsFunc(res.Warnings, func(w string) bool { return strings.Contains(w, "tracker: an organization added") }) {
+		t.Errorf("a name of an organization: %+v %+v", res, e)
+	}
 	var spec string
 	if err := pool.QueryRow(tenant.Background(), `SELECT spec::text FROM integration_systems`).Scan(&spec); err != nil || strings.Contains(spec, `"none"`) {
 		t.Errorf("a system with a key is written another way: %s %v", spec, err)

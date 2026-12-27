@@ -906,6 +906,8 @@ export type CatalogSystem = {
   server?: string;
   added_by?: string;
   keys?: "one" | "each";
+  // an administrator said whose keys it takes
+  keys_asked?: boolean;
   proof?: "list" | "function" | "none";
   addresses: string[];
   own_address?: boolean;

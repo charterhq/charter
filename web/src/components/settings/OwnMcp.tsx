@@ -10,7 +10,7 @@ import { Functions } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { useT } from "@/i18n";
 import { ApiError, type CatalogSystem } from "@/lib/api";
-import { addedSystem, addSystem, checkNewSystem, editSystem, removeSystem, shortName, type AddedSystem, type Checked, type Whose } from "@/lib/org-systems";
+import { addedSystem, addSystem, checkNewSystem, editSystem, isShortName, removeSystem, shortName, type AddedSystem, type Checked, type Whose } from "@/lib/org-systems";
 import { cn } from "@/lib/utils";
 
 // The MCP server of an organization (039): it is added by its address and a key, then it is a system like the others.
@@ -60,17 +60,19 @@ function More({ open, onOpen, children }: { open: boolean; onOpen: (o: boolean) 
   );
 }
 
+// Added is what follows a server that is kept; here says whether the dialog still stands
+type Added = (s: AddedSystem, here: () => boolean) => Promise<void>;
+
 // AddMcpDialog adds a server in two steps: its address and a key, then what it answered. alone – the person is the only
 // one here, and nothing is asked about others.
-export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean; alone: boolean; onClose: () => void; onAdded: (s: AddedSystem) => void }) {
+export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean; alone: boolean; onClose: () => void; onAdded: Added }) {
   const u = useT().mcp;
   const [found, setFound] = useState<{ title: string; reads: number; changes: number }>();
-  const close = () => {
-    setFound(undefined);
-    onClose();
-  };
+  useEffect(() => {
+    if (!open) setFound(undefined);
+  }, [open]);
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent
         title={found ? u.foundTitle(found.title) : u.formTitle}
         description={found ? u.foundText(found.reads, found.changes) : u.formText}
@@ -81,10 +83,7 @@ export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean;
           <AddForm
             alone={alone}
             onFound={setFound}
-            onAdded={(s) => {
-              setFound(undefined);
-              onAdded(s);
-            }}
+            onAdded={onAdded}
           />
         )}
       </DialogContent>
@@ -92,7 +91,7 @@ export function AddMcpDialog({ open, alone, onClose, onAdded }: { open: boolean;
   );
 }
 
-function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { title: string; reads: number; changes: number }) => void; onAdded: (s: AddedSystem) => void }) {
+function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { title: string; reads: number; changes: number }) => void; onAdded: Added }) {
   const t = useT();
   const u = t.mcp;
   const say = useSayMcp();
@@ -119,6 +118,8 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
   const [chosen, setChosen] = useState(NONE);
   const [whose, setWhose] = useState<Whose>("one");
   const [name, setName] = useState("");
+  // a name the person wrote stays; one that was offered goes with the title it was made of
+  const [named, setNamed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
   const [wrong, setWrong] = useState<string>();
@@ -141,6 +142,12 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
       return;
     }
     setClosed(undefined);
+    if (checked && e instanceof ApiError && e.code === "name_invalid") {
+      setMore(true);
+      setWrong("name");
+      setError(say(e));
+      return;
+    }
     const field = e instanceof ApiError && e.code === "invalid" ? String(b.field) : undefined;
     setWrong(field);
     if (field === "header" || field === "prefix") setMore(true);
@@ -174,6 +181,10 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
     setTried(undefined);
     setChosen(NONE);
     setMore(false);
+    if (!named || !isShortName(name.trim())) {
+      setName("");
+      setNamed(false);
+    }
     clear();
     onFound(undefined);
   };
@@ -182,7 +193,8 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
       if (!checked) return;
       try {
         const s = await addSystem({ ...system(allowed, tried), digest: checked.digest, ...(!keyless && { key_name: title.trim(), ...(!alone && { keys: whose }) }) });
-        if (here.current) onAdded(s);
+        // the button waits too: a second press would add another one
+        await onAdded(s, () => here.current);
       } catch (e) {
         if (!(e instanceof ApiError) || !here.current) throw e;
         if (e.code === "name_taken" && typeof e.body.free === "string") setName(e.body.free);
@@ -329,7 +341,7 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
         </fieldset>
       )}
       <More open={more} onOpen={setMore}>
-        <Input label={u.name} description={u.nameHint} maxLength={32} autoComplete="off" spellCheck={false} value={name} onChange={edit(setName)} error={wrong === "name" ? error : undefined} />
+        <Input label={u.name} description={u.nameHint} maxLength={32} autoComplete="off" spellCheck={false} value={name} onChange={edit((v) => (setName(v), setNamed(true)))} error={wrong === "name" ? error : undefined} />
       </More>
       {wrong !== "name" && <Failed text={error} />}
       <div className="flex justify-end gap-2 pt-1">
@@ -346,14 +358,15 @@ function AddForm({ alone, onFound, onAdded }: { alone: boolean; onFound: (f?: { 
 
 // WhoseKeys is asked of an administrator who is not alone: one person connects, or each with their own key.
 export function WhoseKeys({ system, onChange }: { system: CatalogSystem; onChange: () => Promise<void> }) {
-  const u = useT().mcp;
+  const t = useT();
+  const u = t.mcp;
   const say = useSayMcp();
   // what is chosen stands at once, until the core has answered
   const [chosen, setChosen] = useState<Whose>();
   const [error, setError] = useState<string>();
   const now = chosen ?? system.keys ?? "one";
   const choose = async (keys: Whose) => {
-    if (chosen || keys === now) return;
+    if (chosen || (system.keys_asked && keys === now)) return;
     setChosen(keys);
     setError(undefined);
     try {
@@ -366,16 +379,27 @@ export function WhoseKeys({ system, onChange }: { system: CatalogSystem; onChang
     }
   };
   const never = system.proof === "none";
+  const [asking, setAsking] = useState(false);
   return (
     <section className="mt-8">
       <h2 className="text-body font-semibold">{u.whoseTitle}</h2>
       <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-card px-4 py-3 shadow-panel">
-        <p className="min-w-0 flex-1 basis-72 text-ui text-muted-foreground">{never ? u.whoseNever : now === "each" ? u.whoseText : u.whoseOne}</p>
-        {!never && (
+        <p className="min-w-0 flex-1 basis-72 text-ui text-muted-foreground">{never ? u.whoseNever : now === "each" ? u.whoseText : system.keys_asked ? u.whoseOne : u.whoseAsk}</p>
+        {!never && !system.keys_asked && !chosen && (
+          <div className="flex flex-wrap gap-2">
+            <Button size="sm" variant="ghost" onClick={() => void choose("one")}>
+              {u.keepOne}
+            </Button>
+            <Button size="sm" onClick={() => setAsking(true)}>
+              {u.letAll}
+            </Button>
+          </div>
+        )}
+        {!never && (system.keys_asked || chosen) && (
           <SegmentedControl
             label={u.whoseTitle}
             value={now}
-            onValueChange={(v) => void choose(v as Whose)}
+            onValueChange={(v) => (v === "each" ? now !== "each" && setAsking(true) : void choose("one"))}
             options={[
               { value: "one", label: u.oneNow },
               { value: "each", label: u.eachShort },
@@ -388,6 +412,29 @@ export function WhoseKeys({ system, onChange }: { system: CatalogSystem; onChang
           <Failed text={error} />
         </div>
       )}
+      {/* a server that keeps the first key it saw would act for one person with the key of another: the check cannot tell */}
+      <Dialog open={asking} onOpenChange={setAsking}>
+        <DialogContent title={u.letAllTitle(system.title)} description={u.letAllText}>
+          <div className="space-y-4">
+            <p className="text-ui">{u.letAllIf}</p>
+            <div className="flex justify-end gap-2 pt-1">
+              <DialogClose asChild>
+                <Button type="button" variant="ghost">
+                  {t.systems.cancel}
+                </Button>
+              </DialogClose>
+              <Button
+                onClick={() => {
+                  setAsking(false);
+                  void choose("each");
+                }}
+              >
+                {u.letAll}
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
     </section>
   );
 }

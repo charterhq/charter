@@ -50,8 +50,10 @@ export const orgPeople = () => api<Partial<OrgPeople>>("GET", "/organization").t
 
 const LATIN = "a,b,v,g,d,e,e,zh,z,i,y,k,l,m,n,o,p,r,s,t,u,f,h,c,ch,sh,sch,,y,,e,yu,ya".split(",");
 const CYRILLIC = Object.fromEntries([..."абвгдеёжзийклмнопрстуфхцчшщъыьэюя"].map((c, i) => [c, LATIN[i]]));
+export const isShortName = (s: string) => /^[a-z][a-z0-9-]{1,31}$/.test(s);
 // shortName is what the files of agents call the system: from its title, in the letters the core takes.
 export function shortName(title: string) {
   const s = [...title.toLowerCase()].map((c) => CYRILLIC[c] ?? c).join("").replace(/[^a-z0-9]+/g, "-").replace(/^[^a-z]+/, "").slice(0, 32).replace(/-+$/, "");
-  return s.length > 1 ? s : "my-mcp";
+  // script and charter are the core's own
+  return s.length < 2 ? "my-mcp" : s === "script" || s === "charter" ? `${s}-mcp` : s;
 }

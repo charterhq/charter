@@ -152,14 +152,15 @@ export default function Integrations() {
           open={adding}
           alone={people.alone}
           onClose={() => setAdding(false)}
-          onAdded={(s) => {
-            // its page opens once the lists know it
-            void load().then(() => {
-              setAdding(false);
+          onAdded={(s, here) =>
+            // its page opens once the lists know it, unless the person closed the dialog meanwhile
+            load().then(() => {
               toast({ type: "success", title: s.keyless ? t.mcp.addedKeyless(s.title) : t.mcp.added(s.title) });
+              if (!here()) return;
+              setAdding(false);
               openSettings("integrations", s.name);
-            });
-          }}
+            })
+          }
         />
       )}
     </main>

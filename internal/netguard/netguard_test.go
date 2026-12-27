@@ -155,7 +155,7 @@ func TestServer(t *testing.T) {
 // What nobody opens stays closed whatever is allowed, at the connection too: a name may lead there later.
 func TestNever(t *testing.T) {
 	for _, p := range []netguard.Policy{{Private: true}, {PrivateNetworks: []string{"0.0.0.0/0", "::/0"}}} {
-		for _, addr := range []string{"169.254.169.254", "::ffff:169.254.169.254", "fd00:ec2::254", "100.100.100.200", "0.0.0.0", "::", "fe80::1", "224.0.0.1"} {
+		for _, addr := range []string{"169.254.169.254", "::ffff:169.254.169.254", "fd00:ec2::254", "fd20:ce::254", "192.0.0.192", "168.63.129.16", "100.100.100.200", "0.0.0.0", "::", "fe80::1", "224.0.0.1"} {
 			if p.Allowed(netip.MustParseAddr(addr)) {
 				t.Errorf("%s is open", addr)
 			}
@@ -164,6 +164,11 @@ func TestNever(t *testing.T) {
 			if !p.Allowed(netip.MustParseAddr(addr)) {
 				t.Errorf("%s is closed", addr)
 			}
+		}
+	}
+	for _, addr := range []string{"64:ff9b::a9fe:a9fe", "64:ff9b:1::a9fe:a9fe", "2002:a9fe:a9fe::1"} {
+		if (netguard.Policy{Private: true}).Allowed(netip.MustParseAddr(addr)) {
+			t.Errorf("%s carries another address and is open", addr)
 		}
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {}))
