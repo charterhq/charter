@@ -19,7 +19,7 @@ export function DraftSteps({ d, only, className }: { d: Draft; only?: string[]; 
   const [data, setData] = useState(seen.get(d.id));
   const [failed, setFailed] = useState<string>();
   const [busy, setBusy] = useState<string>();
-  const [system, setSystem] = useState<SystemItem>();
+  const [system, setSystem] = useState<{ it: SystemItem; auto: string }>();
   // steps that cannot go by themselves yet, for no event says what they change
   const [blind, setBlind] = useState<string[]>([]);
   const of: Of = useMemo(() => ({ agent: d.work?.agent ?? "draft", object: d.id }), [d.work?.agent, d.id]);
@@ -53,7 +53,8 @@ export function DraftSteps({ d, only, className }: { d: Draft; only?: string[]; 
       if (change.asks === false && s.held === "agreement") {
         const it = await agentSystem(of, s.function.split(".")[0]).catch(() => undefined);
         if (it && stateOf(it) === "ok") {
-          if (it.functions.find((f) => f.name === s.function.split(".")[1])?.auto_allowed) setSystem(it);
+          const auto = s.function.split(".")[1];
+          if (it.functions.find((f) => f.name === auto)?.auto_allowed) setSystem({ it, auto });
           else setBlind((v) => [...v, key]);
         }
       }
@@ -121,7 +122,7 @@ export function DraftSteps({ d, only, className }: { d: Draft; only?: string[]; 
       <p role="status" className={cn("px-4 pb-2.5 text-small text-destructive", !failed && "sr-only")}>
         {failed}
       </p>
-      <SystemDialog item={system} onClose={() => setSystem(undefined)} actions={actions} />
+      <SystemDialog item={system?.it} auto={system?.auto} onClose={() => setSystem(undefined)} actions={actions} />
     </section>
   );
 }

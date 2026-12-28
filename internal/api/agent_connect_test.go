@@ -16,6 +16,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -472,4 +473,61 @@ func TestPublishNamesSystems(t *testing.T) {
 	if len(s.Places) != 1 || s.Places[0].Needed {
 		t.Errorf("a published agent changes its place in the settings: %+v", s.Places)
 	}
+}
+
+// "By itself" said in the draft that changes nothing is said of the agent: there is no publication for it to wait for.
+// The list of the steps reads the same word as the card. Once the draft has a change, the word waits for it.
+func TestAgreedInUnchangedDraft(t *testing.T) {
+	e, id := connectEnv(t, func(p, c string) string {
+		switch p {
+		case "scenarios/classify/scenario.yml":
+			return strings.Replace(c, "  autonomy: advise\n", "  autonomy: act\n  actions:\n    - {id: tell, title: Tell the team, function: tracker.post_message, input: tell, confirm: none}\n", 1)
+		case "agent.yml":
+			return strings.Replace(c, "  tools: []\n", "  tools: [{ref: tracker, functions: [post_message]}]\n", 1)
+		case "scenarios/classify/output.schema.json":
+			return strings.Replace(c, `"properties": {`, `"properties": {"tell": {"type": "object"},`, 1)
+		}
+		return c
+	})
+	const at = "ticket-triage/systems/tracker"
+	say := func(of, mode string) {
+		t.Helper()
+		_, v, _ := e.do(t, "GET", at+of, "alice", nil)
+		choice := map[string]any{"mode": mode}
+		if mode == "auto" {
+			choice["recipient"] = "ch-1"
+		}
+		if code, _, raw := e.do(t, "POST", at+"/consent"+of, "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"post_message": choice}}); code != 200 {
+			t.Fatalf("the word %s of %q: %d %s", mode, of, code, raw)
+		}
+	}
+	check := func(what, agent, draftSays, held string) {
+		t.Helper()
+		_, a, _ := e.do(t, "GET", at, "alice", nil)
+		_, d, _ := e.do(t, "GET", at+"?object="+id, "alice", nil)
+		steps, err := e.s.Engine.DraftSteps(tenant.Background(), id)
+		if err != nil || len(steps.Scenarios) != 1 {
+			t.Fatalf("%s: %+v %v", what, steps, err)
+		}
+		if got := steps.Scenarios[0].Steps[0].Held; a.of("post_message") != agent || d.of("post_message") != draftSays || got != held {
+			t.Errorf("%s: the agent %s, the draft %s, held %q", what, a.of("post_message"), d.of("post_message"), got)
+		}
+	}
+	if code, _, raw := e.do(t, "PUT", at, "alice", key(annaKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	say("", "approval")
+	check("agreed with a question", "ok:approval", "ok:approval", run.HeldAgreement)
+	of := "?object=" + id
+	say(of, "auto")
+	check("by itself, nothing changed", "ok:auto", "ok:auto", "")
+	yes := true
+	if _, err := e.s.Engine.SetDraftStep(tenant.Background(), id, "classify", "tell", draft.StepChoice{Important: &yes}, "alice"); err != nil {
+		t.Fatal(err)
+	}
+	say(of, "approval")
+	check("asks, in a draft with a change", "ok:auto", "ok:approval", run.HeldAgreement)
+	say("", "approval")
+	say(of, "auto")
+	check("by itself, in a draft with a change", "ok:approval", "ok:auto", "")
 }

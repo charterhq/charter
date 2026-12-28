@@ -343,7 +343,11 @@ func (e *Engine) connectionStates(ctx context.Context, agent, object string) (co
 		}
 	}
 	if e.systems != nil {
-		uses, err := e.systemUses(ctx, SystemUse{Agent: of.Agent, Object: of.Object, Live: of.Object != uuid.Nil && e.publishedDraft(ctx, of.Object), Owner: owner}, stored)
+		live, same, err := e.publishedDraft(ctx, of.Object)
+		if err != nil {
+			return from, nil, err
+		}
+		uses, err := e.systemUses(ctx, SystemUse{Agent: of.Agent, Object: of.Object, Live: live, Same: same, Owner: owner}, stored)
 		if err != nil {
 			return from, nil, err
 		}

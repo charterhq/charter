@@ -272,8 +272,11 @@ export function SystemDialog({
   actions,
   when,
   another,
+  auto,
 }: {
   item?: SystemItem;
+  // the function the person has just said goes by itself: the window opens with that chosen
+  auto?: string;
   // the agent has a key and gets another one
   another?: boolean;
   onClose: () => void;
@@ -309,7 +312,7 @@ export function SystemDialog({
   const offs = (it?.functions ?? []).filter((f) => f.off === "owner" || f.off === "new");
   const [turned, setTurned] = useState<string[]>([]);
   const changes = (it?.functions ?? []).filter((f) => f.effect === "change" && f.state !== "forbidden");
-  const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? f.mode : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
+  const choiceOf = (f: SystemFunction): SystemChoice => ({ mode: chosen[f.name]?.mode ?? (f.auto_allowed ? (f.name === auto ? "auto" : f.mode) : undefined) ?? "approval", recipient: chosen[f.name]?.recipient ?? f.recipient?.value });
   const whenOf = (f: SystemFunction) => chosen[f.name]?.when ?? when?.[f.name] ?? "";
   const choices: Record<string, SystemChoice> = Object.fromEntries(
     changes.map((f) => {

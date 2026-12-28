@@ -134,7 +134,11 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 	if w.link != nil {
 		agent = w.link.Agent
 	}
-	held := e.heldSteps(ctx, o.ID, agent, files)
+	same, err := e.sameAsWorks(ctx, w, changesOf(o))
+	if err != nil {
+		return out, err
+	}
+	held := e.heldSteps(ctx, o.ID, agent, same, files)
 	texts := map[string]string{}
 	for _, f := range files {
 		texts[f.Path] = f.Content
@@ -183,8 +187,9 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 	return out, nil
 }
 
-// heldSteps says of a function why it asks whatever the package says.
-func (e *Engine) heldSteps(ctx context.Context, object uuid.UUID, agent string, files []PublishFile) func(s draft.Step) (string, error) {
+// heldSteps says of a function why it asks whatever the package says. What is agreed is read as the card of the system
+// reads it: what was agreed for the draft, unless it is the same as the version that works, else for the agent.
+func (e *Engine) heldSteps(ctx context.Context, object uuid.UUID, agent string, same bool, files []PublishFile) func(s draft.Step) (string, error) {
 	var open []*integration.System
 	var read bool
 	return func(s draft.Step) (string, error) {
@@ -210,8 +215,8 @@ func (e *Engine) heldSteps(ctx context.Context, object uuid.UUID, agent string, 
 			return HeldCreated, nil
 		}
 		var mode *string
-		err := e.pool.QueryRow(ctx, `SELECT functions -> $3 ->> 'mode' FROM system_connections WHERE system = $1 AND org_id = charter_org()
-			AND (object_id = $2 OR object_id IS NULL AND agent = $4) ORDER BY object_id IS NULL LIMIT 1`, ref, object, fn, agent).Scan(&mode)
+		err := e.pool.QueryRow(ctx, `SELECT CASE WHEN NOT $5 AND draft ->> 'object' = ($2::uuid)::text THEN draft -> 'functions' WHEN waiting IS NOT NULL THEN waiting -> 'functions' ELSE functions END -> $3 ->> 'mode' FROM system_connections WHERE system = $1 AND org_id = charter_org()
+			AND (object_id = $2 OR object_id IS NULL AND agent = $4) ORDER BY object_id IS NULL LIMIT 1`, ref, object, fn, agent, same).Scan(&mode)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && mode == nil {
 			return "", nil // nobody agreed to anything yet
 		}

@@ -205,6 +205,10 @@ func (s *Systems) row(ctx context.Context, q pgxQuerier, t SystemTarget, lock bo
 // ofDraft says whether the connection is of a draft and not of an agent: nobody published it yet.
 func ofDraft(t SystemTarget) bool { return t.Object != uuid.Nil && !t.Live }
 
+// ofChanges says whether the target is what a draft changes in an agent that works: agreed to apart, it holds from the
+// next version on.
+func ofChanges(t SystemTarget) bool { return t.Object != uuid.Nil && t.Live && !t.Same }
+
 // draftOf is the draft of the target as the snapshot names it.
 func draftOf(t SystemTarget) string {
 	if t.Object == uuid.Nil {
@@ -398,7 +402,7 @@ func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarge
 // for the latest version, which may still wait for the connections of the agent to run it.
 func (c *connectionRow) agreed(t SystemTarget) map[string]integration.Agreed {
 	switch {
-	case t.Live && t.Object != uuid.Nil && c.draft != nil && c.draft.Object == t.Object.String():
+	case ofChanges(t) && c.draft != nil && c.draft.Object == t.Object.String():
 		return c.draft.Functions
 	case c.waiting != nil:
 		return c.waiting.Functions
@@ -1066,7 +1070,7 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 	switch {
 	case ofDraft(t):
 		set = `functions = $2::jsonb -> 'functions', schemas = $2::jsonb -> 'schemas'`
-	case t.Object != uuid.Nil:
+	case ofChanges(t):
 		set, doc.Object = `draft = $2`, t.Object.String() // the agent works by its own agreement until its next version does
 		if row.held != "" {
 			set += `, functions = '{}', schemas = '{}', waiting = NULL` // that was for another account: the agent waits for its next version
@@ -1078,8 +1082,10 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 		if now == nil {
 			now = map[string]integration.Agreed{}
 		}
+		if row.held != "" || t.Same {
+			set += `, draft = NULL` // for the draft too it was another account, or the draft is the agent itself
+		}
 		if row.held != "" {
-			set += `, draft = NULL` // for the draft too it was another account
 			for n := range now {
 				if !slices.Contains(want, n) {
 					delete(now, n) // agreed to for another account, and nobody was asked about it now
@@ -1113,7 +1119,7 @@ func (s *Systems) AgreeAnd(ctx context.Context, by audit.Actor, t SystemTarget, 
 	if err != nil {
 		return SystemItem{}, err
 	}
-	if err := s.commit(ctx, tx, by, audit.AccessConsented, t, map[string]any{"before": before, "after": after, "draft": t.Live && t.Object != uuid.Nil}); err != nil {
+	if err := s.commit(ctx, tx, by, audit.AccessConsented, t, map[string]any{"before": before, "after": after, "draft": ofChanges(t)}); err != nil {
 		return SystemItem{}, err
 	}
 	return s.Item(ctx, t)

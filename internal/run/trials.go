@@ -432,6 +432,8 @@ type draftPackage struct {
 	creator uuid.UUID
 	// published is the agent the draft changes, "" – one that is not published.
 	published string
+	// same: it changes nothing in the version of that agent that works.
+	same bool
 }
 
 // draftPackage compiles the draft of an object as it is now; one that does not make a package is a
@@ -459,6 +461,9 @@ func (e *Engine) draftPackage(ctx context.Context, object uuid.UUID, skills bool
 	pub := Publication{ObjectAgent: o.Agent, ObjectID: o.ID, Owner: o.CreatedAccount}
 	if w.link != nil {
 		pub.Base, pub.BaseAgent, pub.BaseFiles, out.published = w.link.Base, w.link.Agent, w.base, w.link.Agent
+		if out.same, err = e.sameAsWorks(ctx, w, changesOf(o)); err != nil {
+			return out, err
+		}
 	}
 	out.creator = o.CreatedAccount
 	if out.creator == uuid.Nil {

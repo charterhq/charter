@@ -11,6 +11,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/webhook"
 )
@@ -22,6 +23,9 @@ type SystemUse struct {
 	// which works by its own agreement until its next version does.
 	Object uuid.UUID
 	Live   bool
+	// Same: that draft is the version that works, with nothing changed. There is nothing to publish, so what the owner
+	// agrees to in it is of the agent and holds at once.
+	Same   bool
 	Owner  uuid.UUID
 	System string
 	// Functions are those declared, by name; "*" is every function to read.
@@ -91,7 +95,7 @@ func (e *Engine) SystemUses(ctx context.Context, t webhook.Target) ([]SystemUse,
 		if err != nil {
 			return nil, err
 		}
-		use.Agent, use.Owner, use.Live, stored = d.name, d.creator, d.published != "", d.stored
+		use.Agent, use.Owner, use.Live, use.Same, stored = d.name, d.creator, d.published != "", d.same, d.stored
 	} else {
 		cur, err := CurrentOf(ctx, e.pool, t.Agent)
 		if err != nil {
@@ -324,8 +328,31 @@ func systemsChanged(ctx context.Context, tx pgx.Tx) error {
 	return err
 }
 
-// publishedDraft says whether the object is the draft of a published agent.
-func (e *Engine) publishedDraft(ctx context.Context, object uuid.UUID) bool {
-	link, err := linkOf(ctx, e.pool, object)
-	return err == nil && link != nil
+// publishedDraft says whether the object is the draft of a published agent, and whether it changes nothing in it.
+func (e *Engine) publishedDraft(ctx context.Context, object uuid.UUID) (live, same bool, err error) {
+	if object == uuid.Nil {
+		return false, false, nil
+	}
+	o, err := e.loadObject(ctx, e.pool, object.String(), false)
+	if err != nil {
+		return false, false, err
+	}
+	w, err := e.workOf(ctx, e.pool, object)
+	if err != nil || w.link == nil {
+		return false, false, err
+	}
+	same, err = e.sameAsWorks(ctx, w, changesOf(o))
+	return true, same, err
+}
+
+// sameAsWorks says whether the changes of a draft leave the version that works as it is.
+func (e *Engine) sameAsWorks(ctx context.Context, w draftWork, changes []PublishFile) (bool, error) {
+	if w.link == nil {
+		return false, nil
+	}
+	if diff, err := draft.Diff(w.base, changes); err != nil || len(diff) > 0 {
+		return false, nil // what is wrong with the files the check of the package says
+	}
+	cur, err := currentOf(ctx, e.pool, w.link.Agent)
+	return err == nil && cur.ID == w.link.Base, err
 }

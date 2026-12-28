@@ -91,6 +91,9 @@ func (e *Engine) WishedSystem(ctx context.Context, object uuid.UUID, wish System
 	if err != nil {
 		return use, err
 	}
+	if use.Same, err = e.sameAsWorks(ctx, w, files); err != nil {
+		return use, err
+	}
 	whole, err := w.whole(files)
 	if err != nil {
 		return use, err
