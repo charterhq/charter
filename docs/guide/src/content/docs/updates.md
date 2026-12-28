@@ -124,6 +124,8 @@ A pooler between the core and PostgreSQL has to keep a session for each connecti
 
 Start its image, or run the installer with `--version`. The first release with images is 0.40.0. The database needs no restore. Let the newer core end its work first.
 
+Releases before 0.42.0 do not know [sign-ins](/connect-system/#sign-in-instead-of-a-key). Agents that work by one stop there and go on after you come back to the newer release. A stay of several weeks may outlast the access at the service: then the person signs in again.
+
 ## When a release does not start
 
 A release that does not fit the database or the cores at work stops at the start and leaves the database as it is. The log and the exit of `agentd` name the case:

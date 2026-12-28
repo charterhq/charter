@@ -9,7 +9,7 @@ There are two steps. The system is added once: by its address in the interface, 
 
 An administrator opens **Settings**, **Integrations**. Under **Can be added** are the official MCP servers of well-known services: GitHub, Linear, Notion, Sentry and others. Charter knows their addresses and which header takes the key.
 
-1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it.
+1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it. For Linear and Notion you can [sign in](#sign-in-instead-of-a-key) instead.
 2. Charter shows what the server can read and change.
 3. Press **Add**.
 
@@ -17,7 +17,7 @@ Some services ask for more: Datadog for a region, Plane for a workspace, Close f
 
 n8n, GitLab Self-Managed, Mattermost, YouTrack and Home Assistant have an MCP server inside. Enter the address you open them at in the browser, and Charter adds the path. You can add several of them, each with its own name. If yours is in a private network, Charter asks before it goes there.
 
-The list comes with the release and needs no internet to be shown. Services that only let people sign in in the browser are not in it: Charter cannot do that yet.
+The list comes with the release and needs no internet to be shown.
 
 ## Add an MCP server by its address
 
@@ -30,11 +30,34 @@ An administrator opens **Settings**, **Integrations** and presses **Add your MCP
 
 When there are several people in the organization, the form asks who can connect: only you, or everybody with their own key. A server that takes a wrong key too stays with the key of one person.
 
+A server that takes no pasted key says so, and the form offers to [sign in](#sign-in-instead-of-a-key).
+
 A server that asks for no key is added with **Without a key**. Everybody in the organization can connect it, and all agents act there as one account: the server does not know who comes, only the journal of Charter does. Each owner still allows what their agent may do.
 
 The address of a server does not change later: remove the server and add it anew. Removing it erases every key to it.
 
 For Charter in Docker, `localhost` is the container of Charter itself. Use the name of the service or `host.docker.internal`.
+
+## Sign in instead of a key
+
+Many services let a person sign in on their own page, so there is no key to look for. Press **Sign in**, allow Charter on the page that opens in a new tab and go back to Charter. The form goes on by itself.
+
+What comes of it stands among your keys and works like one: it serves any of your agents, and you allow each of them apart.
+
+- Charter renews the access by itself, also for an agent that works once a month.
+- If the service lets you in no more, the key says **Sign in again**. The bot writes to you too if you confirmed your direct messages with it for one of the agents. After you sign in to the same account, what you allowed holds.
+- Some services end every sign-in after a while, Notion after 180 days. The bot reminds you a week before.
+- Deleting the key erases the access in Charter. To take it back at the service as well, remove Charter from the connected applications there.
+
+Where people open Charter decides how they come back from the page of the service:
+
+| `CHARTER_PUBLIC_URL` | What happens |
+|---|---|
+| `https://…`, also inside a private network | the browser comes back by itself |
+| `http://127.0.0.1:…` or `http://localhost:…` | the browser comes back by itself |
+| `http://` and another address, such as a server at home | the last page does not open. Copy its address from the browser and paste it into the form |
+
+A service that lets in only applications made there, such as Slack, cannot be signed in to yet. Systems of the integrations file take keys only.
 
 The rest of this page is for the file.
 

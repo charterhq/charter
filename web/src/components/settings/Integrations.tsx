@@ -6,7 +6,7 @@ import EmptyState from "../arc/empty-state/empty-state";
 import { Select } from "../arc/select/select";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
-import { AddKeyDialog, agentTitle, DeleteKeyDialog, keyWord, RenameKeyDialog, ReplaceKeyDialog, useSay } from "../agents/keys";
+import { AddKeyDialog, agentTitle, DeleteKeyDialog, endsWord, keyWord, RenameKeyDialog, ReplaceKeyDialog, useSay } from "../agents/keys";
 import { LinkKeyDialog } from "../agents/LinkKey";
 import { SystemDialog, systemActionsOf } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
@@ -534,13 +534,14 @@ function AgentLink({ a }: { a: { agent?: string; object?: string; title?: string
 // rest is in the menu; what each agent may do opens under the row.
 function KeyRow(props: { k: Key; busy: boolean; onReplace?: () => void; onCheck?: () => void; onRename?: () => void; onDelete: () => void; onConfirm: (a: KeyAgent) => void }) {
   const { k } = props;
-  const u = useT().keys;
+  const t = useT();
+  const u = t.keys;
   const ok = works(k);
   const held = k.agents.filter((a) => a.held_reason);
   // what waits for the person is open until they close it
   const [asked, setOpen] = useState<boolean>();
   const open = asked ?? held.length > 0;
-  const facts = [k.acts_as, k.address?.replace(/^https?:\/\//, ""), k.checked_at && u.checked(formatDateTime(k.checked_at))].filter(Boolean).join(" · ");
+  const facts = [k.acts_as, k.address?.replace(/^https?:\/\//, ""), k.checked_at && u.checked(formatDateTime(k.checked_at)), endsWord(k, t.signIn)].filter(Boolean).join(" · ");
   return (
     <li>
       <div className="flex items-center gap-2 py-2.5 pl-4 pr-3 sm:pl-4">

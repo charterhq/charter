@@ -8,10 +8,10 @@ import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Switch } from "../arc/switch/switch";
 import { formatDateTime, useT } from "@/i18n";
 import { agentSystem, agentSystems, agreeSystem, checkSystem, deleteSystem, putSystem, startFix, trySystem, type KeyGiven, type Of, type SystemCall, type SystemChoice, type SystemFix, type SystemFunction, type SystemItem, type SystemTried } from "@/lib/api";
-import { keysOf, loadKeys, type Key } from "@/lib/keys";
+import { keysOf, loadKeys, useKeys, type Key } from "@/lib/keys";
 import { switchFunctions } from "@/lib/switches";
 import { cn } from "@/lib/utils";
-import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, SignInWord, sure, useAccount, useKeyFields, useSay } from "./keys";
+import { AccountQuestion, DeleteKeyDialog, endsWord, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, SignInWord, sure, useAccount, useKeyFields, useSay } from "./keys";
 
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
 // by its code.
@@ -387,6 +387,9 @@ export function SystemDialog({
       live = false;
     };
   }, [lists, system, again]);
+  // before the agent is let do anything: how long it will last
+  const kept = useKeys()?.items.find((x) => x.id === it?.key?.id);
+  const ends = kept && endsWord(kept, t.signIn);
   const others = (keys ?? []).filter((x) => !another || x.id !== it?.key?.id);
   const typing = !others.length || picked === NEW;
   const calls = name ?? (it ? nextName(it.title, keys ?? []) : "");
@@ -467,6 +470,12 @@ export function SystemDialog({
               <p className="flex items-start gap-2 text-ui">
                 <CircleCheck size={15} className="mt-0.5 shrink-0 text-success" aria-hidden />
                 {it.acts_as ? u.worksAs(it.acts_as) : it.keyless ? u.answers : it.unproved ? u.unproved : u.works}
+              </p>
+            )}
+            {!asksKey && ends && (
+              <p className="flex items-start gap-2 text-ui">
+                <CircleAlert size={15} className="mt-0.5 shrink-0 text-warning" aria-hidden />
+                {ends}
               </p>
             )}
             {!asksKey && it.held_reason && (

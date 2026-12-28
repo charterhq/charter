@@ -1164,6 +1164,8 @@ export const en = {
     pasteDone: "Done",
     pasteKey: "Paste a key instead",
     insteadOfKey: (title: string) => `Sign in to ${title} instead`,
+    stops: (when: string) => `The access works until ${when}: the service does not let it go on by itself. After that you sign in again, and until then the agent stops.`,
+    endsAt: (when: string) => `The service asks to sign in again by ${when}. Charter will remind you.`,
     done: "You are signed in",
     doneText: "Go back to the tab with Charter: it goes on by itself.",
     notDone: "The sign-in did not work out",

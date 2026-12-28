@@ -1170,6 +1170,8 @@ export const ru: Messages = {
     pasteDone: "Готово",
     pasteKey: "Вставить ключ",
     insteadOfKey: (title: string) => `Войти в ${title} без ключа`,
+    stops: (when: string) => `Доступ проработает до ${when}: сервис не дает его продлевать. Потом войдите заново, до этого агент будет стоять.`,
+    endsAt: (when: string) => `Сервис попросит войти заново до ${when}. Charter напомнит.`,
     done: "Вы вошли",
     doneText: "Вернитесь на вкладку с Charter, дальше он продолжит сам.",
     notDone: "Войти не получилось",

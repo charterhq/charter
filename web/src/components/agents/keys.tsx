@@ -4,7 +4,7 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import { Select } from "../arc/select/select";
-import { useT } from "@/i18n";
+import { formatDateTime, formatDay, useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
 import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
 import { beginSignIn, useSignIn, type SignIn } from "@/lib/sign-in";
@@ -614,6 +614,11 @@ export function SignInWord({ title, signIn }: { title: string; signIn: { opening
     </>
   );
 }
+
+// endsWord says when the person has to sign in again, as far as it is known: the service ends every sign-in after some
+// time, or does not let this one go on by itself.
+export const endsWord = (k: Key, u: ReturnType<typeof useT>["signIn"]) =>
+  k.state !== "ok" || !k.sign_in ? undefined : k.token_ends_at ? u.stops(formatDateTime(k.token_ends_at)) : k.ends_at ? u.endsAt(formatDay(k.ends_at)) : undefined;
 
 // keyWord is the state of a key in one word or two.
 export const keyWord = (k: Key, u: ReturnType<typeof useT>["keys"]) => (k.state === "revoked" ? u.state.revoked : k.address_gone ? u.state.gone : k.state === "ok" && k.unproved ? u.state.unproved : k.sign_in && k.state === "refused" ? u.state.signAgain : u.state[k.state]);
