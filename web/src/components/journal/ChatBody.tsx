@@ -157,7 +157,7 @@ function Message({ m, ctx, onOpenStep }: { m: Message; ctx?: CallContext; onOpen
       </Bubble>
     );
   }
-  const role = m.source === "feedback" ? "feedback" : m.role === "assistant" || m.source === "model" ? "assistant" : (m.role ?? "user");
+  const role = m.source === "feedback" || m.source === "core" ? m.source : m.role === "assistant" || m.source === "model" ? "assistant" : (m.role ?? "user");
   return (
     <Bubble label={b.role[role] ?? role} tone={role === "assistant" ? "model" : role === "feedback" ? "warn" : undefined}>
       {m.reasoning && (

@@ -37,6 +37,8 @@ Take the first for services every agent may read. Take the second when the agent
 3. The core adds the key and sends the request. The model never gets the key.
 4. The answer goes back to the agent, and refusals and failures go to the journal as `tool.*`.
 
+A run has a limit of model calls, `budgets.max_steps`, and may have one of tool calls, `budgets.max_tool_calls`. When either is reached, the core tells the model that it can call nothing more and asks for an answer from what it has, with a word on what was not read. The journal of the run then has the event `run.tools_ended`.
+
 <span id="package-scripts"></span>
 
 Code in a package follows the same rule: a script runs in a sandbox and reaches a system only through the core. See [Package scripts](/scripts/).

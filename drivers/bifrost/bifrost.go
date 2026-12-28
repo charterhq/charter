@@ -266,14 +266,29 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	// the budget is of the run: what earlier attempts called is spent already
 	maxCalls -= req.ToolCallsSpent
 	maxSteps = max(maxSteps-req.ModelCallsSpent, 1)
-	own := 0 // calls of the tools the core gives on its own
+	own := 0    // calls of the tools the core gives on its own
+	ended := "" // why the model has no tools any more
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		theirs := step < maxSteps && usage.ToolCalls-own < maxCalls
 		extra := len(req.Extra) > 0 && step < maxSteps+req.ExtraSteps && own < extraCallsMost
 		offer := len(tools) > 0 && (theirs || extra)
+		round := false
 		if n, ok := req.ToolPort.(driver.AnswerNow); ok && n.AnswerNow() {
-			offer = false
+			offer, round = false, true
+		}
+		if len(tools) > 0 && !offer {
+			// a model that is not told goes on to call, and writes the call as its answer
+			why := driver.EndedSteps
+			switch {
+			case round:
+				why = driver.EndedRound
+			case step < maxSteps:
+				why = driver.EndedCalls
+			}
+			text := lastWord(why)
+			msgs, ended = tell(msgs, text), why
+			added = append(added, driver.CallMessage{Role: "user", Source: driver.SourceCore, Text: text})
 		}
 		id := fmt.Sprintf("model-%d", step)
 		progress(req, driver.StepEvent{Kind: driver.ModelCallStarted, ID: id, At: time.Now(), Call: &driver.ModelCall{Messages: added}})
@@ -301,7 +316,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		}
 		if len(choice.Message.ToolCalls) == 0 || !offer {
 			out := extractJSON(choice.Message.Content)
-			return driver.StepResult{Output: json.RawMessage(out), Usage: usage}, nil
+			return driver.StepResult{Output: json.RawMessage(out), Usage: usage, ToolsEnded: ended}, nil
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
 		for _, tc := range choice.Message.ToolCalls {
@@ -322,6 +337,27 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			added = append(added, driver.CallMessage{Role: "tool", Source: driver.SourceTool, ToolCallID: tc.ID, Text: res})
 		}
 	}
+}
+
+// lastWord tells the model that it has no tools any more and answers now. What it did not read is to be said where people
+// see it: left to itself a model says so in a field nobody shows.
+func lastWord(why string) string {
+	reason := map[string]string{driver.EndedSteps: "the limit of steps is reached", driver.EndedCalls: "the limit of tool calls is reached",
+		driver.EndedRound: "the same call was repeated"}[why]
+	return "No more tool calls in this run: " + reason + ". Answer now from what you have, in the required form. " +
+		"If something you needed was not read, say what is missing, in every text of the answer that people will read too: they see nothing else. " +
+		"If you have everything, answer as usual."
+}
+
+// tell adds words of the user to the conversation: to its last message when that is of the user too, for some models
+// take no two in a row.
+func tell(msgs []chatMessage, text string) []chatMessage {
+	last := &msgs[len(msgs)-1]
+	if said, ok := last.Content.(string); ok && last.Role == "user" {
+		last.Content = said + "\n\n" + text
+		return msgs
+	}
+	return append(msgs, chatMessage{Role: "user", Content: text})
 }
 
 // preamble opens the first user message: tools the step cannot use and calls with side effects earlier

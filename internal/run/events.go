@@ -16,6 +16,7 @@ const (
 	eventStepDropped     = "step.dropped"       // steps not written after a failed write: {"count": N}
 	eventStepsTruncated  = "steps.truncated"    // steps over the limit of a run: {"count": N, "cost": C}
 	eventUsageReconciled = "usage.reconciled"   // usage the driver reported beyond the recorded calls
+	eventToolsEnded      = "run.tools_ended"    // the model answered with no tools left: {"reason": "steps" | "calls"}
 	eventFailureNotice   = "run.failure_notice" // the notice of a run without an answer: failureNotice
 )
 

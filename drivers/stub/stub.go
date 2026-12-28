@@ -19,6 +19,8 @@ import (
 type Model struct {
 	mu      sync.Mutex
 	Outputs []string
+	// ToolsEnded is what every answer says of its tools (driver.StepResult).
+	ToolsEnded string
 	// Block, when set, makes the first call wait until the context is cancelled.
 	Block bool
 	// Cancelled counts calls that ended because their context was cancelled.
@@ -179,7 +181,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	if fail != nil {
 		return driver.StepResult{Usage: usage}, fail
 	}
-	return driver.StepResult{Output: json.RawMessage(out), Usage: usage}, nil
+	return driver.StepResult{Output: json.RawMessage(out), Usage: usage, ToolsEnded: m.ToolsEnded}, nil
 }
 
 // InputAt returns the input of the i-th call (0-based).

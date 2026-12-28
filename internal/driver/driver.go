@@ -129,6 +129,7 @@ const (
 	SourceFeedback = "feedback"
 	SourceTool     = "tool"
 	SourceModel    = "model"
+	SourceCore     = "core" // words of the core in the middle of the talk: that no tools are left
 )
 
 // CallTool is a tool call the model asked for; Tool is the package name "ref.function".
@@ -179,7 +180,17 @@ type Usage struct {
 type StepResult struct {
 	Output json.RawMessage
 	Usage  Usage
+	// ToolsEnded is why the model had no tools for its answer though the step has some: EndedSteps, EndedCalls or
+	// EndedRound; "" – it could have called one.
+	ToolsEnded string
 }
+
+// Why a model has no tools any more.
+const (
+	EndedSteps = "steps" // MaxSteps
+	EndedCalls = "calls" // MaxToolCalls
+	EndedRound = "round" // AnswerNow: it asked the same again
+)
 
 // Attachment is a file the model sees. An image comes as bytes; a text file or the text of a PDF comes
 // as Text, already clipped to the step budget. The driver chooses how its model gets them.

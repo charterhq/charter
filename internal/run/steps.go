@@ -1019,6 +1019,12 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		// what the model said the result was is not the output: every attempt writes it, the record reads it
 		output, named := takeOutcome(r.Scn, res.Output)
 		output, more := takeSaid(output)
+		if res.ToolsEnded == driver.EndedSteps || res.ToolsEnded == driver.EndedCalls {
+			if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventToolsEnded, RunID: &r.ID, StepSeq: stageSeq(r), Agent: r.Agent, Scenario: r.Scenario,
+				Data: map[string]string{"reason": res.ToolsEnded}}); err != nil {
+				return err
+			}
+		}
 		_, err := tx.Exec(ctx, `UPDATE runs SET output = $2, outcome_said = $3, said = $4 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(output)), named, more)
 		return err
 	}}, nil
