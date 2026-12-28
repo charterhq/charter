@@ -73,6 +73,13 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: room for the connections of packages tested side by side
+        env:
+          DB: ${{ job.services.postgres.id }}
+        run: |
+          docker exec "$DB" psql -U charter -c "ALTER SYSTEM SET max_connections = 300"
+          docker restart "$DB"
+          until docker exec "$DB" pg_isready -U charter -h localhost; do sleep 1; done
       - run: .github/neighbor.sh ${{ matrix.what }} ${{ matrix.release }}
   packages:
     # an agent published by any release before is still changed by this one
