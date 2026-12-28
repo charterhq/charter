@@ -12,6 +12,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/secret"
@@ -96,6 +97,10 @@ func (s *Server) putSecretValue(w http.ResponseWriter, r *http.Request) {
 	}
 	if integration.IsKeySecret(name) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "this name is of a key a person has for a system: it changes through /v1/me/keys")
+		return
+	}
+	if accesses.IsClientSecret(name) {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "this name is of a registration at a server where people sign in")
 		return
 	}
 	if strings.HasPrefix(name, integration.LinkSecretPrefix) {

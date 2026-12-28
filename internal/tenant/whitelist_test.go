@@ -26,6 +26,7 @@ var allowed = map[string][]string{
 		"internal/api/auth.go",             // Login: the caller of a request and a login, before an organization
 		"internal/entitlement/orgs.go",     // Startup: the limits of every organization
 		"internal/accesses/systems.go",     // Installation: whether another owner of the installation has a system that takes one
+		"internal/accesses/signin.go",      // IntakeLookup: the organization of a sign-in a browser comes back with; Cleanup: those that are over
 		"internal/accesses/org_systems.go", // Installation: whether the installation has more than one organization
 		"internal/budget/budget.go",        // Work: the calls of the keys of every organization
 		"internal/integration/live.go",     // Startup: the registry with the accesses of every organization
@@ -62,21 +63,22 @@ var allowed = map[string][]string{
 		"internal/account/members.go", // the role of the core in the database, for not_pool_ready
 	},
 	"With": {
-		"internal/api/api.go",       // a request works in the organization of its caller
-		"internal/api/operator.go",  // the operator sets the state of an organization it is no member of
-		"internal/run/intake.go",    // a message works in the organization of its agent
-		"internal/run/steps.go",     // a job of a step or a wait works in the organization of its run
-		"internal/run/canary.go",    // a job of canaries works in the organization of the agent
-		"internal/run/memory.go",    // a job of the memory works in the organization of the conversation
-		"internal/run/drain.go",     // a core that stops asks after each run in its organization
-		"internal/run/engine.go",    // a message of a listener works in the organization it names
-		"internal/run/object.go",    // an idle object is archived in its organization
-		"internal/run/orgstate.go",  // a stopped organization is cut in its own context
-		"internal/run/schedule.go",  // the schedules of each organization are launched in it
-		"internal/run/webhook.go",   // a job of an event works in the organization of its webhook
-		"internal/run/takeover.go",  // a job of a lost core is taken over in the organization of its work
-		"internal/run/trials.go",    // a job of a trial works in the organization of its draft or version
-		"internal/scripts/proxy.go", // the proxy of a call writes in the organization of the call
+		"internal/accesses/signin.go", // a browser that comes back works in the organization of its sign-in
+		"internal/api/api.go",         // a request works in the organization of its caller
+		"internal/api/operator.go",    // the operator sets the state of an organization it is no member of
+		"internal/run/intake.go",      // a message works in the organization of its agent
+		"internal/run/steps.go",       // a job of a step or a wait works in the organization of its run
+		"internal/run/canary.go",      // a job of canaries works in the organization of the agent
+		"internal/run/memory.go",      // a job of the memory works in the organization of the conversation
+		"internal/run/drain.go",       // a core that stops asks after each run in its organization
+		"internal/run/engine.go",      // a message of a listener works in the organization it names
+		"internal/run/object.go",      // an idle object is archived in its organization
+		"internal/run/orgstate.go",    // a stopped organization is cut in its own context
+		"internal/run/schedule.go",    // the schedules of each organization are launched in it
+		"internal/run/webhook.go",     // a job of an event works in the organization of its webhook
+		"internal/run/takeover.go",    // a job of a lost core is taken over in the organization of its work
+		"internal/run/trials.go",      // a job of a trial works in the organization of its draft or version
+		"internal/scripts/proxy.go",   // the proxy of a call writes in the organization of the call
 		"internal/testdb/testdb.go",
 		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization or of -org
 		"cmd/agentd/main.go",     // agentd apply works in the organization of --org

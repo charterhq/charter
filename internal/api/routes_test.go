@@ -39,6 +39,7 @@ var routeTable = map[string]routeClass{
 	"GET /v1/auth/login":                      classPublic,
 	"GET /v1/auth/callback":                   classPublic,
 	"POST /v1/auth/token":                     classPublic,
+	"GET /v1/oauth/callback/{as}":             classPublic, // the browser may come by another name of this computer, the handler looks at the session
 	"POST /v1/auth/logout":                    classPublic,
 	"GET /v1/me":                              classOwn,
 	"GET /v1/entitlements":                    classOwn,
@@ -132,6 +133,9 @@ var routeTable = map[string]routeClass{
 	"PUT /v1/me/systems/{system}":             classOwn,
 	"GET /v1/me/systems/{system}/functions":   classOwn,
 	"PATCH /v1/me/systems/{system}/functions": classOwn,
+	"POST /v1/me/sign-ins":                    classOwn,
+	"GET /v1/me/sign-ins/{id}":                classOwn,
+	"POST /v1/me/sign-ins/{id}/return":        classOwn,
 	"GET /v1/me/keys":                         classOwn,
 	"POST /v1/me/keys":                        classOwn,
 	"PATCH /v1/me/keys/{id}":                  classOwn,

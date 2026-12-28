@@ -48,6 +48,13 @@ func TestEntries(t *testing.T) {
 		default:
 			t.Errorf("%s: key %q", e.Name, e.Key)
 		}
+		if in := e.SignIn; in != nil {
+			// the token goes to the server of the entry, and a person sees who asks for it
+			if !strings.HasPrefix(in.Issuer, "https://") || in.Resource == "" || !strings.HasPrefix(e.URL+"/", strings.TrimSuffix(in.Resource, "/")+"/") ||
+				in.As != catalog.AsSelf && in.As != catalog.AsApp || in.Disconnect != "" && !strings.HasPrefix(in.Disconnect, "https://") || in.EndsAfter < 0 {
+				t.Errorf("%s: sign_in %+v", e.Name, *in)
+			}
+		}
 		if e.Reads != nil && (len(e.Asks) == 0 || e.Reads.Function == "") {
 			t.Errorf("%s: a call proves what it asks for besides the key", e.Name)
 		}
@@ -90,6 +97,18 @@ func TestEntries(t *testing.T) {
 					t.Errorf("%s: %s: %s", e.Name, field, problem)
 				}
 			}
+		}
+	}
+}
+
+func TestAt(t *testing.T) {
+	e, err := catalog.At("https://mcp.linear.app/mcp")
+	if err != nil || e == nil || e.Name != "linear" || e.SignIn == nil {
+		t.Fatalf("%+v, %v", e, err)
+	}
+	for _, u := range []string{"", "https://mcp.linear.app/mcp/", "https://mcp.example.com"} {
+		if e, _ := catalog.At(u); e != nil {
+			t.Errorf("%q is %s", u, e.Name)
 		}
 	}
 }

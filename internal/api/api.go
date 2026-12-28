@@ -174,6 +174,7 @@ func (s *Server) Handler() http.Handler {
 	if s.OIDC != nil {
 		r.Post("/v1/auth/token", s.tokenLogin)
 		r.Post("/v1/auth/logout", s.logout)
+		r.Get("/v1/oauth/callback/{as}", s.signInCallback)
 		if s.OIDC.Issuer != "" {
 			r.Get("/v1/auth/login", s.login)
 			r.Get("/v1/auth/callback", s.callback)
@@ -251,6 +252,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/me/systems/{system}/functions", s.listMyFunctions)
 			// a switch takes rights away too: it works in an organization that is stopped
 			r.Patch("/v1/me/systems/{system}/functions", s.switchMyFunctions)
+			r.With(s.orgActive).Post("/v1/me/sign-ins", s.beginSignIn)
+			r.Get("/v1/me/sign-ins/{id}", s.getSignIn)
+			r.With(s.orgActive).Post("/v1/me/sign-ins/{id}/return", s.pasteSignIn)
 			r.Get("/v1/me/keys", s.listKeys)
 			r.With(s.orgActive).Post("/v1/me/keys", s.addKey)
 			r.With(s.orgActive).Patch("/v1/me/keys/{id}", s.renameKey)

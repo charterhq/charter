@@ -86,6 +86,8 @@ var routeAudit = map[string]any{
 	"POST /v1/organization/systems":                     audit.SystemAdded,
 	"PATCH /v1/organization/systems/{system}":           audit.SystemEdited,
 	"DELETE /v1/organization/systems/{system}":          audit.SystemRemoved,
+	"POST /v1/me/sign-ins":                              audit.SignInClient,
+	"POST /v1/me/sign-ins/{id}/return":                  "keeps no key yet: audit.KeySet and audit.KeyReplaced tell of the one that is made of it",
 	"POST /v1/me/keys":                                  audit.KeySet,
 	"PATCH /v1/me/keys/{id}":                            audit.KeyRenamed,
 	"PUT /v1/me/keys/{id}":                              audit.KeyReplaced,

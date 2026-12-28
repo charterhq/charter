@@ -63,6 +63,28 @@ type Call struct {
 	Args     map[string]any `yaml:"args"`
 }
 
+// How the service of an entry knows Charter when people sign in there.
+const (
+	AsSelf = "self" // Charter introduces itself
+	AsApp  = "app"  // somebody of the organization makes an application there
+)
+
+// SignIn is a page of the service where a person lets Charter in, instead of a key.
+type SignIn struct {
+	// Issuer and Resource are what the server says of itself: anything else is another server.
+	Issuer   string `yaml:"issuer" json:"-"`
+	Resource string `yaml:"resource" json:"-"`
+	// Scopes are the rights to ask for.
+	Scopes []string `yaml:"scopes" json:"-"`
+	As     string   `yaml:"as" json:"as"`
+	// Only: the service takes no key at all.
+	Only bool `yaml:"only" json:"only,omitempty"`
+	// EndsAfter is how many days a sign-in lasts however often it is renewed, 0 – nobody says.
+	EndsAfter int `yaml:"ends_after" json:"ends_after,omitempty"`
+	// Disconnect is the page of the service where a person takes the access back.
+	Disconnect string `yaml:"disconnect" json:"disconnect,omitempty"`
+}
+
 // Entry is one server.
 type Entry struct {
 	Name     string `yaml:"-" json:"name"`
@@ -80,6 +102,7 @@ type Entry struct {
 	Key     string   `yaml:"key" json:"key"`
 	Auth    *Auth    `yaml:"auth" json:"auth,omitempty"`
 	Hint    *Words   `yaml:"hint" json:"hint,omitempty"`
+	SignIn  *SignIn  `yaml:"sign_in" json:"sign_in,omitempty"`
 	Asks    []Ask    `yaml:"asks" json:"asks,omitempty"`
 	// Check is a function that reads, needs no arguments and no rights of its own, and refuses a wrong key: for a server
 	// that shows its list to any.
@@ -101,6 +124,20 @@ func Find(name, url string) (*Entry, error) {
 	}
 	for i, e := range list {
 		if e.Name == name && (e.URL == url || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == url })) {
+			return &list[i], nil
+		}
+	}
+	return nil, nil
+}
+
+// At is the entry whose server has the address, whatever the system is called: nil when there is none.
+func At(url string) (*Entry, error) {
+	list, err := Entries()
+	if err != nil {
+		return nil, err
+	}
+	for i, e := range list {
+		if url != "" && (e.URL == url || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == url })) {
 			return &list[i], nil
 		}
 	}

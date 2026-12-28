@@ -45,6 +45,8 @@ type Systems struct {
 	Resolver *net.Resolver
 	// PrivateAddresses is who may let the core go to an address that is no public one: "", operator or off.
 	PrivateAddresses string
+	// PublicURL is where a browser reaches the core: people come back there from the page of a service.
+	PublicURL string
 }
 
 // checkTimeout bounds the calls that prove a key: a person waits for them.

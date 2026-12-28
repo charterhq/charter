@@ -92,6 +92,8 @@ const (
 	// KeyRejected is a key a person typed that is not kept: the system does not take it, or it does and is of another
 	// account, or its name is taken.
 	KeyRejected Action = "key.rejected"
+	// SignInClient is Charter introduced to a server where people sign in to a system.
+	SignInClient Action = "sign_in.client"
 
 	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
 	SystemStop Action = "system.stopped"
@@ -164,7 +166,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
-	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SystemSwitched, SystemClosed, SystemAdded, SystemEdited, SystemRemoved,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SignInClient, SystemSwitched, SystemClosed, SystemAdded, SystemEdited, SystemRemoved,
 	LinkKeySet, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

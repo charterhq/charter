@@ -1,0 +1,569 @@
+package accesses
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5"
+
+	"github.com/charterhq/charter/catalog"
+	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/netguard"
+	"github.com/charterhq/charter/internal/oauth"
+	"github.com/charterhq/charter/internal/secret"
+	"github.com/charterhq/charter/internal/tenant"
+)
+
+const (
+	// signInsSince is the migration after which a key may be a sign-in.
+	signInsSince = 96
+	// SignInTime is how long a person has to come back from the page of the service, and then to keep what came.
+	SignInTime = 10 * time.Minute
+	// exchangeTime bounds turning a code into a token: the browser waits.
+	exchangeTime = 20 * time.Second
+	// PastePort is where the browser is sent when it cannot come back to Charter: nobody listens there, and the person
+	// copies the address. It is a part of the registration, so it never changes.
+	PastePort = "47813"
+	// CallbackPath is where a browser comes back, before the name of the server it was at.
+	CallbackPath = "v1/oauth/callback/"
+	// clientSecretPrefix starts the names of the secrets of registrations.
+	clientSecretPrefix = "oac-"
+)
+
+// IsClientSecret says whether a value is the secret of a registration.
+func IsClientSecret(name string) bool { return strings.HasPrefix(name, clientSecretPrefix) }
+
+// Ways of a sign-in that is over or not yet.
+const (
+	SignInStarted    = "started"
+	SignInExchanging = "exchanging"
+	SignInReady      = "ready"
+	SignInUsed       = "used"
+	SignInFailed     = "failed"
+	SignInExpired    = "expired"
+)
+
+// SystemSignIn is how people sign in to a system of the organization: org_systems.sign_in.
+type SystemSignIn struct {
+	Issuer    string   `json:"issuer"`
+	Resource  string   `json:"resource,omitempty"`
+	Scopes    []string `json:"scopes,omitempty"`
+	EndsAfter int      `json:"ends_after,omitempty"`
+}
+
+// SignInBegun is where a person goes to sign in.
+type SignInBegun struct {
+	ID uuid.UUID `json:"id"`
+	// URL is the page of the service, Host is what the person reads before they go there.
+	URL       string    `json:"url"`
+	Host      string    `json:"host"`
+	Issuer    string    `json:"issuer"`
+	ExpiresAt time.Time `json:"expires_at"`
+	// Paste: the browser cannot come back here, the person copies the address it ends at.
+	Paste bool `json:"paste,omitempty"`
+	// Verifier is for the browser that began it and for nobody else.
+	Verifier string `json:"-"`
+}
+
+// SignInState is what became of it.
+type SignInState struct {
+	ID        uuid.UUID  `json:"id"`
+	System    string     `json:"system"`
+	State     string     `json:"state"`
+	Error     string     `json:"error,omitempty"`
+	TokenEnds *time.Time `json:"token_ends_at,omitempty"`
+	Renews    bool       `json:"renews"`
+	ReturnTo  string     `json:"-"`
+}
+
+// CameBack is what a browser brought from the page of the service.
+type CameBack struct {
+	// As is the server by the address the browser came to.
+	As, State, Code, Issuer, Error string
+	Account                        uuid.UUID
+	// Verifier gives what the browser keeps for a sign-in.
+	Verifier func(id uuid.UUID) string
+}
+
+// issuerKey is the name of a server in the address a browser comes back to. Each server has its own: a hostile one cannot
+// pass off the code of another as given by itself, though not every server says who it is.
+func issuerKey(issuer string) string {
+	h := sha256.Sum256([]byte(issuer))
+	return hex.EncodeToString(h[:8])
+}
+
+func hashed(s string) string {
+	h := sha256.Sum256([]byte(s))
+	return hex.EncodeToString(h[:])
+}
+
+func challengeOf(verifier string) string {
+	h := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(h[:])
+}
+
+func randomWord() string {
+	b := make([]byte, 32)
+	_, _ = rand.Read(b)
+	return base64.RawURLEncoding.EncodeToString(b)
+}
+
+// Loopback says whether a host is this computer.
+func Loopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
+}
+
+// comeBack is where the browser is sent from the page of the service. Services let it be https, or http on the computer of
+// the person, and many of those only by the name localhost.
+func (s *Systems) comeBack(issuer string) (back string, paste bool, err error) {
+	u, err := url.Parse(s.PublicURL)
+	if err != nil || u.Host == "" {
+		return "", false, refuse(http.StatusConflict, "no_public_url", "CHARTER_PUBLIC_URL is not set: there is nowhere to come back to")
+	}
+	path := strings.TrimSuffix(u.Path, "/") + "/" + CallbackPath + issuerKey(issuer)
+	switch {
+	case u.Scheme == "https":
+		return "https://" + u.Host + path, false, nil
+	case Loopback(u.Hostname()):
+		host := "localhost"
+		if p := u.Port(); p != "" {
+			host += ":" + p
+		}
+		return "http://" + host + path, false, nil
+	}
+	return "http://localhost:" + PastePort + path, true, nil
+}
+
+// signInHTTP is the client for an address of a sign-in. A person let the core go to a private address of the system, and
+// that is no word about any other address its server names.
+func (s *Systems) signInHTTP(y *integration.System) oauth.HTTP {
+	own, _, _, _ := netguard.Server(y.URL, true)
+	return func(address string) (*http.Client, error) {
+		origin, _, _, _ := netguard.Server(address, true)
+		_, _, policy, err := netguard.Server(address, origin == own && y.OfOrg() && y.Added.Private && s.PrivateAddresses != PrivateOff)
+		if err != nil {
+			return nil, err
+		}
+		return policy.Client(15*time.Second, s.Resolver), nil
+	}
+}
+
+// signInFailure says to a person what is wrong with the server they were to sign in at.
+func signInFailure(y *integration.System, err error) error {
+	var e *oauth.Error
+	if !errors.As(err, &e) {
+		return err
+	}
+	switch e.Kind {
+	case oauth.Temporary:
+		return refuse(http.StatusBadGateway, "server_unreachable", "%s does not answer: try again later", e.Host)
+	case oauth.Unsupported:
+		return refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s lets nobody sign in from here", y.Title)
+	case oauth.AppNeeded:
+		return refuse(http.StatusConflict, "app_needed", "%s knows no Charter: an application has to be made there first", y.Title)
+	case oauth.Changed:
+		return refuse(http.StatusConflict, "server_changed", "%s names another server to sign in at than it did: ask an administrator", y.Title)
+	case oauth.Closed:
+		return refuse(http.StatusConflict, "address_closed", "%s sends to an address Charter does not go to", y.Title)
+	}
+	return refuse(http.StatusBadGateway, "server_invalid", "%s answers in a way Charter does not understand", e.Host)
+}
+
+// signInOf is how people sign in to a system of the organization: as it was found out before, or as the catalogue has it.
+func (s *Systems) signInOf(ctx context.Context, y *integration.System) (*SystemSignIn, error) {
+	var raw []byte
+	if err := s.Pool.QueryRow(ctx, `SELECT sign_in FROM org_systems WHERE id = $1 AND org_id = charter_org()`, y.Added.ID).Scan(&raw); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, refuse(http.StatusConflict, "stale", "%s was changed meanwhile: look at it again", y.Title)
+		}
+		return nil, err
+	}
+	if len(raw) > 0 {
+		in := &SystemSignIn{}
+		return in, json.Unmarshal(raw, in)
+	}
+	e, err := catalog.At(y.URL)
+	if err != nil {
+		return nil, err
+	}
+	if e == nil || e.SignIn == nil || e.SignIn.As != catalog.AsSelf {
+		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s takes a key", y.Title)
+	}
+	return &SystemSignIn{Issuer: e.SignIn.Issuer, Resource: e.SignIn.Resource, Scopes: e.SignIn.Scopes, EndsAfter: e.SignIn.EndsAfter}, nil
+}
+
+// BeginSignIn finds the page where a person signs in to a system and remembers that they went there.
+func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, system, returnTo string) (*SignInBegun, error) {
+	if s.Values == nil {
+		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
+	}
+	y := s.named(ctx, system)
+	if y == nil || !y.OfOrg() || y.Keyless() {
+		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "nobody signs in to this system")
+	}
+	if err := s.coresKnow(ctx, signInsSince); err != nil {
+		return nil, err
+	}
+	how, err := s.signInOf(ctx, y)
+	if err != nil {
+		return nil, err
+	}
+	h := s.signInHTTP(y)
+	srv, err := oauth.Discover(ctx, h, y.URL, how.Issuer)
+	if err != nil {
+		return nil, signInFailure(y, err)
+	}
+	if how.Resource != "" && how.Resource != srv.Resource {
+		return nil, signInFailure(y, &oauth.Error{Kind: oauth.Changed})
+	}
+	scopes := srv.Scopes
+	if len(how.Scopes) > 0 {
+		scopes = slices.Clone(how.Scopes)
+		if slices.Contains(srv.Scopes, "offline_access") && !slices.Contains(scopes, "offline_access") {
+			scopes = append(scopes, "offline_access")
+		}
+	}
+	back, paste, err := s.comeBack(srv.Issuer)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.registration(ctx, by, y, h, srv, back, scopes)
+	if err != nil {
+		return nil, err
+	}
+	b := &SignInBegun{ID: uuid.New(), Host: srv.Host(), Issuer: srv.Issuer, ExpiresAt: time.Now().Add(SignInTime), Paste: paste, Verifier: randomWord()}
+	state := randomWord()
+	if b.URL, err = oauth.Page(srv, &c.reg, oauth.Ask{Back: back, State: state, Challenge: challengeOf(b.Verifier), Scopes: scopes}); err != nil {
+		return nil, signInFailure(y, err)
+	}
+	return b, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if err := stillMember(ctx, tx, account); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO sign_ins (id, account_id, state_hash, challenge, system, server, client, resource, scopes, ends_after, return_to, values_name, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, b.ID, account, hashed(state), challengeOf(b.Verifier), y.Name, y.URL, c.id,
+			srv.Resource, scopes, how.EndsAfter, returnTo, integration.KeySecretPrefix+uuid.NewString(), b.ExpiresAt)
+		return err
+	})
+}
+
+// clientRow is a registration as the base has it.
+type clientRow struct {
+	id     uuid.UUID
+	srv    oauth.Server
+	reg    oauth.Registration
+	back   string
+	values string
+}
+
+const clientColumns = `c.id, c.issuer, c.auth_url, c.token_url, c.revoke_url, c.names_itself, c.client_id, c.auth_method, c.redirect_uri, c.values_name`
+
+func (c *clientRow) into() []any {
+	return []any{&c.id, &c.srv.Issuer, &c.srv.AuthURL, &c.srv.TokenURL, &c.srv.RevokeURL, &c.srv.NamesItself, &c.reg.ID, &c.reg.Method, &c.back, &c.values}
+}
+
+// secretOf reads the secret of a registration.
+func (s *Systems) secretOf(ctx context.Context, c *clientRow) error {
+	if c.reg.Method == "none" {
+		return nil
+	}
+	var err error
+	c.reg.Secret, err = s.Store.Fresh(ctx, secret.Ref{Backend: secret.BackendDB, Path: c.values + "-secret"})
+	return err
+}
+
+// registration is how the server knows this organization: the one there is, or a new one when the server lets Charter
+// introduce itself.
+func (s *Systems) registration(ctx context.Context, by audit.Actor, y *integration.System, h oauth.HTTP, srv *oauth.Server, back string, scopes []string) (*clientRow, error) {
+	current := func(q pgxQuerier) (*clientRow, error) {
+		c := &clientRow{}
+		err := q.QueryRow(ctx, `SELECT `+clientColumns+` FROM oauth_clients c WHERE c.org_id = charter_org() AND c.issuer = $1 AND c.current
+			AND c.state = 'ok' AND c.redirect_uri = $2 AND (c.secret_until IS NULL OR c.secret_until > now() + interval '1 hour')`, srv.Issuer, back).Scan(c.into()...)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, nil
+		}
+		if err == nil && c.srv.TokenURL != srv.TokenURL {
+			// the right to renew of everybody who signed in would go to the new address
+			err = signInFailure(y, &oauth.Error{Kind: oauth.Changed})
+		}
+		return c, err
+	}
+	if c, err := current(s.Pool); c != nil || err != nil {
+		return c, err
+	}
+	reg, err := oauth.Register(ctx, h, srv, back, scopes)
+	if err != nil {
+		return nil, signInFailure(y, err)
+	}
+	var c *clientRow
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		// two people at once: the second one takes what the first one made, and its own stays unused at the server
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('oauth_clients/' || charter_org()::text || '/' || $1, 0))`, srv.Issuer); err != nil {
+			return err
+		}
+		if c, err = current(tx); c != nil || err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE oauth_clients SET current = false WHERE org_id = charter_org() AND issuer = $1 AND current`, srv.Issuer); err != nil {
+			return err
+		}
+		values := clientSecretPrefix + uuid.NewString()
+		var until *time.Time
+		if !reg.SecretUntil.IsZero() {
+			until = &reg.SecretUntil
+		}
+		c = &clientRow{}
+		if err := tx.QueryRow(ctx, `INSERT INTO oauth_clients AS c (issuer, auth_url, token_url, revoke_url, names_itself, client_id, auth_method, redirect_uri, values_name, secret_until, source, made_by)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, 'self', $11) RETURNING `+clientColumns, srv.Issuer, srv.AuthURL, srv.TokenURL, srv.RevokeURL, srv.NamesItself,
+			reg.ID, reg.Method, back, values, until, nullID(by.Account)).Scan(c.into()...); err != nil {
+			return err
+		}
+		if reg.Secret != "" {
+			if err := s.Values.Set(ctx, tx, values+"-secret", reg.Secret, by.Name); err != nil {
+				return err
+			}
+		}
+		return audit.Write(ctx, tx, by.Entry(audit.SignInClient, "system:"+y.Name, map[string]any{"issuer": srv.Issuer}))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func nullID(id uuid.UUID) *uuid.UUID {
+	if id == uuid.Nil {
+		return nil
+	}
+	return &id
+}
+
+// signInRow is a sign-in somebody began.
+type signInRow struct {
+	SignInState
+	org, account uuid.UUID
+	challenge    string
+	values       string
+	resource     string
+	scopes       []string
+	expires      time.Time
+	client       clientRow
+}
+
+func signInOver() error {
+	return refuse(http.StatusGone, "sign_in_expired", "this sign-in is over: begin again")
+}
+
+// EndSignIn takes what the browser brought and turns the code into a token. Until everything about it is right nothing
+// happens to the sign-in: a wrong address does not end it.
+func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*SignInState, error) {
+	r, err := s.cameBack(ctx, b)
+	if err != nil {
+		return nil, err
+	}
+	ctx = tenant.With(ctx, r.org)
+	st := &r.SignInState
+	if b.Error != "" || b.Code == "" {
+		st.State, st.Error = SignInFailed, "refused"
+		if oauth.Code(b.Error) != "access_denied" {
+			st.Error = "server"
+		}
+		return st, s.signInEnds(ctx, r, SignInStarted)
+	}
+	// one of two that come at once goes on
+	tag, err := s.Pool.Exec(ctx, `UPDATE sign_ins SET state = 'exchanging', expires_at = now() + interval '1 minute' WHERE id = $1 AND org_id = charter_org() AND state = 'started'`, r.ID)
+	if err != nil {
+		return nil, err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil, refuse(http.StatusConflict, "sign_in_used", "the browser has come back with this already")
+	}
+	// the code works once: a browser that is closed now does not take the token away
+	ctx, stop := context.WithTimeout(context.WithoutCancel(ctx), exchangeTime)
+	defer stop()
+	tok, err := s.exchange(ctx, r, b)
+	if err != nil {
+		st.State, st.Error = SignInFailed, "server"
+		if oauth.KindOf(err) == "" {
+			return nil, errors.Join(err, s.signInEnds(ctx, r, SignInExchanging))
+		}
+		if oauth.KindOf(err) == oauth.Client {
+			// the server has forgotten this registration: the next sign-in makes another
+			if _, err := s.Pool.Exec(ctx, `UPDATE oauth_clients SET state = 'refused' WHERE id = $1 AND org_id = charter_org()`, r.client.id); err != nil {
+				return nil, err
+			}
+		}
+		return st, s.signInEnds(ctx, r, SignInExchanging)
+	}
+	st.State, st.Renews = SignInReady, tok.Renew != ""
+	if !tok.Until.IsZero() {
+		st.TokenEnds = &tok.Until
+	}
+	scopes := r.scopes
+	if len(tok.Scopes) > 0 {
+		scopes = tok.Scopes
+	}
+	return st, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE sign_ins SET state = 'ready', token_until = $2, renews = $3, scopes = $4, expires_at = now() + make_interval(secs => $5)
+			WHERE id = $1 AND org_id = charter_org() AND state = 'exchanging'`, r.ID, st.TokenEnds, st.Renews, scopes, SignInTime.Seconds())
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return signInOver() // the person left the organization meanwhile
+		}
+		for field, v := range map[string]string{"access": tok.Access, "refresh": tok.Renew} {
+			if v == "" {
+				continue
+			}
+			if err := s.Values.Set(ctx, tx, r.values+"-"+field, v, by.Name); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// cameBack finds the sign-in the browser speaks of and checks that it is the one that began it.
+func (s *Systems) cameBack(ctx context.Context, b CameBack) (*signInRow, error) {
+	r := &signInRow{}
+	err := s.Pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT s.id, s.system, s.state, s.return_to, s.org_id, s.account_id, s.challenge, s.values_name, s.resource, s.scopes, s.expires_at, `+clientColumns+`
+		FROM sign_ins s JOIN oauth_clients c ON c.org_id = s.org_id AND c.id = s.client WHERE s.state_hash = $1`, hashed(b.State)).
+		Scan(append([]any{&r.ID, &r.System, &r.State, &r.ReturnTo, &r.org, &r.account, &r.challenge, &r.values, &r.resource, &r.scopes, &r.expires}, r.client.into()...)...)
+	if errors.Is(err, pgx.ErrNoRows) || b.State == "" {
+		return nil, signInOver()
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case b.Account != r.account, subtle.ConstantTimeCompare([]byte(challengeOf(b.Verifier(r.ID))), []byte(r.challenge)) != 1:
+		return nil, refuse(http.StatusForbidden, "other_browser", "this browser did not begin the sign-in: begin it here")
+	case r.State != SignInStarted:
+		return nil, refuse(http.StatusConflict, "sign_in_used", "the browser has come back with this already")
+	case time.Now().After(r.expires):
+		return nil, signInOver()
+	case b.As != issuerKey(r.client.srv.Issuer), b.Error == "" && !oauth.NamedRight(&r.client.srv, b.Issuer):
+		return nil, refuse(http.StatusForbidden, "server_changed", "another server answered than the one you went to")
+	}
+	return r, nil
+}
+
+func (s *Systems) exchange(ctx context.Context, r *signInRow, b CameBack) (*oauth.Token, error) {
+	y := s.Live().Named(r.org, r.System)
+	if y == nil {
+		return nil, signInOver()
+	}
+	if err := s.secretOf(ctx, &r.client); err != nil {
+		return nil, err
+	}
+	srv := r.client.srv
+	srv.Resource = r.resource
+	return oauth.Exchange(ctx, s.signInHTTP(y), &srv, &r.client.reg, r.client.back, b.Code, b.Verifier(r.ID))
+}
+
+// signInEnds writes that nothing came of a sign-in.
+func (s *Systems) signInEnds(ctx context.Context, r *signInRow, from string) error {
+	_, err := s.Pool.Exec(ctx, `UPDATE sign_ins SET state = 'failed', error = $3 WHERE id = $1 AND org_id = charter_org() AND state = $2`, r.ID, from, r.Error)
+	return err
+}
+
+// SignIn is what became of a sign-in of the person.
+func (s *Systems) SignIn(ctx context.Context, account, id uuid.UUID) (*SignInState, error) {
+	st := &SignInState{}
+	var late bool
+	err := s.Pool.QueryRow(ctx, `SELECT id, system, state, error, token_until, renews, expires_at < now() FROM sign_ins WHERE id = $1 AND account_id = $2 AND org_id = charter_org()`, id, account).
+		Scan(&st.ID, &st.System, &st.State, &st.Error, &st.TokenEnds, &st.Renews, &late)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, signInOver()
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case late && st.State == SignInExchanging: // the core went down in the middle
+		st.State, st.Error = SignInFailed, "server"
+	case late && (st.State == SignInStarted || st.State == SignInReady):
+		st.State = SignInExpired
+	}
+	return st, nil
+}
+
+// Pasted reads the address a person copied from the browser. Only its parts are taken, nobody goes there.
+func Pasted(address string) (CameBack, error) {
+	wrong := refuse(http.StatusUnprocessableEntity, "wrong_address", "this is not the address the browser stopped at: copy it whole")
+	address = strings.TrimSpace(address)
+	if len(address) > 8<<10 {
+		return CameBack{}, wrong
+	}
+	if !strings.Contains(address, "://") {
+		address = "http://" + address // Safari shows it so
+	}
+	u, err := url.Parse(address)
+	if err != nil || u.Scheme != "http" || u.Host != "localhost:"+PastePort {
+		return CameBack{}, wrong
+	}
+	_, as, ok := strings.Cut(u.Path, "/"+CallbackPath)
+	q, err := url.ParseQuery(u.RawQuery)
+	if !ok || err != nil {
+		return CameBack{}, wrong
+	}
+	return Brought(as, q)
+}
+
+// Brought is what is in the address a browser came to. A parameter that is there twice is nobody's.
+func Brought(as string, q url.Values) (CameBack, error) {
+	for _, k := range []string{"state", "code", "iss", "error"} {
+		if len(q[k]) > 1 {
+			return CameBack{}, refuse(http.StatusUnprocessableEntity, "wrong_address", "the address has %s twice", k)
+		}
+	}
+	if q.Get("state") == "" || q.Get("code") == "" && q.Get("error") == "" {
+		return CameBack{}, refuse(http.StatusUnprocessableEntity, "wrong_address", "this is not the address the browser stopped at: copy it whole")
+	}
+	return CameBack{As: as, State: q.Get("state"), Code: q.Get("code"), Issuer: q.Get("iss"), Error: q.Get("error")}, nil
+}
+
+// RunSignIns cleans up after sign-ins until ctx ends.
+func (s *Systems) RunSignIns(ctx context.Context, log *slog.Logger) {
+	t := time.NewTicker(10 * time.Minute)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			if err := s.SweepSignIns(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("the sign-ins that are over stay for now", "err", err)
+			}
+		}
+	}
+}
+
+// SweepSignIns removes the sign-ins that are over and the registrations nobody signed in by.
+func (s *Systems) SweepSignIns(ctx context.Context) error {
+	ctx = tenant.System(ctx, tenant.Cleanup)
+	if _, err := s.Pool.Exec(ctx, `DELETE FROM sign_ins WHERE expires_at < now() - interval '1 hour'`); err != nil {
+		return err
+	}
+	_, err := s.Pool.Exec(ctx, `DELETE FROM oauth_clients c WHERE c.source = 'self' AND c.made_at < now() - interval '1 day'
+		AND NOT EXISTS (SELECT 1 FROM key_sign_ins k WHERE k.org_id = c.org_id AND k.client = c.id)
+		AND NOT EXISTS (SELECT 1 FROM sign_ins i WHERE i.org_id = c.org_id AND i.client = c.id)`)
+	return err
+}
