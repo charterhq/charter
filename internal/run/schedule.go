@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"time"
 
@@ -105,6 +106,12 @@ func (e *Engine) tickConn(ctx context.Context, a connVersion, now time.Time) []D
 	var out []Due
 	// each connection by the version it runs on: a version waiting for a grant adds no schedule
 	for _, d := range dueOccurrences(a.agent, a.only(), now.Add(-e.lookback), now, e.loc, e.log.Warn) {
+		if before, err := e.beforeVersion(ctx, a, d); err != nil {
+			e.log.Warn("schedule: the time of the version is not read, the next tick tries again", "agent", d.Agent, "err", err)
+			continue
+		} else if before {
+			continue
+		}
 		ct := a.cv.Package.Connections[d.Connection].Triggers[d.Source]
 		payload := json.RawMessage(`{}`)
 		if len(ct.Input) > 0 {
@@ -130,6 +137,34 @@ func (e *Engine) tickConn(ctx context.Context, a connVersion, now time.Time) []D
 		out = append(out, d)
 	}
 	return out
+}
+
+// beforeVersion says whether an occurrence was due before the version the connection runs on was published, and no version
+// of that time had it: the window looks back for what a core that was away missed, not for what nobody had asked for yet.
+func (e *Engine) beforeVersion(ctx context.Context, a connVersion, d Due) (bool, error) {
+	var early bool
+	if err := e.pool.QueryRow(ctx, `SELECT created_at > $2 FROM agent_versions WHERE id = $1`, a.cv.VersionID, d.At).Scan(&early); err != nil || !early {
+		return false, err
+	}
+	var stored json.RawMessage
+	err := e.pool.QueryRow(ctx, `SELECT v.package FROM agent_versions v JOIN agent_versions now ON now.id = $1 AND now.agent = v.agent
+		WHERE v.created_at <= $2 ORDER BY v.created_at DESC LIMIT 1`, a.cv.VersionID, d.At).Scan(&stored)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return true, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	var p Package
+	if err := json.Unmarshal(stored, &p); err != nil {
+		return false, err
+	}
+	for _, was := range dueOccurrences(d.Agent, p, d.At.Add(-time.Second), d.At, e.loc, e.log.Warn) {
+		if was.Connection == d.Connection && was.Scenario == d.Scenario && was.Source == d.Source {
+			return false, nil
+		}
+	}
+	return true, nil
 }
 
 // dueOccurrences lists schedule occurrences in (from, to] for the connections of a package.

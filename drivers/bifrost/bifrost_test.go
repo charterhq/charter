@@ -42,6 +42,7 @@ func TestRunAgainstFakeGateway(t *testing.T) {
 		Params: map[string]any{"reasoning": "low", "max_output_tokens": 500, "response_format": "json"},
 		Input:  json.RawMessage(`{"x":1}`), OutputSchema: json.RawMessage(`{"type":"object"}`),
 		Feedback: []string{"missing verdict"}, Traceparent: "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01",
+		Now: time.Date(2026, 12, 28, 16, 0, 0, 0, time.FixedZone("", 3*3600)),
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -60,6 +61,9 @@ func TestRunAgainstFakeGateway(t *testing.T) {
 	msgs := got["messages"].([]any)
 	if len(msgs) != 3 || !strings.Contains(msgs[2].(map[string]any)["content"].(string), "missing verdict") {
 		t.Fatalf("feedback not sent: %v", msgs)
+	}
+	if text := msgs[1].(map[string]any)["content"].(string); text != "Now: Monday, 2026-12-28 16:00 +03:00\n\n{\"x\":1}" {
+		t.Fatalf("the input: %q", text)
 	}
 	if hdr.Get("Authorization") != "Bearer k" || hdr.Get("x-bf-session-id") != "r1" ||
 		hdr.Get("traceparent") != "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0ba902b7-01" {

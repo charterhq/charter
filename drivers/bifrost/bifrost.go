@@ -234,7 +234,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			}})
 		}
 	}
-	pre := preamble(unavailable, req.AlreadyDone, req.Sources)
+	pre := clock(req.Now) + preamble(unavailable, req.AlreadyDone, req.Sources)
 	msgs := []chatMessage{
 		{Role: "system", Content: system},
 		{Role: "user", Content: userContent(req, pre)},
@@ -358,6 +358,14 @@ func tell(msgs []chatMessage, text string) []chatMessage {
 		return msgs
 	}
 	return append(msgs, chatMessage{Role: "user", Content: text})
+}
+
+// clock tells the model the time its run came, nothing when the run gives none.
+func clock(now time.Time) string {
+	if now.IsZero() {
+		return ""
+	}
+	return "Now: " + now.Format("Monday, 2006-01-02 15:04 -07:00") + "\n\n"
 }
 
 // preamble opens the first user message: tools the step cannot use and calls with side effects earlier

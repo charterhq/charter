@@ -29,6 +29,52 @@ func applyPackage(t *testing.T, pool *pgxpool.Pool, version string, p run.Packag
 	testdb.OpenAgent(t, pool, "alert-triage")
 }
 
+// published moves the time a version was published to at.
+func published(t *testing.T, pool *pgxpool.Pool, version string, at time.Time) {
+	t.Helper()
+	if _, err := pool.Exec(tenant.Background(), `UPDATE agent_versions SET created_at = $2 WHERE version = $1`, version, at); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// A schedule does not catch up with the time before its version: only what a version of that time had already is due.
+func TestScheduleStartsWithItsVersion(t *testing.T) {
+	pool := newDB(t)
+	at := time.Date(2026, 11, 26, 10, 34, 0, 0, time.UTC) // the schedule is at 10:30, the window is ten minutes
+	with := func(cron string) run.Package {
+		s := smokeTrigger
+		s.Schedule = cron
+		return run.Package{Scenarios: map[string]run.Scenario{"triage": withTriggers(advise, s)},
+			Connections: map[string]run.Connection{"sre": {Name: "sre", Scenarios: []string{"triage"}, Status: run.ConnActive, Triggers: map[string]run.ConnectionTrigger{"smoke": {}}}}}
+	}
+	eng, _, _, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
+	due := func() int {
+		t.Helper()
+		d, err := eng.TickAt(tenant.Background(), at)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(d)
+	}
+	applyPackage(t, pool, "1.0.0", with("30 10 * * *"))
+	published(t, pool, "1.0.0", at.Add(-time.Minute))
+	if n := due(); n != 0 {
+		t.Fatalf("%d runs of before the first version", n)
+	}
+	published(t, pool, "1.0.0", at.Add(-time.Hour))
+	applyPackage(t, pool, "1.1.0", with("29 10 * * *"))
+	published(t, pool, "1.1.0", at.Add(-time.Minute))
+	if n := due(); n != 0 {
+		t.Fatalf("%d runs by a schedule that was another then", n)
+	}
+	applyPackage(t, pool, "1.2.0", with("30 10 * * *"))
+	published(t, pool, "1.1.0", at.Add(-2*time.Hour))
+	published(t, pool, "1.2.0", at.Add(-time.Minute))
+	if n := due(); n != 1 {
+		t.Fatalf("%d runs: a version published just after the time took it away", n)
+	}
+}
+
 func withTriggers(s run.Scenario, ts ...run.Trigger) run.Scenario {
 	s.Triggers = ts
 	return s
@@ -55,7 +101,9 @@ func TestScheduleTick(t *testing.T) {
 				Triggers: map[string]run.ConnectionTrigger{"smoke": {}}},
 		},
 	})
-	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
+	published(t, pool, "1.0.0", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
+	model := &stub.Model{Outputs: []string{`{"verdict":"ok"}`}}
+	eng, _, ch, _ := startEngine(t, pool, model)
 	at := time.Date(2026, 11, 26, 10, 34, 0, 0, time.UTC)
 
 	due, err := eng.TickAt(tenant.Background(), at)
@@ -76,6 +124,9 @@ func TestScheduleTick(t *testing.T) {
 	_ = json.Unmarshal(envJSON, &env)
 	var payload map[string]any
 	_ = json.Unmarshal(env.Payload, &payload)
+	if len(model.Now) != 1 || time.Since(model.Now[0]) > time.Hour {
+		t.Fatalf("the model was told the time %v", model.Now)
+	}
 	if env.Trigger.Type != "schedule" || env.Trigger.Source != "smoke" || payload["probe"] != true {
 		t.Fatalf("envelope: %+v", env)
 	}
@@ -107,6 +158,7 @@ func TestScheduleOverrideAndZone(t *testing.T) {
 				Triggers: map[string]run.ConnectionTrigger{"smoke": {Schedule: "CRON_TZ=Europe/Moscow 0 9 * * *"}}},
 		},
 	})
+	published(t, pool, "1.0.0", time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC))
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"verdict":"ok"}`}})
 	// 09:00 Moscow = 06:00 UTC; the package cron 10:30 UTC is overridden
 	due, err := eng.TickAt(tenant.Background(), time.Date(2026, 11, 26, 6, 1, 0, 0, time.UTC))

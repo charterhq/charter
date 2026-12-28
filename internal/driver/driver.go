@@ -27,6 +27,8 @@ type StepRequest struct {
 	Instructions string
 	Input        json.RawMessage
 	OutputSchema json.RawMessage
+	// Now is when the run came, in the time zone of the installation: a model has no clock of its own. Zero says nothing.
+	Now time.Time
 	// Tools the step may call, as "ref.function" from the package; empty for a single model call. The
 	// driver calls them only through ToolPort; the names stay for the trace and the journal.
 	Tools        []string

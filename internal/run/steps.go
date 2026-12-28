@@ -865,10 +865,22 @@ func (e *Engine) filter(ctx context.Context, r runRow) (outcome, error) {
 	return outcome{next: Preparing}, nil
 }
 
+// clockOf is the time a run came, for its model: "stuck for a week" cannot be told without today. The same on every
+// attempt. A conversation and a step over an object go without it: their models are asked about what lies before them.
+func (e *Engine) clockOf(r runRow) time.Time {
+	if r.Env.Conversation != nil || r.Env.Trigger.Type == TriggerObject {
+		return time.Time{}
+	}
+	return r.ReceivedAt.In(e.loc)
+}
+
 func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
 	area, err := e.areaOf(ctx, r.Agent, objectID(r.Env))
 	if err != nil {
 		return outcome{}, err
+	}
+	if o := objectID(r.Env); o != nil {
+		area.object = *o
 	}
 	docs, err := e.fillDocs(ctx, r.Docs, "", area, r.Input)
 	if err != nil {
@@ -882,8 +894,8 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
 		Instructions: withGathered(r.Scn, withEarlier(ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), r.Input)), Input: r.Input,
-		OutputSchema: ask.schema(outcomeSchema(r.Scn)),
-		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
+		OutputSchema: ask.schema(outcomeSchema(r.Scn)), Now: e.clockOf(r),
+		Tools: r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
 		ToolCallsSpent: r.Usage.ToolCalls - r.HandedTools, ModelCallsSpent: r.Usage.ModelCalls - r.HandedModel, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}

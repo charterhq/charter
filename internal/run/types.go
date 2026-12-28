@@ -450,6 +450,9 @@ type TransitionView struct {
 	Prepare *PrepareSpec `json:"prepare,omitempty"`
 	// Notes are what could be better and holds nothing, in the snapshot.
 	Notes []string `json:"notes,omitempty"`
+	// Arguments are those of the problems that say a step gives a function other arguments than it takes: the core found
+	// them once the system was connected, and a preparation mends them.
+	Arguments []string `json:"arguments,omitempty"`
 	// Questions are what only a person can answer before the preparation goes on, in the snapshot.
 	Questions []Question `json:"questions,omitempty"`
 }

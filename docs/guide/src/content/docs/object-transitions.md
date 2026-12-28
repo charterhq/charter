@@ -72,6 +72,8 @@ the text changed after the review
 
 The snapshot shows the lines under `problems` of the transition. While there are any, a start is refused with 409 `not_ready`.
 
+A transition that publishes has one more kind of problem, and Charter finds it by itself: a step of `spec.actions` gives a function of a connected system other arguments than it takes. The snapshot repeats these lines under `arguments` of the transition. A preparation mends them: the scenario of `repair` sees the arguments of the function in its catalog.
+
 Templates of checks and views see the object and:
 
 | Data | What |

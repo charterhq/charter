@@ -298,6 +298,8 @@ type checkContext struct {
 	stale   map[string]bool
 	base    any
 	catalog any
+	// arguments are the steps that give a function other arguments than it takes: they hold a publication.
+	arguments []string
 }
 
 func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (checkContext, error) {
@@ -322,6 +324,11 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 			return cc, err
 		}
 		cc.stale[a.Scenario] = s
+	}
+	if slices.ContainsFunc(o.Spec.Transitions, func(t TransitionView) bool { return t.Action == ActionPublish && t.From == o.Stage }) {
+		if cc.arguments, err = e.argumentProblems(ctx, tx, o); err != nil {
+			return cc, err
+		}
 	}
 	if o.Spec.usesCatalog() {
 		area, err := e.areaOf(ctx, o.Agent, &o.ID)
@@ -382,7 +389,11 @@ func (cc checkContext) data(o objectRow) object.ParamsData {
 func transitionProblems(o objectRow, tr TransitionView, cc checkContext) []string {
 	d := cc.data(o)
 	d.From, d.To = tr.From, tr.To
-	return renderProblems("checks "+tr.To, tr.Checks, d)
+	ps := renderProblems("checks "+tr.To, tr.Checks, d)
+	if tr.Action == ActionPublish {
+		ps = append(ps, cc.arguments...)
+	}
+	return ps
 }
 
 // transitionNotes renders what could be better and does not hold the transition: one note a line.

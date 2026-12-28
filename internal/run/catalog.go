@@ -157,6 +157,8 @@ type catalogArea struct {
 	org    uuid.UUID
 	all    bool
 	owners []uuid.UUID
+	// object is the draft the catalog is read for, if any: its owner may have shown what the functions of a system take.
+	object uuid.UUID
 }
 
 // areaOf is the area of the catalog for a run of agent about object: the owner of the agent; for an
@@ -205,7 +207,7 @@ func (e *Engine) fillDocs(ctx context.Context, docs []Doc, catalog string, area 
 				if err != nil {
 					return nil, err
 				}
-				if err := e.nameArgs(ctx, &c, input); err != nil {
+				if err := e.nameArgs(ctx, &c, area.object, input); err != nil {
 					return nil, err
 				}
 				catalog = catalogText(c)
@@ -220,10 +222,14 @@ func (e *Engine) fillDocs(ctx context.Context, docs []Doc, catalog string, area 
 // maxNamedArgs bounds the functions of one system that come with their arguments.
 const maxNamedArgs = 30
 
-// nameArgs gives the functions only a server names their arguments when the input names them: a catalog with the
+// nameArgs gives the functions whose arguments only the server names their arguments when the input names them: a catalog with the
 // arguments of hundreds is no use to a model.
-func (e *Engine) nameArgs(ctx context.Context, c *Catalog, input json.RawMessage) error {
-	if len(input) == 0 || !slices.ContainsFunc(c.Systems, func(y CatalogSystem) bool { return y.AllTools }) {
+func (e *Engine) nameArgs(ctx context.Context, c *Catalog, object uuid.UUID, input json.RawMessage) error {
+	if len(input) == 0 {
+		return nil
+	}
+	bare := func(f CatalogFunction) bool { return f.Listed || len(f.Args) == 0 }
+	if !slices.ContainsFunc(c.Systems, func(y CatalogSystem) bool { return slices.ContainsFunc(y.Functions, bare) }) {
 		return nil
 	}
 	words := map[string]bool{}
@@ -236,10 +242,16 @@ func (e *Engine) nameArgs(ctx context.Context, c *Catalog, input json.RawMessage
 	if err != nil {
 		return err
 	}
+	agreed := map[string]argumentShape{}
+	if object != uuid.Nil {
+		if agreed, _, err = agreedArguments(ctx, e.pool, object); err != nil {
+			return err
+		}
+	}
 	for i, y := range c.Systems {
 		var names []string
 		for _, f := range y.Functions {
-			if f.Listed && f.Allowed && f.Off == "" && (words[f.Name] || words[y.Name+"."+f.Name]) && len(names) < maxNamedArgs {
+			if bare(f) && f.Allowed && f.Off == "" && (words[f.Name] || words[y.Name+"."+f.Name]) && len(names) < maxNamedArgs {
 				names = append(names, f.Name)
 			}
 		}
@@ -252,8 +264,15 @@ func (e *Engine) nameArgs(ctx context.Context, c *Catalog, input json.RawMessage
 			return err
 		}
 		for j, f := range y.Functions {
-			if f.Listed {
-				c.Systems[i].Functions[j].Args = args[f.Name]
+			if bare(f) {
+				named := args[f.Name]
+				if shape, ok := agreed[y.Name+"."+f.Name]; ok && len(named) == 0 {
+					named = shape.words()
+				}
+				for _, a := range systems[at].Functions[f.Name].ClosedArgs {
+					delete(named, a)
+				}
+				c.Systems[i].Functions[j].Args = named
 			}
 		}
 	}

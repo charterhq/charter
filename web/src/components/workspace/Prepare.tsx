@@ -47,20 +47,21 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
   const list = w?.tr.notes ?? [];
   const title = w?.running ? (p?.repairing ? t.repairing : t.running) : end ? t[end] : "";
   const why =
-    end === "blocked" ? p?.problems?.join("; ") : end === "failed" ? (p?.reason === "invalid" ? t.invalid : t.error) : end === "stopped" ? (p?.reason === "changed" ? t.changed : t.interrupted) : undefined;
+    end === "blocked" ? p?.problems?.join("; ") : end === "failed" ? (p?.reason === "invalid" ? t.invalid : t.error) : end === "stopped" ? (p?.reason === "changed" ? t.changed : t.interrupted) : end === "outdated" ? t.outdatedText : undefined;
+  const detail = end === "failed" ? p?.detail : end === "outdated" ? w?.tr.arguments?.join("\n") : undefined;
   return (
     <Collapse open={open}>
       {/* nothing is left behind a closed card for a screen reader to find */}
       {open && <section aria-label={w?.tr.prepare?.label} className="mx-auto mb-4 w-full max-w-[680px] overflow-hidden rounded-xl border bg-card shadow-[var(--elevation-raised)]">
-        <div className={cn("flex min-h-[58px] items-center gap-3 px-4 py-2.5", end === "blocked" && "max-sm:flex-wrap")}>
+        <div className={cn("flex min-h-[58px] items-center gap-3 px-4 py-2.5", (end === "blocked" || end === "outdated") && "max-sm:flex-wrap")}>
           {w?.running ? (
             <LoaderCircle size={18} className="shrink-0 animate-spin text-muted-foreground motion-reduce:animate-none" aria-hidden />
           ) : end === "ready" ? (
             <Check size={18} className="shrink-0 text-success" aria-hidden />
           ) : (
-            <CircleAlert size={18} className={cn("shrink-0", end === "stopped" ? "text-muted-foreground" : "text-destructive")} aria-hidden />
+            <CircleAlert size={18} className={cn("shrink-0", end === "stopped" || end === "outdated" ? "text-muted-foreground" : "text-destructive")} aria-hidden />
           )}
-          <div className={cn("min-w-0 flex-1", end === "blocked" && "max-sm:basis-[calc(100%-40px)]")} role="status">
+          <div className={cn("min-w-0 flex-1", (end === "blocked" || end === "outdated") && "max-sm:basis-[calc(100%-40px)]")} role="status">
             <h4 className="text-item font-medium [overflow-wrap:anywhere]">{w?.running ? <Shimmer active>{title}</Shimmer> : title}</h4>
             {w?.running ? (
               <ol className="mt-0.5 flex flex-wrap gap-x-3 text-ui text-muted-foreground">
@@ -74,7 +75,7 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             ) : (
               <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">
                 {why ?? t.readyText}
-                {end === "failed" && p?.detail && (
+                {detail && (
                   <button type="button" aria-expanded={notes} aria-controls={listId} onClick={() => setNotes(!notes)} className="ml-1.5 underline underline-offset-2 hover:text-foreground">
                     {t.details}
                   </button>
@@ -91,23 +92,23 @@ export function PrepareCard({ d, move }: { d: Draft; move?: React.ReactNode }) {
             move
           ) : (
             end && (
-              <span className={cn("flex shrink-0 items-center gap-2", end === "blocked" && "max-sm:w-full max-sm:pl-[30px]")}>
+              <span className={cn("flex shrink-0 items-center gap-2", (end === "blocked" || end === "outdated") && "max-sm:w-full max-sm:pl-[30px]")}>
               {/* what holds it is for the conversation: the builder goes through it with the person */}
               {end === "blocked" && room && !d.reading && (
                 <Button size="sm" variant={stepNow(d).kind === "blocked" ? "primary" : "secondary"} disabled={room.running} onClick={() => void say(room.id, all.start.ask(w!.tr.prepare!.label))}>
                   {all.start.askAction}
                 </Button>
               )}
-              <Button size="sm" variant="secondary" aria-label={t.again} disabled={!!d.preparing} onClick={() => void startPrepare(w!.tr.to)}>
-                <RotateCcw size={13} aria-hidden /> {end === "blocked" && room ? null : t.again}
+              <Button size="sm" variant={end === "outdated" ? "primary" : "secondary"} aria-label={end === "outdated" ? w!.tr.prepare!.label : t.again} disabled={!!d.preparing} onClick={() => void startPrepare(w!.tr.to)}>
+                <RotateCcw size={13} aria-hidden /> {end === "blocked" && room ? null : end === "outdated" ? w!.tr.prepare!.label : t.again}
               </Button>
               </span>
             )
           )}
         </div>
-        {end === "failed" && p?.detail && (
+        {detail && (
           <Collapse open={notes} id={listId}>
-            <p className="max-h-48 overflow-y-auto border-t px-4 py-3 font-mono text-small text-muted-foreground [overflow-wrap:anywhere]">{p.detail}</p>
+            <p className="max-h-48 overflow-y-auto border-t px-4 py-3 font-mono text-small whitespace-pre-line text-muted-foreground [overflow-wrap:anywhere]">{detail}</p>
           </Collapse>
         )}
         {end === "ready" &&

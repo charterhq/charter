@@ -733,6 +733,8 @@ export const en = {
     repairing: "Fixing what the check found",
     ready: "The agent is ready",
     readyText: "Checked, nothing holds it.",
+    outdated: "One thing left to fix",
+    outdatedText: "The agent was put together before the system was connected, and the system needs other data than it gives. The preparation fixes it by itself.",
     blocked: "Not ready yet",
     failed: "The preparation did not finish",
     invalid: "What was written did not pass the checks, and none of it was kept. Try again.",

@@ -587,6 +587,9 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 			v.Transitions[i].Problems = transitionProblems(o, t, cc)
 			v.Transitions[i].Notes = transitionNotes(o, t, cc)
 			v.Transitions[i].Questions = shownQuestions(e.questionsOf(o, t, cc))
+			if t.Action == ActionPublish {
+				v.Transitions[i].Arguments = cc.arguments
+			}
 		}
 		if t.Prepare != nil {
 			shown := *t.Prepare

@@ -40,6 +40,7 @@ export function holds(d: Draft, t: Messages): string | undefined {
     if (d.work.problems.length) return d.work.problems.join("\n");
   }
   if (tr.requires === "complete" && d.missing.length) return t.canvas.confirmIncomplete;
+  if (tr.arguments?.length && tr.prepare && tr.arguments.length === tr.problems?.length) return t.prepare.outdatedText;
   return tr.problems?.length ? tr.problems.join("\n") : undefined;
 }
 
@@ -76,13 +77,13 @@ export const early = (d: Draft) => {
 
 // outcome is what the card says of a preparation that is over, nothing when there is nothing to say: the state
 // has changed since, or the person stopped it themselves.
-export function outcome(d: Draft): "ready" | "blocked" | "failed" | "stopped" | undefined {
+export function outcome(d: Draft): "ready" | "blocked" | "failed" | "stopped" | "outdated" | undefined {
   const w = wayOf(d);
   if (!w?.p || w.running) return;
   const held = !!w.tr.problems?.length;
   switch (w.p.state) {
     case "ready":
-      return held ? undefined : "ready";
+      return held ? (w.tr.arguments?.length ? "outdated" : undefined) : "ready";
     case "blocked":
       return held && w.p.rev === d.rev ? "blocked" : undefined;
     case "failed":

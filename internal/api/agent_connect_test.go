@@ -196,6 +196,33 @@ func TestConnectToDraft(t *testing.T) {
 	if n := e.one(t, `SELECT count(*)::text FROM runs`); n != "0" {
 		t.Errorf("%s runs on the way", n)
 	}
+
+	// a step that gives other arguments than the function takes holds the publication, and says which
+	holds := func() []string {
+		t.Helper()
+		o, err := e.s.Engine.GetObject(tenant.Background(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.Transitions[0].Problems
+	}
+	if ps := holds(); len(ps) != 0 {
+		t.Fatalf("the right arguments hold it: %q", ps)
+	}
+	rename := func(from, to string) {
+		t.Helper()
+		if _, err := e.pool.Exec(tenant.Background(), `UPDATE objects SET state = replace(state::text, $2, $3)::jsonb WHERE id = $1`, id, from, to); err != nil {
+			t.Fatal(err)
+		}
+	}
+	rename("issue_key", "issue_id")
+	if ps := holds(); len(ps) != 1 || !strings.Contains(ps[0], `classify, step "Assign an issue": tracker.assign_issue: it `) || !strings.Contains(ps[0], "it has no argument issue_id") {
+		t.Fatalf("other arguments: %q", ps)
+	}
+	rename("issue_id", "issue_key")
+	if ps := holds(); len(ps) != 0 {
+		t.Fatalf("mended: %q", ps)
+	}
 }
 
 // The agent goes live in its settings while its draft has a system: the move to the new version keeps both. A

@@ -28,6 +28,8 @@ type Model struct {
 	Calls     int
 	// Inputs are the step inputs in call order.
 	Inputs []json.RawMessage
+	// Now is the time each call was told, per call.
+	Now []time.Time
 	// Tools are the tools offered to the model, per call.
 	Tools [][]string
 	// Instructions are the instructions the model got, per call.
@@ -125,7 +127,7 @@ func (m *Model) useTools(ctx context.Context, req driver.StepRequest, calls []To
 func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepResult, error) {
 	m.mu.Lock()
 	m.Calls++
-	m.Inputs = append(m.Inputs, req.Input)
+	m.Inputs, m.Now = append(m.Inputs, req.Input), append(m.Now, req.Now)
 	m.Tools = append(m.Tools, req.Tools)
 	m.Instructions = append(m.Instructions, req.Instructions)
 	m.Schemas = append(m.Schemas, req.OutputSchema)

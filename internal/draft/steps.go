@@ -18,6 +18,9 @@ type Step struct {
 	After     []string
 	From      map[string]string
 	Templates []string
+	// Input is the field of the result with the arguments; Drawn are those its templates write.
+	Input string
+	Drawn []string
 }
 
 // ScenarioOf is the scenario a file belongs to as its scenario.yml; ok is false for any other file.
@@ -25,6 +28,17 @@ func ScenarioOf(p string) (name string, ok bool) {
 	dir, file := path.Split(p)
 	parent, name := path.Split(strings.TrimSuffix(dir, "/"))
 	return name, file == "scenario.yml" && parent == "scenarios/" && name != ""
+}
+
+// OutputSchema is the file of the schema of the result a scenario.yml names.
+func OutputSchema(content string) string {
+	values, _, err := decode(content)
+	if err != nil {
+		return ""
+	}
+	spec, _ := values["spec"].(map[string]any)
+	name, _ := spec["output_schema"].(string)
+	return name
 }
 
 // Steps are the changes of a scenario.yml; none of one that does not read.
@@ -39,7 +53,7 @@ func Steps(content string) []Step {
 	for _, it := range list {
 		m, _ := it.(map[string]any)
 		text := func(k string) string { s, _ := m[k].(string); return s }
-		s := Step{ID: text("id"), Title: text("title"), Function: text("function"), Ask: text("confirm") != "none"}
+		s := Step{ID: text("id"), Title: text("title"), Function: text("function"), Ask: text("confirm") != "none", Input: text("input")}
 		if s.ID == "" {
 			return nil
 		}
@@ -64,6 +78,9 @@ func Steps(content string) []Step {
 			r, _ := d.(map[string]any)
 			if name, ok := r["template"].(string); ok {
 				s.Templates = append(s.Templates, name)
+			}
+			if arg, ok := r["field"].(string); ok {
+				s.Drawn = append(s.Drawn, arg)
 			}
 		}
 		out = append(out, s)
