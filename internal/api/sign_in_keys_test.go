@@ -3,6 +3,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -45,6 +46,7 @@ func newSignedAgentEnv(t *testing.T) signInEnv {
 		t.Fatal(err)
 	}
 	e.systems.PublicURL = e.env.srv.URL + "/"
+	e.reread(t)
 	return e
 }
 
@@ -75,6 +77,9 @@ func (e signInEnv) agreed(t *testing.T, p person) string {
 func TestSignInBecomesAKey(t *testing.T) {
 	e := newSignedAgentEnv(t)
 	alice := e.person(t, "alice")
+	if _, m := e.ask(t, alice, "GET", "/v1/agents/sorter/systems/tracker", nil); fmt.Sprint(m["sign_in"]) != "map[host:"+strings.TrimPrefix(e.at.URL, "http://")+"]" {
+		t.Errorf("the way in: %v", m["sign_in"])
+	}
 	key := e.agreed(t, alice)
 	if who := e.goes("sorter"); who != "anna" {
 		t.Fatalf("the agent reads as %q", who)

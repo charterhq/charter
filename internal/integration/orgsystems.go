@@ -36,6 +36,15 @@ const (
 	KeysEach = "each"
 )
 
+// SignIn is a page where people sign in to a system instead of entering a key: the server that gives tokens and what it is
+// asked for.
+type SignIn struct {
+	Issuer    string   `json:"issuer"`
+	Resource  string   `json:"resource,omitempty"`
+	Scopes    []string `json:"scopes,omitempty"`
+	EndsAfter int      `json:"ends_after,omitempty"`
+}
+
 // OrgSystem is what is known of a system an organization added, besides what a system of the file has too.
 type OrgSystem struct {
 	ID  uuid.UUID
@@ -49,7 +58,9 @@ type OrgSystem struct {
 	Private bool
 	// AddedBy is the username of who added it, "" when they left.
 	AddedBy string
-	known   map[string]bool
+	// SignIn is how people sign in there, nil – nobody found out: they enter a key, or the catalogue knows.
+	SignIn *SignIn
+	known  map[string]bool
 }
 
 // OfOrg says whether an administrator added the system for the organization.
@@ -79,7 +90,7 @@ func (s *Snapshot) AddOrgSystem(y *System) {
 }
 
 const orgSystemColumns = `o.id, o.org_id, o.name, o.spec, o.rev, o.keys, o.keys_at IS NOT NULL, o.proof, o.private_at IS NOT NULL,
-	coalesce((SELECT a.username FROM accounts a WHERE a.id = o.added_by), ''), o.tools, coalesce(o.known, '{}')`
+	coalesce((SELECT a.username FROM accounts a WHERE a.id = o.added_by), ''), o.tools, coalesce(o.known, '{}'), o.sign_in`
 
 func scanOrgSystem(row pgx.Row) (*System, error) {
 	var y System
@@ -88,7 +99,7 @@ func scanOrgSystem(row pgx.Row) (*System, error) {
 	var spec []byte
 	var tools []listedTool
 	var known []string
-	if err := row.Scan(&o.ID, &o.Org, &name, &spec, &o.Rev, &o.Keys, &o.Asked, &o.Proof, &o.Private, &o.AddedBy, &tools, &known); err != nil {
+	if err := row.Scan(&o.ID, &o.Org, &name, &spec, &o.Rev, &o.Keys, &o.Asked, &o.Proof, &o.Private, &o.AddedBy, &tools, &known, &o.SignIn); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(spec, &y); err != nil {

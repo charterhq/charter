@@ -9,6 +9,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/accesses"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -37,6 +38,8 @@ type systemView struct {
 	Proof   string `json:"proof,omitempty"`
 	// KeysAsked: an administrator said whose keys it takes; until then it is one person.
 	KeysAsked bool `json:"keys_asked,omitempty"`
+	// SignIn: a person may sign in on the page of the service instead of pasting a key.
+	SignIn *accesses.SignInWay `json:"sign_in,omitempty"`
 }
 
 // listSystems lists the systems open to the organization of the caller: what agents may do there and what
@@ -56,6 +59,9 @@ func (s *Server) listSystems(w http.ResponseWriter, r *http.Request) {
 		v.Source, v.Keyless = integration.OwnerFile, systems[i].Keyless()
 		if a := systems[i].Added; a != nil {
 			v.Source, v.Server, v.AddedBy, v.Keys, v.Proof, v.KeysAsked = integration.OwnerOrg, systems[i].Origin, a.AddedBy, a.Keys, a.Proof, a.Asked
+			if s.Systems != nil {
+				v.SignIn = s.Systems.SignInWay(systems[i])
+			}
 			if s.admin(r.Context()) {
 				v.Server = systems[i].URL // the path may hold a secret of who added it
 			}

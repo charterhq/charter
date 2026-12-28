@@ -6,7 +6,7 @@ import { Input } from "../arc/input/input";
 import { useT } from "@/i18n";
 import { putMySystem, type LinkItem } from "@/lib/api";
 import { addKey, keysOf, loadKeys, type Key } from "@/lib/keys";
-import { Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, useKeyFields, useSay } from "./keys";
+import { Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, SignInWord, useKeyFields, useSay } from "./keys";
 
 // LinkKeyDialog gives the links to an address a key of the person: one they have, or a new one, which is then a key
 // like the others.
@@ -33,7 +33,7 @@ export function LinkKeyDialog({ item, address, onClose, onDone }: { item?: LinkI
       live = false;
     };
   }, [system, address, again]);
-  const form = item && { title: item.title, addresses: [address], hint: item.hint, fields: item.fields };
+  const form = item && { name: item.name, title: item.title, addresses: [address], hint: item.hint, fields: item.fields };
   return (
     <Dialog open={!!item && (!!keys || unread)} onOpenChange={(o) => !o && onClose()}>
       <DialogContent title={replacing ? t.keys.replaceTitle(replacing.name) : item ? u.dialogTitle(item.title) : ""} description={replacing ? t.keys.replaceText : u.dialogText}>
@@ -85,6 +85,7 @@ function Choice({ item, form, address, keys, onReplace, onDone }: { item: LinkIt
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || !ready) return;
+        if (typing && fields.needsPage) return void fields.signIn.go();
         setBusy(true);
         setError(undefined);
         let made: Key | undefined;
@@ -99,7 +100,10 @@ function Choice({ item, form, address, keys, onReplace, onDone }: { item: LinkIt
         } catch (x) {
           // the key is kept by now, and only the choice failed: the list has it
           if (made) onDone();
-          else setError(say(x));
+          else {
+            setError(say(x));
+            fields.lost(x);
+          }
         } finally {
           setBusy(false);
         }
@@ -118,7 +122,7 @@ function Choice({ item, form, address, keys, onReplace, onDone }: { item: LinkIt
         />
       )}
       {typing && <KeyFields form={form} state={fields} />}
-      {typing && <Input label={t.keys.name} description={t.keys.nameHint} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
+      {typing && !fields.signIn.waiting && <Input label={t.keys.name} description={t.keys.nameHint} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       <p className="flex items-start gap-2 text-small text-muted-foreground">
         <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
         {u.personal}
@@ -130,8 +134,14 @@ function Choice({ item, form, address, keys, onReplace, onDone }: { item: LinkIt
             {t.systems.cancel}
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={busy || !ready}>
-          <KeyRound size={14} /> {busy ? t.systems.checking : typing ? t.systems.check : t.keys.use}
+        <Button type="submit" disabled={busy || !ready || fields.signIn.opening}>
+          {typing && fields.needsPage && !busy ? (
+            <SignInWord form={form} state={fields} />
+          ) : (
+            <>
+              <KeyRound size={14} /> {busy ? t.systems.checking : typing ? t.systems.check : t.keys.use}
+            </>
+          )}
         </Button>
       </div>
     </form>

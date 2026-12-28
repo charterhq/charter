@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { CircleAlert } from "lucide-react";
+import { CircleAlert, LogIn } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
@@ -7,6 +7,7 @@ import { Select } from "../arc/select/select";
 import { useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
 import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
+import { useSignIn } from "@/lib/sign-in";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -24,16 +25,33 @@ export function useSay(first?: Record<string, string>) {
 }
 
 // what a person enters to get into a system
-export type KeyForm = Pick<SystemItem, "title" | "addresses" | "own_address" | "hint" | "fields" | "server" | "added_by" | "keyless">;
+export type KeyForm = Pick<SystemItem, "name" | "title" | "addresses" | "own_address" | "hint" | "fields" | "server" | "added_by" | "keyless" | "sign_in">;
 
 // useKeyFields holds what is typed; clear drops it as soon as the core has it.
 // onEdit: another value is typed, what was asked about the one before does not hold.
 export function useKeyFields(form?: KeyForm, kept?: string, onEdit?: () => void) {
   const [typed, setAddress] = useState<string>();
   const [values, setValues] = useState<Record<string, string>>({});
+  // signing in comes first where the service has a page for it; the person may still paste a key
+  const [pasting, setPasting] = useState(false);
+  const signIn = useSignIn(form?.name);
+  const byPage = !!form?.sign_in && !pasting;
   const known = kept && (form?.own_address || form?.addresses.includes(kept)) ? kept : undefined;
   const address = typed ?? known ?? form?.addresses[0] ?? "";
   return {
+    signIn,
+    byPage,
+    setByPage: (on: boolean) => {
+      onEdit?.();
+      signIn.clear();
+      setPasting(!on);
+    },
+    // the main button of the form takes the person to the page of the service first
+    needsPage: byPage && !signIn.came,
+    // a sign-in the core did not take is of no more use, the person signs in again
+    lost: (e: unknown) => {
+      if (byPage && !(e instanceof ApiError && (e.code === "account_changed" || e.code === "name_taken" || e.status >= 500))) signIn.clear();
+    },
     address,
     setAddress: (a: string) => {
       onEdit?.();
@@ -44,21 +62,30 @@ export function useKeyFields(form?: KeyForm, kept?: string, onEdit?: () => void)
       onEdit?.();
       setValues((v) => ({ ...v, [name]: value }));
     },
-    filled: (form?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "") && (!form?.own_address || address.trim() !== ""),
-    body: () => ({ address: address.trim(), fields: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()])) }),
+    filled: byPage || ((form?.fields ?? []).every((f) => (values[f.name] ?? "").trim() !== "") && (!form?.own_address || address.trim() !== "")),
+    body: () => (byPage ? { sign_in: signIn.came! } : { address: address.trim(), fields: Object.fromEntries(Object.entries(values).map(([k, v]) => [k, v.trim()])) }),
     clear: () => {
       setAddress(undefined);
       setValues({});
+      signIn.clear();
+      setPasting(false);
     },
   };
 }
 
 export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
-  const u = useT().systems;
+  const t = useT();
+  const u = t.systems;
   const { address, setAddress, values, setValue } = state;
   const { me } = useDraft();
+  if (state.byPage) return <SignInFields form={form} state={state} />;
   return (
     <>
+      {form.sign_in && (
+        <button type="button" className="text-ui text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => state.setByPage(true)}>
+          {t.signIn.insteadOfKey(form.title)}
+        </button>
+      )}
       {form.server && !form.keyless && <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">{form.added_by && form.added_by !== me ? u.goesToOf(form.server, form.added_by) : u.goesTo(form.server)}</p>}
       {form.hint?.trim() && (
         <div>
@@ -92,6 +119,68 @@ export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<ty
         />
       ))}
     </>
+  );
+}
+
+// SignInFields stands where the key is entered: the main button of the form opens the page of the service, and here is what
+// goes on meanwhile. The form goes on by itself once the person is back.
+function SignInFields({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
+  const u = useT().signIn;
+  const say = useSay(u.error);
+  const { me } = useDraft();
+  const { signIn } = state;
+  const root = useRef<HTMLDivElement>(null);
+  const [address, setAddress] = useState("");
+  useEffect(() => {
+    if (signIn.came) root.current?.closest("form")?.requestSubmit();
+  }, [signIn.came]);
+  const failed = signIn.error ? say(signIn.error) : signIn.ended ? u.error[signIn.ended === "expired" ? "sign_in_expired" : signIn.ended] : undefined;
+  return (
+    <div ref={root} className="space-y-3">
+      <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">
+        {form.added_by && form.added_by !== me ? u.opensOf(form.sign_in!.host, form.added_by) : u.opens(form.sign_in!.host)}
+      </p>
+      {signIn.waiting && (
+        <div role="status" className="space-y-2.5 rounded-[10px] border bg-muted/40 px-3 py-2.5 text-ui">
+          <p className="font-medium">{u.waiting(form.title)}</p>
+          {signIn.link && (
+            <a className="block text-info underline underline-offset-2" href={signIn.link} target="_blank" rel="noopener noreferrer">
+              {u.openPage}
+            </a>
+          )}
+          {signIn.needsAddress && (
+            <>
+              <p className="text-muted-foreground">{u.pasteText}</p>
+              <div className="flex items-end gap-2">
+                <div className="min-w-0 flex-1">
+                  <Input
+                    label={u.pasteLabel}
+                    placeholder="http://localhost:47813/…"
+                    autoComplete="off"
+                    value={address}
+                    onChange={(e) => setAddress(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key !== "Enter") return;
+                      e.preventDefault(); // the button of the form would begin it anew
+                      if (address.trim()) void signIn.paste(address);
+                    }}
+                  />
+                </div>
+                <Button type="button" variant="secondary" disabled={!address.trim()} onClick={() => void signIn.paste(address)}>
+                  {u.pasteDone}
+                </Button>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+      <Failed text={failed} />
+      {!form.sign_in!.only && (
+        <button type="button" className="text-ui text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => state.setByPage(false)}>
+          {u.pasteKey}
+        </button>
+      )}
+    </div>
   );
 }
 
@@ -226,6 +315,7 @@ export function ReplaceForm({ k, form, object, onDone, onCancel }: { k: Key; for
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || !ready) return;
+        if (fields.needsPage) return void fields.signIn.go();
         setBusy(true);
         setError(undefined);
         try {
@@ -234,6 +324,7 @@ export function ReplaceForm({ k, form, object, onDone, onCancel }: { k: Key; for
           here(() => onDone(r));
         } catch (x) {
           if (!account.hear(x)) setError(say(x));
+          fields.lost(x);
         } finally {
           setBusy(false);
         }
@@ -250,8 +341,8 @@ export function ReplaceForm({ k, form, object, onDone, onCancel }: { k: Key; for
         <Button type="button" variant="ghost" onClick={onCancel}>
           {t.systems.cancel}
         </Button>
-        <Button type="submit" disabled={busy || !ready}>
-          {busy ? t.systems.checking : account.asked && sure(account.asked) ? u.replaceAnyway : u.replace}
+        <Button type="submit" disabled={busy || !ready || fields.signIn.opening}>
+          {busy ? t.systems.checking : fields.needsPage ? <SignInWord form={form} state={fields} /> : account.asked && sure(account.asked) ? u.replaceAnyway : u.replace}
         </Button>
       </div>
     </form>
@@ -432,6 +523,7 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
       onSubmit={async (e) => {
         e.preventDefault();
         if (busy || !fields.filled) return;
+        if (fields.needsPage) return void fields.signIn.go();
         setBusy(true);
         setError(undefined);
         try {
@@ -440,13 +532,14 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
           here(onDone);
         } catch (x) {
           setError(say(x));
+          fields.lost(x);
         } finally {
           setBusy(false);
         }
       }}
     >
       <KeyFields form={form} state={fields} />
-      <Input label={u.name} description={u.nameHint} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />
+      {!fields.signIn.waiting && <Input label={u.name} description={u.nameHint} maxLength={80} value={name} onChange={(e) => setName(e.target.value)} />}
       <Failed text={error} />
       <div className="flex justify-end gap-2 pt-1">
         <DialogClose asChild>
@@ -454,8 +547,8 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
             {t.systems.cancel}
           </Button>
         </DialogClose>
-        <Button type="submit" disabled={busy || !fields.filled}>
-          {busy ? t.systems.checking : u.save}
+        <Button type="submit" disabled={busy || !fields.filled || fields.signIn.opening}>
+          {busy ? t.systems.checking : fields.needsPage ? <SignInWord form={form} state={fields} /> : u.save}
         </Button>
       </div>
     </form>
@@ -502,5 +595,15 @@ export function KeyChoice({ keys, value, onValue, onReplace, legend }: { legend?
   );
 }
 
+// SignInWord is the main button of a form while the person is to go to the page of the service, or to begin anew.
+export function SignInWord({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
+  const u = useT().signIn;
+  return (
+    <>
+      <LogIn size={14} /> {state.signIn.opening ? u.opening : state.signIn.waiting ? u.again : u.go(form.title)}
+    </>
+  );
+}
+
 // keyWord is the state of a key in one word or two.
-export const keyWord = (k: Key, u: ReturnType<typeof useT>["keys"]) => (k.state === "revoked" ? u.state.revoked : k.address_gone ? u.state.gone : k.state === "ok" && k.unproved ? u.state.unproved : u.state[k.state]);
+export const keyWord = (k: Key, u: ReturnType<typeof useT>["keys"]) => (k.state === "revoked" ? u.state.revoked : k.address_gone ? u.state.gone : k.state === "ok" && k.unproved ? u.state.unproved : k.sign_in && k.state === "refused" ? u.state.signAgain : u.state[k.state]);

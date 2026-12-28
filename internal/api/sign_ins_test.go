@@ -37,6 +37,7 @@ func newSignInEnv(t *testing.T) signInEnv {
 		t.Fatal(err)
 	}
 	e.systems.PublicURL = e.env.srv.URL + "/"
+	e.reread(t)
 	return e
 }
 
@@ -264,6 +265,7 @@ func TestSignInPrivateAddress(t *testing.T) {
 	if _, err := e.pool.Exec(tenant.Background(), `UPDATE org_systems SET sign_in = jsonb_build_object('issuer', $1::text)`, inside.URL); err != nil {
 		t.Fatal(err)
 	}
+	e.reread(t)
 	e.at.Set(func(k *oauthtest.Knobs) { k.Servers = []string{inside.URL} })
 	code, m := e.ask(t, e.person(t, "alice"), "POST", "/v1/me/sign-ins", map[string]any{"system": "issues"})
 	if code != http.StatusConflict || m["code"] != "address_closed" || inside.Calls("/.well-known/oauth-authorization-server") != 0 {

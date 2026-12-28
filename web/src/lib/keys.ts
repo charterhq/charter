@@ -32,6 +32,11 @@ export type Key = {
   revoked_at?: string;
   // its server did not show that it looks at keys: nobody knows whether this one is good
   unproved?: boolean;
+  // the person signed in on the page of the service. ends_at is when they have to again; token_ends_at – when it stops, for
+  // a service that does not let it go on by itself
+  sign_in?: boolean;
+  ends_at?: string;
+  token_ends_at?: string;
   // links the person sends are read with it
   links?: boolean;
   agents: KeyAgent[];

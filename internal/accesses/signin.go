@@ -7,7 +7,6 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"log/slog"
 	"net"
@@ -58,12 +57,44 @@ const (
 	SignInExpired    = "expired"
 )
 
-// SystemSignIn is how people sign in to a system of the organization: org_systems.sign_in.
-type SystemSignIn struct {
-	Issuer    string   `json:"issuer"`
-	Resource  string   `json:"resource,omitempty"`
-	Scopes    []string `json:"scopes,omitempty"`
-	EndsAfter int      `json:"ends_after,omitempty"`
+// SignInWay is what a person is told of the page of a service before they go there.
+type SignInWay struct {
+	Host string `json:"host"`
+	// Only: the service takes no key, there is nothing to paste.
+	Only bool `json:"only,omitempty"`
+	// Disconnect is where the person takes the access back at the service.
+	Disconnect string `json:"disconnect,omitempty"`
+}
+
+// signInTo is how people sign in to a system: as it was found out when the system was added, or as the catalogue has it.
+// nil – they enter a key.
+func signInTo(y *integration.System) (*integration.SignIn, *SignInWay) {
+	if !y.OfOrg() || y.Keyless() {
+		return nil, nil
+	}
+	in, way := y.Added.SignIn, &SignInWay{}
+	if e, err := catalog.At(y.URL); err == nil && e != nil && e.SignIn != nil {
+		way.Only, way.Disconnect = e.SignIn.Only, e.SignIn.Disconnect
+		if in == nil && e.SignIn.As == catalog.AsSelf {
+			in = &integration.SignIn{Issuer: e.SignIn.Issuer, Resource: e.SignIn.Resource, Scopes: e.SignIn.Scopes, EndsAfter: e.SignIn.EndsAfter}
+		}
+	}
+	if in == nil {
+		return nil, nil
+	}
+	if u, err := url.Parse(in.Issuer); err == nil {
+		way.Host = u.Host
+	}
+	return in, way
+}
+
+// SignInWay is what the interface offers for a system, nil – a key.
+func (s *Systems) SignInWay(y *integration.System) *SignInWay {
+	if s.Values == nil || s.PublicURL == "" {
+		return nil
+	}
+	_, way := signInTo(y)
+	return way
 }
 
 // SignInBegun is where a person goes to sign in.
@@ -185,29 +216,6 @@ func signInFailure(y *integration.System, err error) error {
 	return refuse(http.StatusBadGateway, "server_invalid", "%s answers in a way Charter does not understand", e.Host)
 }
 
-// signInOf is how people sign in to a system of the organization: as it was found out before, or as the catalogue has it.
-func (s *Systems) signInOf(ctx context.Context, y *integration.System) (*SystemSignIn, error) {
-	var raw []byte
-	if err := s.Pool.QueryRow(ctx, `SELECT sign_in FROM org_systems WHERE id = $1 AND org_id = charter_org()`, y.Added.ID).Scan(&raw); err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, refuse(http.StatusConflict, "stale", "%s was changed meanwhile: look at it again", y.Title)
-		}
-		return nil, err
-	}
-	if len(raw) > 0 {
-		in := &SystemSignIn{}
-		return in, json.Unmarshal(raw, in)
-	}
-	e, err := catalog.At(y.URL)
-	if err != nil {
-		return nil, err
-	}
-	if e == nil || e.SignIn == nil || e.SignIn.As != catalog.AsSelf {
-		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s takes a key", y.Title)
-	}
-	return &SystemSignIn{Issuer: e.SignIn.Issuer, Resource: e.SignIn.Resource, Scopes: e.SignIn.Scopes, EndsAfter: e.SignIn.EndsAfter}, nil
-}
-
 // BeginSignIn finds the page where a person signs in to a system and remembers that they went there.
 func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, system, returnTo string) (*SignInBegun, error) {
 	if s.Values == nil {
@@ -220,9 +228,9 @@ func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.
 	if err := s.coresKnow(ctx, signInsSince); err != nil {
 		return nil, err
 	}
-	how, err := s.signInOf(ctx, y)
-	if err != nil {
-		return nil, err
+	how, _ := signInTo(y)
+	if how == nil {
+		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s takes a key", y.Title)
 	}
 	h := s.signInHTTP(y)
 	srv, err := oauth.Discover(ctx, h, y.URL, how.Issuer)

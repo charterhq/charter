@@ -1,3 +1,4 @@
+import type { SignInWay } from "./sign-in";
 // The core's public API: the UI talks to nothing else. People sign in through the core's OIDC
 // login; the session is an HttpOnly cookie the UI never sees.
 
@@ -895,6 +896,8 @@ export type SystemItem = {
   unproved?: boolean;
   // nobody enters a key there: everybody acts as one account
   keyless?: boolean;
+  // the person may sign in on the page of the service instead of pasting a key
+  sign_in?: SignInWay;
   // the package of the agent describes the system: its key is of this agent alone and has no name
   own?: boolean;
   // the owner was removed from the organization and the key was erased
@@ -923,6 +926,8 @@ export type CatalogSystem = {
   taken?: boolean;
   // nobody enters a key there: everybody acts as one account
   keyless?: boolean;
+  // the person may sign in on the page of the service instead of pasting a key
+  sign_in?: SignInWay;
   // organization – an administrator added it by its address; the rest is only of such a system
   source?: "file" | "organization";
   server?: string;
@@ -941,7 +946,7 @@ export const catalogSystems = () => api<{ items: CatalogSystem[] }>("GET", "/sys
 export const agentSystems = (of: Of) => api<{ items: SystemItem[] }>("GET", `/agents/${encodeURIComponent(of.agent)}/systems${ofQuery(of)}`);
 export const agentSystem = (of: Of, name: string) => api<SystemItem>("GET", systemPath(of, name));
 // The key of an agent: one the person has, or a new one with the name they give it.
-export type KeyGiven = ({ key: string } | { name?: string; address: string; fields: Record<string, string> }) & { account?: "same" | "other" };
+export type KeyGiven = ({ key: string } | { name?: string; address: string; fields: Record<string, string> } | { name?: string; sign_in: string }) & { account?: "same" | "other" };
 export const putSystem = (of: Of, name: string, body: KeyGiven) => api<SystemItem>("PUT", systemPath(of, name), body);
 export const agreeSystem = (of: Of, name: string, body: { digest: string; functions: Record<string, SystemChoice> }) =>
   api<SystemItem>("POST", systemPath(of, name, "/consent"), body);

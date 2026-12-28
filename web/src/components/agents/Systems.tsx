@@ -11,7 +11,7 @@ import { agentSystem, agentSystems, agreeSystem, checkSystem, deleteSystem, putS
 import { keysOf, loadKeys, type Key } from "@/lib/keys";
 import { switchFunctions } from "@/lib/switches";
 import { cn } from "@/lib/utils";
-import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, sure, useAccount, useKeyFields, useSay } from "./keys";
+import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, nextName, ReplaceForm, SignInWord, sure, useAccount, useKeyFields, useSay } from "./keys";
 
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
 // by its code.
@@ -365,6 +365,7 @@ export function SystemDialog({
       } else setNow(r);
     } catch (e) {
       if (mine === opening.current && !account.hear(e)) setError(say(e));
+      if (mine === opening.current && asksKey) fields.lost(e);
     } finally {
       if (mine === opening.current) setBusy(false);
     }
@@ -390,6 +391,8 @@ export function SystemDialog({
   const typing = !others.length || picked === NEW;
   const calls = name ?? (it ? nextName(it.title, keys ?? []) : "");
   const filled = !it?.taken && !account.due && (typing ? fields.filled : !!picked);
+  // the person is to go to the page of the service first
+  const byPage = asksKey && !it?.keyless && typing && fields.needsPage;
   const give = (): KeyGiven => {
     const word = account.given && { account: account.given };
     if (!typing && picked) return { key: picked, ...word };
@@ -456,6 +459,7 @@ export function SystemDialog({
             onSubmit={(e) => {
               e.preventDefault();
               if (busy || (asksKey ? !filled : !named)) return;
+              if (byPage) return void fields.signIn.go();
               void step(() => (asksKey ? actions.enter(it.name, give()) : agreeWith()));
             }}
           >
@@ -547,7 +551,7 @@ export function SystemDialog({
                   />
                 )}
                 {typing && <KeyFields form={it} state={fields} />}
-                {typing && lists && <Input label={k.name} description={k.nameHint} maxLength={80} value={calls} onChange={(e) => setName(e.target.value)} />}
+                {typing && lists && !fields.signIn.waiting && <Input label={k.name} description={k.nameHint} maxLength={80} value={calls} onChange={(e) => setName(e.target.value)} />}
                 {account.asked && <AccountQuestion asked={account.asked} word={account.word} onWord={account.setWord} />}
                 <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
@@ -562,8 +566,10 @@ export function SystemDialog({
                   {u.cancel}
                 </Button>
               </DialogClose>
-              <Button type="submit" disabled={busy || (asksKey ? !filled : !named)}>
-                {asksKey && it.keyless ? (
+              <Button type="submit" disabled={busy || fields.signIn.opening || (asksKey ? !filled : !named)}>
+                {byPage && !busy ? (
+                  <SignInWord form={it} state={fields} />
+                ) : asksKey && it.keyless ? (
                   <>
                     <Plug size={14} /> {busy ? u.checking : u.connect}
                   </>

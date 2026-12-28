@@ -122,7 +122,7 @@ function ConnectKit() {
     first,
     connected("wiki", "Wiki", { acts_as: "charter-bot", functions: trackerFns("ok").slice(0, 2) }),
     connected("repo", "Repository", { functions: trackerFns("ok").map((f, i) => (i === 1 ? { ...f, state: "changed" } : f)) }),
-    connected("chat", "Chat", { state: "refused", functions: trackerFns("ok").slice(0, 1) }),
+    connected("chat", "Chat", { state: "refused", sign_in: { host: "login.chat.example.com" }, functions: trackerFns("ok").slice(0, 1) }),
     connected("mail", "Mail", { stopped: "moving to another server", functions: trackerFns("ok").slice(0, 1) }),
     connected("code", "Code", {
       functions: [
@@ -152,7 +152,7 @@ function ConnectKit() {
         items={items}
         actions={{
           enter: async (_n, given) => {
-            const { address, fields } = "key" in given ? { address: "", fields: { key: "" } } : given;
+            const { address, fields } = "key" in given || "sign_in" in given ? { address: "", fields: { key: "" } } : given;
             if (fields.key === "wrong-key") throw new ApiError(422, "not_accepted", "");
             return next({ ...first, state: "ok", acts_as: "charter-bot", address, digest: "sha256:y" });
           },

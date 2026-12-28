@@ -94,6 +94,8 @@ type SystemItem struct {
 	Unproved bool `json:"unproved,omitempty"`
 	// Keyless: nobody enters a key there, and everybody acts as one account.
 	Keyless bool `json:"keyless,omitempty"`
+	// SignIn: a person may sign in on the page of the service instead of pasting a key.
+	SignIn *SignInWay `json:"sign_in,omitempty"`
 	// Own: the package of the agent describes the system, so its key is of this agent alone and has no name.
 	Own bool `json:"own,omitempty"`
 	// Key is the key of the owner it works with; nil – the key is of this agent alone.
@@ -339,6 +341,7 @@ func (s *Systems) item(ctx context.Context, y *integration.System, t SystemTarge
 		Functions: []SystemFunction{}, SharedWithLive: t.Live, Own: !s.catalogued(ctx, y.Name), Keyless: y.Keyless()}
 	if y.OfOrg() {
 		it.Server, it.AddedBy, it.Unproved = y.Origin, y.Added.AddedBy, y.Added.Proof == integration.ProofNone && !y.Keyless()
+		it.SignIn = s.SignInWay(y)
 	}
 	mine := c != nil && c.owner == t.Owner
 	if mine && y.Catalogued() && c.state != integration.ConnectionRevoked && c.bare != y.Keyless() {
