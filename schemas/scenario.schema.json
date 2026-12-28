@@ -169,7 +169,7 @@
                 "additionalProperties": false,
                 "required": ["path"],
                 "properties": {
-                  "path": {"type": "string", "minLength": 1, "description": "where the list is in the answer, with [*] at the end: $.issues[*]"},
+                  "path": {"type": "string", "minLength": 1, "description": "where the list is in the answer, with [*] at the end: $.issues[*]. An object of records by their ids is a list too"},
                   "key": {"type": "string", "minLength": 1, "description": "what tells one record from another, from the record: $.id. A record that comes on two pages is taken once"},
                   "fields": {
                     "type": "object",

@@ -29,7 +29,7 @@ spec:
 | `id` | the name of the list in the input of the model |
 | `function` | a function that only reads. Name it in `tools` of `agent.yml`; the scenario does not need it in its own `tools` |
 | `args` | the arguments, constants |
-| `items.path` | where the list is in the answer, with `[*]` at the end |
+| `items.path` | where the list is in the answer, with `[*]` at the end. An object that keeps records by their ids, `{"17": {…}, "18": {…}}`, is a list too: `$.posts[*]` |
 | `items.fields` | what the model gets of each record. Without it the model gets whole records |
 | `total` | where the answer says how many there are in all |
 | `items.key` | what tells one record from another, from the record: `$.key`. A record that comes on two pages is taken once |
@@ -40,6 +40,10 @@ spec:
 Put every condition you can into the request. What you did not ask for costs nothing, and the model does not have to throw it away.
 
 A scenario has up to five readings.
+
+:::note
+Records kept by their ids come in the order of the ids, not of time. Set `max` to no less than a page brings, or the ones over it are left out whatever their age. Name the time in `fields` when the order matters.
+:::
 
 ## Lists of many pages
 

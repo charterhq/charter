@@ -126,16 +126,37 @@ func (s Source) Take(answer json.RawMessage) (Result, error) {
 	return r.Result()
 }
 
-// list is where the records are in an answer.
-func (s Source) list(doc any) ([]any, error) {
+// list is where the records are in an answer; byID – they came as an object by their ids.
+func (s Source) list(doc any) (list []any, byID bool, err error) {
 	// a path that leads nowhere is a wrong description and not an empty list
 	at := eventmap.SelectAll(doc, strings.TrimSuffix(s.Items.Path, "[*]"))
 	if len(at) == 1 {
 		if list, ok := at[0].([]any); ok {
-			return list, nil
+			return list, false, nil
+		}
+		if m, ok := at[0].(map[string]any); ok {
+			if list, ok := Records(m); ok {
+				return list, true, nil
+			}
 		}
 	}
-	return nil, fmt.Errorf("there is no list at %s", s.Items.Path)
+	return nil, false, s.noList()
+}
+
+func (s Source) noList() error { return fmt.Errorf("there is no list at %s", s.Items.Path) }
+
+// Records are the records of an answer that keeps them by their id, {"17": {...}, "18": {...}}, in the order of the ids: an
+// object of JSON has no order of its own. false – a value is no record, so the object is not a list of them.
+func Records(byID map[string]any) ([]any, bool) {
+	out := make([]any, 0, len(byID))
+	for _, id := range sortedKeys(byID) {
+		r, ok := byID[id].(map[string]any)
+		if !ok {
+			return nil, false
+		}
+		out = append(out, r)
+	}
+	return out, true
 }
 
 // pick leaves the fields of the records the model gets, and tells those no record has.

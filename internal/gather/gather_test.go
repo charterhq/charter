@@ -37,6 +37,9 @@ func TestTake(t *testing.T) {
 		// a wrong path is not an empty list: an agent that ends on nothing would be silent for ever
 		"no such place": {10, `{"found":0,"rows":[]}`, "", "no list at $.lines[*]"},
 		"not a list":    {10, `{"lines":{"id":1}}`, "", "no list at"},
+		"by id":         {10, `{"found":2,"lines":{"b":{"id":2,"by":{"name":"lee"}},"a":{"id":1,"by":{"name":"kim"}}}}`, `{"items":[{"id":1,"who":"kim"},{"id":2,"who":"lee"}],"count":2,"total":2,"complete":true}`, ""},
+		"by id, none":   {10, `{"found":0,"lines":{}}`, `{"items":[],"count":0,"total":0,"complete":true}`, ""},
+		"one level up":  {10, `{"lines":{"page":{"rows":[]},"meta":{"next":3}}}`, "", "no list at"},
 		"null":          {10, `{"lines":null}`, "", "no list at"},
 		"not JSON":      {10, `"<html>"`, "", "not JSON"},
 	} {

@@ -86,6 +86,7 @@ type Reading struct {
 	total *int
 	ended bool // there are no more pages
 	more  bool // the last page named the next one
+	byID  bool // the records came as an object by their ids
 }
 
 // Read begins a source.
@@ -102,10 +103,11 @@ func (r *Reading) Page(answer json.RawMessage) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	list, err := r.s.list(doc)
+	list, byID, err := r.s.list(doc)
 	if err != nil {
 		return false, err
 	}
+	r.byID = r.byID || byID
 	// a function that does not know the argument gives the first page for ever
 	if r.pages > 0 && len(list) > 0 && reflect.DeepEqual(list, r.last) {
 		return false, errors.New("the next page is the same as the one before: the function does not turn pages this way")
@@ -160,6 +162,10 @@ func (r *Reading) Result() (Result, error) {
 	items, absent, err := r.s.pick(r.items)
 	if err != nil {
 		return Result{}, err
+	}
+	// an object that is no list of records may look like one: then nothing of what was asked for is in them
+	if r.byID && len(items) > 0 && len(absent) > 0 && len(absent) == len(r.s.Items.Fields) {
+		return Result{}, r.s.noList()
 	}
 	out, err := r.s.finish(Result{Items: items, Absent: absent}, r.total, r.ended)
 	if err != nil {

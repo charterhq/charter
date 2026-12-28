@@ -81,6 +81,7 @@ func (r *Runner) Read(ctx context.Context, objectID string, owner uuid.UUID, fun
 		out.Outcome, out.Why = driver.GatherBadAnswer, err.Error()
 		return json.Marshal(out)
 	}
+	doc = byID(doc, 0)
 	out.Lists = lists(doc, "$", 0)
 	b, _ := json.Marshal(doc)
 	out.Shape, _ = Shape(b)
@@ -93,6 +94,43 @@ func reason(e *driver.GatherError) string {
 		return "the system answered with an error: look at the arguments"
 	}
 	return e.Text
+}
+
+// byID turns the objects that keep records by their ids into lists of them, as gather reads them: the path of the records is
+// told, and not a path into one of them, and no id gets to the model.
+func byID(v any, depth int) any {
+	x, ok := v.(map[string]any)
+	if !ok || depth >= maxDepth {
+		return v
+	}
+	if list, ok := gather.Records(x); ok && len(x) > 0 && ids(x) {
+		return list
+	}
+	out := make(map[string]any, len(x))
+	for k, e := range x {
+		out[k] = byID(e, depth+1)
+	}
+	return out
+}
+
+// ids says whether the names of an object are ids of its records and not names of fields: a record repeats its own, or there
+// are several and each has a digit.
+func ids(x map[string]any) bool {
+	repeated, digits := true, len(x) > 1
+	for k, e := range x {
+		digits = digits && strings.ContainsAny(k, "0123456789")
+		own := false
+		for _, f := range e.(map[string]any) {
+			switch f := f.(type) {
+			case string:
+				own = own || f == k
+			case json.Number:
+				own = own || f.String() == k
+			}
+		}
+		repeated = repeated && own
+	}
+	return repeated || digits
 }
 
 // plain is a name a path takes without quotes.
