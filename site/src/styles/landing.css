@@ -27,7 +27,11 @@
 ::-webkit-scrollbar {
   display: none;
 }
+/* One scale for the whole site: 16 px up to a screen of 1728 px, then it grows evenly to 20 px at 2560
+   and stops. Sizes are in rem, so everything grows together; px is for hairlines only. Media queries
+   do not see this size. */
 html {
+  font-size: calc(100% + clamp(0px, 0.4808vw - 8.308px, 4px));
   background: var(--bg);
   overflow-x: clip;
 }
@@ -35,7 +39,7 @@ body {
   margin: 0;
   background: var(--bg);
   color: var(--ink);
-  font-size: 16px;
+  font-size: 1rem;
   line-height: 1.55;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
@@ -59,26 +63,28 @@ pre,
 /* nav: a floating glass bar */
 .nav {
   position: fixed;
-  top: 16px;
+  top: 1rem;
   left: 50%;
   z-index: 50;
   display: flex;
   align-items: center;
   gap: 2rem;
-  width: min(1200px, calc(100% - 32px));
-  height: 56px;
-  padding: 0 12px 0 24px;
+  width: min(75rem, calc(100% - 2rem));
+  height: 3.5rem;
+  padding: 0 0.75rem 0 1.5rem;
   translate: -50% 0;
   border: 1px solid var(--line);
   border-radius: var(--charter-rounded-md);
   background: rgba(12, 16, 22, 0.62);
-  backdrop-filter: blur(18px) saturate(1.4);
+  backdrop-filter: blur(1.125rem) saturate(1.4);
 }
 .brand {
   flex: none;
 }
 .logo {
   display: block;
+  width: calc(var(--w) / 16 * 1rem);
+  height: auto;
 }
 .nav nav {
   display: flex;
@@ -94,22 +100,22 @@ pre,
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 36px;
-  padding: 0 16px;
+  height: 2.25rem;
+  padding: 0 1rem;
   border-radius: var(--charter-rounded-sm);
   font-weight: 500;
   font-size: 0.92rem;
   white-space: nowrap;
 }
 .btn.big {
-  height: 42px;
-  padding: 0 18px;
+  height: 2.625rem;
+  padding: 0 1.125rem;
   font-size: 1rem;
 }
 .btn.light {
   background: linear-gradient(#fff, #dfe6ee);
   color: var(--charter-color-ink);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4) inset, 0 8px 24px -8px rgba(91, 155, 213, 0.6);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.4) inset, 0 0.5rem 1.5rem -0.5rem rgba(91, 155, 213, 0.6);
 }
 .btn.ghost {
   border: 1px solid var(--line);
@@ -120,7 +126,7 @@ pre,
 .hero {
   position: relative;
   min-height: 100svh; /* the first screen is the hero alone, the product window waits on the second */
-  padding: 126px 24px 150px;
+  padding: 7.875rem 1.5rem 9.375rem;
   overflow: hidden;
   overflow: clip; /* the light is wider than the section, and hidden still scrolls to a focused field */
   background:
@@ -194,12 +200,12 @@ pre,
 @keyframes rise {
   from {
     opacity: 0;
-    transform: translateY(22px);
+    transform: translateY(1.375rem);
   }
 }
 @keyframes rise-h1 {
   from {
-    transform: translateY(18px);
+    transform: translateY(1.125rem);
   }
 }
 [data-rise] {
@@ -228,25 +234,25 @@ h1 {
   line-height: 1;
   letter-spacing: -0.035em;
   font-weight: 500;
-  text-shadow: 0 2px 30px rgba(0, 0, 0, 0.6);
+  text-shadow: 0 2px 1.875rem rgba(0, 0, 0, 0.6);
 }
 h1 .dim {
   color: var(--muted);
 }
 .hero h1 {
-  max-width: min(800px, 10em);
+  max-width: min(50rem, 10em);
   margin: 0 auto;
-  font-size: clamp(40px, 5.7vw, 82px);
+  font-size: clamp(2.5rem, 5.7vw, 5.125rem);
   line-height: 1.02;
   letter-spacing: -0.04em;
-  text-shadow: 0 0 60px rgba(134, 168, 207, 0.35);
+  text-shadow: 0 0 3.75rem rgba(134, 168, 207, 0.35);
   text-wrap: balance;
 }
 .hero-copy .lead {
-  max-width: 520px;
-  margin: 22px auto 0;
+  max-width: 32.5rem;
+  margin: 1.375rem auto 0;
   color: #d5deea;
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.55;
   text-wrap: pretty;
 }
@@ -257,8 +263,8 @@ h1 .dim {
   margin-top: 2rem;
 }
 .cmd {
-  height: 42px;
-  padding: 0 18px;
+  height: 2.625rem;
+  padding: 0 1.125rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--charter-rounded-sm);
   background: rgba(5, 7, 10, 0.55);
@@ -276,7 +282,7 @@ h1 .dim {
   display: inline-flex;
   align-items: center;
   gap: 0.75rem;
-  margin-bottom: 26px;
+  margin-bottom: 1.625rem;
   padding: 0.6rem 1rem 0.6rem 0.75rem;
   border: 1px solid var(--line);
   border-radius: var(--charter-rounded-md);
@@ -317,18 +323,18 @@ h1 .dim {
 
 /* the agent cube of the app (cube.ts draws it) */
 .cube {
-  --s: 34px;
+  --s: 2.125rem;
   position: relative;
   display: inline-block;
   flex-shrink: 0;
   width: var(--s);
   height: var(--s);
 }
-.cube.xs { --s: 28px; }
-.cube.sm { --s: 40px; }
-.cube.md { --s: 64px; }
-.cube.lg { --s: 88px; }
-.cube.xl { --s: 112px; }
+.cube.xs { --s: 1.75rem; }
+.cube.sm { --s: 2.5rem; }
+.cube.md { --s: 4rem; }
+.cube.lg { --s: 5.5rem; }
+.cube.xl { --s: 7rem; }
 .cube-svg {
   --cube-front: var(--cube-body);
   --cube-top: color-mix(in oklab, var(--cube-body), white 26%);
@@ -346,21 +352,21 @@ h1 .dim {
 /* the empty sky over the window is for the agents on its edge */
 .product {
   position: relative;
-  padding: 100px 24px 60px;
+  padding: 6.25rem 1.5rem 3.75rem;
 }
 .frame-wrap {
   position: relative;
-  max-width: 1200px;
+  max-width: 75rem;
   margin: 0 auto;
-  perspective: 1800px;
+  perspective: 112.5rem;
 }
 .frame {
   position: relative;
-  padding: 10px;
+  padding: 0.625rem;
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: var(--charter-rounded-md);
   background: linear-gradient(180deg, rgba(255, 255, 255, 0.06), rgba(255, 255, 255, 0.015));
-  box-shadow: 0 40px 120px -40px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 2.5rem 7.5rem -2.5rem rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.6);
   transform-origin: 50% 0;
   will-change: transform;
 }
@@ -390,7 +396,7 @@ h1 .dim {
 
 .caption {
   min-height: 3.2em;
-  margin: 32px auto 0;
+  margin: 2rem auto 0;
   max-width: 40rem;
   text-align: center;
   font-size: 1.05rem;
@@ -406,9 +412,9 @@ h1 .dim {
 
 /* features */
 .features {
-  max-width: 1200px;
+  max-width: 75rem;
   margin: 0 auto;
-  padding: 120px 24px 40px;
+  padding: 7.5rem 1.5rem 2.5rem;
 }
 h2 {
   margin: 0;
@@ -429,17 +435,17 @@ h2 {
 .bento {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  gap: 16px;
+  gap: 1rem;
 }
 .card {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding: 0 32px 32px;
+  padding: 0 2rem 2rem;
   border: 1px solid var(--line);
   border-radius: var(--charter-rounded-md);
   background:
-    radial-gradient(420px circle at var(--mx, 50%) var(--my, -40%), rgba(91, 155, 213, 0.1), transparent 65%),
+    radial-gradient(26.25rem circle at var(--mx, 50%) var(--my, -40%), rgba(91, 155, 213, 0.1), transparent 65%),
     linear-gradient(180deg, #10151c, #0a0d12);
   overflow: hidden;
 }
@@ -447,8 +453,8 @@ h2 {
   display: grid;
   grid-column: span 2;
   grid-template-columns: 1fr 1.35fr;
-  gap: 32px;
-  padding: 32px 0 0 32px;
+  gap: 2rem;
+  padding: 2rem 0 0 2rem;
 }
 /* the light of the hero comes back under the first card */
 .card.wide::before {
@@ -463,16 +469,16 @@ h2 {
   position: relative;
   display: flex;
   flex-direction: column;
-  padding-bottom: 32px;
+  padding-bottom: 2rem;
 }
 .card.wide .text p {
   color: #b9c5d2;
 }
 .card dl {
   display: flex;
-  gap: 32px;
+  gap: 2rem;
   margin: auto 0 0;
-  padding-top: 32px;
+  padding-top: 2rem;
 }
 .card dt {
   color: #dbe7f3;
@@ -498,15 +504,15 @@ h2 {
 /* a piece of the real UI: it comes in from the corner of the card and dissolves to the right and down */
 .shot {
   position: relative;
-  height: 272px;
-  margin: 0 -32px 24px 0;
+  height: 17rem;
+  margin: 0 -2rem 1.5rem 0;
 }
 .crop {
   position: absolute;
-  top: 32px;
+  top: 2rem;
   left: 0;
   width: 100%;
-  height: 240px;
+  height: 15rem;
   overflow: hidden;
   border-top: 1px solid rgba(255, 255, 255, 0.1);
   border-left: 1px solid rgba(255, 255, 255, 0.1);
@@ -519,11 +525,12 @@ h2 {
 }
 .crop img {
   display: block;
+  width: calc(var(--w) / 16 * 1rem);
   max-width: none;
   height: auto;
 }
 .card:hover .crop {
-  transform: translateY(-4px);
+  transform: translateY(-0.25rem);
 }
 .window {
   position: relative;
@@ -532,34 +539,34 @@ h2 {
   border-width: 1px 0 0 1px;
   border-radius: var(--charter-rounded-md) 0 0 0;
   background: #0c1016;
-  box-shadow: -24px 24px 60px rgba(0, 0, 0, 0.45);
+  box-shadow: -1.5rem 1.5rem 3.75rem rgba(0, 0, 0, 0.45);
 }
 .window .bar {
   display: flex;
   align-items: center;
-  gap: 7px;
-  height: 40px;
-  padding: 0 16px;
+  gap: 0.4375rem;
+  height: 2.5rem;
+  padding: 0 1rem;
   border-bottom: 1px solid rgba(255, 255, 255, 0.07);
   color: var(--muted);
   font-size: 0.8rem;
 }
 .window .bar i {
-  width: 9px;
-  height: 9px;
+  width: 0.5625rem;
+  height: 0.5625rem;
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.16);
 }
 .window .bar span {
-  margin-left: 10px;
+  margin-left: 0.625rem;
 }
 /* the approval: a button comes up on the row, is pressed and turns into a stamp */
 .tap {
   position: absolute;
-  right: 28px;
-  top: 88px;
-  height: 30px;
-  width: 104px;
+  right: 1.75rem;
+  top: 5.5rem;
+  height: 1.875rem;
+  width: 6.5rem;
 }
 .tap b {
   position: absolute;
@@ -570,7 +577,7 @@ h2 {
   font-weight: 500;
   font-size: 0.8rem;
   opacity: 0;
-  box-shadow: 0 8px 24px -6px rgba(0, 0, 0, 0.6);
+  box-shadow: 0 0.5rem 1.5rem -0.375rem rgba(0, 0, 0, 0.6);
 }
 .tap b:first-child {
   background: #fff;
@@ -583,12 +590,12 @@ h2 {
   border: 1px solid color-mix(in oklab, var(--green), transparent 60%);
   animation: tap2 5s infinite;
 }
-@keyframes tap1 { 0%, 10% { opacity: 0; transform: translateY(6px); } 18%, 46% { opacity: 1; transform: none; } 50% { transform: scale(0.92); } 54%, 100% { opacity: 0; } }
+@keyframes tap1 { 0%, 10% { opacity: 0; transform: translateY(0.375rem); } 18%, 46% { opacity: 1; transform: none; } 50% { transform: scale(0.92); } 54%, 100% { opacity: 0; } }
 @keyframes tap2 { 0%, 52% { opacity: 0; transform: scale(1.15); } 58%, 92% { opacity: 1; transform: none; } 100% { opacity: 0; } }
 /* code demo */
 .code pre {
   margin: 0;
-  padding: 20px;
+  padding: 1.25rem;
   color: #c9d4e0;
   font-size: 0.82rem;
   line-height: 1.75;
@@ -603,7 +610,7 @@ h2 {
   animation: del 5s infinite;
 }
 .code .add {
-  margin-left: 6px;
+  margin-left: 0.375rem;
   color: var(--green);
   animation: add 5s infinite;
 }
@@ -612,17 +619,17 @@ h2 {
 
 /* marquee demo */
 .marquee {
-  margin-left: -32px;
+  margin-left: -2rem;
   display: flex;
   flex-direction: column;
   justify-content: center;
-  gap: 12px;
+  gap: 0.75rem;
   -webkit-mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
   mask: linear-gradient(90deg, transparent, #000 15%, #000 85%, transparent);
 }
 .marquee .track {
   display: flex;
-  gap: 10px;
+  gap: 0.625rem;
   width: max-content;
   animation: mq 30s linear infinite;
 }
@@ -633,7 +640,7 @@ h2 {
   animation-direction: reverse;
 }
 .marquee span {
-  padding: 8px 14px;
+  padding: 0.5rem 0.875rem;
   border: 1px solid var(--line);
   border-radius: var(--charter-rounded-sm);
   background: rgba(255, 255, 255, 0.04);
@@ -643,9 +650,9 @@ h2 {
 
 /* open: a Thaw-like grid with crosshairs */
 .open {
-  max-width: 1200px;
+  max-width: 75rem;
   margin: 0 auto;
-  padding: 80px 24px;
+  padding: 5rem 1.5rem;
 }
 .grid4 {
   display: grid;
@@ -657,8 +664,8 @@ h2 {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 6px;
-  padding: 28px 24px;
+  gap: 0.375rem;
+  padding: 1.75rem 1.5rem;
   border-left: 1px solid var(--line);
 }
 .grid4 div:last-child {
@@ -667,10 +674,10 @@ h2 {
 .grid4 div::before {
   content: '+';
   position: absolute;
-  top: -12px;
-  left: -6px;
+  top: -0.75rem;
+  left: -0.375rem;
   color: #4b5563;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .grid4 dt {
   color: var(--muted);
@@ -684,16 +691,16 @@ h2 {
 
 /* cta with the ASCII boat */
 .cta {
-  padding: 40px 24px 96px;
+  padding: 2.5rem 1.5rem 6rem;
   text-align: center;
 }
 .ascii {
   display: inline-block;
-  margin: 0 0 24px;
-  font-size: 10px;
+  margin: 0 0 1.5rem;
+  font-size: 0.625rem;
   line-height: 1;
   letter-spacing: 0.08em;
-  text-shadow: 0 0 12px rgba(91, 155, 213, 0.45);
+  text-shadow: 0 0 0.75rem rgba(91, 155, 213, 0.45);
 }
 .ascii span {
   transition: color 0.4s;
@@ -706,25 +713,25 @@ h2 {
 /* Better Stack-like rails: dashed guides at the edges of the content, hatched bands between sections */
 .rails {
   position: relative;
-  max-width: 1248px;
+  max-width: 78rem;
   margin: 0 auto;
   border-left: 1px dashed rgba(255, 255, 255, 0.08);
   border-right: 1px dashed rgba(255, 255, 255, 0.08);
 }
 .sep {
   position: relative;
-  height: 36px;
+  height: 2.25rem;
   border-top: 1px dashed rgba(255, 255, 255, 0.08);
   border-bottom: 1px dashed rgba(255, 255, 255, 0.08);
-  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 7px);
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.05) 0 1px, transparent 1px 0.4375rem);
 }
 .sep::before,
 .sep::after {
   content: '';
   position: absolute;
   top: -3px;
-  width: 5px;
-  height: 5px;
+  width: 0.3125rem;
+  height: 0.3125rem;
   border-radius: 50%;
   background: #3a4656;
 }
@@ -739,7 +746,7 @@ h2 {
 
 /* footer: the wordmark across the page, every letter a flap that unfolds as it comes in */
 .foot {
-  margin-top: 40px;
+  margin-top: 2.5rem;
   background: #0a0c10;
   border-top: 1px solid var(--line);
 }
@@ -748,14 +755,14 @@ h2 {
 }
 /* --u is one pixel of the name (brand/wordmark.json); the bottom of the letters goes into the ground */
 .wordmark {
-  --u: clamp(8px, 2.35vw, 34px);
+  --u: clamp(0.5rem, 2.35vw, 2.125rem);
   position: relative;
   display: flex;
   justify-content: center;
   height: calc(var(--u) * 7.4);
   padding-top: calc(var(--u) * 0.8);
   overflow: hidden;
-  perspective: 900px;
+  perspective: 56.25rem;
   user-select: none;
 }
 .wordmark span {
@@ -781,9 +788,9 @@ h2 {
 .foot-row {
   display: flex;
   justify-content: space-between;
-  max-width: 1200px;
+  max-width: 75rem;
   margin: 0 auto;
-  padding: 28px 24px 40px;
+  padding: 1.75rem 1.5rem 2.5rem;
   color: var(--muted);
   font-size: 0.88rem;
 }
@@ -804,8 +811,8 @@ h2 {
 .done input {
   flex: 1;
   min-width: 0;
-  height: 42px;
-  padding: 0 14px;
+  height: 2.625rem;
+  padding: 0 0.875rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--charter-rounded-sm);
   background: rgba(5, 7, 10, 0.72);
@@ -891,7 +898,7 @@ h2 {
 }
 
 .done {
-  width: min(28rem, calc(100% - 32px));
+  width: min(28rem, calc(100% - 2rem));
   padding: 2rem;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--charter-rounded-md);
@@ -939,8 +946,8 @@ h2 {
 /* the two ways to start: a switch over one panel; both ways take one place, so nothing jumps */
 .start {
   max-width: 38rem;
-  margin: 40px auto 0;
-  padding: 8px;
+  margin: 2.5rem auto 0;
+  padding: 0.5rem;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--charter-rounded-md);
   background: rgba(8, 11, 16, 0.92);
@@ -959,7 +966,7 @@ h2 {
 .switch {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 4px;
+  gap: 0.25rem;
   margin: 0;
   padding: 0;
   border: 0;
@@ -978,7 +985,7 @@ h2 {
 .switch span {
   display: grid;
   place-items: center;
-  height: 38px;
+  height: 2.375rem;
   border-radius: var(--charter-rounded-sm);
   color: var(--muted);
   font-weight: 500;
@@ -1024,15 +1031,15 @@ h2 {
 .prompt code {
   flex: 1;
   min-width: 0;
-  height: 42px;
-  padding: 0 14px;
+  height: 2.625rem;
+  padding: 0 0.875rem;
   overflow: hidden;
   border: 1px solid rgba(255, 255, 255, 0.14);
   border-radius: var(--charter-rounded-sm);
   background: rgba(5, 7, 10, 0.72);
   color: #dbe7f3;
   font-size: 0.8rem;
-  line-height: 40px;
+  line-height: 2.5rem;
   text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1078,14 +1085,14 @@ h2 {
   inset: -30%;
   background: radial-gradient(closest-side, var(--halo), transparent);
 }
-.drift [data-joy='1'] { --s: 138px; left: 5%; top: 46%; rotate: -12deg; animation-duration: 9s; animation-delay: -4s; }
-.drift [data-joy='2'] { --s: 54px; left: 18%; top: 21%; rotate: 16deg; animation-duration: 6.2s; animation-delay: -1s; }
-.drift [data-joy='3'] { --s: 36px; left: 6.5%; top: 25%; rotate: -20deg; animation-duration: 5.4s; animation-delay: -3s; }
-.drift [data-joy='4'] { --s: 62px; left: 25%; top: 81%; rotate: 14deg; animation-duration: 7s; animation-delay: -2s; }
-.drift [data-joy='5'] { --s: 32px; left: 60%; top: 87%; rotate: -9deg; animation-duration: 5.8s; animation-delay: -4.5s; }
-.drift [data-joy='6'] { --s: 86px; right: 16%; top: 70%; rotate: 11deg; animation-duration: 7.8s; animation-delay: -6s; }
-.drift [data-joy='7'] { --s: 114px; right: 4.5%; top: 26%; rotate: 9deg; animation-duration: 8.6s; animation-delay: -2.5s; }
-.drift [data-joy='8'] { --s: 44px; right: 14%; top: 52%; rotate: -18deg; animation-duration: 6s; animation-delay: -5s; }
+.drift [data-joy='1'] { --s: 8.625rem; left: 5%; top: 46%; rotate: -12deg; animation-duration: 9s; animation-delay: -4s; }
+.drift [data-joy='2'] { --s: 3.375rem; left: 18%; top: 21%; rotate: 16deg; animation-duration: 6.2s; animation-delay: -1s; }
+.drift [data-joy='3'] { --s: 2.25rem; left: 6.5%; top: 25%; rotate: -20deg; animation-duration: 5.4s; animation-delay: -3s; }
+.drift [data-joy='4'] { --s: 3.875rem; left: 25%; top: 81%; rotate: 14deg; animation-duration: 7s; animation-delay: -2s; }
+.drift [data-joy='5'] { --s: 2rem; left: 60%; top: 87%; rotate: -9deg; animation-duration: 5.8s; animation-delay: -4.5s; }
+.drift [data-joy='6'] { --s: 5.375rem; right: 16%; top: 70%; rotate: 11deg; animation-duration: 7.8s; animation-delay: -6s; }
+.drift [data-joy='7'] { --s: 7.125rem; right: 4.5%; top: 26%; rotate: 9deg; animation-duration: 8.6s; animation-delay: -2.5s; }
+.drift [data-joy='8'] { --s: 2.75rem; right: 14%; top: 52%; rotate: -18deg; animation-duration: 6s; animation-delay: -5s; }
 /* the colours of the night sea are a little quieter than in the app */
 .drift [data-cube] { --body: #4f83b5; --halo: rgba(79, 131, 181, 0.3); }
 .drift [data-cube='violet'] { --body: #7d6fc4; --halo: rgba(125, 111, 196, 0.3); }
@@ -1094,8 +1101,8 @@ h2 {
 .drift [data-cube='rose'] { --body: #b5665c; --halo: rgba(181, 102, 92, 0.3); }
 .drift .cube-svg { --cube-body: var(--body) !important; }
 @keyframes bob {
-  from { transform: translateY(-9px) rotate(-6deg); }
-  to { transform: translateY(11px) rotate(7deg); }
+  from { transform: translateY(-0.5625rem) rotate(-6deg); }
+  to { transform: translateY(0.6875rem) rotate(7deg); }
 }
 /* the joy of a cube: cube.ts turns it around, a few pixels of its colour fly off */
 .drift .cube::after {
@@ -1103,15 +1110,15 @@ h2 {
   position: absolute;
   top: 50%;
   left: 50%;
-  width: 6px;
-  height: 6px;
+  width: 0.375rem;
+  height: 0.375rem;
   margin: -3px;
   border-radius: 1.5px;
   opacity: 0;
   color: var(--body);
   box-shadow:
-    -52px -38px, -22px -62px var(--foam), 18px -66px, 50px -44px var(--foam),
-    64px -4px, 46px 40px var(--foam), -62px 2px var(--foam), -44px 42px;
+    -3.25rem -2.375rem, -1.375rem -3.875rem var(--foam), 1.125rem -4.125rem, 3.125rem -2.75rem var(--foam),
+    4rem -0.25rem, 2.875rem 2.5rem var(--foam), -3.875rem 2px var(--foam), -2.75rem 2.625rem;
 }
 .drift .cube.joy::after {
   animation: burst 0.8s cubic-bezier(0.1, 0.7, 0.3, 1);
@@ -1125,13 +1132,13 @@ h2 {
 /* the agents sit on the edge of the window */
 .crew {
   position: absolute;
-  bottom: calc(100% - 7px);
+  bottom: calc(100% - 0.4375rem);
   left: 0;
   right: 0;
   z-index: 2;
   display: flex;
   justify-content: center;
-  gap: 72px;
+  gap: 4.5rem;
 }
 .crew button {
   position: relative;
@@ -1150,7 +1157,7 @@ h2 {
 .crew button:hover .cube,
 .crew button:focus-visible .cube {
   filter: none;
-  transform: translateY(-4px);
+  transform: translateY(-0.25rem);
 }
 .crew .on .cube {
   filter: none;
@@ -1158,20 +1165,20 @@ h2 {
 }
 .crew button:focus-visible {
   outline: 2px solid var(--sea-2);
-  outline-offset: 4px;
+  outline-offset: 0.25rem;
   border-radius: var(--charter-rounded-sm);
 }
 @keyframes hop {
-  35% { transform: translateY(-16px) scale(0.97, 1.05); }
+  35% { transform: translateY(-1rem) scale(0.97, 1.05); }
   70% { transform: translateY(0) scale(1.06, 0.92); }
   100% { transform: none; }
 }
 .crew .tip {
   position: absolute;
-  bottom: calc(100% + 6px);
+  bottom: calc(100% + 0.375rem);
   left: 50%;
-  padding: 5px 11px;
-  translate: -50% 4px;
+  padding: 0.3125rem 0.6875rem;
+  translate: -50% 0.25rem;
   border: 1px solid rgba(255, 255, 255, 0.12);
   border-radius: var(--charter-rounded-md);
   background: var(--panel);
@@ -1235,10 +1242,10 @@ h2 {
     padding-bottom: 0;
   }
   .crew {
-    gap: 24px;
+    gap: 1.5rem;
   }
   .crew .cube {
-    --s: 48px;
+    --s: 3rem;
   }
   .grid4 {
     grid-template-columns: 1fr 1fr;
@@ -1247,23 +1254,23 @@ h2 {
 @media (max-width: 34rem) {
   /* the text takes the whole width: two beside the pill, two under the panel */
   .hero h1 {
-    font-size: min(40px, 9.6vw); /* the first line ends with "job" on a phone too */
+    font-size: min(2.5rem, 9.6vw); /* the first line ends with "job" on a phone too */
   }
   .drift .cube { scale: 1; }
   .drift [data-joy='1'],
   .drift [data-joy='2'],
   .drift [data-joy='6'],
   .drift [data-joy='8'] { display: none; }
-  .drift [data-joy='3'] { left: 18px; top: 112px; }
-  .drift [data-joy='7'] { --s: 40px; right: 14px; top: 124px; }
-  .drift [data-joy='4'] { --s: 58px; left: 14%; top: auto; bottom: 48px; }
-  .drift [data-joy='5'] { left: auto; right: 18%; top: auto; bottom: 74px; }
+  .drift [data-joy='3'] { left: 1.125rem; top: 7rem; }
+  .drift [data-joy='7'] { --s: 2.5rem; right: 0.875rem; top: 7.75rem; }
+  .drift [data-joy='4'] { --s: 3.625rem; left: 14%; top: auto; bottom: 3rem; }
+  .drift [data-joy='5'] { left: auto; right: 18%; top: auto; bottom: 4.625rem; }
   .hero {
-    padding: 104px 24px 150px;
+    padding: 6.5rem 1.5rem 9.375rem;
   }
   .nav {
     gap: 1rem;
-    padding-left: 16px;
+    padding-left: 1rem;
   }
     .actions {
     flex-direction: column;
@@ -1279,7 +1286,7 @@ h2 {
   }
   .prompt code {
     height: auto;
-    padding: 9px 14px;
+    padding: 0.5625rem 0.875rem;
     line-height: 1.5;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -1323,7 +1330,7 @@ h2 {
   align-content: center;
   gap: 1rem;
   min-height: 100vh;
-  padding: 120px 24px;
+  padding: 7.5rem 1.5rem;
   text-align: center;
 }
 .lost h1 {

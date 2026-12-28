@@ -28,7 +28,7 @@ const set = (key: string) => `${shot(`${key}-1000`)} 1000w, ${shot(`${key}-1400`
           product.screens.map((s, i) => (
             <img
               {...(i === 0 ? { src: shot(`${s.key}-1000`), srcset: set(s.key) } : { 'data-srcset': set(s.key) })}
-              sizes="(max-width: 1240px) 100vw, 1200px"
+              sizes="(max-width: 1240px) 100vw, (max-width: 1728px) 1200px, 1500px"
               alt={s.alt}
               width="2000"
               height="1250"

@@ -1,4 +1,4 @@
-// Visual check of the landing page: every section at 1440 and 390 wide, in three modes – normal,
+// Visual check of the landing page: every section at 2560, 1440 and 390 wide, in three modes – normal,
 // reduced motion, without JavaScript – into a folder to look through. With --og it saves the link
 // preview from /og into public/og.png instead.
 //   node site/scripts/check.mjs http://127.0.0.1:4321/ /tmp/charter-check
@@ -21,6 +21,7 @@ const modes = [
   { name: 'nojs', context: { javaScriptEnabled: false } },
 ]
 const widths = [
+  { w: 2560, h: 1300 },
   { w: 1440, h: 900 },
   { w: 390, h: 844 },
 ]

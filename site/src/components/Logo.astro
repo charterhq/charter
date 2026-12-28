@@ -9,7 +9,7 @@ const up = 1.5 // the boat is 0–10 high, the capitals 3–10
 const width = 12 + gap + wordmark.width
 ---
 
-<svg class="logo" viewBox={`0 0 ${width} 10`} width={width * pixel} height={10 * pixel} role="img" aria-label="Charter">
+<svg class="logo" viewBox={`0 0 ${width} 10`} width={width * pixel} height={10 * pixel} style={`--w: ${width * pixel}`} role="img" aria-label="Charter">
   {cells.map(({ c, x, y }) => <rect class={`b-${c}`} x={x} y={y} width="1" height="1" rx="0.2" />)}
   <path transform={`translate(${12 + gap} ${-up})`} fill="currentColor" d={wordmark.letters.map((l) => l.d).join('')} />
 </svg>

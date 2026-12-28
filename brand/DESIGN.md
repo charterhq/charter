@@ -139,6 +139,8 @@ The boat and the name "Charter", files in `brand/logo/`: horizontal, stacked and
 
 Content sits in 1200 px with 24 px gutters. Sections are separated by dashed rails at the edges of the content and a hatched band with dots at the crossings. A product frame may span the full content width.
 
+The site is drawn at 16 px to the rem and holds that up to a screen of 1728 px. Above it the root size grows evenly to 20 px at 2560 px and stops, so the content is 1500 px wide there. Sizes are in rem; px is for hairlines and radii only.
+
 ## Elevation & Depth
 
 Depth comes from light, not shadows: a radial glow behind a frame, a still ray on the edge of the product window, a soft glow under a cube. Shadows are long, dark and low-contrast. Glass (backdrop blur) only on the floating header.
