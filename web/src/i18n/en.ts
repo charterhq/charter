@@ -1194,6 +1194,7 @@ export const en = {
       app_needed: "The service lets in only applications made there, and there is none yet. Paste a key if it takes one.",
       server_changed: "The service sends to another place to sign in than it did. Tell your administrator.",
       address_closed: "The service sends to an address where Charter does not go. Tell your administrator.",
+      foreign_server: "This system sends you to sign in at a service it is not part of. What you allow there would go to somebody else. Do not sign in, and tell your administrator.",
       core_updating: "Charter is being updated. Try again in a few minutes.",
       wrong_address: "This is not the address. Copy the whole line of the browser: it begins with localhost:47813.",
       other_browser: "This address is of another sign-in. Copy the one of the page that opened last.",

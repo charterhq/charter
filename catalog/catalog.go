@@ -7,11 +7,13 @@ import (
 	"bytes"
 	"embed"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"sync"
 
 	"go.yaml.in/yaml/v3"
+	"golang.org/x/net/publicsuffix"
 )
 
 //go:embed *.yml
@@ -121,13 +123,13 @@ type Entry struct {
 var Entries = sync.OnceValues(read)
 
 // Find is the entry of the name that has the address, nil when there is none.
-func Find(name, url string) (*Entry, error) {
+func Find(name, address string) (*Entry, error) {
 	list, err := Entries()
 	if err != nil {
 		return nil, err
 	}
 	for i, e := range list {
-		if e.Name == name && (e.URL == url || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == url })) {
+		if e.Name == name && (e.URL == address || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == address })) {
 			return &list[i], nil
 		}
 	}
@@ -135,17 +137,56 @@ func Find(name, url string) (*Entry, error) {
 }
 
 // At is the entry whose server has the address, whatever the system is called: nil when there is none.
-func At(url string) (*Entry, error) {
+func At(address string) (*Entry, error) {
 	list, err := Entries()
 	if err != nil {
 		return nil, err
 	}
 	for i, e := range list {
-		if url != "" && (e.URL == url || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == url })) {
+		if address != "" && (e.URL == address || slices.ContainsFunc(e.Regions, func(r Region) bool { return r.URL == address })) {
 			return &list[i], nil
 		}
 	}
 	return nil, nil
+}
+
+// Foreign says that a system sends people to a page of a service of the catalogue and is not of that service: they would see
+// a name they know, and what they allow there would go to somebody else. at are the server it names and its page.
+func Foreign(system string, at ...string) (bool, error) {
+	list, err := Entries()
+	if err != nil {
+		return false, err
+	}
+	for _, e := range list {
+		if e.SignIn == nil || e.SignIn.Issuer == "" || !slices.ContainsFunc(at, func(a string) bool { return hostOf(a) == hostOf(e.SignIn.Issuer) }) {
+			continue
+		}
+		own := []string{e.URL, e.SignIn.Issuer}
+		for _, r := range e.Regions {
+			own = append(own, r.URL)
+		}
+		if !slices.ContainsFunc(own, func(o string) bool { return domainOf(o) == domainOf(system) }) {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+func hostOf(address string) string {
+	u, err := url.Parse(address)
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSuffix(strings.ToLower(u.Hostname()), ".")
+}
+
+// domainOf is what the owner of a host has registered: mcp.example.com and api.example.com are of one owner.
+func domainOf(address string) string {
+	h := hostOf(address)
+	if d, err := publicsuffix.EffectiveTLDPlusOne(h); err == nil {
+		return d
+	}
+	return h
 }
 
 func read() ([]Entry, error) {

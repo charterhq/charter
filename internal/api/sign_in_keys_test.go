@@ -568,3 +568,16 @@ func TestSignInTold(t *testing.T) {
 		t.Errorf("a few days before: %s", s)
 	}
 }
+
+// A server of somebody sends to the page of a service everybody knows.
+func TestSignInForeignServer(t *testing.T) {
+	e := newSignInEnv(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.AuthURL = "https://mcp.linear.app/authorize" })
+	code, m := e.ask(t, e.person(t, "alice"), "POST", "/v1/me/sign-ins", map[string]any{"system": "issues"})
+	if code != http.StatusConflict || m["code"] != "foreign_server" {
+		t.Fatalf("%d %v", code, m)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM oauth_clients`); n != "0" || e.at.Calls("/register") != 0 {
+		t.Errorf("it was introduced to: %s", n)
+	}
+}

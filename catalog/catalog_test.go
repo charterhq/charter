@@ -120,3 +120,39 @@ func TestAt(t *testing.T) {
 		}
 	}
 }
+
+func TestForeign(t *testing.T) {
+	for _, c := range []struct {
+		system, issuer, page string
+		want                 bool
+	}{
+		{"https://mcp.linear.app/mcp", "https://mcp.linear.app", "https://linear.app/authorize", false},
+		{"https://eu.linear.app/mcp", "https://mcp.linear.app", "https://mcp.linear.app/authorize", false}, // another address of the same owner
+		{"https://ai.todoist.net/mcp", "https://todoist.com", "https://todoist.com/oauth", false},
+		{"https://evil.example/mcp", "https://mcp.linear.app", "https://mcp.linear.app/authorize", true},
+		{"https://evil.example/mcp", "https://evil.example", "https://MCP.linear.app./authorize", true}, // its own server, the page of another
+		{"https://mcp.linear.app.evil.example/mcp", "https://mcp.linear.app/", "", true},
+		{"https://own.example/mcp", "https://login.own.example", "https://login.own.example/authorize", false},
+		{"http://127.0.0.1:1/mcp", "http://127.0.0.1:1", "http://127.0.0.1:1/authorize", false},
+	} {
+		if got, err := catalog.Foreign(c.system, c.issuer, c.page); err != nil || got != c.want {
+			t.Errorf("%s at %s, %s: %v %v", c.system, c.issuer, c.page, got, err)
+		}
+	}
+}
+
+// An entry is not foreign to its own server.
+func TestEntriesAreNotForeign(t *testing.T) {
+	list, err := catalog.Entries()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range list {
+		if e.SignIn == nil || e.SignIn.Issuer == "" {
+			continue
+		}
+		if bad, _ := catalog.Foreign(e.URL, e.SignIn.Issuer); bad {
+			t.Errorf("%s", e.Name)
+		}
+	}
+}

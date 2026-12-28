@@ -267,6 +267,13 @@ func (s *Systems) beginSignIn(ctx context.Context, by audit.Actor, account uuid.
 	if how.Resource != "" && how.Resource != srv.Resource {
 		return nil, signInFailure(y, &oauth.Error{Kind: oauth.Changed})
 	}
+	foreign, err := catalog.Foreign(y.URL, srv.Issuer, srv.AuthURL)
+	if err != nil {
+		return nil, err
+	}
+	if foreign {
+		return nil, refuse(http.StatusConflict, "foreign_server", "%s sends to sign in at %s and is not of that service: what you allow there would go to somebody else", y.Title, srv.Host())
+	}
 	scopes := srv.Scopes
 	if len(how.Scopes) > 0 {
 		scopes = slices.Clone(how.Scopes)
