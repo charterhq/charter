@@ -459,6 +459,48 @@ func TestModelWritesNoSystem(t *testing.T) {
 	}
 }
 
+// An action written before there was a list is no system the model brings in: a draft that kept a file of that form is put
+// right by the model, without a card.
+func TestModelRewritesOldAction(t *testing.T) {
+	const act = "  autonomy: act\n  action: tracker.add_comment\n"
+	edit := func(path, from, to string) string {
+		b, _ := json.Marshal(map[string]any{"state_ops": []map[string]string{{"op": "edit", "field": "package", "id": path, "old": from, "new": to}}})
+		return string(b)
+	}
+	model := &stub.Model{Outputs: []string{
+		edit("scenarios/classify/scenario.yml", act, "  autonomy: act\n  actions: [{id: note, title: Comment, function: tracker.add_comment, confirm: none}]\n"),
+		edit("agent.yml", "max_steps: 2", "max_steps: 3"),
+	}}
+	e, id := connectEnvWith(t, func(p, c string) string {
+		if p == "agent.yml" {
+			return strings.Replace(c, "tools: []", "tools: [{ref: tracker, functions: [add_comment]}]", 1)
+		}
+		return c
+	}, model)
+	ctx := tenant.Background()
+	if _, err := e.pool.Exec(ctx, `UPDATE objects SET state = jsonb_build_object('package', jsonb_build_array(jsonb_build_object('id', f.path, 'path', f.path,
+		'content', replace(convert_from(f.content, 'UTF8'), E'  autonomy: advise\n', $2)))) FROM agent_version_files f WHERE objects.id = $1 AND f.path = 'scenarios/classify/scenario.yml'`, id, act); err != nil {
+		t.Fatal(err)
+	}
+	conv, _, err := e.s.Engine.OpenConversation(ctx, id, "", "alice")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, text := range []string{"put it right", "and one step more"} {
+		said, _, _, err := e.s.Engine.Say(ctx, id, conv.ID, uuid.NewString(), "alice", nil, text, run.Attachments{Account: e.alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		soon(t, "the end of the run", func() bool { return e.one(t, `SELECT state FROM runs WHERE id = $1`, said) == "done" })
+		if got := e.one(t, `SELECT status || ': ' || error FROM runs WHERE id = $1`, said); got != "ok: " {
+			t.Errorf("%s: %s", text, got)
+		}
+	}
+	if d := e.draftOf(t, id); len(d.Problems) != 0 || len(d.Files) != 2 {
+		t.Errorf("%+v", d)
+	}
+}
+
 // The confirmation of a publication names a system as the installation does: its title, what each function does, and
 // whether a change asks each time.
 func TestPublishNamesSystems(t *testing.T) {

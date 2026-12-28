@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -513,6 +514,21 @@ func systemChecks(fields []object.Field, state map[string]any, touched map[strin
 	return ps
 }
 
+// brought is what of the problems of a package a change brought itself. A published agent may have some from before: a
+// later release checks more than the one it was published with. They keep it from being published (AgentDraft.Problems),
+// not from being changed: else nobody could change anything in it, nor mend them one by one. was is the package before.
+func (e *Engine) brought(ctx context.Context, err error, was []PublishFile, owner uuid.UUID) error {
+	var now, before *PublishError
+	if len(was) == 0 || !errors.As(err, &now) || len(now.Problems) == 0 || !errors.As(e.pkgs.Check(ctx, was, owner), &before) {
+		return err
+	}
+	left := slices.DeleteFunc(slices.Clone(now.Problems), func(p string) bool { return slices.Contains(before.Problems, p) })
+	if len(left) == 0 {
+		return nil
+	}
+	return &PublishError{Code: now.Code, Msg: now.Msg, Problems: left}
+}
+
 // fieldChecks checks the fields a change touched that the schema marks with x-charter-check: a
 // package field must load as a package, under a name free or of owner (the creator of the object).
 // With the object (o, nil in an evaluation) the package is the draft its @publish takes on the new state –
@@ -530,7 +546,7 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 	}
 	// the draft of a publication on the new state, and whether the change moved it: a field the template
 	// joins to the package (an integration in its own field) changes the package too
-	var whole []PublishFile
+	var whole, was []PublishFile
 	moved := false
 	if o != nil {
 		next := *o
@@ -544,6 +560,9 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 			w, err := e.workOf(ctx, e.pool, o.ID)
 			if err == nil {
 				whole, err = w.whole(d)
+			}
+			if err == nil && w.link != nil {
+				was, err = w.whole(before)
 			}
 			if err != nil {
 				return []string{"the draft: " + err.Error()}
@@ -564,7 +583,9 @@ func (e *Engine) fieldChecks(ctx context.Context, fields []object.Field, state m
 			files = whole
 		}
 		if err := e.pkgs.Check(ctx, files, owner); err != nil {
-			ps = append(ps, f.Name+": "+err.Error())
+			if err = e.brought(ctx, err, was, owner); err != nil {
+				ps = append(ps, f.Name+": "+err.Error())
+			}
 		}
 	}
 	return ps

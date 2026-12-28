@@ -397,7 +397,9 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 	for _, f := range files {
 		var doc struct {
 			Spec struct {
-				Tools  []any `yaml:"tools"`
+				// the single action of before there was a list: turning it into a step adds nothing
+				Action string `yaml:"action"`
+				Tools  []any  `yaml:"tools"`
 				Gather []struct {
 					Function string `yaml:"function"`
 				} `yaml:"gather"`
@@ -411,6 +413,9 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 		}
 		if f.Deleted || f.Path != draft.AgentFile && !strings.HasSuffix(f.Path, "/scenario.yml") || yaml.Unmarshal([]byte(f.Content), &doc) != nil {
 			continue
+		}
+		if doc.Spec.Action != "" {
+			add(doc.Spec.Action, f.Path)
 		}
 		for _, a := range doc.Spec.Actions {
 			add(a.Function, f.Path)

@@ -76,18 +76,21 @@ func currentOf(ctx context.Context, q Querier, agent string) (currentVersion, er
 	return c, err
 }
 
+// versionFiles are the files of a published version in the form this core reads: the version may be older than the form
+// (draft.Upgrade), and whoever changes the agent goes on from what can be published today.
 func versionFiles(ctx context.Context, q Querier, version uuid.UUID) ([]PublishFile, error) {
 	rows, err := q.Query(ctx, `SELECT path, content FROM agent_version_files WHERE version_id = $1 ORDER BY path`, version)
 	if err != nil {
 		return nil, err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (PublishFile, error) {
+	files, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PublishFile, error) {
 		f := PublishFile{Base: true}
 		var b []byte
 		err := r.Scan(&f.Path, &b)
 		f.Content = string(b)
 		return f, err
 	})
+	return draft.Upgrade(files), err
 }
 
 // draftWork is what the files of an object stand on: nothing for an object that keeps a whole package.
@@ -518,10 +521,6 @@ func (e *Engine) OpenAgentDraft(ctx context.Context, agent, builder, connection 
 	}
 	base, err := versionFiles(ctx, tx, cur.ID)
 	if err != nil {
-		return "", false, err
-	}
-	// what this core cannot load could not be published either: said now, not after an hour of work
-	if err := e.pkgs.Check(ctx, base, uuid.Nil); err != nil {
 		return "", false, err
 	}
 	o, adopted, err := e.adopted(ctx, tx, cur, builder, connection)

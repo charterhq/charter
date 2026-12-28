@@ -11,6 +11,11 @@ A draft is an [object](/objects/) that holds changes to a published agent. The o
 
 The object keeps only the files that changed. The rest stays with the version the draft was opened from, the base. The core puts the two together at every check, trial and publication, so a file nobody changed is the same byte for byte.
 
+An agent may have been published by an earlier release:
+
+- files written in a form that is gone are read in the form of today and mean the same. The next version is published in it;
+- what a later release checks more strictly does not stop the changes. It stands in `problems` and has to be mended before the publication. The current version works on.
+
 ## Start from a wrong answer
 
 The owner can show an answer to the agent that writes agents: "Fix this" under the answer opens the draft with the answer attached. The message carries this part:
@@ -153,4 +158,3 @@ Opening a draft is refused with:
 | 409 `no_files` | the files of the version are not kept: publish it once again |
 | 409 `builder_off` | no agent here changes published agents |
 | 422 `self_target` | the agent would change itself |
-| 422 `invalid` | the package does not load in this core |

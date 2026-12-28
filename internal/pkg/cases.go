@@ -12,6 +12,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing/fstest"
 
 	yaml "go.yaml.in/yaml/v3"
 
@@ -326,9 +327,6 @@ func baseFiles(fsys fs.FS, dir string) ([]draft.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, problems := Load(sub); problems != nil {
-		return nil, problems
-	}
 	files, err := SourceFiles(sub)
 	if err != nil {
 		return nil, err
@@ -336,6 +334,14 @@ func baseFiles(fsys fs.FS, dir string) ([]draft.File, error) {
 	out := make([]draft.File, 0, len(files))
 	for _, f := range files {
 		out = append(out, draft.File{Path: f.Path, Content: string(f.Content), Base: true})
+	}
+	// as a live draft has it: in the form of this core
+	out, whole := draft.Upgrade(out), fstest.MapFS{}
+	for _, f := range out {
+		whole[f.Path] = &fstest.MapFile{Data: []byte(f.Content), Mode: 0o644}
+	}
+	if _, problems := Load(whole); problems != nil {
+		return nil, problems
 	}
 	return out, nil
 }

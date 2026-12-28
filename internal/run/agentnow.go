@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -89,6 +90,19 @@ func (e *Engine) agentNow(ctx context.Context, link *agentLink) (*AgentNow, erro
 	return out, nil
 }
 
+// baseProblems are what this core has against the version a draft stands on: an earlier release published it.
+func (e *Engine) baseProblems(ctx context.Context, objectID string) ([]string, error) {
+	_, w, err := e.draftOf(ctx, objectID)
+	if err != nil || e.pkgs == nil {
+		return nil, err
+	}
+	var pe *PublishError
+	if errors.As(e.pkgs.Check(ctx, w.base, uuid.Nil), &pe) {
+		return pe.Problems, nil
+	}
+	return nil, nil
+}
+
 // draftHolds says why the draft of a published agent cannot be published now: what @publish itself would refuse.
 func (e *Engine) draftHolds(ctx context.Context, objectID string) ([]string, error) {
 	d, err := e.GetAgentDraft(ctx, objectID)
@@ -104,7 +118,14 @@ func (e *Engine) draftHolds(ctx context.Context, objectID string) ([]string, err
 	case len(d.Conflicts) > 0:
 		return []string{"both the draft and version " + d.Base + " changed these files, decide each first: " + strings.Join(d.Conflicts, ", ")}, nil
 	case len(d.Files) == 0 && len(d.Problems) == 0:
-		return []string{"nothing to publish: the draft changes nothing in version " + d.Base + ", which works already"}, nil
+		out := []string{"nothing to publish: the draft changes nothing in version " + d.Base + ", which works already"}
+		// said before the first change, not after it
+		if ps, err := e.baseProblems(ctx, objectID); err != nil || len(ps) == 0 {
+			return out, err
+		} else if len(ps) > 0 {
+			out = append(out, "a new version of this agent, whatever it changes, is published only when this is mended in it too, it was published before it was checked: "+strings.Join(ps, "; "))
+		}
+		return out, nil
 	}
 	return d.Problems, nil
 }

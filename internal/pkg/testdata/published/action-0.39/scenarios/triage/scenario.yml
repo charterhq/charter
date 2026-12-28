@@ -1,0 +1,20 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: triage
+  description: checks a new request and comments on it once
+spec:
+  triggers:
+    - {type: event, source: requests}
+  level: 3
+  tools: [tracker.get_issue]
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  autonomy: act
+  action: tracker.add_comment
+  action_input: comment
+  response: {template: response.md.tmpl}
+  idempotency: {key: [issue_key, triage, input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

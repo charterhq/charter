@@ -293,6 +293,14 @@ function AnswerParts({ run, asked, onConnected, onStarted, onKey }: { run?: Room
           case "indicator":
             return <Thinking run={run} asked={asked} />;
           case "text":
+            // words of a change that was not kept say that it was made: they stand back, the card above says how it is
+            if (part.text && parts.some((p) => p.type === "data" && p.name === "unsaved"))
+              return (
+                <details className="mt-2 text-ui text-muted-foreground">
+                  <summary className="w-fit cursor-pointer hover:text-foreground">{t.unsaved.said}</summary>
+                  <Prose text={part.text} className="mt-1" />
+                </details>
+              );
             return part.text ? <Prose text={part.text} className="[.ws-calls+&]:mt-3" /> : <></>;
           case "group-reasoning":
             return <Thought running={part.status.type === "running"}>{children}</Thought>;

@@ -875,6 +875,7 @@ export const en = {
   unsaved: {
     title: "The change was not saved",
     text: "The draft is as it was before this answer. The agent will see it: ask it to try again.",
+    said: "What the agent wrote before the refusal",
     details: "What went wrong",
   },
   settingsPages: {

@@ -5,6 +5,7 @@
 #   neighbor.sh tests <release>        the tests of the release on the schema of this tree
 #   neighbor.sh together <release>     the core of the release and of this tree on one database
 #   neighbor.sh runners <release>      its runner with this core and its core with this runner; needs docker
+#   neighbor.sh packages               the packages of every release load here, brought to the form of today
 # <release> is a tag, "previous" or "oldest".
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -23,6 +24,17 @@ supported() {
 
 what=${1:?tests, together, runners or supported}
 if [ "$what" = supported ]; then supported; exit; fi
+if [ "$what" = packages ]; then
+  dir=$(mktemp -d)
+  trap 'rm -rf "$dir"' EXIT
+  for tag in $(git tag -l 'v[0-9]*' --merged HEAD --sort=v:refname); do
+    mkdir "$dir/$tag"
+    git ls-tree -r --name-only "$tag" | sed -n 's|/agent\.yml$||p' | grep -v /eval/packages/ | xargs git archive "$tag" | tar -x -C "$dir/$tag"
+  done
+  [ -n "$(ls "$dir")" ] || { echo "no tags of releases" >&2; exit 1; }
+  CHARTER_PUBLISHED=$dir go test -count=1 -run '^TestPublishedPackagesLoad$' ./internal/pkg
+  exit
+fi
 all=$(supported)
 case ${2:?a tag, previous or oldest} in
   previous) tag=$(tail -1 <<<"$all") ;;

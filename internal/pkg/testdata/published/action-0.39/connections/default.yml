@@ -1,0 +1,14 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: default
+  team: support
+  owner: jane.doe
+spec:
+  agent: {name: request-triage, versions: "^0"}
+  scenarios: [triage]
+  channels:
+    shadow: ch-ops-requests
+  triggers:
+    requests: {receiver: raw}
+  status: shadow

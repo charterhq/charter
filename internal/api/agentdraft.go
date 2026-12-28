@@ -27,7 +27,7 @@ func (s *Server) draftErr(w http.ResponseWriter, err error) {
 
 // openDraft: POST /v1/agents/{name}/draft – opens the draft of a published agent for who may change it:
 // 201 with a new one, 200 with the one it has. 409 with why there is none: source_git, no_files,
-// builder_off; 422 when the package does not load in this core.
+// builder_off.
 func (s *Server) openDraft(w http.ResponseWriter, r *http.Request) {
 	name := chi.URLParam(r, "name")
 	owns, err := s.ownsAgent(r, name)
