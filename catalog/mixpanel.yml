@@ -1,0 +1,12 @@
+title: "Mixpanel"
+category: data
+about: {en: "Queries analytics, manages dashboards and cohorts", ru: "Считает аналитику, ведет дашборды и когорты"}
+url: https://mcp.mixpanel.com/mcp
+regions:
+  - {title: "US", url: "https://mcp.mixpanel.com/mcp"}
+  - {title: "EU", url: "https://mcp-eu.mixpanel.com/mcp"}
+  - {title: "India", url: "https://mcp-in.mixpanel.com/mcp"}
+key: page
+note: {en: "An administrator of Mixpanel has to turn MCP on there first.", ru: "Сначала администратор Mixpanel должен включить там MCP."}
+sign_in: {issuer: "https://auth.mixpanel.com", as: self}
+docs: https://docs.mixpanel.com/docs/mcp

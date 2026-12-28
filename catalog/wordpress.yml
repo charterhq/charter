@@ -1,0 +1,7 @@
+title: "WordPress.com"
+category: design
+about: {en: "Reads and manages sites, posts and media", ru: "Читает и ведет сайты, записи и медиа"}
+url: https://public-api.wordpress.com/wpcom/v2/mcp/v1
+key: page
+sign_in: {issuer: "https://public-api.wordpress.com", resource: "https://public-api.wordpress.com/wpcom/v2/mcp/v1", as: self}
+docs: https://wordpress.com/support/mcp/mcp-server/

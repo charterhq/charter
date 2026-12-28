@@ -1,0 +1,8 @@
+title: "Greenhouse"
+category: people
+about: {en: "Finds candidates and jobs, moves applications", ru: "Находит кандидатов и вакансии, двигает отклики"}
+url: https://mcp.greenhouse.io/mcp
+key: page
+note: {en: "An administrator of Greenhouse has to let Charter in there first.", ru: "Сначала администратор Greenhouse должен разрешить там Charter."}
+sign_in: {issuer: "https://auth.greenhouse.io", resource: "https://mcp.greenhouse.io/mcp", as: self}
+docs: https://support.greenhouse.io/hc/en-us/articles/52096319906971

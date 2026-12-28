@@ -1,0 +1,10 @@
+title: "Webflow"
+category: design
+about: {en: "Builds and updates sites, content and designs", ru: "Собирает и меняет сайты, содержимое и дизайн"}
+url: https://mcp.webflow.com/mcp
+regions:
+  - {title: "US", url: "https://mcp.webflow.com/mcp"}
+  - {title: "EU", url: "https://mcp.eu.webflow.com/mcp"}
+key: page
+sign_in: {as: self}
+docs: https://developers.webflow.com/mcp/reference/getting-started

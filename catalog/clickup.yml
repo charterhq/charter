@@ -1,0 +1,7 @@
+title: "ClickUp"
+category: tasks
+about: {en: "Manages tasks, time, comments and chat", ru: "Ведет задачи, время, комментарии и чат"}
+url: https://mcp.clickup.com/mcp
+key: page
+sign_in: {issuer: "https://mcp.clickup.com", resource: "https://mcp.clickup.com/mcp", as: self}
+docs: https://developer.clickup.com/docs/connect-an-ai-assistant-to-clickups-mcp-server

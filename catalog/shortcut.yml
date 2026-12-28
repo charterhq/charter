@@ -1,0 +1,7 @@
+title: "Shortcut"
+category: tasks
+about: {en: "Finds, creates and updates stories, epics and iterations", ru: "Находит, создает и меняет задачи, эпики и итерации"}
+url: https://mcp.shortcut.com/mcp
+key: page
+sign_in: {issuer: "https://api.app.shortcut.com", resource: "https://mcp.shortcut.com/mcp", scopes: [read, write], as: self}
+docs: https://www.shortcut.com/help/integrations/mcp-server.md

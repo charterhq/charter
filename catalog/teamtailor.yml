@@ -1,0 +1,8 @@
+title: "Teamtailor"
+category: people
+about: {en: "Reads and changes jobs and candidates", ru: "Читает и меняет вакансии и кандидатов"}
+url: https://mcp.teamtailor.com/mcp
+key: page
+note: {en: "An administrator of Teamtailor has to turn MCP on there first.", ru: "Сначала администратор Teamtailor должен включить там MCP."}
+sign_in: {issuer: "https://mcp.teamtailor.com", resource: "https://mcp.teamtailor.com/mcp", as: self}
+docs: https://support.teamtailor.com/en/articles/15842409-connect-an-ai-assistant-to-teamtailor-using-mcp

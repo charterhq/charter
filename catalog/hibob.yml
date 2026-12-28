@@ -1,0 +1,8 @@
+title: "HiBob"
+category: people
+about: {en: "Reads and updates data about employees", ru: "Читает и меняет данные сотрудников"}
+url: https://mcp.hibob.com/mcp/public
+key: page
+note: {en: "An administrator of HiBob has to let Charter in there first.", ru: "Сначала администратор HiBob должен разрешить там Charter."}
+sign_in: {issuer: "https://mcp.hibob.com", resource: "https://mcp.hibob.com/mcp/public", as: self}
+docs: https://apidocs.hibob.com/docs/hibob-mcp-connector

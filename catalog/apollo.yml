@@ -1,0 +1,9 @@
+title: "Apollo"
+category: business
+about: {en: "Finds and enriches leads, manages contacts and sequences", ru: "Находит и дополняет лиды, ведет контакты и рассылки"}
+url: https://mcp.apollo.io/mcp
+key: required
+auth: {header: X-Api-Key}
+hint: {en: "A master API key: a key with chosen rights does not work", ru: "Главный API-ключ (master): ключ с выбранными правами не подойдет"}
+sign_in: {issuer: "https://mcp.apollo.io", resource: "https://mcp.apollo.io/mcp", as: self}
+docs: https://docs.apollo.io/docs/apollo-mcp.md

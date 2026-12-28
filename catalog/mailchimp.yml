@@ -1,0 +1,7 @@
+title: "Mailchimp"
+category: marketing
+about: {en: "Reports on campaigns, manages audiences, drafts mailings", ru: "Показывает итоги кампаний, ведет аудитории, готовит рассылки"}
+url: https://mcp.mailchimp.com/mcp
+key: page
+sign_in: {issuer: "https://oauth.mailchimp.com", resource: "https://mcp.mailchimp.com/mcp", as: self}
+docs: https://mailchimp.com/developer/mcp/guides/connect

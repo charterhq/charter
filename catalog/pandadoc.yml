@@ -1,0 +1,10 @@
+title: "PandaDoc"
+category: docs
+about: {en: "Creates, sends and tracks documents for signature", ru: "Готовит документы, отправляет на подпись и следит за ними"}
+url: https://mcp.pandadoc.com/v1/mcp
+regions:
+  - {title: "US", url: "https://mcp.pandadoc.com/v1/mcp"}
+  - {title: "EU", url: "https://mcp.pandadoc.eu/v1/mcp"}
+key: page
+sign_in: {as: self}
+docs: https://developers.pandadoc.com/docs/getting-started-with-mcp

@@ -1,0 +1,11 @@
+title: "Customer.io"
+category: marketing
+about: {en: "Reads and changes people, segments and campaigns", ru: "Читает и меняет людей, сегменты и кампании"}
+url: https://mcp.customer.io/mcp
+regions:
+  - {title: "US", url: "https://mcp.customer.io/mcp"}
+  - {title: "EU", url: "https://mcp-eu.customer.io/mcp"}
+key: page
+note: {en: "An administrator of Customer.io has to turn MCP on there first.", ru: "Сначала администратор Customer.io должен включить там MCP."}
+sign_in: {as: self}
+docs: https://docs.customer.io/ai/mcp/get-started/

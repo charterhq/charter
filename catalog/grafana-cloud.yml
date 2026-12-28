@@ -1,0 +1,8 @@
+title: "Grafana Cloud"
+category: monitoring
+about: {en: "Queries metrics and logs, reads and changes dashboards", ru: "Ищет в метриках и логах, читает и меняет дашборды"}
+url: https://mcp.grafana.com/mcp
+key: page
+note: {en: "It needs Grafana Assistant, and every month you sign in again.", ru: "Нужен Grafana Assistant. Раз в месяц надо войти заново."}
+sign_in: {issuer: "https://mcp.grafana.com/mcp", resource: "https://mcp.grafana.com/mcp", as: self}
+docs: https://grafana.com/docs/grafana-cloud/ai-tools/mcp-servers/cloud-mcp.md

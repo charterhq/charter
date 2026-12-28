@@ -1,0 +1,7 @@
+title: "Attio"
+category: business
+about: {en: "Searches, reads, creates and updates CRM records", ru: "Ищет, читает, создает и меняет записи CRM"}
+url: https://mcp.attio.com/mcp
+key: page
+sign_in: {issuer: "https://app.attio.com", resource: "https://mcp.attio.com/mcp", as: self}
+docs: https://docs.attio.com/mcp/overview

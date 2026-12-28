@@ -1,0 +1,7 @@
+title: "Jotform"
+category: docs
+about: {en: "Manages forms, submissions, documents and workflows", ru: "Ведет формы, ответы, документы и процессы"}
+url: https://mcp.jotform.com/
+key: page
+sign_in: {issuer: "https://oauth2.jotform.com", resource: "https://mcp.jotform.com", as: self}
+docs: https://www.jotform.com/developers/mcp/overview.md

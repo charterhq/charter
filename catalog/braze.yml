@@ -1,0 +1,11 @@
+title: "Braze"
+category: marketing
+about: {en: "Reads and edits campaigns and other content", ru: "Читает и правит кампании и другие материалы"}
+url: https://mcp.braze.com/mcp
+regions:
+  - {title: "US", url: "https://mcp.braze.com/mcp"}
+  - {title: "EU", url: "https://mcp.braze.eu/mcp"}
+key: page
+note: {en: "An administrator of Braze has to let Charter in there first.", ru: "Сначала администратор Braze должен разрешить там Charter."}
+sign_in: {issuer: "https://dashboard.braze.com", as: self}
+docs: https://www.braze.com/docs/user_guide/brazeai/mcp_server/setup/

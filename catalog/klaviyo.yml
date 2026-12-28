@@ -1,0 +1,8 @@
+title: "Klaviyo"
+category: marketing
+about: {en: "Reads and manages campaigns, profiles and lists", ru: "Читает и ведет кампании, профили и списки"}
+url: https://mcp.klaviyo.com/mcp
+key: page
+note: {en: "The first time an administrator of Klaviyo approves the connection there.", ru: "В первый раз подключение одобряет администратор Klaviyo."}
+sign_in: {issuer: "https://mcp.klaviyo.com", resource: "https://mcp.klaviyo.com/mcp", as: self}
+docs: https://developers.klaviyo.com/en/docs/connect_to_the_klaviyo_mcp_server

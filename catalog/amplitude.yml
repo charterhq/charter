@@ -1,0 +1,10 @@
+title: "Amplitude"
+category: data
+about: {en: "Queries analytics, manages charts and dashboards", ru: "Считает аналитику, ведет графики и дашборды"}
+url: https://mcp.amplitude.com/mcp
+regions:
+  - {title: "US", url: "https://mcp.amplitude.com/mcp"}
+  - {title: "EU", url: "https://mcp.eu.amplitude.com/mcp"}
+key: page
+sign_in: {as: self}
+docs: https://amplitude.com/docs/amplitude-ai/amplitude-mcp

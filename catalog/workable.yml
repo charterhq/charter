@@ -1,0 +1,8 @@
+title: "Workable"
+category: people
+about: {en: "Manages jobs, candidates, offers and time off", ru: "Ведет вакансии, кандидатов, офферы и отпуска"}
+url: https://mcp.workable.com/mcp
+key: page
+note: {en: "Workable lets in only addresses it knows: ask its support to add that of Charter.", ru: "Workable пускает только знакомые адреса: попросите их поддержку добавить адрес Charter."}
+sign_in: {issuer: "https://mcp.workable.com", resource: "https://mcp.workable.com/mcp", as: self}
+docs: https://help.workable.com/hc/en-us/articles/39415735712407-Using-the-Workable-MCP-server-to-connect-to-AI-assistant

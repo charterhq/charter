@@ -1,0 +1,7 @@
+title: "Cal.com"
+category: tasks
+about: {en: "Manages bookings, event types and schedules", ru: "Ведет встречи, типы событий и расписания"}
+url: https://mcp.cal.com/mcp
+key: page
+sign_in: {issuer: "https://mcp.cal.com", resource: "https://mcp.cal.com/mcp", as: self}
+docs: https://cal.com/docs/mcp-server.md

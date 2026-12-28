@@ -125,6 +125,10 @@ func Discover(ctx context.Context, h HTTP, system, issuer string) (*Server, erro
 		}
 		at = res.Servers[i]
 	}
+	// the known place of the document is after the name of the host: a slash at the end of that is no path
+	if u, err := url.Parse(at); err == nil && u.Path == "/" {
+		at = strings.TrimSuffix(at, "/")
+	}
 	if c, err = client(h, op, at); err != nil {
 		return nil, err
 	}

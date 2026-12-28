@@ -1,0 +1,7 @@
+title: "Plain"
+category: business
+about: {en: "Manages support threads, customers and labels", ru: "Ведет обращения в поддержку, клиентов и метки"}
+url: https://mcp.plain.com/mcp
+key: page
+sign_in: {issuer: "https://signin.auth.plain.com", resource: "https://mcp.plain.com/mcp", as: self}
+docs: https://www.plain.com/docs/agents/mcp-server

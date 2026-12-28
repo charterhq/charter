@@ -1,0 +1,10 @@
+title: "incident.io"
+category: monitoring
+about: {en: "Manages incidents, alerts, on-call and escalations", ru: "Ведет инциденты, алерты, дежурства и эскалации"}
+url: https://mcp.incident.io/mcp
+key: required
+auth: {header: Authorization, prefix: Bearer}
+hint: {en: "An API key from Settings, API keys", ru: "API-ключ: Settings, API keys"}
+note: {en: "To sign in, an administrator of incident.io first allows the address of Charter in the settings of its MCP server. A key works without that.", ru: "Чтобы войти, администратор incident.io сначала разрешает адрес Charter в настройках их MCP-сервера. По ключу можно и без этого."}
+sign_in: {issuer: "https://mcp.incident.io/mcp", resource: "https://mcp.incident.io/mcp", as: self}
+docs: https://docs.incident.io/ai/remote-mcp.md

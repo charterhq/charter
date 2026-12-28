@@ -1,0 +1,7 @@
+title: "Recharge"
+category: business
+about: {en: "Finds customers and orders, changes subscriptions", ru: "Находит клиентов и заказы, меняет подписки"}
+url: https://mcp.rechargeapps.com/mcp
+key: page
+sign_in: {issuer: "https://recharge-auth.rechargeapps.com", resource: "https://mcp.rechargeapps.com/mcp", as: self}
+docs: https://support.getrecharge.com/hc/en-us/articles/45668908162583-Recharge-Merchant-Admin-MCP

@@ -1,0 +1,7 @@
+title: "Gorgias"
+category: business
+about: {en: "Reads and updates tickets, macros and help articles", ru: "Читает и меняет обращения, макросы и статьи справки"}
+url: https://mcp.gorgias.com/mcp
+key: page
+sign_in: {issuer: "https://mcp.gorgias.com/", resource: "https://mcp.gorgias.com/mcp", as: self}
+docs: https://docs.gorgias.com/en-US/connect-your-ai-assistant-to-gorgias-6310546

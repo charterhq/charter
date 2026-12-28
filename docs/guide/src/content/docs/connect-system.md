@@ -17,6 +17,8 @@ Some services ask for more: Datadog for a region, Plane for a workspace, Close f
 
 n8n, GitLab Self-Managed, Mattermost, YouTrack and Home Assistant have an MCP server inside. Enter the address you open them at in the browser, and Charter adds the path. You can add several of them, each with its own name. If yours is in a private network, Charter asks before it goes there.
 
+Some services want something done on their side first: an administrator there turns MCP on or lets Charter in. The form says so.
+
 The list comes with the release and needs no internet to be shown.
 
 ## Add an MCP server by its address

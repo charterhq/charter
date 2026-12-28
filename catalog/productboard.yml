@@ -1,0 +1,8 @@
+title: "Productboard"
+category: tasks
+about: {en: "Searches, creates and updates features and feedback", ru: "Ищет, создает и меняет идеи и отзывы"}
+url: https://mcp.productboard.com
+key: page
+note: {en: "An administrator of Productboard has to turn MCP on there first.", ru: "Сначала администратор Productboard должен включить там MCP."}
+sign_in: {issuer: "https://mcp.productboard.com", resource: "https://mcp.productboard.com", as: self}
+docs: https://developer.productboard.com/reference/mcp-server

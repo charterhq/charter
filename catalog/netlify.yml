@@ -1,0 +1,7 @@
+title: "Netlify"
+category: infrastructure
+about: {en: "Creates, manages and deploys projects", ru: "Создает, ведет и выкладывает проекты"}
+url: https://mcp.netlify.com/mcp
+key: page
+sign_in: {issuer: "https://mcp.netlify.com/", resource: "https://mcp.netlify.com/mcp", as: self}
+docs: https://docs.netlify.com/welcome/build-with-ai/netlify-mcp-server

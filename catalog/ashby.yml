@@ -1,0 +1,8 @@
+title: "Ashby"
+category: people
+about: {en: "Finds candidates and jobs, adds notes, changes stages", ru: "Находит кандидатов и вакансии, пишет заметки, меняет этапы"}
+url: https://mcp.ashbyhq.com/mcp/v1
+key: page
+note: {en: "An administrator of Ashby has to turn MCP on there first.", ru: "Сначала администратор Ashby должен включить там MCP."}
+sign_in: {issuer: "https://mcp-auth.ashbyhq.com/oidc", resource: "https://mcp.ashbyhq.com/mcp/v1", as: self}
+docs: https://docs.ashbyhq.com/mcp

@@ -137,7 +137,11 @@ func TestDiscoverRefuses(t *testing.T) {
 	if _, err := oauth.Discover(t.Context(), anywhere, s.System(), s.URL); err != nil {
 		t.Fatalf("the known issuer: %v", err)
 	}
-	s.Set(func(k *oauthtest.Knobs) { k.Resource = s.URL })
+	s.Set(func(k *oauthtest.Knobs) { k.Servers, k.Issuer = []string{s.URL + "/"}, s.URL+"/" })
+	if srv, err := oauth.Discover(t.Context(), anywhere, s.System(), ""); err != nil || srv.Issuer != s.URL+"/" {
+		t.Fatalf("an issuer with a slash at the end: %v", err)
+	}
+	s.Set(func(k *oauthtest.Knobs) { k.Servers, k.Issuer, k.Resource = nil, "", s.URL })
 	if srv, err := oauth.Discover(t.Context(), anywhere, s.System(), ""); err != nil || srv.Resource != s.URL {
 		t.Fatalf("the resource is the whole host: %v", err)
 	}

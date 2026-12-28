@@ -267,7 +267,7 @@ function Catalogue({ rows, offered, adds, onAdd }: { rows: Row[]; offered: Entry
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {adding.map((e) => (
               <Tiled key={e.name} name={e.name} title={e.title} about={e.about[lang]} entry onOpen={() => onAdd(e)}>
-                <span className="text-muted-foreground">{e.key === "none" ? u.noKeyNeeded : e.key === "optional" ? t.mcp.keyOptional : u.needsKey}</span>
+                <span className="text-muted-foreground">{e.sign_in?.as === "self" ? t.mcp.signsIn : e.key === "none" ? u.noKeyNeeded : e.key === "optional" ? t.mcp.keyOptional : u.needsKey}</span>
               </Tiled>
             ))}
           </ul>

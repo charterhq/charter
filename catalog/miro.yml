@@ -1,0 +1,8 @@
+title: "Miro"
+category: design
+about: {en: "Reads boards and adds to them", ru: "Читает доски и дополняет их"}
+url: https://mcp.miro.com/
+key: page
+note: {en: "On the Enterprise plan an administrator of Miro turns MCP on first.", ru: "На тарифе Enterprise администратор Miro сначала включает MCP."}
+sign_in: {issuer: "https://mcp.miro.com/", resource: "https://mcp.miro.com/", as: self}
+docs: https://developers.miro.com/docs/connecting-to-miro-mcp

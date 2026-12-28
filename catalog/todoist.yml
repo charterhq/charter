@@ -1,0 +1,7 @@
+title: "Todoist"
+category: tasks
+about: {en: "Reads, creates and completes tasks and projects", ru: "Читает, создает и закрывает задачи и проекты"}
+url: https://ai.todoist.net/mcp
+key: page
+sign_in: {issuer: "https://todoist.com", resource: "https://ai.todoist.net/mcp", as: self}
+docs: https://www.todoist.com/help/todoist/todoist-and-ai/connect-todoist-to-an-ai-assistant-xMSzFfHng

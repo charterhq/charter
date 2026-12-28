@@ -1,0 +1,7 @@
+title: "Vercel"
+category: infrastructure
+about: {en: "Manages projects and deployments, reads logs", ru: "Ведет проекты и выкладки, читает логи"}
+url: https://mcp.vercel.com
+key: page
+sign_in: {issuer: "https://vercel.com", resource: "https://mcp.vercel.com/", as: self}
+docs: https://vercel.com/docs/agent-resources/vercel-mcp

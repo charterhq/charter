@@ -20,7 +20,7 @@ func TestEntries(t *testing.T) {
 	if len(list) == 0 {
 		t.Fatal("no entries")
 	}
-	categories := []string{"tasks", "docs", "code", "chat", "monitoring", "testing", "data", "infrastructure", "search", "business", "automation"}
+	categories := []string{"tasks", "docs", "code", "chat", "monitoring", "testing", "data", "infrastructure", "search", "business", "automation", "marketing", "design", "people"}
 	urls := map[string]string{}
 	for _, e := range list {
 		said := func(what string, w *catalog.Words) {
@@ -37,6 +37,10 @@ func TestEntries(t *testing.T) {
 		case catalog.KeyNone:
 			if e.Auth != nil || e.Hint != nil {
 				t.Errorf("%s: a key it does not take", e.Name)
+			}
+		case catalog.KeyPage:
+			if e.Auth != nil || e.Hint != nil || e.SignIn == nil || e.SignIn.As != catalog.AsSelf {
+				t.Errorf("%s: people get in by the page alone", e.Name)
 			}
 		case catalog.KeyRequired, catalog.KeyOptional:
 			said("hint", e.Hint)
@@ -55,6 +59,9 @@ func TestEntries(t *testing.T) {
 				in.As != catalog.AsSelf && in.As != catalog.AsApp || in.Disconnect != "" && !strings.HasPrefix(in.Disconnect, "https://") || in.EndsAfter < 0 {
 				t.Errorf("%s: sign_in %+v", e.Name, *in)
 			}
+		}
+		if e.Note != nil {
+			said("note", e.Note)
 		}
 		if e.Reads != nil && (len(e.Asks) == 0 || e.Reads.Function == "") {
 			t.Errorf("%s: a call proves what it asks for besides the key", e.Name)

@@ -1,0 +1,7 @@
+title: "Calendly"
+category: tasks
+about: {en: "Lists event types, finds slots, books and cancels meetings", ru: "Находит свободное время, назначает и отменяет встречи"}
+url: https://mcp.calendly.com/
+key: page
+sign_in: {issuer: "https://calendly.com/", resource: "https://mcp.calendly.com/", as: self}
+docs: https://developer.calendly.com/calendly-mcp-server

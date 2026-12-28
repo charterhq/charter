@@ -1,0 +1,7 @@
+title: "Instantly"
+category: marketing
+about: {en: "Manages campaigns, leads, replies and analytics", ru: "Ведет кампании, лиды, ответы и аналитику"}
+url: https://mcp.instantly.ai
+key: page
+sign_in: {issuer: "https://api.instantly.ai", resource: "https://mcp.instantly.ai", as: self}
+docs: https://developer.instantly.ai/mcp/authentication

@@ -1,0 +1,7 @@
+title: "PayPal"
+category: business
+about: {en: "Manages invoices, orders, refunds and subscriptions", ru: "Ведет счета, заказы, возвраты и подписки"}
+url: https://mcp.paypal.com/mcp
+key: page
+sign_in: {issuer: "https://mcp.paypal.com", resource: "https://mcp.paypal.com/mcp", as: self}
+docs: https://developer.paypal.com/ai-tools/mcp-server

@@ -1,0 +1,7 @@
+title: "Granola"
+category: docs
+about: {en: "Searches and reads meeting notes and transcripts", ru: "Ищет и читает заметки и записи встреч"}
+url: https://mcp.granola.ai/mcp
+key: page
+sign_in: {issuer: "https://mcp-auth.granola.ai", resource: "https://mcp.granola.ai/mcp", as: self}
+docs: https://docs.granola.ai/help-center/sharing/integrations/mcp.md

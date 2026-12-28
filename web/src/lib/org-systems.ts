@@ -64,10 +64,13 @@ export type Entry = {
   several?: boolean;
   // a server with several addresses: the first one is url
   regions?: { title: string; url: string }[];
-  key: "required" | "optional" | "none";
+  // page – people sign in, and there is no key to paste
+  key: "required" | "optional" | "none" | "page";
   auth?: { header: string; prefix: string };
   hint?: Words;
   // people sign in on the page of the service; as – self: Charter introduces itself, app: somebody makes an application there
+  // what has to be done at the service first
+  note?: Words;
   sign_in?: Pick<SignInWay, "only"> & { as: "self" | "app" };
   asks?: { header: string; label: Words; hint: Words; options?: { value: string; title: Words }[] }[];
   // a function that tells a good key from a wrong one, when the list does not

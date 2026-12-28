@@ -1,0 +1,7 @@
+title: "Expensify"
+category: business
+about: {en: "Searches and analyzes expenses, changes nothing", ru: "Ищет и разбирает расходы, ничего не меняет"}
+url: https://www.expensify.com/mcp/
+key: page
+sign_in: {issuer: "https://www.expensify.com", resource: "https://www.expensify.com/mcp", as: self}
+docs: https://help.expensify.com/articles/new-expensify/connections/connect-ai-assistants/Use-the-Expensify-MCP-Server-With-AI-Assistants

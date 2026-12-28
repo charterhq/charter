@@ -22,6 +22,7 @@ const (
 	KeyRequired = "required"
 	KeyOptional = "optional" // it lets in without one too, to less
 	KeyNone     = "none"
+	KeyPage     = "page" // people sign in on the page of the service, and nobody knows of a key it takes
 )
 
 // Words are one text in the languages of the interface.
@@ -78,8 +79,8 @@ type SignIn struct {
 	// Scopes are the rights to ask for, empty – those the server names.
 	Scopes []string `yaml:"scopes" json:"-"`
 	As     string   `yaml:"as" json:"as"`
-	// Only: the service takes no key at all.
-	Only bool `yaml:"only" json:"only,omitempty"`
+	// Only: there is no key to paste (KeyPage).
+	Only bool `yaml:"-" json:"only,omitempty"`
 	// EndsAfter is how many days a sign-in lasts however often it is renewed, 0 – nobody says.
 	EndsAfter int `yaml:"ends_after" json:"ends_after,omitempty"`
 	// Disconnect is the page of the service where a person takes the access back.
@@ -104,7 +105,9 @@ type Entry struct {
 	Auth    *Auth    `yaml:"auth" json:"auth,omitempty"`
 	Hint    *Words   `yaml:"hint" json:"hint,omitempty"`
 	SignIn  *SignIn  `yaml:"sign_in" json:"sign_in,omitempty"`
-	Asks    []Ask    `yaml:"asks" json:"asks,omitempty"`
+	// Note is what has to be done at the service before it lets anybody in.
+	Note *Words `yaml:"note" json:"note,omitempty"`
+	Asks []Ask  `yaml:"asks" json:"asks,omitempty"`
 	// Check is a function that reads, needs no arguments and no rights of its own, and refuses a wrong key: for a server
 	// that shows its list to any.
 	Check string `yaml:"check" json:"check,omitempty"`
@@ -161,6 +164,9 @@ func read() ([]Entry, error) {
 		d.KnownFields(true)
 		if err := d.Decode(&e); err != nil {
 			return nil, fmt.Errorf("catalog: %s: %w", f.Name(), err)
+		}
+		if e.SignIn != nil {
+			e.SignIn.Only = e.Key == KeyPage
 		}
 		out = append(out, e)
 	}

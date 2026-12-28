@@ -1,0 +1,8 @@
+title: "Square"
+category: business
+about: {en: "Works with customers, orders and items", ru: "Работает с клиентами, заказами и товарами"}
+url: https://mcp.squareup.com/mcp
+key: page
+note: {en: "Square lets in only addresses it knows: the address of Charter is asked for with a form in its docs.", ru: "Square пускает только знакомые адреса: адрес Charter добавляют через форму в их документации."}
+sign_in: {issuer: "https://mcp.squareup.com", resource: "https://mcp.squareup.com/mcp", as: self}
+docs: https://developer.squareup.com/docs/mcp

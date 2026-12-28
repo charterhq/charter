@@ -1,0 +1,7 @@
+title: "Make"
+category: automation
+about: {en: "Runs and manages scenarios", ru: "Запускает и ведет сценарии"}
+url: https://mcp.make.com
+key: page
+sign_in: {issuer: "https://www.make.com/mcp", resource: "https://mcp.make.com", as: self}
+docs: https://developers.make.com/mcp-server

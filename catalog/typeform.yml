@@ -1,0 +1,10 @@
+title: "Typeform"
+category: docs
+about: {en: "Creates forms, reads answers and analytics", ru: "Создает формы, читает ответы и аналитику"}
+url: https://api.typeform.com/mcp
+regions:
+  - {title: "US", url: "https://api.typeform.com/mcp"}
+  - {title: "EU", url: "https://api.eu.typeform.com/mcp"}
+key: page
+sign_in: {issuer: "https://api.typeform.com", as: self}
+docs: https://www.typeform.com/developers/mcp/core-concepts/
