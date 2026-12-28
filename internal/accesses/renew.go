@@ -221,7 +221,7 @@ func (s *Systems) keepToken(ctx context.Context, h *heldSignIn, lease uuid.UUID,
 		if !tok.Until.IsZero() {
 			expires = &tok.Until
 		}
-		tag, err := tx.Exec(ctx, `UPDATE key_sign_ins SET rev = rev + 1, expires_at = $4, renewed_at = now(), lease = NULL, lease_until = NULL, next_try_at = NULL, fails = 0,
+		tag, err := tx.Exec(ctx, `UPDATE key_sign_ins SET rev = rev + 1, expires_at = $4, renewed_at = now(), lease = NULL, lease_until = NULL, next_try_at = NULL, fails = 0, told_refused_at = NULL,
 			scopes = CASE WHEN cardinality($5::text[]) > 0 THEN $5 ELSE scopes END WHERE key_id = $1 AND values_name = $2 AND lease = $3`, h.key, h.values, lease, expires, append([]string{}, tok.Scopes...))
 		if err != nil || tag.RowsAffected() == 0 {
 			return err

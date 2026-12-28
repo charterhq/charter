@@ -433,3 +433,121 @@ func asUnauthorized(err error, u *driver.Unauthorized) bool {
 	*u = v
 	return ok && v.Unauthorized()
 }
+
+// An agent that works once a month finds its access alive: it is renewed every week though nobody asks for it.
+func TestSignInRenewedIdle(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	key := e.agreed(t, e.person(t, "alice"))
+	look := func(set string) int {
+		t.Helper()
+		e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL, `+set)
+		was := e.at.Calls("/token")
+		var wg sync.WaitGroup
+		for _, c := range []*accesses.Systems{e.anotherCore(), e.anotherCore()} {
+			wg.Go(func() {
+				if err := c.RenewIdle(tenant.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		return e.at.Calls("/token") - was
+	}
+	if n := look(`renewed_at = now() - interval '6 days'`); n != 0 {
+		t.Errorf("used in this week: %d renewals", n)
+	}
+	if n := look(`renewed_at = now() - interval '7 days'`); n != 1 {
+		t.Errorf("idle for a week, two cores: %d renewals", n)
+	}
+	// a server that is down says nothing of the access
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail = 503 })
+	if n := look(`renewed_at = now() - interval '8 days'`); n == 0 || e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key) != "ok" {
+		t.Errorf("down: %d", n)
+	}
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail = 0 })
+	e.exec(t, `UPDATE organizations SET state = 'stopped', state_reason = 'x'`)
+	if n := look(`renewed_at = now() - interval '8 days'`); n != 0 {
+		t.Errorf("an organization that is stopped: %d", n)
+	}
+	e.exec(t, `UPDATE organizations SET state = 'active'`)
+	e.exec(t, `UPDATE system_connections SET functions = '{}'`)
+	if n := look(`renewed_at = now() - interval '8 days'`); n != 0 {
+		t.Errorf("no agent works with it: %d", n)
+	}
+}
+
+// The owner is told once, however many agents and cores there are, and once more after signing in anew.
+func TestSignInTold(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	alice := e.person(t, "alice")
+	key := e.agreed(t, alice)
+	if code, m := e.ask(t, alice, "PUT", "/v1/agents/second/systems/tracker", map[string]any{"key": key, "account": "other"}); code != 200 {
+		t.Fatalf("the second agent: %d %v", code, m)
+	}
+	cores := []*accesses.Systems{e.anotherCore(), e.anotherCore()}
+	look := func() string {
+		t.Helper()
+		was := e.ch.PostCalls()
+		var wg sync.WaitGroup
+		for _, c := range cores {
+			c.Tell = e.s.Engine.TellOwner
+			wg.Go(func() {
+				if err := c.TellSignIns(tenant.Background()); err != nil {
+					t.Error(err)
+				}
+			})
+		}
+		wg.Wait()
+		if e.ch.PostCalls() == was {
+			return ""
+		}
+		if e.ch.PostCalls() > was+1 {
+			t.Errorf("told %d times", e.ch.PostCalls()-was)
+		}
+		m, _ := e.ch.LastPost()
+		return m.Target.Channel + ": " + m.Text
+	}
+	if s := look(); s != "" {
+		t.Fatalf("nothing happened: %s", s)
+	}
+	end := func() {
+		t.Helper()
+		e.settled(t)
+		e.at.EndAll()
+		_ = e.goes("sorter")
+		if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "refused" {
+			t.Fatalf("the key is %s", got)
+		}
+	}
+	// nobody proved their direct messages: the interface alone tells
+	end()
+	if s := look(); s != "" {
+		t.Errorf("to a place nobody proved: %s", s)
+	}
+	again := func() {
+		t.Helper()
+		if code, m := e.ask(t, alice, "PUT", "/v1/me/keys/"+key, map[string]any{"sign_in": e.signed(t, alice), "account": "same"}); code != 200 {
+			t.Fatalf("anew: %d %v", code, m)
+		}
+	}
+	again()
+	e.exec(t, `INSERT INTO connection_places (agent, system, channel, confirmed_by, confirmed_at) VALUES ('sorter', 'stub', 'dm-alice', $1, now())`, e.alice)
+	end()
+	s := look()
+	if !strings.HasPrefix(s, "dm-alice: **second, sorter**: Tracker does not let your agent in any more.") || !strings.Contains(s, "/ui/?view=settings&part=integrations&system=tracker") {
+		t.Errorf("told: %s", s)
+	}
+	if s := look(); s != "" {
+		t.Errorf("again: %s", s)
+	}
+	// the service ends the whole sign-in in a few days
+	again()
+	e.exec(t, `UPDATE key_sign_ins SET ends_at = now() + interval '8 days'`)
+	if s := look(); s != "" {
+		t.Errorf("too early: %s", s)
+	}
+	e.exec(t, `UPDATE key_sign_ins SET ends_at = now() + interval '6 days'`)
+	if s := look(); !strings.Contains(s, "ends soon") || look() != "" {
+		t.Errorf("a few days before: %s", s)
+	}
+}

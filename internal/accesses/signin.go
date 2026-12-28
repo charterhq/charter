@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
@@ -568,20 +569,106 @@ func Brought(as string, q url.Values) (CameBack, error) {
 	return CameBack{As: as, State: q.Get("state"), Code: q.Get("code"), Issuer: q.Get("iss"), Error: q.Get("error")}, nil
 }
 
-// RunSignIns cleans up after sign-ins until ctx ends.
+// RunSignIns looks after sign-ins until ctx ends: it tells their owners what they have to do, renews those nobody uses and
+// cleans up. Every core does it: what is told or renewed by one is seen by the others.
 func (s *Systems) RunSignIns(ctx context.Context, log *slog.Logger) {
-	t := time.NewTicker(10 * time.Minute)
+	t := time.NewTicker(time.Minute)
 	defer t.Stop()
-	for {
+	for n := 0; ; n++ {
+		does := []func(context.Context) error{s.TellSignIns}
+		if n%10 == 0 {
+			does = append(does, s.RenewIdle, s.SweepSignIns)
+		}
+		for _, f := range does {
+			if err := f(ctx); err != nil && ctx.Err() == nil {
+				log.Warn("sign-ins are not looked after for now", "err", err)
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return
 		case <-t.C:
-			if err := s.SweepSignIns(ctx); err != nil && ctx.Err() == nil {
-				log.Warn("the sign-ins that are over stay for now", "err", err)
+		}
+	}
+}
+
+const (
+	// idleBatch is how many sign-ins one look renews: the next one goes on.
+	idleBatch = 50
+	// endsSoon is how long before the end of a sign-in its owner is reminded.
+	endsSoon = 7 * 24 * time.Hour
+)
+
+// RenewIdle renews what nobody asked for in a week: a service forgets a right to renew that lies idle, and an agent that
+// works once a month would find it gone. Each has its own hour of the last half a day, so that they do not go at once.
+func (s *Systems) RenewIdle(ctx context.Context) error {
+	rows, err := s.Pool.Query(tenant.System(ctx, tenant.Work), `SELECT k.id, k.org_id, i.rev FROM key_sign_ins i JOIN system_keys k ON k.id = i.key_id AND k.values_name = i.values_name
+			JOIN organizations o ON o.id = k.org_id
+		WHERE i.renews AND k.state = 'ok' AND o.state = 'active' AND (i.next_try_at IS NULL OR i.next_try_at < now())
+			AND i.renewed_at < now() - interval '156 hours' - make_interval(mins => abs(hashtext(k.id::text) % 720))
+			AND EXISTS (SELECT 1 FROM system_connections c WHERE c.key_id = k.id AND c.agent <> '' AND c.state = 'ok' AND c.functions <> '{}')
+		ORDER BY i.renewed_at LIMIT $1`, idleBatch)
+	if err != nil {
+		return err
+	}
+	type idle struct {
+		Key, Org uuid.UUID
+		Rev      int64
+	}
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[idle])
+	if err != nil {
+		return err
+	}
+	for _, k := range list {
+		// what came of it is written where the key is
+		if _, err := s.Token(tenant.With(ctx, k.Org), k.Key.String(), k.Rev); err != nil && ctx.Err() != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// TellSignIns tells the owners of keys, each thing once: the service lets them in no more, or will not in a few days. It is
+// marked before it is sent: a message that did not go is not sent twice, and the interface shows the same.
+func (s *Systems) TellSignIns(ctx context.Context) error {
+	for _, w := range []struct{ mark, when, words string }{
+		{"told_refused_at", `k.state = 'refused'`, "%s does not let your agent in any more. Sign in again: %s"},
+		{"told_ending_at", `k.state = 'ok' AND i.ends_at > now() AND i.ends_at < now() + make_interval(secs => $1)`, "The sign-in to %s ends soon, and your agent will stop there. Sign in again: %s"},
+	} {
+		args := []any{}
+		if strings.Contains(w.when, "$1") {
+			args = append(args, endsSoon.Seconds())
+		}
+		rows, err := s.Pool.Query(tenant.System(ctx, tenant.Work), `UPDATE key_sign_ins i SET `+w.mark+` = now() FROM system_keys k, organizations o
+			WHERE k.id = i.key_id AND k.values_name = i.values_name AND o.id = i.org_id AND o.state = 'active' AND i.`+w.mark+` IS NULL AND `+w.when+`
+			RETURNING k.org_id, k.system, ARRAY(SELECT c.agent FROM system_connections c WHERE c.key_id = k.id AND c.agent <> '' AND c.state <> 'revoked' ORDER BY c.agent)`, args...)
+		if err != nil {
+			return err
+		}
+		type told struct {
+			Org    uuid.UUID
+			System string
+			Agents []string
+		}
+		list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[told])
+		if err != nil {
+			return err
+		}
+		for _, k := range list {
+			if len(k.Agents) == 0 || s.Tell == nil {
+				continue
+			}
+			title := k.System
+			if y := s.Live().Named(k.Org, k.System); y != nil {
+				title = y.Title
+			}
+			link := strings.TrimSuffix(s.PublicURL, "/") + "/ui/?view=settings&part=integrations&system=" + url.QueryEscape(k.System)
+			if err := s.Tell(tenant.With(ctx, k.Org), k.Agents, fmt.Sprintf(w.words, title, link)); err != nil && s.Log != nil {
+				s.Log.Warn("the owner of a sign-in is not told", "system", k.System, "err", err)
 			}
 		}
 	}
+	return nil
 }
 
 // SweepSignIns removes the sign-ins that are over and the registrations nobody signed in by.

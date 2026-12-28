@@ -587,6 +587,26 @@ func (e *Engine) ownerDirect(ctx context.Context, agent string) (string, error) 
 	return ch, nil
 }
 
+// TellOwner writes to the owner of agents in their direct messages with the bot, by the first of the agents they proved those
+// for. Without one nobody is written to: the interface shows the same.
+func (e *Engine) TellOwner(ctx context.Context, agents []string, text string) error {
+	if len(e.drv.Channels) == 0 {
+		return nil
+	}
+	for _, a := range agents {
+		own, err := e.ownerDirect(ctx, a)
+		if err != nil {
+			return err
+		}
+		if own == "" {
+			continue
+		}
+		_, err = e.post(ctx, driver.Message{Agent: a, Target: driver.Target{Channel: own}, Text: "**" + strings.Join(agents, ", ") + "**: " + text})
+		return err
+	}
+	return nil
+}
+
 // pressedByOwner says whether who pressed a button in the chat is the owner of the agent of a wait: the direct
 // messages of the bot with them are those the owner proved. The account is that of the owner.
 func (e *Engine) pressedByOwner(ctx context.Context, waitID, login string) (uuid.UUID, bool, error) {

@@ -49,6 +49,8 @@ type Systems struct {
 	// PublicURL is where a browser reaches the core: people come back there from the page of a service.
 	PublicURL string
 	Log       *slog.Logger
+	// Tell writes to the owner of the agents in their direct messages, when one of these agents has them; nil – there is no chat.
+	Tell func(ctx context.Context, agents []string, text string) error
 
 	renewing singleflight.Group
 }
