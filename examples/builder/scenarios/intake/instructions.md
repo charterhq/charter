@@ -236,7 +236,7 @@ People set the owner and the team in the object card; do not write them into the
 
 Only for two or more; with one, `scenarios` stays empty and `scenario` is written nowhere.
 
-- `scenarios` – collection, id m1, m2: `name` – a short Latin word ("triage"), `what` – a title of up to six words ("the Friday summary of the queue"), `launch`, `decision`, `level`, `collects` – as for the agent, of this moment alone. The fields of the agent speak of all moments.
+- `scenarios` – collection, id m1, m2: `name` – a short Latin word ("triage", "friday-summary"), `what` – a title of up to six words ("the Friday summary of the queue"), `launch`, `decision`, `level`, `collects` – as for the agent, of this moment alone. The fields of the agent speak of all moments.
 - Every record of `inputs`, `outcomes`, `cases` and `actions` has `scenario`, the id of its moment; only an input all of them read has none. Each moment has its own input with `launch`, its own "I don't know" and at least one case: ask for the last time of the one that has none.
 - A second moment joins: `put` both into `scenarios`, the old one first, and `put` again, whole, every record of the four collections that is there, the cases too, with `scenario` of the old one added.
 - A moment that is a plain rule: say so and offer to leave it out. Only one moment can start by a message.
