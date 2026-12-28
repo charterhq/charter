@@ -470,13 +470,15 @@ func listedText(s *strings.Builder, y CatalogSystem) {
 	if !y.AllTools {
 		return
 	}
-	var reads, changes, named []CatalogFunction
+	var reads, changes, alone, named []CatalogFunction
 	for _, f := range y.Functions {
 		switch {
 		case !f.Listed || !f.Allowed || f.Off != "":
 			continue
 		case f.Effect == integration.EffectRead:
 			reads = append(reads, f)
+		case f.Auto:
+			alone = append(alone, f)
 		default:
 			changes = append(changes, f)
 		}
@@ -484,10 +486,10 @@ func listedText(s *strings.Builder, y CatalogSystem) {
 			named = append(named, f)
 		}
 	}
-	if len(reads)+len(changes) == 0 && slices.ContainsFunc(y.Functions, func(f CatalogFunction) bool { return f.Listed && f.Off != "" }) {
+	if len(reads)+len(changes)+len(alone) == 0 && slices.ContainsFunc(y.Functions, func(f CatalogFunction) bool { return f.Listed && f.Off != "" }) {
 		return // all of them are off, and that is said below
 	}
-	if len(reads)+len(changes) == 0 {
+	if len(reads)+len(changes)+len(alone) == 0 {
 		fmt.Fprintf(s, "\nThe server of %s has more functions; they are listed here after the first person connects it.\n\n", y.Title)
 		return
 	}
@@ -495,7 +497,8 @@ func listedText(s *strings.Builder, y CatalogSystem) {
 	for _, l := range []struct {
 		head string
 		fns  []CatalogFunction
-	}{{"They read", reads}, {"They change; each change waits for a person, always, a deletion too", changes}} {
+	}{{"They read", reads}, {"They change; each change waits for a person, always, a deletion too", changes},
+		{"They change; each waits for a person, or acts on its own when the owner says so in the card, and then only on what the event of the run is about", alone}} {
 		if len(l.fns) == 0 {
 			continue
 		}

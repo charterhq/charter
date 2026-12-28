@@ -300,6 +300,8 @@ type checkContext struct {
 	catalog any
 	// arguments are the steps that give a function other arguments than it takes: they hold a publication.
 	arguments []string
+	// midway are the changes the model would make while it works and may not: they hold nothing.
+	midway []DraftMidway
 }
 
 func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (checkContext, error) {
@@ -328,6 +330,11 @@ func (e *Engine) checkContext(ctx context.Context, tx pgx.Tx, o objectRow) (chec
 	if slices.ContainsFunc(o.Spec.Transitions, func(t TransitionView) bool { return t.Action == ActionPublish && t.From == o.Stage }) {
 		if cc.arguments, err = e.argumentProblems(ctx, tx, o); err != nil {
 			return cc, err
+		}
+		if link == nil {
+			if cc.midway, err = e.heldMidway(ctx, tx, o); err != nil {
+				return cc, err
+			}
 		}
 	}
 	if o.Spec.usesCatalog() {

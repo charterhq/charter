@@ -172,6 +172,18 @@ func TestCatalogListed(t *testing.T) {
 	if strings.Contains(got, "`q`") || strings.Contains(got, "whatever the person") {
 		t.Errorf("more than asked for:\n%s", got)
 	}
+	// an administrator let one of a system added in the interface go by itself: the builder asks the person otherwise
+	if _, err := pool.Exec(ctx, `INSERT INTO org_systems (name, spec, proof, tools, known, by_itself) VALUES ('ops', '{"name":"ops","title":"Ops","url":"http://ops","any_org":true,"any_tool":true,"functions":{}}', 'list',
+		'[{"name":"restart","title":"restart","digest":"d"},{"name":"wipe","title":"wipe","digest":"d"},{"name":"grown","title":"grown","digest":"new"}]', '{restart,wipe,grown}',
+		'{"restart":{"target":"service","digest":"d"},"grown":{"target":"service","digest":"old"}}')`); err != nil {
+		t.Fatal(err)
+	}
+	got = text(`{}`)
+	for _, want := range []string{"a deletion too:\n\n- `grown` \n- `wipe` \n", "acts on its own when the owner says so in the card, and then only on what the event of the run is about:\n\n- `restart` \n"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("no %q:\n%s", want, got)
+		}
+	}
 	if _, err := pool.Exec(ctx, `UPDATE system_tools SET url = 'http://another/mcp'`); err != nil {
 		t.Fatal(err)
 	}

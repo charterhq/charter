@@ -295,6 +295,9 @@ func (e *Engine) nextStage(ctx context.Context, o objectRow) (*NextStage, error)
 		return nil, err
 	}
 	out := &NextStage{To: tr.To, Label: tr.Label, Problems: transitionProblems(o, tr, cc), Notes: transitionNotes(o, tr, cc)}
+	for _, m := range cc.midway {
+		out.Notes = append(out.Notes, midwayNote(m))
+	}
 	if tr.Requires == "complete" {
 		for _, m := range object.Missing(o.Fields, o.State) {
 			out.Problems = append(out.Problems, "not filled: "+m)
@@ -588,7 +591,7 @@ func (e *Engine) GetObject(ctx context.Context, id string) (ObjectView, error) {
 			v.Transitions[i].Notes = transitionNotes(o, t, cc)
 			v.Transitions[i].Questions = shownQuestions(e.questionsOf(o, t, cc))
 			if t.Action == ActionPublish {
-				v.Transitions[i].Arguments = cc.arguments
+				v.Transitions[i].Arguments, v.Transitions[i].Midway = cc.arguments, cc.midway
 			}
 		}
 		if t.Prepare != nil {

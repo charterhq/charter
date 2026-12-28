@@ -26,7 +26,7 @@ export function Move({ d }: { d: Draft }) {
   return (
     // a disabled button gets no hover, so the hint sits on a wrapper
     <span title={why ?? tr.hint} className="shrink-0">
-      <Button size="sm" variant={preparing || stepNow(d).kind === "move" ? "primary" : "secondary"} disabled={!!why || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
+      <Button size="sm" variant={preparing || (stepNow(d).kind === "move" && !tr.midway?.some((m) => m.held === "agreement")) ? "primary" : "secondary"} disabled={!!why || preparing} loading={preparing} onClick={() => void startTransition(tr.to)}>
         {preparing ? t.canvas.confirmPreparing : tr.label || t.canvas.move}
       </Button>
     </span>

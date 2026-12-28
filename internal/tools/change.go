@@ -79,7 +79,7 @@ func (g *Guard) ActionNeed(ctx context.Context, s driver.ToolScope, tool string,
 		}
 	}
 	switch {
-	case a.Mode != integration.ModeAuto || !sys.AutoAllowed(fn):
+	case a.Mode != integration.ModeAuto || !sys.AutoAllowedAs(fn, a.Digest):
 		n.Change.Mode, n.Person, n.Reason = integration.ModeApproval, true, NeedMode
 	case f.Recipient != nil:
 		if a.Recipient == nil {
@@ -228,7 +228,7 @@ func (g *Guard) LoopChanges(ctx context.Context, s driver.ToolScope, trial bool)
 		f, _ := sys.For(fn, &a)
 		switch {
 		case trial:
-		case a.Mode != integration.ModeAuto || !sys.AutoAllowed(fn), f.Recipient != nil && a.Recipient == nil:
+		case a.Mode != integration.ModeAuto || !sys.AutoAllowedAs(fn, a.Digest), f.Recipient != nil && a.Recipient == nil:
 			note("the owner of the agent wants to see every such change first: it is not made here")
 			continue
 		case f.Recipient == nil && (s.Target == "" || s.TargetSource == "" || !slices.Contains(a.Origins, s.TargetSource)):

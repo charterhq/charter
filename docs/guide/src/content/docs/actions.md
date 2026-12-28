@@ -96,7 +96,7 @@ Nobody is asked in the middle of the work, so only a change that needs no questi
 - it goes with the key of the owner, and the owner allowed it "By itself";
 - it changes what the event of the run is about. The model cannot restart another service, whatever a text it has read tells it.
 
-Any other is not offered to the model, and the model is told why. In shadow and in a trial nothing is changed either.
+Any other is not offered to the model, and the model is told why. A new agent with such a change is ready to be published, and its card says what is left to allow. In shadow and in a trial nothing is changed either.
 
 | What happened | What follows |
 |---|---|

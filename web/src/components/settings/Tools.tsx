@@ -3,6 +3,7 @@ import { Lock } from "lucide-react";
 import { Badge } from "../arc/badge/badge";
 import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
+import { Select } from "../arc/select/select";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Switch } from "../arc/switch/switch";
 import { useToastStack } from "../arc/toast-stack/toast-stack";
@@ -11,6 +12,7 @@ import { FunctionName } from "../agents/Systems";
 import { SearchField } from "./SearchField";
 import { useT } from "@/i18n";
 import type { CatalogSystem } from "@/lib/api";
+import { editSystem } from "@/lib/org-systems";
 import { functionsOf, switchFunctions, type FunctionItem, type Scope } from "@/lib/switches";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
@@ -35,6 +37,7 @@ export function Tools({ system, version, alone }: { system: CatalogSystem; versi
   const [error, setError] = useState<string>();
   const [busy, setBusy] = useState(false);
   const [asked, setAsked] = useState<FunctionItem[]>();
+  const [letting, setLetting] = useState<FunctionItem>();
   const [word, setWord] = useState("");
   // each question to the core has its number: an answer asked for before a change does not undo it on the screen
   const last = useRef<Record<Scope, number>>({ own: 0, org: 0 });
@@ -137,9 +140,11 @@ export function Tools({ system, version, alone }: { system: CatalogSystem; versi
           loaded={!!items}
           disabled={busy}
           onFlip={flip}
+          onByItself={admin && person ? setLetting : undefined}
         />
       ))}
       {!found.length && <p className="mt-4 text-ui text-muted-foreground">{t.systems.noneFound}</p>}
+      <ByItselfDialog system={system.name} f={letting} onClose={() => setLetting(undefined)} onDone={() => (setLetting(undefined), load(scope))} />
       <OffDialog scope={scope} items={asked} busy={busy} error={error} onClose={() => setAsked(undefined)} onOff={() => asked && void send(asked, false)} />
     </section>
   );
@@ -151,7 +156,7 @@ const Unknown = () => <span aria-hidden className="block h-6 w-[42px] shrink-0 r
 // movable is what this side may switch: the installation is above both, an administrator above a person.
 const movable = (f: FunctionItem, scope: Scope) => f.off !== "installation" && (scope === "org" || f.off !== "organization");
 
-function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; alone: boolean; note?: string; loaded: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void }) {
+function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; whole: boolean; alone: boolean; note?: string; loaded: boolean; disabled: boolean; onFlip: (fns: FunctionItem[], on: boolean) => void; onByItself?: (f: FunctionItem) => void }) {
   const { title, items, scope } = props;
   const u = useT().keys;
   const [all, setAll] = useState(false);
@@ -187,6 +192,14 @@ function ToolList(props: { title: string; items: FunctionItem[]; scope: Scope; w
               )}
               {f.words && <span className="block text-small text-muted-foreground">{f.words}</span>}
               <Under f={f} scope={scope} alone={props.alone} />
+              {props.onByItself && f.by_itself && (f.by_itself.args.length > 0 || f.by_itself.stale) && !f.gone && (
+                <span className="block text-small text-muted-foreground">
+                  {f.by_itself.target ? u.byItself(f.by_itself.target) : f.by_itself.stale ? u.byItselfStale : u.byItselfNever}{" "}
+                  <button type="button" onClick={() => props.onByItself!(f)} className="underline underline-offset-2 hover:text-foreground">
+                    {f.by_itself.target ? u.byItselfChange : u.byItselfLet}
+                  </button>
+                </span>
+              )}
             </span>
             {!props.loaded ? (
               <Unknown />
@@ -224,6 +237,63 @@ function Under({ f, scope, alone }: { f: FunctionItem; scope: Scope; alone: bool
   if (why) return <span className="block text-small text-muted-foreground">{why}</span>;
   if (!f.agents.length) return null;
   return <span className="block text-small text-muted-foreground">{u.allowedTo(f.agents.map((a) => nameOf(a, u)).join(", "))}</span>;
+}
+
+// ByItselfDialog is where an administrator says that a change of a system added here is easily put back, and what names the
+// thing it changes: only then may owners let their agents make it without a question.
+function ByItselfDialog({ system, f, onClose, onDone }: { system: string; f?: FunctionItem; onClose: () => void; onDone: () => void }) {
+  const t = useT();
+  const u = t.keys;
+  const say = useSay();
+  const args = f?.by_itself?.args ?? [];
+  const [picked, setPicked] = useState<string>();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string>();
+  useEffect(() => {
+    setPicked(f?.by_itself?.target ?? (args.length === 1 ? args[0] : undefined));
+    setError(undefined);
+  }, [f]); // eslint-disable-line react-hooks/exhaustive-deps
+  const save = async (target: string) => {
+    setBusy(true);
+    setError(undefined);
+    try {
+      await editSystem(system, { by_itself: { [f!.name]: target } });
+      onDone();
+    } catch (e) {
+      setError(say(e));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Dialog open={!!f} onOpenChange={(o) => !o && onClose()}>
+      <DialogContent title={f ? u.byItselfTitle(f.title) : ""} description={u.byItselfText}>
+        {f && (
+          <div className="space-y-4">
+            {args.length > 0 ? (
+              <div className="space-y-1.5">
+                <Select label={u.byItselfArg} placeholder={u.byItselfPick} value={picked ?? ""} onValueChange={setPicked} options={args.map((a) => ({ value: a, label: a }))} />
+                <p className="text-small text-muted-foreground">{u.byItselfHint}</p>
+              </div>
+            ) : (
+              <p className="text-ui text-muted-foreground">{u.byItselfNone}</p>
+            )}
+            <Failed text={error} />
+            <div className="flex flex-wrap justify-end gap-2 pt-1">
+              {(f.by_itself?.target || f.by_itself?.stale) && (
+                <Button type="button" variant="ghost" disabled={busy} onClick={() => void save("")}>
+                  {u.byItselfOff}
+                </Button>
+              )}
+              <Button disabled={busy || !picked} loading={busy} onClick={() => void save(picked!)}>
+                {u.byItselfSave}
+              </Button>
+            </div>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
 }
 
 // OffDialog says who loses the functions before they go off.

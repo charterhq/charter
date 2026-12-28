@@ -185,7 +185,7 @@ export type Member = { person: string; role: "owner" | "member" };
 // A move to the next stage a person starts; people in approvers confirm its parameters.
 // label is the button that starts it, hint what happens once it is confirmed – both from the package.
 // problems: what keeps it from starting now, by the package's checks.
-export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; on?: "message"; label?: string; hint?: string; problems?: string[]; arguments?: string[]; prepare?: PrepareSpec; notes?: string[]; questions?: Question[] };
+export type Transition = { from: string; to: string; requires?: string; approvers: string[]; action: string; on?: "message"; label?: string; hint?: string; problems?: string[]; arguments?: string[]; midway?: DraftMidway[]; prepare?: PrepareSpec; notes?: string[]; questions?: Question[] };
 // arguments of a transition: those of its problems that a preparation mends, for a connected system takes other arguments.
 // What only a person can answer before a preparation goes on; it is open while it has no answer. own: one's own words are taken
 // beside the options. about: the field of the state the answer makes more exact.

@@ -47,7 +47,9 @@ access:
 
 A change is always one of the [actions](/actions/) of a scenario, and the model cannot call it as a tool. By default the owner is asked every time and sees what exactly will change. Only the owner of the agent answers, in Charter. If they proved their direct messages with the bot (the shadow channel "to me"), the question also comes there, with buttons.
 
-The owner can let a change go without asking when the system has `auto: true` and the function is one of these:
+In a system an administrator added in the interface, the administrator says it first: **Settings → Integrations**, the system, the function, **Let it go without one**. They choose the argument that names what is changed. Only an argument that is always given and holds one value fits. The word is about the function as the server showed it then: when its arguments change, every change is asked about again.
+
+In a system of the integrations file the owner can let a change go without asking when the system has `auto: true` and the function is one of these:
 
 - it has `undo: true` and a `target`. The agent then changes only what the event of the run is about: `target` equals the `object_key` the webhook took from the body;
 - it has a `recipient`. The agent then writes only to the one the owner named.

@@ -60,7 +60,16 @@ type OrgSystem struct {
 	AddedBy string
 	// SignIn is how people sign in there, nil – nobody found out: they enter a key, or the catalogue knows.
 	SignIn *SignIn
-	known  map[string]bool
+	// ByItself are the changes an administrator lets agents make without a question, by function.
+	ByItself map[string]ByItself
+	known    map[string]bool
+}
+
+// ByItself is the word of an administrator that a change is easily put back, and which argument names what is changed. It
+// is about the function as it was shown then: once the server shows other arguments, it says nothing.
+type ByItself struct {
+	Target string `json:"target"`
+	Digest string `json:"digest"`
 }
 
 // OfOrg says whether an administrator added the system for the organization.
@@ -90,7 +99,7 @@ func (s *Snapshot) AddOrgSystem(y *System) {
 }
 
 const orgSystemColumns = `o.id, o.org_id, o.name, o.spec, o.rev, o.keys, o.keys_at IS NOT NULL, o.proof, o.private_at IS NOT NULL,
-	coalesce((SELECT a.username FROM accounts a WHERE a.id = o.added_by), ''), o.tools, coalesce(o.known, '{}'), o.sign_in`
+	coalesce((SELECT a.username FROM accounts a WHERE a.id = o.added_by), ''), o.tools, coalesce(o.known, '{}'), o.sign_in, o.by_itself`
 
 func scanOrgSystem(row pgx.Row) (*System, error) {
 	var y System
@@ -99,7 +108,7 @@ func scanOrgSystem(row pgx.Row) (*System, error) {
 	var spec []byte
 	var tools []listedTool
 	var known []string
-	if err := row.Scan(&o.ID, &o.Org, &name, &spec, &o.Rev, &o.Keys, &o.Asked, &o.Proof, &o.Private, &o.AddedBy, &tools, &known, &o.SignIn); err != nil {
+	if err := row.Scan(&o.ID, &o.Org, &name, &spec, &o.Rev, &o.Keys, &o.Asked, &o.Proof, &o.Private, &o.AddedBy, &tools, &known, &o.SignIn, &o.ByItself); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(spec, &y); err != nil {
@@ -108,7 +117,7 @@ func scanOrgSystem(row pgx.Row) (*System, error) {
 	o.known = setOf(known)
 	// what the row and not the spec says: whoever wrote the spec gives no right by it
 	y.Name, y.Owner, y.Added = name, OwnerOrg, &o
-	y.AnyOrg, y.Orgs, y.Auto, y.OwnAddress, y.IsolatedKeys = true, nil, false, false, o.Keys == KeysEach || y.Keyless()
+	y.AnyOrg, y.Orgs, y.Auto, y.OwnAddress, y.IsolatedKeys = true, nil, len(o.ByItself) > 0, false, o.Keys == KeysEach || y.Keyless()
 	return y.withListed(tools), nil
 }
 
@@ -304,6 +313,62 @@ func ChangeOrgSystem(ctx context.Context, tx pgx.Tx, s *System, asked bool, by u
 	_, err := tx.Exec(ctx, `UPDATE org_systems SET spec = $2, keys = $3, keys_by = CASE WHEN $4 THEN $5::uuid ELSE keys_by END, keys_at = CASE WHEN $4 THEN now() ELSE keys_at END,
 		rev = rev + 1, updated_at = now() WHERE id = $1`, s.Added.ID, []byte(systemJSON(bare)), s.Added.Keys, asked, by)
 	return err
+}
+
+// TargetArgs are the arguments of a listed function of the system that may name what is changed: one value, always given.
+func TargetArgs(schema json.RawMessage) []string {
+	var s struct {
+		Properties map[string]struct {
+			Type any `json:"type"`
+		} `json:"properties"`
+		Required []string `json:"required"`
+	}
+	out := []string{}
+	if json.Unmarshal(schema, &s) != nil {
+		return out
+	}
+	for _, n := range slices.Sorted(maps.Keys(s.Properties)) {
+		if t := s.Properties[n].Type; (t == "string" || t == "integer") && slices.Contains(s.Required, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// OrgSchemas are the arguments of the functions of a system an organization added, as its server showed them last.
+func OrgSchemas(ctx context.Context, q querier, id uuid.UUID) (map[string]json.RawMessage, error) {
+	var out map[string]json.RawMessage
+	err := q.QueryRow(ctx, `SELECT schemas FROM org_systems WHERE id = $1`, id).Scan(&out)
+	return out, err
+}
+
+// LetByItself writes that agents may make a change without a question, or takes it back when target is "". The row is held
+// by SystemNow. why says what is wrong with the request, "" – nothing.
+func LetByItself(ctx context.Context, tx pgx.Tx, s *System, function, target string) (why string, err error) {
+	marks := maps.Clone(s.Added.ByItself)
+	if marks == nil {
+		marks = map[string]ByItself{}
+	}
+	if target == "" {
+		delete(marks, function)
+	} else {
+		f, ok := s.Functions[function]
+		if !ok || f.Effect != EffectChange || f.ListedDigest == "" {
+			return "the server shows no change " + function, nil
+		}
+		schemas, err := OrgSchemas(ctx, tx, s.Added.ID)
+		if err != nil {
+			return "", err
+		}
+		if !slices.Contains(TargetArgs(schemas[function]), target) {
+			return target + " does not always name one thing " + function + " changes", nil
+		}
+		marks[function] = ByItself{Target: target, Digest: f.ListedDigest}
+	}
+	b, _ := json.Marshal(marks)
+	_, err = tx.Exec(ctx, `UPDATE org_systems SET by_itself = $2, updated_at = now() WHERE id = $1`, s.Added.ID, b)
+	s.Added.ByItself = marks
+	return "", err
 }
 
 // CheckWords says what is wrong with the words of a system, "" – nothing.

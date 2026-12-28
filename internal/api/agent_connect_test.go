@@ -600,3 +600,55 @@ func TestAgreedInUnchangedDraft(t *testing.T) {
 	say(of, "auto")
 	check("by itself, in a draft with a change", "ok:approval", "ok:auto", "")
 }
+
+// A new agent whose model is to change something while it works is not told to be ready without a word: allowed with a
+// question, the change is never made. It holds nothing.
+func TestMidwayAllowedWithAQuestion(t *testing.T) {
+	e, id := connectEnv(t, func(p, c string) string {
+		switch p {
+		case "scenarios/classify/scenario.yml":
+			return strings.Replace(c, "  autonomy: advise\n", "  autonomy: act\n  changes: [{function: tracker.assign_issue, max: 1}]\n", 1)
+		case "agent.yml":
+			return strings.Replace(c, "  tools: []\n", "  tools: [{ref: tracker, functions: [assign_issue]}]\n", 1)
+		}
+		return c
+	})
+	// the draft of an agent nobody published yet: its files are all its own
+	ctx := tenant.Background()
+	if _, err := e.pool.Exec(ctx, `UPDATE objects SET state = jsonb_build_object('package', (SELECT jsonb_agg(jsonb_build_object('id', f.path, 'path', f.path, 'content', convert_from(f.content, 'UTF8')))
+		FROM agent_version_files f JOIN agent_versions v ON v.id = f.version_id WHERE v.agent = 'ticket-triage')) WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `DELETE FROM agent_drafts WHERE object_id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	held := func() (midway []run.DraftMidway, problems []string) {
+		t.Helper()
+		o, err := e.s.Engine.GetObject(ctx, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return o.Transitions[0].Midway, o.Transitions[0].Problems
+	}
+	if m, _ := held(); len(m) != 0 {
+		t.Fatalf("nobody has said anything yet: %+v", m)
+	}
+	at := "builder/systems/tracker"
+	code, v, raw := e.do(t, "PUT", at+"?object="+id, "alice", key(annaKey))
+	if code != 200 {
+		t.Fatalf("enter: %d %s", code, raw)
+	}
+	if code, _, raw := e.do(t, "POST", at+"/consent?object="+id, "alice", map[string]any{"digest": v.Digest, "functions": map[string]any{"assign_issue": map[string]any{"mode": "approval"}}}); code != 200 {
+		t.Fatalf("agree: %d %s", code, raw)
+	}
+	m, ps := held()
+	if len(m) != 1 || m[0].Function != "tracker.assign_issue" || m[0].Title != "Assign an issue" || m[0].Held != run.HeldAgreement || len(ps) != 0 {
+		t.Errorf("allowed with a question: %+v, problems %q", m, ps)
+	}
+	if _, err := e.pool.Exec(ctx, `UPDATE system_connections SET functions = jsonb_set(functions, '{assign_issue,mode}', '"auto"'), draft = NULL`); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := held(); len(m) != 0 {
+		t.Errorf("allowed by itself: %+v", m)
+	}
+}

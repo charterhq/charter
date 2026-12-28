@@ -38,9 +38,20 @@ type FunctionItem struct {
 	// Gone: the server does not show it now, and somebody agreed to it or chose it before.
 	Gone bool `json:"gone,omitempty"`
 	// Links: people read links by it, so an administrator who closes it closes them too.
-	Links  bool           `json:"links,omitempty"`
-	Agents []FunctionUser `json:"agents"`
-	Waits  int            `json:"waits"`
+	Links bool `json:"links,omitempty"`
+	// ByItself says of a change of a system an administrator added whether agents may make it without a question.
+	ByItself *ByItself      `json:"by_itself,omitempty"`
+	Agents   []FunctionUser `json:"agents"`
+	Waits    int            `json:"waits"`
+}
+
+// ByItself is the word of an administrator about a change: Target is the argument that names what is changed, "" – every
+// change is asked about; Args are those that may name it. Stale: the word was given, and the server shows other arguments
+// since.
+type ByItself struct {
+	Target string   `json:"target,omitempty"`
+	Args   []string `json:"args"`
+	Stale  bool     `json:"stale,omitempty"`
 }
 
 // FunctionUser is an agent somebody agreed to the function for, or a draft: Object, and its title for its owner alone.
@@ -67,6 +78,24 @@ func (s *Systems) Functions(ctx context.Context, person uuid.UUID, system string
 	items := map[string]*FunctionItem{}
 	for n, f := range y.Functions {
 		items[n] = &FunctionItem{Name: n, Title: f.Title, Words: f.Words, Effect: f.Effect, Listed: f.Listed}
+	}
+	if y.OfOrg() {
+		schemas, err := integration.OrgSchemas(ctx, s.Pool, y.Added.ID)
+		if err != nil {
+			return nil, err
+		}
+		for n, f := range y.Functions {
+			if f.Effect != integration.EffectChange || !f.Listed {
+				continue
+			}
+			b := &ByItself{Args: integration.TargetArgs(schemas[n])}
+			if len(f.Target) > 0 {
+				b.Target = f.Target[0]
+			}
+			_, given := y.Added.ByItself[n]
+			b.Stale = given && b.Target == ""
+			items[n].ByItself = b
+		}
 	}
 	gone := func(name, effect string) *FunctionItem {
 		it := items[name]

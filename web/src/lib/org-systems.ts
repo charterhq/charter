@@ -91,7 +91,7 @@ export const checkNewSystem = (s: NewSystem) => api<Checked>("POST", "/organizat
 export const beginNewSignIn = (s: NewSystem) => api<Begun>("POST", `/organization/systems/sign-in?return_to=${encodeURIComponent(returnTo())}`, s);
 export const addSystem = (s: NewSystem & { digest: string; keys?: Whose; key_name?: string }) => api<AddedSystem>("POST", "/organization/systems", s);
 export const addedSystem = (name: string) => api<AddedSystem>("GET", at(name));
-export const editSystem = (name: string, to: Partial<Pick<AddedSystem, "title" | "about" | "category" | "keys">>) => api<AddedSystem>("PATCH", at(name), to);
+export const editSystem = (name: string, to: Partial<Pick<AddedSystem, "title" | "about" | "category" | "keys">> & { by_itself?: Record<string, string> }) => api<AddedSystem>("PATCH", at(name), to);
 export const removeSystem = (name: string) => api<void>("DELETE", at(name));
 export const orgPeople = () => api<Partial<OrgPeople>>("GET", "/organization").then((r): OrgPeople => ({ administrators: r.administrators ?? [], alone: !!r.alone }));
 

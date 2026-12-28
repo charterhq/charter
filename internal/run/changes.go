@@ -324,7 +324,7 @@ func (e *Engine) beforeSend(ctx context.Context, r runRow, d draftRow, ch integr
 			return changed("the owner agreed to something else")
 		case a.Recipient != nil && a.Recipient.Value != ch.Recipient:
 			return changed("the owner named someone else to write to")
-		case !approved && (a.Mode != integration.ModeAuto || !y.AutoAllowed(ch.Function)),
+		case !approved && (a.Mode != integration.ModeAuto || !y.AutoAllowedAs(ch.Function, a.Digest)),
 			!approved && ch.Recipient == "" && !slices.Contains(a.Origins, ch.Origin),
 			!approved && ch.Recipient != "" && a.Recipient == nil:
 			return changed("a person has to look at it first")

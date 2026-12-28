@@ -148,7 +148,7 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 	if err != nil {
 		return out, err
 	}
-	held := e.heldSteps(ctx, o.ID, agent, same, files)
+	held := e.heldSteps(ctx, e.pool, o.ID, agent, same, files)
 	texts := map[string]string{}
 	for _, f := range files {
 		texts[f.Path] = f.Content
@@ -164,18 +164,8 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 			continue
 		}
 		s := DraftScenario{Name: name, Steps: []DraftStep{}}
-		for _, c := range midway {
-			m := DraftMidway{Function: c.Function, Title: c.Function, Max: c.Max}
-			if m.Held, err = held(draft.Step{Function: c.Function}); err != nil {
-				return out, err
-			}
-			ref, fn, _ := strings.Cut(c.Function, ".")
-			if open, err := e.Systems(ctx); err != nil {
-				return out, err
-			} else if i := slices.IndexFunc(open, func(y *integration.System) bool { return y.Name == ref }); i >= 0 && open[i].Functions[fn].Title != "" {
-				m.Title = open[i].Functions[fn].Title
-			}
-			s.Midway = append(s.Midway, m)
+		if s.Midway, err = e.midwayOf(ctx, midway, held); err != nil {
+			return out, err
 		}
 		for _, st := range steps {
 			d := DraftStep{ID: st.ID, Title: st.Title, Function: st.Function, Asks: st.Ask, Important: st.Important, Needs: append([]string{}, st.After...)}
@@ -211,9 +201,63 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 	return out, nil
 }
 
+// midwayOf are the changes a model makes while it works, with why each is not made.
+func (e *Engine) midwayOf(ctx context.Context, changes []draft.Midway, held func(draft.Step) (string, error)) ([]DraftMidway, error) {
+	if len(changes) == 0 {
+		return nil, nil
+	}
+	open, err := e.Systems(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var out []DraftMidway
+	for _, c := range changes {
+		m := DraftMidway{Function: c.Function, Title: c.Function, Max: c.Max}
+		if m.Held, err = held(draft.Step{Function: c.Function}); err != nil {
+			return nil, err
+		}
+		ref, fn, _ := strings.Cut(c.Function, ".")
+		if i := slices.IndexFunc(open, func(y *integration.System) bool { return y.Name == ref }); i >= 0 && open[i].Functions[fn].Title != "" {
+			m.Title = open[i].Functions[fn].Title
+		}
+		out = append(out, m)
+	}
+	return out, nil
+}
+
+// midwayNote tells the builder why the agent would not make such a change, and what helps.
+func midwayNote(m DraftMidway) string {
+	if m.Held == HeldAgreement {
+		return m.Function + " is not made: the owner allowed it with a question, and nobody is asked in the middle of the work. It is made once they choose \"By itself\" in the card of the system"
+	}
+	return m.Function + " is not made: here a person always agrees to it first, and nobody is asked in the middle of the work. It can only be a step after the answer, with a question"
+}
+
+// heldMidway are the changes of a new agent nobody will be asked about and that are not let go without: published so, it
+// does its work without them.
+func (e *Engine) heldMidway(ctx context.Context, q Querier, o objectRow) ([]DraftMidway, error) {
+	files, err := draft.Merge(nil, changesOf(o))
+	if err != nil {
+		return nil, nil // the check of the package says it
+	}
+	var changes []draft.Midway
+	for _, f := range files {
+		if _, ok := draft.ScenarioOf(f.Path); !ok {
+			continue
+		}
+		for _, c := range draft.MidwayChanges(f.Content) {
+			if !slices.ContainsFunc(changes, func(x draft.Midway) bool { return x.Function == c.Function }) {
+				changes = append(changes, c)
+			}
+		}
+	}
+	all, err := e.midwayOf(ctx, changes, e.heldSteps(ctx, q, o.ID, "", false, files))
+	return slices.DeleteFunc(all, func(m DraftMidway) bool { return m.Held == "" }), err
+}
+
 // heldSteps says of a function why it asks whatever the package says. What is agreed is read as the card of the system
 // reads it: what was agreed for the draft, unless it is the same as the version that works, else for the agent.
-func (e *Engine) heldSteps(ctx context.Context, object uuid.UUID, agent string, same bool, files []PublishFile) func(s draft.Step) (string, error) {
+func (e *Engine) heldSteps(ctx context.Context, q Querier, object uuid.UUID, agent string, same bool, files []PublishFile) func(s draft.Step) (string, error) {
 	var open []*integration.System
 	var read bool
 	return func(s draft.Step) (string, error) {
@@ -239,7 +283,7 @@ func (e *Engine) heldSteps(ctx context.Context, object uuid.UUID, agent string, 
 			return HeldCreated, nil
 		}
 		var mode *string
-		err := e.pool.QueryRow(ctx, `SELECT CASE WHEN NOT $5 AND draft ->> 'object' = ($2::uuid)::text THEN draft -> 'functions' WHEN waiting IS NOT NULL THEN waiting -> 'functions' ELSE functions END -> $3 ->> 'mode' FROM system_connections WHERE system = $1 AND org_id = charter_org()
+		err := q.QueryRow(ctx, `SELECT CASE WHEN NOT $5 AND draft ->> 'object' = ($2::uuid)::text THEN draft -> 'functions' WHEN waiting IS NOT NULL THEN waiting -> 'functions' ELSE functions END -> $3 ->> 'mode' FROM system_connections WHERE system = $1 AND org_id = charter_org()
 			AND (object_id = $2 OR object_id IS NULL AND agent = $4) ORDER BY object_id IS NULL LIMIT 1`, ref, object, fn, agent, same).Scan(&mode)
 		if errors.Is(err, pgx.ErrNoRows) || err == nil && mode == nil {
 			return "", nil // nobody agreed to anything yet

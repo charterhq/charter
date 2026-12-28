@@ -17,6 +17,8 @@ export type FunctionItem = {
   links?: boolean;
   agents: { agent?: string; object?: string; title?: string; owner?: string }[];
   waits: number;
+  // a change of a system added here: whether agents may make it without a question, and what may name its target
+  by_itself?: { target?: string; args: string[]; stale?: boolean };
 };
 export type Scope = "own" | "org";
 

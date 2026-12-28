@@ -130,7 +130,13 @@ func (s *System) withListed(l []listedTool) *System {
 	}
 	for _, t := range l {
 		if !out.described(t.Name) {
-			out.Functions[t.Name] = SystemFunction{Title: t.Title, Effect: effectOf(t.Read), Listed: true, Words: t.Words, ListedDigest: t.Digest}
+			f := SystemFunction{Title: t.Title, Effect: effectOf(t.Read), Listed: true, Words: t.Words, ListedDigest: t.Digest}
+			if s.Added != nil {
+				if m, ok := s.Added.ByItself[t.Name]; ok && m.Digest == t.Digest && !t.Read {
+					f.Undo, f.Target = true, []string{m.Target}
+				}
+			}
+			out.Functions[t.Name] = f
 		}
 	}
 	return &out

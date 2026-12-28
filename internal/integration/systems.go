@@ -377,6 +377,12 @@ func (s *System) AutoAllowed(function string) bool {
 	return ok && s.Auto && f.Effect == EffectChange && (f.Undo && len(f.Target) > 0 || f.Recipient != nil)
 }
 
+// AutoAllowedAs is AutoAllowed for a function the owner agreed to with a digest: the word of an administrator is about the
+// arguments they saw, and another key may be shown others.
+func (s *System) AutoAllowedAs(function, digest string) bool {
+	return s.AutoAllowed(function) && (!s.OfOrg() || !s.Functions[function].Listed || s.Functions[function].ListedDigest == digest)
+}
+
 // FunctionNames are the names of the functions, sorted.
 func (s *System) FunctionNames() []string {
 	out := make([]string, 0, len(s.Functions))

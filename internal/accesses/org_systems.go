@@ -5,7 +5,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/google/uuid"
@@ -600,6 +602,9 @@ type SystemEdit struct {
 	About    *string `json:"about"`
 	Category *string `json:"category"`
 	Keys     *string `json:"keys"`
+	// ByItself are the changes agents may make without a question: the argument that names what is changed, by function; ""
+	// takes the word back.
+	ByItself map[string]string `json:"by_itself"`
 }
 
 // EditSystem changes the words of a system of the organization and whose keys it takes.
@@ -643,6 +648,16 @@ func (s *Systems) EditSystem(ctx context.Context, by audit.Actor, person uuid.UU
 				return invalid("keys", "one or each")
 			}
 			y.Added.Keys, details["keys"] = *k, *k
+		}
+		for _, fn := range slices.Sorted(maps.Keys(ed.ByItself)) {
+			why, err := integration.LetByItself(ctx, tx, y, fn, strings.TrimSpace(ed.ByItself[fn]))
+			if err != nil {
+				return err
+			}
+			if why != "" {
+				return invalid("by_itself", why)
+			}
+			details["by_itself"] = ed.ByItself
 		}
 		if len(details) == 0 {
 			return nil
