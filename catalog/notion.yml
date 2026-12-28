@@ -5,4 +5,5 @@ url: https://mcp.notion.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An MCP token: the owner of a workspace makes one, on Business and Enterprise plans", ru: "MCP token: его выпускает владелец workspace, на тарифах Business и Enterprise"}
+sign_in: {issuer: "https://mcp.notion.com", resource: "https://mcp.notion.com/mcp", scopes: [default], as: self, ends_after: 180}
 docs: https://developers.notion.com/docs/get-started-with-mcp
