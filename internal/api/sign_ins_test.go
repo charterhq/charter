@@ -143,7 +143,7 @@ func TestSignIn(t *testing.T) {
 	if n := e.at.Calls("/register"); n != 1 {
 		t.Errorf("registered %d times", n)
 	}
-	if got := e.one(t, `SELECT count(*) || ' ' || min(target || ' ' || (actor_account = $1)::text) FROM audit_log WHERE action = 'sign_in.client'`, e.alice); got != "1 system:issues true" {
+	if got := e.one(t, `SELECT count(*) || ' ' || min(target || ' ' || (actor_account = $1)::text) FROM audit_log WHERE action = 'sign_in.client'`, e.alice); got != "1 server:"+e.at.URL+" true" {
 		t.Errorf("the registration in the audit log: %s", got)
 	}
 	// nothing of it is in the audit log

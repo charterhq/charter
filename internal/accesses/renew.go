@@ -203,7 +203,7 @@ func (s *Systems) askRenewal(ctx context.Context, h *heldSignIn) (*oauth.Token, 
 	}
 	srv := h.client.srv
 	srv.Resource = h.resource
-	return oauth.Renew(ctx, s.signInHTTP(y), &srv, &h.client.reg, right)
+	return oauth.Renew(ctx, s.signInHTTP(y.URL, y.OfOrg() && y.Added.Private), &srv, &h.client.reg, right)
 }
 
 // keepToken writes what a renewal gave, before anybody uses it.
@@ -289,6 +289,7 @@ func (s *Systems) open(y *integration.System, address string, values map[string]
 // comeIn is a sign-in that is ready to become a key.
 type comeIn struct {
 	id, client     uuid.UUID
+	issuer         string
 	values, access string
 	resource       string
 	scopes         []string
@@ -298,11 +299,12 @@ type comeIn struct {
 }
 
 // readySignIn is the sign-in the person has just ended. It stays ready until a key takes it: the system may ask whose it is.
-func (s *Systems) readySignIn(ctx context.Context, person uuid.UUID, y *integration.System, id uuid.UUID) (*comeIn, error) {
+// system is ” for one that is being added.
+func (s *Systems) readySignIn(ctx context.Context, person uuid.UUID, system, server string, id uuid.UUID) (*comeIn, error) {
 	c := &comeIn{id: id}
-	err := s.Pool.QueryRow(ctx, `SELECT client, values_name, resource, scopes, token_until, renews, ends_after FROM sign_ins
-		WHERE id = $1 AND account_id = $2 AND org_id = charter_org() AND system = $3 AND server = $4 AND state = 'ready' AND expires_at > now()`, id, person, y.Name, y.URL).
-		Scan(&c.client, &c.values, &c.resource, &c.scopes, &c.until, &c.renews, &c.endsAfter)
+	err := s.Pool.QueryRow(ctx, `SELECT i.client, c.issuer, i.values_name, i.resource, i.scopes, i.token_until, i.renews, i.ends_after FROM sign_ins i JOIN oauth_clients c ON c.org_id = i.org_id AND c.id = i.client
+		WHERE i.id = $1 AND i.account_id = $2 AND i.org_id = charter_org() AND i.system = $3 AND i.server = $4 AND i.state = 'ready' AND i.expires_at > now()`, id, person, system, server).
+		Scan(&c.client, &c.issuer, &c.values, &c.resource, &c.scopes, &c.until, &c.renews, &c.endsAfter)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, signInOver()
 	}

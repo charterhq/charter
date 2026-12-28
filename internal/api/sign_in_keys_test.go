@@ -142,6 +142,82 @@ func (e signInEnv) exec(t *testing.T, sql string, args ...any) {
 	}
 }
 
+// An administrator adds a server by signing in: nobody has to find a key first, and the others sign in to it after that.
+func TestAddSystemBySignIn(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	e.exec(t, `DELETE FROM org_systems`)
+	e.exec(t, `UPDATE organization_members SET role = 'admin' WHERE account_id = $1`, e.alice)
+	e.reread(t)
+	alice, bob := e.person(t, "alice"), e.person(t, "bob")
+	body := func(more map[string]any) map[string]any {
+		m := map[string]any{"name": "desk", "title": "Desk", "url": e.at.System(), "auth": map[string]any{"type": "header"}, "allow_private": true}
+		for k, v := range more {
+			m[k] = v
+		}
+		return m
+	}
+	const at = "/v1/organization/systems"
+	come := func(p person, m map[string]any) {
+		t.Helper()
+		if to := hop(t, p.Client, strings.Replace(hop(t, p.Client, m["url"].(string)), "http://localhost:", "http://127.0.0.1:", 1)); !strings.Contains(to, "sign_in=") {
+			t.Fatalf("came back to %s", to)
+		}
+	}
+	// a pasted key: the server says where people sign in, and so does Charter
+	if code, m := e.ask(t, alice, "POST", at+"/check", body(map[string]any{"values": map[string]string{"key": "key-0123456789"}})); code != http.StatusUnprocessableEntity || m["code"] != "sign_in_needed" {
+		t.Fatalf("by a key: %d %v", code, m)
+	}
+	if code, m := e.ask(t, bob, "POST", at+"/sign-in", body(nil)); code != http.StatusForbidden {
+		t.Errorf("no administrator: %d %v", code, m)
+	}
+	if code, m := e.ask(t, alice, "POST", at+"/sign-in", body(map[string]any{"allow_private": false})); code != http.StatusForbidden || m["code"] != "address_private" {
+		t.Errorf("an address nobody allowed: %d %v", code, m)
+	}
+	code, m := e.ask(t, alice, "POST", at+"/sign-in", body(nil))
+	if code != http.StatusCreated || m["host"] != strings.TrimPrefix(e.at.URL, "http://") {
+		t.Fatalf("begin: %d %v", code, m)
+	}
+	id := m["id"].(string)
+	come(alice, m)
+	if code, m = e.ask(t, alice, "POST", at+"/check", body(map[string]any{"sign_in": id, "values": map[string]string{"key": "key-0123456789"}})); code < 400 {
+		t.Errorf("both: %d %v", code, m)
+	}
+	if code, m = e.ask(t, alice, "POST", at+"/check", body(map[string]any{"sign_in": id, "url": e.at.URL + "/other"})); code != http.StatusGone {
+		t.Errorf("for another address: %d %v", code, m)
+	}
+	// the look at it takes nothing: the same sign-in adds it
+	if code, m = e.ask(t, alice, "POST", at+"/check", body(map[string]any{"sign_in": id})); code != 200 || m["proof"] != "list" || m["reads"] != float64(4) {
+		t.Fatalf("check: %d %v", code, m)
+	}
+	if code, m = e.ask(t, alice, "POST", at, body(map[string]any{"sign_in": id, "digest": m["digest"], "keys": "each", "key_name": "Desk"})); code != http.StatusCreated {
+		t.Fatalf("add: %d %v", code, m)
+	}
+	if got := e.one(t, `SELECT (sign_in ->> 'issuer') || ' ' || (sign_in ->> 'resource') FROM org_systems WHERE name = 'desk'`); got != e.at.URL+" "+e.at.System() {
+		t.Errorf("kept: %s", got)
+	}
+	if got := e.one(t, `SELECT k.state || ' ' || i.renews FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id WHERE k.system = 'desk'`); got != "ok true" {
+		t.Errorf("the key of who added it: %s", got)
+	}
+	if got := e.one(t, `SELECT details ->> 'auth' FROM audit_log WHERE action = 'system.added'`); got != "sign_in" {
+		t.Errorf("in the audit log: %s", got)
+	}
+	// it was for a server that was not there, and is for this one now
+	if code, _ = e.ask(t, alice, "POST", "/v1/me/keys", map[string]any{"system": "desk", "sign_in": id}); code != http.StatusGone {
+		t.Errorf("used twice: %d", code)
+	}
+	// another person of the organization
+	if code, m = e.ask(t, bob, "POST", "/v1/me/sign-ins", map[string]any{"system": "desk"}); code != http.StatusCreated {
+		t.Fatalf("bob begins: %d %v", code, m)
+	}
+	come(bob, m)
+	if code, m = e.ask(t, bob, "POST", "/v1/me/keys", map[string]any{"system": "desk", "sign_in": m["id"]}); code != 200 {
+		t.Fatalf("bob: %d %v", code, m)
+	}
+	if n := e.at.Calls("/register"); n != 1 {
+		t.Errorf("registered %d times", n)
+	}
+}
+
 // settled makes what the service gave last old enough to be known everywhere.
 func (e signInEnv) settled(t *testing.T) {
 	t.Helper()

@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/catalog"
 	"github.com/charterhq/charter/internal/accesses"
@@ -28,6 +29,7 @@ type newSystemBody struct {
 		Fixed map[string]string `json:"fixed"`
 	} `json:"auth"`
 	Values        map[string]string `json:"values"`
+	SignIn        uuid.UUID         `json:"sign_in"`
 	CheckFunction string            `json:"check_function"`
 	AllowPrivate  bool              `json:"allow_private"`
 	Keys          string            `json:"keys"`
@@ -48,7 +50,7 @@ func readNewSystem(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, 
 		return accesses.NewSystem{}, false
 	}
 	return accesses.NewSystem{OrgDraft: integration.OrgDraft{Name: b.Name, Title: b.Title, About: b.About, Category: b.Category, URL: b.URL, Header: b.Auth.Header, Prefix: b.Auth.Prefix, NoKey: b.Auth.Type == integration.AuthNone,
-		CheckFunction: b.CheckFunction, Fixed: b.Auth.Fixed}, Values: b.Values, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest, Entry: b.Entry}, true
+		CheckFunction: b.CheckFunction, Fixed: b.Auth.Fixed}, Values: b.Values, SignIn: b.SignIn, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest, Entry: b.Entry}, true
 }
 
 // listCatalog lists the servers that are added without looking up their address.
@@ -78,6 +80,20 @@ func (s *Server) checkNewSystem(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		writeJSON(w, http.StatusOK, c)
+	}
+}
+
+// signInNewSystem begins a sign-in of the administrator to a server they are adding; the rest is as with beginSignIn.
+//
+//	POST /v1/organization/systems/sign-in   the body of the check, without a value
+func (s *Server) signInNewSystem(w http.ResponseWriter, r *http.Request) {
+	person, ok := s.keyPerson(w, r)
+	if !ok {
+		return
+	}
+	if n, ok := readNewSystem(w, r); ok {
+		in, err := s.Systems.BeginNewSignIn(r.Context(), actor(r.Context()), person, n, s.platform(r.Context()), safeReturn(r.URL.Query().Get("return_to"), s.OIDC.home()))
+		s.signInBegun(w, in, err)
 	}
 }
 

@@ -57,6 +57,10 @@ func (s *Server) beginSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	in, err := s.Systems.BeginSignIn(r.Context(), actor(r.Context()), account, b.System, safeReturn(b.ReturnTo, s.OIDC.home()))
+	s.signInBegun(w, in, err)
+}
+
+func (s *Server) signInBegun(w http.ResponseWriter, in *accesses.SignInBegun, err error) {
 	if err != nil {
 		s.accessErr(w, err)
 		return

@@ -183,11 +183,11 @@ func (s *Systems) comeBack(issuer string) (back string, paste bool, err error) {
 
 // signInHTTP is the client for an address of a sign-in. A person let the core go to a private address of the system, and
 // that is no word about any other address its server names.
-func (s *Systems) signInHTTP(y *integration.System) oauth.HTTP {
-	own, _, _, _ := netguard.Server(y.URL, true)
+func (s *Systems) signInHTTP(server string, private bool) oauth.HTTP {
+	own, _, _, _ := netguard.Server(server, true)
 	return func(address string) (*http.Client, error) {
 		origin, _, _, _ := netguard.Server(address, true)
-		_, _, policy, err := netguard.Server(address, origin == own && y.OfOrg() && y.Added.Private && s.PrivateAddresses != PrivateOff)
+		_, _, policy, err := netguard.Server(address, origin == own && private && s.PrivateAddresses != PrivateOff)
 		if err != nil {
 			return nil, err
 		}
@@ -225,14 +225,36 @@ func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.
 	if y == nil || !y.OfOrg() || y.Keyless() {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "nobody signs in to this system")
 	}
-	if err := s.coresKnow(ctx, signInsSince); err != nil {
-		return nil, err
-	}
 	how, _ := signInTo(y)
 	if how == nil {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s takes a key", y.Title)
 	}
-	h := s.signInHTTP(y)
+	return s.beginSignIn(ctx, by, account, y, y.Name, how, returnTo)
+}
+
+// BeginNewSignIn is BeginSignIn to a system an administrator is adding: nothing of it is kept yet, and what the server says
+// of itself is found out, unless the catalogue has it.
+func (s *Systems) BeginNewSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, n NewSystem, operator bool, returnTo string) (*SignInBegun, error) {
+	if s.Values == nil {
+		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
+	}
+	n.NoKey = false
+	y, err := s.draft(ctx, n, operator)
+	if err != nil {
+		return nil, err
+	}
+	how, _ := signInTo(y)
+	if how == nil {
+		how = &integration.SignIn{}
+	}
+	return s.beginSignIn(ctx, by, account, y, "", how, returnTo)
+}
+
+func (s *Systems) beginSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, y *integration.System, system string, how *integration.SignIn, returnTo string) (*SignInBegun, error) {
+	if err := s.coresKnow(ctx, signInsSince); err != nil {
+		return nil, err
+	}
+	h := s.signInHTTP(y.URL, y.Added.Private)
 	srv, err := oauth.Discover(ctx, h, y.URL, how.Issuer)
 	if err != nil {
 		return nil, signInFailure(y, err)
@@ -264,8 +286,8 @@ func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.
 		if err := stillMember(ctx, tx, account); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO sign_ins (id, account_id, state_hash, challenge, system, server, client, resource, scopes, ends_after, return_to, values_name, expires_at)
-			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13)`, b.ID, account, hashed(state), challengeOf(b.Verifier), y.Name, y.URL, c.id,
+		_, err := tx.Exec(ctx, `INSERT INTO sign_ins (id, account_id, state_hash, challenge, system, server, private, client, resource, scopes, ends_after, return_to, values_name, expires_at)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14)`, b.ID, account, hashed(state), challengeOf(b.Verifier), system, y.URL, y.Added.Private, c.id,
 			srv.Resource, scopes, how.EndsAfter, returnTo, integration.KeySecretPrefix+uuid.NewString(), b.ExpiresAt)
 		return err
 	})
@@ -347,7 +369,7 @@ func (s *Systems) registration(ctx context.Context, by audit.Actor, y *integrati
 				return err
 			}
 		}
-		return audit.Write(ctx, tx, by.Entry(audit.SignInClient, "system:"+y.Name, map[string]any{"issuer": srv.Issuer}))
+		return audit.Write(ctx, tx, by.Entry(audit.SignInClient, "server:"+y.Origin, map[string]any{"issuer": srv.Issuer}))
 	})
 	if err != nil {
 		return nil, err
@@ -367,6 +389,8 @@ type signInRow struct {
 	SignInState
 	org, account uuid.UUID
 	challenge    string
+	server       string
+	private      bool
 	values       string
 	resource     string
 	scopes       []string
@@ -451,9 +475,9 @@ func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*S
 // cameBack finds the sign-in the browser speaks of and checks that it is the one that began it.
 func (s *Systems) cameBack(ctx context.Context, b CameBack) (*signInRow, error) {
 	r := &signInRow{}
-	err := s.Pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT s.id, s.system, s.state, s.return_to, s.org_id, s.account_id, s.challenge, s.values_name, s.resource, s.scopes, s.expires_at, `+clientColumns+`
+	err := s.Pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT s.id, s.system, s.state, s.return_to, s.org_id, s.account_id, s.challenge, s.server, s.private, s.values_name, s.resource, s.scopes, s.expires_at, `+clientColumns+`
 		FROM sign_ins s JOIN oauth_clients c ON c.org_id = s.org_id AND c.id = s.client WHERE s.state_hash = $1`, hashed(b.State)).
-		Scan(append([]any{&r.ID, &r.System, &r.State, &r.ReturnTo, &r.org, &r.account, &r.challenge, &r.values, &r.resource, &r.scopes, &r.expires}, r.client.into()...)...)
+		Scan(append([]any{&r.ID, &r.System, &r.State, &r.ReturnTo, &r.org, &r.account, &r.challenge, &r.server, &r.private, &r.values, &r.resource, &r.scopes, &r.expires}, r.client.into()...)...)
 	if errors.Is(err, pgx.ErrNoRows) || b.State == "" {
 		return nil, signInOver()
 	}
@@ -474,16 +498,12 @@ func (s *Systems) cameBack(ctx context.Context, b CameBack) (*signInRow, error) 
 }
 
 func (s *Systems) exchange(ctx context.Context, r *signInRow, b CameBack) (*oauth.Token, error) {
-	y := s.Live().Named(r.org, r.System)
-	if y == nil {
-		return nil, signInOver()
-	}
 	if err := s.secretOf(ctx, &r.client); err != nil {
 		return nil, err
 	}
 	srv := r.client.srv
 	srv.Resource = r.resource
-	return oauth.Exchange(ctx, s.signInHTTP(y), &srv, &r.client.reg, r.client.back, b.Code, b.Verifier(r.ID))
+	return oauth.Exchange(ctx, s.signInHTTP(r.server, r.private), &srv, &r.client.reg, r.client.back, b.Code, b.Verifier(r.ID))
 }
 
 // signInEnds writes that nothing came of a sign-in.

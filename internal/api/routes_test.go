@@ -197,6 +197,7 @@ var routeTable = map[string]routeClass{
 	"DELETE /v1/organization/members/{account}":         classAdmin,
 	"GET /v1/organization/catalog":                      classAdmin,
 	"POST /v1/organization/systems/check":               classAdmin,
+	"POST /v1/organization/systems/sign-in":             classAdmin,
 	"POST /v1/organization/systems":                     classAdmin,
 	"GET /v1/organization/systems/{system}":             classAdmin,
 	"PATCH /v1/organization/systems/{system}":           classAdmin,

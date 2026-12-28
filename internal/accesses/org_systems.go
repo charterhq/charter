@@ -47,6 +47,8 @@ func ServerClient(y *integration.System, private string) (*http.Client, error) {
 type NewSystem struct {
 	integration.OrgDraft
 	Values map[string]string
+	// SignIn is a sign-in the person has just ended, instead of Values.
+	SignIn uuid.UUID
 	// AllowPrivate: the person was shown the address and lets the core go there.
 	AllowPrivate bool
 	// Keys is whose keys it takes, "" – nobody was asked.
@@ -70,8 +72,9 @@ type Checked struct {
 	// Keyless: the server was asked without a key, and there is nothing to tell. Proof is none.
 	Keyless bool `json:"keyless,omitempty"`
 
-	shown []integration.ShownTool
-	defs  []driver.ToolDef
+	shown  []integration.ShownTool
+	defs   []driver.ToolDef
+	signIn *comeIn
 }
 
 // CheckedTool is a function by the words of the server.
@@ -178,8 +181,19 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 	if s.Values == nil && !y.Keyless() {
 		return Checked{}, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
-	secrets, _, err := systemFields(y, values)
-	if err != nil {
+	var secrets map[string]string
+	var in *comeIn
+	var err error
+	if n.SignIn != uuid.Nil {
+		if len(values) > 0 || y.Keyless() {
+			return Checked{}, errBothKeys
+		}
+		if in, err = s.readySignIn(ctx, person, "", y.URL, n.SignIn); err != nil {
+			return Checked{}, err
+		}
+		values = map[string]string{integration.TokenField: in.access}
+		secrets = values
+	} else if secrets, _, err = systemFields(y, values); err != nil {
 		return Checked{}, err
 	}
 	if err := s.countTry(ctx, person); err != nil {
@@ -192,15 +206,26 @@ func (s *Systems) probe(ctx context.Context, by audit.Actor, person uuid.UUID, y
 		return Checked{}, serverFailure(y, err)
 	}
 	defer func() { _ = good.Close() }()
-	defs, err := good.List(ctx, "")
+	var defs []driver.ToolDef
+	list := func() (err error) {
+		if defs, err = good.List(ctx, ""); err != nil {
+			err = serverFailure(y, err)
+		}
+		if e := (*Error)(nil); in != nil && errors.As(err, &e) && e.Code == "sign_in_needed" {
+			err = notAccepted(y, "") // the token is what it said no to
+		}
+		return err
+	}
+	if err = list(); in != nil {
+		err = settle(ctx, err, list)
+	}
 	if err != nil {
-		err = serverFailure(y, err)
 		if e := (*Error)(nil); errors.As(err, &e) && e.Code == "not_accepted" {
 			s.rejected(ctx, by, y, y.Origin, e.Code, "")
 		}
 		return Checked{}, err
 	}
-	c := Checked{Keyless: y.Keyless(), Tools: []CheckedTool{}, defs: defs, shown: tools.Shown(defs)}
+	c := Checked{signIn: in, Keyless: y.Keyless(), Tools: []CheckedTool{}, defs: defs, shown: tools.Shown(defs)}
 	for _, d := range defs {
 		if !y.Takes(d.Name) {
 			continue
@@ -362,7 +387,7 @@ func serverFailure(y *integration.System, err error) error {
 	is := func(what func(error) bool) bool { return what(err) }
 	switch {
 	case is(func(err error) bool { var e interface{ SignIn() bool }; return errors.As(err, &e) && e.SignIn() }):
-		return refuse(http.StatusUnprocessableEntity, "sign_in_needed", "the server wants people to sign in in the browser: Charter cannot do that yet")
+		return refuse(http.StatusUnprocessableEntity, "sign_in_needed", "the server takes no such key: people sign in on the page of its service")
 	case refusedKey(err):
 		return notAccepted(y, "")
 	case is(func(err error) bool {
@@ -444,8 +469,10 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 	if n.Keys == "" {
 		y.Added.Keys = integration.KeysOne
 	}
-	secrets, plain, err := systemFields(y, n.Values)
-	if err != nil {
+	e := &entered{signIn: c.signIn, plain: map[string]string{}, proved: proof{defs: c.defs}}
+	if e.signIn != nil {
+		e.secrets = map[string]string{"token": e.signIn.access}
+	} else if e.secrets, e.plain, err = systemFields(y, n.Values); err != nil {
 		return nil, err
 	}
 	tx, err := s.beginKeys(ctx, person)
@@ -474,8 +501,18 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 		details["auth"] = integration.AuthNone
 	} else {
 		details["proof"], details["keys"] = c.Proof, y.Added.Keys
-		if _, err := s.addKey(ctx, tx, by, person, y, n.KeyName, &entered{secrets: secrets, plain: plain, proved: proof{defs: c.defs}}); err != nil {
+		if _, err := s.addKey(ctx, tx, by, person, y, n.KeyName, e); err != nil {
 			return nil, err
+		}
+		if e.signIn != nil {
+			details["auth"] = "sign_in"
+			if in, _ := signInTo(y); in == nil {
+				// nobody else has to find out where: another server than this one is not gone to later
+				how, _ := json.Marshal(integration.SignIn{Issuer: e.signIn.issuer, Resource: e.signIn.resource})
+				if _, err := tx.Exec(ctx, `UPDATE org_systems SET sign_in = $2 WHERE id = $1`, y.Added.ID, how); err != nil {
+					return nil, err
+				}
+			}
 		}
 	}
 	if err := audit.Write(ctx, tx, by.Entry(audit.SystemAdded, "system:"+y.Name, details)); err != nil {

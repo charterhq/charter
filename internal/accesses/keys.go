@@ -246,7 +246,7 @@ func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y
 		if len(g.Values) > 0 {
 			return nil, errBothKeys
 		}
-		if e.signIn, err = s.readySignIn(ctx, person, y, g.SignIn); err != nil {
+		if e.signIn, err = s.readySignIn(ctx, person, y.Name, y.URL, g.SignIn); err != nil {
 			return nil, err
 		}
 		e.secrets, e.plain = map[string]string{"token": e.signIn.access}, map[string]string{}
@@ -255,14 +255,11 @@ func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y
 		return nil, err
 	}
 	e.proved, err = s.typed(ctx, by, person, y, address, values)
-	for wait := time.Second; e.signIn != nil && refusedNow(err) && wait < 8*time.Second; wait *= 2 {
-		// the service gave the token a moment ago, and not all of its servers may know it yet
-		select {
-		case <-time.After(wait):
-		case <-ctx.Done():
-			return nil, ctx.Err()
-		}
-		e.proved, err = s.prove(ctx, y, address, values)
+	if e.signIn != nil {
+		err = settle(ctx, err, func() (err error) {
+			e.proved, err = s.prove(ctx, y, address, values)
+			return err
+		})
 	}
 	if err != nil {
 		return nil, err
@@ -270,9 +267,21 @@ func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y
 	return e, nil
 }
 
-func refusedNow(err error) bool {
-	var e *Error
-	return errors.As(err, &e) && e.Code == "not_accepted"
+// settle asks again while the system refuses a token its service gave a moment ago: not all of its servers may know it yet.
+func settle(ctx context.Context, err error, ask func() error) error {
+	for wait := time.Second; wait < 8*time.Second; wait *= 2 {
+		var e *Error
+		if !errors.As(err, &e) || e.Code != "not_accepted" {
+			return err
+		}
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+		err = ask()
+	}
+	return err
 }
 
 // writeValue keeps the value of a key under a name of its own.

@@ -62,7 +62,7 @@ CREATE TABLE sign_ins (
     challenge   text NOT NULL,
     system      text NOT NULL DEFAULT '',            -- of the organization, '' – one that is being added
     server      text NOT NULL,                       -- the address the token is for
-    entry       text NOT NULL DEFAULT '',            -- the entry of the catalogue
+    private     boolean NOT NULL DEFAULT false,      -- somebody let the core go to that address though it is not a public one
     client      uuid NOT NULL,
     resource    text NOT NULL,
     scopes      text[] NOT NULL DEFAULT '{}',
