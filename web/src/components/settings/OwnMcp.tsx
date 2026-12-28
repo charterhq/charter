@@ -82,7 +82,9 @@ export function AddMcpDialog({ open, entry, alone, onClose, onAdded }: { open: b
         onPointerDownOutside={(e) => e.preventDefault()}
       >
         {open && (
+          // of its own for every server: one opened while the last is still closing takes nothing of it, its address least of all
           <AddForm
+            key={entry?.name ?? ""}
             entry={entry}
             alone={alone}
             onFound={setFound}
@@ -345,6 +347,7 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
             {keyless && <p className="text-small text-muted-foreground">{entry ? u.optionalHint : u.noKeyHint}</p>}
           </div>
         )}
+        {entry?.note && <Note>{entry.note[lang]}</Note>}
         {byPage && <SignInWait title={title.trim() || u.formTitle} signIn={signIn} />}
         {way === "header" && <Input label={u.key} description={entry?.hint?.[lang] ?? u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
         {!keyless &&
