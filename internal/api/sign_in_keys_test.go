@@ -1,0 +1,310 @@
+package api_test
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+
+	"github.com/charterhq/charter/internal/accesses"
+	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/integration"
+	"github.com/charterhq/charter/internal/oauth/oauthtest"
+	"github.com/charterhq/charter/internal/tenant"
+	"github.com/charterhq/charter/internal/testmcp"
+	"github.com/charterhq/charter/internal/tools"
+)
+
+// newSignedAgentEnv is the tracker of the agents as a system their owners sign in to.
+func newSignedAgentEnv(t *testing.T) signInEnv {
+	t.Helper()
+	e := signInEnv{keysEnv: newKeysEnv(t)}
+	srv := testmcp.Start(t, testmcp.Config{Read: []string{"list_projects", "get_issue", "whoami", "get_channel"}, Mutating: []string{"assign_issue"}, Header: "X-Who",
+		Keys: map[string]string{"anna": "pat-0123456789", "boris": "rob-0123456789"}, Answers: map[string]string{"get_issue": `{"summary":"seen by {key}"}`}})
+	to, _ := url.Parse(srv.URL)
+	var at *oauthtest.Server
+	at = oauthtest.New(t, &httputil.ReverseProxy{Rewrite: func(r *httputil.ProxyRequest) {
+		r.Out.URL, r.Out.Host = to, to.Host
+		r.Out.Header.Set("X-Who", "Bearer "+at.Holder(r.In)+"-0123456789")
+	}})
+	e.at = at
+	y := *e.live.Snapshot().Systems["tracker"]
+	y.URL, y.Origin, y.Title, y.Addresses, y.AnyTool = at.System(), at.URL, "Tracker", []string{}, true
+	y.Auth.Headers = y.Auth.Headers[:1]
+	y.ActsAs, y.Check.Function = nil, ""
+	e.system = e.addOwn(t, tenant.DefaultOrg, &y, integration.KeysEach)
+	how, _ := json.Marshal(map[string]any{"issuer": at.URL, "scopes": []string{"read"}})
+	if _, err := e.pool.Exec(tenant.Background(), `UPDATE org_systems SET sign_in = $1 WHERE id = $2`, how, e.system); err != nil {
+		t.Fatal(err)
+	}
+	e.systems.PublicURL = e.env.srv.URL + "/"
+	return e
+}
+
+// signed takes a person through the page of the service.
+func (e signInEnv) signed(t *testing.T, p person) string {
+	t.Helper()
+	code, m := e.ask(t, p, "POST", "/v1/me/sign-ins", map[string]any{"system": "tracker"})
+	if code != http.StatusCreated {
+		t.Fatalf("begin: %d %v", code, m)
+	}
+	back := strings.Replace(hop(t, p.Client, m["url"].(string)), "http://localhost:", "http://127.0.0.1:", 1)
+	if to := hop(t, p.Client, back); !strings.Contains(to, "sign_in=") {
+		t.Fatalf("came back to %s", to)
+	}
+	return m["id"].(string)
+}
+
+func (e signInEnv) agreed(t *testing.T, p person) string {
+	t.Helper()
+	id := e.signed(t, p)
+	if code, m := e.ask(t, p, "PUT", "/v1/agents/sorter/systems/tracker", map[string]any{"sign_in": id, "account": "other", "name": "By the page"}); code != 200 {
+		t.Fatalf("connect: %d %v", code, m)
+	}
+	e.agree(t, "sorter")
+	return e.one(t, `SELECT id::text FROM system_keys WHERE name = 'By the page'`)
+}
+
+func TestSignInBecomesAKey(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	alice := e.person(t, "alice")
+	key := e.agreed(t, alice)
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("the agent reads as %q", who)
+	}
+	code, m := e.ask(t, alice, "GET", "/v1/me/keys?system=tracker", nil)
+	items, _ := json.Marshal(m["items"])
+	if code != 200 || !strings.Contains(string(items), `"renews":true,"set_at"`) && !strings.Contains(string(items), `"sign_in":true`) {
+		t.Errorf("the keys: %d %s", code, items)
+	}
+	if got := e.one(t, `SELECT cardinality(secrets)::text || ' ' || (SELECT string_agg(substring(name FROM 41), ' ' ORDER BY name) FROM secret_values v WHERE v.name LIKE k.values_name || '%') FROM system_keys k WHERE id = $1`, key); got != "0 -access -refresh" {
+		t.Errorf("kept as %s", got)
+	}
+	if code, m := e.ask(t, alice, "POST", "/v1/me/keys/"+key+"/check", nil); code != 200 || m["state"] != "ok" {
+		t.Errorf("checked: %d %v", code, m)
+	}
+	// it is one key: a sign-in makes one, and both ways at once make none
+	used := e.one(t, `SELECT id::text FROM sign_ins WHERE state = 'used'`)
+	if code, m := e.ask(t, alice, "POST", "/v1/me/keys", map[string]any{"system": "tracker", "sign_in": used}); code != http.StatusGone {
+		t.Errorf("used twice: %d %v", code, m)
+	}
+	next := e.signed(t, alice)
+	if code, _ := e.ask(t, alice, "POST", "/v1/me/keys", map[string]any{"system": "tracker", "sign_in": next, "fields": map[string]string{"key": "x"}}); code != http.StatusBadRequest {
+		t.Errorf("both: %d", code)
+	}
+	if code, m := e.ask(t, e.person(t, "bob"), "POST", "/v1/me/keys", map[string]any{"system": "tracker", "sign_in": next}); code != http.StatusGone {
+		t.Errorf("that of another person: %d %v", code, m)
+	}
+
+	// signed in anew: the system does not say whose it is, so the person does; the sign-in waits for the answer
+	code, m = e.ask(t, alice, "PUT", "/v1/me/keys/"+key, map[string]any{"sign_in": next})
+	if code != http.StatusConflict || m["code"] != "account_changed" {
+		t.Fatalf("anew: %d %v", code, m)
+	}
+	if code, m = e.ask(t, alice, "PUT", "/v1/me/keys/"+key, map[string]any{"sign_in": next, "account": "same"}); code != 200 {
+		t.Fatalf("the same account: %d %v", code, m)
+	}
+	if who := e.goes("sorter"); who != "anna" {
+		t.Errorf("after it the agent reads as %q", who)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'key-%-access'`); n != "1" {
+		t.Errorf("%s tokens are left", n)
+	}
+
+	// deleted: nothing of it stays
+	if code, _ := e.ask(t, alice, "DELETE", "/v1/me/keys/"+key, nil); code >= 300 {
+		t.Fatalf("delete: %d", code)
+	}
+	if n := e.one(t, `SELECT count(*)::text FROM secret_values WHERE name LIKE 'key-%-access' OR name LIKE 'key-%-refresh'`); n != "0" {
+		t.Errorf("%s values are left", n)
+	}
+	if who := e.goes("sorter"); who != "" {
+		t.Errorf("without a key it reads as %q", who)
+	}
+}
+
+func (e signInEnv) exec(t *testing.T, sql string, args ...any) {
+	t.Helper()
+	if _, err := e.pool.Exec(tenant.Background(), sql, args...); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestSignInRenewed(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.OneTime = true })
+	alice := e.person(t, "alice")
+	key := e.agreed(t, alice)
+	asked := func() int { return e.at.Calls("/token") }
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("reads as %q", who)
+	}
+	was := asked()
+
+	// about to end: renewed before the call
+	e.exec(t, `UPDATE key_sign_ins SET expires_at = now() + interval '1 second', renewed_at = now() - interval '1 hour'`)
+	if who := e.goes("sorter"); who != "anna" || asked() != was {
+		t.Fatalf("a client with a good token asks nobody: %q, %d", who, asked()-was)
+	}
+	other := e.anotherCore() // it has no client yet
+	if tok, err := other.Token(tenant.Background(), key, 0); err != nil || tok.Rev != 2 || asked() != was+1 {
+		t.Fatalf("about to end: %+v %v, %d requests", tok, err, asked()-was)
+	}
+	// the server ended the token before its time: the read goes again and nobody sees it
+	e.at.EndTokens()
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("ended early: %q", who)
+	}
+	if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "ok" {
+		t.Fatalf("the key is %s", got)
+	}
+
+	// the server is down: the key stays good, and it is not asked at once again
+	e.at.EndTokens()
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail = 503 })
+	was = asked()
+	for range 3 {
+		if who := e.goes("sorter"); who != "" {
+			t.Fatalf("down: %q", who)
+		}
+	}
+	if n := asked() - was; n != 1 {
+		t.Errorf("asked %d times", n)
+	}
+	if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "ok" {
+		t.Fatalf("while the server is down the key is %s", got)
+	}
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail = 0 })
+	e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL`)
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("up again: %q", who)
+	}
+
+	// the person took it back at the service
+	e.at.EndAll()
+	if who := e.goes("sorter"); who != "" {
+		t.Fatalf("taken back: %q", who)
+	}
+	if got := e.one(t, `SELECT k.state || ' ' || c.state FROM system_keys k JOIN system_connections c ON c.key_id = k.id WHERE k.id = $1`, key); got != "refused refused" {
+		t.Fatalf("taken back: %s", got)
+	}
+	was = asked()
+	_ = e.goes("sorter")
+	if asked() != was {
+		t.Error("it is asked again after the end")
+	}
+	// one sign-in, and the agent goes on with what was agreed
+	next := e.signed(t, alice)
+	if code, m := e.ask(t, alice, "PUT", "/v1/me/keys/"+key, map[string]any{"sign_in": next, "account": "same"}); code != 200 {
+		t.Fatalf("anew: %d %v", code, m)
+	}
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("after signing in anew: %q", who)
+	}
+
+	// the right was spent and the answer lost: nothing helps but the person
+	e.at.EndTokens()
+	e.at.Set(func(k *oauthtest.Knobs) { k.CutAfter = true })
+	_ = e.goes("sorter")
+	if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "ok" {
+		t.Fatalf("an answer that was lost: %s", got)
+	}
+	e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL`)
+	_ = e.goes("sorter")
+	if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "refused" {
+		t.Fatalf("then: %s", got)
+	}
+}
+
+// anotherCore is the store of keys of another replica.
+func (e signInEnv) anotherCore() *accesses.Systems {
+	o := &accesses.Systems{Pool: e.pool, Values: e.systems.Values, Store: e.systems.Store, Live: e.systems.Live, Dial: e.systems.Dial, Mask: e.systems.Mask, Sync: e.systems.Sync, PublicURL: e.systems.PublicURL}
+	return o
+}
+
+// A hundred calls of two cores at once with an ended token and a right that works once: one renewal.
+func TestSignInRenewedOnce(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.OneTime = true })
+	key := e.agreed(t, e.person(t, "alice"))
+	cores := []*accesses.Systems{e.anotherCore(), e.anotherCore()}
+	for round := range 3 {
+		was := e.at.Calls("/token")
+		e.at.EndTokens()
+		e.exec(t, `UPDATE key_sign_ins SET expires_at = now() - interval '1 second'`)
+		var wg sync.WaitGroup
+		got := make([]tools.Token, 100)
+		errs := make([]error, 100)
+		for i := range got {
+			wg.Go(func() { got[i], errs[i] = cores[i%2].Token(tenant.Background(), key, 0) })
+		}
+		wg.Wait()
+		for i := range got {
+			if errs[i] != nil || got[i].Value != got[0].Value {
+				t.Fatalf("call %d: %+v %v", i, got[i], errs[i])
+			}
+		}
+		if n := e.at.Calls("/token") - was; n != 1 {
+			t.Fatalf("round %d: %d renewals", round, n)
+		}
+		// a refusal of a token that was replaced meanwhile says nothing of the one there is
+		if tok, err := cores[0].Token(tenant.Background(), key, got[0].Rev-1); err != nil || tok.Rev != got[0].Rev || e.at.Calls("/token") != was+1 {
+			t.Fatalf("late: %+v %v", tok, err)
+		}
+	}
+}
+
+func TestSignInRenewalLeft(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	key := e.agreed(t, e.person(t, "alice"))
+	// a core went down with the lease: the others go on after it, and a caller that gives up waits no longer
+	e.exec(t, `UPDATE key_sign_ins SET expires_at = now() - interval '1 second', lease = gen_random_uuid(), lease_until = now() + interval '1 second'`)
+	ctx, stop := context.WithTimeout(tenant.Background(), 100*time.Millisecond)
+	defer stop()
+	if _, err := e.anotherCore().Token(ctx, key, 0); err == nil {
+		t.Error("it did not wait")
+	}
+	if tok, err := e.anotherCore().Token(tenant.Background(), key, 0); err != nil || tok.Rev != 2 {
+		t.Fatalf("after the lease: %+v %v", tok, err)
+	}
+
+	// a service that gives no right to renew
+	e.at.Set(func(k *oauthtest.Knobs) { k.NoRenewal = true })
+	next := e.signed(t, e.person(t, "alice"))
+	if code, m := e.ask(t, e.person(t, "alice"), "PUT", "/v1/me/keys/"+key, map[string]any{"sign_in": next, "account": "same"}); code != 200 || m["renews"] != nil || m["token_ends_at"] == nil {
+		t.Fatalf("no renewal: %d %v", code, m)
+	}
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("while it lasts: %q", who)
+	}
+	e.exec(t, `UPDATE key_sign_ins SET expires_at = now() - interval '1 second'`)
+	var u driver.Unauthorized
+	if _, err := e.anotherCore().Token(tenant.Background(), key, 0); err == nil || !asUnauthorized(err, &u) {
+		t.Fatalf("over: %v", err)
+	}
+	if _, err := e.anotherCore().Token(tenant.Background(), uuid.NewString(), 0); err == nil {
+		t.Error("a key nobody has")
+	}
+
+	// a core of before puts a pasted key there and leaves the row beside it: it is no sign-in any more
+	e.exec(t, `UPDATE system_keys SET values_name = 'key-' || gen_random_uuid(), secrets = '{key}' WHERE id = $1`, key)
+	if _, err := e.anotherCore().Token(tenant.Background(), key, 0); err == nil || !asUnauthorized(err, &u) {
+		t.Fatalf("a pasted key: %v", err)
+	}
+	if got := e.one(t, `SELECT count(*)::text FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name`); got != "0" {
+		t.Error("it passes for a sign-in")
+	}
+}
+
+func asUnauthorized(err error, u *driver.Unauthorized) bool {
+	v, ok := err.(driver.Unauthorized)
+	*u = v
+	return ok && v.Unauthorized()
+}

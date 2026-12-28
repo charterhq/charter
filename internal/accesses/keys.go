@@ -36,6 +36,8 @@ type Given struct {
 	Name    string
 	Address string
 	Values  map[string]string
+	// SignIn is a sign-in the person has just ended, instead of Values.
+	SignIn uuid.UUID
 	// Account is same or other, when the core asked (account_changed).
 	Account string
 }
@@ -48,11 +50,17 @@ type KeyRef struct {
 
 // KeyItem is a key as its person sees it.
 type KeyItem struct {
-	ID      string `json:"id"`
-	System  string `json:"system"`
-	Title   string `json:"title"`
-	Name    string `json:"name"`
-	Address string `json:"address,omitempty"`
+	ID string `json:"id"`
+	// SignIn: the person signed in, there is no key to paste. EndsAt is when they have to again, nil – not known; Renews
+	// says that till then it goes on by itself, and TokenEndsAt when it stops if it does not.
+	SignIn      bool       `json:"sign_in,omitempty"`
+	Renews      bool       `json:"renews,omitempty"`
+	EndsAt      *time.Time `json:"ends_at,omitempty"`
+	TokenEndsAt *time.Time `json:"token_ends_at,omitempty"`
+	System      string     `json:"system"`
+	Title       string     `json:"title"`
+	Name        string     `json:"name"`
+	Address     string     `json:"address,omitempty"`
 	// AddressGone: the installation closed the address, nothing is sent there.
 	AddressGone bool       `json:"address_gone,omitempty"`
 	ActsAs      string     `json:"acts_as,omitempty"`
@@ -95,15 +103,18 @@ type keyRow struct {
 	secrets                                              []string
 	// readsLinks: the person chose it to read the links to its address.
 	readsLinks bool
+	// signIn: it is a sign-in and no pasted key.
+	signIn bool
 	// orgSystem and server are what the key was entered for, "" – a system of the file.
 	orgSystem, server string
 }
 
-const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets, reads_links, coalesce(org_system::text, ''), server`
+const keyColumns = `id, system, address, name, values_name, acts_as, state, check_reason, fields, secrets, reads_links, coalesce(org_system::text, ''), server,
+	EXISTS (SELECT 1 FROM key_sign_ins i WHERE i.key_id = system_keys.id AND i.values_name = system_keys.values_name)`
 
 func scanKey(row pgx.Row) (*keyRow, error) {
 	k := &keyRow{}
-	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets, &k.readsLinks, &k.orgSystem, &k.server)
+	err := row.Scan(&k.id, &k.system, &k.address, &k.name, &k.values, &k.actsAs, &k.state, &k.reason, &k.fields, &k.secrets, &k.readsLinks, &k.orgSystem, &k.server, &k.signIn)
 	if errors.Is(err, pgx.ErrNoRows) {
 		// a key of somebody else is no key either: the answer does not tell them apart
 		return nil, refuse(http.StatusNotFound, "key_unknown", "you have no such key")
@@ -122,7 +133,7 @@ func (s *Systems) key(ctx context.Context, q pgxQuerier, owner, id uuid.UUID, lo
 
 // keyValues reads the value of a key.
 func (s *Systems) keyValues(ctx context.Context, y *integration.System, k *keyRow) (map[string]string, error) {
-	c := &integration.SystemConnection{ValuesName: k.values, Fields: k.fields, Key: k.id.String(), KeySystem: k.orgSystem, KeyServer: k.server}
+	c := &integration.SystemConnection{ValuesName: k.values, Fields: k.fields, Key: k.id.String(), KeySystem: k.orgSystem, KeyServer: k.server, SignIn: k.signIn}
 	v, err := s.Live().ConnectionValues(ctx, s.Store, y, c)
 	if err != nil {
 		return nil, refuse(http.StatusConflict, "no_value", "the key of %s cannot be read: enter it again", y.Title)
@@ -215,35 +226,48 @@ type entered struct {
 	address        string
 	secrets, plain map[string]string
 	proved         proof
+	signIn         *comeIn
 }
 
 // enter looks at the fields of a key and proves it at the system; nothing is written.
-func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, address string, values map[string]string) (*entered, error) {
+func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y *integration.System, g Given) (*entered, error) {
 	if y.Keyless() {
 		return nil, noKeys()
 	}
 	if s.Values == nil {
 		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
-	address, err := s.addressOf(ctx, y, address)
+	address, err := s.addressOf(ctx, y, g.Address)
 	if err != nil {
 		return nil, err
 	}
-	secrets, plain, err := systemFields(y, values)
-	if err != nil {
+	e, values := &entered{address: address}, g.Values
+	if g.SignIn != uuid.Nil {
+		if len(g.Values) > 0 {
+			return nil, errBothKeys
+		}
+		if e.signIn, err = s.readySignIn(ctx, person, y, g.SignIn); err != nil {
+			return nil, err
+		}
+		e.secrets, e.plain = map[string]string{"token": e.signIn.access}, map[string]string{}
+		values = map[string]string{integration.TokenField: e.signIn.access}
+	} else if e.secrets, e.plain, err = systemFields(y, g.Values); err != nil {
 		return nil, err
 	}
-	p, err := s.typed(ctx, by, person, y, address, values)
-	if err != nil {
+	if e.proved, err = s.typed(ctx, by, person, y, address, values); err != nil {
 		return nil, err
 	}
-	return &entered{address: address, secrets: secrets, plain: plain, proved: p}, nil
+	return e, nil
 }
 
 // writeValue keeps the value of a key under a name of its own.
-func (s *Systems) writeValue(ctx context.Context, tx pgx.Tx, by audit.Actor, secrets map[string]string) (valuesName string, fields []string, err error) {
+func (s *Systems) writeValue(ctx context.Context, tx pgx.Tx, by audit.Actor, e *entered) (valuesName string, fields []string, err error) {
+	if e.signIn != nil {
+		// they are there since the browser came back, and none has the name of a field: see the migration
+		return e.signIn.values, []string{}, nil
+	}
 	valuesName = integration.KeySecretPrefix + uuid.NewString()
-	for f, v := range secrets {
+	for f, v := range e.secrets {
 		if err := s.Values.Set(ctx, tx, integration.KeySecretName(valuesName, f), v, by.Name); err != nil {
 			return "", nil, err
 		}
@@ -259,7 +283,7 @@ func (s *Systems) addKey(ctx context.Context, tx pgx.Tx, by audit.Actor, owner u
 	if err != nil {
 		return nil, err
 	}
-	values, names, err := s.writeValue(ctx, tx, by, e.secrets)
+	values, names, err := s.writeValue(ctx, tx, by, e)
 	if err != nil {
 		return nil, err
 	}
@@ -270,6 +294,10 @@ func (s *Systems) addKey(ctx context.Context, tx pgx.Tx, by audit.Actor, owner u
 	if err != nil {
 		return nil, nameTaken(err)
 	}
+	if err := e.signIn.take(ctx, tx, k.id); err != nil {
+		return nil, err
+	}
+	k.signIn = e.signIn != nil
 	return k, audit.Write(ctx, tx, by.Entry(audit.KeySet, "key:"+k.id.String(), map[string]any{"system": y.Name, "address": e.address, "acts_as": e.proved.actsAs}))
 }
 
@@ -360,6 +388,9 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 		if g.Key != uuid.Nil {
 			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "key_unfit", "%s is described by this agent alone: it has a key of its own", y.Title)
 		}
+		if g.SignIn != uuid.Nil {
+			return SystemItem{}, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s is described by this agent alone: it takes a key", y.Title)
+		}
 		return s.enterOwn(ctx, by, byAccount, t, y, g.Address, g.Values)
 	}
 	var had *keyRow
@@ -394,7 +425,7 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 			p.actsAs = had.actsAs
 		}
 		e = &entered{address: had.address, proved: p}
-	} else if e, err = s.enter(ctx, by, t.Owner, y, g.Address, g.Values); err != nil {
+	} else if e, err = s.enter(ctx, by, t.Owner, y, g); err != nil {
 		return SystemItem{}, err
 	}
 	saved := had != nil || y.Keyless() // a key they have is no new one
@@ -490,9 +521,11 @@ func (s *Systems) Connect(ctx context.Context, by audit.Actor, byAccount uuid.UU
 
 // Keys are the keys of the person, those that do not work first. system narrows them, "" – of every system.
 func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]KeyItem, error) {
-	rows, err := s.Pool.Query(ctx, `SELECT id, system, address, name, acts_as, state, check_reason, set_at, checked_at, revoked_at,
+	rows, err := s.Pool.Query(ctx, `SELECT id, system, address, name, acts_as, state, check_reason, set_at, checked_at, revoked_at, i.key_id IS NOT NULL, coalesce(i.renews, false), i.ends_at,
+			CASE WHEN NOT i.renews THEN i.expires_at END,
 			reads_links OR state <> 'revoked' AND count(*) FILTER (WHERE state <> 'revoked') OVER (PARTITION BY system, address) = 1
-		FROM system_keys WHERE org_id = charter_org() AND account_id = $1 AND ($2 = '' OR system = $2) ORDER BY state = 'ok', system, lower(name)`, owner, system)
+		FROM system_keys LEFT JOIN (SELECT key_id, values_name AS vn, renews, ends_at, expires_at FROM key_sign_ins) i ON i.key_id = id AND i.vn = values_name
+		WHERE org_id = charter_org() AND account_id = $1 AND ($2 = '' OR system = $2) ORDER BY state = 'ok', system, lower(name)`, owner, system)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +540,7 @@ func (s *Systems) Keys(ctx context.Context, owner uuid.UUID, system string) ([]K
 	for rows.Next() {
 		it := KeyItem{Agents: []KeyAgent{}}
 		var id uuid.UUID
-		if err := rows.Scan(&id, &it.System, &it.Address, &it.Name, &it.ActsAs, &it.State, &it.Reason, &it.SetAt, &it.CheckedAt, &it.RevokedAt, &it.Links); err != nil {
+		if err := rows.Scan(&id, &it.System, &it.Address, &it.Name, &it.ActsAs, &it.State, &it.Reason, &it.SetAt, &it.CheckedAt, &it.RevokedAt, &it.SignIn, &it.Renews, &it.EndsAt, &it.TokenEndsAt, &it.Links); err != nil {
 			return nil, err
 		}
 		it.Links = it.Links && slices.Contains(read[it.System], it.Address)
@@ -635,7 +668,7 @@ func (s *Systems) AddKey(ctx context.Context, by audit.Actor, owner uuid.UUID, s
 	if err != nil {
 		return KeyItem{}, err
 	}
-	e, err := s.enter(ctx, by, owner, y, g.Address, g.Values)
+	e, err := s.enter(ctx, by, owner, y, g)
 	if err != nil {
 		return KeyItem{}, err
 	}
@@ -799,7 +832,7 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	if g.Address == "" && y.AddressAllowed(s.Live().Owners, k.address) {
 		g.Address = k.address
 	}
-	e, err := s.enter(ctx, by, owner, y, g.Address, g.Values)
+	e, err := s.enter(ctx, by, owner, y, g)
 	if err != nil {
 		return KeyItem{}, nil, err
 	}
@@ -831,7 +864,7 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 			return KeyItem{}, nil, told(err, agents)
 		}
 	}
-	values, names, err := s.writeValue(ctx, tx, by, e.secrets)
+	values, names, err := s.writeValue(ctx, tx, by, e)
 	if err != nil {
 		return KeyItem{}, nil, err
 	}
@@ -839,6 +872,9 @@ func (s *Systems) ReplaceKey(ctx context.Context, by audit.Actor, owner, id uuid
 	entered, server := enteredFor(y)
 	if _, err := tx.Exec(ctx, `UPDATE system_keys SET address = $2, fields = $3, secrets = $4, values_name = $5, acts_as = $6, state = 'ok', check_reason = '',
 		checked_at = now(), set_at = now(), revoked_at = NULL, org_system = $7, server = $8 WHERE id = $1`, id, e.address, fields, names, values, actsAs, entered, server); err != nil {
+		return KeyItem{}, nil, err
+	}
+	if err := e.signIn.take(ctx, tx, id); err != nil {
 		return KeyItem{}, nil, err
 	}
 	touched, err := moveAgents(ctx, tx, agents, id, e.address, actsAs, held)

@@ -81,6 +81,8 @@ type SystemConnection struct {
 	Key, ValuesName string
 	// KeySystem and KeyServer are what the key was entered for: a system of the organization and its address, "" – of the file.
 	KeySystem, KeyServer string
+	// SignIn: the key is a sign-in, its token is asked for by Key.
+	SignIn bool
 	// Held is why the agreement does not hold though the key works: the owner agrees anew.
 	Held   string
 	ActsAs string
@@ -297,6 +299,9 @@ func (s *Snapshot) ConnectionValues(ctx context.Context, store *secret.Store, y 
 	if !y.KeyFits(c) {
 		return nil, ErrOtherServer
 	}
+	if c.SignIn {
+		return map[string]string{SignInKey: c.Key}, nil
+	}
 	out := map[string]string{}
 	for k, v := range c.Fields {
 		out[k] = v
@@ -315,6 +320,13 @@ func (s *Snapshot) ConnectionValues(ctx context.Context, store *secret.Store, y 
 	return out, nil
 }
 
+// Values of a key that is a sign-in: SignInKey is the id of the key, whose token somebody has to ask for, and TokenField
+// that token. No field of a system has such a name.
+const (
+	SignInKey  = "$key"
+	TokenField = "$token"
+)
+
 // ErrHeaders is a connection whose values do not make the headers of a request.
 var ErrHeaders = errors.New("integration: the values of the connection make no request")
 
@@ -323,6 +335,19 @@ var ErrHeaders = errors.New("integration: the values of the connection make no r
 func (y *System) Headers(address string, values map[string]string) (map[string]string, error) {
 	out := map[string]string{}
 	bad := false
+	if t := values[TokenField]; t != "" {
+		// what the system wants besides the key stays; how it takes a key says nothing of a token
+		for _, h := range y.Auth.Headers {
+			if len(h.Basic) == 0 && !templateRe.MatchString(h.Value) {
+				out[h.Name] = h.Value
+			}
+		}
+		if strings.ContainsFunc(t, func(r rune) bool { return r < 0x21 || r == 0x7f }) {
+			return nil, ErrHeaders
+		}
+		out["Authorization"] = "Bearer " + t
+		return out, nil
+	}
 	for _, h := range y.Auth.Headers {
 		if len(h.Basic) == 2 {
 			name, pass := values[h.Basic[0]], values[h.Basic[1]]
@@ -462,7 +487,8 @@ func loadSystemOrgs(ctx context.Context, q querier) (map[uuid.UUID]string, error
 func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemConnection, error) {
 	rows, err := q.Query(ctx, `SELECT c.id::text, c.agent, c.org_id, coalesce(c.object_id::text, ''), c.system, c.owner_account::text, c.address,
 		coalesce(k.fields, c.fields), coalesce(k.secrets, c.secrets), c.key_rev, c.acts_as, c.state, c.functions, c.seen, c.draft,
-		coalesce(k.id::text, ''), coalesce(k.values_name, ''), c.held_reason, coalesce(k.org_system::text, ''), coalesce(k.server, '')
+		coalesce(k.id::text, ''), coalesce(k.values_name, ''), c.held_reason, coalesce(k.org_system::text, ''), coalesce(k.server, ''),
+		EXISTS (SELECT 1 FROM key_sign_ins i WHERE i.key_id = k.id AND i.values_name = k.values_name)
 		FROM system_connections c LEFT JOIN system_keys k ON k.id = c.key_id`)
 	if err != nil {
 		return nil, err
@@ -472,7 +498,7 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 	for rows.Next() {
 		c := &SystemConnection{}
 		if err := rows.Scan(&c.ID, &c.Agent, &c.Org, &c.Object, &c.System, &c.Owner, &c.Address, &c.Fields, &c.Secrets, &c.KeyRev, &c.ActsAs, &c.State,
-			&c.Functions, &c.Seen, &c.Draft, &c.Key, &c.ValuesName, &c.Held, &c.KeySystem, &c.KeyServer); err != nil {
+			&c.Functions, &c.Seen, &c.Draft, &c.Key, &c.ValuesName, &c.Held, &c.KeySystem, &c.KeyServer, &c.SignIn); err != nil {
 			return nil, err
 		}
 		k := accessKeyOf(access.AgentKey{Org: c.Org, Name: c.Agent}, c.System)
@@ -487,7 +513,9 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 // loadKeyRefs are the references of every key people have, whether an agent works with it or not: the masker knows
 // the values of all of them.
 func loadKeyRefs(ctx context.Context, q querier) ([]secret.Ref, error) {
-	rows, err := q.Query(ctx, `SELECT values_name, unnest(secrets) FROM system_keys WHERE state <> 'revoked'`)
+	rows, err := q.Query(ctx, `SELECT values_name, unnest(secrets) FROM system_keys WHERE state <> 'revoked'
+		UNION ALL SELECT k.values_name, unnest(ARRAY['access', 'refresh']) FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name WHERE k.state <> 'revoked' AND i.renews
+		UNION ALL SELECT k.values_name, 'access' FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name WHERE k.state <> 'revoked' AND NOT i.renews`)
 	if err != nil {
 		return nil, err
 	}

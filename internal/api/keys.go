@@ -34,6 +34,7 @@ type keyBody struct {
 	Name    string            `json:"name"`
 	Address string            `json:"address"`
 	Fields  map[string]string `json:"fields"`
+	SignIn  string            `json:"sign_in"`
 	Account string            `json:"account"`
 }
 
@@ -44,6 +45,10 @@ func readKey(w http.ResponseWriter, r *http.Request) (keyBody, accesses.Given, b
 	g := accesses.Given{Name: b.Name, Address: b.Address, Values: b.Fields, Account: b.Account}
 	if !bad && b.Key != "" {
 		g.Key, err = uuid.Parse(b.Key)
+		bad = err != nil || len(b.Fields) > 0 || b.SignIn != ""
+	}
+	if !bad && b.SignIn != "" {
+		g.SignIn, err = uuid.Parse(b.SignIn)
 		bad = err != nil || len(b.Fields) > 0
 	}
 	if bad {

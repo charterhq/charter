@@ -44,6 +44,10 @@ func (c *connections) Seen(_ context.Context, _ string, _ int, d map[string]stri
 }
 func (c *connections) Shown(context.Context, *integration.System, []driver.ToolDef) error { return nil }
 
+func (c *connections) Token(context.Context, string, int64) (tools.Token, error) {
+	return tools.Token{}, errors.New("no sign-ins here")
+}
+
 func (c *connections) Refused(_ context.Context, id string, rev int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()

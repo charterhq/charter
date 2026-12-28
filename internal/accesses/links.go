@@ -250,11 +250,7 @@ func (s *Systems) ReadLink(ctx context.Context, account uuid.UUID, raw string) (
 }
 
 func (s *Systems) dialLink(y *integration.System, t integration.LinkTarget, values map[string]string) (tools.Backend, error) {
-	headers, err := y.Headers(t.Address, values)
-	if err != nil {
-		return nil, err
-	}
-	return s.Dial(y, t.Address, headers)
+	return s.open(y, t.Address, values)
 }
 
 func callLink(ctx context.Context, b tools.Backend, y *integration.System, function string, args json.RawMessage) (json.RawMessage, error) {

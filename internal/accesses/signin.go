@@ -31,7 +31,7 @@ import (
 
 const (
 	// signInsSince is the migration after which a key may be a sign-in.
-	signInsSince = 96
+	signInsSince = 97
 	// SignInTime is how long a person has to come back from the page of the service, and then to keep what came.
 	SignInTime = 10 * time.Minute
 	// exchangeTime bounds turning a code into a token: the browser waits.

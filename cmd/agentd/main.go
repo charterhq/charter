@@ -287,7 +287,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			return err
 		}
 		dial := systemBackend(func() integration.Owners { return live.Snapshot().Owners }, private)
-		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync, PrivateAddresses: private, PublicURL: config.Env("CHARTER_PUBLIC_URL")}
+		systems := &accesses.Systems{Pool: pool, Values: values, Store: vault, Live: live.Snapshot, Dial: dial, Mask: func(ctx context.Context, s string) string { return masker.In(ctx).String(s) }, Sync: live.Sync, PrivateAddresses: private, PublicURL: config.Env("CHARTER_PUBLIC_URL"), Log: log}
 		guard := tools.New(tools.Config{Points: points, Live: live, Store: vault, Masker: masker, Backends: backends, Started: tools.PGStarted{Pool: pool}, Log: log,
 			Systems: dial, Connections: systems, Budget: calls})
 		drv.Tools = guard

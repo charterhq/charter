@@ -30,6 +30,8 @@ type Connections interface {
 	// no more.
 	Seen(ctx context.Context, id string, keyRev int, digests map[string]string) error
 	Refused(ctx context.Context, id string, keyRev int) error
+	// Token is the token of a key that is a sign-in: see TokenFunc.
+	Token(ctx context.Context, key string, refused int64) (Token, error)
 	// Shown keeps what the server of a system shows, for the catalog.
 	Shown(ctx context.Context, sys *integration.System, defs []driver.ToolDef) error
 }
@@ -372,11 +374,14 @@ func (g *Guard) client(ctx context.Context, snap *integration.Snapshot, sys *int
 	if err != nil {
 		return nil, nil, err
 	}
-	headers, err := sys.Headers(c.Address, values)
-	if err != nil {
-		return nil, nil, err
-	}
-	b, err := g.cfg.Systems(sys, c.Address, headers)
+	b, err := Dial(g.cfg.Systems, sys, c.Address, values, func(key string) TokenFunc {
+		return func(ctx context.Context, refused int64) (Token, error) {
+			if g.cfg.Connections == nil {
+				return Token{}, errors.New("no store of connections")
+			}
+			return g.cfg.Connections.Token(ctx, key, refused)
+		}
+	})
 	if err != nil {
 		return nil, nil, err
 	}

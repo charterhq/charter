@@ -17,6 +17,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/sync/singleflight"
 
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
@@ -47,6 +48,9 @@ type Systems struct {
 	PrivateAddresses string
 	// PublicURL is where a browser reaches the core: people come back there from the page of a service.
 	PublicURL string
+	Log       *slog.Logger
+
+	renewing singleflight.Group
 }
 
 // checkTimeout bounds the calls that prove a key: a person waits for them.
@@ -716,14 +720,14 @@ type proof struct {
 // be told now. A server may refuse a key in an answer that looks like any other: only the value the platform
 // named proves it.
 func (s *Systems) prove(ctx context.Context, y *integration.System, address string, values map[string]string) (proof, error) {
-	headers, err := y.Headers(address, values)
-	if err != nil {
+	b, err := s.open(y, address, values)
+	if errors.Is(err, integration.ErrHeaders) {
 		return proof{}, refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
 	}
-	b, err := s.Dial(y, address, headers)
 	if err != nil {
 		return proof{}, s.unproved(y, err)
 	}
+	headers, _ := y.Headers(address, values)
 	defer func() { _ = b.Close() }()
 	ctx, done := context.WithTimeout(ctx, checkTimeout)
 	defer done()
@@ -811,11 +815,10 @@ func (s *Systems) recipient(ctx context.Context, y *integration.System, address 
 	if r.Lookup == nil {
 		return value, nil
 	}
-	headers, err := y.Headers(address, values)
-	if err != nil {
+	b, err := s.open(y, address, values)
+	if errors.Is(err, integration.ErrHeaders) {
 		return "", refuse(http.StatusUnprocessableEntity, "fields", "the values make no request")
 	}
-	b, err := s.Dial(y, address, headers)
 	if err != nil {
 		return "", s.unproved(y, err)
 	}

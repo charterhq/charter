@@ -349,11 +349,7 @@ func noArgs(schema json.RawMessage) bool {
 }
 
 func (s *Systems) dialWith(y *integration.System, values map[string]string) (tools.Backend, error) {
-	headers, err := y.Headers("", values)
-	if err != nil {
-		return nil, err
-	}
-	return s.Dial(y, "", headers)
+	return s.open(y, "", values)
 }
 
 func refusedKey(err error) bool {
