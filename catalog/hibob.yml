@@ -4,5 +4,5 @@ about: {en: "Reads and updates data about employees", ru: "Читает и ме�
 url: https://mcp.hibob.com/mcp/public
 key: page
 note: {en: "An administrator of HiBob has to let Charter in there first.", ru: "Сначала администратор HiBob должен разрешить там Charter."}
-sign_in: {issuer: "https://mcp.hibob.com", resource: "https://mcp.hibob.com/mcp/public", as: self}
+sign_in: {issuer: "https://mcp.hibob.com", resource: "https://mcp.hibob.com/mcp/public", as: self, ends_after: 30}
 docs: https://apidocs.hibob.com/docs/hibob-mcp-connector
