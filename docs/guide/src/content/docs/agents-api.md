@@ -36,9 +36,10 @@ The first one that fits is taken, from the top:
 |---|---|
 | `stopped` | the agent, or each of its connections, is stopped |
 | `paused` | the agent, or each of its connections, is paused |
-| `broken` | a run is stuck, or the last finished run failed |
+| `broken` | a run is stuck |
 | `waiting` | an approval is open |
 | `working` | a run goes on |
+| `broken` | the last finished run failed |
 | `idle` | none of these |
 
 While the journal does not answer, an agent that is not stopped or paused is `unknown`.

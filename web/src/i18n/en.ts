@@ -449,6 +449,7 @@ export const en = {
     pausedBy: (who: string, ago: string) => `Paused by ${who} ${ago}`,
     connectionOff: (n: number) => (n === 1 ? "1 connection off" : `${n} connections off`),
     stuck: (n: number) => (n === 1 ? "1 stuck run" : `${n} stuck runs`),
+    failedBefore: "the last run failed",
     owner: "Owner",
     empty: "No agents yet",
     emptyText: "Describe a job to the builder – it puts the agent together and publishes it to shadow.",

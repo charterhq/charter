@@ -456,6 +456,7 @@ export const ru: Messages = {
     pausedBy: (who: string, ago: string) => `Поставил на паузу ${who} ${ago}`,
     connectionOff: (n: number) => `выключено подключений: ${n}`,
     stuck: (n: number) => `зависших прогонов: ${n}`,
+    failedBefore: "прошлый прогон провален",
     owner: "Владелец",
     empty: "Агентов пока нет",
     emptyText: "Опиши задачу билдеру – он соберет агента и выпустит его в тень.",

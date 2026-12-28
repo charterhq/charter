@@ -24,8 +24,8 @@ const (
 var failed = map[string]bool{"failed": true, "invalid": true, "budget_exceeded": true}
 
 // AgentState is the state of an agent by priority: stopped (the agent switched off whole, or every
-// connection off) → paused (held at least paused whole, or every connection) → broken (a stuck run, or the last finished run that counts failed) → waiting (an
-// open wait) → working (a run goes on) → idle. connections are the names of its connections. Without
+// connection off) → paused (held at least paused whole, or every connection) → broken (a stuck run) → waiting (an open wait) → working (a run goes on)
+// → broken (the last finished run that counts failed) → idle: what goes on now comes before what ended. connections are the names of its connections. Without
 // the journal (a nil activity) only stopped is known, else unknown.
 func AgentState(switches []Switch, connections []string, a *journal.AgentActivity) string {
 	switch held(switches, connections) {
@@ -38,12 +38,14 @@ func AgentState(switches []Switch, connections []string, a *journal.AgentActivit
 		return StateUnknown
 	}
 	switch {
-	case a.Open.Stuck > 0 || a.LastFinished != nil && failed[a.LastFinished.Status]:
+	case a.Open.Stuck > 0:
 		return StateBroken
 	case a.Open.Waiting > 0:
 		return StateWaiting
 	case a.Open.Running > 0:
 		return StateWorking
+	case a.LastFinished != nil && failed[a.LastFinished.Status]:
+		return StateBroken
 	}
 	return StateIdle
 }

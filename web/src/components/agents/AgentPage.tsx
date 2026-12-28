@@ -19,7 +19,7 @@ import { stateOf, Systems, type SystemActions } from "./Systems";
 import { Webhooks, type WebhookActions } from "./Webhooks";
 import type { AgentSettings, IntegrationItem, SystemItem, WebhookItem, WebhookMode } from "@/lib/api";
 import type { Connection, FlowPeriod, FlowStats, Nodes, ObjectRow, PackageFile, ScenarioAccess, Topology as Topo, VersionRow } from "./topo-data";
-import { agentSwitch, holdOf, type AgentRow, type WaitRow } from "./types";
+import { agentSwitch, failedBefore, holdOf, type AgentRow, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 import "./topo.css";
@@ -174,6 +174,7 @@ export function AgentPage({
                   <Badge size="sm" tone={agent.mode === "live" ? "success" : agent.mode === "awaiting_grant" ? "warning" : "neutral"}>{av.modes[agent.mode]}</Badge>
                 </span>
               )}
+              {failedBefore(agent) && <span className="text-small text-muted-foreground">{av.failedBefore}</span>}
             </div>
             <div className="mt-0.5 font-mono text-small text-faint">
               {agent.alias ? `${agent.name} · ` : ""}

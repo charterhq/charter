@@ -12,7 +12,7 @@ import { agentFields } from "@/lib/palette/agents";
 import { match } from "@/lib/palette/match";
 import { Cube } from "./Cube";
 import { useCubeState } from "./done";
-import { STATE_DOT, agentSwitch, holdOf, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
+import { STATE_DOT, agentSwitch, failedBefore, holdOf, type AgentMode, type AgentRow, type AgentState, type WaitRow } from "./types";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/utils";
 
@@ -359,6 +359,7 @@ function StatusLine({ a, off }: { a: AgentRow; off: number }) {
   else if (a.state === "unknown") text = v.stateHint.unknown;
   else if (a.last_run_at) text = v.lastRun(ago(a.last_run_at, v));
   else text = v.neverRan;
+  if (failedBefore(a)) text += ` · ${v.failedBefore}`;
   return (
     <div className="flex w-full min-w-0 items-center gap-2 text-ui" title={a.description}>
       <span className="flex shrink-0 items-center gap-1.5 font-medium" title={v.stateHint[a.state]}>

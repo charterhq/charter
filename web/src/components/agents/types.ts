@@ -59,3 +59,7 @@ export const STATE_DOT: Record<AgentState, string> = {
   idle: "bg-border",
   unknown: "bg-border",
 };
+
+// failedBefore says that a run goes on or waits now, and the one before it failed: the state is of now, so this is said apart.
+export const failedBefore = (a: Pick<AgentRow, "state" | "last_finished">) =>
+  (a.state === "working" || a.state === "waiting") && ["failed", "invalid", "budget_exceeded"].includes(a.last_finished?.status ?? "");
