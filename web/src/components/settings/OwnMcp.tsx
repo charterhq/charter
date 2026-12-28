@@ -10,9 +10,10 @@ import { Functions } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { useLang, useT } from "@/i18n";
 import { ApiError, type CatalogSystem } from "@/lib/api";
-import { addedSystem, addSystem, beginNewSignIn, checkNewSystem, editSystem, isShortName, removeSystem, serverAt, shortName, type AddedSystem, type Checked, type Entry, type NewSystem, type Whose } from "@/lib/org-systems";
+import { addedSystem, addSystem, beginNewSignIn, checkNewSystem, editSystem, isShortName, newSignInApp, removeSystem, serverAt, shortName, type AddedSystem, type Checked, type Entry, type NewSystem, type SignInApp, type SignInAppForm, type Whose } from "@/lib/org-systems";
 import { useSignIn } from "@/lib/sign-in";
 import { cn } from "@/lib/utils";
+import { AppFields, appFilled, AppSteps, NO_APP, useAppWord } from "./SignInApp";
 
 // The MCP server of an organization (039): it is added by its address and a key, then it is a system like the others.
 
@@ -119,11 +120,19 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
   const [asked, setAsked] = useState<Record<string, string>>(() => Object.fromEntries((entry?.asks ?? []).flatMap((a) => (a.options ? [[a.header, a.options[0].value]] : []))));
   const [key, setKey] = useState("");
   // how the person gets in: on the page of the service, by a key, or as everybody
-  const page = entry?.sign_in?.as === "self";
+  const page = !!entry?.sign_in;
   const [way, setWay] = useState<"page" | "header" | "none">(page ? "page" : entry?.key === "none" ? "none" : "header");
   const keyless = way === "none";
   const byPage = way === "page";
-  const signIn = useSignIn((s: NewSystem) => beginNewSignIn(s));
+  const signIn = useSignIn((s: NewSystem & { app?: SignInApp }) => beginNewSignIn(s));
+  // the service lets in only an application of the organization: what to do there, and what was entered
+  const [appForm, setAppForm] = useState<SignInAppForm>();
+  const [app, setApp] = useState(NO_APP);
+  const appWord = useAppWord();
+  const wantsApp = byPage && (!!appForm || entry?.sign_in?.as === "app");
+  const appWorks = appForm?.app?.state === "ok";
+  // the same application only has to know the address Charter has now
+  const appMoved = appForm?.app?.state === "address" && !app.client_id;
   // the server said that it takes no pasted key
   const [turned, setTurned] = useState(false);
   const [header, setHeader] = useState(entry?.auth?.header ?? HEADER);
@@ -244,6 +253,15 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
         } else throw e;
       }
     });
+  const readApp = (allow: boolean) =>
+    run(async () => {
+      const f = await newSignInApp(system(allow));
+      if (here.current) setAppForm(f);
+    });
+  useEffect(() => {
+    if (entry?.sign_in?.as === "app" && !entry.path) void readApp(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const { came, error: refused, clear: leave } = signIn;
   // the person is back: what the server shows stands by itself
   useEffect(() => {
@@ -252,9 +270,10 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
   }, [came]);
   // an address that is to be allowed is asked about as with a key
   useEffect(() => {
-    if (!(refused instanceof ApiError) || !["address_private", "invalid"].includes(refused.code)) return;
+    if (!(refused instanceof ApiError) || !["address_private", "invalid", "app_needed", "app_address"].includes(refused.code)) return;
     leave();
-    fail(refused);
+    if (refused.code.startsWith("app_")) void readApp(allowed);
+    else fail(refused);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [refused]);
   // another address or key is another question: what was allowed or said about the one before does not hold
@@ -262,8 +281,12 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
     set(e.target.value);
     clear();
     if (byPage) signIn.clear();
+    if (!entry) {
+      setAppForm(undefined);
+      setApp(NO_APP);
+    }
   };
-  const ready = title.trim() !== "" && url.trim() !== "" && (way !== "header" || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may) && (entry?.asks ?? []).every((a) => asked[a.header]?.trim());
+  const ready = title.trim() !== "" && url.trim() !== "" && (way !== "header" || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may) && (entry?.asks ?? []).every((a) => asked[a.header]?.trim()) && (!wantsApp || !appForm || appWorks || appMoved || appFilled(appForm, app));
 
   if (!checked)
     return (
@@ -277,7 +300,9 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
           if (byPage && !came) {
             clear();
             setClosed(undefined);
-            return void signIn.go(system(allow));
+            if (wantsApp && !appForm) return void readApp(allow);
+            const entered: SignInApp | undefined = !wantsApp || appWorks ? undefined : appMoved ? { same: true } : { client_id: app.client_id.trim(), client_secret: app.client_secret.trim() };
+            return void signIn.go({ ...system(allow), ...(entered && { app: entered }) });
           }
           void run(() => check(allow, keyless ? undefined : entry?.check));
         }}
@@ -343,11 +368,35 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
                 ...(!entry || entry.key === "optional" ? [{ value: "none", label: u.noKey }] : []),
               ]}
             />
-            {byPage && <p className="text-small text-muted-foreground">{turned ? u.turnedToPage : u.byPageHint}</p>}
+            {byPage && !wantsApp && <p className="text-small text-muted-foreground">{turned ? u.turnedToPage : u.byPageHint}</p>}
             {keyless && <p className="text-small text-muted-foreground">{entry ? u.optionalHint : u.noKeyHint}</p>}
           </div>
         )}
-        {entry?.note && <Note>{entry.note[lang]}</Note>}
+        {wantsApp && appForm && !came && (
+          <>
+            <p className="text-ui text-muted-foreground">
+              {appWorks ? t.signInApp.there(title.trim(), appForm.host) : alone ? t.signInApp.whyAlone(title.trim()) : t.signInApp.why(title.trim())}
+            </p>
+            {appWord(appForm.app) && <Note>{appWord(appForm.app)}</Note>}
+            {!appWorks && (
+              <>
+                <AppSteps form={appForm} moved={appMoved} />
+                <AppFields
+                  form={appForm}
+                  value={app}
+                  onChange={(v) => {
+                    setApp(v);
+                    clear();
+                    signIn.clear();
+                  }}
+                  wrong={wrong}
+                  error={error}
+                />
+              </>
+            )}
+          </>
+        )}
+        {entry?.note && !appWorks && <Note>{entry.note[lang]}</Note>}
         {byPage && <SignInWait title={title.trim() || u.formTitle} signIn={signIn} />}
         {way === "header" && <Input label={u.key} description={entry?.hint?.[lang] ?? u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
         {!keyless &&
@@ -388,7 +437,7 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
           <Input label={u.header} autoComplete="off" spellCheck={false} value={header} onChange={edit(setHeader)} error={wrong === "header" ? error : undefined} />
           <Input label={u.prefix} description={u.prefixHint} autoComplete="off" spellCheck={false} value={prefix} onChange={edit(setPrefix)} error={wrong === "prefix" ? error : undefined} />
         </More>}
-        {!(entry ? ["fixed", ...(entry.path || entry.several ? ["title"] : []), ...(entry.path ? ["url"] : [])] : ["title", "url", "header", "prefix"]).includes(wrong ?? "") && <Failed text={error} />}
+        {!(entry ? ["fixed", ...(entry.path || entry.several ? ["title"] : []), ...(entry.path ? ["url"] : []), "client_id", "client_secret"] : ["title", "url", "header", "prefix", "client_id", "client_secret"]).includes(wrong ?? "") && <Failed text={error} />}
         <div className="flex justify-end gap-2 pt-1">
           <DialogClose asChild>
             <Button type="button" variant="ghost">

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -18,6 +19,7 @@ import (
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/oauth/oauthtest"
+	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/testmcp"
 	"github.com/charterhq/charter/internal/tools"
@@ -569,6 +571,54 @@ func TestSignInTold(t *testing.T) {
 	}
 }
 
+// The application of the organization is not let in: nobody signs in anew for that, and the agents go on when it is mended.
+func TestSignInAppRefused(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	alice := e.person(t, "alice")
+	key := e.agreed(t, alice)
+	e.exec(t, `UPDATE oauth_clients SET source = 'person'`)
+	states := func() string {
+		return e.one(t, `SELECT k.state || ' ' || c.state FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id JOIN oauth_clients c ON c.id = i.client WHERE k.id = $1`, key)
+	}
+	e.settled(t)
+	e.at.EndTokens()
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail, k.FailWith = 401, "invalid_client" })
+	for range 4 {
+		if who := e.goes("sorter"); who != "" {
+			t.Fatalf("reads as %q", who)
+		}
+		e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL`)
+	}
+	if got := states(); got != "ok refused" {
+		t.Fatalf("the key and the application: %s", got)
+	}
+	// the mark forbids nothing: a sign-in still goes there, and says what is wrong
+	code, m := e.ask(t, alice, "POST", "/v1/me/sign-ins", map[string]any{"system": "tracker"})
+	if code != http.StatusCreated {
+		t.Fatalf("begin: %d %v", code, m)
+	}
+	_ = hop(t, alice.Client, strings.Replace(hop(t, alice.Client, m["url"].(string)), "http://localhost:", "http://127.0.0.1:", 1))
+	if _, m = e.ask(t, alice, "GET", "/v1/me/sign-ins/"+m["id"].(string), nil); m["state"] != "failed" || m["error"] != "app" {
+		t.Fatalf("a sign-in: %v", m)
+	}
+	// the service lets it in again
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail, k.FailWith = 0, "" })
+	if who := e.goes("sorter"); who != "anna" {
+		t.Fatalf("mended: %q", who)
+	}
+	if got := states(); got != "ok ok" {
+		t.Fatalf("mended: %s", got)
+	}
+	// one that was replaced is mended by nobody
+	e.exec(t, `UPDATE oauth_clients SET current = false`)
+	e.settled(t)
+	e.at.EndTokens()
+	e.at.Set(func(k *oauthtest.Knobs) { k.Fail, k.FailWith = 401, "invalid_client" })
+	if who := e.goes("sorter"); who != "" || states() != "refused refused" {
+		t.Fatalf("replaced: %q, %s", who, states())
+	}
+}
+
 // A server of somebody sends to the page of a service everybody knows.
 func TestSignInForeignServer(t *testing.T) {
 	e := newSignInEnv(t)
@@ -579,5 +629,20 @@ func TestSignInForeignServer(t *testing.T) {
 	}
 	if n := e.one(t, `SELECT count(*)::text FROM oauth_clients`); n != "0" || e.at.Calls("/register") != 0 {
 		t.Errorf("it was introduced to: %s", n)
+	}
+}
+
+// The secret of a registration is known to the masker and out of the reach of the operator.
+func TestSignInClientSecret(t *testing.T) {
+	e := newSignInEnv(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.Methods = []string{"client_secret_post"} })
+	e.begin(t, e.person(t, "alice"))
+	name := e.one(t, `SELECT values_name || '-secret' FROM oauth_clients`)
+	e.reread(t)
+	if !slices.ContainsFunc(e.live.Snapshot().LiteralRefs(), func(r secret.Ref) bool { return r.Path == name }) {
+		t.Error("the masker does not know it")
+	}
+	if code, _ := rawCall(t, e.env, "DELETE", "/v1/secrets/"+name+"/value", "cli-token", nil); code != http.StatusUnprocessableEntity {
+		t.Errorf("deleted by its name: %d", code)
 	}
 }

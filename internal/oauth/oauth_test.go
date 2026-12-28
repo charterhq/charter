@@ -5,7 +5,9 @@ import (
 	"crypto/sha256"
 	"encoding/base64"
 	"errors"
+	"io"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"slices"
 	"strings"
@@ -258,5 +260,17 @@ func TestCodeOfAnotherSignIn(t *testing.T) {
 	s.Set(func(k *oauthtest.Knobs) { k.Refuse = true })
 	if q = browse(t, srv, reg); q.Get("code") != "" || oauth.Code(q.Get("error")) != "access_denied" || oauth.Code("<b>") != "" {
 		t.Fatalf("the person refused: %v", q)
+	}
+}
+
+// Slack and GitHub put commas between the rights.
+func TestScopesWithCommas(t *testing.T) {
+	for _, body := range []string{`{"access_token":"a","scope":"chat:write,users:read"}`, `{"access_token":"a","scope":"chat:write users:read"}`} {
+		hs := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, body) }))
+		tok, err := oauth.Renew(t.Context(), anywhere, &oauth.Server{TokenURL: hs.URL}, &oauth.Registration{ID: "c", Method: "none"}, "right")
+		hs.Close()
+		if err != nil || !slices.Equal(tok.Scopes, []string{"chat:write", "users:read"}) {
+			t.Errorf("%s: %+v %v", body, tok, err)
+		}
 	}
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ChevronDown, ChevronLeft, Ellipsis, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
+import { ChevronDown, ChevronLeft, Ellipsis, KeyRound, Pencil, Plus, RefreshCw, RotateCw, Trash2 } from "lucide-react";
 import { Button } from "../arc/button/button";
 import { DropdownMenu } from "../arc/dropdown-menu/dropdown-menu";
 import EmptyState from "../arc/empty-state/empty-state";
@@ -12,12 +12,13 @@ import { SystemDialog, systemActionsOf } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { AddMcpDialog, EditMcpDialog, RemoveMcpDialog, WhoseKeys } from "./OwnMcp";
 import { SearchField } from "./SearchField";
+import { AppDialog, useAppWord } from "./SignInApp";
 import { Tools } from "./Tools";
 import { Whole } from "./Whole";
 import { formatDateTime, useLang, useT } from "@/i18n";
 import { agentSystem, catalogSystems, mySystems, putMySystem, type CatalogSystem, type LinkItem, type LinkReads, type Of, type SystemItem } from "@/lib/api";
 import { checkKey, loadKeys, needsLook, useKeys, works, type Key, type KeyAgent } from "@/lib/keys";
-import { catalogEntries, orgPeople, type Entry, type OrgPeople } from "@/lib/org-systems";
+import { addedSystem, catalogEntries, orgPeople, type Entry, type OrgPeople, type SignInAppNow } from "@/lib/org-systems";
 import { openAgent, openDraft, openSettings } from "@/lib/nav";
 import { useDraft } from "@/lib/store";
 import { setParams, useSearch } from "@/lib/url";
@@ -267,7 +268,7 @@ function Catalogue({ rows, offered, adds, onAdd }: { rows: Row[]; offered: Entry
           <ul className="mt-3 grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
             {adding.map((e) => (
               <Tiled key={e.name} name={e.name} title={e.title} about={e.about[lang]} entry onOpen={() => onAdd(e)}>
-                <span className="text-muted-foreground">{e.sign_in?.as === "self" ? t.mcp.signsIn : e.key === "none" ? u.noKeyNeeded : e.key === "optional" ? t.mcp.keyOptional : u.needsKey}</span>
+                <span className="text-muted-foreground">{e.sign_in ? (e.sign_in.as === "app" ? t.signInApp.wants : t.mcp.signsIn) : e.key === "none" ? u.noKeyNeeded : e.key === "optional" ? t.mcp.keyOptional : u.needsKey}</span>
               </Tiled>
             ))}
           </ul>
@@ -347,6 +348,22 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
   const own = system?.source === "organization" ? system : undefined;
   const [editing, setEditing] = useState(false);
   const [removing, setRemoving] = useState(false);
+  // the application people sign in by, when the service wants one: administrators see whether it works
+  const [app, setApp] = useState<SignInAppNow>();
+  const [entering, setEntering] = useState(false);
+  const appWord = useAppWord();
+  const ownName = own && admin && own.sign_in ? own.name : undefined;
+  useEffect(() => {
+    if (!ownName) return;
+    let live = true;
+    addedSystem(ownName).then(
+      (r) => live && setApp(r.app),
+      () => undefined,
+    );
+    return () => {
+      live = false;
+    };
+  }, [ownName, version]);
   const actions = useMemo(() => systemActionsOf(asked?.of ?? { agent: "" }, refresh), [asked?.of, refresh]);
   // a stopped system takes no key and answers no check
   const takes = !!person && !!system && !system.stopped && !system.taken && !system.keyless;
@@ -398,12 +415,23 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
             }
             items={[
               ...(person ? [{ label: t.mcp.edit, icon: <Pencil size={14} />, onSelect: () => setEditing(true) }] : []),
+              ...(person && app ? [{ label: t.signInApp.title, icon: <KeyRound size={14} />, onSelect: () => setEntering(true) }] : []),
               { label: t.mcp.remove, icon: <Trash2 size={14} />, destructive: true, separatorBefore: !!person, onSelect: () => setRemoving(true) },
             ]}
           />
         )}
       </div>
       {note && <p className="mt-4 text-ui text-warning [overflow-wrap:anywhere]">{note}</p>}
+      {appWord(app) && (
+        <div className="mt-4 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-xl border bg-card px-4 py-3 shadow-panel">
+          <p className="min-w-0 flex-1 basis-72 text-ui text-warning">{appWord(app)}</p>
+          {person && (
+            <Button size="sm" onClick={() => setEntering(true)}>
+              {t.signInApp.mend}
+            </Button>
+          )}
+        </div>
+      )}
 
       {system?.keyless && (
         <section className="mt-6">
@@ -462,6 +490,15 @@ function SystemPage({ row, all, alone, onChange }: { row: Row; all: Key[]; alone
       <RenameKeyDialog k={renaming} onClose={() => setRenaming(undefined)} onDone={() => (setRenaming(undefined), refresh())} />
       <DeleteKeyDialog k={deleting} keys={all} onClose={() => setDeleting(undefined)} onDone={() => (setDeleting(undefined), refresh())} />
       <EditMcpDialog system={editing ? own : undefined} onClose={() => setEditing(false)} onDone={() => (setEditing(false), void refresh())} />
+      <AppDialog
+        system={entering ? own : undefined}
+        onClose={() => setEntering(false)}
+        onDone={() => {
+          setEntering(false);
+          toast({ type: "success", title: t.signInApp.done(row.title) });
+          void refresh();
+        }}
+      />
       <RemoveMcpDialog
         system={removing ? own : undefined}
         onClose={() => setRemoving(false)}

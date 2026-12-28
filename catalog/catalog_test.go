@@ -1,6 +1,7 @@
 package catalog_test
 
 import (
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/charterhq/charter/catalog"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/netguard"
+	"github.com/charterhq/charter/internal/oauth"
 )
 
 // Every entry is a system the core takes as it is: public addresses, a header that may carry a key, words in both
@@ -39,7 +41,7 @@ func TestEntries(t *testing.T) {
 				t.Errorf("%s: a key it does not take", e.Name)
 			}
 		case catalog.KeyPage:
-			if e.Auth != nil || e.Hint != nil || e.SignIn == nil || e.SignIn.As != catalog.AsSelf {
+			if e.Auth != nil || e.Hint != nil || e.SignIn == nil {
 				t.Errorf("%s: people get in by the page alone", e.Name)
 			}
 		case catalog.KeyRequired, catalog.KeyOptional:
@@ -58,6 +60,41 @@ func TestEntries(t *testing.T) {
 			if !strings.HasPrefix(in.Issuer, "https://") && (one || in.Issuer != "") || one != (in.Resource != "") || !strings.HasPrefix(e.URL+"/", strings.TrimSuffix(in.Resource, "/")+"/") && one ||
 				in.As != catalog.AsSelf && in.As != catalog.AsApp || in.Disconnect != "" && !strings.HasPrefix(in.Disconnect, "https://") || in.EndsAfter < 0 {
 				t.Errorf("%s: sign_in %+v", e.Name, *in)
+			}
+			if in.Returns != "" && in.Returns != catalog.ReturnsHTTPS || (in.As == catalog.AsApp) != (in.App != nil) {
+				t.Errorf("%s: returns %q, as %s, app %v", e.Name, in.Returns, in.As, in.App)
+			}
+			for own, word := range in.Errors {
+				if oauth.Code(word) == "" {
+					t.Errorf("%s: %s is %s, which the protocol has not", e.Name, own, word)
+				}
+			}
+			if in.App != nil {
+				// the application has to know the address of Charter and the rights that are asked for
+				knows := false
+				for _, st := range in.App.Steps {
+					said("step", &st.Text)
+					knows = knows || st.Callback
+					if st.Open == nil {
+						continue
+					}
+					u, err := url.Parse(st.Open.At("https://charter.example.com/back"))
+					if err != nil || u.Scheme != "https" {
+						t.Errorf("%s: %v %v", e.Name, u, err)
+						continue
+					}
+					if filled := u.Query().Encode(); strings.Contains(filled, url.QueryEscape("https://charter.example.com/back")) {
+						knows = true
+						for _, right := range in.Scopes {
+							if !strings.Contains(filled, url.QueryEscape(`"`+right+`"`)) {
+								t.Errorf("%s: the application is made without %s", e.Name, right)
+							}
+						}
+					}
+				}
+				if !knows {
+					t.Errorf("%s: no step gives the address of Charter", e.Name)
+				}
 			}
 		}
 		if e.Note != nil {

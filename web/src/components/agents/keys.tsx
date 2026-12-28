@@ -145,7 +145,7 @@ export function SignInWait({ title, signIn }: { title: string; signIn: SignIn })
                 <div className="min-w-0 flex-1">
                   <Input
                     label={u.pasteLabel}
-                    placeholder="http://localhost:47813/…"
+                    placeholder="localhost:47813/…"
                     autoComplete="off"
                     value={address}
                     onChange={(e) => setAddress(e.target.value)}

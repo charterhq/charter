@@ -69,6 +69,8 @@ type Knobs struct {
 	Refuse bool
 	// Lag: a new token or right is not known for this long after it was given.
 	Lag time.Duration
+	// Under: a browser may come back to any address under one of the application. Lax: nobody looks at the verifier.
+	Under, Lax bool
 	// Offline: the server has offline_access.
 	Offline bool
 }
@@ -205,7 +207,10 @@ func (s *Server) authorize(w http.ResponseWriter, r *http.Request, k Knobs) {
 	s.mu.Lock()
 	c, ok := s.clients[q.Get("client_id")]
 	s.mu.Unlock()
-	if !ok || !slices.Contains(c.back, q.Get("redirect_uri")) || q.Get("code_challenge_method") != "S256" || q.Get("resource") == "" {
+	known := slices.ContainsFunc(c.back, func(b string) bool {
+		return b == q.Get("redirect_uri") || k.Under && strings.HasPrefix(q.Get("redirect_uri"), b+"/")
+	})
+	if !ok || !known || q.Get("code_challenge_method") != "S256" || q.Get("resource") == "" {
 		http.Error(w, "this application is not known here", http.StatusBadRequest)
 		return
 	}
@@ -263,7 +268,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request, k Knobs) {
 		delete(s.codes, r.PostForm.Get("code"))
 		sum := sha256.Sum256([]byte(r.PostForm.Get("code_verifier")))
 		if !ok || got.client != id || got.back != r.PostForm.Get("redirect_uri") || got.resource != r.PostForm.Get("resource") ||
-			got.challenge != base64.RawURLEncoding.EncodeToString(sum[:]) {
+			!k.Lax && got.challenge != base64.RawURLEncoding.EncodeToString(sum[:]) {
 			bad()
 			return
 		}
@@ -362,4 +367,32 @@ func orList(a []string, b ...string) []string {
 		return a
 	}
 	return b
+}
+
+// MakeApp is an application somebody made at the service by hand.
+func (s *Server) MakeApp(back ...string) (id, secret string) {
+	id, secret = "app-"+word(), "secret/"+word()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clients[id] = registered{secret: secret, method: "client_secret_basic", back: back}
+	return id, secret
+}
+
+// NewSecret changes the secret of an application, and Knows adds an address to come back to.
+func (s *Server) NewSecret(id string) string {
+	secret := "secret/" + word()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.clients[id]
+	c.secret = secret
+	s.clients[id] = c
+	return secret
+}
+
+func (s *Server) Knows(id, back string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.clients[id]
+	c.back = append(slices.Clone(c.back), back)
+	s.clients[id] = c
 }

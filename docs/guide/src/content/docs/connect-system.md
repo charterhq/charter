@@ -7,7 +7,7 @@ There are two steps. The system is added once: by its address in the interface, 
 
 ## Add a server from the catalog
 
-An administrator opens **Settings**, **Integrations**. Under **Can be added** are the official MCP servers of well-known services: GitHub, Linear, Notion, Sentry and others. Charter knows their addresses and which header takes the key.
+An administrator opens **Settings**, **Integrations**. Under **Can be added** are the official MCP servers of well-known services: GitHub, Linear, Notion, Sentry, Slack and others. Charter knows their addresses and which header takes the key.
 
 1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it. For most of them you can [sign in](#sign-in-instead-of-a-key) instead, and that stands first.
 2. Charter shows what the server can read and change.
@@ -59,7 +59,30 @@ Where people open Charter decides how they come back from the page of the servic
 | `http://127.0.0.1:…` or `http://localhost:…` | the browser comes back by itself |
 | `http://` and another address, such as a server at home | the last page does not open. Copy its address from the browser and paste it into the form |
 
-A service that lets in only applications made there, such as Slack, cannot be signed in to yet. Systems of the integrations file take keys only.
+Systems of the integrations file take keys only.
+
+### A service that wants an application
+
+Slack lets in only an application your organization made there. An administrator makes it once, and after that everybody just signs in with an account of their own.
+
+1. In **Settings**, **Integrations** choose Slack. The form has a link that opens Slack with the application filled in: the address of Charter, the rights and the rest.
+2. Create it in your workspace and copy the Client ID and the Client Secret into the form.
+3. Press **Sign in**. The application is kept only when you come back signed in, so a mistake in the secret breaks nothing.
+4. Press **Add**.
+
+Charter never shows the secret again and sends it to that service only. An application of Slack works in one workspace.
+
+Slack sends the browser back to `https://` only. If Charter is opened by `http://`, also on your own computer, the last page does not open: copy its address and paste it into the form.
+
+An MCP server you add by its address may want an application too. The form then shows the address to enter there as the redirect URL, and takes the Client ID and the Client Secret.
+
+To change it later, open the system and choose **Application** in its menu:
+
+- a new secret of the same application: nobody signs in again, and agents that waited go on;
+- another application: those who signed in by the old one stay with it until they sign in again;
+- Charter moved to another address: add the new address to the application and sign in, the secret is not asked for.
+
+If the service stops accepting the application, agents wait and the page of the system says so to administrators.
 
 The rest of this page is for the file.
 

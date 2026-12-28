@@ -19,6 +19,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"golang.org/x/sync/singleflight"
 
+	"github.com/charterhq/charter/catalog"
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
 	"github.com/charterhq/charter/internal/connector"
@@ -33,8 +34,10 @@ import (
 // Systems keeps the connections of agents to systems of the installation (spec 027): the key of the owner,
 // checked by a call before anything is kept, and what the owner agreed the agent may do there.
 type Systems struct {
-	Pool   *pgxpool.Pool
-	Values *secret.Values
+	// Catalog finds the entry of the address of a server, nil – that of the release.
+	Catalog func(address string) (*catalog.Entry, error)
+	Pool    *pgxpool.Pool
+	Values  *secret.Values
 	// Store reads the keys that are kept already.
 	Store *secret.Store
 	Live  func() *integration.Snapshot

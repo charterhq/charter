@@ -84,6 +84,8 @@ var routeAudit = map[string]any{
 	"PATCH /v1/organization/systems/{system}/functions": audit.SystemClosed,
 	"POST /v1/organization/systems/check":               "keeps nothing: audit.KeyRejected is a key the server does not take",
 	"POST /v1/organization/systems/sign-in":             audit.SignInClient,
+	"POST /v1/organization/systems/sign-in-app":         "changes nothing: it says how to make an application",
+	"POST /v1/organization/systems/{system}/sign-in":    audit.SignInClient,
 	"POST /v1/organization/systems":                     audit.SystemAdded,
 	"PATCH /v1/organization/systems/{system}":           audit.SystemEdited,
 	"DELETE /v1/organization/systems/{system}":          audit.SystemRemoved,

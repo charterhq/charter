@@ -93,6 +93,22 @@ type Server struct {
 	Methods []string
 	// NamesItself: the server promised to say who it is when it sends the browser back.
 	NamesItself bool
+	// Errors are words of its own the server refuses with, and what they are in the protocol.
+	Errors map[string]string
+}
+
+// TokenHost is the host the secret of a client goes to.
+func (s *Server) TokenHost() string { return hostOf(s.TokenURL) }
+
+// MethodOf is how a client somebody made at the server names itself there, "" – not this way.
+func (s *Server) MethodOf(secret bool) string {
+	switch {
+	case !secret:
+		return first([]string{"none"}, s.Methods)
+	case len(s.Methods) == 0:
+		return "client_secret_basic" // what a server that names no methods means
+	}
+	return first([]string{"client_secret_basic", "client_secret_post"}, s.Methods)
 }
 
 // Host is the host a person sees before they go there.
@@ -400,6 +416,9 @@ func token(ctx context.Context, h HTTP, op string, s *Server, r *Registration, f
 	} else {
 		_ = json.Unmarshal(body, &a) // what is missing is seen below
 	}
+	if w, ok := s.Errors[a.Error]; ok {
+		a.Error = w
+	}
 	switch st := resp.StatusCode; {
 	case st >= 500, st == http.StatusTooManyRequests, st == http.StatusRequestTimeout,
 		a.Error == "temporarily_unavailable", a.Error == "server_error":
@@ -415,11 +434,16 @@ func token(ctx context.Context, h HTTP, op string, s *Server, r *Registration, f
 	case a.Access == "", a.Type != "" && !strings.EqualFold(a.Type, "bearer"), strings.ContainsAny(a.Access, "\r\n"):
 		return nil, fail(Invalid, "")
 	}
-	t := &Token{Access: a.Access, Renew: a.Renew, Scopes: strings.Fields(a.Scope)}
+	t := &Token{Access: a.Access, Renew: a.Renew, Scopes: rights(a.Scope)}
 	if n := seconds(a.Expires); n > 0 {
 		t.Until = time.Now().Add(n)
 	}
 	return t, nil
+}
+
+// rights reads scope: the protocol puts spaces between them, and some services put commas.
+func rights(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ' ' || r == ',' })
 }
 
 // seconds reads expires_in: a number, or a number in quotes.

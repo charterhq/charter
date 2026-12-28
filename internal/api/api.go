@@ -175,6 +175,7 @@ func (s *Server) Handler() http.Handler {
 		r.Post("/v1/auth/token", s.tokenLogin)
 		r.Post("/v1/auth/logout", s.logout)
 		r.Get("/v1/oauth/callback/{as}", s.signInCallback)
+		r.Get("/v1/oauth/callback/{as}/{id}", s.signInCallback)
 		if s.OIDC.Issuer != "" {
 			r.Get("/v1/auth/login", s.login)
 			r.Get("/v1/auth/callback", s.callback)
@@ -373,6 +374,9 @@ func (s *Server) Handler() http.Handler {
 			r.Get("/v1/organization/catalog", s.listCatalog)
 			r.With(s.orgActive).Post("/v1/organization/systems/check", s.checkNewSystem)
 			r.With(s.orgActive).Post("/v1/organization/systems/sign-in", s.signInNewSystem)
+			r.With(s.orgActive).Post("/v1/organization/systems/sign-in-app", s.newSignInApp)
+			r.Get("/v1/organization/systems/{system}/sign-in-app", s.getSignInApp)
+			r.With(s.orgActive).Post("/v1/organization/systems/{system}/sign-in", s.signInByApp)
 			r.With(s.orgActive).Post("/v1/organization/systems", s.addSystem)
 			r.Get("/v1/organization/systems/{system}", s.getAddedSystem)
 			r.With(s.orgActive).Patch("/v1/organization/systems/{system}", s.editSystem)

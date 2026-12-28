@@ -37,20 +37,27 @@ type newSystemBody struct {
 	Digest        string            `json:"digest"`
 	// Entry is the server of the catalogue the form was opened from.
 	Entry string `json:"entry"`
+	// App is an application the administrator made at the service: only a sign-in begins with it.
+	App *accesses.SignInApp `json:"app"`
 }
 
 func readNewSystem(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, bool) {
+	n, _, ok := readNewSystemApp(w, r)
+	return n, ok
+}
+
+func readNewSystemApp(w http.ResponseWriter, r *http.Request) (accesses.NewSystem, *accesses.SignInApp, bool) {
 	var b newSystemBody
 	if json.NewDecoder(io.LimitReader(r.Body, 32<<10)).Decode(&b) != nil {
 		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
-		return accesses.NewSystem{}, false
+		return accesses.NewSystem{}, nil, false
 	}
 	if b.Auth.Type != integration.AuthHeader && b.Auth.Type != integration.AuthNone {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid", "auth.type is header or none")
-		return accesses.NewSystem{}, false
+		return accesses.NewSystem{}, nil, false
 	}
 	return accesses.NewSystem{OrgDraft: integration.OrgDraft{Name: b.Name, Title: b.Title, About: b.About, Category: b.Category, URL: b.URL, Header: b.Auth.Header, Prefix: b.Auth.Prefix, NoKey: b.Auth.Type == integration.AuthNone,
-		CheckFunction: b.CheckFunction, Fixed: b.Auth.Fixed}, Values: b.Values, SignIn: b.SignIn, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest, Entry: b.Entry}, true
+		CheckFunction: b.CheckFunction, Fixed: b.Auth.Fixed}, Values: b.Values, SignIn: b.SignIn, AllowPrivate: b.AllowPrivate, Keys: b.Keys, KeyName: b.KeyName, Digest: b.Digest, Entry: b.Entry}, b.App, true
 }
 
 // listCatalog lists the servers that are added without looking up their address.
@@ -85,16 +92,69 @@ func (s *Server) checkNewSystem(w http.ResponseWriter, r *http.Request) {
 
 // signInNewSystem begins a sign-in of the administrator to a server they are adding; the rest is as with beginSignIn.
 //
-//	POST /v1/organization/systems/sign-in   the body of the check, without a value
+//	POST /v1/organization/systems/sign-in   the body of the check, without a value, with "app" when there is one to enter
 func (s *Server) signInNewSystem(w http.ResponseWriter, r *http.Request) {
 	person, ok := s.keyPerson(w, r)
 	if !ok {
 		return
 	}
-	if n, ok := readNewSystem(w, r); ok {
-		in, err := s.Systems.BeginNewSignIn(r.Context(), actor(r.Context()), person, n, s.platform(r.Context()), safeReturn(r.URL.Query().Get("return_to"), s.OIDC.home()))
+	if n, app, ok := readNewSystemApp(w, r); ok {
+		in, err := s.Systems.BeginNewSignIn(r.Context(), actor(r.Context()), person, n, app, s.platform(r.Context()), safeReturn(r.URL.Query().Get("return_to"), s.OIDC.home()))
 		s.signInBegun(w, in, err)
 	}
+}
+
+// newSignInApp says how to make an application at the service of a server that is being added, and whether there is one.
+//
+//	POST /v1/organization/systems/sign-in-app   the body of the check, without a value
+func (s *Server) newSignInApp(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.keyPerson(w, r); !ok {
+		return
+	}
+	if n, ok := readNewSystem(w, r); ok {
+		f, err := s.Systems.NewAppForm(r.Context(), n, s.platform(r.Context()))
+		s.signInAppForm(w, f, err)
+	}
+}
+
+// getSignInApp is newSignInApp of a system the organization has.
+//
+//	GET /v1/organization/systems/{system}/sign-in-app
+func (s *Server) getSignInApp(w http.ResponseWriter, r *http.Request) {
+	if _, ok := s.keyPerson(w, r); !ok {
+		return
+	}
+	f, err := s.Systems.AppForm(r.Context(), chi.URLParam(r, "system"))
+	s.signInAppForm(w, f, err)
+}
+
+func (s *Server) signInAppForm(w http.ResponseWriter, f *accesses.SignInAppForm, err error) {
+	if err != nil {
+		s.accessErr(w, err)
+		return
+	}
+	writeJSON(w, http.StatusOK, f)
+}
+
+// signInByApp begins a sign-in of the administrator to a system of the organization by an application they made. It takes
+// the place of the one before when they come back.
+//
+//	POST /v1/organization/systems/{system}/sign-in   {"app": {"client_id", "client_secret"} | {"same": true}, "return_to"}
+func (s *Server) signInByApp(w http.ResponseWriter, r *http.Request) {
+	person, ok := s.keyPerson(w, r)
+	if !ok {
+		return
+	}
+	var b struct {
+		App      *accesses.SignInApp `json:"app"`
+		ReturnTo string              `json:"return_to"`
+	}
+	if json.NewDecoder(io.LimitReader(r.Body, 16<<10)).Decode(&b) != nil || b.App == nil {
+		writeErrCode(w, http.StatusBadRequest, "invalid", "invalid body")
+		return
+	}
+	in, err := s.Systems.BeginSignInByApp(r.Context(), actor(r.Context()), person, chi.URLParam(r, "system"), b.App, safeReturn(b.ReturnTo, s.OIDC.home()))
+	s.signInBegun(w, in, err)
 }
 
 // addSystem adds a system for the organization with the key of the administrator who adds it, or without one.

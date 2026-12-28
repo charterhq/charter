@@ -72,6 +72,40 @@ const (
 	AsApp  = "app"  // somebody of the organization makes an application there
 )
 
+// ReturnsHTTPS: the service sends a browser back to https only, on the computer of the person too.
+const ReturnsHTTPS = "https"
+
+// App is how to make an application at a service that lets in only those it knows.
+type App struct {
+	Steps []Step `yaml:"steps"`
+}
+
+// Step is one thing an administrator does there.
+type Step struct {
+	Text Words `yaml:"text"`
+	Open *Link `yaml:"open"`
+	// Callback: the address of Charter is entered at this step.
+	Callback bool `yaml:"callback"`
+}
+
+// Link is a page of the service. {callback} in a value of Query is the address of Charter.
+type Link struct {
+	URL   string            `yaml:"url"`
+	Query map[string]string `yaml:"query"`
+}
+
+// At is the link for an address of Charter.
+func (l *Link) At(callback string) string {
+	if len(l.Query) == 0 {
+		return l.URL
+	}
+	q := url.Values{}
+	for k, v := range l.Query {
+		q.Set(k, strings.ReplaceAll(v, "{callback}", callback))
+	}
+	return l.URL + "?" + strings.ReplaceAll(q.Encode(), "+", "%20")
+}
+
 // SignIn is a page of the service where a person lets Charter in, instead of a key.
 type SignIn struct {
 	// Issuer and Resource are what the server says of itself: anything else is another server. Of an entry with several
@@ -81,6 +115,14 @@ type SignIn struct {
 	// Scopes are the rights to ask for, empty – those the server names.
 	Scopes []string `yaml:"scopes" json:"-"`
 	As     string   `yaml:"as" json:"as"`
+	App    *App     `yaml:"app" json:"-"`
+	// Returns is what the service wants of the address a browser comes back to, empty – nothing.
+	Returns string `yaml:"returns" json:"-"`
+	// OwnReturn: the service lets a browser come back to any address under the one the application has, and gives a code for
+	// that address only. Each sign-in has its own then.
+	OwnReturn bool `yaml:"own_return" json:"-"`
+	// Errors are the words of its own the service refuses with, and what they are in the protocol.
+	Errors map[string]string `yaml:"errors" json:"-"`
 	// Only: there is no key to paste (KeyPage).
 	Only bool `yaml:"-" json:"only,omitempty"`
 	// EndsAfter is how many days a sign-in lasts however often it is renewed, 0 – nobody says.

@@ -508,9 +508,9 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 		}
 		if e.signIn != nil {
 			details["auth"] = "sign_in"
-			if in, _ := signInTo(y); in == nil || in.Issuer == "" || in.Resource == "" {
+			if in, _ := s.signInTo(y); in == nil || in.Issuer == "" || in.Resource == "" {
 				// nobody else has to find out where: another server than this one is not gone to later
-				how, _ := json.Marshal(integration.SignIn{Issuer: e.signIn.issuer, Resource: e.signIn.resource})
+				how, _ := json.Marshal(integration.SignIn{Issuer: e.signIn.issuer, Resource: e.signIn.resource, Scopes: s.signInOrApp(y).Scopes, EndsAfter: e.signIn.endsAfter})
 				if _, err := tx.Exec(ctx, `UPDATE org_systems SET sign_in = $2 WHERE id = $1`, y.Added.ID, how); err != nil {
 					return nil, err
 				}
@@ -561,6 +561,8 @@ type AddedSystem struct {
 	Drafts   int      `json:"drafts"`
 	Waits    int      `json:"waits"`
 	KeyCount int      `json:"key_count"`
+	// App is the application people sign in by, when the service wants one.
+	App *SignInAppNow `json:"app,omitempty"`
 }
 
 // ofOrg is a system of the organization in a transaction; update holds it for a change.
@@ -587,6 +589,13 @@ func (s *Systems) AddedSystem(ctx context.Context, name string) (AddedSystem, er
 		out = AddedSystem{Name: y.Name, Title: y.Title, About: y.About, Category: y.Category, Server: y.URL, AddedBy: a.AddedBy, Proof: a.Proof, Keys: a.Keys, Asked: a.Asked, Private: a.Private}
 		if y.Keyless() {
 			out.Keyless, out.Proof, out.Keys = true, "", ""
+		}
+		if how := s.signInOrApp(y); how.Issuer != "" {
+			e := s.entryOf(y.URL)
+			back, _, _ := s.comeBack(how.Issuer, e != nil && e.Returns == catalog.ReturnsHTTPS)
+			if out.App, err = appNow(ctx, tx, how.Issuer, back); err != nil {
+				return err
+			}
 		}
 		return tx.QueryRow(ctx, `SELECT coalesce(array_agg(c.agent ORDER BY c.agent) FILTER (WHERE c.object_id IS NULL), '{}'), count(*) FILTER (WHERE c.object_id IS NOT NULL),
 				(SELECT count(*) FROM waits w JOIN drafts d ON d.id = w.draft_id JOIN system_connections x ON x.id = d.access_id WHERE w.state = 'open' AND x.org_id = charter_org() AND x.system = $1),
@@ -704,10 +713,14 @@ func (s *Systems) RemoveSystem(ctx context.Context, by audit.Actor, name string)
 		if _, err := tx.Exec(ctx, `DELETE FROM org_systems WHERE id = $1`, y.Added.ID); err != nil {
 			return err
 		}
+		app, err := s.forgetApp(ctx, tx, y)
+		if err != nil {
+			return err
+		}
 		if err := forgetWords(ctx, tx, name); err != nil {
 			return err
 		}
-		if err := audit.Write(ctx, tx, by.Entry(audit.SystemRemoved, "system:"+name, map[string]any{"server": y.Origin, "connections": len(gone), "keys": keys})); err != nil {
+		if err := audit.Write(ctx, tx, by.Entry(audit.SystemRemoved, "system:"+name, map[string]any{"server": y.Origin, "connections": len(gone), "keys": keys, "app": app})); err != nil {
 			return err
 		}
 		return bump(ctx, tx)

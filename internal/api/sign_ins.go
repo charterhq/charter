@@ -113,6 +113,7 @@ func (s *Server) pasteSignIn(w http.ResponseWriter, r *http.Request) {
 	}
 	// the address of another sign-in of the same person is a wrong one here
 	verifier := verifierOf(r)
+	came.Operator = s.platform(r.Context())
 	came.Account, came.Verifier = account, func(of uuid.UUID) string {
 		if of != id {
 			return ""
@@ -132,12 +133,17 @@ func (s *Server) pasteSignIn(w http.ResponseWriter, r *http.Request) {
 // auth: the browser may come by the other name of this computer, where it has no cookie.
 //
 //	GET /v1/oauth/callback/{as}?code=&state=
+//	GET /v1/oauth/callback/{as}/{sign-in}?code=&state=
 func (s *Server) signInCallback(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Referrer-Policy", "no-referrer") // the address has the code
 	w.Header().Set("Cache-Control", "no-store")
+	as := chi.URLParam(r, "as")
+	if id := chi.URLParam(r, "id"); id != "" {
+		as += "/" + id
+	}
 	own, _ := url.Parse(s.OIDC.origin())
 	if came := (&url.URL{Host: r.Host}).Hostname(); came != own.Hostname() && accesses.Loopback(came) && accesses.Loopback(own.Hostname()) {
-		http.Redirect(w, r, s.OIDC.origin()+strings.TrimSuffix(s.OIDC.CookiePath, "/")+"/"+accesses.CallbackPath+chi.URLParam(r, "as")+"?"+r.URL.RawQuery, http.StatusSeeOther)
+		http.Redirect(w, r, s.OIDC.origin()+strings.TrimSuffix(s.OIDC.CookiePath, "/")+"/"+accesses.CallbackPath+(&url.URL{Path: as}).EscapedPath()+"?"+r.URL.RawQuery, http.StatusSeeOther)
 		return
 	}
 	home := func(code string) {
@@ -155,11 +161,13 @@ func (s *Server) signInCallback(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	c.source = audit.SourceUI
-	came, err := accesses.Brought(chi.URLParam(r, "as"), r.URL.Query())
+	came, err := accesses.Brought(as, r.URL.Query())
 	var st *accesses.SignInState
 	if err == nil {
 		came.Account, came.Verifier = c.Account, verifierOf(r)
-		st, err = s.Systems.EndSignIn(r.Context(), actor(context.WithValue(r.Context(), ctxKey{}, c)), came)
+		ctx := context.WithValue(r.Context(), ctxKey{}, c)
+		came.Operator = s.platform(ctx)
+		st, err = s.Systems.EndSignIn(r.Context(), actor(ctx), came)
 	}
 	if err != nil {
 		var e *accesses.Error

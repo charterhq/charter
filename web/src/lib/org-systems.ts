@@ -45,7 +45,23 @@ export type AddedSystem = {
   drafts: number;
   waits: number;
   key_count: number;
+  // the application people sign in by, when the service wants one
+  app?: SignInAppNow;
 };
+// An application an administrator makes at a service that registers nobody by itself. What was entered never comes back.
+export type SignInAppNow = { state: "ok" | "refused" | "address"; entered_by?: string; entered_at: string; people: number };
+export type SignInAppForm = {
+  host: string;
+  // where the secret goes
+  token_host: string;
+  // the address of Charter the application has to know
+  callback: string;
+  secret: "required" | "optional";
+  steps: { text: Words; open?: string; callback?: boolean }[];
+  app: SignInAppNow | null;
+};
+// same – the application there is, at another address of Charter
+export type SignInApp = { client_id: string; client_secret: string } | { same: true };
 // who administers the organization, and whether the person is alone in it: then nobody else is spoken of
 export type OrgPeople = { administrators: string[]; alone: boolean };
 
@@ -88,7 +104,10 @@ export const catalogEntries = () => api<{ items: Entry[] }>("GET", "/organizatio
 const at = (name: string) => `/organization/systems/${encodeURIComponent(name)}`;
 export const checkNewSystem = (s: NewSystem) => api<Checked>("POST", "/organization/systems/check", s);
 // the page where the administrator signs in to a server that is not added yet
-export const beginNewSignIn = (s: NewSystem) => api<Begun>("POST", `/organization/systems/sign-in?return_to=${encodeURIComponent(returnTo())}`, s);
+export const beginNewSignIn = (s: NewSystem & { app?: SignInApp }) => api<Begun>("POST", `/organization/systems/sign-in?return_to=${encodeURIComponent(returnTo())}`, s);
+export const newSignInApp = (s: NewSystem) => api<SignInAppForm>("POST", "/organization/systems/sign-in-app", s);
+export const signInApp = (name: string) => api<SignInAppForm>("GET", `${at(name)}/sign-in-app`);
+export const beginSignInByApp = (name: string, app: SignInApp) => api<Begun>("POST", `${at(name)}/sign-in`, { app, return_to: returnTo() });
 export const addSystem = (s: NewSystem & { digest: string; keys?: Whose; key_name?: string }) => api<AddedSystem>("POST", "/organization/systems", s);
 export const addedSystem = (name: string) => api<AddedSystem>("GET", at(name));
 export const editSystem = (name: string, to: Partial<Pick<AddedSystem, "title" | "about" | "category" | "keys">> & { by_itself?: Record<string, string> }) => api<AddedSystem>("PATCH", at(name), to);

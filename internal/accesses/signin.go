@@ -69,15 +69,15 @@ type SignInWay struct {
 
 // signInTo is how people sign in to a system: as it was found out when the system was added, or as the catalogue has it.
 // nil – they enter a key.
-func signInTo(y *integration.System) (*integration.SignIn, *SignInWay) {
+func (s *Systems) signInTo(y *integration.System) (*integration.SignIn, *SignInWay) {
 	if !y.OfOrg() || y.Keyless() {
 		return nil, nil
 	}
 	in, way := y.Added.SignIn, &SignInWay{}
-	if e, err := catalog.At(y.URL); err == nil && e != nil && e.SignIn != nil {
-		way.Only, way.Disconnect = e.SignIn.Only, e.SignIn.Disconnect
-		if in == nil && e.SignIn.As == catalog.AsSelf {
-			in = &integration.SignIn{Issuer: e.SignIn.Issuer, Resource: e.SignIn.Resource, Scopes: e.SignIn.Scopes, EndsAfter: e.SignIn.EndsAfter}
+	if e := s.entryOf(y.URL); e != nil {
+		way.Only, way.Disconnect = e.Only, e.Disconnect
+		if in == nil && e.As == catalog.AsSelf {
+			in = &integration.SignIn{Issuer: e.Issuer, Resource: e.Resource, Scopes: e.Scopes, EndsAfter: e.EndsAfter}
 		}
 	}
 	if in == nil {
@@ -98,7 +98,7 @@ func (s *Systems) SignInWay(y *integration.System) *SignInWay {
 	if s.Values == nil || s.PublicURL == "" {
 		return nil
 	}
-	_, way := signInTo(y)
+	_, way := s.signInTo(y)
 	return way
 }
 
@@ -129,9 +129,11 @@ type SignInState struct {
 
 // CameBack is what a browser brought from the page of the service.
 type CameBack struct {
-	// As is the server by the address the browser came to.
+	// As is the server by the address the browser came to, and the sign-in when it has an address of its own.
 	As, State, Code, Issuer, Error string
 	Account                        uuid.UUID
+	// Operator: who runs the installation.
+	Operator bool
 	// Verifier gives what the browser keeps for a sign-in.
 	Verifier func(id uuid.UUID) string
 }
@@ -167,7 +169,8 @@ func Loopback(host string) bool {
 
 // comeBack is where the browser is sent from the page of the service. Services let it be https, or http on the computer of
 // the person, and many of those only by the name localhost.
-func (s *Systems) comeBack(issuer string) (back string, paste bool, err error) {
+// secure: the service lets it be https only, on this computer too, and then the person copies the address.
+func (s *Systems) comeBack(issuer string, secure bool) (back string, paste bool, err error) {
 	u, err := url.Parse(s.PublicURL)
 	if err != nil || u.Host == "" {
 		return "", false, refuse(http.StatusConflict, "no_public_url", "CHARTER_PUBLIC_URL is not set: there is nowhere to come back to")
@@ -176,6 +179,8 @@ func (s *Systems) comeBack(issuer string) (back string, paste bool, err error) {
 	switch {
 	case u.Scheme == "https":
 		return "https://" + u.Host + path, false, nil
+	case secure:
+		return "https://localhost:" + PastePort + path, true, nil
 	case Loopback(u.Hostname()):
 		host := "localhost"
 		if p := u.Port(); p != "" {
@@ -230,16 +235,17 @@ func (s *Systems) BeginSignIn(ctx context.Context, by audit.Actor, account uuid.
 	if y == nil || !y.OfOrg() || y.Keyless() {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "nobody signs in to this system")
 	}
-	how, _ := signInTo(y)
+	how, _ := s.signInTo(y)
 	if how == nil {
 		return nil, refuse(http.StatusUnprocessableEntity, "no_sign_in", "%s takes a key", y.Title)
 	}
-	return s.beginSignIn(ctx, by, account, y, y.Name, how, returnTo)
+	return s.beginSignIn(ctx, by, account, y, y.Name, how, nil, returnTo)
 }
 
 // BeginNewSignIn is BeginSignIn to a system an administrator is adding: nothing of it is kept yet, and what the server says
-// of itself is found out, unless the catalogue has it.
-func (s *Systems) BeginNewSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, n NewSystem, operator bool, returnTo string) (*SignInBegun, error) {
+// of itself is found out, unless the catalogue has it. app is an application they entered, nil – there is one or none is
+// needed.
+func (s *Systems) BeginNewSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, n NewSystem, app *SignInApp, operator bool, returnTo string) (*SignInBegun, error) {
 	if s.Values == nil {
 		return nil, refuse(http.StatusConflict, "backend_disabled", "keys of people cannot be kept: CHARTER_SECRETS_KEY is not set")
 	}
@@ -248,50 +254,68 @@ func (s *Systems) BeginNewSignIn(ctx context.Context, by audit.Actor, account uu
 	if err != nil {
 		return nil, err
 	}
-	how, _ := signInTo(y)
-	if how == nil {
-		how = &integration.SignIn{}
-	}
-	return s.beginSignIn(ctx, by, account, y, "", how, returnTo)
+	return s.beginSignIn(ctx, by, account, y, "", s.signInOrApp(y), app, returnTo)
 }
 
-func (s *Systems) beginSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, y *integration.System, system string, how *integration.SignIn, returnTo string) (*SignInBegun, error) {
-	if err := s.coresKnow(ctx, signInsSince); err != nil {
-		return nil, err
-	}
-	h := s.signInHTTP(y.URL, y.Added.Private)
-	srv, err := oauth.Discover(ctx, h, y.URL, how.Issuer)
-	if err != nil {
+// signInAt is a server where people sign in to a system, looked at now.
+type signInAt struct {
+	http   oauth.HTTP
+	srv    *oauth.Server
+	scopes []string
+	back   string
+	paste  bool
+}
+
+// whereToSignIn asks a system where people sign in and refuses what does not fit how.
+func (s *Systems) whereToSignIn(ctx context.Context, y *integration.System, how *integration.SignIn) (*signInAt, error) {
+	at := &signInAt{http: s.signInHTTP(y.URL, y.Added.Private)}
+	var err error
+	if at.srv, err = oauth.Discover(ctx, at.http, y.URL, how.Issuer); err != nil {
 		return nil, signInFailure(y, err)
 	}
-	if how.Resource != "" && how.Resource != srv.Resource {
+	if how.Resource != "" && how.Resource != at.srv.Resource {
 		return nil, signInFailure(y, &oauth.Error{Kind: oauth.Changed})
 	}
-	foreign, err := catalog.Foreign(y.URL, srv.Issuer, srv.AuthURL)
+	foreign, err := catalog.Foreign(y.URL, at.srv.Issuer, at.srv.AuthURL)
 	if err != nil {
 		return nil, err
 	}
 	if foreign {
-		return nil, refuse(http.StatusConflict, "foreign_server", "%s sends to sign in at %s and is not of that service: what you allow there would go to somebody else", y.Title, srv.Host())
+		return nil, refuse(http.StatusConflict, "foreign_server", "%s sends to sign in at %s and is not of that service: what you allow there would go to somebody else", y.Title, at.srv.Host())
 	}
-	scopes := srv.Scopes
+	at.scopes = at.srv.Scopes
 	if len(how.Scopes) > 0 {
-		scopes = slices.Clone(how.Scopes)
-		if slices.Contains(srv.Scopes, "offline_access") && !slices.Contains(scopes, "offline_access") {
-			scopes = append(scopes, "offline_access")
+		at.scopes = slices.Clone(how.Scopes)
+		if slices.Contains(at.srv.Scopes, "offline_access") && !slices.Contains(at.scopes, "offline_access") {
+			at.scopes = append(at.scopes, "offline_access")
 		}
 	}
-	back, paste, err := s.comeBack(srv.Issuer)
+	e := s.entryOf(y.URL)
+	at.back, at.paste, err = s.comeBack(at.srv.Issuer, e != nil && e.Returns == catalog.ReturnsHTTPS)
+	return at, err
+}
+
+func (s *Systems) beginSignIn(ctx context.Context, by audit.Actor, account uuid.UUID, y *integration.System, system string, how *integration.SignIn, app *SignInApp, returnTo string) (*SignInBegun, error) {
+	if err := s.coresKnow(ctx, signInsSince); err != nil {
+		return nil, err
+	}
+	at, err := s.whereToSignIn(ctx, y, how)
 	if err != nil {
 		return nil, err
 	}
-	c, err := s.registration(ctx, by, y, h, srv, back, scopes)
+	srv, scopes, back, paste := at.srv, at.scopes, at.back, at.paste
+	var c *clientRow
+	if app != nil {
+		c, err = s.enterApp(ctx, by, y, srv, back, app)
+	} else {
+		c, err = s.registration(ctx, by, y, at.http, srv, back, scopes)
+	}
 	if err != nil {
 		return nil, err
 	}
 	b := &SignInBegun{ID: uuid.New(), Host: srv.Host(), Issuer: srv.Issuer, ExpiresAt: time.Now().Add(SignInTime), Paste: paste, Verifier: randomWord()}
 	state := randomWord()
-	if b.URL, err = oauth.Page(srv, &c.reg, oauth.Ask{Back: back, State: state, Challenge: challengeOf(b.Verifier), Scopes: scopes}); err != nil {
+	if b.URL, err = oauth.Page(srv, &c.reg, oauth.Ask{Back: c.back + s.ownBack(y.URL, b.ID), State: state, Challenge: challengeOf(b.Verifier), Scopes: scopes}); err != nil {
 		return nil, signInFailure(y, err)
 	}
 	return b, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
@@ -312,12 +336,16 @@ type clientRow struct {
 	reg    oauth.Registration
 	back   string
 	values string
+	// person: somebody of the organization made it at the service, and only a person can mend it.
+	person, current bool
+	// fresh: nobody has signed in by it yet.
+	fresh bool
 }
 
-const clientColumns = `c.id, c.issuer, c.auth_url, c.token_url, c.revoke_url, c.names_itself, c.client_id, c.auth_method, c.redirect_uri, c.values_name`
+const clientColumns = `c.id, c.issuer, c.auth_url, c.token_url, c.revoke_url, c.names_itself, c.client_id, c.auth_method, c.redirect_uri, c.values_name, c.source = 'person', c.current, c.state = 'new'`
 
 func (c *clientRow) into() []any {
-	return []any{&c.id, &c.srv.Issuer, &c.srv.AuthURL, &c.srv.TokenURL, &c.srv.RevokeURL, &c.srv.NamesItself, &c.reg.ID, &c.reg.Method, &c.back, &c.values}
+	return []any{&c.id, &c.srv.Issuer, &c.srv.AuthURL, &c.srv.TokenURL, &c.srv.RevokeURL, &c.srv.NamesItself, &c.reg.ID, &c.reg.Method, &c.back, &c.values, &c.person, &c.current, &c.fresh}
 }
 
 // secretOf reads the secret of a registration.
@@ -336,7 +364,7 @@ func (s *Systems) registration(ctx context.Context, by audit.Actor, y *integrati
 	current := func(q pgxQuerier) (*clientRow, error) {
 		c := &clientRow{}
 		err := q.QueryRow(ctx, `SELECT `+clientColumns+` FROM oauth_clients c WHERE c.org_id = charter_org() AND c.issuer = $1 AND c.current
-			AND c.state = 'ok' AND c.redirect_uri = $2 AND (c.secret_until IS NULL OR c.secret_until > now() + interval '1 hour')`, srv.Issuer, back).Scan(c.into()...)
+			AND (c.source = 'person' OR c.state = 'ok' AND c.redirect_uri = $2) AND (c.secret_until IS NULL OR c.secret_until > now() + interval '1 hour')`, srv.Issuer, back).Scan(c.into()...)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, nil
 		}
@@ -344,12 +372,18 @@ func (s *Systems) registration(ctx context.Context, by audit.Actor, y *integrati
 			// the right to renew of everybody who signed in would go to the new address
 			err = signInFailure(y, &oauth.Error{Kind: oauth.Changed})
 		}
+		if err == nil && c.back != back {
+			err = refuse(http.StatusConflict, "app_address", "Charter has another address than the application at %s knows: an administrator has to add it there", y.Title)
+		}
 		return c, err
 	}
 	if c, err := current(s.Pool); c != nil || err != nil {
 		return c, err
 	}
 	reg, err := oauth.Register(ctx, h, srv, back, scopes)
+	if e, ok := errors.AsType[*oauth.Error](err); ok && e.Kind == oauth.Refused {
+		e.Kind = oauth.AppNeeded // it says that clients introduce themselves, and lets in those it knows
+	}
 	if err != nil {
 		return nil, signInFailure(y, err)
 	}
@@ -389,6 +423,15 @@ func (s *Systems) registration(ctx context.Context, by audit.Actor, y *integrati
 	return c, nil
 }
 
+// clientWorks takes the mark off an application the service has just let in: whoever made it has mended it.
+func clientWorks(ctx context.Context, tx pgx.Tx, c *clientRow) error {
+	if !c.person {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE oauth_clients SET state = 'ok' WHERE id = $1 AND org_id = charter_org() AND state = 'refused'`, c.id)
+	return err
+}
+
 func nullID(id uuid.UUID) *uuid.UUID {
 	if id == uuid.Nil {
 		return nil
@@ -406,6 +449,7 @@ type signInRow struct {
 	values       string
 	resource     string
 	scopes       []string
+	endsAfter    int
 	expires      time.Time
 	client       clientRow
 }
@@ -448,8 +492,11 @@ func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*S
 			return nil, errors.Join(err, s.signInEnds(ctx, r, SignInExchanging))
 		}
 		if oauth.KindOf(err) == oauth.Client {
-			// the server has forgotten this registration: the next sign-in makes another
-			if _, err := s.Pool.Exec(ctx, `UPDATE oauth_clients SET state = 'refused' WHERE id = $1 AND org_id = charter_org()`, r.client.id); err != nil {
+			if r.client.person {
+				st.Error = "app"
+			}
+			// a registration the server has forgotten: the next sign-in makes another
+			if _, err := s.Pool.Exec(ctx, `UPDATE oauth_clients SET state = 'refused' WHERE id = $1 AND org_id = charter_org() AND state <> 'new'`, r.client.id); err != nil {
 				return nil, err
 			}
 		}
@@ -463,7 +510,12 @@ func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*S
 	if len(tok.Scopes) > 0 {
 		scopes = tok.Scopes
 	}
-	return st, pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+	err = pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
+		if r.client.fresh {
+			if err := s.appProved(ctx, tx, by, r, b.Operator); err != nil {
+				return err
+			}
+		}
 		tag, err := tx.Exec(ctx, `UPDATE sign_ins SET state = 'ready', token_until = $2, renews = $3, scopes = $4, expires_at = now() + make_interval(secs => $5)
 			WHERE id = $1 AND org_id = charter_org() AND state = 'exchanging'`, r.ID, st.TokenEnds, st.Renews, scopes, SignInTime.Seconds())
 		if err != nil {
@@ -471,6 +523,9 @@ func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*S
 		}
 		if tag.RowsAffected() == 0 {
 			return signInOver() // the person left the organization meanwhile
+		}
+		if err := clientWorks(ctx, tx, &r.client); err != nil {
+			return err
 		}
 		for field, v := range map[string]string{"access": tok.Access, "refresh": tok.Renew} {
 			if v == "" {
@@ -482,14 +537,22 @@ func (s *Systems) EndSignIn(ctx context.Context, by audit.Actor, b CameBack) (*S
 		}
 		return nil
 	})
+	if errors.Is(err, errNotAdmin) {
+		st.State, st.Error, st.TokenEnds, st.Renews = SignInFailed, "not_admin", nil, false
+		return st, s.signInEnds(ctx, r, SignInExchanging)
+	}
+	if err == nil && r.client.fresh {
+		s.synced(ctx)
+	}
+	return st, err
 }
 
 // cameBack finds the sign-in the browser speaks of and checks that it is the one that began it.
 func (s *Systems) cameBack(ctx context.Context, b CameBack) (*signInRow, error) {
 	r := &signInRow{}
-	err := s.Pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT s.id, s.system, s.state, s.return_to, s.org_id, s.account_id, s.challenge, s.server, s.private, s.values_name, s.resource, s.scopes, s.expires_at, `+clientColumns+`
+	err := s.Pool.QueryRow(tenant.System(ctx, tenant.IntakeLookup), `SELECT s.id, s.system, s.state, s.return_to, s.org_id, s.account_id, s.challenge, s.server, s.private, s.values_name, s.resource, s.scopes, s.ends_after, s.expires_at, `+clientColumns+`
 		FROM sign_ins s JOIN oauth_clients c ON c.org_id = s.org_id AND c.id = s.client WHERE s.state_hash = $1`, hashed(b.State)).
-		Scan(append([]any{&r.ID, &r.System, &r.State, &r.ReturnTo, &r.org, &r.account, &r.challenge, &r.server, &r.private, &r.values, &r.resource, &r.scopes, &r.expires}, r.client.into()...)...)
+		Scan(append([]any{&r.ID, &r.System, &r.State, &r.ReturnTo, &r.org, &r.account, &r.challenge, &r.server, &r.private, &r.values, &r.resource, &r.scopes, &r.endsAfter, &r.expires}, r.client.into()...)...)
 	if errors.Is(err, pgx.ErrNoRows) || b.State == "" {
 		return nil, signInOver()
 	}
@@ -503,7 +566,7 @@ func (s *Systems) cameBack(ctx context.Context, b CameBack) (*signInRow, error) 
 		return nil, refuse(http.StatusConflict, "sign_in_used", "the browser has come back with this already")
 	case time.Now().After(r.expires):
 		return nil, signInOver()
-	case b.As != issuerKey(r.client.srv.Issuer), b.Error == "" && !oauth.NamedRight(&r.client.srv, b.Issuer):
+	case b.As != issuerKey(r.client.srv.Issuer)+s.ownBack(r.server, r.ID), b.Error == "" && !oauth.NamedRight(&r.client.srv, b.Issuer):
 		return nil, refuse(http.StatusForbidden, "server_changed", "another server answered than the one you went to")
 	}
 	return r, nil
@@ -514,8 +577,25 @@ func (s *Systems) exchange(ctx context.Context, r *signInRow, b CameBack) (*oaut
 		return nil, err
 	}
 	srv := r.client.srv
-	srv.Resource = r.resource
-	return oauth.Exchange(ctx, s.signInHTTP(r.server, r.private), &srv, &r.client.reg, r.client.back, b.Code, b.Verifier(r.ID))
+	srv.Resource, srv.Errors = r.resource, s.errorsOf(r.server)
+	return oauth.Exchange(ctx, s.signInHTTP(r.server, r.private), &srv, &r.client.reg, r.client.back+s.ownBack(r.server, r.ID), b.Code, b.Verifier(r.ID))
+}
+
+// errorsOf is what the errors of the service of an address mean in the words of the protocol.
+func (s *Systems) errorsOf(system string) map[string]string {
+	if e := s.entryOf(system); e != nil {
+		return e.Errors
+	}
+	return nil
+}
+
+// ownBack is what the address of one sign-in has after that of its application. The code of a sign-in is given for its
+// address: put into another one it is no good, also at a service that does not look at the verifier.
+func (s *Systems) ownBack(system string, id uuid.UUID) string {
+	if e := s.entryOf(system); e != nil && e.OwnReturn {
+		return "/" + id.String()
+	}
+	return ""
 }
 
 // signInEnds writes that nothing came of a sign-in.
@@ -556,7 +636,7 @@ func Pasted(address string) (CameBack, error) {
 		address = "http://" + address // Safari shows it so
 	}
 	u, err := url.Parse(address)
-	if err != nil || u.Scheme != "http" || u.Host != "localhost:"+PastePort {
+	if err != nil || u.Scheme != "http" && u.Scheme != "https" || u.Host != "localhost:"+PastePort {
 		return CameBack{}, wrong
 	}
 	_, as, ok := strings.Cut(u.Path, "/"+CallbackPath)
@@ -688,7 +768,8 @@ func (s *Systems) SweepSignIns(ctx context.Context) error {
 	if _, err := s.Pool.Exec(ctx, `DELETE FROM sign_ins WHERE expires_at < now() - interval '1 hour'`); err != nil {
 		return err
 	}
-	_, err := s.Pool.Exec(ctx, `DELETE FROM oauth_clients c WHERE c.source = 'self' AND c.made_at < now() - interval '1 day'
+	_, err := s.Pool.Exec(ctx, `DELETE FROM oauth_clients c WHERE c.made_at < now() - interval '1 day'
+		AND (c.source = 'self' OR NOT c.current OR NOT EXISTS (SELECT 1 FROM org_systems y WHERE y.org_id = c.org_id AND y.sign_in ->> 'issuer' = c.issuer))
 		AND NOT EXISTS (SELECT 1 FROM key_sign_ins k WHERE k.org_id = c.org_id AND k.client = c.id)
 		AND NOT EXISTS (SELECT 1 FROM sign_ins i WHERE i.org_id = c.org_id AND i.client = c.id)`)
 	return err

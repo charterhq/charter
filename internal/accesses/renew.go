@@ -202,7 +202,7 @@ func (s *Systems) askRenewal(ctx context.Context, h *heldSignIn) (*oauth.Token, 
 		return nil, err
 	}
 	srv := h.client.srv
-	srv.Resource = h.resource
+	srv.Resource, srv.Errors = h.resource, s.errorsOf(y.URL)
 	return oauth.Renew(ctx, s.signInHTTP(y.URL, y.OfOrg() && y.Added.Private), &srv, &h.client.reg, right)
 }
 
@@ -226,6 +226,9 @@ func (s *Systems) keepToken(ctx context.Context, h *heldSignIn, lease uuid.UUID,
 		if err != nil || tag.RowsAffected() == 0 {
 			return err
 		}
+		if err := clientWorks(ctx, tx, &h.client); err != nil {
+			return err
+		}
 		if err := s.Values.Set(ctx, tx, h.values+"-access", tok.Access, "renewal"); err != nil {
 			return err
 		}
@@ -239,7 +242,16 @@ func (s *Systems) keepToken(ctx context.Context, h *heldSignIn, lease uuid.UUID,
 // renewalFailed writes what a failure means: try later, or the person has to sign in again.
 func (s *Systems) renewalFailed(ctx context.Context, h *heldSignIn, lease uuid.UUID, why error) error {
 	kind := oauth.KindOf(why)
-	gone := kind == oauth.Gone || kind == oauth.Client || errors.As(why, new(signInGone))
+	if kind == oauth.Client {
+		// another secret of the application came while this one was asked with the one before
+		tag, err := s.Pool.Exec(ctx, `UPDATE key_sign_ins SET lease = NULL, lease_until = NULL WHERE key_id = $1 AND lease = $2 AND client <> $3`, h.key, lease, h.client.id)
+		if err != nil || tag.RowsAffected() > 0 {
+			return err
+		}
+	}
+	// the application of the organization is not let in, and that says nothing of what this person allowed
+	app := kind == oauth.Client && h.client.person && h.client.current
+	gone := kind == oauth.Gone || kind == oauth.Client && !app || errors.As(why, new(signInGone))
 	if kind == oauth.Gone && h.settling() {
 		gone = false
 	}
@@ -248,6 +260,11 @@ func (s *Systems) renewalFailed(ctx context.Context, h *heldSignIn, lease uuid.U
 	}
 	if s.Log != nil {
 		s.Log.Warn("a sign-in is not renewed", "key", h.key, "system", h.system, "again", !gone, "err", why)
+	}
+	if app {
+		if _, err := s.Pool.Exec(ctx, `UPDATE oauth_clients SET state = 'refused' WHERE id = $1 AND org_id = charter_org()`, h.client.id); err != nil {
+			return err
+		}
 	}
 	if !gone {
 		_, err := s.Pool.Exec(ctx, `UPDATE key_sign_ins SET lease = NULL, lease_until = NULL, fails = fails + 1, next_try_at = now() + make_interval(secs => $3) WHERE key_id = $1 AND lease = $2`,
@@ -322,12 +339,13 @@ func (c *comeIn) take(ctx context.Context, tx pgx.Tx, key uuid.UUID) error {
 	if _, err := tx.Exec(ctx, `DELETE FROM key_sign_ins WHERE key_id = $1`, key); err != nil || c == nil {
 		return err
 	}
-	tag, err := tx.Exec(ctx, `UPDATE sign_ins SET state = 'used' WHERE id = $1 AND org_id = charter_org() AND state = 'ready'`, c.id)
+	// the registration of now: another may have taken the place of the one it began with
+	err := tx.QueryRow(ctx, `UPDATE sign_ins SET state = 'used' WHERE id = $1 AND org_id = charter_org() AND state = 'ready' RETURNING client`, c.id).Scan(&c.client)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return signInOver()
+	}
 	if err != nil {
 		return err
-	}
-	if tag.RowsAffected() == 0 {
-		return signInOver()
 	}
 	_, err = tx.Exec(ctx, `INSERT INTO key_sign_ins (key_id, values_name, client, resource, scopes, expires_at, renews, ends_at)
 		VALUES ($1, $2, $3, $4, $5, $6, $7, CASE WHEN $8 > 0 THEN now() + make_interval(days => $8) END)`, key, c.values, c.client, c.resource, c.scopes, c.until, c.renews, c.endsAfter)

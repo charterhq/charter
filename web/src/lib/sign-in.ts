@@ -27,7 +27,7 @@ export function useSignIn<T = void>(begin: (what: T) => Promise<Begun>) {
   const [blocked, setBlocked] = useState(false);
   const [came, setCame] = useState<string>();
   const [error, setError] = useState<unknown>();
-  const [ended, setEnded] = useState<"refused" | "server" | "expired">();
+  const [ended, setEnded] = useState<"refused" | "server" | "expired" | "app" | "not_admin">();
   // each beginning has its number: an answer to one that was left does nothing in the next
   const turn = useRef(0);
 
@@ -45,7 +45,7 @@ export function useSignIn<T = void>(begin: (what: T) => Promise<Begun>) {
     if (s.state === "ready") setCame(s.id);
     else if (s.state === "failed" || s.state === "expired") {
       setBegun(undefined);
-      setEnded(s.state === "expired" ? "expired" : s.error === "refused" ? "refused" : "server");
+      setEnded(s.state === "expired" ? "expired" : s.error === "refused" || s.error === "app" || s.error === "not_admin" ? s.error : "server");
     }
   }, []);
 

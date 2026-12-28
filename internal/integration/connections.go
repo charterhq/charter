@@ -511,11 +511,12 @@ func loadSystemConnections(ctx context.Context, q querier) (map[string]*SystemCo
 }
 
 // loadKeyRefs are the references of every key people have, whether an agent works with it or not: the masker knows
-// the values of all of them.
+// the values of all of them. The secrets by which servers know the organization are among them.
 func loadKeyRefs(ctx context.Context, q querier) ([]secret.Ref, error) {
 	rows, err := q.Query(ctx, `SELECT values_name, unnest(secrets) FROM system_keys WHERE state <> 'revoked'
 		UNION ALL SELECT k.values_name, unnest(ARRAY['access', 'refresh']) FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name WHERE k.state <> 'revoked' AND i.renews
-		UNION ALL SELECT k.values_name, 'access' FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name WHERE k.state <> 'revoked' AND NOT i.renews`)
+		UNION ALL SELECT k.values_name, 'access' FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name WHERE k.state <> 'revoked' AND NOT i.renews
+		UNION ALL SELECT values_name, 'secret' FROM oauth_clients WHERE auth_method <> 'none'`)
 	if err != nil {
 		return nil, err
 	}

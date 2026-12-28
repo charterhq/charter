@@ -166,6 +166,10 @@ func (s *Server) deleteSecretValue(w http.ResponseWriter, r *http.Request) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "this name is of a key a person has for a system: it changes through /v1/me/keys")
 		return
 	}
+	if accesses.IsClientSecret(name) {
+		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "this name is of a registration at a server where people sign in")
+		return
+	}
 	if strings.HasPrefix(name, integration.LinkSecretPrefix) {
 		writeErrCode(w, http.StatusUnprocessableEntity, "invalid_name", "names "+integration.LinkSecretPrefix+"* are of keys people have for systems: they change through /v1/me/keys")
 		return
