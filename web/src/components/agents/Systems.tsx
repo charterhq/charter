@@ -564,7 +564,7 @@ export function SystemDialog({
                 {account.asked && <AccountQuestion asked={account.asked} word={account.word} onWord={account.setWord} />}
                 <p className="flex items-start gap-2 text-small text-muted-foreground">
                   <CircleAlert size={14} className="mt-0.5 shrink-0" aria-hidden />
-                  <span>{it.keyless ? u.sharedAccount : `${u.personal}${it.shared_with_live ? ` ${u.shared}` : ""}`}</span>
+                  <span>{it.keyless ? u.sharedAccount : `${typing && fields.byPage ? t.signIn.personal : u.personal}${it.shared_with_live ? ` ${u.shared}` : ""}`}</span>
                 </p>
               </>
             )}
