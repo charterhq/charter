@@ -297,6 +297,16 @@ ENV
   mv "$target.new" "$target"
 }
 
+# The key that encrypts the secrets kept in the database; without it nobody can save a key of a system in the UI.
+# An installation that has one keeps it: with another key the saved secrets could not be read. Compose is asked and
+# not .env alone, since the key may come from an override file.
+ensure_secrets_key() {
+  settings=$(cd "$DIR" && $DOCKER compose config) || die "Compose cannot read the settings in $DIR"
+  if printf '%s\n' "$settings" | grep -E '^ *CHARTER_SECRETS_KEY(_FILE)?: *[^ ]' | grep -qv ': *""$'; then return 0; fi
+  keep CHARTER_SECRETS_KEY "$(head -c 32 /dev/urandom | base64)"
+  say "Added CHARTER_SECRETS_KEY to .env. Keep a copy of it: without it the secrets saved in Charter cannot be read."
+}
+
 # In single quotes Compose takes a value as it is; without them it would replace a dollar sign.
 keep_model() {
   case "$2" in *"'"*) die "$1 cannot hold a single quote" ;; esac
@@ -384,6 +394,7 @@ main() {
   check_system
   ensure_docker
   prepare_dir
+  ensure_secrets_key
   choose_model
   start_charter
   finish

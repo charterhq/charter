@@ -41,7 +41,7 @@ The agent `ticket-triage` reads `CHARTER_SECRET_MCP_AGENT_TICKET_TRIAGE`.
 
 ## Keep secrets in Charter
 
-Set `CHARTER_SECRETS_KEY` to 32 random bytes in base64. Charter then keeps values in its database under AES-256-GCM. The keys owners enter for their agents need it too.
+Set `CHARTER_SECRETS_KEY` to 32 random bytes in base64. Charter then keeps values in its database under AES-256-GCM. The keys owners enter for their agents need it too. The [installer](/#quick-start) writes one into `.env`, and an upgrade adds it if there is none.
 
 ```sh
 printf %s "$TOKEN" | agentctl secrets set jira-token   # the value comes from stdin
@@ -53,7 +53,7 @@ Every replica uses a new value within 2 seconds. `GET /v1/secrets` shows the sec
 To change the key itself, put the old one into `CHARTER_SECRETS_KEY_OLD` and the new one into `CHARTER_SECRETS_KEY`, then run `agentctl secrets rekey`.
 
 :::caution
-If you lose the key, the values cannot be read. You will have to set the `db` secrets again.
+If you lose the key, the values cannot be read. You will have to set the `db` secrets again. Keep a copy of it, apart from the backups of the database.
 :::
 
 ## Vault

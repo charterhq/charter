@@ -15,7 +15,7 @@ A release appears once its images are ready, which takes some time after it is a
 
 ## After the installer
 
-Run the [installer](/#quick-start) again. It downloads the latest release, keeps the data and the settings and restarts the core, [without a proxy](#without-a-proxy). For a set version:
+Run the [installer](/#quick-start) again. It downloads the latest release, keeps the data and the settings and restarts the core, [without a proxy](#without-a-proxy). If the installation has no `CHARTER_SECRETS_KEY`, it adds one to `.env`: [keep a copy](/secrets/#keep-secrets-in-charter). For a set version:
 
 ```sh
 curl -fsSL https://charterhq.io/install.sh | sh -s -- --version 0.40.0

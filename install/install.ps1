@@ -282,6 +282,23 @@ function Initialize-Folder {
   Move-Item -Force "$target.new" $target
 }
 
+# The key that encrypts the secrets kept in the database; without it nobody can save a key of a system in the UI.
+# An installation that has one keeps it: with another key the saved secrets could not be read. Compose is asked and
+# not .env alone, since the key may come from an override file.
+function Add-SecretsKey {
+  $ErrorActionPreference = 'Continue'
+  Push-Location $Dir
+  try {
+    $settings = & docker compose config
+    if ($LASTEXITCODE -ne 0) { Fail "Compose cannot read the settings in $Dir" }
+  } finally { Pop-Location }
+  if ($settings | Where-Object { $_ -match '^ *CHARTER_SECRETS_KEY(_FILE)?: *[^ ]' -and $_ -notmatch ': *""$' }) { return }
+  $bytes = New-Object byte[] 32
+  [Security.Cryptography.RandomNumberGenerator]::Create().GetBytes($bytes)
+  Set-EnvValue 'CHARTER_SECRETS_KEY' ([Convert]::ToBase64String($bytes))
+  Say 'Added CHARTER_SECRETS_KEY to .env. Keep a copy of it: without it the secrets saved in Charter cannot be read.'
+}
+
 # In single quotes Compose takes a value as it is; without them it would replace a dollar sign.
 function Set-ModelValue([string]$Key, [string]$Value) {
   if ($Value.Contains("'")) { Fail "$Key cannot hold a single quote" }
@@ -376,6 +393,7 @@ function Install-Charter {
     return
   }
   Initialize-Folder
+  Add-SecretsKey
   Select-Model
   Start-Charter
   Show-Result
