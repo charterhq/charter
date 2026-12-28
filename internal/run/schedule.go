@@ -135,6 +135,25 @@ func (e *Engine) tickConn(ctx context.Context, a connVersion, now time.Time) []D
 // dueOccurrences lists schedule occurrences in (from, to] for the connections of a package.
 func dueOccurrences(agent string, p Package, from, to time.Time, loc *time.Location, warn func(string, ...any)) []Due {
 	var out []Due
+	for _, s := range cronsOf(agent, p, loc, warn) {
+		for at := s.schedule.Next(from); !at.IsZero() && !at.After(to); at = s.schedule.Next(at) {
+			d := s.Due
+			d.At = at
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// startSchedule is a schedule trigger of a connection that is not paused; At of Due is empty.
+type startSchedule struct {
+	Due
+	schedule cron.Schedule
+}
+
+// cronsOf are the schedules the connections of a package start by.
+func cronsOf(agent string, p Package, loc *time.Location, warn func(string, ...any)) []startSchedule {
+	var out []startSchedule
 	for cname, c := range p.Connections {
 		if c.Status == ConnPaused {
 			continue
@@ -154,9 +173,7 @@ func dueOccurrences(agent string, p Package, from, to time.Time, loc *time.Locat
 					warn("schedule: bad cron", "agent", agent, "connection", cname, "scenario", sname, "cron", spec, "err", err)
 					continue
 				}
-				for at := s.Next(from); !at.IsZero() && !at.After(to); at = s.Next(at) {
-					out = append(out, Due{Agent: agent, Connection: cname, Scenario: sname, Source: t.Source, At: at})
-				}
+				out = append(out, startSchedule{Due: Due{Agent: agent, Connection: cname, Scenario: sname, Source: t.Source}, schedule: s})
 			}
 		}
 	}

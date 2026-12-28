@@ -206,7 +206,7 @@ export function useAccount() {
 
 // ReplaceForm puts another value into a key, for all its agents at once. It lives in a dialog of its own and inside
 // that of a connection.
-export function ReplaceForm({ k, form, onDone, onCancel }: { k: Key; form: KeyForm; onDone: (k: Key) => void; onCancel: () => void }) {
+export function ReplaceForm({ k, form, object, onDone, onCancel }: { k: Key; form: KeyForm; object?: string; onDone: (k: Key) => void; onCancel: () => void }) {
   const t = useT();
   const here = useHere();
   const u = t.keys;
@@ -229,7 +229,7 @@ export function ReplaceForm({ k, form, onDone, onCancel }: { k: Key; form: KeyFo
         setBusy(true);
         setError(undefined);
         try {
-          const r = await replaceKey(k.id, { ...fields.body(), account: early ? word : account.given });
+          const r = await replaceKey(k.id, { ...fields.body(), account: early ? word : account.given }, object);
           fields.clear();
           here(() => onDone(r));
         } catch (x) {

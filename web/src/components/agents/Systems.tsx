@@ -16,6 +16,8 @@ import { AccountQuestion, DeleteKeyDialog, Failed, KeyChoice, KeyFields, NEW, ne
 // What the section does with the core: each answers with the connection as it is after; a refusal comes back
 // by its code.
 export type SystemActions = {
+  // object is the draft the connections are of
+  object?: string;
   enter: (name: string, given: KeyGiven) => Promise<SystemItem>;
   // turnOn switches functions on for every agent of the person; what this one may do is agreed to apart
   turnOn?: (name: string, fns: SystemFunction[]) => Promise<unknown>;
@@ -33,6 +35,7 @@ export type SystemActions = {
 export function systemActionsOf(of: Of, after: () => void): SystemActions {
   const again = <T,>(p: Promise<T>) => p.finally(after);
   return {
+    object: of.object,
     // the list of the keys knows the agents of each
     enter: (name, given) => again(putSystem(of, name, given).finally(() => void loadKeys().catch(() => undefined))),
     turnOn: (name, fns) => switchFunctions("own", name, fns, true),
@@ -433,7 +436,7 @@ export function SystemDialog({
             }
           />
         )}
-        {it && !tried && replacing && <ReplaceForm k={replacing} form={it} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
+        {it && !tried && replacing && <ReplaceForm k={replacing} form={it} object={actions.object} onCancel={() => setReplacing(undefined)} onDone={(r) => void replaced(r)} />}
         {it && !tried && lists && !keys && (
           <div className="flex flex-wrap items-center gap-3 text-ui">
             <p role="alert" className="min-w-0 flex-1">

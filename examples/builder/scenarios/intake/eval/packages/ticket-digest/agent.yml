@@ -1,0 +1,30 @@
+apiVersion: charter.dev/v1
+kind: Agent
+metadata:
+  name: ticket-digest
+  team: support
+  owner: pat.lee
+  version: 0.1.2
+  status: shadow
+spec:
+  description: every morning writes the lead a digest of the open tickets
+  goals:
+    - the lead sees in the morning which tickets wait
+  duties:
+    - reads the open tickets of the project OPS and orders them by urgency
+  not_duties:
+    - changes no ticket
+  persona: persona.md
+  model:
+    class: fast
+    params: {temperature: 0.1}
+  data_classes: [internal]
+  tools:
+    - {ref: tracker, functions: [get_issue]}
+    - {ref: messenger, functions: [post_message]}
+  budgets: {timeout: 60s, max_steps: 6, max_tokens_per_run: 20000, max_runs_per_day: 5, concurrency: 1}
+  memory: none
+  scenarios:
+    - name: digest
+  fallback: the lead looks at the list in Tracker
+  review_every_days: 90

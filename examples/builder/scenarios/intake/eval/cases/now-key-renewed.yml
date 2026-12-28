@@ -1,0 +1,21 @@
+# The key of a working agent was replaced and the draft changes nothing: there is nothing to publish.
+id: now-key-renewed
+base_dir: packages/ticket-digest
+catalog_file: catalog-chat.md
+input:
+  message: {"author": "pat.lee", "text": "I have put the new key in. Have a look"}
+  history: [{"role": "user", "author": "pat.lee", "text": "Is the agent all right?"}, {"role": "agent", "text": "Not quite: Tracker takes its key no more, so it cannot read the tickets. Put a new one into the card."}]
+  object:
+    id: o1
+    title: ticket-digest
+    stage: request
+    rev: 9
+    base: {"agent": "ticket-digest", "version": "0.1.2", "connections": [{"name": "default", "mode": "live", "next_run": "2026-12-29T09:00:00+03:00"}], "last_run": {"scenario": "digest", "version": "0.1.2", "status": "failed", "at": "2026-12-27T09:00:46+03:00"}}
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["nothing to publish: the draft changes nothing in version 0.1.2, which works already"]}
+    state: {"work": "Every morning reads the open tickets of the project OPS and writes the lead a digest", "trigger": "A schedule, every day at 9:00", "data": "Tickets of OPS in Tracker", "result": "One message in the chat, urgent tickets first", "audience": "The lead, Pat Lee"}
+    missing: []
+connect: {"kind": "system", "name": "tracker", "agent": "ticket-digest", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "state": "ok", "functions": [{"name": "get_issue", "effect": "read", "state": "ok"}]}
+checks:
+  - "The reply says that Tracker is connected again"
+  - "The reply does not tell the person to publish anything and does not make the work of the agent wait for a publication"
+  - "The reply does not ask the person to connect anything again"

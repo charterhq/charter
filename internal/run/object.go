@@ -247,8 +247,9 @@ type ObjectInput struct {
 	Missing []string       `json:"missing"`
 	// Frozen: the object left its first stage, the state does not change any more (state_ops are not applied).
 	Frozen bool `json:"frozen,omitempty"`
-	// Base: the object is the draft of a published agent; what is not in the state is as this version has it.
-	Base *DraftBase `json:"base,omitempty"`
+	// Base: the object is the draft of a published agent; what is not in the state is as this version has it. For a
+	// scenario with spec.starts it also says how the agent works now.
+	Base *AgentNow `json:"base,omitempty"`
 	// Files are the files of that agent with the changes made so far, for a scenario with @files.
 	Files []listedFile `json:"files,omitempty"`
 	// Attached are the texts people sent about the object, for a scenario with @files: a put may take one.
@@ -298,6 +299,13 @@ func (e *Engine) nextStage(ctx context.Context, o objectRow) (*NextStage, error)
 		for _, m := range object.Missing(o.Fields, o.State) {
 			out.Problems = append(out.Problems, "not filled: "+m)
 		}
+	}
+	if tr.Action == "@publish" {
+		holds, err := e.draftHolds(ctx, o.ID.String())
+		if err != nil {
+			return nil, err
+		}
+		out.Problems = append(out.Problems, holds...)
 	}
 	out.Open = len(out.Problems) == 0
 	if p, err := preparationNow(ctx, tx, o.ID); err != nil {
@@ -1574,7 +1582,14 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 	}
 	var actions []ActionView
 	var next *NextStage
+	var base *AgentNow
+	if link != nil {
+		base = &AgentNow{DraftBase: *link.named()}
+	}
 	if len(scn.Starts) > 0 {
+		if base, err = e.agentNow(ctx, link); err != nil {
+			return nil, err
+		}
 		if next, err = e.nextStage(ctx, o); err != nil {
 			return nil, err
 		}
@@ -1588,7 +1603,7 @@ func (e *Engine) objectInput(ctx context.Context, id string, scn Scenario) (*Obj
 			return nil, err
 		}
 	}
-	return &ObjectInput{Connections: open, Next: next, Base: link.named(), Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
+	return &ObjectInput{Connections: open, Next: next, Base: base, Files: files, Actions: actions, ID: o.ID.String(), Title: o.Title, Stage: o.Stage, Rev: o.Rev, State: state,
 		Attached: attached, Links: links, Missing: object.Missing(o.Fields, o.State), Frozen: o.frozen()}, nil
 }
 

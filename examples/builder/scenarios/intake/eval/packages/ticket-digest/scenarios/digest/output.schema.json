@@ -1,0 +1,1 @@
+{"type": "object", "additionalProperties": false, "required": ["count"], "properties": {"count": {"type": "integer"}, "post_message": {"type": "object", "additionalProperties": false, "required": ["recipient", "text"], "properties": {"recipient": {"type": "string"}, "text": {"type": "string"}}, "description": "the digest for the lead"}}}

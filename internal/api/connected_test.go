@@ -197,3 +197,38 @@ func TestConnectedNotSaid(t *testing.T) {
 		t.Errorf("%d %s", code, raw)
 	}
 }
+
+// Another value in a key the system no longer takes is a connection made as well: the agent whose card led there goes
+// on. Replaced from elsewhere, it starts nobody's turn.
+func TestConnectedByReplacedKey(t *testing.T) {
+	b := newConnectedBench(t, askTracker)
+	b.agree(t, "tracker", "get_issue", b.key(t, "tracker", "get_issue"))
+	if n := b.turns(t); n != "1" {
+		t.Fatalf("%s turns after the first key", n)
+	}
+	b.done(t, b.one(t, `SELECT run_id::text FROM conversation_messages WHERE message_id = 'connected:' || $1`, b.asked))
+	ctx := tenant.Background()
+	if _, err := b.pool.Exec(ctx, `UPDATE system_keys SET state = 'refused'`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := b.pool.Exec(ctx, `UPDATE system_connections SET state = 'refused'`); err != nil {
+		t.Fatal(err)
+	}
+	b.model.Steps = [][]driver.StepEvent{{{Kind: driver.ToolCalled, ID: "again", Tool: run.ConnectTool, Input: json.RawMessage(askTracker)},
+		{Kind: driver.ToolAnswered, ID: "again", Tool: run.ConnectTool, Output: json.RawMessage(`{"kind":"system","name":"tracker","state":"refused"}`)}}}
+	b.model.Calls = 0
+	b.say(t, "is it all right?")
+	at := "/v1/me/keys/" + b.one(t, `SELECT id::text FROM system_keys`)
+	if code, raw := rawCall(t, b.env, "PUT", at, "alice", key(annaKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if n := b.turns(t); n != "1" {
+		t.Fatalf("%s turns after a replacement from the settings", n)
+	}
+	if code, raw := rawCall(t, b.env, "PUT", at+"?object="+b.id, "alice", key(annaKey)); code != 200 {
+		t.Fatalf("%d %s", code, raw)
+	}
+	if n := b.turns(t); n != "2" {
+		t.Errorf("%s turns after a replacement from the card", n)
+	}
+}

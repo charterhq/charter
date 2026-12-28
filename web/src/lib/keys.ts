@@ -57,7 +57,8 @@ const at = (id: string, tail = "") => `/me/keys/${encodeURIComponent(id)}${tail}
 export const keysOf = (system: string) => api<Keys>("GET", `/me/keys?system=${encodeURIComponent(system)}`).then((r) => r.items);
 export const addKey = (system: string, body: KeyGiven) => api<Key>("POST", "/me/keys", { system, ...body });
 export const renameKey = (id: string, name: string) => api<Key>("PATCH", at(id), { name });
-export const replaceKey = (id: string, body: KeyGiven) => api<Key>("PUT", at(id), body);
+// object is the draft in whose talk the key was asked for: its agent goes on by itself then
+export const replaceKey = (id: string, body: KeyGiven, object?: string) => api<Key>("PUT", at(id) + (object ? `?object=${encodeURIComponent(object)}` : ""), body);
 export const checkKey = (id: string) => api<Key>("POST", at(id, "/check"));
 export const deleteKey = (id: string, moveTo?: string, account?: "same" | "other") => {
   const q = new URLSearchParams();

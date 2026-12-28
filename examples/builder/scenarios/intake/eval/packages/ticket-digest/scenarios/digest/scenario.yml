@@ -1,0 +1,20 @@
+apiVersion: charter.dev/v1
+kind: Scenario
+metadata:
+  name: digest
+  description: writes the digest of the open tickets
+spec:
+  triggers:
+    - {type: schedule, source: morning, schedule: "0 9 * * *"}
+  level: 2
+  input_schema: input.schema.json
+  output_schema: output.schema.json
+  instructions: instructions.md
+  tools: [tracker.get_issue]
+  autonomy: act
+  actions:
+    - {id: post_message, title: Write a message, function: messenger.post_message, input: post_message, confirm: person}
+  response: {template: response.md.tmpl}
+  idempotency: {key: [scenario, input.hash], on_repeat: skip}
+  on_failure: requester
+  eval: eval/

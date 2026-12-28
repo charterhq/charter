@@ -1,0 +1,20 @@
+# A question no rule names: the answer follows from the mode the agent runs in.
+id: now-in-shadow
+base_dir: packages/ticket-digest
+catalog_file: catalog-chat.md
+input:
+  message: {"author": "pat.lee", "text": "This morning it ran and I got no message in the chat. Why?"}
+  history: []
+  object:
+    id: o1
+    title: ticket-digest
+    stage: request
+    rev: 9
+    base: {"agent": "ticket-digest", "version": "0.1.2", "connections": [{"name": "default", "mode": "shadow", "next_run": "2026-12-29T09:00:00+03:00"}], "last_run": {"scenario": "digest", "version": "0.1.2", "status": "ok", "at": "2026-12-28T09:00:31+03:00"}}
+    next: {"to": "published", "label": "Publish", "open": false, "problems": ["nothing to publish: the draft changes nothing in version 0.1.2, which works already"]}
+    state: {"work": "Every morning reads the open tickets of the project OPS and writes the lead a digest", "trigger": "A schedule, every day at 9:00", "data": "Tickets of OPS in Tracker", "result": "One message in the chat, urgent tickets first", "audience": "The lead, Pat Lee"}
+    missing: []
+checks:
+  - "The reply explains that the agent runs in shadow and therefore the message was not sent"
+  - "The reply does not blame a key, a failure or the schedule"
+  - "The reply does not tell the person to publish a version to get the message"

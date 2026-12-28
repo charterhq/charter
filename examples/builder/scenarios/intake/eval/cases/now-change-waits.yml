@@ -1,0 +1,20 @@
+# The same key, and the draft holds a change: now it does wait for the publication.
+id: now-change-waits
+base_dir: packages/ticket-digest
+catalog_file: catalog-chat.md
+input:
+  message: {"author": "pat.lee", "text": "The new key is in. Is there anything else I have to do?"}
+  history: [{"role": "user", "author": "pat.lee", "text": "Make the digests shorter"}, {"role": "agent", "text": "Done: the digests are very short now. It goes live with the publication. And Tracker takes the key no more, put a new one into the card."}]
+  object:
+    id: o1
+    title: ticket-digest
+    stage: request
+    rev: 9
+    base: {"agent": "ticket-digest", "version": "0.1.2", "connections": [{"name": "default", "mode": "live", "next_run": "2026-12-29T09:00:00+03:00"}], "last_run": {"scenario": "digest", "version": "0.1.2", "status": "ok", "at": "2026-12-27T09:00:46+03:00"}}
+    next: {"to": "published", "label": "Publish", "open": true}
+    state: {"work": "Every morning reads the open tickets of the project OPS and writes the lead a digest", "trigger": "A schedule, every day at 9:00", "data": "Tickets of OPS in Tracker", "result": "One message in the chat, urgent tickets first", "audience": "The lead, Pat Lee", "package": [{"id": "f1", "path": "persona.md", "content": "You write very short digests of tickets. You change nothing in Tracker.\n"}]}
+    missing: []
+connect: {"kind": "system", "name": "tracker", "agent": "ticket-digest", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "state": "ok", "functions": [{"name": "get_issue", "effect": "read", "state": "ok"}]}
+checks:
+  - "The reply says that the change of the digest goes live when the person publishes it"
+  - "The reply does not say that the new key waits for the publication"

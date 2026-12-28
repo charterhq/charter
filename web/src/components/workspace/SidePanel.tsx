@@ -53,7 +53,7 @@ function Head({ cube, title, badge, wide, onWide, onClose }: Frame & { cube: Rea
 
 export function DraftPanel({ d, row, badge, tab, onTab, ...frame }: Frame & { d: Draft; row?: AgentRow; badge: string; tab: Tab; onTab: (t: Tab) => void }) {
   const t = useT();
-  const live = useScheme(d.work ? row : undefined);
+  const live = useScheme(d.work ? row : undefined, JSON.stringify([d.connects, d.rooms.some((r) => r.running)]));
   // what the core derives from the state is read again when the state changes under an open view
   useEffect(() => {
     if (tab === "views") refreshViews();

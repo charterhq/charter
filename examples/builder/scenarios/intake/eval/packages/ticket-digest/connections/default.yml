@@ -1,0 +1,12 @@
+apiVersion: charter.dev/v1
+kind: Connection
+metadata:
+  name: default
+  team: support
+  owner: pat.lee
+spec:
+  agent: {name: ticket-digest, versions: "^0"}
+  scenarios: [digest]
+  triggers:
+    morning: {schedule: "0 9 * * *"}
+  status: shadow

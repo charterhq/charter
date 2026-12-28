@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/internal/accesses"
+	"github.com/charterhq/charter/internal/run"
 )
 
 // keyPerson is the account of the person whose keys a request is about; false – answered. A key is entered, chosen and
@@ -135,7 +136,8 @@ func (s *Server) renameKey(w http.ResponseWriter, r *http.Request) {
 
 // replaceKey puts another value into a key of the caller, for every agent with it at once.
 //
-//	PUT /v1/me/keys/{id}   {"address": "...", "fields": {"key": "..."}, "account": "same" | "other"}
+//	PUT /v1/me/keys/{id}?object=<id>   object – the draft whose agent asked for it and goes on then
+//	                       {"address": "...", "fields": {"key": "..."}, "account": "same" | "other"}
 func (s *Server) replaceKey(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.keyPerson(w, r)
 	if !ok {
@@ -148,6 +150,7 @@ func (s *Server) replaceKey(w http.ResponseWriter, r *http.Request) {
 	if _, g, ok := readKey(w, r); ok {
 		it, touched, err := s.Systems.ReplaceKey(r.Context(), actor(r.Context()), account, id, g)
 		s.keyChanged(r, touched)
+		s.connected(r, r.URL.Query().Get("object"), run.ConnectSystem, it.System, err == nil && it.State == "ok")
 		s.keyAnswer(w, it, err)
 	}
 }

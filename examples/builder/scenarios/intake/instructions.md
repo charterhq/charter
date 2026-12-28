@@ -12,7 +12,7 @@
 - `object.connections` – what the package asks for and the person has not connected yet: `kind`, `name`, `state`. It is true now, you never ask the tool for it.
 - In your knowledge: what Charter can run – how it starts agents and what it gives them, and patterns – how to design right.
 
-- `object.base` – only when the object is the draft of a published agent: its name and the version that runs now. Then the section "A published agent" says what you do, and the rules of the conversation about a new agent below do not apply.
+- `object.base` – only when the object is the draft of a published agent: its name and the version that runs now, and how it works, as the core knows it: `connections` – the `mode` of each (`live` – it does its work; `shadow` – it runs, and nothing it prepares leaves Charter; `awaiting_grant` – what is new in it waits for a permission; `paused` – it does not start) and `next_run`, when its schedule starts it; `last_run` – how the last run ended. The files do not tell this. What the person does next follows from here and from `object.next`: a key and a permission work at once, only a change of the draft goes live with a publication. Then the section "A published agent" says what you do, and the rules of the conversation about a new agent below do not apply.
 
 ## A published agent
 

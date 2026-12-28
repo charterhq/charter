@@ -27,9 +27,9 @@ async function ofDraftOrAgent<T>(asked: Asked, read: (of: Of) => Promise<T | und
   return null;
 }
 
-// AFTER is how long the core has to give the agent its turn once everything is connected. Past it the person gets
-// the button that asks for one.
-const AFTER = 10_000;
+// AFTER is how long the core has to give the agent its turn once everything is connected: it does so before it
+// answers the form. Past it the person gets the button that asks for one.
+const AFTER = 3000;
 
 // ConnectCard is everything one answer asks to connect: a row for each system, over the same record of the core and
 // with the same dialogs as the settings tab of an agent. The state is read from the core, never from the call: a card
@@ -45,15 +45,18 @@ export function ConnectCard({ asks, answer, fresh, main, onDone }: { asks: Ask[]
   };
   const made = asks.filter((a) => known[connectKey(a.asked)]?.ok ?? a.ok).length;
   const all = made === asks.length;
+  // the agent saw all of it connected when it answered: there is nothing to go on with. With a scenario the place in
+  // the draft waited for the word of the owner
+  const told = asks.every((a) => a.ok && !a.asked.scenario);
   // an agent that works already goes on by a message alone
   const wait = asks.every((a) => a.asked.object) ? AFTER : 0;
   const [late, setLate] = useState(false);
   useEffect(() => {
     setLate(false);
-    if (!all || !fresh || !onDone) return;
+    if (!all || told || !fresh || !onDone) return;
     const id = window.setTimeout(() => setLate(true), wait);
     return () => window.clearTimeout(id);
-  }, [all, fresh, !onDone, wait]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [all, told, fresh, !onDone, wait]); // eslint-disable-line react-hooks/exhaustive-deps
   const title = all ? u.allDone : asks.length > 1 ? u.several : u.one;
   return (
     <section aria-label={title} className="my-3 overflow-hidden rounded-xl border bg-card shadow-panel">
@@ -68,7 +71,7 @@ export function ConnectCard({ asks, answer, fresh, main, onDone }: { asks: Ask[]
           return <Row key={key} ask={a} fresh={fresh} main={main === key} tell={(ok, title) => tell(key, ok, title)} />;
         })}
       </ul>
-      {all && late && onDone && (
+      {all && !told && late && onDone && (
         <footer className="flex items-center justify-end border-t px-4 py-2.5">
           <Button size="sm" variant="secondary" onClick={() => onDone(asks.map((a) => known[connectKey(a.asked)]?.title ?? a.asked.name).join(", "))}>
             {u.next} <ArrowRight size={14} aria-hidden />
