@@ -151,6 +151,55 @@
             "minLength": 1
           }
         },
+        "gather": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 5,
+          "description": "What Charter reads before the model, with the rights of the agent. The model gets the records in gathered.<id> of its input and spends no step on reading them. Put the conditions into the request: what was not asked for costs nothing.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "function", "items", "max"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,31}$"},
+              "function": {"type": "string", "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$", "description": "a function \"system.function\" that only reads, named in tools of agent.yml"},
+              "args": {"type": "object", "description": "its arguments, constants"},
+              "items": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["path"],
+                "properties": {
+                  "path": {"type": "string", "minLength": 1, "description": "where the list is in the answer, with [*] at the end: $.issues[*]"},
+                  "fields": {
+                    "type": "object",
+                    "minProperties": 1,
+                    "maxProperties": 40,
+                    "description": "what the model gets of each record; without it the whole record",
+                    "propertyNames": {"pattern": "^[a-z][a-z0-9_]{0,62}$"},
+                    "additionalProperties": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "required": ["path"],
+                      "properties": {
+                        "path": {"type": "string", "minLength": 1, "description": "from the record: $.author.name"},
+                        "list": {"type": "boolean", "description": "every value of the path and not the only one"}
+                      }
+                    }
+                  }
+                }
+              },
+              "total": {"type": "string", "minLength": 1, "description": "where the answer says how many there are in all"},
+              "max": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "the most records the model gets"},
+              "empty": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["outcome"],
+                "description": "nothing found: the run ends with this result, without the model and without an answer",
+                "properties": {"outcome": {"type": "string", "pattern": "^[a-z][a-z0-9_]{0,62}$"}}
+              }
+            }
+          }
+        },
         "autonomy": {
           "enum": [
             "advise",

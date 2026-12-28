@@ -2,7 +2,8 @@
 // and the live counters of its nodes (GET /v1/agents/{name}: nodes). Mocks for the mockup below.
 
 export type RailStep =
-  | { step: "preparing"; by: "core"; fields: { name: string; title?: string; type: string; required: boolean }[] }
+  // tools are what the core reads before the model
+  | { step: "preparing"; by: "core"; fields: { name: string; title?: string; type: string; required: boolean }[]; tools?: { name: string; kind: "function" }[] }
   | { step: "model"; by: "model"; class: string; autonomy: string; max_steps?: number; max_tool_calls?: number; tools: { name: string; kind: "function" | "pattern" | "builtin" }[] }
   | { step: "validating"; by: "core"; fields: { name: string; title?: string; type: string; required: boolean }[]; outcomes?: { id: string; label: string; polarity: string }[] }
   | { step: "checking"; by: "core"; checks: true }

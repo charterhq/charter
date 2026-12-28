@@ -146,7 +146,7 @@ func (e *Engine) systemUses(ctx context.Context, use SystemUse, stored json.RawM
 	}
 	declared := map[string][]string{}
 	for _, s := range p.Scenarios {
-		names := append(slices.Clone(s.Tools), s.Action)
+		names := append(s.Reading(), s.Action)
 		for _, a := range s.Actions {
 			names = append(names, a.Function)
 		}

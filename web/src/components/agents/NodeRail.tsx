@@ -75,7 +75,12 @@ function Meta({ s, access, onAccess }: { s: RailStep; access?: ScenarioAccess; o
   const line = (text: string) => <div className="truncate text-small text-faint">{text}</div>;
   switch (s.step) {
     case "preparing":
-      return line(s.fields.length ? names(s.fields) : r.noFields);
+      return (
+        <>
+          {line(s.fields.length ? names(s.fields) : r.noFields)}
+          {!!s.tools?.length && line(r.gathers(s.tools.map((x) => x.name).join(", ")))}
+        </>
+      );
     case "validating":
       return line([names(s.fields), s.outcomes?.map((o) => o.label).join(" / ")].filter(Boolean).join(" · "));
     case "checking":

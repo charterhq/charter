@@ -116,7 +116,7 @@ func path(s driver.ToolScope) string {
 		return integration.PathActionShadow
 	case s.Via == driver.ViaAction:
 		return integration.PathAction
-	case s.Via == driver.ViaEval:
+	case s.Via == driver.ViaEval, s.Via == driver.ViaGather:
 		return integration.PathEval
 	case s.Shadow:
 		return integration.PathShadow

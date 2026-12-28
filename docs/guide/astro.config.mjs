@@ -23,7 +23,7 @@ export default defineConfig({
         { label: 'Start and talk', collapsed: true, items: ['launches', 'webhooks', 'conversations', 'conversation-tools', 'attachments', 'actions'] },
         {
           label: 'Tools and systems', collapsed: true,
-          items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'agent-rights', 'secrets', 'scripts', 'integrations', 'generated-code', 'package-systems', 'integrations-file'],
+          items: [{ label: 'Overview', slug: 'tools' }, 'connect-system', 'gather', 'agent-rights', 'secrets', 'scripts', 'integrations', 'generated-code', 'package-systems', 'integrations-file'],
         },
         { label: 'Objects and drafts', collapsed: true, items: ['objects', 'object-scenarios', 'object-transitions', 'agent-drafts', 'try-agent', 'publish-from-object', 'objects-api'] },
         { label: 'Journal', collapsed: true, items: ['journal', 'run-results', 'journal-api'] },

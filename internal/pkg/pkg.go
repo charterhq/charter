@@ -21,6 +21,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/eventmap"
+	"github.com/charterhq/charter/internal/gather"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -297,7 +298,9 @@ type ScenarioSpec struct {
 	// need different reasoning.
 	ModelParams map[string]any `json:"model_params,omitempty"`
 	Tools       []string       `json:"tools,omitempty"`
-	Autonomy    string         `json:"autonomy"`
+	// Gather is what the core reads before the model.
+	Gather   []gather.Source `json:"gather,omitempty"`
+	Autonomy string          `json:"autonomy"`
 	// Actions are the changes of a run in their order.
 	Actions []Action `json:"actions,omitempty"`
 	// Approval is how the question about the steps that wait for a person is asked.

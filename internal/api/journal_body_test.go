@@ -3,6 +3,7 @@ package api_test
 import (
 	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/charterhq/charter/internal/journal"
@@ -111,6 +112,32 @@ func TestJournalContextRoutes(t *testing.T) {
 	code, c := call(t, e, "GET", path(callSeq), "kestra-token", nil)
 	if code != http.StatusOK || c["partial"] != true || len(c["calls"].([]any)) == 0 {
 		t.Fatalf("context %d %v", code, c)
+	}
+	// what was gathered is shown as the model saw it, though the run keeps the numbers alone; without the body it says so
+	if _, err := e.pool.Exec(ctx, `UPDATE runs SET input = '{"gathered":{"logs":{"count":1,"complete":true}}}' WHERE id = $1`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO run_step_bodies (run_id, seq, input) VALUES ($1, $2, '[{"ref":"run.input"}]') ON CONFLICT DO NOTHING`, id, callSeq); err != nil {
+		t.Fatal(err)
+	}
+	seen := func() string {
+		_, c := call(t, e, "GET", path(callSeq), "kestra-token", nil)
+		in, _ := c["input"].(string)
+		return strings.ReplaceAll(in, " ", "")
+	}
+	if in := seen(); !strings.Contains(in, `"items":"notkept"`) {
+		t.Errorf("without the body: %s", in)
+	}
+	var step int64
+	if err := e.pool.QueryRow(ctx, `INSERT INTO run_steps (run_id, state, attempt, entry, kind, parent_seq, status, name, started_at, finished_at)
+		VALUES ($1, 'preparing', 1, 1, 'gather', $2, 'ok', 'logs', now(), now()) RETURNING seq`, id, stage).Scan(&step); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.pool.Exec(ctx, `INSERT INTO run_step_bodies (run_id, seq, output) VALUES ($1, $2, '{"items":[{"line":"diskfull"}],"count":1,"complete":true}')`, id, step); err != nil {
+		t.Fatal(err)
+	}
+	if in := seen(); !strings.Contains(in, `"items":[{"line":"diskfull"}]`) {
+		t.Errorf("with the body: %s", in)
 	}
 	if code, c = call(t, e, "GET", path(stage), "kestra-token", nil); code != http.StatusConflict || c["code"] != "not_model_call" {
 		t.Fatalf("context of a stage %d %v", code, c)

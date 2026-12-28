@@ -15,6 +15,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/eventmap"
+	"github.com/charterhq/charter/internal/gather"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/telemetry"
 )
@@ -153,11 +154,13 @@ type Scenario struct {
 	OutputSchema json.RawMessage `json:"output_schema,omitempty"`
 	Tools        []string        `json:"tools,omitempty"`
 	// Functions are the package scripts the scenario declares in Tools (script.<name>).
-	Functions    []driver.ScriptFunction `json:"functions,omitempty"`
-	MaxSteps     int                     `json:"max_steps,omitempty"`
-	MaxToolCalls int                     `json:"max_tool_calls,omitempty"`
-	Autonomy     string                  `json:"autonomy"` // advise, act
-	Action       string                  `json:"action,omitempty"`
+	Functions []driver.ScriptFunction `json:"functions,omitempty"`
+	// Gather is what the core reads before the model.
+	Gather       []gather.Source `json:"gather,omitempty"`
+	MaxSteps     int             `json:"max_steps,omitempty"`
+	MaxToolCalls int             `json:"max_tool_calls,omitempty"`
+	Autonomy     string          `json:"autonomy"` // advise, act
+	Action       string          `json:"action,omitempty"`
 	// Actions are the changes of a run in their order; Changes reads them, also of a version stored before there
 	// was a list. The single fields beside it are written for a core of an earlier release (SetActions).
 	Actions []ActionStep `json:"actions,omitempty"`
@@ -211,6 +214,18 @@ type Outcome struct {
 	ID       string `json:"id"`
 	Label    string `json:"label"`
 	Polarity string `json:"polarity"` // positive, negative, neutral
+}
+
+// Reading are the functions the scenario reads by, the tools of the model and what the core gathers: whatever asks about
+// rights asks about both.
+func (s Scenario) Reading() []string {
+	out := slices.Clone(s.Tools)
+	for _, g := range s.Gather {
+		if !slices.Contains(out, g.Function) {
+			out = append(out, g.Function)
+		}
+	}
+	return out
 }
 
 // ObjectAction says whether people start the scenario over an object: an action of the object in the

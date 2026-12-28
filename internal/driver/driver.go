@@ -325,6 +325,27 @@ const (
 	ViaAction CallPath = "action"
 	// ViaEval: by the model in an evaluation; functions to read only.
 	ViaEval CallPath = "eval"
+	// ViaGather: by the core before the model, as spec.gather says; functions to read only.
+	ViaGather CallPath = "gather"
+)
+
+// Gatherer is what a Tools may do besides: read for a run before its model. The answer comes whole, not cut to what a
+// model takes; a failure is a *GatherError.
+type Gatherer interface {
+	Gather(ctx context.Context, s ToolScope, tool string, args json.RawMessage) (json.RawMessage, error)
+}
+
+// GatherError is a reading that failed: Kind says what to do about it, Text is for people.
+type GatherError struct{ Kind, Text string }
+
+func (e *GatherError) Error() string { return e.Kind + ": " + e.Text }
+
+// Kinds of GatherError.
+const (
+	GatherUnavailable = "unavailable" // the system does not answer now: the only one asked again
+	GatherDenied      = "denied"      // the key, the rights, the word of the owner
+	GatherSpent       = "spent"       // the calls of the hour are used
+	GatherBadAnswer   = "bad_answer"  // it answered, and not what the description says
 )
 
 // ToolScope is who calls a tool and why. The engine builds it; a model driver never sees it.

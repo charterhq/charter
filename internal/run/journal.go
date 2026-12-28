@@ -70,6 +70,10 @@ func (w *stepWriter) hadCalls() bool {
 func (e *Engine) newStepWriter(r runRow) *stepWriter {
 	switch r.State {
 	case Modeling, Executing, Responding:
+	case Preparing:
+		if len(r.Scn.Gather) == 0 {
+			return nil
+		}
 	default:
 		return nil
 	}

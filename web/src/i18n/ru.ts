@@ -57,7 +57,7 @@ export const ru: Messages = {
       no_outcome: "без результата",
     },
     polarity: { positive: "положительный", negative: "отрицательный", neutral: "нейтральный" } as Record<string, string>,
-    source: { action: "действие", transition: "переход", agent: "слова агента" } as Record<string, string>,
+    source: { action: "действие", transition: "переход", agent: "слова агента", gather: "сбор данных" } as Record<string, string>,
     filters: {
       title: "Фильтры",
       reset: "Сбросить",
@@ -147,7 +147,7 @@ export const ru: Messages = {
     stage: { accepted: "принят", filtering: "фильтр", preparing: "подготовка", model: "модель", validating: "форма ответа", checking: "проверки", approving: "подтверждение", executing: "действие", responding: "ответ", recording: "запись" } as Record<string, string>,
     trigger: { event: "событие", schedule: "расписание", call: "вызов", object: "объект", message: "сообщение", run: "после прогона" } as Record<string, string>,
     unit: { s: "с", m: "м", h: "ч", d: "д" },
-    kind: { stage: "этап", model_call: "вызов модели", tool_call: "инструмент", action: "действие", delivery: "доставка", message: "сообщение" },
+    kind: { stage: "этап", gather: "сбор данных", model_call: "вызов модели", tool_call: "инструмент", action: "действие", delivery: "доставка", message: "сообщение" },
     stepStatus: { running: "идет", ok: "ok", failed: "упал", interrupted: "прерван" },
     panel: {
       close: "Закрыть",
@@ -346,6 +346,8 @@ export const ru: Messages = {
           `${fn} читал ${endpoint}: ${n} запросов${denied ? `, отклонено ${denied}` : ""}${statuses ? `, система ответила ${statuses}` : ""}`,
         scriptClamped: (fn: string, limit: string) => `${fn}: лимит ${limit} выше потолка установки, действует потолок`,
       },
+      gathered: (id: string, n: number, total: number | undefined, why: string, absent: string) =>
+        `Собрано до модели, ${id}: ${total === undefined ? n : `${n} из ${total}`}${why === "limit" ? ", дальше предел агента" : why === "page" ? ", прочитана одна страница" : why === "unknown_total" ? ", сколько всего, система не говорит" : ""}${absent ? `. Ни в одной записи нет: ${absent}` : ""}`,
       toolsEnded: { steps: "Модели сказано, что вызовы инструментов кончились: лимит шагов", calls: "Модели сказано, что вызовы инструментов кончились: лимит вызовов" } as Record<string, string>,
       handedOver: "Charter обновлялся: шаг передан другой копии и продолжен там",
       orphan: "Связь Charter с базой прерывалась: шаг начат заново",
@@ -532,6 +534,7 @@ export const ru: Messages = {
     maxSteps: (n: number) => `до ${n} шагов`,
     maxCalls: (n: number) => `до ${n} вызовов`,
     noTools: "Без инструментов: только читает вход.",
+    gathers: (fns: string) => `сам читает до модели: ${fns}`,
     noFields: "Полей нет.",
     failure: "Если не вышло",
     failureCore: "Ядро сообщает туда, куда отвечает прогон, и пишет причину в журнал.",

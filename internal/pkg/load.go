@@ -283,8 +283,9 @@ func loadScenario(fsys fs.FS, name string, agentTools map[string][]string, ps *P
 		}
 	}
 	checkActions(file, &s, agentTools, ps)
+	checkGather(file, &s, agentTools, ps)
 
-	s.Cases = loadCases(fsys, path.Join(dir, sp.Eval), s.InputSchema, sp.Params, ps)
+	s.Cases = loadCases(fsys, path.Join(dir, sp.Eval), s.InputSchema, sp.Params, sp.Gather, ps)
 	if len(s.Cases) == 0 {
 		ps.add(path.Join(dir, sp.Eval), "evaluation set has no cases (cases/*.yml)")
 	}

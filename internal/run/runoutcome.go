@@ -16,9 +16,10 @@ const (
 	SourceAction     = "action"
 	SourceTransition = "transition"
 	SourceAgent      = "agent"
+	SourceGather     = "gather" // nothing to work on was found, the model was not asked
 )
 
-var sourceRank = map[string]int{SourceAction: 3, SourceTransition: 2, SourceAgent: 1}
+var sourceRank = map[string]int{SourceAction: 3, SourceTransition: 2, SourceAgent: 1, SourceGather: 1}
 
 // setOutcome records a result of a run in its history and makes it the current one unless a more
 // trusted source set one already; at equal trust the last one wins. The run is locked first, so two

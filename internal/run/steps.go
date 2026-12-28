@@ -623,8 +623,20 @@ func (e *Engine) step(ctx context.Context, r runRow, w *stepWriter) (outcome, er
 					errText: "input does not match input_schema: " + strings.Join(problems, "; ")}, nil
 			}
 		}
+		full, done, err := e.gather(ctx, r, w, input)
+		if err != nil {
+			return outcome{}, err
+		}
+		if done != nil && done.next != Modeling {
+			return *done, nil
+		}
 		return outcome{next: Modeling, apply: func(ctx context.Context, tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(input)))
+			if done != nil {
+				if err := done.apply(ctx, tx); err != nil {
+					return err
+				}
+			}
+			_, err := tx.Exec(ctx, `UPDATE runs SET input = $2 WHERE id = $1`, r.ID, []byte(e.mask.In(ctx).JSON(full)))
 			return err
 		}}, nil
 	case Modeling:
@@ -869,7 +881,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	}
 	req := driver.StepRequest{
 		RunID: r.ID.String(), Agent: r.Agent, Scenario: r.Scenario, ModelClass: r.Scn.ModelClass, Params: r.Scn.ModelParams,
-		Instructions: withEarlier(ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), r.Input), Input: r.Input,
+		Instructions: withGathered(r.Scn, withEarlier(ask.instructions(outcomeInstructions(r.Scn, Prompt(r.Scn.Instructions, r.Docs, r.Params))), r.Input)), Input: r.Input,
 		OutputSchema: ask.schema(outcomeSchema(r.Scn)),
 		Tools:        r.Scn.Tools, MaxSteps: r.Scn.MaxSteps, MaxToolCalls: r.Scn.MaxToolCalls,
 		ToolCallsSpent: r.Usage.ToolCalls - r.HandedTools, ModelCallsSpent: r.Usage.ModelCalls - r.HandedModel, Traceparent: r.Env.Trace.Traceparent(),
@@ -1558,6 +1570,9 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 		}
 	} else {
 		s.Declared = declaredTools(r.Scn.Tools)
+		if via == driver.ViaGather {
+			s.Declared = gatherFunctions(r.Scn)
+		}
 		if !r.Env.Shadow {
 			// the loop of a model goes on for minutes: the live mode may be gone before its next call
 			s.Live = func(ctx context.Context) (bool, error) {
@@ -1668,6 +1683,11 @@ func (e *Engine) recorded(ctx context.Context, r runRow, status string, notice *
 		}
 		if _, err := tx.Exec(ctx, `DELETE FROM run_sources WHERE run_id = $1`, r.ID); err != nil {
 			return err
+		}
+		if len(r.Scn.Gather) > 0 {
+			if _, err := tx.Exec(ctx, forgetGathered, r.ID); err != nil {
+				return err
+			}
 		}
 		_, err := tx.Exec(ctx, `
 			UPDATE runs SET finished_at = now(), said = NULL,
@@ -1932,6 +1952,10 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *fa
 	case text == "":
 		text = fmt.Sprintf("**%s**: run `%s` ended with status `%s`, no answer – a human is needed.\n%s",
 			r.Agent, r.ID.String()[:8], status, strings.TrimPrefix(r.Error, validationPrefix))
+	}
+	// a template may leave the reason out, and without it people do not know whom to ask
+	if gatherFailed(r.Error) && !strings.Contains(text, r.Error) {
+		text += "\n" + escapeMentions(r.Error)
 	}
 	if r.Stopped && r.UnknownCalls != "" {
 		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)

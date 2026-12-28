@@ -141,3 +141,16 @@ func TestConnectUnsupported(t *testing.T) {
 		}
 	}
 }
+
+// The owner agrees in one card to what the core gathers and to what the model calls: the first is no tool of the model.
+func TestConnectKeepsGatheredFromTheModel(t *testing.T) {
+	gathers := scenarioYML + "  gather:\n    - {id: open, function: tracker.search, items: {path: \"$[*]\"}, max: 5}\n"
+	got, err := Connect(pack(agentYML, gathers, outputJSON), Connection{System: "tracker", Scenario: "triage", Reads: []string{"search"}})
+	if err != nil || !strings.Contains(textOf(got, AgentFile), "[search]") || textOf(got, "scenario.yml") != "" {
+		t.Errorf("%v\n%v", err, got)
+	}
+	got, err = Connect(pack(agentYML, gathers, outputJSON), Connection{System: "tracker", Scenario: "triage", Reads: []string{"search", "get_issue"}})
+	if s := textOf(got, "scenario.yml"); err != nil || !strings.Contains(s, "tools: [tracker.get_issue]") || !strings.Contains(s, "level: 2") {
+		t.Errorf("%v\n%s", err, s)
+	}
+}

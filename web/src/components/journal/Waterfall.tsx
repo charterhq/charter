@@ -16,6 +16,7 @@ export type Scale = { t0: number; t1: number; segments: Segment[]; at: (ms: numb
 
 const BAR: Record<StepKind, string> = {
   stage: "bg-border-strong/60",
+  gather: "bg-tone-teal/50",
   model_call: "bg-tone-violet",
   tool_call: "bg-tone-teal",
   action: "bg-tone-amber",

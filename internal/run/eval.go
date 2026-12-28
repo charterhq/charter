@@ -14,6 +14,7 @@ import (
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/draft"
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/gather"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/object"
 	"github.com/charterhq/charter/internal/render"
@@ -43,6 +44,8 @@ type EvalOptions struct {
 	// Trial is what the built-in @trial answers in the case; without it a scenario with @trial is evaluated
 	// without the trial.
 	Trial json.RawMessage
+	// Gathered is what the case says the core would have read before the model, by the id of the source.
+	Gathered map[string]gather.Given
 	// Connect is what the built-in @connect answers in the case, as Trial.
 	Connect json.RawMessage
 	// Links are what the addresses of the case give through the built-in @links; without them a scenario with @links
@@ -60,6 +63,10 @@ type EvalResult struct {
 	// Output is the last model output; Problem says why it is not valid, empty when it is.
 	Output  json.RawMessage `json:"output,omitempty"`
 	Problem string          `json:"problem,omitempty"`
+	// Input is what the model got when the core gathered something for it, for whoever judges the answer.
+	Input json.RawMessage `json:"-"`
+	// Unasked: nothing was found and the scenario ends then, with Outcome and without the model.
+	Unasked bool `json:"unasked,omitempty"`
 	// Actions are the changes a live run would go on to, in their order; a person may still say no to some.
 	Actions  []EvalAction `json:"actions,omitempty"`
 	Attempts int          `json:"attempts"`
@@ -94,6 +101,23 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 			return res, nil
 		}
 	}
+	version := opts.Version
+	if version == "" {
+		version = "eval"
+	}
+	full, ended, problem, err := e.evalGathered(ctx, scn, input, opts, driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: gatherFunctions(scn),
+		Via: driver.ViaGather, Version: version, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject, Systems: opts.Systems})
+	if err != nil || problem != "" {
+		res.Problem = problem
+		return res, err
+	}
+	if ended != "" {
+		res.Outcome, res.Unasked = &ended, true
+		return res, nil
+	}
+	if len(scn.Gather) > 0 {
+		input, res.Input = full, full
+	}
 	changes := scn.Changes()
 	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool {
 		return slices.ContainsFunc(changes, func(a ActionStep) bool { return a.Function == t })
@@ -108,10 +132,6 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	read := &memSink{left: e.sourcesMax}
 	if len(tools) > 0 && e.drv.Tools != nil {
 		// an evaluation sees the functions to read only: nothing it does writes
-		version := opts.Version
-		if version == "" {
-			version = "eval"
-		}
 		req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: tools, Via: driver.ViaEval,
 			Version: version, Functions: scn.Functions, Reads: read, ReadsMax: e.sourcesMax, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject, Systems: opts.Systems})
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
@@ -163,7 +183,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	if err != nil {
 		return res, err
 	}
-	req.Instructions = withEarlier(ask.instructions(outcomeInstructions(scn, prompt)), input)
+	req.Instructions = withGathered(scn, withEarlier(ask.instructions(outcomeInstructions(scn, prompt)), input))
 	reopen := func() {}
 	if len(opts.Files) > 0 {
 		texts := caseFileTexts{names: fileNames(input), texts: opts.Files}

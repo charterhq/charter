@@ -1,15 +1,17 @@
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ChevronRight, MessageSquare, Send, Sparkles, TriangleAlert, Wrench, Zap } from "lucide-react";
+import { ChevronRight, Download, MessageSquare, Send, Sparkles, TriangleAlert, Wrench, Zap } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type MouseEvent, type ReactNode } from "react";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { useT } from "@/i18n";
 import type { JournalEvent, Step, StepKind } from "@/lib/journal";
 import { cn } from "@/lib/utils";
 import { money, seconds, stepMs } from "./format";
+import { plain } from "./gathered";
 import { Axis, Bar, scale } from "./Waterfall";
 
 const KIND_ICON: Record<StepKind, ReactNode> = {
   stage: <span className="size-1.5 rounded-full bg-border-strong" />,
+  gather: <Download size={13} className="text-tone-teal" />,
   model_call: <Sparkles size={13} className="text-tone-violet" />,
   tool_call: <Wrench size={13} className="text-tone-teal" />,
   action: <Zap size={13} className="text-tone-amber" />,
@@ -148,7 +150,7 @@ export function StepTree({
   }, [all, fold, toggled, lineage]);
   const toggle = (s: Step) => setToggled((m) => new Map(m).set(s.seq, !isOpen(s)));
   const sc = useMemo(() => scale(steps, now), [steps, now]);
-  const flagged = useMemo(() => new Set(events.map((e) => e.step_seq)), [events]);
+  const flagged = useMemo(() => new Set(events.filter((e) => !plain(e)).map((e) => e.step_seq)), [events]);
   const heavy = useMemo(() => {
     const parents = new Set(steps.map((s) => s.parent_seq));
     const total = sc.t1 - sc.t0;

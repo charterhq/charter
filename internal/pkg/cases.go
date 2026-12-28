@@ -16,6 +16,7 @@ import (
 	yaml "go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/internal/draft"
+	"github.com/charterhq/charter/internal/gather"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/schema"
 )
@@ -61,6 +62,9 @@ type Case struct {
 	Connect json.RawMessage `json:"connect,omitempty"`
 	// Links are what the addresses of the conversation give through the built-in @links, with no key and no network.
 	Links []run.EvalLink `json:"links,omitempty"`
+	// Gathered is what the core would have read before the model (spec.gather), by the id of the source: an evaluation
+	// calls no system.
+	Gathered map[string]gather.Given `json:"gathered,omitempty"`
 	// BaseDir is a package that stands in for the version the object of the case is a draft of; Base its files.
 	BaseDir string       `json:"base_dir,omitempty"`
 	Base    []draft.File `json:"-"`
@@ -188,7 +192,7 @@ func (c Check) validate() error {
 }
 
 // loadCases reads the cases of a scenario and checks each input against the input schema.
-func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params map[string]json.RawMessage, ps *Problems) []Case {
+func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params map[string]json.RawMessage, sources []gather.Source, ps *Problems) []Case {
 	files, _ := fs.Glob(fsys, path.Join(evalDir, "cases", "*.yml"))
 	var out []Case
 	seen := map[string]bool{}
@@ -255,6 +259,7 @@ func loadCases(fsys fs.FS, evalDir string, inputSchema json.RawMessage, params m
 				ps.add(file, "links[%d]: items and item_url with {item} go with state list", i)
 			}
 		}
+		checkGathered(file, sources, c.Gathered, ps)
 		if c.BaseDir != "" {
 			if c.Base, err = baseFiles(fsys, path.Join(evalDir, c.BaseDir)); err != nil {
 				ps.add(file, "base_dir %s: %v", c.BaseDir, err)
@@ -340,6 +345,21 @@ type CheckResult struct {
 	Check  string `json:"check"`
 	Pass   bool   `json:"pass"`
 	Detail string `json:"detail,omitempty"`
+}
+
+// AssertOutcome checks a case whose run ends before the model: it has a result and no answer. A case that checks
+// anything else and not the result would pass with nothing checked.
+func (c Case) AssertOutcome(outcome *string) []CheckResult {
+	only := Case{}
+	for _, ch := range c.Checks {
+		if ch.hasOutcome {
+			only.Checks = append(only.Checks, ch)
+		}
+	}
+	if len(only.Checks) == 0 && len(c.Checks)+len(c.Expected) > 0 {
+		return []CheckResult{{Check: "outcome", Detail: "nothing was gathered, so the run ends with " + describeOutcome(outcome) + " and no answer: check the outcome"}}
+	}
+	return only.Assert(nil, nil, outcome)
 }
 
 // Assert runs the code checks and the expected fields of the case on an output.

@@ -397,7 +397,10 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 	for _, f := range files {
 		var doc struct {
 			Spec struct {
-				Tools   []any `yaml:"tools"`
+				Tools  []any `yaml:"tools"`
+				Gather []struct {
+					Function string `yaml:"function"`
+				} `yaml:"gather"`
 				Actions []struct {
 					Function string `yaml:"function"`
 				} `yaml:"actions"`
@@ -408,6 +411,9 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 		}
 		for _, a := range doc.Spec.Actions {
 			add(a.Function, f.Path)
+		}
+		for _, g := range doc.Spec.Gather {
+			add(g.Function, f.Path)
 		}
 		for _, t := range doc.Spec.Tools {
 			switch t := t.(type) {

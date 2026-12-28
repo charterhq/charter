@@ -260,6 +260,11 @@ func (t *Tools) Check(_ context.Context, s driver.ToolScope, tool string) error 
 // For binds a scope.
 func (t *Tools) For(s driver.ToolScope) driver.ScopedTools { return scoped{t: t, s: s} }
 
+// Gather (driver.Gatherer) answers as Call does, whole.
+func (t *Tools) Gather(_ context.Context, s driver.ToolScope, tool string, args json.RawMessage) (json.RawMessage, error) {
+	return t.answer(s, tool, args)
+}
+
 type scoped struct {
 	t *Tools
 	s driver.ToolScope

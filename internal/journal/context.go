@@ -10,6 +10,8 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
 
+	"github.com/charterhq/charter/internal/gather"
+
 	"github.com/charterhq/charter/internal/audit"
 )
 
@@ -105,6 +107,13 @@ func (j *Reader) callContext(ctx context.Context, actor audit.Actor, id string, 
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		if input != nil {
+			whole, err := withGathered(ctx, tx, id, *input)
+			if err != nil {
+				return err
+			}
+			input = &whole
+		}
 		if firstStored && input != nil {
 			text, cut := clipTail(j.mask(ctx, *input), j.opt.MaxBody)
 			c.Input, c.InputTruncated = &text, cut
@@ -160,6 +169,45 @@ func toolResults(ctx context.Context, tx pgx.Tx, id string, calls []ContextCall)
 		out[seq] = text
 	}
 	return out, rows.Err()
+}
+
+// withGathered puts the records the core read before the model back into the input: a finished run keeps their numbers
+// alone, and the records live in the bodies of the steps. Without the body – its time is over, or bodies are off – the
+// input says so: numbers alone would look as if the model saw nothing else.
+func withGathered(ctx context.Context, tx pgx.Tx, id, input string) (string, error) {
+	var in map[string]json.RawMessage
+	var got map[string]map[string]json.RawMessage
+	if json.Unmarshal([]byte(input), &in) != nil || in[gather.Field] == nil || json.Unmarshal(in[gather.Field], &got) != nil {
+		return input, nil
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT DISTINCT ON (s.name) s.name, b.output FROM run_steps s LEFT JOIN run_step_bodies b ON b.run_id = s.run_id AND b.seq = s.seq
+		WHERE s.run_id = $1::uuid AND s.kind = 'gather' AND s.status = 'ok' ORDER BY s.name, s.seq DESC`, id)
+	if err != nil {
+		return "", err
+	}
+	bodies := map[string]*string{}
+	var name string
+	var body *string
+	if _, err := pgx.ForEachRow(rows, []any{&name, &body}, func() error { bodies[name] = body; return nil }); err != nil {
+		return "", err
+	}
+	for id, r := range got {
+		if r["items"] != nil {
+			continue
+		}
+		var whole map[string]json.RawMessage
+		if b := bodies[id]; b != nil && json.Unmarshal([]byte(*b), &whole) == nil && whole["items"] != nil {
+			got[id] = whole
+			continue
+		}
+		r["items"] = json.RawMessage(`"not kept"`)
+	}
+	if in[gather.Field], err = json.Marshal(got); err != nil {
+		return "", err
+	}
+	out, err := json.Marshal(in)
+	return string(out), err
 }
 
 // ref is a reference in the input of a model call: {"ref": "run.input"} or {"ref": "step", "seq": N}.

@@ -225,7 +225,11 @@ func lost(f integration.SystemFunction, missing []string) []string {
 func readBy(p *pkg.Package) map[string][]string {
 	out := map[string][]string{}
 	for _, s := range p.Scenarios {
-		for _, t := range s.Spec.Tools {
+		names := slices.Clone(s.Spec.Tools)
+		for _, g := range s.Spec.Gather {
+			names = append(names, g.Function)
+		}
+		for _, t := range names {
 			ref, fn, _ := strings.Cut(t, ".")
 			y := p.Systems[ref]
 			if y == nil {

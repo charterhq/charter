@@ -47,8 +47,8 @@ function systemsOf(s: TopoScenario, access?: ScenarioAccess): System[] {
     by.set(sys, cur);
   };
   for (const step of s.rail) {
-    if (step.step === "model")
-      for (const t of step.tools) {
+    if (step.step === "model" || step.step === "preparing")
+      for (const t of step.tools ?? []) {
         if (t.kind === "builtin") continue;
         const missing = access?.missing.some((m) => m.function === t.name);
         if (t.kind === "pattern") (access?.visible ?? []).filter((f) => f.startsWith(t.name.slice(0, -1))).forEach((f) => add(f, access?.read.includes(f) ? "read" : "change"));

@@ -117,7 +117,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	res, err := s.Engine.Evaluate(r.Context(), agent, scn, conn, c.Params, c.Input,
-		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc, Version: "eval:" + digest, OnScript: onScript, Trial: c.Trial, Connect: c.Connect, Links: c.Links, Base: c.Base, Files: c.Files})
+		run.EvalOptions{ObjectSchema: objectSchema, Catalog: c.Catalog, Scope: sc, Version: "eval:" + digest, OnScript: onScript, Trial: c.Trial, Gathered: c.Gathered, Connect: c.Connect, Links: c.Links, Base: c.Base, Files: c.Files})
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, "model step: "+err.Error())
 		return
@@ -134,7 +134,13 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 		run.EvalResult
 	}{Agent: agent, Version: p.Agent.Metadata.Version, Scenario: scenario, Case: caseID, EvalResult: res, Checks: []pkg.CheckResult{}}
 
-	if res.Problem == "" {
+	judged := c.Input
+	if res.Input != nil {
+		judged = res.Input
+	}
+	if res.Unasked {
+		out.Checks = c.AssertOutcome(res.Outcome) // there is no answer to check besides
+	} else if res.Problem == "" {
 		out.Checks = append(c.Assert(res.Output, res.ActionIDs(), res.Outcome), c.AssertChanged(res.Changed)...)
 		out.Checks = append(out.Checks, c.AssertCalled(res.Called)...)
 		out.Checks = append(out.Checks, c.AssertStarts(res.Starts, res.Offers)...)
@@ -143,7 +149,7 @@ func (s *Server) evalCase(w http.ResponseWriter, r *http.Request) {
 			if class == "" {
 				class = scn.ModelClass
 			}
-			verdicts, usage, err := s.Engine.Judge(r.Context(), agent, class, criteria, c.Input, res.Output)
+			verdicts, usage, err := s.Engine.Judge(r.Context(), agent, class, criteria, judged, res.Output)
 			out.JudgeUsage = &usage
 			if err != nil {
 				out.Checks = append(out.Checks, pkg.CheckResult{Check: "judge", Detail: err.Error()})

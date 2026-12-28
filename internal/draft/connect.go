@@ -37,6 +37,26 @@ type NewChange struct {
 	Auto bool
 }
 
+// gathers says whether the core reads by the function before the model of the scenario.
+func gathers(scenario, function string) bool {
+	var doc struct {
+		Spec struct {
+			Gather []struct {
+				Function string `yaml:"function"`
+			} `yaml:"gather"`
+		} `yaml:"spec"`
+	}
+	if yaml.Unmarshal([]byte(scenario), &doc) != nil {
+		return false
+	}
+	for _, g := range doc.Spec.Gather {
+		if g.Function == function {
+			return true
+		}
+	}
+	return false
+}
+
 // ScenarioFile is the file of a scenario.
 func ScenarioFile(name string) string { return path.Join("scenarios", name, "scenario.yml") }
 
@@ -66,7 +86,9 @@ func Connect(files []File, c Connection) ([]File, error) {
 		return nil, fmt.Errorf("%s: %w", AgentFile, err)
 	}
 	text := texts[scenario]
-	for _, r := range c.Reads {
+	// what the core gathers before the model is agreed to in the same card, and is no tool of the model for that
+	reads := slices.DeleteFunc(slices.Clone(c.Reads), func(r string) bool { return gathers(text, c.System+"."+r) })
+	for _, r := range reads {
 		if text, err = addItem(text, []any{"spec", "tools"}, c.System+"."+r); err != nil {
 			return nil, fmt.Errorf("%s: %w", scenario, err)
 		}
@@ -76,7 +98,7 @@ func Connect(files []File, c Connection) ([]File, error) {
 		return nil, fmt.Errorf("%s: %w", scenario, err)
 	}
 	spec, _ := values["spec"].(map[string]any)
-	if len(c.Reads) > 0 && spec["level"] == 1 {
+	if len(reads) > 0 && spec["level"] == 1 {
 		if text, err = setValue(text, []any{"spec", "level"}, 2); err != nil {
 			return nil, fmt.Errorf("%s: %w", scenario, err)
 		}

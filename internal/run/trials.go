@@ -386,7 +386,10 @@ func (e *Engine) try(ctx context.Context, id uuid.UUID, r TrialRequest) (EvalRes
 		}
 		return res, "", place, &trialFailure{TrialModel, err.Error()}
 	}
-	if res.Problem != "" {
+	if res.Input != nil {
+		input = res.Input
+	}
+	if res.Problem != "" || res.Unasked {
 		return res, "", place, nil // the answer did not pass the checks: a run would not send it
 	}
 	params, _ := runContext(scn, &c)

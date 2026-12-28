@@ -21,6 +21,9 @@ const Oldest = 69
 // StepValues is the last migration a core has to know to give a step a value of the answer of another.
 const StepValues = 94
 
+// Gather is the last migration a core has to know to read for a scenario before its model.
+const Gather = 96
+
 // Last is the number of the last migration this build knows.
 func Last() int64 {
 	files, _ := FS.ReadDir(".")

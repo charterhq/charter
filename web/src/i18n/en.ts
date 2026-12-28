@@ -58,7 +58,7 @@ export const en = {
       no_outcome: "no result",
     },
     polarity: { positive: "positive", negative: "negative", neutral: "neutral" } as Record<string, string>,
-    source: { action: "action", transition: "transition", agent: "agent's words" } as Record<string, string>,
+    source: { action: "action", transition: "transition", agent: "agent's words", gather: "gathered data" } as Record<string, string>,
     filters: {
       title: "Filters",
       reset: "Reset",
@@ -148,7 +148,7 @@ export const en = {
     stage: { accepted: "accepted", filtering: "filtering", preparing: "preparing", model: "model", validating: "validating", checking: "checking", approving: "approving", executing: "executing", responding: "responding", recording: "recording" } as Record<string, string>,
     trigger: { event: "event", schedule: "schedule", call: "call", object: "object", message: "message", run: "after a run" } as Record<string, string>,
     unit: { s: "s", m: "m", h: "h", d: "d" },
-    kind: { stage: "stage", model_call: "model call", tool_call: "tool", action: "action", delivery: "delivery", message: "message" },
+    kind: { stage: "stage", gather: "gathered data", model_call: "model call", tool_call: "tool", action: "action", delivery: "delivery", message: "message" },
     stepStatus: { running: "running", ok: "ok", failed: "failed", interrupted: "interrupted" },
     panel: {
       close: "Close",
@@ -339,6 +339,8 @@ export const en = {
           `${fn} read ${endpoint}: ${n} requests${denied ? `, ${denied} refused` : ""}${statuses ? `, the system answered ${statuses}` : ""}`,
         scriptClamped: (fn: string, limit: string) => `${fn}: its ${limit} limit is above the ceiling of the installation, the ceiling applies`,
       },
+      gathered: (id: string, n: number, total: number | undefined, why: string, absent: string) =>
+        `Read before the model, ${id}: ${total === undefined ? n : `${n} of ${total}`}${why === "limit" ? ", the agent takes no more" : why === "page" ? ", one page was read" : why === "unknown_total" ? ", the system does not say how many there are" : ""}${absent ? `. No record has: ${absent}` : ""}`,
       toolsEnded: { steps: "The model was told that it has no more tool calls: the limit of steps", calls: "The model was told that it has no more tool calls: the limit of calls" } as Record<string, string>,
       handedOver: "Charter was being updated: the step went to another core and goes on there",
       orphan: "Charter lost its database for a while: the step began again",
@@ -525,6 +527,7 @@ export const en = {
     maxSteps: (n: number) => `up to ${n} steps`,
     maxCalls: (n: number) => `up to ${n} tool calls`,
     noTools: "No tools: it only reads the input.",
+    gathers: (fns: string) => `reads before the model by itself: ${fns}`,
     noFields: "No fields.",
     failure: "If it fails",
     failureCore: "The core tells it where the run answers and writes the reason to the journal.",

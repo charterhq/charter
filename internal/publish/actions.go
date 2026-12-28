@@ -29,9 +29,17 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 	if err := json.Unmarshal(stored, &st); err != nil {
 		return err
 	}
-	several, takes := "", ""
+	several, takes, gathers := "", "", ""
 	for _, name := range sortedKeys(st.Scenarios) {
 		s := st.Scenarios[name]
+		if len(s.Gather) > 0 {
+			gathers = name
+			if reg != nil {
+				if why := gatherReads(reg.With(st.Systems), agent, s); why != "" {
+					return &run.PublishError{Code: "invalid", Msg: name + ": " + why}
+				}
+			}
+		}
 		if most > 0 && len(s.Actions) > most {
 			return &run.PublishError{Code: "invalid", Msg: fmt.Sprintf("%s has %d actions, a run makes at most %d changes in this installation", name, len(s.Actions), most)}
 		}
@@ -56,12 +64,15 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 			}
 		}
 	}
-	if several == "" {
+	if several == "" && takes == "" && gathers == "" {
 		return nil
 	}
 	knows, what := int64(migrations.ChangeSteps), " has several actions, and a core of an earlier release that cannot make them"
 	if takes != "" {
 		several, knows, what = takes, migrations.StepValues, " has an action that takes a value of the one before it, and a core of an earlier release that cannot give it"
+	}
+	if gathers != "" {
+		several, knows, what = gathers, migrations.Gather, " has data gathered before the model, and a core of an earlier release that would ask the model without them"
 	}
 	old, err := replica.Older(ctx, conn, knows)
 	if err != nil {
@@ -125,4 +136,25 @@ func (p *Publisher) CheckActions(ctx context.Context, stored json.RawMessage, ag
 		return nil
 	}
 	return CheckActionsIn(ctx, p.Pool, stored, access.AgentOf(ctx, agent), p.installation(ctx).Registry, p.MaxChanges)
+}
+
+// gatherReads says why the core may not gather for a scenario; "" – it may, or the installation does not know the function
+// yet: then the call decides.
+func gatherReads(snap *integration.Snapshot, agent access.AgentKey, s run.Scenario) string {
+	for _, g := range s.Gather {
+		ref, fn := integration.SplitTool(g.Function)
+		changes := false
+		if snap.BySystem(agent, "", ref, fn) {
+			if y := snap.SystemOf(agent, ref); y != nil {
+				f, ok := y.Functions[fn]
+				changes = ok && f.Effect != integration.EffectRead
+			}
+		} else if srv, ok := snap.Resolve(ref); ok {
+			changes = !srv.IsRead(ref, fn)
+		}
+		if changes {
+			return "gather." + g.ID + ": " + g.Function + " changes the system: only functions that read are gathered"
+		}
+	}
+	return ""
 }

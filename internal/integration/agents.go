@@ -87,7 +87,10 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 				Ask      bool   `json:"ask"`
 			} `json:"actions"`
 			Transition json.RawMessage `json:"transition"`
-			Functions  []struct {
+			Gather     []struct {
+				Function string `json:"function"`
+			} `json:"gather"`
+			Functions []struct {
 				Name        string `json:"name"`
 				Integration string `json:"integration"`
 			} `json:"functions"`
@@ -100,6 +103,11 @@ func DecodeAgent(name, version string, pkg []byte) (PublishedAgent, error) {
 	a := PublishedAgent{Name: name, Version: version, Systems: p.Systems}
 	for n, s := range p.Scenarios {
 		ps := PublishedScenario{Name: n, Tools: s.Tools, Autonomy: s.Autonomy}
+		for _, x := range s.Gather { // the core reads them before the model: the same rights
+			if !slices.Contains(ps.Tools, x.Function) {
+				ps.Tools = append(slices.Clip(ps.Tools), x.Function)
+			}
+		}
 		for _, x := range s.Actions {
 			ps.Actions = append(ps.Actions, PublishedAction{Function: x.Function, Approval: x.Ask})
 		}

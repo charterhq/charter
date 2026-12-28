@@ -84,6 +84,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			InputSchema:     s.InputSchema,
 			OutputSchema:    s.OutputSchema,
 			Tools:           expandTools(p.Agent.Spec.Tools, s.Spec.Tools),
+			Gather:          s.Spec.Gather,
 			MaxSteps:        p.Agent.Spec.Budgets.MaxSteps,
 			MaxToolCalls:    p.Agent.Spec.Budgets.MaxToolCalls,
 			Autonomy:        s.Spec.Autonomy,

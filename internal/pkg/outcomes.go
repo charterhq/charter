@@ -36,6 +36,11 @@ func checkOutcomes(p *Package, ps, warns *Problems) {
 				}
 			}
 		}
+		for _, g := range s.Spec.Gather {
+			if g.Empty != nil && !slices.Contains(ids, g.Empty.Outcome) {
+				ps.add(file, "scenario %s: outcome %q of gather.%s is not among its outcomes", name, g.Empty.Outcome, g.ID)
+			}
+		}
 		for _, st := range s.Spec.Actions {
 			if st.Outcome != "" && !slices.Contains(ids, st.Outcome) {
 				ps.add(file, "scenario %s: outcome %q of action %s is not among its outcomes", name, st.Outcome, st.ID)

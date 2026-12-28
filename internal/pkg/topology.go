@@ -159,7 +159,15 @@ func Topology(p Stored, agent, version, digest string) TopologyDoc {
 
 // rail is the steps a run of s goes through, as the machine of a run takes them (internal/run/steps.go).
 func rail(s run.Scenario) []RailStep {
-	out := []RailStep{{Step: string(run.Preparing), By: "core", Fields: schemaFields(s.InputSchema)}}
+	first := RailStep{Step: string(run.Preparing), By: "core", Fields: schemaFields(s.InputSchema)}
+	if len(s.Gather) > 0 {
+		read := []RailTool{}
+		for _, g := range s.Gather {
+			read = append(read, RailTool{Name: g.Function, Kind: "function"})
+		}
+		first.Tools = &read
+	}
+	out := []RailStep{first}
 	if s.Transition == nil {
 		tools := []RailTool{}
 		for _, t := range s.Tools {
