@@ -257,6 +257,12 @@ func covers(resource string, sys *url.URL) bool {
 	return strings.HasPrefix(in(sys.EscapedPath()), in(r.EscapedPath()))
 }
 
+// What the page of a service shows of Charter besides its name.
+const (
+	Site = "https://charterhq.io"
+	Logo = Site + "/logo.png"
+)
+
 // Registration is how a server knows this installation.
 type Registration struct {
 	ID, Secret string
@@ -286,10 +292,16 @@ func Register(ctx context.Context, h HTTP, s *Server, back string, scopes []stri
 	if u, err := url.Parse(back); err == nil && u.Scheme == "http" {
 		kind = "native" // a web application may not come back to this computer
 	}
-	got, err := oauthex.RegisterClient(ctx, s.RegisterURL, &oauthex.ClientRegistrationMetadata{
+	about := &oauthex.ClientRegistrationMetadata{
 		RedirectURIs: []string{back}, TokenEndpointAuthMethod: method, GrantTypes: []string{"authorization_code", "refresh_token"},
-		ResponseTypes: []string{"code"}, ClientName: "Charter", ClientURI: "https://charterhq.io", Scope: strings.Join(scopes, " "),
-		ApplicationType: kind}, c)
+		ResponseTypes: []string{"code"}, ClientName: "Charter", ClientURI: Site, LogoURI: Logo, Scope: strings.Join(scopes, " "),
+		ApplicationType: kind}
+	got, err := oauthex.RegisterClient(ctx, s.RegisterURL, about, c)
+	if err != nil && !failed(err) {
+		// a picture is no reason to stay out
+		about.LogoURI = ""
+		got, err = oauthex.RegisterClient(ctx, s.RegisterURL, about, c)
+	}
 	if err != nil {
 		e := &Error{Op: op, Host: hostOf(s.RegisterURL), Kind: Refused}
 		if re, ok := errors.AsType[*oauthex.ClientRegistrationError](err); ok {
@@ -376,22 +388,65 @@ func Renew(ctx context.Context, h HTTP, s *Server, r *Registration, right string
 	return token(ctx, h, "renewal", s, r, url.Values{"grant_type": {"refresh_token"}, "refresh_token": {right}, "resource": {s.Resource}})
 }
 
-func token(ctx context.Context, h HTTP, op string, s *Server, r *Registration, form url.Values) (*Token, error) {
-	c, err := client(h, op, s.TokenURL)
-	if err != nil {
-		return nil, err
+// Revoke asks the server to forget what a person allowed (RFC 7009): right is what goes on longest of what it gave. A server
+// that does not know it any more has nothing to forget and says so with a success.
+func Revoke(ctx context.Context, h HTTP, s *Server, r *Registration, right, hint string) error {
+	const op = "revocation"
+	form := url.Values{"token": {right}}
+	if hint != "" {
+		form.Set("token_type_hint", hint)
 	}
+	c, err := client(h, op, s.RevokeURL)
+	if err != nil {
+		return err
+	}
+	head := names(r, form) // before the form is written down
+	resp, err := do(ctx, c, op, http.MethodPost, s.RevokeURL, strings.NewReader(form.Encode()), head)
+	if err != nil {
+		return err
+	}
+	body, err := read(resp)
+	fail := func(k Kind, code string) error { return &Error{Op: op, Host: hostOf(s.RevokeURL), Kind: k, Code: code} }
+	if err != nil {
+		return fail(Temporary, "")
+	}
+	var a struct {
+		OK    *bool  `json:"ok"`
+		Error string `json:"error"`
+	}
+	_ = json.Unmarshal(body, &a) // most answer nothing
+	switch st := resp.StatusCode; {
+	case st >= 500, st == http.StatusTooManyRequests:
+		return fail(Temporary, "")
+	case st < 200 || st > 299, a.Error != "", a.OK != nil && !*a.OK:
+		return fail(Refused, code(a.Error))
+	}
+	return nil
+}
+
+// names puts into a form, or into the header, who asks; nil – nobody has to say.
+func names(r *Registration, form url.Values) http.Header {
 	head := http.Header{"Content-Type": {"application/x-www-form-urlencoded"}, "Accept": {"application/json"}}
-	switch r.Method {
-	case "client_secret_basic":
+	switch {
+	case r == nil:
+	case r.Method == "client_secret_basic":
 		q := &http.Request{Header: head}
 		q.SetBasicAuth(url.QueryEscape(r.ID), url.QueryEscape(r.Secret))
-	case "client_secret_post":
+	case r.Method == "client_secret_post":
 		form.Set("client_id", r.ID)
 		form.Set("client_secret", r.Secret)
 	default:
 		form.Set("client_id", r.ID)
 	}
+	return head
+}
+
+func token(ctx context.Context, h HTTP, op string, s *Server, r *Registration, form url.Values) (*Token, error) {
+	c, err := client(h, op, s.TokenURL)
+	if err != nil {
+		return nil, err
+	}
+	head := names(r, form) // before the form is written down
 	resp, err := do(ctx, c, op, http.MethodPost, s.TokenURL, strings.NewReader(form.Encode()), head)
 	if err != nil {
 		return nil, err

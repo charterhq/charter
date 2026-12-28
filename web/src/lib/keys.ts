@@ -65,11 +65,13 @@ export const renameKey = (id: string, name: string) => api<Key>("PATCH", at(id),
 // object is the draft in whose talk the key was asked for: its agent goes on by itself then
 export const replaceKey = (id: string, body: KeyGiven, object?: string) => api<Key>("PUT", at(id) + (object ? `?object=${encodeURIComponent(object)}` : ""), body);
 export const checkKey = (id: string) => api<Key>("POST", at(id, "/check"));
+// what became of a sign-in at its service: ended there too, kept as another key is by the same page, or nobody knows
+export type ServiceSaid = { service: "ended" | "kept" | "unknown"; host?: string; disconnect?: string };
 export const deleteKey = (id: string, moveTo?: string, account?: "same" | "other") => {
   const q = new URLSearchParams();
   if (moveTo) q.set("move_to", moveTo);
   if (moveTo && account) q.set("account", account);
-  return api<void>("DELETE", at(id) + (q.size ? `?${q}` : ""));
+  return api<ServiceSaid | undefined>("DELETE", at(id) + (q.size ? `?${q}` : ""));
 };
 export const orgKeys = () => api<{ items: OrgKey[] }>("GET", "/organization/keys").then((r) => r.items);
 export const revokeOrgKey = (id: string) => api<void>("DELETE", `/organization/keys/${encodeURIComponent(id)}`);

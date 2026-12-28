@@ -26,6 +26,7 @@ var allowed = map[string][]string{
 		"internal/api/auth.go",             // Login: the caller of a request and a login, before an organization
 		"internal/entitlement/orgs.go",     // Startup: the limits of every organization
 		"internal/accesses/systems.go",     // Installation: whether another owner of the installation has a system that takes one
+		"internal/accesses/revoke.go",      // Cleanup: the sign-ins of every organization that became no key
 		"internal/accesses/signin.go",      // IntakeLookup: the organization of a sign-in a browser comes back with; Work, Cleanup: those to renew, to tell of and that are over
 		"internal/accesses/org_systems.go", // Installation: whether the installation has more than one organization
 		"internal/budget/budget.go",        // Work: the calls of the keys of every organization
@@ -65,6 +66,7 @@ var allowed = map[string][]string{
 		"internal/account/members.go", // the role of the core in the database, for not_pool_ready
 	},
 	"With": {
+		"internal/accesses/revoke.go", // each of them ends in its organization
 		"internal/accesses/signin.go", // a browser that comes back, and what is renewed or told, works in the organization of the sign-in
 		"internal/api/api.go",         // a request works in the organization of its caller
 		"internal/api/operator.go",    // the operator sets the state of an organization it is no member of

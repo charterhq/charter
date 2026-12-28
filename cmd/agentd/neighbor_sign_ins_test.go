@@ -138,4 +138,14 @@ func TestNeighborSignIns(t *testing.T) {
 	if n := one(`SELECT count(*)::text FROM secret_values WHERE name LIKE $1 || '-%'`, values); n != "0" {
 		t.Errorf("%s values of the sign-in are left", n)
 	}
+	// it is a pasted key now: no service is asked to forget anything, and it is gone for both
+	if code, out := call(now, "DELETE", "", nil); code != http.StatusNoContent {
+		t.Fatalf("deleted at this core: %d %s", code, out)
+	}
+	if code, out := call(old, "POST", "/check", nil); code != http.StatusNotFound {
+		t.Fatalf("the core before still has it: %d %s", code, out)
+	}
+	if n := one(`SELECT count(*)::text FROM audit_log WHERE action = 'sign_in.revoked'`); n != "0" {
+		t.Errorf("a service was asked %s times", n)
+	}
 }

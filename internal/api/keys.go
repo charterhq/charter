@@ -177,6 +177,8 @@ func (s *Server) checkKey(w http.ResponseWriter, r *http.Request) {
 // deleteKey erases a key of the caller. Its agents stop, or go on with another key of the caller.
 //
 //	DELETE /v1/me/keys/{id}?move_to=<id>&account=same
+//
+// Of a sign-in it says whether the service forgot it too: {"service": "ended" | "kept" | "unknown", "host", "disconnect"}.
 func (s *Server) deleteKey(w http.ResponseWriter, r *http.Request) {
 	account, ok := s.keyPerson(w, r)
 	if !ok {
@@ -194,12 +196,16 @@ func (s *Server) deleteKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	touched, err := s.Systems.DeleteKey(r.Context(), actor(r.Context()), account, id, to, r.URL.Query().Get("account"))
+	touched, said, err := s.Systems.DeleteKey(r.Context(), actor(r.Context()), account, id, to, r.URL.Query().Get("account"))
 	if err != nil {
 		s.accessErr(w, err)
 		return
 	}
 	s.keyChanged(r, touched)
+	if said != nil {
+		writeJSON(w, http.StatusOK, said) // a sign-in: the person hears whether the service forgot it too
+		return
+	}
 	w.WriteHeader(http.StatusNoContent)
 }
 

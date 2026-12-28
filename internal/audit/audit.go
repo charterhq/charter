@@ -94,6 +94,8 @@ const (
 	KeyRejected Action = "key.rejected"
 	// SignInClient is Charter introduced to a server where people sign in to a system.
 	SignInClient Action = "sign_in.client"
+	// SignInRevoked is a service asked to forget what a person allowed there, and what it said.
+	SignInRevoked Action = "sign_in.revoked"
 
 	// SystemStop and SystemResume are a system people stopped for the installation or an organization.
 	SystemStop Action = "system.stopped"
@@ -168,7 +170,7 @@ var Actions = []Action{
 	TokenOwner, TokenAgents,
 	SecretSet, SecretDelete, SecretRekey,
 	AccessSet, AccessChecked, AccessConsented, AccessRevoked, SystemStop, SystemResume,
-	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SignInClient, SystemSwitched, SystemClosed, SystemAdded, SystemEdited, SystemRemoved,
+	KeySet, KeyReplaced, KeyRenamed, KeyChecked, KeyDeleted, KeyRevoked, KeyRejected, SignInClient, SignInRevoked, SystemSwitched, SystemClosed, SystemAdded, SystemEdited, SystemRemoved,
 	LinkKeySet, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,

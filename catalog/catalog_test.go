@@ -61,7 +61,7 @@ func TestEntries(t *testing.T) {
 				in.As != catalog.AsSelf && in.As != catalog.AsApp || in.Disconnect != "" && !strings.HasPrefix(in.Disconnect, "https://") || in.EndsAfter < 0 {
 				t.Errorf("%s: sign_in %+v", e.Name, *in)
 			}
-			if in.Returns != "" && in.Returns != catalog.ReturnsHTTPS || (in.As == catalog.AsApp) != (in.App != nil) {
+			if in.Returns != "" && in.Returns != catalog.ReturnsHTTPS || in.Revoke != "" && !strings.HasPrefix(in.Revoke, "https://") || (in.As == catalog.AsApp) != (in.App != nil) {
 				t.Errorf("%s: returns %q, as %s, app %v", e.Name, in.Returns, in.As, in.App)
 			}
 			for own, word := range in.Errors {

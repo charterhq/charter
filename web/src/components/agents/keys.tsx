@@ -4,6 +4,7 @@ import { Button } from "../arc/button/button";
 import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import { Select } from "../arc/select/select";
+import { useToastStack } from "../arc/toast-stack/toast-stack";
 import { formatDateTime, formatDay, useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
 import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
@@ -384,7 +385,7 @@ export function DeleteKeyDialog({ k, keys, onClose, onDone }: { k?: Key; keys: K
   const back = useBack(k?.id);
   return (
     <Dialog open={!!k} onOpenChange={(o) => !o && onClose()}>
-      <DialogContent onCloseAutoFocus={back} title={k ? u.deleteTitle(k.name) : ""} description={u.deleteText}>
+      <DialogContent onCloseAutoFocus={back} title={k ? u.deleteTitle(k.name) : ""} description={k?.sign_in ? u.deleteSignIn : u.deleteText}>
         {k && <DeleteForm key={k.id} k={k} others={keys.filter((x) => x.id !== k.id && x.system === k.system && works(x))} onDone={onDone} />}
       </DialogContent>
     </Dialog>
@@ -399,6 +400,7 @@ function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () =
   const u = t.keys;
   const say = useSay();
   const account = useAccount();
+  const { toast } = useToastStack();
   const [to, setTo] = useState(STOP);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string>();
@@ -413,7 +415,19 @@ function DeleteForm({ k, others, onDone }: { k: Key; others: Key[]; onDone: () =
         setBusy(true);
         setError(undefined);
         try {
-          await deleteKey(k.id, moves ? to : undefined, account.given);
+          const said = await deleteKey(k.id, moves ? to : undefined, account.given);
+          if (said) {
+            const host = said.host || k.system;
+            const { disconnect } = said;
+            toast({
+              type: said.service === "ended" ? "success" : "info",
+              title: u.deletedHere,
+              description: u.atService[said.service](host),
+              // what the person has to do themselves is not to be missed
+              ...(said.service !== "ended" && { duration: 15000 }),
+              ...(said.service === "unknown" && disconnect && { action: { label: u.openService, onClick: () => window.open(disconnect, "_blank", "noopener") } }),
+            });
+          }
           here(onDone);
         } catch (x) {
           if (!account.hear(x)) setError(say(x));

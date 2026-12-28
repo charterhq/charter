@@ -948,7 +948,16 @@ func namesOf(agents []KeyAgent) []string {
 
 // DeleteKey erases a key. Its agents stop, or go on with another key of the person (moveTo). The connections it touched
 // are returned, as ReplaceKey does.
-func (s *Systems) DeleteKey(ctx context.Context, by audit.Actor, owner, id, moveTo uuid.UUID, word string) ([]string, error) {
+func (s *Systems) DeleteKey(ctx context.Context, by audit.Actor, owner, id, moveTo uuid.UUID, word string) ([]string, *ServiceSaid, error) {
+	var rights []heldRight
+	touched, err := s.deleteKey(ctx, by, owner, id, moveTo, word, &rights)
+	if err != nil || len(rights) == 0 {
+		return touched, nil, err
+	}
+	return touched, s.said(&rights[0], s.letGo(ctx, by, &rights[0])), nil
+}
+
+func (s *Systems) deleteKey(ctx context.Context, by audit.Actor, owner, id, moveTo uuid.UUID, word string, rights *[]heldRight) ([]string, error) {
 	tx, err := s.beginKeys(ctx, owner)
 	if err != nil {
 		return nil, err
@@ -990,6 +999,9 @@ func (s *Systems) DeleteKey(ctx context.Context, by audit.Actor, owner, id, move
 			details["account"] = word
 		}
 	}
+	if *rights, err = s.held(ctx, tx, `k.id = $1`, id); err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM system_keys WHERE id = $1`, id); err != nil {
 		return nil, err
 	}
@@ -1019,6 +1031,10 @@ func (s *Systems) RevokeKey(ctx context.Context, by audit.Actor, id uuid.UUID) (
 		return nil, err
 	}
 	agents := of[id.String()]
+	rights, err := s.held(ctx, tx, `k.id = $1`, id)
+	if err != nil {
+		return nil, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE system_keys SET state = 'revoked', check_reason = '', revoked_at = now(), reads_links = false WHERE id = $1`, id); err != nil {
 		return nil, err
 	}
@@ -1029,7 +1045,11 @@ func (s *Systems) RevokeKey(ctx context.Context, by audit.Actor, id uuid.UUID) (
 	for _, a := range agents {
 		touched = append(touched, a.connection)
 	}
-	return touched, s.commitKeys(ctx, tx)
+	if err := s.commitKeys(ctx, tx); err != nil {
+		return nil, err
+	}
+	s.letAllGo(ctx, by, rights)
+	return touched, nil
 }
 
 // OrgKey is a key as an administrator sees it: whose it is and what stops without it, never what the person calls it.

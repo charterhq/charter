@@ -10,6 +10,7 @@ sign_in:
   as: app
   returns: https
   own_return: true
+  revoke: https://slack.com/api/auth.revoke
   errors: {invalid_code: invalid_grant, bad_redirect_uri: invalid_grant, code_already_used: invalid_grant, invalid_refresh_token: invalid_grant, token_revoked: invalid_grant, token_expired: invalid_grant, account_inactive: invalid_grant, bad_client_secret: invalid_client, invalid_client_id: invalid_client, internal_error: temporarily_unavailable, fatal_error: temporarily_unavailable, service_unavailable: temporarily_unavailable, request_timeout: temporarily_unavailable, ratelimited: temporarily_unavailable}
   app:
     steps:
@@ -20,10 +21,14 @@ sign_in:
           url: https://api.slack.com/apps
           query:
             new_app: "1"
-            manifest_json: '{"display_information":{"name":"Charter"},"oauth_config":{"redirect_urls":["{callback}"],"scopes":{"user":["search:read.public","search:read.private","search:read.mpim","search:read.im","search:read.files","search:read.users","channels:history","groups:history","mpim:history","im:history","channels:read","groups:read","im:read","mpim:read","users:read","users:read.email","files:read","emoji:read","reactions:read","reactions:write","canvases:read","canvases:write","chat:write"]}},"settings":{"org_deploy_enabled":false,"socket_mode_enabled":false,"token_rotation_enabled":true,"is_mcp_enabled":true}}'
+            manifest_json: '{"display_information":{"name":"Charter","description":"AI agents that work in Slack with the rights you give them","long_description":"Charter runs AI agents for your organization. When you sign in, an agent of yours can search and read what you see in Slack and write for you. You choose what each agent may do, and Charter keeps a journal of it.","background_color":"#0f1c29"},"oauth_config":{"redirect_urls":["{callback}"],"scopes":{"user":["search:read.public","search:read.private","search:read.mpim","search:read.im","search:read.files","search:read.users","channels:history","groups:history","mpim:history","im:history","channels:read","groups:read","im:read","mpim:read","users:read","users:read.email","files:read","emoji:read","reactions:read","reactions:write","canvases:read","canvases:write","chat:write"]}},"settings":{"org_deploy_enabled":false,"socket_mode_enabled":false,"token_rotation_enabled":true,"is_mcp_enabled":true}}'
       - text:
           en: "On the page of the application find App Credentials in Basic Information and copy the Client ID and the Client Secret. Leave PKCE off: Slack does not let you turn it off again."
           ru: "На странице приложения, в Basic Information, найдите App Credentials и скопируйте Client ID и Client Secret. PKCE не включайте: выключить его обратно Slack не даст."
+      - text:
+          en: "If you like, give the application a picture: save this one and put it into Display Information on the same page."
+          ru: "По желанию поставьте приложению картинку: сохраните эту и загрузите в Display Information на той же странице."
+        open: {url: "https://charterhq.io/logo.png"}
 note:
   en: "The application works in one workspace. If yours lets in only approved applications, a workspace admin has to approve it."
   ru: "Приложение работает в одном workspace. Если у вас пускают только одобренные приложения, его должен одобрить администратор Slack."

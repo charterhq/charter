@@ -210,7 +210,18 @@ func (s *Server) removeMember(w http.ResponseWriter, r *http.Request) {
 		writeNotFound(w)
 		return
 	}
+	forget := func() {}
+	if s.Systems != nil && s.Systems.Values != nil {
+		if f, err := s.Systems.HoldRights(r.Context(), actor(r.Context()), id); err == nil {
+			forget = f
+		} else {
+			s.Log.Warn("the services of a person who leaves are not asked to forget them", "account", id, "err", err)
+		}
+	}
 	err = s.accounts().RemoveMember(r.Context(), orgOf(r.Context()), id, actor(r.Context()))
+	if err == nil {
+		forget()
+	}
 	if err == nil && s.Live != nil {
 		_ = s.Live.Sync(r.Context()) // the keys of the person stop here at once, on the other replicas within 2 seconds
 	}

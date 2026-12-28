@@ -764,6 +764,9 @@ func (s *Systems) TellSignIns(ctx context.Context) error {
 
 // SweepSignIns removes the sign-ins that are over and the registrations nobody signed in by.
 func (s *Systems) SweepSignIns(ctx context.Context) error {
+	if err := s.letLeftGo(ctx); err != nil {
+		return err
+	}
 	ctx = tenant.System(ctx, tenant.Cleanup)
 	if _, err := s.Pool.Exec(ctx, `DELETE FROM sign_ins WHERE expires_at < now() - interval '1 hour'`); err != nil {
 		return err

@@ -49,7 +49,9 @@ What comes of it stands among your keys and works like one: it serves any of you
 - Charter renews the access by itself, also for an agent that works once a month.
 - If the service lets you in no more, the key says **Sign in again**. The bot writes to you too if you confirmed your direct messages with it for one of the agents. After you sign in to the same account, what you allowed holds.
 - Some services end every sign-in after a while, Notion after 180 days. The bot reminds you a week before.
-- Deleting the key erases the access in Charter. To take it back at the service as well, remove Charter from the connected applications there.
+- Deleting the key erases the access in Charter, and Charter asks the service to end it too. You are told what the service said. If it did not confirm, remove Charter from the connected applications there.
+- If you have another key by the same sign-in, the service is not asked until you delete the last one: some services end all of them at once.
+- The service is asked too when an administrator takes the key back, removes the system, or removes the person from the organization.
 
 Where people open Charter decides how they come back from the page of the service:
 
@@ -69,6 +71,8 @@ Slack lets in only an application your organization made there. An administrator
 2. Create it in your workspace and copy the Client ID and the Client Secret into the form.
 3. Press **Sign in**. The application is kept only when you come back signed in, so a mistake in the secret breaks nothing.
 4. Press **Add**.
+
+The form also has a picture for the application, so that people see whom they let in.
 
 Charter never shows the secret again and sends it to that service only. An application of Slack works in one workspace.
 

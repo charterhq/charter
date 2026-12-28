@@ -31,6 +31,9 @@ type Server struct {
 	// spent are rights that worked once already.
 	spent map[string]*grant
 	calls map[string]int
+	// Logo is the picture the last client came with, Revoked the forms of what was taken back.
+	Logo    string
+	Revoked []url.Values
 	// Protected is the system behind the key.
 	protected http.Handler
 }
@@ -71,6 +74,13 @@ type Knobs struct {
 	Lag time.Duration
 	// Under: a browser may come back to any address under one of the application. Lax: nobody looks at the verifier.
 	Under, Lax bool
+	// Revokes: the server takes back what it gave, at /revoke. RevokeFail is the status it refuses with.
+	Revokes    bool
+	RevokeFail int
+	// NoLogo: a client that shows a picture is not registered.
+	NoLogo bool
+	// Slow holds the answer to a renewal, after the right was spent.
+	Slow time.Duration
 	// Offline: the server has offline_access.
 	Offline bool
 }
@@ -163,6 +173,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if !k.NoRegistration {
 			m["registration_endpoint"] = s.URL + "/register"
 		}
+		if k.Revokes {
+			m["revocation_endpoint"] = s.URL + "/revoke"
+		}
 		if k.Offline {
 			m["scopes_supported"] = []string{"read", "write", "offline_access"}
 		}
@@ -171,6 +184,8 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.register(w, r)
 	case r.URL.Path == "/authorize":
 		s.authorize(w, r, k)
+	case r.URL.Path == "/revoke" && r.Method == http.MethodPost:
+		s.revoke(w, r, k)
 	case r.URL.Path == "/token" && r.Method == http.MethodPost:
 		s.token(w, r, k)
 	case r.URL.Path == "/mcp":
@@ -184,8 +199,17 @@ func (s *Server) register(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		Back   []string `json:"redirect_uris"`
 		Method string   `json:"token_endpoint_auth_method"`
+		Logo   string   `json:"logo_uri"`
 	}
 	if json.NewDecoder(r.Body).Decode(&in) != nil || len(in.Back) == 0 {
+		answer(w, 400, map[string]any{"error": "invalid_client_metadata"})
+		return
+	}
+	s.mu.Lock()
+	picky := s.NoLogo
+	s.Logo = in.Logo
+	s.mu.Unlock()
+	if picky && in.Logo != "" {
 		answer(w, 400, map[string]any{"error": "invalid_client_metadata"})
 		return
 	}
@@ -252,6 +276,9 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request, k Knobs) {
 		secret, _ = url.QueryUnescape(secret)
 	} else {
 		id, secret = r.PostForm.Get("client_id"), r.PostForm.Get("client_secret")
+	}
+	if k.Slow > 0 && r.PostForm.Get("grant_type") == "refresh_token" {
+		defer time.Sleep(k.Slow) // the lock is let go first
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -395,4 +422,42 @@ func (s *Server) Knows(id, back string) {
 	c := s.clients[id]
 	c.back = append(slices.Clone(c.back), back)
 	s.clients[id] = c
+}
+
+// revoke takes back a grant by either of its tokens; one it does not know is a success too.
+func (s *Server) revoke(w http.ResponseWriter, r *http.Request, k Knobs) {
+	_ = r.ParseForm()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.Revoked = append(s.Revoked, r.PostForm)
+	if k.RevokeFail != 0 {
+		answer(w, k.RevokeFail, map[string]any{"error": "invalid_request"})
+		return
+	}
+	t := r.PostForm.Get("token")
+	if g := s.rights[t]; g != nil {
+		g.dead = true
+	}
+	if a, ok := s.access[t]; ok {
+		a.g.dead = true
+	}
+}
+
+// Taken is what was taken back so far, and Living how many grants still work.
+func (s *Server) Taken() []url.Values {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.Revoked)
+}
+
+func (s *Server) Living() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	alive := map[*grant]bool{}
+	for _, a := range s.access {
+		if !a.g.dead {
+			alive[a.g] = true
+		}
+	}
+	return len(alive)
 }

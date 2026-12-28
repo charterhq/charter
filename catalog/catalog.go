@@ -121,6 +121,8 @@ type SignIn struct {
 	// OwnReturn: the service lets a browser come back to any address under the one the application has, and gives a code for
 	// that address only. Each sign-in has its own then.
 	OwnReturn bool `yaml:"own_return" json:"-"`
+	// Revoke is where the service takes back a token when it does not say so itself: it wants the token of now and nothing else.
+	Revoke string `yaml:"revoke" json:"-"`
 	// Errors are the words of its own the service refuses with, and what they are in the protocol.
 	Errors map[string]string `yaml:"errors" json:"-"`
 	// Only: there is no key to paste (KeyPage).

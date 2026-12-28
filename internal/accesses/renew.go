@@ -62,6 +62,10 @@ type heldSignIn struct {
 	fails               int
 	resource            string
 	client              clientRow
+	account             uuid.UUID
+	// server is where the system is, once it was asked for.
+	server  string
+	private bool
 }
 
 // due is when the token is to be renewed, zero – it does not end as far as anybody knows.
@@ -80,10 +84,10 @@ func (h *heldSignIn) alive() bool { return h.expires == nil || h.now.Before(*h.e
 func (s *Systems) heldSignIn(ctx context.Context, key uuid.UUID) (*heldSignIn, error) {
 	h := &heldSignIn{key: key}
 	var lease *time.Time
-	err := s.Pool.QueryRow(ctx, `SELECT k.values_name, k.system, k.state = 'revoked', i.renews, i.rev, i.expires_at, i.next_try_at, i.renewed_at, now(), i.lease_until, i.fails, i.resource, `+clientColumns+`
+	err := s.Pool.QueryRow(ctx, `SELECT k.values_name, k.system, k.state = 'revoked', i.renews, i.rev, i.expires_at, i.next_try_at, i.renewed_at, now(), i.lease_until, i.fails, i.resource, k.account_id, `+clientColumns+`
 		FROM system_keys k JOIN key_sign_ins i ON i.key_id = k.id AND i.values_name = k.values_name JOIN oauth_clients c ON c.org_id = i.org_id AND c.id = i.client
 		WHERE k.id = $1 AND k.org_id = charter_org()`, key).
-		Scan(append([]any{&h.values, &h.system, &h.revoked, &h.renews, &h.rev, &h.expires, &h.nextTry, &h.renewed, &h.now, &lease, &h.fails, &h.resource}, h.client.into()...)...)
+		Scan(append([]any{&h.values, &h.system, &h.revoked, &h.renews, &h.rev, &h.expires, &h.nextTry, &h.renewed, &h.now, &lease, &h.fails, &h.resource, &h.account}, h.client.into()...)...)
 	if errors.Is(err, pgx.ErrNoRows) || err == nil && h.revoked {
 		return nil, signInGone{}
 	}
@@ -180,6 +184,11 @@ func (s *Systems) renew(ctx context.Context, h *heldSignIn) error {
 	// the right that was used may be spent: what came instead is written whatever it takes
 	for {
 		err = s.keepToken(ctx, h, lease, tok)
+		if errors.As(err, new(signInGone)) {
+			// the key was erased meanwhile, and what was asked to be forgotten then is not what the service has just given
+			s.askToForget(ctx, &heldRight{account: h.account, key: h.key, system: h.system, server: h.server, private: h.private, client: h.client, access: tok.Access, refresh: tok.Renew})
+			return err
+		}
 		if err == nil || time.Now().After(until) {
 			return err
 		}
@@ -201,9 +210,10 @@ func (s *Systems) askRenewal(ctx context.Context, h *heldSignIn) (*oauth.Token, 
 	if err := s.secretOf(ctx, &h.client); err != nil {
 		return nil, err
 	}
+	h.server, h.private = y.URL, y.OfOrg() && y.Added.Private
 	srv := h.client.srv
 	srv.Resource, srv.Errors = h.resource, s.errorsOf(y.URL)
-	return oauth.Renew(ctx, s.signInHTTP(y.URL, y.OfOrg() && y.Added.Private), &srv, &h.client.reg, right)
+	return oauth.Renew(ctx, s.signInHTTP(h.server, h.private), &srv, &h.client.reg, right)
 }
 
 // keepToken writes what a renewal gave, before anybody uses it.
@@ -212,7 +222,7 @@ func (s *Systems) keepToken(ctx context.Context, h *heldSignIn, lease uuid.UUID,
 		var one int
 		err := tx.QueryRow(ctx, `SELECT 1 FROM system_keys WHERE id = $1 AND org_id = charter_org() AND values_name = $2 AND state <> 'revoked' FOR SHARE`, h.key, h.values).Scan(&one)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil // the person took the key away meanwhile
+			return signInGone{} // the person took the key away meanwhile
 		}
 		if err != nil {
 			return err

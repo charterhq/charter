@@ -690,6 +690,7 @@ func (s *Systems) EditSystem(ctx context.Context, by audit.Actor, person uuid.UU
 // It gives the connections that went, for the open questions about them.
 func (s *Systems) RemoveSystem(ctx context.Context, by audit.Actor, name string) ([]string, error) {
 	var gone []string
+	var rights []heldRight
 	err := pgx.BeginFunc(ctx, s.Pool, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM integrations_state FOR UPDATE`); err != nil {
 			return err
@@ -705,6 +706,9 @@ func (s *Systems) RemoveSystem(ctx context.Context, by audit.Actor, name string)
 			return err
 		}
 		var keys int64
+		if rights, err = s.held(ctx, tx, `k.org_system = $1`, y.Added.ID); err != nil {
+			return err
+		}
 		tag, err := tx.Exec(ctx, `DELETE FROM system_keys WHERE org_id = charter_org() AND org_system = $1`, y.Added.ID)
 		if err != nil {
 			return err
@@ -728,6 +732,7 @@ func (s *Systems) RemoveSystem(ctx context.Context, by audit.Actor, name string)
 	if err != nil {
 		return nil, err
 	}
+	s.letAllGo(ctx, by, rights)
 	s.synced(ctx)
 	return gone, nil
 }
