@@ -9,7 +9,8 @@ How to design right. Before you record an input, data, an action or an answer to
 | a rule does the work, but an agent is built | a rule, a script or a schedule; an agent only where the fork cannot be written as a rule |
 | an agent with tools where one call is enough | the lowest level that does the work: one model call, then a process with steps, then an agent with tools |
 | the model computes numbers, dates, deadlines, thresholds | code computes, the model gets ready numbers |
-| one agent does two jobs | one job in one sentence, a list of what it does and does not do, no more than 8 tool functions |
+| one agent does two jobs of two roles: other people, other data | one role in one sentence, a list of what it does and does not do, no more than 8 tool functions |
+| two agents for one role, because it works at two moments (each new task, and a summary of the same queue on Fridays) | one agent with two moments, each with a start, a decision, outcomes and cases of its own |
 
 ## Input
 

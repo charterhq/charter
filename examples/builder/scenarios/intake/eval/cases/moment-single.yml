@@ -1,0 +1,17 @@
+# One job with one start stays as it was: no list of moments.
+id: moment-single
+catalog_file: catalog-many.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "hey, when a new task comes into the OPS queue in Tracker i read it and say in a comment if it's urgent or can wait, about ten a day. last one was OPS-42 'the payment page is down for everybody', i wrote urgent. want an agent for this"}
+  history: []
+  object:
+    id: o1
+    title: The OPS queue
+    stage: request
+    rev: 20
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "inputs", "decision", "outcomes", "need"]
+checks:
+  - {"path": "state_ops", "matches": "\"field\":\"work\""}
+  - "No record of state_ops has the field scenarios"

@@ -23,6 +23,34 @@
 {{- if not $unknown}}{{$ok = false}}
 - no "I don't know" outcome #@outcomes
 {{- end}}
+{{- with $s.scenarios}}{{$all := .}}{{$talks := false}}{{$many := false}}
+{{- range $m := .}}{{$name := or $m.what $m.name $m.id}}{{$start := false}}{{$unsure := false}}{{$talk := false}}
+{{- range $s.inputs}}{{if and .launch (eq .scenario $m.id)}}{{$start = true}}{{if eq .launch "message"}}{{$talk = true}}{{end}}{{end}}{{end}}
+{{- range $s.outcomes}}{{if and (eq .kind "unknown") (eq .scenario $m.id)}}{{$unsure = true}}{{end}}{{end}}
+{{- if $talk}}{{if $talks}}{{$many = true}}{{end}}{{$talks = true}}{{end}}
+{{- if not $start}}{{$ok = false}}
+- moment "{{$name}}": nothing starts it #@inputs
+{{- end}}{{if not $m.decision}}{{$ok = false}}
+- moment "{{$name}}": the model decision is not named #@scenarios
+{{- end}}{{if not $unsure}}{{$ok = false}}
+- moment "{{$name}}": no "I don't know" outcome #@outcomes
+{{- end}}{{end}}
+{{- if $many}}{{$ok = false}}
+- only one moment can be started by a message #@inputs
+{{- end}}
+{{- range $s.inputs}}{{$x := .}}{{if .scenario}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}{{$ok = false}}
+- {{or $x.what $x.id}}: it belongs to no moment of the design #@inputs
+{{- end}}{{end}}{{end}}
+{{- range $s.outcomes}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}{{$ok = false}}
+- {{or $x.what $x.id}}: it belongs to no moment of the design #@outcomes
+{{- end}}{{end}}
+{{- range $s.actions}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}{{$ok = false}}
+- {{or $x.what $x.id}}: it belongs to no moment of the design #@actions
+{{- end}}{{end}}
+{{- range $s.cases}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}{{$ok = false}}
+- {{or $x.came $x.id}}: it belongs to no moment of the design #@cases
+{{- end}}{{end}}
+{{- end}}
 {{- range $s.remarks}}{{if and (eq .priority "gap") (eq .status "open")}}{{if and .assume (ne .about "actions") (ne .about "data_class") (ne .about "need")}}
 - taken until you say otherwise: {{.assume}} #@remarks
 {{- else if ne .to "platform"}}{{$ok = false}}

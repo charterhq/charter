@@ -10,6 +10,8 @@ Compare and look for departures:
    An `event` map in a connection says where the fields of the input are in the body of the system: it is no departure.
 6. **Limits.** `duties` and `not_duties` say what `limits` says, nothing more on its own.
 
+7. **Moments.** When `scenarios` of the design is not empty, each of them is one folder under `scenarios/` of the package with the same name, listed in `agent.yml` and in the connection with a trigger of its own, and there is no other folder. Points 1 to 5 then hold for each scenario apart, by the records with its id in `scenario`: a moment that is missing or has no trigger, a step, an outcome or a case that stands in the scenario of another moment, a scenario that may call a function only another moment needs are departures. `outcomes` in a `scenario.yml` and an outcome `unknown` that several scenarios share are right.
+
 Priority:
 
 - "gap" – the package does something the design does not allow (an extra tool or function, an action that runs without the approval the design asks for, a missing "unknown"), or leaves out something the design needs; an action that lost its approval is always a gap;

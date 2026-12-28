@@ -12,7 +12,7 @@ The files:
 |---|---|
 | `agent.yml` | the card of the agent |
 | `persona.md` | who the agent is, 1–3 sentences |
-| `scenarios/<s>/scenario.yml` | the one scenario of the agent |
+| `scenarios/<s>/scenario.yml` | a scenario of the agent: one, or one for each moment of `scenarios` |
 | `scenarios/<s>/instructions.md` | what the model does, step by step |
 | `scenarios/<s>/input.schema.json` | the input, JSON Schema |
 | `scenarios/<s>/output.schema.json` | the answer, JSON Schema |
@@ -21,6 +21,20 @@ The files:
 | `connections/<team>.yml` | where and how the agent is switched on |
 
 Names: the agent name is `extends` when it is set, otherwise a short lowercase name of the work with hyphens (`billing-sorter`); the scenario name is a verb (`sort`, `triage`, `digest`). Write `team: default` and `owner: unassigned` – people set them when they publish. `version: 0.1.0` for a new agent; for `extends`, find the agent in the catalog and write its version with the minor number raised by one (`0.3.0` → `0.4.0`): publishing the same version with other files is refused. Agent names are global: when the package is refused with `name_taken`, the name belongs to someone else's agent – keep the package, give it another short name of the same work (`billing-sorter-2` is not a name, `invoice-sorter` is) and tell the person in `reply` which name you took.
+
+## Several moments
+
+`scenarios` of the design lists the moments the agent works at. Empty – the agent has one scenario and nothing here applies. Otherwise every moment is a scenario with a folder of its own and all of its files, and nothing else is one:
+
+- the folder and the name are `name` of the moment; `agent.yml` and the connection list all of them, in the order of the design;
+- the records of `inputs`, `outcomes`, `cases` and `actions` whose `scenario` is the id of the moment are of this scenario only: its trigger, input, answers, eval cases and steps. An input without `scenario` is read by each;
+- `decision`, `level` and `collects` are those of the moment, not of the agent;
+- `tools` of a scenario names function by function, `<tool>.<function>`, only those this moment reads with, never the bare `<tool>`: that would give it the functions of the other moments too; `agent.yml` lists those of all;
+- every scenario has a trigger `source` of its own, and the connection has a line for each under `triggers`;
+- `spec.outcomes` of `agent.yml` lists the outcomes of all moments, each `id` once; each `scenario.yml` then has `outcomes: [<the values of its own>]` under `spec`;
+- a file under `knowledge/` is seen by every scenario: say in the `instructions.md` of each that needs it when to look there.
+
+Write all files of one scenario, then of the next. `reply` names every moment.
 
 ## agent.yml
 
@@ -55,7 +69,7 @@ spec:
     - {id: <value of the outcome>, label: <what it is, up to 80 characters>, polarity: <positive – the work is done; neutral – rightly nothing to do or a person decides; negative – of kind "unknown": could not>}
   knowledge:                 # only for files under knowledge/ of the package
     - {path: knowledge/<name>.md}
-  scenarios:
+  scenarios:                 # one line for each scenario
     - name: <s>
   fallback: <failure: what people do when the agent is wrong or silent>
   review_every_days: 90
@@ -164,7 +178,7 @@ metadata:
   owner: unassigned
 spec:
   agent: {name: <agent>, versions: "^0"}
-  scenarios: [<s>]
+  scenarios: [<s>]                        # every scenario of the agent
   triggers:
     <source>: {receiver: raw}             # event: a system sends a webhook
     # message:  <source>: {receiver: web}

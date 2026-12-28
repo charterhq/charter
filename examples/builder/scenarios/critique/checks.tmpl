@@ -21,6 +21,34 @@ the model decision is not named
 {{- if not $unknown}}
 no "I don't know" outcome
 {{- end}}
+{{- with $s.scenarios}}{{$all := .}}{{$talks := false}}{{$many := false}}
+{{- range $m := .}}{{$name := or $m.what $m.name $m.id}}{{$start := false}}{{$unsure := false}}{{$talk := false}}
+{{- range $s.inputs}}{{if and .launch (eq .scenario $m.id)}}{{$start = true}}{{if eq .launch "message"}}{{$talk = true}}{{end}}{{end}}{{end}}
+{{- range $s.outcomes}}{{if and (eq .kind "unknown") (eq .scenario $m.id)}}{{$unsure = true}}{{end}}{{end}}
+{{- if $talk}}{{if $talks}}{{$many = true}}{{end}}{{$talks = true}}{{end}}
+{{- if not $start}}
+moment "{{$name}}": nothing starts it
+{{- end}}{{if not $m.decision}}
+moment "{{$name}}": the model decision is not named
+{{- end}}{{if not $unsure}}
+moment "{{$name}}": no "I don't know" outcome
+{{- end}}{{end}}
+{{- if $many}}
+only one moment can be started by a message
+{{- end}}
+{{- range $s.inputs}}{{$x := .}}{{if .scenario}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}
+{{or $x.what $x.id}}: it belongs to no moment of the design
+{{- end}}{{end}}{{end}}
+{{- range $s.outcomes}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}
+{{or $x.what $x.id}}: it belongs to no moment of the design
+{{- end}}{{end}}
+{{- range $s.actions}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}
+{{or $x.what $x.id}}: it belongs to no moment of the design
+{{- end}}{{end}}
+{{- range $s.cases}}{{$x := .}}{{$there := false}}{{range $all}}{{if eq .id $x.scenario}}{{$there = true}}{{end}}{{end}}{{if not $there}}
+{{or $x.came $x.id}}: it belongs to no moment of the design
+{{- end}}{{end}}
+{{- end}}
 {{- with $s.model_class}}{{if and (not $.catalog.models.any) (not (has $.catalog.models.classes .))}}
 model class {{.}} is not in this installation
 {{- end}}{{end}}

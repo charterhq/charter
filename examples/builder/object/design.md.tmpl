@@ -1,9 +1,19 @@
 # Is an agent needed #@need
 {{with .state.need}}{{.}}{{with $.state.extends}} – extends {{.}}{{end}}{{else}}# ← needed, extend an existing agent, not needed or impossible{{end}}
 
+{{- with .state.scenarios}}
+
+# Moments #@scenarios
+{{- range .}}
+- {{or .what .name .id}}{{with .launch}} ({{.}}){{end}}{{with .decision}}
+  decides: {{.}}{{end}}{{with .collects}}
+  collects: {{.}}{{end}}
+{{- end}}
+{{- end}}
+
 # Inputs #@inputs
 {{- range .state.inputs}}
-- {{.what}}
+- {{.what}}{{with $x := .scenario}}{{range $.state.scenarios}}{{if eq .id $x}} [{{or .name .id}}]{{end}}{{end}}{{end}}
   originates: {{or .origin "?"}}
   reaches the agent: {{or .how "?"}}{{with .launch}}
   starts it: {{.}}{{end}}
@@ -16,7 +26,7 @@
 
 # Outcomes #@outcomes
 {{- range .state.outcomes}}
-- {{.what}}{{with .value}} `{{.}}`{{end}}{{if eq .kind "unknown"}} – "I don't know"{{end}}{{with .cases}}  (cases: {{.}}){{end}}
+- {{.what}}{{with $x := .scenario}}{{range $.state.scenarios}}{{if eq .id $x}} [{{or .name .id}}]{{end}}{{end}}{{end}}{{with .value}} `{{.}}`{{end}}{{if eq .kind "unknown"}} – "I don't know"{{end}}{{with .cases}}  (cases: {{.}}){{end}}
 {{- else}}
 # ← the answers of the agent, including "I don't know"
 {{- end}}
@@ -29,7 +39,7 @@
 
 # Actions #@actions
 {{- range .state.actions}}
-- {{.what}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}{{if .important}}; nothing goes on without it{{end}}{{with .after}}; only after: {{range $i, $x := .}}{{if $i}}, {{end}}{{$x}}{{end}}{{end}}
+- {{.what}}{{with $x := .scenario}}{{range $.state.scenarios}}{{if eq .id $x}} [{{or .name .id}}]{{end}}{{end}}{{end}} – {{or .approval .mode "?"}}{{with .risk_class}}, {{.}}{{end}}{{with .rollback}}; undo: {{.}}{{end}}{{with .risk}}; risk: {{.}}{{end}}{{with .tool}}; tool: {{.}}{{end}}{{if .important}}; nothing goes on without it{{end}}{{with .after}}; only after: {{range $i, $x := .}}{{if $i}}, {{end}}{{$x}}{{end}}{{end}}
 {{- else}}
 # ← no actions yet
 {{- end}}

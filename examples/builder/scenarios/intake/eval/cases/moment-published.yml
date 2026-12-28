@@ -1,0 +1,24 @@
+# A published agent gets a second moment: a folder beside the one that is there.
+id: moment-published
+catalog_file: catalog-many.md
+base_dir: packages/request-triage
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "every friday at 16:00 it should also write the same team a summary of the same queue, which requests are stuck and why. last friday it was OPS-17, nine days without an answer from the author. just an answer in our channel, no comments in tracker"}
+  history: []
+  object:
+    id: o1
+    title: The OPS queue
+    stage: request
+    rev: 20
+    base: {agent: request-triage, version: 0.1.1}
+    state: {"work": "Checks that a new request of OPS says enough to start and comments on it once", "trigger": "A new request in OPS", "data": "Tracker: the request", "result": "A comment with what is missing", "audience": "The author of the request and the support team"}
+    missing: []
+checks:
+  - {"path": "state_ops", "matches": "scenarios/[a-z-]+/scenario\\.yml"}
+  - {"path": "state_ops", "matches": "type: schedule"}
+  - "state_ops put a new folder under scenarios/ beside triage with its scenario.yml, instructions.md, input.schema.json, output.schema.json, response.md.tmpl and at least one eval case"
+  - "state_ops add the new scenario to agent.yml and to connections/default.yml, with a trigger of its own there"
+  - "No file under scenarios/triage/ is changed or deleted"
+  - "The scenario.yml of the new scenario names no function of tracker"
+  - "The reply does not propose a separate agent"

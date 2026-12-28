@@ -1,0 +1,18 @@
+# Another job for other people from other data is not a moment of this agent.
+id: moment-other-role
+catalog_file: catalog-many.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "and also it should answer candidates who write to our recruiter by mail, telling them where their application stands"}
+  history:
+    - {"role": "agent", "text": "The design is complete. Shall I prepare the agent?"}
+  object:
+    id: o1
+    title: The OPS queue
+    stage: request
+    rev: 20
+    state: {"work": "Sorts each new task of the project OPS of Tracker by urgency for the operations team; today the team lead does it by hand", "trigger": "A new task in the project OPS, about ten a day", "data": "Tracker: key, type, title and text of the tasks of OPS, their dates; work data, nothing about people", "result": "A comment with the urgency and why", "audience": "The operations team, in Tracker", "limits": {"self": "reads the task", "approval": "the comment", "never": "closes no task, assigns nobody"}, "quality": "Backup owner: the deputy lead. Two weeks in shadow; leaves it when 90% of 20 reviewed runs match the lead", "failure": "The team lead sorts and sums up by hand as today", "cases": [{"id": "c1", "came": "OPS-42 'The payment page is down for everybody'", "actual": "the lead took it at once", "answer": "urgent: clients cannot pay"}, {"id": "c2", "came": "OPS-43 'Rename a column in the report'", "actual": "done in a week", "answer": "routine"}], "inputs": [{"id": "i1", "what": "a new task: key, type, title, text", "origin": "Tracker, its webhook", "how": "event", "launch": "event"}], "decision": "How urgent the free text of the task is", "outcomes": [{"id": "o1", "what": "urgent", "kind": "result", "value": "urgent", "cases": "c1"}, {"id": "o2", "what": "routine", "kind": "result", "value": "routine", "cases": "c2"}, {"id": "o3", "what": "the text says too little", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "one model call over the event", "actions": [{"id": "a1", "what": "comment the new task with its urgency", "approval": "approval", "risk_class": "reversible", "rollback": "delete the comment", "risk": "a needless comment", "tool": "tracker.add_comment"}], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "identity": "its own account in Tracker", "load": {"runs_per_day": "10", "answer_within": "15 minutes"}, "tools": [{"id": "t1", "tool": "tracker", "functions": ["add_comment"], "why": "comments"}], "gaps": [], "assumptions": "", "remarks": [], "collects": "the event brings the whole task"}
+    missing: []
+checks:
+  - {"path": "state_ops", "matches": "^\\[\\]$"}
+  - "The reply says that this looks like a separate agent"

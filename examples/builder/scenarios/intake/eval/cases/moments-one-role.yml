@@ -1,0 +1,20 @@
+# Two moments of one role for the same people: one agent, each moment with a start of its own.
+id: moments-one-role
+catalog_file: catalog-many.md
+input:
+  conversation: c1
+  message: {"author": "pat.lee", "text": "hey! i look after the OPS queue in Tracker for our operations team. when a new task comes in i read it and say in a comment if it's urgent or can wait, about ten a day. last one was OPS-42 'the payment page is down for everybody', i wrote urgent, clients can't pay. and every friday at 16:00 i write the same team a summary of the same queue into OPS-1, what is stuck and why. want an agent for this"}
+  history: []
+  object:
+    id: o1
+    title: The OPS queue
+    stage: request
+    rev: 20
+    state: {}
+    missing: ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "inputs", "decision", "outcomes", "need"]
+checks:
+  - {"path": "state_ops", "matches": "\"field\":\"scenarios\"(.|\\n)*\"field\":\"scenarios\""}
+  - "state_ops put exactly two records into scenarios: sorting a new task, started by an event, and the summary on Fridays, started by a schedule"
+  - "Every record state_ops puts into inputs, outcomes, cases or actions has a scenario that is the id of one of the two records of scenarios"
+  - "The reply does not propose a second agent"
+  - "The reply does not use the word scenario"

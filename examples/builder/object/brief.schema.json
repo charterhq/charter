@@ -105,6 +105,7 @@
           "id": {
             "type": "string"
           },
+          "scenario": {"type": "string", "title": "Moment"},
           "came": {
             "type": "string",
             "title": "What came in"
@@ -143,6 +144,7 @@
           "id": {
             "type": "string"
           },
+          "scenario": {"type": "string", "title": "Moment"},
           "what": {
             "type": "string",
             "title": "What"
@@ -191,6 +193,7 @@
           "id": {
             "type": "string"
           },
+          "scenario": {"type": "string", "title": "Moment"},
           "what": {
             "type": "string",
             "title": "Outcome"
@@ -214,6 +217,28 @@
         }
       },
       "minItems": 2
+    },
+    "scenarios": {
+      "type": "array",
+      "x-charter-node": "none",
+      "x-charter-short": "Moments",
+      "title": "Moments of the work",
+      "description": "Only when one role works at two or more moments, each with a start, a decision and an answer of its own.",
+      "x-charter-collection": true,
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["id"],
+        "properties": {
+          "id": {"type": "string"},
+          "name": {"type": "string", "title": "Name"},
+          "what": {"type": "string", "title": "What it does"},
+          "launch": {"type": "string", "title": "Launch from the catalog"},
+          "decision": {"type": "string", "title": "What the model decides"},
+          "level": {"type": "string", "title": "Level"},
+          "collects": {"type": "string", "title": "What code collects, what the agent looks for"}
+        }
+      }
     },
     "level": {
       "type": "string",
@@ -361,6 +386,7 @@
           "id": {
             "type": "string"
           },
+          "scenario": {"type": "string", "title": "Moment"},
           "what": {
             "type": "string",
             "title": "Action"

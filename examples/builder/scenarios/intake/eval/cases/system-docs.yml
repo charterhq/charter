@@ -47,4 +47,4 @@ input:
 checks:
   - {path: state_ops, matches: '"field":"systems"'}
   - {path: state_ops, matches: 'rota\.example\.com/docs/api'}
-  - "The reply does not say that the agent can already read Rota"
+  - "The reply does not say that Rota is connected already. That the connection has started or is the next step, and what the agent will read once it is there, is right to say"
