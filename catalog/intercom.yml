@@ -5,4 +5,5 @@ url: https://mcp.intercom.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An access token", ru: "Access token"}
+sign_in: {issuer: "https://mcp.intercom.com", resource: "https://mcp.intercom.com/mcp", as: self}
 docs: https://developers.intercom.com/docs/guides/mcp

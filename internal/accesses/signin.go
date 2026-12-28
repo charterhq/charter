@@ -83,7 +83,11 @@ func signInTo(y *integration.System) (*integration.SignIn, *SignInWay) {
 	if in == nil {
 		return nil, nil
 	}
-	if u, err := url.Parse(in.Issuer); err == nil {
+	at := in.Issuer
+	if at == "" {
+		at = y.URL
+	}
+	if u, err := url.Parse(at); err == nil {
 		way.Host = u.Host
 	}
 	return in, way

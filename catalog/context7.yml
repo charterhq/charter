@@ -5,4 +5,5 @@ url: https://mcp.context7.com/mcp
 key: optional
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API key raises the limits", ru: "API-ключ поднимает лимиты"}
+sign_in: {issuer: "https://clerk.context7.com", resource: "https://mcp.context7.com/mcp", as: self}
 docs: https://github.com/upstash/context7

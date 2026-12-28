@@ -5,4 +5,5 @@ url: https://mcp.uptimerobot.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API key. A read-only one changes nothing", ru: "API-ключ. Ключ только на чтение ничего не меняет"}
+sign_in: {issuer: "https://mcp.uptimerobot.com", resource: "https://mcp.uptimerobot.com/mcp", as: self}
 docs: https://uptimerobot.com/mcp/

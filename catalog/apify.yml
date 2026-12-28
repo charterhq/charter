@@ -5,4 +5,5 @@ url: https://mcp.apify.com
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API token", ru: "API-токен"}
+sign_in: {issuer: "https://console-backend.apify.com", resource: "https://mcp.apify.com", as: self}
 docs: https://docs.apify.com/platform/integrations/mcp

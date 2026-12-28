@@ -5,4 +5,5 @@ url: https://mcp.cloudflare.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API token without a filter of IP addresses", ru: "API-токен без ограничения по IP"}
+sign_in: {issuer: "https://mcp.cloudflare.com", resource: "https://mcp.cloudflare.com/mcp", as: self}
 docs: https://github.com/cloudflare/mcp

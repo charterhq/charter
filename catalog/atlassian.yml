@@ -5,4 +5,5 @@ url: https://mcp.atlassian.com/v2/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "The API key of a service account. An administrator of Atlassian allows API tokens first", ru: "API-ключ сервисной учетки. Сначала администратор Atlassian разрешает вход по токену"}
+sign_in: {issuer: "https://auth.atlassian.com/VCeDsk8ZHncYF1g234fKtc4lNipbBhu3", resource: "https://mcp.atlassian.com/v2/mcp", as: self}
 docs: https://support.atlassian.com/atlassian-rovo-mcp-server/docs/configuring-authentication-via-api-token

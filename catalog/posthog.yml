@@ -5,4 +5,5 @@ url: https://mcp.posthog.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A personal API key made with the MCP Server preset", ru: "Личный API-ключ с пресетом MCP Server"}
+sign_in: {issuer: "https://oauth.posthog.com", resource: "https://mcp.posthog.com/mcp", as: self}
 docs: https://posthog.com/docs/model-context-protocol/faq

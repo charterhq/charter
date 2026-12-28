@@ -6,4 +6,5 @@ key: required
 auth: {header: Authorization, prefix: Sentry-Bearer}
 hint: {en: "An access token", ru: "Access token"}
 check: whoami
+sign_in: {issuer: "https://mcp.sentry.dev", resource: "https://mcp.sentry.dev/mcp", as: self}
 docs: https://github.com/getsentry/sentry-mcp

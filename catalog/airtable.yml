@@ -5,4 +5,5 @@ url: https://mcp.airtable.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A personal access token", ru: "Personal access token"}
+sign_in: {issuer: "https://airtable.com/oauth2/v1", resource: "https://mcp.airtable.com", as: self}
 docs: https://support.airtable.com/docs/using-the-airtable-mcp-server

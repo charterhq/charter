@@ -5,4 +5,5 @@ url: https://mcp.neon.tech/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API key", ru: "API-ключ"}
+sign_in: {issuer: "https://mcp.neon.tech", resource: "https://mcp.neon.tech/mcp", as: self}
 docs: https://neon.com/docs/ai/neon-mcp-server

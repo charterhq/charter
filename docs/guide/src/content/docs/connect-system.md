@@ -9,7 +9,7 @@ There are two steps. The system is added once: by its address in the interface, 
 
 An administrator opens **Settings**, **Integrations**. Under **Can be added** are the official MCP servers of well-known services: GitHub, Linear, Notion, Sentry and others. Charter knows their addresses and which header takes the key.
 
-1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it. For Linear and Notion you can [sign in](#sign-in-instead-of-a-key) instead.
+1. Choose a service and enter a key. **Where to get a key** opens the page of the service about it. For most of them you can [sign in](#sign-in-instead-of-a-key) instead, and that stands first.
 2. Charter shows what the server can read and change.
 3. Press **Add**.
 

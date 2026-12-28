@@ -50,7 +50,8 @@ func TestEntries(t *testing.T) {
 		}
 		if in := e.SignIn; in != nil {
 			// the token goes to the server of the entry, and a person sees who asks for it
-			if !strings.HasPrefix(in.Issuer, "https://") || in.Resource == "" || !strings.HasPrefix(e.URL+"/", strings.TrimSuffix(in.Resource, "/")+"/") ||
+			one := len(e.Regions) == 0
+			if !strings.HasPrefix(in.Issuer, "https://") && (one || in.Issuer != "") || one != (in.Resource != "") || !strings.HasPrefix(e.URL+"/", strings.TrimSuffix(in.Resource, "/")+"/") && one ||
 				in.As != catalog.AsSelf && in.As != catalog.AsApp || in.Disconnect != "" && !strings.HasPrefix(in.Disconnect, "https://") || in.EndsAfter < 0 {
 				t.Errorf("%s: sign_in %+v", e.Name, *in)
 			}

@@ -13,4 +13,5 @@ regions:
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A personal or service access token", ru: "Personal или service access token"}
+sign_in: {as: self}
 docs: https://docs.datadoghq.com/bits_ai/mcp_server/setup/

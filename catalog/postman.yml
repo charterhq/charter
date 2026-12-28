@@ -8,4 +8,5 @@ regions:
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A Postman API key", ru: "API-ключ Postman"}
+sign_in: {issuer: "https://mcp.postman.com", as: self}
 docs: https://github.com/postmanlabs/postman-mcp-server

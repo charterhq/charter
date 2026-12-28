@@ -5,4 +5,5 @@ url: https://huggingface.co/mcp
 key: optional
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An access token shows what is private too", ru: "С access token видно и закрытое"}
+sign_in: {issuer: "https://huggingface.co", resource: "https://huggingface.co/mcp", as: self}
 docs: https://github.com/huggingface/hf-mcp-server

@@ -5,4 +5,5 @@ url: https://gitlab.com/api/v4/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A fine-grained personal access token with the MCP tool permission: older tokens are refused", ru: "Fine-grained personal access token с правом на MCP tool: старые токены не подойдут"}
+sign_in: {issuer: "https://gitlab.com", resource: "https://gitlab.com/api/v4/mcp", as: self}
 docs: https://docs.gitlab.com/user/gitlab_duo/model_context_protocol/mcp_server/

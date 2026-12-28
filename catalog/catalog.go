@@ -71,10 +71,11 @@ const (
 
 // SignIn is a page of the service where a person lets Charter in, instead of a key.
 type SignIn struct {
-	// Issuer and Resource are what the server says of itself: anything else is another server.
+	// Issuer and Resource are what the server says of itself: anything else is another server. Of an entry with several
+	// addresses they may be left out where each has its own: they are found out when it is added.
 	Issuer   string `yaml:"issuer" json:"-"`
 	Resource string `yaml:"resource" json:"-"`
-	// Scopes are the rights to ask for.
+	// Scopes are the rights to ask for, empty – those the server names.
 	Scopes []string `yaml:"scopes" json:"-"`
 	As     string   `yaml:"as" json:"as"`
 	// Only: the service takes no key at all.

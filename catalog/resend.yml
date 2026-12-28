@@ -5,4 +5,5 @@ url: https://mcp.resend.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API key", ru: "API-ключ"}
+sign_in: {issuer: "https://api.resend.com", resource: "https://mcp.resend.com", as: self}
 docs: https://resend.com/docs/mcp-server

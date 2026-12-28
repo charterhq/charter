@@ -12,4 +12,5 @@ asks:
   - header: x-axiom-org-id
     label: {en: "Organization ID", ru: "ID организации"}
     hint: {en: "It is in the settings of the organization", ru: "Он в настройках организации"}
+sign_in: {issuer: "https://authorization.axiom.co", as: self}
 docs: https://axiom.co/docs/console/intelligence/mcp-server

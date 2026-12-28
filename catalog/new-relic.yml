@@ -9,4 +9,5 @@ regions:
 key: required
 auth: {header: api-key}
 hint: {en: "A user API key, it starts with NRAK", ru: "Пользовательский API-ключ, начинается с NRAK"}
+sign_in: {issuer: "https://oauth2.service.newrelic.com", as: self}
 docs: https://docs.newrelic.com/docs/agentic-ai/mcp/setup/

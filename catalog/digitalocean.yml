@@ -15,4 +15,5 @@ regions:
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A personal access token", ru: "Personal access token"}
+sign_in: {issuer: "https://cloud.digitalocean.com", as: self}
 docs: https://docs.digitalocean.com/reference/mcp/configure-mcp/

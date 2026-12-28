@@ -5,4 +5,5 @@ url: https://mcp.zapier.com/api/v1/connect
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "The token of a server you create at mcp.zapier.com", ru: "Токен сервера, который вы создаете на mcp.zapier.com"}
+sign_in: {issuer: "https://mcp.zapier.com", resource: "https://mcp.zapier.com/api/v1/connect", as: self}
 docs: https://docs.zapier.com/mcp/get-started/authentication

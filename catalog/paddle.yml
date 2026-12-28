@@ -8,4 +8,5 @@ regions:
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API key of the same environment. Start with one that only reads", ru: "API-ключ той же среды. Начните с того, что только читает"}
+sign_in: {issuer: "https://id.paddle.com", as: self}
 docs: https://developer.paddle.com/sdks/ai/paddle-mcp

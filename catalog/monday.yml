@@ -5,4 +5,5 @@ url: https://mcp.monday.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A personal API token", ru: "Личный API-токен"}
+sign_in: {issuer: "https://auth.monday.com/mcp", resource: "https://mcp.monday.com/mcp", as: self}
 docs: https://developer.monday.com/api-reference/docs/mcp-api-token

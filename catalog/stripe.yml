@@ -5,4 +5,5 @@ url: https://mcp.stripe.com
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An agent API key. Start with one that only reads", ru: "API-ключ для агента (agent API key). Начните с того, что только читает"}
+sign_in: {issuer: "https://access.stripe.com/mcp", resource: "https://mcp.stripe.com", as: self}
 docs: https://docs.stripe.com/mcp

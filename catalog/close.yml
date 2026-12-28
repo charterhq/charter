@@ -13,4 +13,5 @@ asks:
       - {value: mcp.read, title: {en: "Only read", ru: "Только читать"}}
       - {value: mcp.write_safe, title: {en: "Read and write", ru: "Читать и писать"}}
       - {value: mcp.write_destructive, title: {en: "Read, write and delete", ru: "Читать, писать и удалять"}}
+sign_in: {issuer: "https://api.close.com", resource: "https://mcp.close.com/mcp", as: self}
 docs: https://help.close.com/docs/mcp-server

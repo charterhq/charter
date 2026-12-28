@@ -506,7 +506,7 @@ func (s *Systems) AddSystem(ctx context.Context, by audit.Actor, person uuid.UUI
 		}
 		if e.signIn != nil {
 			details["auth"] = "sign_in"
-			if in, _ := signInTo(y); in == nil {
+			if in, _ := signInTo(y); in == nil || in.Issuer == "" || in.Resource == "" {
 				// nobody else has to find out where: another server than this one is not gone to later
 				how, _ := json.Marshal(integration.SignIn{Issuer: e.signIn.issuer, Resource: e.signIn.resource})
 				if _, err := tx.Exec(ctx, `UPDATE org_systems SET sign_in = $2 WHERE id = $1`, y.Added.ID, how); err != nil {

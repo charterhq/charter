@@ -5,4 +5,5 @@ url: https://mcp.rootly.com/mcp
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "An API token", ru: "API-токен"}
+sign_in: {issuer: "https://rootly.com", resource: "https://mcp.rootly.com", as: self}
 docs: https://github.com/Rootly-AI-Labs/Rootly-MCP-server

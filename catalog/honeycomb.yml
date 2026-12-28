@@ -8,4 +8,5 @@ regions:
 key: required
 auth: {header: Authorization, prefix: Bearer}
 hint: {en: "A management API key as ID:SECRET, with the Model Context Protocol and Environments scopes", ru: "Management API key в виде ID:SECRET, с правами Model Context Protocol и Environments"}
+sign_in: {as: self}
 docs: https://docs.honeycomb.io/integrations/mcp/configuration-guide/
