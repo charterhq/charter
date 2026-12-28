@@ -896,7 +896,7 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end listEnd, notice b
 		}
 		// stopped before any change left: the same event may start again
 		for _, q := range []string{`DELETE FROM idempotency WHERE run_id = $1`, `DELETE FROM deliveries WHERE run_id = $1`} {
-			if _, err := tx.Exec(ctx, q+` AND NOT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)`, r.ID); err != nil {
+			if _, err := tx.Exec(ctx, q+` AND NOT `+changeLeft, r.ID); err != nil {
 				return err
 			}
 		}

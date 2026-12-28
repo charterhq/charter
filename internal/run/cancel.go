@@ -12,6 +12,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/tools"
 )
 
 // eventCancelled is the journal event of a run stopped by the platform: cancelData.
@@ -138,6 +139,11 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, who audit.Actor, 
 	return res, tx.Commit(ctx)
 }
 
+// changeLeft says of run $1 whether a change of it may have left: a step of the list, or a call the model made with a key
+// of the installation. The outcome that is not known counts, a call that was never sent does not.
+const changeLeft = `(EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)
+	OR EXISTS (SELECT 1 FROM tool_calls_started WHERE run_id = $1 AND outcome IS DISTINCT FROM '` + tools.OutcomeNotSent + `'))`
+
 // cancelled is what a stop knows of the run it stops.
 type cancelled struct {
 	state                 State
@@ -182,7 +188,7 @@ func (e *Engine) cancelRun(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cance
 	// nothing was done outside: the same input may run again, delivered anew too. After a change it may not, it would
 	// make the change twice
 	var changed bool
-	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL)`, id).Scan(&changed); err != nil {
+	if err := tx.QueryRow(ctx, `SELECT `+changeLeft, id).Scan(&changed); err != nil {
 		return err
 	}
 	if r.idem != "" && !changed {

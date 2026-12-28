@@ -358,4 +358,40 @@ func TestCancelCutsAWritingToolCall(t *testing.T) {
 	if p, ok := ch.LastPost(); !ok || !strings.Contains(p.Text, "Call jira.create_issue may have run, check by hand.") {
 		t.Fatalf("notice %+v", p)
 	}
+	// what may have been made is not made again: the same delivery starts nothing, the same event given anew is a repeat
+	if again, dup, err := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("w1", "fp-w1")); err != nil || !dup || again != id {
+		t.Fatalf("the delivery after the stop: run %s, duplicate %v, %v", again, dup, err)
+	}
+	anew, _, err := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("w2", "fp-w1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if status := waitDone(t, pool, anew); status != run.StatusSkipped {
+		t.Fatalf("the event given anew after the stop: %q", status)
+	}
+	if n := model.CallCount(); n != 1 {
+		t.Fatalf("the model was asked %d times: it could make the change again", n)
+	}
+}
+
+// A call that never left is no change: the stopped event may start again.
+func TestCancelAfterACallNotSent(t *testing.T) {
+	pool := newDB(t)
+	applyAgent(t, pool, advise)
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}, Block: true}
+	eng, _, _ := cancelEngine(t, pool, model, testConfig())
+	ctx := tenant.Background()
+	id, _, _ := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("n1", "fp-n1"))
+	waitFor(t, "model call", func() bool { return model.CallCount() == 1 })
+	if _, err := pool.Exec(ctx, `INSERT INTO tool_calls_started (run_id, state, entry, attempt, server, server_function, function, args_fp, args, outcome)
+		VALUES ($1, 'model', 1, -1, 'jira', 'create_issue', 'jira.create_issue', 'fp', '{}', 'not_sent')`, id); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := eng.Cancel(ctx, uuid.MustParse(id), "platform-lead", "wrong"); err != nil {
+		t.Fatal(err)
+	}
+	waitDone(t, pool, id)
+	if id2, dup, err := eng.Accept(ctx, "alert-triage", "triage", stopEnvelope("n1", "fp-n1")); err != nil || dup || id2 == id {
+		t.Fatalf("the event after the stop: run %s, duplicate %v, %v", id2, dup, err)
+	}
 }
