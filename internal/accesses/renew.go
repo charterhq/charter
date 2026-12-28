@@ -28,6 +28,9 @@ const (
 	renewLook = 250 * time.Millisecond
 	// renewAhead is how long before its end a token is renewed: a call and what goes before it fit in.
 	renewAhead = 150 * time.Second
+	// renewSettles is how long a service may not know yet what it has just given: its servers hear of it one after another.
+	// What it says of a new token or right in this time is no last word.
+	renewSettles = 2 * time.Minute
 	// renewRefusals is how many times a server may say no for a reason of its own before a person has to look.
 	renewRefusals = 3
 )
@@ -68,6 +71,9 @@ func (h *heldSignIn) due() time.Time {
 	}
 	return h.expires.Add(-min(renewAhead, h.expires.Sub(h.renewed)/5))
 }
+
+// settling says that the service gave the token a moment ago.
+func (h *heldSignIn) settling() bool { return h.now.Sub(h.renewed) < renewSettles }
 
 func (h *heldSignIn) alive() bool { return h.expires == nil || h.now.Before(*h.expires) }
 
@@ -116,6 +122,9 @@ func (s *Systems) Token(ctx context.Context, key string, refused int64) (tools.T
 		}
 		busy, later := h.lease.After(h.now), h.nextTry != nil && h.nextTry.After(h.now)
 		switch {
+		case h.rev <= refused && h.settling():
+			// the newest one, and refused: another right after it would only be spent
+			return tools.Token{}, errNotNow
 		case !h.renews && good:
 			return give(h, *h.expires)
 		case !h.renews:
@@ -231,6 +240,9 @@ func (s *Systems) keepToken(ctx context.Context, h *heldSignIn, lease uuid.UUID,
 func (s *Systems) renewalFailed(ctx context.Context, h *heldSignIn, lease uuid.UUID, why error) error {
 	kind := oauth.KindOf(why)
 	gone := kind == oauth.Gone || kind == oauth.Client || errors.As(why, new(signInGone))
+	if kind == oauth.Gone && h.settling() {
+		gone = false
+	}
 	if kind == oauth.Refused || kind == oauth.Invalid || kind == oauth.Changed {
 		gone = h.fails+1 >= renewRefusals && !h.alive()
 	}

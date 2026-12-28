@@ -254,10 +254,25 @@ func (s *Systems) enter(ctx context.Context, by audit.Actor, person uuid.UUID, y
 	} else if e.secrets, e.plain, err = systemFields(y, g.Values); err != nil {
 		return nil, err
 	}
-	if e.proved, err = s.typed(ctx, by, person, y, address, values); err != nil {
+	e.proved, err = s.typed(ctx, by, person, y, address, values)
+	for wait := time.Second; e.signIn != nil && refusedNow(err) && wait < 8*time.Second; wait *= 2 {
+		// the service gave the token a moment ago, and not all of its servers may know it yet
+		select {
+		case <-time.After(wait):
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+		e.proved, err = s.prove(ctx, y, address, values)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return e, nil
+}
+
+func refusedNow(err error) bool {
+	var e *Error
+	return errors.As(err, &e) && e.Code == "not_accepted"
 }
 
 // writeValue keeps the value of a key under a name of its own.

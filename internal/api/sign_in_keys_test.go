@@ -142,6 +142,44 @@ func (e signInEnv) exec(t *testing.T, sql string, args ...any) {
 	}
 }
 
+// settled makes what the service gave last old enough to be known everywhere.
+func (e signInEnv) settled(t *testing.T) {
+	t.Helper()
+	e.exec(t, `UPDATE key_sign_ins SET renewed_at = now() - interval '1 hour'`)
+}
+
+// Servers of a service hear of a new token and a new right one after another: a refusal right after a renewal ends
+// nothing.
+func TestSignInSettles(t *testing.T) {
+	e := newSignedAgentEnv(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.OneTime, k.Lag = true, 1200*time.Millisecond })
+	key := e.agreed(t, e.person(t, "alice")) // the key is proved though the token is not known at once
+	state := func() string { return e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key) }
+	e.settled(t)
+	e.at.Set(func(k *oauthtest.Knobs) { k.Lag = time.Hour })
+	e.at.EndTokens()
+	was := e.at.Calls("/token")
+	for range 3 {
+		if who := e.goes("sorter"); who != "" {
+			t.Fatalf("not known yet: %q", who)
+		}
+	}
+	if n := e.at.Calls("/token") - was; n != 1 || state() != "ok" {
+		t.Fatalf("%d renewals, the key is %s", n, state())
+	}
+	// the token of now ends early and the right is not known yet
+	e.exec(t, `UPDATE key_sign_ins SET expires_at = now() - interval '1 second'`)
+	if who := e.goes("sorter"); who != "" || state() != "ok" {
+		t.Fatalf("the right is not known yet: %q, the key is %s", who, state())
+	}
+	// long after it the same words are the last ones
+	e.settled(t)
+	e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL`)
+	if who := e.goes("sorter"); who != "" || state() != "refused" {
+		t.Fatalf("for good: %q, the key is %s", who, state())
+	}
+}
+
 func TestSignInRenewed(t *testing.T) {
 	e := newSignedAgentEnv(t)
 	e.at.Set(func(k *oauthtest.Knobs) { k.OneTime = true })
@@ -163,6 +201,7 @@ func TestSignInRenewed(t *testing.T) {
 		t.Fatalf("about to end: %+v %v, %d requests", tok, err, asked()-was)
 	}
 	// the server ended the token before its time: the read goes again and nobody sees it
+	e.settled(t)
 	e.at.EndTokens()
 	if who := e.goes("sorter"); who != "anna" {
 		t.Fatalf("ended early: %q", who)
@@ -172,6 +211,7 @@ func TestSignInRenewed(t *testing.T) {
 	}
 
 	// the server is down: the key stays good, and it is not asked at once again
+	e.settled(t)
 	e.at.EndTokens()
 	e.at.Set(func(k *oauthtest.Knobs) { k.Fail = 503 })
 	was = asked()
@@ -193,6 +233,7 @@ func TestSignInRenewed(t *testing.T) {
 	}
 
 	// the person took it back at the service
+	e.settled(t)
 	e.at.EndAll()
 	if who := e.goes("sorter"); who != "" {
 		t.Fatalf("taken back: %q", who)
@@ -215,6 +256,7 @@ func TestSignInRenewed(t *testing.T) {
 	}
 
 	// the right was spent and the answer lost: nothing helps but the person
+	e.settled(t)
 	e.at.EndTokens()
 	e.at.Set(func(k *oauthtest.Knobs) { k.CutAfter = true })
 	_ = e.goes("sorter")
@@ -222,6 +264,7 @@ func TestSignInRenewed(t *testing.T) {
 		t.Fatalf("an answer that was lost: %s", got)
 	}
 	e.exec(t, `UPDATE key_sign_ins SET next_try_at = NULL`)
+	e.settled(t)
 	_ = e.goes("sorter")
 	if got := e.one(t, `SELECT state FROM system_keys WHERE id = $1`, key); got != "refused" {
 		t.Fatalf("then: %s", got)
@@ -242,6 +285,7 @@ func TestSignInRenewedOnce(t *testing.T) {
 	cores := []*accesses.Systems{e.anotherCore(), e.anotherCore()}
 	for round := range 3 {
 		was := e.at.Calls("/token")
+		e.settled(t)
 		e.at.EndTokens()
 		e.exec(t, `UPDATE key_sign_ins SET expires_at = now() - interval '1 second'`)
 		var wg sync.WaitGroup

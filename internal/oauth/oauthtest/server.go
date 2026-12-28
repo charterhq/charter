@@ -67,6 +67,8 @@ type Knobs struct {
 	Who string
 	// Refuse: the person said no on the page.
 	Refuse bool
+	// Lag: a new token or right is not known for this long after it was given.
+	Lag time.Duration
 	// Offline: the server has offline_access.
 	Offline bool
 }
@@ -80,9 +82,12 @@ type grant struct {
 	client, back, challenge, resource, who string
 	scope                                  string
 	dead                                   bool
+	// from is when the right of now is known.
+	from time.Time
 }
 
 type issued struct {
+	from  time.Time
 	who   string
 	until time.Time
 	g     *grant
@@ -269,7 +274,7 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request, k Knobs) {
 			old.dead = true // somebody has a copy
 		}
 		g = s.rights[right]
-		if g == nil || g.dead || g.client != id || g.resource != r.PostForm.Get("resource") {
+		if g == nil || g.dead || g.client != id || g.resource != r.PostForm.Get("resource") || time.Now().Before(g.from) {
 			bad()
 			return
 		}
@@ -286,11 +291,12 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request, k Knobs) {
 		lives = time.Hour
 	}
 	tok := "token-" + word()
-	s.access[tok] = issued{who: g.who, until: time.Now().Add(lives), g: g}
+	s.access[tok] = issued{from: time.Now().Add(k.Lag), who: g.who, until: time.Now().Add(lives), g: g}
 	out := map[string]any{"access_token": tok, "token_type": "Bearer", "expires_in": int(lives.Seconds()), "scope": g.scope}
 	if !k.NoRenewal && (k.OneTime || r.PostForm.Get("grant_type") == "authorization_code") {
 		right := "right-" + word()
 		s.rights[right] = g
+		g.from = time.Now().Add(k.Lag)
 		out["refresh_token"] = right
 	}
 	if k.CutAfter {
@@ -306,7 +312,7 @@ func (s *Server) Holder(r *http.Request) string {
 	tok, _ := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if a, ok := s.access[tok]; ok && time.Now().Before(a.until) && !a.g.dead {
+	if a, ok := s.access[tok]; ok && !time.Now().Before(a.from) && time.Now().Before(a.until) && !a.g.dead {
 		return a.who
 	}
 	return ""
