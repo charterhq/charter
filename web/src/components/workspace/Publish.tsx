@@ -80,7 +80,7 @@ export function Does({ s }: { s: PublishSummary }) {
             </Row>
           ),
       )}
-      {!!s.access?.sources.length && (
+      {!!s.access?.sources?.length && (
         <Row label={u.sees}>
           <p>{u.seen[s.access.visible_to]}</p>
           {s.access.visible_to !== "owner" && s.access.sources.every((x) => x.users.length + x.groups.length > 0) && <p className="text-small text-muted-foreground">{u.seenNamed}</p>}

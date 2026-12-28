@@ -3,7 +3,6 @@ package run
 import (
 	"context"
 	"encoding/json"
-	"slices"
 )
 
 // WebAccess is who sees an agent in the chat of the UI besides its owner and the administrators (spec 036):
@@ -60,7 +59,7 @@ func PublishAccess(ctx context.Context, q Querier, agent string, exists bool, st
 	}
 	out := WebAccess{VisibleTo: SeenByOwner, Sources: []WebSource{}}
 	for _, name := range sortedNames(p.Connections) {
-		out.Sources = slices.Concat(out.Sources, webSourcesOf(p, name))
+		out.Sources = append(out.Sources, webSourcesOf(p, name)...)
 	}
 	if exists {
 		var err error

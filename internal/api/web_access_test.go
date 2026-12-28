@@ -267,6 +267,18 @@ func TestWebChatLiveByOwner(t *testing.T) {
 	}
 }
 
+// The page that confirms a publication counts the sources: an agent without a chat has an empty list, never null.
+func TestPublishAccessWithoutChat(t *testing.T) {
+	pool := testdb.New(t)
+	got, err := run.PublishAccess(tenant.Background(), pool, "digest", false, json.RawMessage(`{"connections":{"default":{"scenarios":["digest"]}},"scenarios":{"digest":{}}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b, _ := json.Marshal(got); !strings.Contains(string(b), `"sources":[]`) {
+		t.Fatalf("the summary: %s", b)
+	}
+}
+
 // A token of a person is let in by the name and the groups of the person, not by a name of its own.
 func TestTokenOfGroupMember(t *testing.T) {
 	e, _ := setupObjectsWith(t, []string{"team"}, `{"reply":"hi"}`)
