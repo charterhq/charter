@@ -188,7 +188,7 @@ func TestChangeAsked(t *testing.T) {
 			t.Errorf("%s approves with the key of alice: %d %s", who, code, raw)
 		}
 	}
-	if err := e.s.Engine.Resolve(tenant.Background(), w, "alice", fp, true); err == nil || !strings.Contains(err.Error(), "in the interface") {
+	if err := e.s.Engine.Resolve(tenant.Background(), w, driver.Person{ID: "alice", Login: "alice"}, fp, true); err == nil || !strings.Contains(err.Error(), "in the interface") {
 		t.Errorf("a button of a chat: %v", err)
 	}
 	if err := e.s.Engine.ResolveAsToken(tenant.Background(), w, run.Approver{Name: "alice", Account: e.alice}, fp, true, true); err == nil {
@@ -871,7 +871,7 @@ func TestChangeInDirect(t *testing.T) {
 	if len(e.ch.ApprovalRequests()) != 0 {
 		t.Fatal("buttons without the direct messages of the owner")
 	}
-	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); !errors.Is(err, driver.ErrNotYours) {
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "alice", Login: "alice"}, fp, true); !errors.Is(err, driver.ErrNotYours) {
 		t.Fatalf("a press in a chat that proves nothing: %v", err)
 	}
 	prove := func(channel string, by uuid.UUID) {
@@ -884,7 +884,7 @@ func TestChangeInDirect(t *testing.T) {
 	prove("team", e.alice)
 	prove("dm-bob", e.alice)
 	prove("dm-alice", e.bob)
-	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); !errors.Is(err, driver.ErrNotYours) {
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "alice", Login: "alice"}, fp, true); !errors.Is(err, driver.ErrNotYours) {
 		t.Fatalf("not proved by the owner: %v", err)
 	}
 	if _, err := e.pool.Exec(ctx, `UPDATE connection_places SET confirmed_by = $1 WHERE channel = 'dm-alice'`, e.alice); err != nil {
@@ -897,17 +897,37 @@ func TestChangeInDirect(t *testing.T) {
 	if r.Target.Channel != "dm-alice" || r.WaitID != w || r.Fingerprint != fp || len(r.Identities) != 0 || !strings.Contains(r.Text, "Assign an issue · Tracker · OPS-1") || !strings.Contains(r.Text, `"issue_key": "OPS-1"`) {
 		t.Errorf("asked: %+v", r)
 	}
-	if err := e.s.Engine.Resolve(ctx, w, "bob", fp, true); !errors.Is(err, driver.ErrNotYours) {
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "bob", Login: "bob"}, fp, true); !errors.Is(err, driver.ErrNotYours) {
 		t.Errorf("somebody else presses: %v", err)
 	}
-	if err := e.s.Engine.Resolve(ctx, w, "bob", fp, false); !errors.Is(err, driver.ErrNotYours) {
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "bob", Login: "bob"}, fp, false); !errors.Is(err, driver.ErrNotYours) {
 		t.Errorf("somebody else says no: %v", err)
 	}
-	if err := e.s.Engine.Resolve(ctx, w, "alice", fp, true); err != nil {
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "alice", Login: "alice"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if st, text := e.done(t, id); st != "ok" || e.sent() != 1 || e.outcome(t, id) != "done:approval:OPS-1:alice" {
 		t.Errorf("%s %s, %d requests, %s", st, text, e.sent(), e.outcome(t, id))
+	}
+
+	// another bot: the owner is asked in their direct messages with it, and is known by the id and not by the login
+	e.ch.SetBot("next")
+	id = e.event(t, "OPS-1", origin)
+	w, fp = e.wait(t, id)
+	soon(t, "the buttons of the next bot", func() bool { return len(e.ch.ApprovalRequests()) == 2 })
+	if at := e.ch.ApprovalRequests()[1].Target.Channel; at != "dm-alice-of-next" {
+		t.Errorf("asked in %s", at)
+	}
+	for _, by := range []driver.Person{{ID: "bob", Login: "alice"}, {Login: "alice"}} {
+		if err := e.s.Engine.Resolve(ctx, w, by, fp, true); !errors.Is(err, driver.ErrNotYours) {
+			t.Errorf("%+v presses: %v", by, err)
+		}
+	}
+	if err := e.s.Engine.Resolve(ctx, w, driver.Person{ID: "alice", Login: "alice.new"}, fp, true); err != nil {
+		t.Fatal(err)
+	}
+	if st, text := e.done(t, id); st != "ok" || e.sent() != 2 {
+		t.Errorf("%s %s, %d requests", st, text, e.sent())
 	}
 }
 

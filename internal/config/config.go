@@ -293,14 +293,15 @@ func Drivers(log *slog.Logger, mask func(string) string, workers int) (driver.Se
 		}
 		set.Channels = map[string]driver.Channel{system: mattermost.New(mattermost.Config{
 			URL: url, Token: token, CallbackURL: Env("CHARTER_PUBLIC_URL"), System: system,
-			Secret: []byte(secret), DefaultChannel: Env("CHARTER_MM_DEFAULT_CHANNEL"),
-			Bots: bots, Refusal: Env("CHARTER_MM_REFUSAL"), Log: log,
+			Secret: []byte(secret),
+			Bots:   bots, Refusal: Env("CHARTER_MM_REFUSAL"), Log: log,
 			ApproveLabel: Env("CHARTER_MM_APPROVE_LABEL"), RejectLabel: Env("CHARTER_MM_REJECT_LABEL"),
 			ApprovalNote: Env("CHARTER_MM_APPROVAL_NOTE"),
 			ApprovedText: Env("CHARTER_MM_APPROVED_TEXT"), RejectedText: Env("CHARTER_MM_REJECTED_TEXT"),
 			ClosedText: Env("CHARTER_MM_CLOSED_TEXT"), ChangedText: Env("CHARTER_MM_CHANGED_TEXT"),
 			SameApproverText: Env("CHARTER_MM_SAME_APPROVER_TEXT"), SuspendedText: Env("CHARTER_MM_SUSPENDED_TEXT"),
 			NotYoursText: Env("CHARTER_MM_NOT_YOURS_TEXT")})}
+		set.DefaultChannels = map[string]string{system: Env("CHARTER_MM_DEFAULT_CHANNEL")}
 	} else {
 		log.Warn("channel driver is off: CHARTER_MM_URL or CHARTER_MM_TOKEN is not set, answers to a chat fail")
 		set.Channels = map[string]driver.Channel{}

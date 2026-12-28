@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 )
@@ -184,7 +185,7 @@ func TestConversationDraftApproval(t *testing.T) {
 		WHERE w.run_id = $1 AND w.state = 'open'`, r3).Scan(&waitID, &fp); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Resolve(ctx, waitID, "bob", fp, true); err != nil {
+	if err := eng.Resolve(ctx, waitID, driver.Person{ID: "bob", Login: "bob"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, r3); status != run.StatusOK {

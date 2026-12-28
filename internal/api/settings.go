@@ -283,7 +283,8 @@ func (s *Server) sendPlaceCode(w http.ResponseWriter, r *http.Request) {
 	if has, err := s.Engine.HasPlace(r.Context(), h, req.Channel, direct && c.Kind == KindPerson, actor(r.Context())); err != nil {
 		s.settingsFailed(w, err)
 		return
-	} else if has {
+	} else if has != "" {
+		req.Channel = has
 		if title == "" {
 			title = s.Engine.PlaceTitle(r.Context(), req.Channel)
 		}

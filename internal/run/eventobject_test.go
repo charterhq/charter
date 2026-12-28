@@ -322,7 +322,7 @@ func TestEventObjectWaitOutlivesWrites(t *testing.T) {
 	if state, _ := runState(t, pool, waiting); state != string(run.Approving) {
 		t.Fatalf("the wait after notes were written: %s", state)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatalf("the wait still answers: %v", err)
 	}
 }

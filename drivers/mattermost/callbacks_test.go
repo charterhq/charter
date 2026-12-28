@@ -20,17 +20,18 @@ type fakeApprovals struct {
 	err     error
 	waitID  string
 	by, fp  string
+	id      string
 	approve bool
 	calls   int
 }
 
-func (f *fakeApprovals) Resolve(_ context.Context, waitID, by, fp string, approve bool) error {
+func (f *fakeApprovals) Resolve(_ context.Context, waitID string, by driver.Person, fp string, approve bool) error {
 	f.calls++
-	f.waitID, f.by, f.fp, f.approve = waitID, by, fp, approve
+	f.waitID, f.by, f.id, f.fp, f.approve = waitID, by.Login, by.ID, fp, approve
 	return f.err
 }
 
-func (f *fakeApprovals) ResolveSteps(ctx context.Context, waitID, by, fp string, steps []string) error {
+func (f *fakeApprovals) ResolveSteps(ctx context.Context, waitID string, by driver.Person, fp string, steps []string) error {
 	f.steps = steps
 	return f.Resolve(ctx, waitID, by, fp, true)
 }
@@ -84,7 +85,7 @@ func TestButtonCallback(t *testing.T) {
 		t.Fatalf("other wait: %d", code)
 	}
 	code, text := press(t, c.Handler(a), "/actions/w1", signed("approve", "approve"))
-	if code != http.StatusOK || text != "Подтвердил @lead" || !a.approve || a.by != "lead" || a.fp != "fp" || a.waitID != "w1" {
+	if code != http.StatusOK || text != "Подтвердил @lead" || !a.approve || a.by != "lead" || a.id != "u1" || a.fp != "fp" || a.waitID != "w1" {
 		t.Fatalf("approve: %d %q %+v", code, text, a)
 	}
 

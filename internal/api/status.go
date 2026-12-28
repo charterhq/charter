@@ -78,6 +78,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request) {
 	} else if t != nil {
 		out["tenancy"] = t
 	}
+	if s.platform(r.Context()) && s.Engine != nil {
+		if p := s.Engine.Places(); p != nil {
+			out["chat_places"] = p
+		}
+	}
 	// the subscribers of action events and how far behind they are (spec 021): the platform's only
 	if s.platform(r.Context()) && s.Engine != nil {
 		lags, err := s.Engine.SubscriberLags(r.Context())

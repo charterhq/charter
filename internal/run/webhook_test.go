@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/charterhq/charter/drivers/stub"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
 	"github.com/charterhq/charter/internal/tools"
@@ -40,7 +41,7 @@ func TestActsAreNoted(t *testing.T) {
 	if n := acts("disk-db01"); n != 0 {
 		t.Errorf("%d acts before the action", n)
 	}
-	if err := eng.Resolve(tenant.Background(), wait, "jane.doe", fp, true); err != nil {
+	if err := eng.Resolve(tenant.Background(), wait, driver.Person{ID: "jane.doe", Login: "jane.doe"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if s := waitDone(t, pool, id); s != run.StatusOK {

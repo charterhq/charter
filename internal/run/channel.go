@@ -33,12 +33,18 @@ func (e *Engine) post(ctx context.Context, m driver.Message) (driver.MessageRef,
 	if err != nil {
 		return driver.MessageRef{}, err
 	}
+	if err := e.address(ctx, c, &m); err != nil {
+		return driver.MessageRef{}, err
+	}
 	return c.Post(ctx, m)
 }
 
 func (e *Engine) askApproval(ctx context.Context, r driver.ApprovalRequest) (driver.MessageRef, error) {
 	c, err := e.channelFor(&r.Message)
 	if err != nil {
+		return driver.MessageRef{}, err
+	}
+	if err := e.address(ctx, c, &r.Message); err != nil {
 		return driver.MessageRef{}, err
 	}
 	return c.AskApproval(ctx, r)

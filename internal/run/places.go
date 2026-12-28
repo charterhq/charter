@@ -90,20 +90,19 @@ var (
 // DirectPlace is the channel of the direct messages of the bot with a person, by their login; ErrPlaceFailed when
 // the chat has no such person or cannot open them.
 func (e *Engine) DirectPlace(ctx context.Context, login string) (string, error) {
-	m := driver.Message{}
-	c, err := e.channelFor(&m)
-	if err != nil {
-		return "", fmt.Errorf("%w: %w", ErrPlaceFailed, err)
-	}
-	d, ok := c.(driver.DirectChannel)
-	if !ok || login == "" {
+	p, _ := e.people()
+	if p == nil || login == "" {
 		return "", fmt.Errorf("%w: this chat has no direct messages", ErrPlaceFailed)
 	}
-	ch, err := d.Direct(ctx, login)
+	who, err := p.ByLogin(ctx, login)
 	if err != nil {
 		return "", fmt.Errorf("%w: %w", ErrPlaceFailed, err)
 	}
-	return ch, nil
+	ch, err := p.Direct(ctx, who.ID, nil)
+	if err != nil {
+		return "", fmt.Errorf("%w: %w", ErrPlaceFailed, err)
+	}
+	return ch, e.rememberPlace(ctx, p, ch, who.ID)
 }
 
 // finder is the chat of the installation when it finds channels by a link or a name; nil without one.
@@ -142,6 +141,17 @@ func (e *Engine) ChatBot(ctx context.Context) string {
 
 // PlaceTitle is the name of a channel the caller has a right to; "" when the chat does not say.
 func (e *Engine) PlaceTitle(ctx context.Context, channel string) string {
+	if p, _ := e.people(); p != nil && channel != "" {
+		var person string
+		_ = e.pool.QueryRow(ctx, `SELECT person FROM messenger_places WHERE org_id = charter_org() AND server = $1 AND channel = $2 AND person IS NOT NULL`,
+			p.Server(), channel).Scan(&person)
+		if person != "" {
+			// another bot may write to them now, and it cannot read the address
+			if who, err := p.Person(ctx, person); err == nil {
+				return "@" + who.Login
+			}
+		}
+	}
 	f := e.finder()
 	if f == nil || channel == "" {
 		return ""
@@ -154,45 +164,63 @@ func (e *Engine) PlaceTitle(ctx context.Context, channel string) string {
 	return title
 }
 
-// HasPlace says whether the holder may write to the channel already. For direct, the direct messages of the bot
-// with who asks as the chat gives them now, it gives the right when the same account has proved this very channel
-// before: the direct messages are of a person and not of a login, so one code is enough for all their agents. A
-// login that went to somebody else has other direct messages, and they ask for a code again.
-func (e *Engine) HasPlace(ctx context.Context, h Holder, channel string, direct bool, who audit.Actor) (bool, error) {
-	if t, err := confirmedPlace(ctx, e.pool, h, channel); err != nil || t != nil {
-		return t != nil, err
+// HasPlace is the channel the holder may write to already when channel is asked for, "" – none. For direct, the direct
+// messages of the bot with who asks as the chat gives them now, it gives the right when the same account has proved the
+// direct messages of this very person before, with whatever bot: they are of a person and not of a login, so one code
+// is enough for all their agents. The channel is then the one that was proved, as packages name it. A login that went
+// to somebody else is another person, and they ask for a code again.
+func (e *Engine) HasPlace(ctx context.Context, h Holder, channel string, direct bool, who audit.Actor) (string, error) {
+	if t, err := confirmedPlace(ctx, e.pool, h, channel); err != nil {
+		return "", err
+	} else if t != nil {
+		return channel, nil
 	}
 	if !direct || who.Account == uuid.Nil {
-		return false, nil
+		return "", nil
 	}
-	m := driver.Message{Target: driver.Target{Channel: channel}}
-	if _, err := e.channelFor(&m); err != nil {
-		return false, nil
+	p, system := e.people()
+	if p == nil {
+		return "", nil
+	}
+	person, err := e.personAt(ctx, p, channel, nil)
+	if err != nil && !errors.Is(err, errUnread) {
+		return "", err
 	}
 	tx, err := e.pool.Begin(ctx)
 	if err != nil {
-		return false, err
+		return "", err
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 	if err := h.lock(ctx, tx); err != nil {
-		return false, err
+		return "", err
 	}
 	agent, object := h.of()
-	tag, err := tx.Exec(ctx, `
-		INSERT INTO connection_places (agent, object_id, system, channel, confirmed_by, confirmed_at)
-		SELECT $1, $2, $3, $4, $5, now() WHERE EXISTS (SELECT 1 FROM connection_places
-			WHERE org_id = charter_org() AND system = $3 AND channel = $4 AND confirmed_by = $5 AND confirmed_at IS NOT NULL)
+	var proved string
+	var own bool
+	err = tx.QueryRow(ctx, `
+		SELECT p.channel, p.agent IS NOT DISTINCT FROM $1::text AND p.object_id IS NOT DISTINCT FROM $2::uuid FROM connection_places p
+		LEFT JOIN messenger_places m ON m.org_id = p.org_id AND m.server = $5 AND m.channel = p.channel
+		WHERE p.org_id = charter_org() AND p.system = $3 AND p.confirmed_by = $4 AND p.confirmed_at IS NOT NULL
+			AND (p.channel = $6 OR m.person = nullif($7, ''))
+		ORDER BY 2 DESC, p.confirmed_at DESC LIMIT 1`, agent, object, system, who.Account, p.Server(), channel, person).Scan(&proved, &own)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", nil
+	}
+	if err != nil || own {
+		return proved, err
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO connection_places (agent, object_id, system, channel, confirmed_by, confirmed_at) VALUES ($1, $2, $3, $4, $5, now())
 		ON CONFLICT ON CONSTRAINT connection_places_key DO UPDATE SET code_hash = NULL, expires_at = NULL, attempts = 0,
 			confirmed_by = excluded.confirmed_by, confirmed_at = excluded.confirmed_at`,
-		agent, object, m.Target.System, channel, who.Account)
-	if err != nil || tag.RowsAffected() == 0 {
-		return false, err
+		agent, object, system, proved, who.Account); err != nil {
+		return "", err
 	}
 	if err := audit.Write(ctx, tx, who.Entry(audit.ChannelConfirm, h.String(),
-		map[string]any{"system": m.Target.System, "channel": channel, "by": "direct_proved"})); err != nil {
-		return false, err
+		map[string]any{"system": system, "channel": proved, "by": "direct_proved"})); err != nil {
+		return "", err
 	}
-	return true, tx.Commit(ctx)
+	return proved, tx.Commit(ctx)
 }
 
 // PlaceWaits says whether a code sent to the channel still waits for an answer.
@@ -255,6 +283,9 @@ func (e *Engine) SendPlaceCode(ctx context.Context, h Holder, channel string) er
 		whose = "an agent that is being made"
 	}
 	m.Text = fmt.Sprintf("Charter: code %s lets %s write to this channel. It works for 10 minutes. If you did not ask for it, do nothing.", code, whose)
+	if err := e.address(ctx, c, &m); err != nil {
+		return fmt.Errorf("%w: %w", ErrPlaceFailed, err)
+	}
 	if _, err := c.Post(ctx, m); err != nil {
 		return fmt.Errorf("%w: %w", ErrPlaceFailed, err)
 	}
@@ -301,7 +332,13 @@ func (e *Engine) ConfirmPlace(ctx context.Context, h Holder, channel, code strin
 	if err := audit.Write(ctx, tx, by.Entry(audit.ChannelConfirm, h.String(), map[string]any{"system": system, "channel": channel})); err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	if by.Account != uuid.Nil {
+		e.linkByCode(ctx, channel, by)
+	}
+	return nil
 }
 
 func codeHash(h Holder, channel, code string) []byte {

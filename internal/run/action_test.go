@@ -119,7 +119,7 @@ func TestActionInterruptedAttemptIsNotRepeated(t *testing.T) {
 	if _, err := pool.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE run_id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusFailed {
@@ -143,7 +143,7 @@ func TestApprovalAfterSuspendDoesNothing(t *testing.T) {
 	if err := registry.Suspend(ctx, pool, "alert-triage", "", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrSuspended) {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); !errors.Is(err, run.ErrSuspended) {
 		t.Fatalf("approve after suspend: %v", err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusSuspended {
@@ -173,7 +173,7 @@ func TestSuspendCancelsOpenWaits(t *testing.T) {
 	if status := waitDone(t, pool, id); status != run.StatusSuspended {
 		t.Fatalf("status %q", status)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrWaitClosed) {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); !errors.Is(err, run.ErrWaitClosed) {
 		t.Fatalf("approve a cancelled wait: %v", err)
 	}
 	if tools.CallCount() != 0 || ch.PostCount() != 1 {
@@ -205,7 +205,7 @@ func TestPauseLetsBegunFinish(t *testing.T) {
 	if model.CallCount() != calls {
 		t.Fatalf("the model was asked on a pause: %d", model.CallCount()-calls)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatalf("approve on a pause: %v", err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusOK {
@@ -229,7 +229,7 @@ func TestStopUnderPause(t *testing.T) {
 	if err := registry.Suspend(ctx, pool, "alert-triage", "sre", audit.Actor{Name: "owner"}, "wrong drafts", false); err != nil {
 		t.Fatal(err)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrSuspended) {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); !errors.Is(err, run.ErrSuspended) {
 		t.Fatalf("approve under a pause and a stop: %v", err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusSuspended || tools.CallCount() != 0 {

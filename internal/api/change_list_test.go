@@ -7,6 +7,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/integration"
 	"github.com/charterhq/charter/internal/journal"
 	"github.com/charterhq/charter/internal/registry"
@@ -111,7 +112,7 @@ func TestOneQuestionWithNames(t *testing.T) {
 		if n := e.one(t, `SELECT count(*)::text FROM journal_events WHERE run_id = $1 AND kind LIKE 'tool.%'`, id); n != "0" {
 			t.Errorf("%s events of a name nobody asked for", n)
 		}
-		if err := e.s.Engine.ResolveSteps(ctx, w, "alice", asked[len(asked)-1].Fingerprint, []string{"first"}); err != nil {
+		if err := e.s.Engine.ResolveSteps(ctx, w, driver.Person{ID: "alice", Login: "alice"}, asked[len(asked)-1].Fingerprint, []string{"first"}); err != nil {
 			t.Fatal(err)
 		}
 		if st, text := e.done(t, id); st != "ok" || e.sent() != i+1 {

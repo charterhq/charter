@@ -157,7 +157,7 @@ func TestDirectPlaceProvedOnce(t *testing.T) {
 	h := run.Holder{Object: uuid.MustParse(second.ID)}
 	has := func(what, channel string, direct bool, who string, want bool) {
 		t.Helper()
-		if got, err := eng.HasPlace(ctx, h, channel, direct, as(who)); err != nil || got != want {
+		if got, err := eng.HasPlace(ctx, h, channel, direct, as(who)); err != nil || (got != "") != want {
 			t.Errorf("%s: %v %v, want %v", what, got, err, want)
 		}
 	}

@@ -33,6 +33,9 @@ func (e *Engine) deliver(ctx context.Context, r runRow, w *stepWriter, m driver.
 		m.Target.System = p.system // the thread stays with the driver that took the main message
 	}
 	c, err := e.channelFor(&m)
+	if err == nil {
+		err = e.address(ctx, c, &m)
+	}
 	if err != nil {
 		w.start(ctx, kindDelivery, "delivery", m.Target.System, time.Time{}, "")
 		w.end(ctx, kindDelivery, "delivery", m.Target.System, stepFailed, err.Error(), time.Time{}, "")

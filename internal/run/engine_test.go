@@ -332,13 +332,13 @@ func TestApprovalByFingerprint(t *testing.T) {
 	if state, _ := runState(t, pool, id); state != string(run.Approving) {
 		t.Fatalf("state %s", state)
 	}
-	if err := eng.Resolve(ctx, req.wait, "lead", "tampered", true); !errors.Is(err, run.ErrFingerprint) {
+	if err := eng.Resolve(ctx, req.wait, driver.Person{ID: "lead", Login: "lead"}, "tampered", true); !errors.Is(err, run.ErrFingerprint) {
 		t.Fatalf("tampered approval: %v", err)
 	}
-	if err := eng.Resolve(ctx, req.wait, "alertmanager", req.fp, true); !errors.Is(err, run.ErrSameApprover) {
+	if err := eng.Resolve(ctx, req.wait, driver.Person{ID: "alertmanager", Login: "alertmanager"}, req.fp, true); !errors.Is(err, run.ErrSameApprover) {
 		t.Fatalf("self approval: %v", err)
 	}
-	if err := eng.Resolve(ctx, req.wait, "lead", req.fp, true); err != nil {
+	if err := eng.Resolve(ctx, req.wait, driver.Person{ID: "lead", Login: "lead"}, req.fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusOK {
@@ -352,7 +352,7 @@ func TestApprovalByFingerprint(t *testing.T) {
 	if artifacts != 1 {
 		t.Fatalf("artifacts %d", artifacts)
 	}
-	if err := eng.Resolve(ctx, req.wait, "lead", req.fp, true); !errors.Is(err, run.ErrWaitClosed) {
+	if err := eng.Resolve(ctx, req.wait, driver.Person{ID: "lead", Login: "lead"}, req.fp, true); !errors.Is(err, run.ErrWaitClosed) {
 		t.Fatalf("second resolve: %v", err)
 	}
 }

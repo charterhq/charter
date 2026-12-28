@@ -93,6 +93,18 @@ The number of connections grows with the setting. `pool_max_conns` in `CHARTER_D
 
 The texts for a pressed button are in [Architecture](/architecture/#drivers-and-the-core).
 
+### Replace the bot
+
+Direct messages belong to one bot and one person. Charter remembers the person, so agents go on writing to the same people from the new bot. Nobody enters a code again, and agents need no new version.
+
+1. Update Charter while the old bot still works. At the start and every hour it reads whose direct messages it writes to.
+2. Look at `chat_places` in `GET /v1/status` with a platform token. Go on when `pending` is `0`. If the field is not there, the first check has not finished.
+3. Look through `unreachable`: the current bot cannot read these addresses. A deleted channel is no loss. If an agent still needs the address, add the bot to the channel or choose the place again in the settings of the agent.
+4. Add the new bot to the channels agents write to. Charter does not do it for you.
+5. Change `CHARTER_MM_TOKEN` and restart. Do not change `CHARTER_MM_URL` at the same time: another address is another server, with other people.
+
+If the old bot is gone already, choose the places again in the settings of the agents. An answer in several parts may lose its rest if the restart comes in the middle of it. Bots in `CHARTER_MM_BOTS` are not covered.
+
 ## Set on other pages
 
 | Variables | Page |

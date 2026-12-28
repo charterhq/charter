@@ -1662,6 +1662,7 @@ export const en = {
         "agent.settings": "Agent settings",
         "agent.visible_to": "Agent visibility changed",
         "agent.transfer": "Agent handed over",
+        "messenger.linked": "Person linked to the messenger",
         "switch": "Agent switched",
         "connection.live": "Connection granted",
         "connection.revoke": "Connection revoked",

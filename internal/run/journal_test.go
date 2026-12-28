@@ -188,7 +188,7 @@ func TestApprovalRequestIsNoStep(t *testing.T) {
 	applyAgent(t, pool, act)
 	eng, _, ch, _ := startEngine(t, pool, &stub.Model{Outputs: []string{`{"summary":"Disk full"}`}})
 	id, wait, fp := waitApproval(t, eng, ch)
-	if err := eng.Resolve(tenant.Background(), wait, "lead", fp, false); err != nil {
+	if err := eng.Resolve(tenant.Background(), wait, driver.Person{ID: "lead", Login: "lead"}, fp, false); err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, pool, id)

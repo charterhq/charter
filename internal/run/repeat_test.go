@@ -212,7 +212,9 @@ func TestApprovalKind(t *testing.T) {
 		r, _ := ch.LastApproval()
 		resolve := eng.ResolveAsSystem
 		if who == "person" {
-			resolve = eng.Resolve
+			resolve = func(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+				return eng.Resolve(ctx, waitID, driver.Person{ID: by, Login: by}, fingerprint, approve)
+			}
 		}
 		if err := resolve(ctx, r.WaitID, "lead", r.Fingerprint, true); err != nil {
 			t.Fatal(err)

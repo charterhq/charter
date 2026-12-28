@@ -38,9 +38,9 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 			return
 		}
 		ctxv := req.Context
-		by := req.UserName
-		if by == "" {
-			by = req.UserID
+		by := driver.Person{ID: req.UserID, Login: req.UserName}
+		if by.Login == "" {
+			by.Login = by.ID
 		}
 		if _, several := ctxv["asked"]; several {
 			if ctxv["wait_id"] != waitID || !signing.VerifyPress(c.cfg.Secret, ctxv["sig"], pressParts(ctxv)...) {
@@ -64,9 +64,9 @@ func (c *Channel) Handler(a driver.Approvals) http.Handler {
 			c.refuse(w, waitID, err)
 			return
 		}
-		text := c.say(c.cfg.RejectedText, by)
+		text := c.say(c.cfg.RejectedText, by.Login)
 		if decision == "approve" {
-			text = c.say(c.cfg.ApprovedText, by)
+			text = c.say(c.cfg.ApprovedText, by.Login)
 		}
 		// Mattermost shows ephemeral_text to the clicking user only.
 		w.Header().Set("Content-Type", "application/json")

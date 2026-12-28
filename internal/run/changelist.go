@@ -755,7 +755,7 @@ func (e *Engine) Preview(ctx context.Context, waitID string, steps []string) ([]
 }
 
 // ResolveSteps implements driver.Approvals: a yes from a chat to some of the changes of a question.
-func (e *Engine) ResolveSteps(ctx context.Context, waitID, by, fingerprint string, steps []string) error {
+func (e *Engine) ResolveSteps(ctx context.Context, waitID string, by driver.Person, fingerprint string, steps []string) error {
 	return e.pressed(ctx, waitID, by, fingerprint, true, append([]string{}, steps...))
 }
 

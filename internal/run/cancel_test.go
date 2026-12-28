@@ -160,7 +160,7 @@ func TestCancelApproval(t *testing.T) {
 	if status := waitDone(t, pool, id); status != run.StatusCancelled {
 		t.Fatalf("status %q", status)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrWaitClosed) {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); !errors.Is(err, run.ErrWaitClosed) {
 		t.Fatalf("answer to a closed wait: %v", err)
 	}
 	if tools.CallCount() != 0 || noticeCount(t, pool, id) != 1 {
@@ -173,7 +173,7 @@ func TestCancelApproval(t *testing.T) {
 		wait, fp = r.WaitID, r.Fingerprint
 		return ok && r.RunID == id2
 	})
-	if err := eng.Resolve(ctx, wait, "lead", fp, false); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, false); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, id2); status != run.StatusCancelled || noticeCount(t, pool, id2) != 0 {
@@ -261,7 +261,7 @@ func TestCancelRacesApproval(t *testing.T) {
 		go func() {
 			defer wg.Done()
 			r := waits[id]
-			_ = eng.Resolve(ctx, r.WaitID, "lead", r.Fingerprint, true)
+			_ = eng.Resolve(ctx, r.WaitID, driver.Person{ID: "lead", Login: "lead"}, r.Fingerprint, true)
 		}()
 		go func() {
 			defer wg.Done()

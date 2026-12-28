@@ -637,10 +637,23 @@ type Channel interface {
 	AskApproval(ctx context.Context, r ApprovalRequest) (MessageRef, error)
 }
 
-// DirectChannel is a Channel that can write to one person: Direct gives the id of the direct messages of the
-// common bot with them, by the login they have in the chat.
-type DirectChannel interface {
-	Direct(ctx context.Context, login string) (string, error)
+// Person is a person of a chat: ID is theirs for good, Login goes from hand to hand.
+type Person struct{ ID, Login string }
+
+// People is a Channel that knows the people of its chat and writes to one of them. The address of direct messages is
+// of one bot and one person: another bot has another address for the same person, so the core remembers the person.
+type People interface {
+	// Server names the chat: the ids of people and channels mean something only within it.
+	Server() string
+	// ByLogin and Person are ErrNoPerson when the chat has no such person.
+	ByLogin(ctx context.Context, login string) (Person, error)
+	Person(ctx context.Context, id string) (Person, error)
+	// Direct is the address of the direct messages with a person of the bot that writes: the own one of an agent with
+	// these identities, else the common one. ErrRejected means the chat will not have them.
+	Direct(ctx context.Context, person string, identities map[string]string) (string, error)
+	// PersonOf says whose direct messages an address is; "" is a channel. ErrPlaceNotFound means that no bot can read
+	// it, so nobody knows.
+	PersonOf(ctx context.Context, channel string, identities map[string]string) (string, error)
 }
 
 // Place is a channel of a chat as people know it: Title is its name there, or the login of the person for direct
@@ -665,6 +678,8 @@ type PlaceFinder interface {
 var (
 	// ErrPlaceNotFound means the chat has no such channel for this person and the bot.
 	ErrPlaceNotFound = errors.New("no such channel, or the bot is not in it")
+	// ErrNoPerson means the chat has no such person.
+	ErrNoPerson = errors.New("the chat has no such person")
 	// ErrPlaceAmbiguous means several channels have this name: a link tells them apart.
 	ErrPlaceAmbiguous = errors.New("several channels have this name")
 )
@@ -788,10 +803,10 @@ func IsFresh(ctx context.Context) bool {
 // Approvals is the core side of deciding on an approval request; the run engine implements it.
 // A channel driver calls it when a person presses a button.
 type Approvals interface {
-	Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error
+	Resolve(ctx context.Context, waitID string, by Person, fingerprint string, approve bool) error
 	// ResolveSteps agrees to some of the changes of a question and leaves out the rest: steps are those Preview leaves
 	// waiting, else it is ErrStepsChanged.
-	ResolveSteps(ctx context.Context, waitID, by, fingerprint string, steps []string) error
+	ResolveSteps(ctx context.Context, waitID string, by Person, fingerprint string, steps []string) error
 	// Preview says what becomes of every change when only these steps are agreed to. What falls away with a step that is
 	// left out is known here alone: a channel shows it and decides nothing. Nothing is written.
 	Preview(ctx context.Context, waitID string, steps []string) ([]ApprovalStep, error)
@@ -834,7 +849,9 @@ type Set struct {
 	// Channels are the drivers that talk to people, by the logical system agents name in
 	// spec.identities and that targets carry (chat).
 	Channels map[string]Channel
-	Journal  Journal
+	// DefaultChannels are where a message without a place goes, by the system of the channel.
+	DefaultChannels map[string]string
+	Journal         Journal
 	// Formats are the webhook formats of event sources besides the built-in raw.
 	Formats map[string]Format
 }

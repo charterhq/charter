@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -122,7 +123,9 @@ type Engine struct {
 	points *entitlement.Points
 	pool   *pgxpool.Pool
 	drv    driver.Set
-	client *river.Client[pgx.Tx]
+	// placesCheck is the last pass over the addresses of the chat (KeepPlaces)
+	placesCheck atomic.Pointer[PlacesCheck]
+	client      *river.Client[pgx.Tx]
 	// queue is the pool of River: its tables belong to no organization, so its connections carry no
 	// label; a job goes in through a transaction of pool (InsertTx)
 	queue *pgxpool.Pool
@@ -838,12 +841,12 @@ func Fingerprint(action json.RawMessage) (string, error) {
 // A channel driver calls it when a person presses a button: the channel vouches for the person.
 // A publication of a package is not confirmed from a chat: who confirms and the summary are checked
 // only in the UI and the API.
-func (e *Engine) Resolve(ctx context.Context, waitID, by, fingerprint string, approve bool) error {
+func (e *Engine) Resolve(ctx context.Context, waitID string, by driver.Person, fingerprint string, approve bool) error {
 	return e.pressed(ctx, waitID, by, fingerprint, approve, nil)
 }
 
 // pressed answers a wait by a press in a chat; steps are the changes agreed to, nil – all of them.
-func (e *Engine) pressed(ctx context.Context, waitID, by, fingerprint string, approve bool, steps []string) error {
+func (e *Engine) pressed(ctx context.Context, waitID string, by driver.Person, fingerprint string, approve bool, steps []string) error {
 	ctx, err := e.inWaitOrg(ctx, waitID)
 	if err != nil {
 		return err
@@ -869,9 +872,9 @@ func (e *Engine) pressed(ctx context.Context, waitID, by, fingerprint string, ap
 			e.log.Warn("a change with the key of an owner is answered in a chat by somebody else", "wait", waitID, "err", err)
 			return &PublishError{Code: "chat_refused", Msg: "a change with the key of the owner is confirmed by them, in the interface or in their direct messages"}
 		}
-		return e.resolve(ctx, waitID, Approver{Name: by, Account: owner, Steps: steps}, fingerprint, approve, false, approvedByPerson)
+		return e.resolve(ctx, waitID, Approver{Name: by.Login, Account: owner, Steps: steps}, fingerprint, approve, false, approvedByPerson)
 	}
-	return e.resolve(ctx, waitID, Approver{Name: by, Steps: steps}, fingerprint, approve, false, approvedByPerson)
+	return e.resolve(ctx, waitID, Approver{Name: by.Login, Steps: steps}, fingerprint, approve, false, approvedByPerson)
 }
 
 // Approver is who answers a wait: the name, the account (uuid.Nil without one) and whether as the

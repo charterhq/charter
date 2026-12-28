@@ -1669,6 +1669,7 @@ export const ru: Messages = {
         "agent.settings": "Настройки агента",
         "agent.visible_to": "Изменено, кто видит агента",
         "agent.transfer": "Агент передан",
+        "messenger.linked": "Человек связан с мессенджером",
         "switch": "Агент переключен",
         "connection.live": "Подключение выдано",
         "connection.revoke": "Подключение отозвано",

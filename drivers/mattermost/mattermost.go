@@ -25,9 +25,7 @@ type Config struct {
 	CallbackURL string
 	// Secret signs button decisions.
 	Secret []byte
-	// DefaultChannel is used when a message has no target channel.
-	DefaultChannel string
-	HTTP           *http.Client
+	HTTP   *http.Client
 	// System is the logical system of spec.identities and targets this driver serves (chat).
 	System string
 	// Bots are agent bot tokens by account (spec.identities of System). An agent with its
@@ -53,6 +51,8 @@ type Config struct {
 type Channel struct {
 	cfg    Config
 	typing sync.Map // channel/thread -> context.CancelFunc
+	// selves are the ids of the accounts by token, directs the direct messages by token and person
+	selves, directs sync.Map
 }
 
 // New returns a Mattermost channel driver.
@@ -181,9 +181,6 @@ func (c *Channel) AskApproval(ctx context.Context, r driver.ApprovalRequest) (dr
 
 func (c *Channel) basePost(m driver.Message) (post, error) {
 	ch := m.Target.Channel
-	if ch == "" {
-		ch = c.cfg.DefaultChannel
-	}
 	if ch == "" {
 		return post{}, fmt.Errorf("mattermost: run %s has no target channel", m.RunID)
 	}

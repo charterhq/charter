@@ -409,6 +409,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		go live.Run(ctx)
 		go calls.Run(ctx)
 		go guard.Sweep(ctx)
+		go eng.KeepPlaces(ctx)
 		go vault.Run(ctx, nil)
 		checks := &integration.Checks{Live: live, Store: vault, Pool: pool, Check: checkServer, Replica: id,
 			Mask: masker.String, Log: log}

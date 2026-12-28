@@ -198,7 +198,7 @@ func short(s string, n int) string {
 }
 
 // pressed takes a press of a button of a question about several changes; the signature is checked.
-func (c *Channel) pressed(w http.ResponseWriter, r *http.Request, a driver.Approvals, ctx map[string]string, by, postID string) {
+func (c *Channel) pressed(w http.ResponseWriter, r *http.Request, a driver.Approvals, ctx map[string]string, by driver.Person, postID string) {
 	list := func(k string) []string { return strings.FieldsFunc(ctx[k], func(r rune) bool { return r == ',' }) }
 	q := question{wait: ctx["wait_id"], fp: ctx["fingerprint"], deadline: ctx["deadline"], link: ctx["link"], bot: ctx["bot"], off: list("off")}
 	asked := list("asked")
@@ -219,10 +219,10 @@ func (c *Channel) pressed(w http.ResponseWriter, r *http.Request, a driver.Appro
 			http.Error(w, "nothing is agreed to", http.StatusBadRequest)
 			return
 		}
-		err, said = a.ResolveSteps(r.Context(), q.wait, by, q.fp, steps), c.say(c.cfg.ApprovedText, by)
+		err, said = a.ResolveSteps(r.Context(), q.wait, by, q.fp, steps), c.say(c.cfg.ApprovedText, by.Login)
 	case "reject":
 		q.steps, _ = a.Preview(r.Context(), q.wait, nil)
-		err, said = a.Resolve(r.Context(), q.wait, by, q.fp, false), c.say(c.cfg.RejectedText, by)
+		err, said = a.Resolve(r.Context(), q.wait, by, q.fp, false), c.say(c.cfg.RejectedText, by.Login)
 	default:
 		http.Error(w, "unknown decision", http.StatusBadRequest)
 		return

@@ -222,7 +222,7 @@ func (f fakeCallbacks) Name() string { return "fake" }
 func (f fakeCallbacks) Handler(a driver.Approvals) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		f.got <- r.URL.Path
-		_ = a.Resolve(r.Context(), "nope", "x", "fp", true)
+		_ = a.Resolve(r.Context(), "nope", driver.Person{ID: "x", Login: "x"}, "fp", true)
 		w.WriteHeader(http.StatusTeapot)
 	})
 }

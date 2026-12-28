@@ -13,6 +13,7 @@ import (
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/access"
 	"github.com/charterhq/charter/internal/audit"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/entitlement"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -103,7 +104,7 @@ func TestOrgReadOnly(t *testing.T) {
 	}
 
 	// the begun run is decided and finishes
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatalf("a decision in a read only organization: %v", err)
 	}
 	if status := waitDone(t, pool, begun); status != run.StatusOK {
@@ -139,7 +140,7 @@ func TestOrgStopped(t *testing.T) {
 
 	// stopped before the leader cut anything: an approval does not act, the wait closes
 	set(entitlement.Stopped, "unpaid")
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); !errors.Is(err, run.ErrSuspended) {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); !errors.Is(err, run.ErrSuspended) {
 		t.Fatalf("an approval in a stopped organization: %v", err)
 	}
 	if n, err := eng.StopOrg(ctx, access.DefaultOrg, "unpaid"); err != nil || n != 0 {

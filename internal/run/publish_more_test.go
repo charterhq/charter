@@ -9,6 +9,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/publish"
 	"github.com/charterhq/charter/internal/registry"
 	"github.com/charterhq/charter/internal/run"
@@ -58,7 +59,7 @@ func TestPublishAnswers(t *testing.T) {
 	if _, err := eng.StartTransition(ctx, obj.ID, "published", obj.Rev, as("alice")); !errors.Is(err, run.ErrTransitionBusy) {
 		t.Fatalf("a second publication of the draft while the first waits: %v", err)
 	}
-	if code := publishCode(eng.Resolve(ctx, w.ID, "alice", w.Fingerprint, true)); code != "chat_refused" {
+	if code := publishCode(eng.Resolve(ctx, w.ID, driver.Person{ID: "alice", Login: "alice"}, w.Fingerprint, true)); code != "chat_refused" {
 		t.Fatalf("an approval from a chat: %q", code)
 	}
 	if code := publishCode(eng.CheckPublish(ctx, w.ID, people["bob"], false, false)); code != "not_publisher" {

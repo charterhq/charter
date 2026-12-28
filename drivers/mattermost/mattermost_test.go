@@ -78,10 +78,10 @@ func TestApprovalButtonsAreSigned(t *testing.T) {
 	srv := fakeMM(t, &got)
 	defer srv.Close()
 	secret := []byte("s3cret")
-	c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok", CallbackURL: "https://core.example", Secret: secret, DefaultChannel: "ch"})
+	c := mattermost.New(mattermost.Config{URL: srv.URL, Token: "tok", CallbackURL: "https://core.example", Secret: secret})
 
 	_, err := c.AskApproval(tenant.Background(), driver.ApprovalRequest{
-		Message: driver.Message{RunID: "r1", Agent: "a"}, WaitID: "w1", Fingerprint: "fp1",
+		Message: driver.Message{RunID: "r1", Agent: "a", Target: driver.Target{Channel: "ch"}}, WaitID: "w1", Fingerprint: "fp1",
 		Action: json.RawMessage(`{"summary":"x"}`), Deadline: time.Now().Add(time.Hour),
 	})
 	if err != nil {

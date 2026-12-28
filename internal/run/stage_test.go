@@ -227,7 +227,7 @@ func TestStageRowOfApproval(t *testing.T) {
 	if last := rows[len(rows)-1]; last.State != "approving" || last.Status != "running" {
 		t.Fatalf("waiting stage %s", last)
 	}
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, pool, id)

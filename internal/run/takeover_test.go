@@ -135,7 +135,7 @@ func TestTakeoverOfAnApproval(t *testing.T) {
 				asked = ch1 // it had asked before it fell asleep
 			}
 			wait, fp := approvalOf(t, asked)
-			if err := two.Resolve(ctx, wait, "lead", fp, true); err != nil {
+			if err := two.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 				t.Fatal(err)
 			}
 			if status := waitDone(t, pool, id); status != run.StatusOK {
@@ -235,7 +235,7 @@ func TestTakeoverOfAFinishedStep(t *testing.T) {
 	lose("DESC")
 	takeOver(t, eng, pool, 1)
 	waitFor(t, "people are asked", func() bool { return len(ch.ApprovalRequests()) == 2 })
-	if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+	if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 		t.Fatal(err)
 	}
 	if status := waitDone(t, pool, id); status != run.StatusOK || tools.CallCount() != 1 {

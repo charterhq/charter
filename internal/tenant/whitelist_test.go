@@ -40,6 +40,7 @@ var allowed = map[string][]string{
 		"internal/run/engine.go",           // Cleanup: the outbox and the cursors at start
 		"internal/run/object.go",           // Cleanup: old events, idle objects, sessions
 		"internal/run/orgstate.go",         // Work: the organizations that are stopped
+		"internal/run/people.go",           // Work: the organizations whose addresses of the chat are checked
 		"internal/run/retention.go",        // Cleanup: old runs and bodies
 		"internal/run/schedule.go",         // Work: the agents of each organization
 		"internal/run/takeover.go",         // Work: the jobs of lost cores, of every organization
@@ -79,6 +80,7 @@ var allowed = map[string][]string{
 		"internal/run/takeover.go",    // a job of a lost core is taken over in the organization of its work
 		"internal/run/trials.go",      // a job of a trial works in the organization of its draft or version
 		"internal/scripts/proxy.go",   // the proxy of a call writes in the organization of the call
+		"internal/run/people.go",      // the addresses of each organization are checked in it
 		"internal/testdb/testdb.go",
 		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization or of -org
 		"cmd/agentd/main.go",     // agentd apply works in the organization of --org

@@ -123,6 +123,8 @@ const (
 
 	// ChannelConfirm is a channel an agent may write to, proved by a code.
 	ChannelConfirm Action = "channel.confirm"
+	// MessengerLinked is the person of the chat an account proved to be.
+	MessengerLinked Action = "messenger.linked"
 	// OrganizationSettings is what an administrator set for the organization (who turns agents live).
 	OrganizationSettings Action = "organization.settings"
 
@@ -170,7 +172,7 @@ var Actions = []Action{
 	LinkKeySet, LinkRead,
 	PackagePublish, PackageApply, IntegrationsApply, SkillsForget,
 	AgentSettings, AgentVisibleTo, AgentTransfer, Switch, ConnectionLive, ConnectionRevoke,
-	ChannelConfirm, OrganizationSettings,
+	ChannelConfirm, MessengerLinked, OrganizationSettings,
 	WebhookKeySet, WebhookKeyRevoke, WebhookBody, WebhookReplay, WebhookClear,
 	ObjectCreate, ObjectUpdate, ObjectMembers, ObjectTransition, ObjectStage, ObjectRun, ObjectPrepare, ObjectPrepareStop, ObjectAnswer, RunCancel, WaitAnswer,
 	DraftOpen, DraftRebase,

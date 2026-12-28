@@ -155,15 +155,15 @@ func TestListAsksOnceForTheRest(t *testing.T) {
 		t.Errorf("the question shows %s", s)
 	}
 	ctx := tenant.Background()
-	if err := l.eng.Resolve(ctx, q.WaitID, "lead", "other", true); !errors.Is(err, run.ErrFingerprint) {
+	if err := l.eng.Resolve(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, "other", true); !errors.Is(err, run.ErrFingerprint) {
 		t.Fatalf("another fingerprint: %v", err)
 	}
-	if err := l.eng.Resolve(ctx, q.WaitID, "lead", q.Fingerprint, true); err != nil {
+	if err := l.eng.Resolve(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, true); err != nil {
 		t.Fatal(err)
 	}
 	l.ends(t, run.StatusOK, "5/5", "note=done assign=done label=done status=done tell=done",
 		"tracker.comment tracker.assign tracker.label tracker.move chat.send", "done 5 of 5")
-	if err := l.eng.Resolve(ctx, q.WaitID, "lead", q.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) {
+	if err := l.eng.Resolve(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) {
 		t.Errorf("a second answer: %v", err)
 	}
 	if n := len(l.ch.ApprovalRequests()); n != 1 {
@@ -278,7 +278,7 @@ func TestListInterrupted(t *testing.T) {
 	if tag, err := l.pool.Exec(ctx, `UPDATE drafts SET called_at = now() WHERE run_id = $1 AND step = 'label'`, l.id); err != nil || tag.RowsAffected() != 1 {
 		t.Fatal(tag, err)
 	}
-	if err := l.eng.Resolve(ctx, q.WaitID, "lead", q.Fingerprint, true); err != nil {
+	if err := l.eng.Resolve(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, true); err != nil {
 		t.Fatal(err)
 	}
 	l.ends(t, run.StatusPartial, "4/5", "note=done assign=done label=unknown status=done tell=done", "tracker.comment tracker.assign tracker.move chat.send", "check by hand")
@@ -349,7 +349,7 @@ func TestListKeyTakenBack(t *testing.T) {
 	}
 	take("status", 1)
 	l.ends(t, run.StatusPartial, "2/5", "note=done assign=done label=refused status=refused tell=skipped/needs", "tracker.comment tracker.assign", "key of the connection was changed")
-	if err := l.eng.Resolve(ctx, q.WaitID, "lead", q.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) && err == nil {
+	if err := l.eng.Resolve(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, true); !errors.Is(err, run.ErrWaitClosed) && err == nil {
 		t.Error("a closed question is answered")
 	}
 }
@@ -389,7 +389,7 @@ func TestListTakeover(t *testing.T) {
 					waitFor(t, "the question", func() bool {
 						return pool.QueryRow(ctx, `SELECT id::text, fingerprint FROM waits WHERE run_id = $1 AND state = 'open' AND asked_at IS NOT NULL`, id).Scan(&wait, &fp) == nil
 					})
-					if err := eng.Resolve(ctx, wait, "lead", fp, true); err != nil {
+					if err := eng.Resolve(ctx, wait, driver.Person{ID: "lead", Login: "lead"}, fp, true); err != nil {
 						t.Fatal(err)
 					}
 					answered = true
@@ -512,7 +512,7 @@ func TestListTold(t *testing.T) {
 		l.tools.Deny = map[string]error{"tracker.assign": fmt.Errorf("%w: no access", driver.ErrDenied)}
 	}, func(c *run.Config) { c.Metrics = m })
 	q, ctx := l.asked(t), tenant.Background()
-	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"status"}); err != nil {
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, []string{"status"}); err != nil {
 		t.Fatal(err)
 	}
 	waitDone(t, l.pool, l.id)
@@ -593,7 +593,7 @@ func TestListOfOneAnswersAsBefore(t *testing.T) {
 	for yes, want := range map[bool]string{true: "did 1 by lead", false: "no by lead"} {
 		l := startList(t, one(true), allFive, nil)
 		q := l.asked(t)
-		if err := l.eng.Resolve(tenant.Background(), q.WaitID, "lead", q.Fingerprint, yes); err != nil {
+		if err := l.eng.Resolve(tenant.Background(), q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, yes); err != nil {
 			t.Fatal(err)
 		}
 		if len(q.Steps) != 0 || !strings.Contains(string(q.Action), `"n"`) || strings.HasPrefix(string(q.Action), "[") {
@@ -633,10 +633,10 @@ func TestListFromAChat(t *testing.T) {
 	if err != nil || seen[2].State != driver.StepWaiting || seen[4].Why != `left out with "Change the status"` {
 		t.Fatalf("%v %+v", err, seen)
 	}
-	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"label", "tell"}); !errors.Is(err, driver.ErrStepsChanged) {
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, []string{"label", "tell"}); !errors.Is(err, driver.ErrStepsChanged) {
 		t.Errorf("what the chat did not show: %v", err)
 	}
-	if err := l.eng.ResolveSteps(ctx, q.WaitID, "lead", q.Fingerprint, []string{"label"}); err != nil {
+	if err := l.eng.ResolveSteps(ctx, q.WaitID, driver.Person{ID: "lead", Login: "lead"}, q.Fingerprint, []string{"label"}); err != nil {
 		t.Fatal(err)
 	}
 	l.ends(t, run.StatusOK, "3/3", "note=done assign=done label=done status=declined/person tell=declined/needs", "tracker.comment tracker.assign tracker.label")

@@ -334,6 +334,21 @@ type Channel struct {
 	FailAt  int
 	FailErr error
 	calls   int
+	bot     string
+}
+
+// SetBot makes the common bot another one: the direct messages of people with it are others, "dm-<login>-of-<bot>",
+// and it reads none of those of the bot before.
+func (c *Channel) SetBot(name string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.bot = "-of-" + name
+}
+
+func (c *Channel) of() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.bot
 }
 
 func (c *Channel) Post(_ context.Context, m driver.Message) (driver.MessageRef, error) {
@@ -401,8 +416,36 @@ func (j *Journal) Write(_ context.Context, records []json.RawMessage) error {
 	return nil
 }
 
-// Direct is the direct messages with a person: "dm-<login>".
-func (c *Channel) Direct(_ context.Context, login string) (string, error) { return "dm-" + login, nil }
+// Server is "stub:chat"; a person has the same id and login.
+func (c *Channel) Server() string { return "stub:chat" }
+
+// ByLogin is anybody.
+func (c *Channel) ByLogin(_ context.Context, login string) (driver.Person, error) {
+	return driver.Person{ID: login, Login: login}, nil
+}
+
+// Person is anybody.
+func (c *Channel) Person(_ context.Context, id string) (driver.Person, error) {
+	return driver.Person{ID: id, Login: id}, nil
+}
+
+// Direct is the direct messages with a person: "dm-<login>", see SetBot.
+func (c *Channel) Direct(_ context.Context, person string, _ map[string]string) (string, error) {
+	return "dm-" + person + c.of(), nil
+}
+
+// PersonOf is the login of "dm-<login>".
+func (c *Channel) PersonOf(_ context.Context, channel string, _ map[string]string) (string, error) {
+	login, _ := strings.CutPrefix(channel, "dm-")
+	if login == channel {
+		return "", nil
+	}
+	who, ours := strings.CutSuffix(login, c.of())
+	if !ours || strings.Contains(who, "-of-") {
+		return "", driver.ErrPlaceNotFound
+	}
+	return who, nil
+}
 
 // Closed are the channels Find gives only to the logins named, by name; Twins are names of several channels.
 var (

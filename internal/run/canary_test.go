@@ -18,6 +18,7 @@ import (
 
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/config"
+	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/secret"
 	"github.com/charterhq/charter/internal/telemetry"
@@ -164,7 +165,7 @@ func TestCanary(t *testing.T) {
 				return ok && r.RunID == id
 			})
 			r, _ := ch.LastApproval()
-			if err := eng.Resolve(ctx, r.WaitID, "lead", r.Fingerprint, true); err != nil {
+			if err := eng.Resolve(ctx, r.WaitID, driver.Person{ID: "lead", Login: "lead"}, r.Fingerprint, true); err != nil {
 				t.Fatal(err)
 			}
 			if status := waitDone(t, pool, id); status != run.StatusOK {
