@@ -130,7 +130,7 @@ The name is not set in Plex: it is a drawing, see Logo.
 
 The boat and the name "Charter", files in `brand/logo/`: horizontal, stacked and the name alone, each for a light and a dark background. The name is Funnel Display 600 (SIL Open Font License) turned into outlines, with the pair "rt" opened by hand, so no page loads the font.
 
-- Both stand on one grid: capitals are 7 pixels of the boat high, the letters stand on the bottom of the hull, the gap is 2.6 pixels.
+- Both stand on one grid: capitals are 7 pixels of the boat high, the gap is 2.6 pixels. Side by side, the middle of the capitals is the middle of the boat as it is drawn, with its water (the app, the files) or without it (the site), so the logo is in line with the text around it.
 - Always with a capital C. In a running sentence the name is plain text in the font around it.
 - Keep 2 pixels of the boat clear on every side. The logo is at least 20 px high; smaller than that, use the boat alone.
 - Don't type the name in Funnel Display or another font in place of the drawing, and don't use Funnel Display for headings.
