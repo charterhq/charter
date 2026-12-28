@@ -13,6 +13,23 @@ The request says nothing about your installation, not even its version. GitHub s
 
 A release appears once its images are ready, which takes some time after it is announced.
 
+## Check your agents before an update
+
+A release may check a package more strictly or enforce a limit it only counted before. Ask the new one what it would find in your database, while the old one works:
+
+```sh
+CHARTER_IMAGE=ghcr.io/charterhq/charter:<new version> docker compose run --rm --no-deps agentd check
+```
+
+Without Compose run `agentd check` of the new release with `CHARTER_DATABASE_URL`. It only reads, takes no migration and needs no other setting. It names:
+
+- agents a new version of which cannot be published until something in them is mended. They go on working;
+- agents published from Git whose files there need the form of the new release;
+- drafts that do not load any more;
+- agents whose runs of the last 30 days went over their [token limit](/tools/#the-token-limit) or over half of it.
+
+If you set `CHARTER_RUN_TOKENS_MAX`, pass it too. The command is there from the release after 0.41.0.
+
 ## After the installer
 
 Run the [installer](/#quick-start) again. It downloads the latest release, keeps the data and the settings and restarts the core, [without a proxy](#without-a-proxy). If the installation has no `CHARTER_SECRETS_KEY`, it adds one to `.env`: [keep a copy](/secrets/#keep-secrets-in-charter). For a set version:

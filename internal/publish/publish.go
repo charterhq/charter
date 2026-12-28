@@ -169,6 +169,23 @@ func Files(files []run.PublishFile) (fs.FS, error) {
 	return out, nil
 }
 
+// ProblemsOf says what keeps files from loading as a package of this core; none – they load.
+func ProblemsOf(files []run.PublishFile) []string {
+	fsys, err := Files(files)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	_, problems, err := FromFS(context.Background(), fsys, nil, nil, FetchNone)
+	if err != nil {
+		return []string{err.Error()}
+	}
+	var out []string
+	for _, p := range problems {
+		out = append(out, p.String())
+	}
+	return out
+}
+
 // Publisher publishes packages made of an object's files (run.Packages).
 type Publisher struct {
 	Pool *pgxpool.Pool

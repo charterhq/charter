@@ -44,6 +44,7 @@ var allowed = map[string][]string{
 		"internal/run/retention.go",        // Cleanup: old runs and bodies
 		"internal/run/schedule.go",         // Work: the agents of each organization
 		"internal/run/takeover.go",         // Work: the jobs of lost cores, of every organization
+		"internal/run/updatecheck.go",      // Installation: agentd check looks at the agents of every organization
 		"internal/run/steps.go",            // Work: the outbox of the journal
 		"internal/scripts/listener.go",     // Work: a runner takes calls of every organization
 		"internal/replica/replica.go",      // Installation: the rows of the cores
@@ -81,6 +82,7 @@ var allowed = map[string][]string{
 		"internal/run/trials.go",      // a job of a trial works in the organization of its draft or version
 		"internal/scripts/proxy.go",   // the proxy of a call writes in the organization of the call
 		"internal/run/people.go",      // the addresses of each organization are checked in it
+		"internal/run/updatecheck.go", // agentd check reads each organization in its own transaction, read only
 		"internal/testdb/testdb.go",
 		"cmd/journalgen/main.go", // the generator reads as the platform of the default organization or of -org
 		"cmd/agentd/main.go",     // agentd apply works in the organization of --org

@@ -79,18 +79,23 @@ func currentOf(ctx context.Context, q Querier, agent string) (currentVersion, er
 // versionFiles are the files of a published version in the form this core reads: the version may be older than the form
 // (draft.Upgrade), and whoever changes the agent goes on from what can be published today.
 func versionFiles(ctx context.Context, q Querier, version uuid.UUID) ([]PublishFile, error) {
+	files, err := storedFiles(ctx, q, version)
+	return draft.Upgrade(files), err
+}
+
+// storedFiles are the files of a version as they were published.
+func storedFiles(ctx context.Context, q Querier, version uuid.UUID) ([]PublishFile, error) {
 	rows, err := q.Query(ctx, `SELECT path, content FROM agent_version_files WHERE version_id = $1 ORDER BY path`, version)
 	if err != nil {
 		return nil, err
 	}
-	files, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (PublishFile, error) {
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (PublishFile, error) {
 		f := PublishFile{Base: true}
 		var b []byte
 		err := r.Scan(&f.Path, &b)
 		f.Content = string(b)
 		return f, err
 	})
-	return draft.Upgrade(files), err
 }
 
 // draftWork is what the files of an object stand on: nothing for an object that keeps a whole package.

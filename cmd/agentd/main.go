@@ -75,7 +75,7 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 		return err
 	}
 	if len(args) == 0 {
-		return errors.New("usage: agentd migrate | serve | apply <package-dir> [git-sha] | integrations apply <file> [flags]")
+		return errors.New("usage: agentd migrate | serve | check | apply <package-dir> [git-sha] | integrations apply <file> [flags]")
 	}
 	url := config.Env("CHARTER_DATABASE_URL")
 	if url == "" {
@@ -178,6 +178,17 @@ func runMain(log *slog.Logger, masker *secret.Set, args []string) error {
 			log.Warn("another version stays current: it was made in the settings of the agent after this one", "agent", m.Name, "applied", m.Version, "current", kept)
 		}
 		return nil
+	case "check":
+		// read by the release that is to come on the schema of the one at work: no migration here
+		maxTokens, err := config.RunTokens()
+		if err != nil {
+			return err
+		}
+		r, err := run.CheckUpdate(ctx, pool, publish.ProblemsOf, int64(maxTokens))
+		if err != nil {
+			return err
+		}
+		return r.Write(os.Stdout)
 	case "integrations":
 		return integrationsCmd(ctx, log, masker, pool, args[1:])
 	case "serve":
