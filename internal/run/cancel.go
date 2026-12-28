@@ -128,6 +128,14 @@ func (e *Engine) cancelOnce(ctx context.Context, id uuid.UUID, who audit.Actor, 
 		}
 		res.State = string(state)
 		return res, ErrRunActing
+	case state == Modeling:
+		// a change the model makes itself ends, and the model gets no further; looked at under the lock its mark takes
+		if ok, err := e.stopChange(ctx, tx, id, cancelled{state: state, agent: agent, scenario: scenario, idem: idem}, who, reason); err != nil {
+			return res, err
+		} else if ok {
+			res.By, res.Reason, res.StateWas, res.Stopping = by, reason, string(state), true
+			return res, tx.Commit(ctx)
+		}
 	case !cancellable[state]:
 		res.State = string(state)
 		return res, ErrRunActing
@@ -238,11 +246,33 @@ func (e *Engine) stopBetween(ctx context.Context, tx pgx.Tx, id uuid.UUID, r can
 	if err != nil {
 		return false, err
 	}
+	return true, e.sayStopped(ctx, tx, id, r, who, reason)
+}
+
+// sayStopped writes that a person stopped a run whose change ends first.
+func (e *Engine) sayStopped(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cancelled, who audit.Actor, reason string) error {
 	if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventCancelled, RunID: &id, Agent: r.agent, Scenario: r.scenario,
 		Data: cancelData{By: who.Name, Reason: reason, State: string(r.state)}}); err != nil {
+		return err
+	}
+	return writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(r.state)})
+}
+
+// stopChange stops a run whose model has a change on its way; false – it has none.
+func (e *Engine) stopChange(ctx context.Context, tx pgx.Tx, id uuid.UUID, r cancelled, who audit.Actor, reason string) (bool, error) {
+	var seq int64
+	err := tx.QueryRow(ctx, `SELECT seq FROM run_steps WHERE run_id = $1 AND kind = 'stage' AND state = $2 AND status = 'running' FOR UPDATE`, id, string(Modeling)).Scan(&seq)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil // between two attempts: nothing is on its way
+	}
+	if err != nil {
 		return false, err
 	}
-	return true, writeAudit(ctx, tx, who, audit.RunCancel, id.String(), map[string]string{"reason": reason, "state": string(r.state)})
+	var going bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM drafts WHERE run_id = $1 AND step LIKE '`+loopStep+`%' AND called_at IS NOT NULL AND state = 'planned')`, id).Scan(&going); err != nil || !going {
+		return false, err
+	}
+	return true, e.sayStopped(ctx, tx, id, r, who, reason)
 }
 
 // stoppedNow says whether a person has stopped the run, in a transaction that holds the row of its step (own).

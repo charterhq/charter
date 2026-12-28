@@ -243,6 +243,30 @@
           "minProperties": 1,
           "description": "parameters of the model for this scenario, over spec.model.params of the agent"
         },
+        "changes": {
+          "type": "array",
+          "minItems": 1,
+          "maxItems": 20,
+          "description": "act: the changes the model may make itself while it works, to look at what came of one and decide what to do next. Only functions of a system the owner connects with a key and lets go without asking; everything with a question belongs to actions.",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["function", "max"],
+            "properties": {
+              "function": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+$",
+                "description": "the function \"system.function\" that makes the change"
+              },
+              "max": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 50,
+                "description": "how many times a run may call it"
+              }
+            }
+          }
+        },
         "actions": {
           "type": "array",
           "minItems": 1,

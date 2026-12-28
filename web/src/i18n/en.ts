@@ -1895,6 +1895,8 @@ export const en = {
       created: "It changes what the agent has just created: a person looks at that",
       agreement: "asks: so it was allowed",
       noEvent: "asks until an event says what to change",
+      midway: (n: number) => (n === 1 ? "by itself, while it works, at most once a run" : `by itself, while it works, up to ${n} times a run`),
+      midwayHeld: "not made yet: nobody is asked in the middle of the work, it needs the permission \"By itself\"",
       after: (n: number[]) => `after step ${n.join(", ")}`,
       modeOf: (s: string) => `How “${s}” goes`,
       important: "Important",

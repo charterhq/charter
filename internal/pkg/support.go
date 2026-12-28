@@ -114,6 +114,7 @@ var Fields = []FieldSupport{
 	{"Scenario", "spec.gather", Executed, "the core reads one page before the model and gives it the fields named"},
 	{"Scenario", "spec.gather.empty", Executed, "nothing found in every source ends the run with the result, without the model"},
 	{"Scenario", "spec.autonomy", Executed, "advise never runs an action"},
+	{"Scenario", "spec.changes", Executed, "the model calls them while it works, each at most max times a run; those that need a person are not offered"},
 	{"Scenario", "spec.actions", Executed, "one by one in their order, each once; a failure keeps back what stands on it"},
 	{"Scenario", "spec.actions.input", Executed, "null in the output leaves the step out"},
 	{"Scenario", "spec.actions.confirm", Executed, "person: one question about the step and everything after it"},

@@ -109,7 +109,7 @@ func readPlan(ctx context.Context, q Querier, runID uuid.UUID, scn Scenario, pas
 		SELECT id, coalesce(step, ''), coalesce(function, ''), coalesce(sent, action), fingerprint, coalesce(confirm, ''), coalesce(important, false),
 		       coalesce(needs, 'null'::jsonb), coalesce(state, ''), coalesce(reason, ''), coalesce(detail, ''), approved_kind, access_id::text, bound,
 		       called_at IS NOT NULL, result IS NOT NULL, shown, CASE WHEN sent IS NULL THEN refs END
-		FROM drafts WHERE run_id = $1 ORDER BY step IS NULL DESC, idx, created_at DESC`, runID)
+		FROM drafts WHERE run_id = $1 AND (step IS NULL OR step NOT LIKE '`+loopStep+`%') ORDER BY step IS NULL DESC, idx, created_at DESC`, runID)
 	if err != nil {
 		return nil, err
 	}

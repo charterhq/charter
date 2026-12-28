@@ -24,6 +24,9 @@ const StepValues = 94
 // Gather is the last migration a core has to know to read for a scenario before its model.
 const Gather = 96
 
+// ChangesMidway is the last migration a core has to know to let a model make changes while it works.
+const ChangesMidway = 98
+
 // Last is the number of the last migration this build knows.
 func Last() int64 {
 	files, _ := FS.ReadDir(".")

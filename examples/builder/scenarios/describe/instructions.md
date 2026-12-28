@@ -115,6 +115,8 @@ spec:
       after: [<id>, ...]     # only when it makes no sense without these earlier steps
       from: {<argument>: <id>.<value>}                 # a whole argument an earlier step gives, see "Values between steps"
       render: [{field: <argument>, template: <name>.tmpl}]   # a text with such a value in it
+  changes:                   # only with act, see "Changes while the model works"
+    - {function: <tool.function>, max: <times a run>}
   approval: {timeout: 4h}    # only when a step has confirm: person
   response: {template: response.md.tmpl}
   idempotency: {key: [<input id field>, scenario, input.hash], on_repeat: skip}
@@ -122,13 +124,23 @@ spec:
   eval: eval/
 ```
 
-The trigger type follows `inputs[].launch` and `trigger`: an event a system sends – `event`; a timetable – `schedule` with `schedule: "<cron>"` on the trigger; a person writes – `message`; another system calls and waits – `call`. A design with level "agent with tools" and tools is level 3. Level 1 never has tools. An action that runs on its own (`approval: "self"`, reversible, cheap) is a tool function the model calls during the run: keep its function in `tools` and say in `instructions.md` when to call it; only an action that waits for a person becomes a step of `spec.actions`. A system of the catalog ("Systems an agent can be connected to") is stricter: a function that changes it is always a step of `spec.actions`, also when it goes on its own – then with `confirm: none` – and never among `tools` of the scenario, where only its functions that read are. The object named by `input` of a step has exactly the arguments the catalog names for its function.
+The trigger type follows `inputs[].launch` and `trigger`: an event a system sends – `event`; a timetable – `schedule` with `schedule: "<cron>"` on the trigger; a person writes – `message`; another system calls and waits – `call`. A design with level "agent with tools" and tools is level 3. Level 1 never has tools. An action that runs on its own (`approval: "self"`, reversible, cheap) is a tool function the model calls during the run: keep its function in `tools` and say in `instructions.md` when to call it; only an action that waits for a person becomes a step of `spec.actions`. A system of the catalog ("Systems an agent can be connected to") is stricter: a function that changes it is always a step of `spec.actions`, also when it goes on its own – then with `confirm: none` – or one of `spec.changes` (section "Changes while the model works"), and never among `tools` of the scenario, where only its functions that read are. The object named by `input` of a step has exactly the arguments the catalog names for its function.
 
 Actions: Charter makes the steps of `spec.actions` one by one in their order; the model only gives what goes into each. Every action of `actions` that changes a system is a step, none is left out, in the order the design has them. `approval: "approval"` is `confirm: person`, `"self"` is `confirm: none`; one with `approval: "never"` is not in the package at all – write it into `not_duties`. The function of a step must also be listed in `functions` of its tool in `agent.yml` – otherwise the package does not load. Each step has a field of its own in the output, named by its `input`.
 
 When a step asks a person, it and every step after it wait for that one answer, the ones with `confirm: none` too. Keep the order of the design all the same: the person chose it.
 
 A failed step keeps back no other. Write `important: true` only for an action with `important` in the design, and `after` only for one with `after` there, with the ids of those steps. Do not add them on your own: say in `reply` when you think one is missing.
+
+### Changes while the model works
+
+The steps of `actions` are made after the answer: the model never sees what came of them. Ask of every action of a system of the catalog: does the design decide something by what came of it – restart, look whether it is up, roll back when it is not? Then this change, and every change that hangs on that look, goes to `spec.changes` instead of `actions`: `{function: ops.restart, max: 1}`, `max` – as many times as the design says, else 1. All of these must hold, otherwise it stays a step of `actions`:
+
+- it is `approval: "self"`: in the middle of the work nobody is asked;
+- the trigger is an `event`, and the change is of the very thing the event is about;
+- a function that reads the state is among `tools`: without a look there is nothing to decide by.
+
+A function stands in one of the two lists only, it has no field in `output.schema.json`, and `functions` of its tool in `agent.yml` names it. `instructions.md` says when to call it, what to read after it, what each answer means, and that a change whose outcome is unknown is told to people and not made again. When the design wants the look and one of these does not hold, keep the step in `actions` and say in `reply` what the agent will not be able to do.
 
 Values between steps: when a step needs what an earlier one got – the number of the issue it creates, its link – Charter takes it from the answer of the system and puts it in. Which values there are only the catalog says, on a line under the function: "gives a step after it". First find that line. A function without it gives nothing, and neither does any function listed under "They change": a `key` that seems natural is not there, and a package that takes it is refused.
 

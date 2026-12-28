@@ -93,7 +93,7 @@ const (
 )
 
 func (e *Engine) loadDraft(ctx context.Context, runID uuid.UUID) (draftRow, bool, error) {
-	return e.draftBy(ctx, `d.run_id = $1 ORDER BY d.created_at DESC LIMIT 1`, runID)
+	return e.draftBy(ctx, `d.run_id = $1 AND (d.step IS NULL OR d.step NOT LIKE '`+loopStep+`%') ORDER BY d.created_at DESC LIMIT 1`, runID)
 }
 
 // stepDraft is the action of the run, of the step it is narrowed to (runRow.only).

@@ -91,9 +91,10 @@ func (e *Engine) RunDoc(ctx context.Context, scope access.Scope, id uuid.UUID) (
 		|| CASE WHEN EXISTS (SELECT 1 FROM drafts d WHERE d.run_id = r.id AND d.step IS NOT NULL) THEN jsonb_build_object(
 			'changes_done', r.changes_done, 'changes_total', r.changes_total,
 			'actions', (SELECT jsonb_agg(jsonb_build_object('id', d.step, 'title', coalesce((SELECT a ->> 'title'
-					FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), d.step),
+					FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), CASE WHEN d.step LIKE '~%' THEN coalesce(nullif(d.bound ->> 'function_title', ''), d.function) END, d.step),
+				'by', CASE WHEN d.step LIKE '`+loopStep+`%' THEN 'model' ELSE 'list' END,
 				'function', d.function, 'important', coalesce(d.important, false), 'needs', coalesce(d.needs, '[]'::jsonb), 'state', d.state, 'reason', coalesce(d.reason, ''),
-				'detail', CASE WHEN `+own+` OR d.state <> 'refused' THEN coalesce(d.detail, '') ELSE '' END, 'args', CASE WHEN `+own+` THEN coalesce(d.sent, d.action) END, 'later', CASE WHEN `+own+` AND d.sent IS NULL THEN coalesce(d.refs, '[]'::jsonb) ELSE '[]'::jsonb END) ORDER BY d.idx)
+				'detail', CASE WHEN `+own+` OR d.state <> 'refused' THEN coalesce(d.detail, '') ELSE '' END, 'args', CASE WHEN `+own+` THEN coalesce(d.sent, d.action) END, 'later', CASE WHEN `+own+` AND d.sent IS NULL THEN coalesce(d.refs, '[]'::jsonb) ELSE '[]'::jsonb END) ORDER BY d.idx NULLS FIRST, length(d.step), d.step)
 				FROM drafts d WHERE d.run_id = r.id AND d.step IS NOT NULL)) ELSE '{}'::jsonb END
 		FROM runs r JOIN agent_versions v ON v.id = r.agent_version_id
 		WHERE r.id = $1`, b...).Scan(&doc)

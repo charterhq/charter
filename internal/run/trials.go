@@ -328,7 +328,7 @@ func (e *Engine) tellTrial(ctx context.Context, r TrialRequest, res EvalResult, 
 		text += "The answer did not pass the checks: " + res.Problem
 	default:
 		text += answer
-		for _, a := range res.Actions {
+		for _, a := range append(res.Midway, res.Actions...) {
 			text += "\n\nWould call " + a.Function + " with " + string(a.Args)
 		}
 	}

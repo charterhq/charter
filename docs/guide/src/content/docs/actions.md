@@ -76,6 +76,39 @@ Charter takes the value from the answer of the system. The model does not write 
 
 The publication answers `core_too_old` while a core of 0.40 or earlier is at work.
 
+## Change something and look what came of it
+
+The steps of `actions` are made after the model has answered. When what to do next depends on what came of a change, let the model make it while it works: restart the service, look at its state, and either report or roll back.
+
+```yaml
+spec:
+  autonomy: act
+  tools: [ops.get_state]
+  changes:
+    - {function: ops.restart, max: 2}
+    - {function: ops.rollback, max: 1}
+```
+
+`max` is how many times a run may call the function. A function stands in `changes` or in `actions`, not in both.
+
+Nobody is asked in the middle of the work, so only a change that needs no question is made:
+
+- it goes with the key of the owner, and the owner allowed it "By itself";
+- it changes what the event of the run is about. The model cannot restart another service, whatever a text it has read tells it.
+
+Any other is not offered to the model, and the model is told why. In shadow and in a trial nothing is changed either.
+
+| What happened | What follows |
+|---|---|
+| the system said no | the model is told and decides what to do |
+| the answer was lost | the model is told to look and to say what it sees. The same change of the same thing is not made again, and the run ends as `partial` |
+| the model broke off and starts anew | what is done is not repeated, and what it read before the change it reads again |
+| a person stops the run | the change on its way ends, the next one is not made |
+
+These changes and the steps of `actions` count together towards the limit of a run. In the journal and in `GET /v1/runs/{id}` they come first, with `by: model`.
+
+The publication answers `core_too_old` while a core of 0.41 or earlier is at work. Before you go back to such a core, stop the agents with `changes`.
+
 ## Set the steps by hand
 
 The panel of a draft shows what the agent changes, step by step. The same list stands under an answer of the builder that changed it.

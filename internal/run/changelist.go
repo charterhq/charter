@@ -319,7 +319,13 @@ func (e *Engine) executeList(ctx context.Context, r runRow, w *stepWriter) (outc
 		}
 	}
 	var out outcome
-	if sent := countCalled(rows); sent >= e.maxChanges {
+	var midway int
+	if len(r.Scn.Loop) > 0 {
+		if err := e.pool.QueryRow(ctx, `SELECT count(*) FROM drafts WHERE run_id = $1 AND step LIKE '`+loopStep+`%' AND called_at IS NOT NULL`, r.ID).Scan(&midway); err != nil {
+			return outcome{}, err
+		}
+	}
+	if sent := countCalled(rows) + midway; sent >= e.maxChanges {
 		out = outcome{status: StatusFailed, errText: fmt.Sprintf("a run makes at most %d changes in this installation", e.maxChanges)}
 	} else {
 		out, err = e.execute(ctx, r.only(r.Scn.step(now[i].ID), rows[i].Draft), w)
@@ -858,12 +864,26 @@ type ActionEnd struct {
 // endOfList is how a run with a plan ends, whatever brought it to its record: a step cut on its way is unknown, one whose
 // turn did not come is not run. ok is false for a run that ended before it had a plan.
 func (e *Engine) endOfList(ctx context.Context, r runRow) (end listEnd, notice bool, write func(context.Context, pgx.Tx) error, ok bool, err error) {
-	if !r.Scn.listed() {
-		return end, false, nil, false, nil
+	var made, lost int
+	var midway []ActionEnd
+	if len(r.Scn.Loop) > 0 {
+		if err := e.settleLoop(ctx, r.ID); err != nil {
+			return end, false, nil, false, err
+		}
+		asked, err := e.loopRows(ctx, r.ID)
+		if err != nil {
+			return end, false, nil, false, err
+		}
+		made, lost, midway, _ = loopEnd(asked)
 	}
-	rows, err := readPlan(ctx, e.pool, r.ID, r.Scn, true)
-	if err != nil || len(rows) == 0 {
-		return end, false, nil, false, err
+	var rows []changeRow
+	if r.Scn.listed() {
+		if rows, err = readPlan(ctx, e.pool, r.ID, r.Scn, true); err != nil {
+			return end, false, nil, false, err
+		}
+	}
+	if len(rows) == 0 && len(midway) == 0 {
+		return end, false, nil, false, nil
 	}
 	now := planOf(rows)
 	cut := slices.ContainsFunc(now, PlanStep.open)
@@ -876,7 +896,19 @@ func (e *Engine) endOfList(ctx context.Context, r runRow) (end listEnd, notice b
 		stop = StoppedAgent
 	}
 	end.PlanEnd = EndOf(now, stop)
-	if r.Status == StatusFailed && !cut {
+	if len(rows) == 0 { // only what the model changed itself: the run ends as it came here
+		if end.Status = r.Status; end.Status == "" {
+			end.Status = StatusOK
+		}
+		if r.Stopped {
+			stop = StoppedByUser
+		}
+	}
+	end.Done, end.Total, end.Actions = end.Done+made, end.Total+made+lost, midway
+	if lost > 0 && end.Status == StatusOK {
+		end.Status = StatusPartial // the model told people of it, and nobody knows whether it was done
+	}
+	if len(rows) > 0 && r.Status == StatusFailed && !cut {
 		end.Status = StatusFailed // every step has ended, and the answer did not reach people
 	}
 	for i, s := range now {
@@ -1048,7 +1080,7 @@ func scnWords(scn Scenario, s PlanStep) string {
 
 // listParts are the changes of a run as calls in its answer in a talk.
 func (e *Engine) listParts(ctx context.Context, r runRow) ([]Part, error) {
-	rows, err := e.pool.Query(ctx, `SELECT id::text, function, coalesce(sent, action), coalesce(result, 'null'::jsonb) FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL ORDER BY idx`, r.ID)
+	rows, err := e.pool.Query(ctx, `SELECT id::text, function, coalesce(sent, action), coalesce(result, 'null'::jsonb) FROM drafts WHERE run_id = $1 AND called_at IS NOT NULL AND idx IS NOT NULL ORDER BY idx`, r.ID)
 	if err != nil {
 		return nil, err
 	}

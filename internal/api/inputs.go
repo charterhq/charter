@@ -151,8 +151,8 @@ func (s *Server) listTrials(w http.ResponseWriter, r *http.Request) {
 			if res.Problem != "" {
 				it.State, it.Reason, it.Detail = run.TrialFailed, "answer", res.Problem
 			}
-			if sc := p.Scenarios[t.Scenario]; sc != nil && len(sc.Spec.Actions) > 0 {
-				it.Acts, it.Actions = true, res.Actions
+			if sc := p.Scenarios[t.Scenario]; sc != nil && len(sc.Spec.Actions)+len(sc.Spec.Changes) > 0 {
+				it.Acts, it.Actions = true, append(res.Midway, res.Actions...)
 			}
 			if res.Outcome != nil {
 				it.Outcome = &run.Outcome{ID: *res.Outcome, Label: *res.Outcome}

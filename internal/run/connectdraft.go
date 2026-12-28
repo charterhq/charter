@@ -404,6 +404,9 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 				Actions []struct {
 					Function string `yaml:"function"`
 				} `yaml:"actions"`
+				Changes []struct {
+					Function string `yaml:"function"`
+				} `yaml:"changes"`
 			} `yaml:"spec"`
 		}
 		if f.Deleted || f.Path != draft.AgentFile && !strings.HasSuffix(f.Path, "/scenario.yml") || yaml.Unmarshal([]byte(f.Content), &doc) != nil {
@@ -411,6 +414,9 @@ func declaredIn(base, changes []PublishFile) map[string]map[string]bool {
 		}
 		for _, a := range doc.Spec.Actions {
 			add(a.Function, f.Path)
+		}
+		for _, c := range doc.Spec.Changes {
+			add(c.Function, f.Path)
 		}
 		for _, g := range doc.Spec.Gather {
 			add(g.Function, f.Path)

@@ -303,6 +303,8 @@ type ScenarioSpec struct {
 	Autonomy string          `json:"autonomy"`
 	// Actions are the changes of a run in their order.
 	Actions []Action `json:"actions,omitempty"`
+	// Changes are what the model may change itself while it works.
+	Changes []Change `json:"changes,omitempty"`
 	// Approval is how the question about the steps that wait for a person is asked.
 	Approval *Approval `json:"approval,omitempty"`
 	// Object sets what a scenario started over an object (trigger type object) sees and may change.
@@ -322,6 +324,12 @@ type ScenarioSpec struct {
 	// Outcomes narrow the results of the agent for the scenario: nil – all of them, empty – none
 	// declared.
 	Outcomes *[]string `json:"outcomes,omitempty"`
+}
+
+// Change is a function the model may change a system by while it works, at most Max times a run.
+type Change struct {
+	Function string `json:"function"`
+	Max      int    `json:"max"`
 }
 
 // Action is one change of the list of a scenario.

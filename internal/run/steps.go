@@ -428,7 +428,7 @@ func (e *Engine) countRun(ctx context.Context, r runRow, next State) {
 		return
 	}
 	e.metrics.RunFinished(status, time.Duration(seconds*float64(time.Second)))
-	if !r.Scn.listed() {
+	if !r.Scn.listed() && len(r.Scn.Loop) == 0 {
 		return
 	}
 	rows, err := e.pool.Query(ctx, `SELECT state, count(*) FROM drafts WHERE run_id = $1 AND state NOT IN ('planned', 'waiting') GROUP BY state`, r.ID)
@@ -880,6 +880,9 @@ func (e *Engine) clockOf(r runRow) time.Time {
 }
 
 func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, error) {
+	if r.Stopped { // while a change of the model was on its way: the change ended, nothing else begins
+		return stoppedList(r), nil
+	}
 	area, err := e.areaOf(ctx, r.Agent, objectID(r.Env))
 	if err != nil {
 		return outcome{}, err
@@ -997,6 +1000,14 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		if reads {
 			port = newReadPort(port, texts, left, scope, e.mask.JSON)
 		}
+		var made []loopRow
+		if len(r.Scn.Loop) > 0 && e.drv.Tools != nil {
+			p, rows, err := e.newChangePort(ctx, port, r, w)
+			if err != nil {
+				return outcome{}, err
+			}
+			port, made = p, rows
+		}
 		req.ToolPort = ownPort{ScopedTools: port, e: e, r: r}
 		// a new attempt knows what earlier ones read, without calling again
 		calls, err := e.readCalls(ctx, r.ID.String())
@@ -1004,6 +1015,11 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 			return outcome{}, err
 		}
 		req.Sources = readSources(calls)
+		if len(made) > 0 {
+			if err := e.staleReads(ctx, r.ID, calls, req.Sources); err != nil {
+				return outcome{}, err
+			}
+		}
 		// what the model read of the files by the tool of the core is not taken from what the package allows
 		req.ToolCallsSpent -= countReads(calls)
 		// every attempt and every entry: a call of an earlier one with an unknown outcome stops the run
@@ -1011,6 +1027,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		if out, stop, err := e.toolHistory(ctx, r, &req); err != nil || stop {
 			return out, err
 		}
+		req.AlreadyDone = append(req.AlreadyDone, loopHistory(made)...)
 	}
 	err = e.resetAnswer(ctx, r)
 	if err != nil {
@@ -1026,6 +1043,16 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	var nc *driver.ErrNotConfigured
 	if errors.As(err, &nc) {
 		return notConfigured(r.State, nc), nil
+	}
+	if errors.Is(err, errRunStopped) {
+		var said cancelData
+		if qerr := e.pool.QueryRow(ctx, `SELECT data FROM journal_events WHERE run_id = $1 AND kind = $2 ORDER BY id LIMIT 1`, r.ID, eventCancelled).Scan(&said); qerr != nil {
+			return outcome{}, qerr
+		}
+		r.StoppedBy, r.StoppedReason = said.By, said.Reason
+		out := stoppedList(r)
+		out.usage = &stepError{err: err, usage: res.Usage}
+		return out, nil
 	}
 	if o := e.over(r.Scn, err); o != nil {
 		return e.stopped(r, w, *o, err, res.Usage), nil
@@ -1591,7 +1618,7 @@ func (e *Engine) toolScope(r runRow, via driver.CallPath) driver.ToolScope {
 			s.Target, s.TargetSource = r.Env.Object.Key, r.Env.KeySource
 		}
 	} else {
-		s.Declared = declaredTools(r.Scn.Tools)
+		s.Declared = slices.DeleteFunc(declaredTools(r.Scn.Tools), func(t string) bool { return slices.Contains(r.Scn.loopFunctions(), t) })
 		if via == driver.ViaGather {
 			s.Declared = gatherFunctions(r.Scn)
 		}
@@ -1982,6 +2009,13 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *fa
 	}
 	if status == StatusBudgetExceeded {
 		text += "\n" + budgetWords
+	}
+	if len(r.Scn.Loop) > 0 { // without an answer nobody else says it
+		if asked, err := e.loopRows(ctx, r.ID); err != nil {
+			e.log.Warn("the changes of the model not read for the notice", "run_id", r.ID, "err", err)
+		} else if _, _, _, words := loopEnd(asked); words != "" {
+			text += "\nIt has already changed: " + escapeMentions(words)
+		}
 	}
 	if r.Stopped && r.UnknownCalls != "" {
 		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)

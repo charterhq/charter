@@ -29,7 +29,7 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 	if err := json.Unmarshal(stored, &st); err != nil {
 		return err
 	}
-	several, takes, gathers := "", "", ""
+	several, takes, gathers, midway := "", "", "", ""
 	for _, name := range sortedKeys(st.Scenarios) {
 		s := st.Scenarios[name]
 		if len(s.Gather) > 0 {
@@ -38,6 +38,19 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 				if why := gatherReads(reg.With(st.Systems), agent, s); why != "" {
 					return &run.PublishError{Code: "invalid", Msg: name + ": " + why}
 				}
+			}
+		}
+		if len(s.Loop) > 0 {
+			midway = name
+			all := len(s.Actions)
+			for _, c := range s.Loop {
+				all += c.Max
+				if ref, fn := integration.SplitTool(c.Function); reg != nil && !reg.With(st.Systems).BySystem(agent, "", ref, fn) {
+					return &run.PublishError{Code: "invalid", Msg: name + ": changes: " + c.Function + " does not go with a key of the owner: only such a function may change something while the model works"}
+				}
+			}
+			if most > 0 && all > most {
+				return &run.PublishError{Code: "invalid", Msg: fmt.Sprintf("%s may make %d changes, its actions and the max of changes together, a run makes at most %d in this installation", name, all, most)}
 			}
 		}
 		if most > 0 && len(s.Actions) > most {
@@ -64,7 +77,7 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 			}
 		}
 	}
-	if several == "" && takes == "" && gathers == "" {
+	if several == "" && takes == "" && gathers == "" && midway == "" {
 		return nil
 	}
 	knows, what := int64(migrations.ChangeSteps), " has several actions, and a core of an earlier release that cannot make them"
@@ -73,6 +86,9 @@ func CheckActions(ctx context.Context, conn *pgx.Conn, stored json.RawMessage, a
 	}
 	if gathers != "" {
 		several, knows, what = gathers, migrations.Gather, " has data gathered before the model, and a core of an earlier release that would ask the model without them"
+	}
+	if midway != "" {
+		several, knows, what = midway, migrations.ChangesMidway, " lets the model make changes while it works, and a core of an earlier release that cannot"
 	}
 	old, err := replica.Older(ctx, conn, knows)
 	if err != nil {

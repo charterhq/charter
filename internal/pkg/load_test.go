@@ -173,6 +173,21 @@ func TestProblems(t *testing.T) {
 			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n",
 				"  autonomy: act\n  action: tracker.add_comment\n  action_input: draft\n  approval: {required: true}\n  action_outcome: done\n")
 		}, "spec.actions: actions: [{id: add_comment, title: <what it does>, function: tracker.add_comment, input: draft, confirm: person, outcome: done}]"},
+		{"a change on advise", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: advise\n  changes: [{function: tracker.x, max: 1}]\n")
+		}, "spec.changes is only meaningful for autonomy act"},
+		{"a change without a limit", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  changes: [{function: tracker.x}]\n")
+		}, "max"},
+		{"a change twice", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  changes: [{function: tracker.x, max: 1}, {function: tracker.x, max: 2}]\n")
+		}, "changes: tracker.x is there twice"},
+		{"a change in the list too", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  changes: [{function: tracker.x, max: 1}]\n  actions: [{id: a, title: A, function: tracker.x, confirm: none}]\n")
+		}, "changes: tracker.x is in actions too"},
+		{"a change by a script", func(m fstest.MapFS) {
+			replace(m, "scenarios/classify/scenario.yml", "  autonomy: advise\n", "  autonomy: act\n  changes: [{function: script.x, max: 1}]\n")
+		}, "changes: script.x is a package script"},
 		{"a step twice", func(m fstest.MapFS) {
 			acts(m, "{id: a, title: A, function: tracker.x, input: queue, confirm: none}, {id: a, title: B, function: tracker.y, input: queue, confirm: none}")
 		}, "actions: a is there twice"},

@@ -68,7 +68,9 @@ type EvalResult struct {
 	// Unasked: nothing was found and the scenario ends then, with Outcome and without the model.
 	Unasked bool `json:"unasked,omitempty"`
 	// Actions are the changes a live run would go on to, in their order; a person may still say no to some.
-	Actions  []EvalAction `json:"actions,omitempty"`
+	Actions []EvalAction `json:"actions,omitempty"`
+	// Midway are the changes the model asked for while it worked, before Actions.
+	Midway   []EvalAction `json:"midway,omitempty"`
 	Attempts int          `json:"attempts"`
 	// Outcome is the result the model named in the last output, nil when none; a live run records it
 	// only when it ends ok and the result is one of the scenario's.
@@ -120,7 +122,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 	}
 	changes := scn.Changes()
 	tools := slices.DeleteFunc(declaredTools(scn.Tools), func(t string) bool {
-		return slices.ContainsFunc(changes, func(a ActionStep) bool { return a.Function == t })
+		return slices.ContainsFunc(changes, func(a ActionStep) bool { return a.Function == t }) || slices.Contains(scn.loopFunctions(), t)
 	})
 	ask := asked{starts: scn.Starts} // names are of a conversation, a case has none
 	req := driver.StepRequest{
@@ -138,6 +140,15 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if opts.OnScript != nil && len(scn.Functions) > 0 {
 			req.ToolPort = scriptPort{ScopedTools: req.ToolPort, functions: scn.Functions, on: opts.OnScript}
 		}
+	}
+	var midway *evalChanges
+	if t, ok := e.drv.Tools.(loopTools); ok && len(scn.Loop) > 0 {
+		if req.ToolPort == nil {
+			req.ToolPort = noTools{}
+		}
+		midway = &evalChanges{ScopedTools: req.ToolPort, tools: t, loop: scn.Loop, scope: driver.ToolScope{Agent: agent, Scenario: scn.Name, Declared: scn.loopFunctions(),
+			Via: driver.ViaAction, Version: version, TrialOwner: opts.TrialOwner, TrialObject: opts.TrialObject, Systems: opts.Systems}}
+		req.ToolPort, req.Tools = midway, append(slices.Clone(req.Tools), scn.loopFunctions()...)
 	}
 	if len(opts.Trial) > 0 && slices.Contains(scn.Tools, BuiltinTrial) && e.drv.Tools != nil {
 		if req.ToolPort == nil {
@@ -216,6 +227,9 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		called.attempt()
 		again()
 		reopen()
+		if midway != nil {
+			midway.attempt()
+		}
 		out, err := e.drv.Model.Run(ctx, req)
 		if e.over(scn, err) != nil {
 			res.Usage, res.Problem = addUsage(res.Usage, out.Usage), err.Error() // a live run ends here too
@@ -259,6 +273,9 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.Sources = readSources(read.rows())
 		req.TokensSpent = res.Usage.InputTokens + res.Usage.OutputTokens
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls-countReads(read.rows()), res.Usage.ModelCalls
+	}
+	if midway != nil {
+		res.Midway = midway.asked
 	}
 	if res.Problem == "" {
 		for _, a := range changes {

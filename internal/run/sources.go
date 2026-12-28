@@ -9,6 +9,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -82,6 +83,8 @@ type readRow struct {
 	driver.Kept
 	// ByRef: kept whole for a reference; the model got it in an envelope or cut with its number.
 	ByRef bool
+	// At is when the model read it.
+	At time.Time
 }
 
 // seen is the answer as the model got it.
@@ -192,7 +195,7 @@ func nullJSON(b json.RawMessage) any {
 // readCalls lists what the model read in the run, in order: the checks search the whole of an answer
 // kept for a reference, a new attempt gets it as the model saw it.
 func (e *Engine) readCalls(ctx context.Context, runID string) ([]readRow, error) {
-	rows, err := e.pool.Query(ctx, `SELECT tool, coalesce(args, '{}'), text, cut, coalesce(n, 0), coalesce(size, 0), shown, sha256
+	rows, err := e.pool.Query(ctx, `SELECT tool, coalesce(args, '{}'), text, cut, coalesce(n, 0), coalesce(size, 0), shown, sha256, at
 		FROM run_sources WHERE run_id = $1 ORDER BY seq`, runID)
 	if err != nil {
 		return nil, err
@@ -203,7 +206,7 @@ func (e *Engine) readCalls(ctx context.Context, runID string) ([]readRow, error)
 		r := readRow{Source: quote.Source{Kind: "call"}}
 		var args []byte
 		var shown *int
-		if err := rows.Scan(&r.Tool, &args, &r.Text, &r.Cut, &r.N, &r.Size, &shown, &r.SHA256); err != nil {
+		if err := rows.Scan(&r.Tool, &args, &r.Text, &r.Cut, &r.N, &r.Size, &shown, &r.SHA256, &r.At); err != nil {
 			return nil, err
 		}
 		if shown != nil {

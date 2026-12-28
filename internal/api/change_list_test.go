@@ -252,7 +252,7 @@ func TestStepsOnTheirOwn(t *testing.T) {
 	}
 	e.s.Journal = journal.New(e.pool, journal.Options{})
 	code, doc := rawCall(t, e.env, "GET", "/v1/journal/runs/"+id, "alice", nil)
-	if code != 200 || !strings.Contains(doc, `"changes":[{"id":"first","title":"first","function":"tracker.assign_issue","important":false,"state":"done"}`) {
+	if code != 200 || !strings.Contains(doc, `"changes":[{"id":"first","title":"first","function":"tracker.assign_issue","important":false,"state":"done","by":"list"}`) {
 		t.Errorf("the run in the journal: %d %s", code, doc)
 	}
 }

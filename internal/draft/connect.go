@@ -141,6 +141,12 @@ func addChange(text, schema, system string, c NewChange) (string, string, error)
 	spec, _ := values["spec"].(map[string]any)
 	steps, _ := spec["actions"].([]any)
 	function, ids := system+"."+c.Function, []string{}
+	midway, _ := spec["changes"].([]any)
+	for _, it := range midway {
+		if m, _ := it.(map[string]any); m["function"] == function {
+			return text, schema, nil // the model calls it while it works, its arguments are no part of the result
+		}
+	}
 	for i, it := range steps {
 		step, _ := it.(map[string]any)
 		id, _ := step["id"].(string)

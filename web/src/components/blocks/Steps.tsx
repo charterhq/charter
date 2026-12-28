@@ -49,6 +49,7 @@ export function StepsDone({ steps, all = steps, className }: { steps: StepEnd[];
           <Mark s={s} />
           <span className="min-w-0 [overflow-wrap:anywhere]">
             {s.title}
+            {s.by === "model" && s.target && ` · ${s.target}`}
             <span className={cn("text-small", failed(s) ? "text-foreground" : "text-faint")}>
               {" · "}
               {words(s, all, t)}

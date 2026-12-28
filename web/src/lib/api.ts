@@ -272,7 +272,7 @@ export type Wait = {
 export type WaitChange = { title: string; function_title: string; acts_as?: string; address: string; target?: string; target_from?: string; recipient?: string; recipient_title?: string };
 // A step of the plan: what became of it and why. detail is the id of the step the reason is about, or what refused it.
 export type StepState = "planned" | "waiting" | "done" | "refused" | "unknown" | "skipped" | "rejected" | "declined" | "not_run";
-export type StepEnd = { id: string; title: string; function: string; important: boolean; state: StepState | ""; reason?: string; detail?: string };
+export type StepEnd = { id: string; title: string; function: string; important: boolean; state: StepState | ""; reason?: string; detail?: string; by?: "list" | "model"; target?: string };
 export type ChangeStep = StepEnd & { args: Record<string, unknown> | null; shown?: Record<string, string>; later?: LaterValue[]; needs?: string[]; change?: WaitChange };
 // LaterValue is a value the arguments lack yet: mark stands in its place, step gives it.
 export type LaterValue = { mark: string; arg: string; whole?: boolean; step: string; field: string };
@@ -477,7 +477,8 @@ export const openAgentDraft = (agent: string) => api<AgentDraft>("POST", `/agent
 export const agentDraft = (object: string) => api<AgentDraft>("GET", `/objects/${object}/draft`);
 // DraftStep is a change of a draft: held is why it asks whatever is chosen.
 export type DraftStep = { id: string; title: string; function: string; asks: boolean; important: boolean; needs: string[]; by_hand: boolean; held?: "system" | "created" | "agreement" };
-export type DraftSteps = { scenarios: { name: string; steps: DraftStep[] }[]; closed: boolean };
+export type DraftMidway = { function: string; title: string; max: number; held?: "system" | "created" | "agreement" };
+export type DraftSteps = { scenarios: { name: string; steps: DraftStep[]; midway?: DraftMidway[] }[]; closed: boolean };
 export const draftSteps = (object: string) => api<DraftSteps>("GET", `/objects/${object}/draft/steps`);
 export const setDraftStep = (object: string, body: { scenario: string; step: string; asks?: boolean; important?: boolean }) => api<DraftSteps>("PATCH", `/objects/${object}/draft/steps`, body);
 export const draftFile = (object: string, path: string) => api<DraftFile>("GET", `/objects/${object}/draft/files?path=${encodeURIComponent(path)}`);

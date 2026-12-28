@@ -34,6 +34,16 @@ type DraftSteps struct {
 type DraftScenario struct {
 	Name  string      `json:"name"`
 	Steps []DraftStep `json:"steps"`
+	// Midway are the changes the model makes itself while it works, without a place in the list.
+	Midway []DraftMidway `json:"midway,omitempty"`
+}
+
+// DraftMidway is such a change. Held is why it is not made: nobody is asked in the middle of the work.
+type DraftMidway struct {
+	Function string `json:"function"`
+	Title    string `json:"title"`
+	Max      int    `json:"max"`
+	Held     string `json:"held,omitempty"`
 }
 
 // DraftStep is a change of a draft.
@@ -149,10 +159,24 @@ func (e *Engine) DraftSteps(ctx context.Context, objectID string) (DraftSteps, e
 			continue
 		}
 		steps := draft.Steps(f.Content)
-		if len(steps) == 0 {
+		midway := draft.MidwayChanges(f.Content)
+		if len(steps)+len(midway) == 0 {
 			continue
 		}
-		s := DraftScenario{Name: name}
+		s := DraftScenario{Name: name, Steps: []DraftStep{}}
+		for _, c := range midway {
+			m := DraftMidway{Function: c.Function, Title: c.Function, Max: c.Max}
+			if m.Held, err = held(draft.Step{Function: c.Function}); err != nil {
+				return out, err
+			}
+			ref, fn, _ := strings.Cut(c.Function, ".")
+			if open, err := e.Systems(ctx); err != nil {
+				return out, err
+			} else if i := slices.IndexFunc(open, func(y *integration.System) bool { return y.Name == ref }); i >= 0 && open[i].Functions[fn].Title != "" {
+				m.Title = open[i].Functions[fn].Title
+			}
+			s.Midway = append(s.Midway, m)
+		}
 		for _, st := range steps {
 			d := DraftStep{ID: st.ID, Title: st.Title, Function: st.Function, Asks: st.Ask, Important: st.Important, Needs: append([]string{}, st.After...)}
 			if d.Title == "" {

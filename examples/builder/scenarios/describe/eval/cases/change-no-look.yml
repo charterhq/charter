@@ -1,0 +1,13 @@
+# Nothing is decided after the change: it is a step as before.
+id: change-no-look
+catalog_file: catalog-ops.md
+input:
+  object:
+    id: o1
+    title: Services that are down
+    stage: request
+    rev: 20
+    state: {"work": "When monitoring says a worker leaks memory, the agent decides by the words of the alert whether a restart is what it needs, restarts it and tells the people on duty. Today whoever is on duty does it by hand at night", "trigger": "An alert of monitoring about one service, three a week", "data": "The text of the alert", "result": "The restart is made, and people know why", "audience": "The people on duty", "limits": {"self": "restarts the service of the alert", "approval": "nothing, the owner lets it act by itself", "never": "touches no other service than the one of the alert"}, "quality": "Two weeks in shadow", "failure": "Whoever is on duty does it by hand as today", "cases": [{"id": "c1", "came": "billing: memory grows for six hours, 92% used", "actual": "it was restarted", "answer": "restart: a leak"}], "inputs": [{"id": "i1", "what": "the alert: service, since when, text", "origin": "Monitoring", "how": "event – a webhook of monitoring", "launch": "event"}], "decision": "Whether the alert tells of a leak a restart helps with – it is written in free words. Whether the service came up is watched by monitoring, not by the agent", "outcomes": [{"id": "o1", "what": "a leak: the service is restarted", "kind": "result", "value": "restart", "cases": "c1"}, {"id": "o2", "what": "not a leak: nothing is done", "kind": "result", "value": "leave", "cases": ""}, {"id": "o3", "what": "the alert does not say enough: people look", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Only the alert", "actions": [{"id": "a1", "what": "restart the service of the alert", "approval": "self", "risk_class": "reversible", "rollback": "it starts again by itself", "risk": "half a minute without the service", "tool": "ops.restart"}], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "two minutes"}, "assumptions": "Assumed: a repeated alert about the same outage does nothing", "tools": [{"id": "t1", "tool": "ops", "functions": ["restart"], "why": "restarts the service"}]}
+    missing: []
+checks:
+  - "The scenario.yml put in state_ops has ops.restart as a step of actions with confirm: none, and has no spec.changes"

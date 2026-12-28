@@ -166,6 +166,8 @@ type Scenario struct {
 	// Actions are the changes of a run in their order; Changes reads them, also of a version stored before there
 	// was a list. The single fields beside it are written for a core of an earlier release (SetActions).
 	Actions []ActionStep `json:"actions,omitempty"`
+	// Loop is what the model may change itself while it works; its functions are among Tools too.
+	Loop []LoopChange `json:"loop,omitempty"`
 	// Question is how the question about the changes is asked; nil – by the defaults of the core.
 	Question *Approval `json:"question,omitempty"`
 	// ActionInput is the output field with the action arguments; empty means the whole output.
@@ -201,6 +203,12 @@ type Scenario struct {
 	// results are not declared. ActionOutcome is the result a successful action sets.
 	Outcomes      []Outcome `json:"outcomes,omitempty"`
 	ActionOutcome string    `json:"action_outcome,omitempty"`
+}
+
+// LoopChange is a function the model may change a system by while it works, at most Max times a run.
+type LoopChange struct {
+	Function string `json:"function"`
+	Max      int    `json:"max"`
 }
 
 // Checks are the checks of the result of a scenario: a template in the dialect of the answer whose

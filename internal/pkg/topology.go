@@ -106,7 +106,7 @@ type RailOutcome struct {
 // RailTool is a tool the model may call: a function, a pattern of functions or a built-in.
 type RailTool struct {
 	Name string `json:"name"`
-	Kind string `json:"kind"` // function, pattern, builtin
+	Kind string `json:"kind"` // function, change, pattern, builtin
 }
 
 // Topology is the topology of the stored package p of version and digest.
@@ -177,6 +177,8 @@ func rail(s run.Scenario) []RailStep {
 				kind = "builtin"
 			case strings.Contains(t, "*"):
 				kind = "pattern"
+			case slices.ContainsFunc(s.Loop, func(c run.LoopChange) bool { return c.Function == t }):
+				kind = "change"
 			}
 			tools = append(tools, RailTool{Name: t, Kind: kind})
 		}

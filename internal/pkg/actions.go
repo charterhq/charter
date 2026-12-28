@@ -2,6 +2,7 @@ package pkg
 
 import (
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"maps"
 	"path"
@@ -11,6 +12,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/charterhq/charter/internal/draft"
+	"github.com/charterhq/charter/internal/gather"
 	"github.com/charterhq/charter/internal/render"
 	"github.com/charterhq/charter/internal/run"
 )
@@ -26,11 +28,14 @@ const (
 func checkActions(file string, s *Scenario, agentTools map[string][]string, ps *Problems) {
 	sp := s.Spec
 	switch {
-	case sp.Autonomy == "act" && len(sp.Actions) == 0:
-		ps.add(file, "autonomy act needs spec.actions: the changes a run makes, in their order")
+	case sp.Autonomy == "act" && len(sp.Actions)+len(sp.Changes) == 0:
+		ps.add(file, "autonomy act needs spec.actions, the changes a run makes in their order, or spec.changes, those the model makes while it works")
 	case sp.Autonomy != "act" && len(sp.Actions) > 0:
 		ps.add(file, "spec.actions is only meaningful for autonomy act")
+	case sp.Autonomy != "act" && len(sp.Changes) > 0:
+		ps.add(file, "spec.changes is only meaningful for autonomy act")
 	}
+	checkChanges(file, sp, agentTools, ps)
 	if sp.Approval != nil && sp.Autonomy != "act" {
 		ps.add(file, "approval is only meaningful for autonomy act")
 	}
@@ -41,15 +46,8 @@ func checkActions(file string, s *Scenario, agentTools map[string][]string, ps *
 		if slices.Contains(before, a.ID) {
 			ps.add(file, "actions: %s is there twice", a.ID)
 		}
-		ref, fn, _ := strings.Cut(a.Function, ".")
-		if ref == ScriptRef {
-			ps.add(file, "action %s: %s is a package script: it only reads, it is no action", a.ID, a.Function)
-		} else if agentTools != nil {
-			if fns, ok := agentTools[ref]; !ok {
-				ps.add(file, "action %s: tool %q is not declared in agent.yml spec.tools", a.ID, ref)
-			} else if len(fns) > 0 && !slices.Contains(fns, fn) {
-				ps.add(file, "action %s: function %q of tool %q is not allowed in agent.yml", a.ID, fn, ref)
-			}
+		if why := notAChange(a.Function, agentTools); why != "" {
+			ps.add(file, "action %s: %s", a.ID, why)
 		}
 		switch {
 		case a.Input == "" && len(sp.Actions) > 1:
@@ -79,6 +77,43 @@ func checkActions(file string, s *Scenario, agentTools map[string][]string, ps *
 	}
 	if sp.Approval != nil && sp.Approval.DistinctApprover && !asks {
 		ps.add(file, "approval.distinct_approver needs a step with confirm: person")
+	}
+}
+
+// notAChange says why a function cannot change anything for the agent, "" – it can.
+func notAChange(function string, agentTools map[string][]string) string {
+	ref, fn, _ := strings.Cut(function, ".")
+	if ref == ScriptRef {
+		return function + " is a package script: it only reads, it is no action"
+	}
+	if agentTools == nil {
+		return ""
+	}
+	if fns, ok := agentTools[ref]; !ok {
+		return fmt.Sprintf("tool %q is not declared in agent.yml spec.tools", ref)
+	} else if len(fns) > 0 && !slices.Contains(fns, fn) {
+		return fmt.Sprintf("function %q of tool %q is not allowed in agent.yml", fn, ref)
+	}
+	return ""
+}
+
+// checkChanges checks what the model may change itself. A function is in one list only: else a run could make the same
+// change twice, once by the word of the model and once by its answer.
+func checkChanges(file string, sp ScenarioSpec, agentTools map[string][]string, ps *Problems) {
+	var before []string
+	for _, c := range sp.Changes {
+		switch {
+		case slices.Contains(before, c.Function):
+			ps.add(file, "changes: %s is there twice", c.Function)
+		case slices.ContainsFunc(sp.Actions, func(a Action) bool { return a.Function == c.Function }):
+			ps.add(file, "changes: %s is in actions too: either the model calls it while it works or the list makes it after", c.Function)
+		case slices.ContainsFunc(sp.Gather, func(g gather.Source) bool { return g.Function == c.Function }):
+			ps.add(file, "changes: %s is in gather, which only reads", c.Function)
+		}
+		if why := notAChange(c.Function, agentTools); why != "" {
+			ps.add(file, "changes: %s", why)
+		}
+		before = append(before, c.Function)
 	}
 }
 
@@ -114,6 +149,13 @@ func loadActionTexts(file string, s *Scenario, read func(name, what string) (str
 
 // compileActions puts the list into the stored scenario.
 func compileActions(rs *run.Scenario, sp ScenarioSpec, question *run.Approval) {
+	for _, c := range sp.Changes {
+		rs.Loop = append(rs.Loop, run.LoopChange{Function: c.Function, Max: c.Max})
+		// among the tools whatever asks about rights sees them, and a core of an earlier release refuses the call
+		if !slices.Contains(rs.Tools, c.Function) {
+			rs.Tools = append(rs.Tools, c.Function)
+		}
+	}
 	var steps []run.ActionStep
 	for _, a := range sp.Actions {
 		// what a step takes from another it cannot go without

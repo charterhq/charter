@@ -201,3 +201,54 @@ func answerWords(res json.RawMessage) string {
 	}
 	return string(res)
 }
+
+// LoopChanges are the functions of a scope a model may change a system by while it works: those the owner lets go without
+// asking, for what the event of the run is about. A note says of any other why it is not offered. A trial has no event and
+// makes nothing: it is offered all of them. The server is not asked.
+func (g *Guard) LoopChanges(ctx context.Context, s driver.ToolScope, trial bool) (driver.ToolList, error) {
+	var out driver.ToolList
+	if nc := g.NotConfigured(); nc != nil {
+		return out, nc
+	}
+	snap := g.snapshotOf(s)
+	for _, tool := range s.Declared {
+		ref, fn := integration.SplitTool(tool)
+		note := func(why string) { out.Unavailable = append(out.Unavailable, driver.ToolNote{Tool: tool, Reason: why}) }
+		if !snap.BySystem(keyOf(ctx, s), s.TrialObject, ref, fn) {
+			note("it does not go with a key of the owner of the agent")
+			continue
+		}
+		sys, c, reason, text := g.systemProblem(ctx, snap, s, ref, fn)
+		if reason != "" {
+			g.event(ctx, s, EventDenied, map[string]any{"function": tool, "server": ref, "via": string(s.Via), "reason": reason})
+			note(text)
+			continue
+		}
+		a := c.Functions[fn]
+		f, _ := sys.For(fn, &a)
+		switch {
+		case trial:
+		case a.Mode != integration.ModeAuto || !sys.AutoAllowed(fn), f.Recipient != nil && a.Recipient == nil:
+			note("the owner of the agent wants to see every such change first: it is not made here")
+			continue
+		case f.Recipient == nil && (s.Target == "" || s.TargetSource == "" || !slices.Contains(a.Origins, s.TargetSource)):
+			note("nothing says what this run may change without asking: it is not made here")
+			continue
+		}
+		defs, err := g.schemas(ctx, snap, c)
+		if err != nil {
+			g.cfg.Log.Warn("functions of a connection not read", "system", ref, "err", err)
+		}
+		d, ok := defs[fn]
+		if !ok {
+			note(NoteServerUnavailable)
+			continue
+		}
+		d.ReadOnlyHint = false
+		d.InputSchema = f.OpenSchema(d.InputSchema)
+		d = g.def(ctx, tool, d)
+		d.ReadOnlyHint = false
+		out.Defs = append(out.Defs, d)
+	}
+	return out, nil
+}

@@ -196,6 +196,11 @@ func origins(scenarios map[string]Scenario, connections map[string]Connection, s
 					fns = append(fns, fn)
 				}
 			}
+			for _, tool := range scenarios[s].loopFunctions() {
+				if ref, fn, _ := strings.Cut(tool, "."); ref == system && fn != "" {
+					fns = append(fns, fn)
+				}
+			}
 			if len(fns) == 0 {
 				continue
 			}

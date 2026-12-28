@@ -133,6 +133,9 @@ type Change struct {
 	State  string `json:"state"`
 	Reason string `json:"reason,omitempty"`
 	Detail string `json:"detail,omitempty"`
+	// By is who decided on it: the list of the scenario, or the model while it worked; Target is what it changed then.
+	By     string `json:"by"`
+	Target string `json:"target,omitempty"`
 }
 
 // Detail is a run with its steps and the events of its journal.
@@ -202,10 +205,11 @@ func (j *Reader) detail(ctx context.Context, scope access.Scope, id string, sinc
 		}
 
 		changes, err := tx.Query(ctx, `
-			SELECT d.step, coalesce((SELECT a ->> 'title' FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), d.step),
-			       d.function, coalesce(d.important, false), coalesce(d.state, ''), coalesce(d.reason, ''), CASE WHEN $2 AND d.state = 'refused' THEN '' ELSE coalesce(d.detail, '') END
+			SELECT d.step, coalesce((SELECT a ->> 'title' FROM jsonb_array_elements(v.package -> 'scenarios' -> r.scenario -> 'actions') a WHERE a ->> 'id' = d.step), CASE WHEN d.step LIKE '~%' THEN coalesce(nullif(d.bound ->> 'function_title', ''), d.function) END, d.step),
+			       d.function, coalesce(d.important, false), coalesce(d.state, ''), coalesce(d.reason, ''), CASE WHEN $2 AND d.state = 'refused' THEN '' ELSE coalesce(d.detail, '') END,
+			       CASE WHEN d.step LIKE '~%' THEN 'model' ELSE 'list' END, CASE WHEN d.step LIKE '~%' THEN coalesce(d.bound ->> 'target', '') ELSE '' END
 			FROM drafts d JOIN runs r ON r.id = d.run_id JOIN agent_versions v ON v.id = r.agent_version_id
-			WHERE d.run_id = $1::uuid AND d.step IS NOT NULL ORDER BY d.idx`, id, r.ContentClosed)
+			WHERE d.run_id = $1::uuid AND d.step IS NOT NULL ORDER BY d.idx NULLS FIRST, length(d.step), d.step`, id, r.ContentClosed)
 		if err != nil {
 			return err
 		}

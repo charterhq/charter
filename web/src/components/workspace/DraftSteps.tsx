@@ -1,3 +1,4 @@
+import { RefreshCw } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { stateOf, SystemDialog, systemActionsOf } from "../agents/Systems";
 import { Checkbox } from "../arc/checkbox/checkbox";
@@ -74,6 +75,20 @@ export function DraftSteps({ d, only, className }: { d: Draft; only?: string[]; 
       {scenarios.map((sc) => (
         <div key={sc.name} className="border-t">
           {data!.scenarios.length > 1 && <p className="px-4 pt-2.5 text-caption text-faint">{sc.name}</p>}
+          {/* before the steps: the model makes these while it works, the list goes after it */}
+          {!!sc.midway?.length && (
+            <ul className={cn("divide-y", !!sc.steps.length && "border-b")}>
+              {sc.midway.map((m) => (
+                <li key={m.function} className="flex gap-3 px-4 py-2.5">
+                  <RefreshCw size={14} aria-hidden className="mt-[3px] w-4 shrink-0 text-faint" />
+                  <span className="min-w-0">
+                    <span className="block text-ui font-medium [overflow-wrap:anywhere]">{m.title}</span>
+                    <span className="block text-small text-faint">{m.held ? u.midwayHeld : u.midway(m.max)}</span>
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
           <ol className="divide-y">
             {sc.steps.map((s, i) => {
               const always = s.held === "system" || s.held === "created";

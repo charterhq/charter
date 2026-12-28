@@ -88,6 +88,32 @@ func Steps(content string) []Step {
 	return out
 }
 
+// Midway is a change the model of a scenario may make itself while it works.
+type Midway struct {
+	Function string
+	Max      int
+}
+
+// MidwayChanges are those of a scenario.yml; none of one that does not read.
+func MidwayChanges(content string) []Midway {
+	values, _, err := decode(content)
+	if err != nil {
+		return nil
+	}
+	spec, _ := values["spec"].(map[string]any)
+	list, _ := spec["changes"].([]any)
+	var out []Midway
+	for _, it := range list {
+		m, _ := it.(map[string]any)
+		fn, _ := m["function"].(string)
+		most, _ := m["max"].(int)
+		if fn != "" {
+			out = append(out, Midway{Function: fn, Max: most})
+		}
+	}
+	return out
+}
+
 // StepChoice is what a person says of a step; nil – nothing.
 type StepChoice struct {
 	Ask       *bool
