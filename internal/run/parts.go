@@ -56,6 +56,9 @@ func unsaved(problem string) Part {
 	return Part{Type: "data", ID: unsavedPart, Name: unsavedPart, Data: b}
 }
 
+// failurePart says why an answer that did not come did not: with StatusBudgetExceeded the person can ask for less.
+const failurePart = "failure"
+
 // partLimit caps the input and the output of a tool call in a part; the run trace keeps them whole.
 const partLimit = 64 << 10
 
@@ -250,15 +253,22 @@ func (e *Engine) resetAnswer(ctx context.Context, r runRow) error {
 // stopped after
 // one people stopped, failed after one that broke. It is part of the transaction that ends the run.
 func closeAnswer(ctx context.Context, tx pgx.Tx, to stream, runID uuid.UUID, status string) error {
-	end := "failed"
+	end, why := "failed", []Part{}
 	switch status {
+	case StatusBudgetExceeded:
+		b, _ := json.Marshal(map[string]string{"status": status})
+		why = append(why, Part{Type: "data", ID: failurePart, Name: failurePart, Data: b})
 	case StatusOK:
 		end = "done"
 	case StatusCancelled:
 		end = "stopped"
 	}
-	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET status = $2
-		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, end))
+	parts, err := json.Marshal(why)
+	if err != nil {
+		return err
+	}
+	m, err := scanMessage(tx.QueryRow(ctx, `UPDATE conversation_messages SET status = $2, parts = parts || $3::jsonb
+		WHERE run_id = $1 AND role = 'agent' AND status = 'running' RETURNING `+messageColumns, runID, end, parts))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}

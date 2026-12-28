@@ -359,3 +359,12 @@ func TestRunSourcesMaxBytes(t *testing.T) {
 		}
 	}
 }
+
+func TestRunTokens(t *testing.T) {
+	for v, want := range map[string]int{"": 0, "1000": 1000, " 250000 ": 250000, "999": -1, "many": -1} {
+		t.Setenv("CHARTER_RUN_TOKENS_MAX", v)
+		if n, err := RunTokens(); (err != nil) != (want < 0) || err == nil && n != want {
+			t.Errorf("%q: %d %v", v, n, err)
+		}
+	}
+}

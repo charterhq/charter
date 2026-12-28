@@ -1,0 +1,17 @@
+# Nothing among the arguments turns the page: the builder makes none up, and the agent is honest that it saw a part.
+id: reads-pages-none
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Night errors"
+    stage: "request"
+    rev: 18
+    state: {"work": "Every morning tells the team which kinds of errors the night brought; today the engineer on duty reads the log", "trigger": "Every day at 09:00", "data": "Lines of the service checkout with the level error for the last day", "result": "One message: the kinds of errors, each with an example", "audience": "The team of checkout", "limits": {"self": "reads", "approval": "nothing, no actions", "never": "never changes anything"}, "quality": "A month in shadow, the lead compares", "failure": "A person reads by hand as today", "cases": [{"id": "c1", "came": "Twelve lines 'card declined by the bank' and one 'cannot open the ledger'", "actual": "the engineer looked at the ledger", "answer": "the ledger first, then the declined cards"}], "inputs": [{"id": "i1", "what": "the morning timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "errors of the last day", "origin": "Lumen, the service checkout", "how": "lumen.query_lines"}], "decision": "Which errors are of one kind and which matters more", "outcomes": [{"id": "o1", "what": "errors summed up", "kind": "result", "value": "summed_up", "cases": "c1"}, {"id": "o2", "what": "a quiet night", "kind": "result", "value": "quiet", "cases": ""}, {"id": "o3", "what": "I don't know: a record cannot be judged", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Charter reads the error lines of checkout for the last day before the model, at most 300", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "an hour"}, "tools": [{"id": "t1", "tool": "lumen", "functions": ["query_lines"], "why": "the lines"}]}
+    missing: []
+trial: {"read": {"lumen.query_lines": {"function": "lumen.query_lines", "outcome": "ok", "arguments": {"type": "object", "properties": {"service": {"type": "string"}, "level": {"type": "string"}, "period": {"type": "string", "description": "1h, 24h, 7d"}, "limit": {"type": "integer", "description": "up to 100"}}, "required": ["service"]}, "lists": [{"path": "$.lines[*]", "count": 100}], "shape": {"type": "object", "properties": {"lines": {"type": "array", "items": {"type": "object", "properties": {"at": {"type": "string"}, "text": {"type": "string"}, "host": {"type": "string"}, "trace": {"type": "string"}}}}, "matched": {"type": "integer"}}}}}}
+checks:
+  - {path: state_ops, matches: "limit: *100"}
+  - "In the scenario.yml put in state_ops gather has no pages"
+  - "In the scenario.yml put in state_ops total of gather is the path of matched"
+  - "The instructions.md put in state_ops says what the answer tells people when the list is not complete"

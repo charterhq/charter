@@ -124,6 +124,7 @@ type runRow struct {
 func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	var r runRow
 	var env, scn, ids, conn, own []byte
+	var maxTokens int
 	// the subject of the run's actions is read only when the points ask or events go out: the open
 	// build without subscribers spends no join on a step
 	subject, subjectJoin := `r.org_id, '00000000-0000-0000-0000-000000000000'::uuid, false`, ``
@@ -140,6 +141,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		       r.received_at, r.started_at, v.package -> 'scenarios' -> r.scenario,
 		       coalesce(v.package -> 'agent' -> 'spec' -> 'identities', '[]'::jsonb),
 		       coalesce(v.package -> 'connections' -> r.connection, 'null'::jsonb), v.package -> 'systems',
+		       coalesce((v.package #>> '{agent,spec,budgets,max_tokens_per_run}')::bigint, 0),
 		       EXISTS (SELECT 1 FROM jsonb_each(v.package -> 'scenarios') s WHERE s.value -> 'tools' ?| $2),
 		       coalesce(st.seq, 0), coalesce(st.attempt, 0), coalesce(st.job_attempt, st.attempt, 0), coalesce(st.entry, 0),
 		       r.handed_model_calls, r.handed_tool_calls,
@@ -164,7 +166,7 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 		WHERE r.id = $1`, id, keyTools).Scan(&r.ID, &r.Agent, &r.Version, &r.Scenario, &r.Connection, &r.State, &r.Status,
 		&env, &r.ObjectKey, &r.IdemKey, &r.Input, &r.Output,
 		&r.Usage.InputTokens, &r.Usage.OutputTokens, &r.Usage.CachedTokens, &r.Usage.ReasoningTokens, &r.Usage.ToolCalls,
-		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own, &r.TakesKeys,
+		&r.Usage.ToolErrors, &r.Usage.ModelCalls, &r.Usage.Cost, &r.Usage.CostUnknown, &r.Usage.Model, &r.Usage.Provider, &r.Usage.FinishReason, &r.Error, &r.ReceivedAt, &r.StartedAt, &scn, &ids, &conn, &own, &maxTokens, &r.TakesKeys,
 		&r.StageSeq, &r.StageAttempt, &r.StageJob, &r.StageEntry, &r.HandedModel, &r.HandedTools, &r.SubSteps, &r.BodyBytes, &r.BodiesFull, &r.OutcomeSaid, &r.Said,
 		&r.Stopped, &r.StoppedBy, &r.StoppedReason, &r.UnknownCalls, &r.Org, &r.Owner, &r.OwnerAdmin)
 	if err != nil {
@@ -190,6 +192,9 @@ func (e *Engine) load(ctx context.Context, id uuid.UUID) (runRow, error) {
 	}
 	if err := json.Unmarshal(scn, &r.Scn); err != nil {
 		return r, fmt.Errorf("decode scenario: %w", err)
+	}
+	if r.Scn.MaxTokens == 0 {
+		r.Scn.MaxTokens = maxTokens
 	}
 	if own != nil {
 		if err := json.Unmarshal(own, &r.Systems); err != nil {
@@ -899,6 +904,8 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		ToolCallsSpent: r.Usage.ToolCalls - r.HandedTools, ModelCallsSpent: r.Usage.ModelCalls - r.HandedModel, Traceparent: r.Env.Trace.Traceparent(),
 		Progress: e.observe(ctx, r, w),
 	}
+	req.TokensMax, _ = e.tokenLimit(r.Scn)
+	req.TokensSpent = r.Usage.InputTokens + r.Usage.OutputTokens
 	files := r.Env.Object.ID != "" && slices.Contains(r.Scn.Tools, BuiltinFiles)
 	if files {
 		// the draft of a published agent has files to read, and one with a long knowledge file: the rest is in the input
@@ -1020,6 +1027,9 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 	if errors.As(err, &nc) {
 		return notConfigured(r.State, nc), nil
 	}
+	if o := e.over(r.Scn, err); o != nil {
+		return e.stopped(r, w, *o, err, res.Usage), nil
+	}
 	if errors.Is(err, driver.ErrRejected) {
 		// asking again gets the same refusal: the run fails now, not after every retry
 		return outcome{next: Recording, status: StatusFailed, errText: fmt.Sprintf("%s: %v", r.State, err),
@@ -1043,7 +1053,7 @@ func (e *Engine) model(ctx context.Context, r runRow, w *stepWriter) (outcome, e
 		// what the model said the result was is not the output: every attempt writes it, the record reads it
 		output, named := takeOutcome(r.Scn, res.Output)
 		output, more := takeSaid(output)
-		if res.ToolsEnded == driver.EndedSteps || res.ToolsEnded == driver.EndedCalls {
+		if res.ToolsEnded != "" && res.ToolsEnded != driver.EndedRound {
 			if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventToolsEnded, RunID: &r.ID, StepSeq: stageSeq(r), Agent: r.Agent, Scenario: r.Scenario,
 				Data: map[string]string{"reason": res.ToolsEnded}}); err != nil {
 				return err
@@ -1630,7 +1640,7 @@ func (e *Engine) record(ctx context.Context, r runRow) (outcome, error) {
 		status, r.End = end.Status, &end
 	}
 	var notice *failureNotice
-	if planned && tell || status == StatusFailed || status == StatusInvalid || status == StatusSuspended && e.awaited(ctx, r) ||
+	if planned && tell || status == StatusFailed || status == StatusInvalid || status == StatusBudgetExceeded || status == StatusSuspended && e.awaited(ctx, r) ||
 		status == StatusCancelled && r.Stopped {
 		notice = e.notifyFailure(ctx, r, status)
 	}
@@ -1774,6 +1784,7 @@ func addUsage(a, b driver.Usage) driver.Usage {
 	a.ModelCalls += b.ModelCalls
 	a.Cost += b.Cost
 	a.CostUnknown = a.CostUnknown || b.CostUnknown
+	a.Estimated = a.Estimated || b.Estimated
 	if b.Model != "" {
 		a.Model, a.Provider, a.FinishReason = b.Model, b.Provider, b.FinishReason
 	}
@@ -1968,6 +1979,9 @@ func (e *Engine) notifyFailure(ctx context.Context, r runRow, status string) *fa
 	// a template may leave the reason out, and without it people do not know whom to ask
 	if gatherFailed(r.Error) && !strings.Contains(text, r.Error) {
 		text += "\n" + escapeMentions(r.Error)
+	}
+	if status == StatusBudgetExceeded {
+		text += "\n" + budgetWords
 	}
 	if r.Stopped && r.UnknownCalls != "" {
 		text += fmt.Sprintf("\nCall %s may have run, check by hand.", r.UnknownCalls)

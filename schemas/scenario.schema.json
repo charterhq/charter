@@ -170,6 +170,7 @@
                 "required": ["path"],
                 "properties": {
                   "path": {"type": "string", "minLength": 1, "description": "where the list is in the answer, with [*] at the end: $.issues[*]"},
+                  "key": {"type": "string", "minLength": 1, "description": "what tells one record from another, from the record: $.id. A record that comes on two pages is taken once"},
                   "fields": {
                     "type": "object",
                     "minProperties": 1,
@@ -189,6 +190,36 @@
                 }
               },
               "total": {"type": "string", "minLength": 1, "description": "where the answer says how many there are in all"},
+              "pages": {
+                "type": "object",
+                "additionalProperties": false,
+                "minProperties": 1,
+                "maxProperties": 1,
+                "description": "how the next page is asked for; without it one page is read. Charter reads on until max, the end of the list or 20 calls of a run",
+                "properties": {
+                  "offset": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["arg"],
+                    "description": "the argument is how many records to pass over",
+                    "properties": {"arg": {"type": "string", "minLength": 1}}
+                  },
+                  "number": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["arg"],
+                    "description": "the argument is the number of the page, from 1 or from its value in args",
+                    "properties": {"arg": {"type": "string", "minLength": 1}}
+                  },
+                  "next": {
+                    "type": "object",
+                    "additionalProperties": false,
+                    "required": ["arg", "from"],
+                    "description": "the argument is what the last answer gives at from; nothing there – it was the last page",
+                    "properties": {"arg": {"type": "string", "minLength": 1}, "from": {"type": "string", "minLength": 1}}
+                  }
+                }
+              },
               "max": {"type": "integer", "minimum": 1, "maximum": 1000, "description": "the most records the model gets"},
               "empty": {
                 "type": "object",

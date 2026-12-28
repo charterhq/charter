@@ -36,6 +36,11 @@ export function eventText(e: JournalEvent, t: ReturnType<typeof useT>): string {
       .map((s) => t.journal.event.gathered(s.id, s.count, s.total, s.why ?? "", (s.absent ?? []).join(", ")))
       .join("; ");
   if (e.kind === "run.tools_ended") return t.journal.event.toolsEnded[String(e.data.reason)] ?? t.journal.event.toolsEnded.steps;
+  if (e.kind === "run.budget") {
+    const n = (k: string) => tokens(Number(e.data[k] ?? 0)) || "0";
+    return t.journal.event.budget(n("limit"), n("spent"), n("needed"), String(e.data.at ?? ""), e.data.by === "installation");
+  }
+  if (e.kind === "usage.estimated") return t.journal.event.estimated;
   if (e.kind === "run.handed_over" && e.data.reason === "orphan") return t.journal.event.orphan;
   if (e.kind === "run.handed_over") return e.data.reason === "lost" ? t.journal.event.takenOver : t.journal.event.handedOver;
   if (e.kind === "run.warning" && e.data.reason === "bodies_limit") return t.journal.event.bodiesLimit;

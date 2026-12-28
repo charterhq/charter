@@ -90,6 +90,8 @@ type Config struct {
 	ID string
 	// MaxChanges is how many changes a run makes at most (DefaultMaxChanges).
 	MaxChanges int
+	// MaxTokens is how many tokens a run of any agent may take, 0 – as many as its package says.
+	MaxTokens int
 }
 
 // DefaultMaxChanges is how many changes a run makes at most, MaxChangesLimit the most an installation may set
@@ -148,6 +150,7 @@ type Engine struct {
 	mask       *secret.Set
 	sourcesMax int
 	windows    map[string]int
+	maxTokens  int
 	pkgs       Packages
 	publicURL  string
 	trials     Trials
@@ -231,7 +234,7 @@ func New(pool *pgxpool.Pool, drv driver.Set, cfg Config) (*Engine, error) {
 	e := &Engine{points: cfg.Points, pool: pool, drv: drv, log: cfg.Logger, now: time.Now, tel: cfg.Telemetry,
 		lookback: cfg.ScheduleLookback, loc: cfg.ScheduleLocation, retentionDays: cfg.RetentionDays, retainBudget: cfg.RetentionBudget,
 		metrics: cfg.Metrics, rescueAfter: cfg.RescueAfter, mask: cfg.Masker, pkgs: cfg.Packages, publicURL: cfg.PublicURL, catalog: cfg.Catalog, bodyRetentionDays: cfg.BodyRetentionDays, maxChanges: cfg.MaxChanges,
-		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, windows: cfg.ModelWindows, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
+		maxBody: cfg.MaxBody, maxRunBodies: int64(cfg.MaxRunBodies), bodiesOff: cfg.BodiesOff, windows: cfg.ModelWindows, maxTokens: cfg.MaxTokens, sourcesMax: cfg.SourcesMaxBytes, begun: newBegun()}
 	if e.sourcesMax <= 0 {
 		e.sourcesMax = DefaultSourcesMaxBytes
 	}
@@ -1304,7 +1307,7 @@ func stageStatus(from, to State, status, errText string) string {
 	switch {
 	case from == Recording && to == Done:
 		return stepOK
-	case status == StatusFailed || status == StatusInvalid:
+	case status == StatusFailed || status == StatusInvalid || status == StatusBudgetExceeded:
 		return stepFailed
 	case from == Validating && to == Modeling && errText != "":
 		return stepFailed

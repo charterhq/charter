@@ -4,8 +4,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"time"
-	"unicode"
 	"unicode/utf8"
+
+	"github.com/charterhq/charter/internal/tokens"
 )
 
 // How much of a conversation the model reads, in tokens: all of it while it fits. The window of a model is told by the
@@ -37,28 +38,8 @@ func (e *Engine) windowOf(class string) (int, bool) {
 	return w, ok
 }
 
-// tokensOf estimates the tokens of a text. The core knows no tokenizer of a model: the estimate is close for words and up to a tenth low for
-// logs, so whoever fills a window by it leaves a margin.
-func tokensOf(s string) int {
-	hundredths := 0
-	for _, r := range s {
-		hundredths += runeCost(r)
-	}
-	return (hundredths + 99) / 100
-}
-
-func runeCost(r rune) int {
-	switch {
-	case r >= 0x2E80: // CJK and what comes after it: about a token each
-		return 100
-	case r >= utf8.RuneSelf:
-		return 30
-	case r == ' ' || unicode.IsLetter(r):
-		return 25
-	default: // digits and signs are cut finely: logs, code, tables
-		return 50
-	}
-}
+// tokensOf estimates the tokens of a text.
+func tokensOf(s string) int { return tokens.Of(s) }
 
 // Earlier says what of the conversation is not in the history of the input.
 type Earlier struct {
@@ -163,27 +144,27 @@ func (p *pastTurns) take() []Turn {
 }
 
 // excerpt keeps the beginning and the end of a text within a number of tokens and says how much is left out.
-func excerpt(s string, tokens int) string {
-	if tokensOf(s) <= tokens {
+func excerpt(s string, room int) string {
+	if tokensOf(s) <= room {
 		return s
 	}
 	total := utf8.RuneCountInString(s)
-	if tokens < leastExcerpt {
+	if room < leastExcerpt {
 		return fmt.Sprintf("[Charter: a message of %d characters is left out here for its length]", total)
 	}
-	half := (tokens - turnTokens) * 100 / 2 // the note has its price too
+	half := (room - turnTokens) * 100 / 2 // the note has its price too
 	head, tail := 0, len(s)
 	kept := 0
 	for left := half; head < len(s); kept++ {
 		r, n := utf8.DecodeRuneInString(s[head:])
-		if left -= runeCost(r); left < 0 {
+		if left -= tokens.Rune(r); left < 0 {
 			break
 		}
 		head += n
 	}
 	for left := half; tail > head; kept++ {
 		r, n := utf8.DecodeLastRuneInString(s[:tail])
-		if left -= runeCost(r); left < 0 {
+		if left -= tokens.Rune(r); left < 0 {
 			break
 		}
 		tail -= n

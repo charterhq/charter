@@ -16,7 +16,9 @@ const (
 	eventStepDropped     = "step.dropped"       // steps not written after a failed write: {"count": N}
 	eventStepsTruncated  = "steps.truncated"    // steps over the limit of a run: {"count": N, "cost": C}
 	eventUsageReconciled = "usage.reconciled"   // usage the driver reported beyond the recorded calls
-	eventToolsEnded      = "run.tools_ended"    // the model answered with no tools left: {"reason": "steps" | "calls"}
+	eventToolsEnded      = "run.tools_ended"    // the model answered with no tools left: {"reason": "steps" | "calls" | "tokens"}
+	eventBudget          = "run.budget"         // the run is over its token limit: overBudget
+	eventEstimated       = "usage.estimated"    // the provider told no usage of a call: its tokens are counted by the texts
 	eventFailureNotice   = "run.failure_notice" // the notice of a run without an answer: failureNotice
 )
 

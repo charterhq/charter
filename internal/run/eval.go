@@ -128,6 +128,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		Instructions: "", Input: input, OutputSchema: ask.schema(outcomeSchema(scn)),
 		Tools: tools, MaxSteps: scn.MaxSteps, MaxToolCalls: scn.MaxToolCalls,
 	}
+	req.TokensMax, _ = e.tokenLimit(scn)
 	// what the model reads in the case: an evaluation has no run to keep it in
 	read := &memSink{left: e.sourcesMax}
 	if len(tools) > 0 && e.drv.Tools != nil {
@@ -216,6 +217,10 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		again()
 		reopen()
 		out, err := e.drv.Model.Run(ctx, req)
+		if e.over(scn, err) != nil {
+			res.Usage, res.Problem = addUsage(res.Usage, out.Usage), err.Error() // a live run ends here too
+			return res, nil
+		}
 		if err != nil {
 			return res, err
 		}
@@ -252,6 +257,7 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		req.Feedback = feedback(res.Problem, res.Output)
 		req.Rejected = out.Output
 		req.Sources = readSources(read.rows())
+		req.TokensSpent = res.Usage.InputTokens + res.Usage.OutputTokens
 		req.ToolCallsSpent, req.ModelCallsSpent = res.Usage.ToolCalls-countReads(read.rows()), res.Usage.ModelCalls
 	}
 	if res.Problem == "" {

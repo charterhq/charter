@@ -128,7 +128,7 @@ func TestGatherFails(t *testing.T) {
 		"no key":      {[]error{&driver.GatherError{Kind: driver.GatherDenied, Text: "Store refuses the key"}}, "", run.StatusFailed, 1, "gather lines: denied: Store refuses the key"},
 		"spent":       {[]error{&driver.GatherError{Kind: driver.GatherSpent, Text: "too many calls"}}, "", run.StatusFailed, 1, "gather lines: spent"},
 		"wrong place": {nil, `{"rows":[]}`, run.StatusFailed, 1, "gather lines: bad_answer: store.lines: there is no list at $.lines[*]"},
-		"too much":    {nil, `{"lines":[{"id":"` + strings.Repeat("x", 1900) + `"}` + strings.Repeat(`,{"id":"`+strings.Repeat("x", 1900)+`"}`, 199) + `]}`, run.StatusFailed, 1, "gather: bad_answer: "},
+		"too much":    {nil, `{"lines":[{"id":"` + strings.Repeat("x", 1900) + `"}` + strings.Repeat(`,{"id":"`+strings.Repeat("x", 1900)+`"}`, 599) + `]}`, run.StatusFailed, 1, "gather: bad_answer: "},
 	} {
 		t.Run(name, func(t *testing.T) {
 			pool := newDB(t)
@@ -230,5 +230,48 @@ func TestGatherInEvaluation(t *testing.T) {
 	given := map[string]gather.Given{"lines": {Items: []any{map[string]any{"id": 9}}}}
 	if res := try("", run.EvalOptions{Gathered: given}); !strings.Contains(string(res.Input), `"id":9`) || len(tools.CallList()) != live || model.CallCount() != 2 {
 		t.Errorf("a case: %+v, input %s", res, res.Input)
+	}
+}
+
+// A long list comes to the model as one, each page is a call of its own in the journal, and a failure on a later page
+// leaves no half of a list.
+func TestGatherPages(t *testing.T) {
+	paged := func(s *run.Scenario) {
+		s.Gather[0].Pages, s.Gather[0].Items.Key = &gather.Pages{Offset: &gather.PageArg{Arg: "from"}}, "$.id"
+	}
+	pool := newDB(t)
+	applyAgent(t, pool, gatherer(paged))
+	model := &stub.Model{Outputs: []string{`{"verdict":"noise"}`}}
+	eng, tools, _, _ := startEngine(t, pool, model)
+	const first, second = `store.lines {"level":"error"}`, `store.lines {"from":2,"level":"error"}`
+	tools.Answers = map[string]string{first: `{"found":3,"lines":[{"id":1},{"id":2}]}`, second: `{"found":3,"lines":[{"id":3}]}`}
+	id, _, err := eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d1", "fp1"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := waitDone(t, pool, id); s != run.StatusOK {
+		t.Fatalf("%s: %s", s, runError(t, pool, id))
+	}
+	var in struct {
+		Gathered map[string]gather.Result `json:"gathered"`
+	}
+	if err := json.Unmarshal(model.InputAt(0), &in); err != nil || in.Gathered["lines"].Count != 3 || len(in.Gathered["lines"].Items) != 3 || !in.Gathered["lines"].Complete {
+		t.Errorf("the model got %s", model.InputAt(0))
+	}
+	if strings.Join(tools.Args, " ") != `{"level":"error"} {"from":2,"level":"error"}` {
+		t.Errorf("asked %v", tools.Args)
+	}
+	if n := count(t, pool, `SELECT count(*) FROM run_steps c JOIN run_steps s ON s.run_id = c.run_id AND s.seq = c.parent_seq
+		WHERE c.run_id = $1 AND s.kind = 'gather' AND c.kind = 'tool_call' AND c.status = 'ok'`, id); n != 2 {
+		t.Errorf("%d calls in the journal", n)
+	}
+
+	tools.Answers[second] = `{"found":3,"rows":[]}`
+	id, _, err = eng.Accept(tenant.Background(), "alert-triage", "triage", replied("d2", "fp2"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s := waitDone(t, pool, id); s != run.StatusFailed || model.Calls != 1 || !strings.Contains(runError(t, pool, id), "there is no list") {
+		t.Errorf("a broken page: %s, %d calls of the model, %s", s, model.Calls, runError(t, pool, id))
 	}
 }

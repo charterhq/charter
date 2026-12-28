@@ -42,6 +42,7 @@ One job does both, in batches, at the start of the core and every 6 hours. It sk
 | `CHARTER_METRICS_LISTEN` | none | the address of the numbers for [monitoring](/monitoring/), for example `:9090` |
 | `CHARTER_WORKERS` | `20` | how many steps of runs one core does at once, `1` to `500`: [Steps at once](#steps-at-once) |
 | `CHARTER_RUN_CHANGES_MAX` | `50` | how many changes one run makes at most when its scenario holds several, `1` to `500` |
+| `CHARTER_RUN_TOKENS_MAX` | none | how many tokens one run of any agent takes at most, from `1000`. The lesser of this and the [limit of the agent](/tools/#the-token-limit) holds |
 | `CHARTER_SCHEDULE_TZ` | UTC | the time zone of schedules without `CRON_TZ` |
 | `CHARTER_BUILDER` | none | `<agent>/<connection>`: the agent that writes agents |
 

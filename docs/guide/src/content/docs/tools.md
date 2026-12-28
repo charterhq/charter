@@ -37,7 +37,19 @@ Take the first for services every agent may read. Take the second when the agent
 3. The core adds the key and sends the request. The model never gets the key.
 4. The answer goes back to the agent, and refusals and failures go to the journal as `tool.*`.
 
-A run has a limit of model calls, `budgets.max_steps`, and may have one of tool calls, `budgets.max_tool_calls`. When either is reached, the core tells the model that it can call nothing more and asks for an answer from what it has, with a word on what was not read. The journal of the run then has the event `run.tools_ended`.
+A run has a limit of model calls, `budgets.max_steps`, one of [tokens](#the-token-limit), and may have one of tool calls, `budgets.max_tool_calls`. When one is reached, the core tells the model that it can call nothing more and asks for an answer from what it has, with a word on what was not read. The journal of the run then has the event `run.tools_ended`.
+
+### The token limit
+
+`budgets.max_tokens_per_run` counts all a run takes: the input of every call of the model, cached or not, its output and its repeated attempts. In a conversation each answer is a run of its own. The installation may set a lower limit for every agent with [`CHARTER_RUN_TOKENS_MAX`](/settings/).
+
+Everything a model has read is sent again with each next call. So the core looks ahead before every call:
+
+- a reading is offered while there is room for it and for the answer after it;
+- with less than that, the model is asked for the answer at once;
+- when even the answer does not fit, the run ends as `budget_exceeded`. Nothing is changed in any system, the place the run answers in is told why, and the event `run.budget` says whose limit it was, how much was spent and what was read last.
+
+The size of the next call is an estimate, so a run may go over by the output of one call and a few percent. An agent that stops this way mostly reads too much: put the condition into the request, or let the core [read before the model](/gather/). Raise the limit when the work needs it.
 
 <span id="package-scripts"></span>
 

@@ -166,6 +166,11 @@ func (e *Engine) reconcile(ctx context.Context, tx pgx.Tx, r runRow, w *stepWrit
 			return err
 		}
 	}
+	if total.Estimated {
+		if err := e.writeEvent(ctx, tx, journalEvent{Kind: eventEstimated, RunID: &r.ID, StepSeq: &stage, Agent: r.Agent, Scenario: r.Scenario}); err != nil {
+			return err
+		}
+	}
 	if d != (usageDiff{}) {
 		if err := e.emitReconciled(ctx, tx, r, stage, d); err != nil {
 			return err

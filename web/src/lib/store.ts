@@ -1176,15 +1176,17 @@ function apply(e: ObjectEvent) {
           run: { id: d.run_id, phase: d.state, status: d.status, error: d.error },
         }));
       if (d.state === "done" && d.status && d.status !== "ok" && d.status !== "cancelled" && d.status !== "partial" && d.conversation) {
+        // over the limit the person can do something about: ask for less
+        const text = d.status === "budget_exceeded" ? t().chat.overLimit : t().chat.noAnswer;
         addMessage({
           seq: 0,
           conversation: d.conversation,
           role: "agent",
           author: "",
-          text: t().chat.noAnswer,
+          text,
           // what went wrong is written for whoever makes the agent, not for the one who asked: it is behind a button
           parts: [
-            { type: "text", text: t().chat.noAnswer },
+            { type: "text", text },
             { type: "data", name: "failure", data: { status: d.status, error: d.error } },
           ],
           fields: [],

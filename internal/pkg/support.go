@@ -63,7 +63,7 @@ var Fields = []FieldSupport{
 	{"Agent", "spec.budgets.timeout", Unenforced, "a step is limited by the core step timeout, not by the run budget"},
 	{"Agent", "spec.budgets.max_steps", Executed, "model turns per run"},
 	{"Agent", "spec.budgets.max_tool_calls", Executed, "tool calls per run"},
-	{"Agent", "spec.budgets.max_tokens_per_run", Unenforced, "tokens are logged, a run is not stopped by them"},
+	{"Agent", "spec.budgets.max_tokens_per_run", Executed, "tokens of a run, of input and output: near the limit the model answers from what it has, past it the run stops"},
 	{"Agent", "spec.budgets.max_cost_per_run", Unsupported, "cost is logged, a run is not stopped by it"},
 	{"Agent", "spec.budgets.max_runs_per_day", Unenforced, "not counted"},
 	{"Agent", "spec.budgets.concurrency", Unenforced, "not limited"},
@@ -184,7 +184,6 @@ func checkSupport(p *Package, ps, ws *Problems) {
 	unsupported(file, "Agent", "spec.budgets.max_cost_per_run", a.Budgets.MaxCostPerRun > 0)
 	unenforced(file, "Agent", "spec.data_classes", len(a.DataClasses) > 0)
 	unenforced(file, "Agent", "spec.budgets.timeout", a.Budgets.Timeout != "")
-	unenforced(file, "Agent", "spec.budgets.max_tokens_per_run", a.Budgets.MaxTokensPerRun > 0)
 	unenforced(file, "Agent", "spec.budgets.max_runs_per_day", a.Budgets.MaxRunsPerDay > 0)
 	unenforced(file, "Agent", "spec.budgets.concurrency", a.Budgets.Concurrency > 0)
 	for _, ref := range a.Scenarios {

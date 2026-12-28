@@ -63,7 +63,7 @@ spec:
   data_classes: [<data_class, default internal>]
   tools:                     # only if the design has tools; otherwise tools: []
     - {ref: <tool>, functions: [<function>, ...]}
-  budgets: {timeout: 120s, max_steps: <2 without tools, also with gather; 6 with tools>, max_tokens_per_run: 40000, max_runs_per_day: <load.runs_per_day ×3, at least 50>, concurrency: 5}
+  budgets: {timeout: 120s, max_steps: <2 without tools, also with gather; 6 with tools>, max_tokens_per_run: <see "The token limit">, max_runs_per_day: <load.runs_per_day ×3, at least 50>, concurrency: 5}
   memory: <none or thread; default none; never object, see below>
   outcomes:                  # one per outcome of the design: the journal tells by them what a run came to
     - {id: <value of the outcome>, label: <what it is, up to 80 characters>, polarity: <positive – the work is done; neutral – rightly nothing to do or a person decides; negative – of kind "unknown": could not>}
@@ -74,6 +74,17 @@ spec:
   fallback: <failure: what people do when the agent is wrong or silent>
   review_every_days: 90
 ```
+
+### The token limit
+
+A run that goes over `max_tokens_per_run` stops without an answer, so the number comes from the work and is never the same for every agent. Add up, for the scenario that takes the most:
+
+- 20000 for the instructions, the thinking and the answer;
+- 400 for each record of `max`, of all sources of `gather`; 150 when `fields` are only short values, 800 when a record brings a long text;
+- 150000 when the model reads by tools: all it has read is sent again with each next step;
+- 40000 when people talk with it.
+
+Round up to ten thousand. Say in `reply` what the number is for only when the person asked about cost.
 
 `memory: object` in the design: write `memory: none` and no `spec.object`. A package made here keeps no object between runs, and one that names it does not load. Say in `reply` that the agent remembers nothing between runs.
 
@@ -154,9 +165,11 @@ spec:
       args: {<argument>: <constant>}
       items:
         path: "<path of the list, ends with [*]>"
+        key: "<path inside one record of what tells it from another>"   # with pages
         fields: {<name>: {path: "<path inside one record, from $>"}}
       total: "<path of the number of all that match>"   # only if the answer has it
-      max: <1 to 1000>
+      pages: <how the next page is asked for, see below>   # only when max is more than one page brings
+      max: <1 to 1000, of all sources together>
       empty: {outcome: <outcome>}
 ```
 
@@ -165,6 +178,7 @@ First look, then write. `charter.trial` with `read: {function, args}` calls the 
 - `args` hold every condition of the brief the function can take. Charter does not calculate them: a period is there only as words the system knows itself ("the last hour"). What the function cannot take stays a rule in `instructions.md`.
 - `fields` – only what the decision and the answer need, by the paths of `shape`, a value of the condition among them when people see it.
 - `max` – the limit of `collects`; none there – 200, and say it in `reply`.
+- `pages` – one call gives a page, not the list. When `max` is more than that, look in `arguments` for what turns the page and write the one that is there: `{offset: {arg: <a>}}` – how many records to pass over; `{number: {arg: <a>}}` – the number of the page, with `<a>: 0` in `args` when they are counted from zero; `{next: {arg: <a>, from: "<path in the answer>"}}` – a mark the answer gives for the next call. The argument for the size of a page gets in `args` the most the function takes: a run makes 20 calls at most. Nothing there turns pages – no `pages`, and `max` is what one call brings.
 - `empty` – when the design has an outcome for "there was nothing" and nobody waits for an answer: the run ends with it and no model. Never with a trigger `message`.
 - The function is also in `functions` of its tool in `agent.yml`.
 - `instructions.md` names `gathered.<id>.items` as what to work on, and says what the answer tells people when `complete` is false.

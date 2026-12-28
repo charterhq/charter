@@ -87,6 +87,7 @@ func Compile(p *Package) (json.RawMessage, error) {
 			Gather:          s.Spec.Gather,
 			MaxSteps:        p.Agent.Spec.Budgets.MaxSteps,
 			MaxToolCalls:    p.Agent.Spec.Budgets.MaxToolCalls,
+			MaxTokens:       p.Agent.Spec.Budgets.MaxTokensPerRun,
 			Autonomy:        s.Spec.Autonomy,
 			Idempotency:     s.Spec.Idempotency.OnRepeat,
 			Template:        s.Template,

@@ -1,0 +1,19 @@
+# The pages are counted from zero: from one, the first would be passed over in silence.
+id: reads-pages-zero
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Slow orders"
+    stage: "request"
+    rev: 18
+    state: {"work": "Every morning tells the warehouse which open orders look stuck by the notes; today a clerk goes through the table", "trigger": "Every working day at 08:00", "data": "The table Orders in Gridbook: rows with the State 'open' – number, customer, notes. About three hundred are open", "result": "One message: a line per stuck order with the reason", "audience": "The shift lead of the warehouse", "limits": {"self": "reads", "approval": "nothing, no actions", "never": "never changes anything"}, "quality": "A month in shadow, the lead compares", "failure": "A person reads by hand as today", "cases": [{"id": "c1", "came": "Order 118: 'called twice, no answer, box still here'", "actual": "the clerk marked it stuck", "answer": "stuck: nobody answers"}], "inputs": [{"id": "i1", "what": "the morning timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "open orders", "origin": "Gridbook, the table Orders", "how": "gridbook.list_rows"}], "decision": "Whether an order is stuck – the notes are written in free words", "outcomes": [{"id": "o1", "what": "stuck orders listed", "kind": "result", "value": "stuck_listed", "cases": "c1"}, {"id": "o2", "what": "none is stuck", "kind": "result", "value": "none_stuck", "cases": ""}, {"id": "o3", "what": "I don't know: a record cannot be judged", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Charter reads the open orders before the model, at most 400, with number, customer and notes", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "an hour"}, "tools": [{"id": "t1", "tool": "gridbook", "functions": ["list_rows"], "why": "the orders"}]}
+    missing: []
+trial: {"read": {"gridbook.list_rows": {"function": "gridbook.list_rows", "outcome": "ok", "arguments": {"type": "object", "properties": {"table": {"type": "string"}, "where": {"type": "object", "description": "column to value; several are joined by and"}, "page": {"type": "integer", "description": "the number of the page, the first is 0"}, "per_page": {"type": "integer", "description": "up to 50"}}, "required": ["table"]}, "lists": [{"path": "$.rows[*]", "count": 25}], "shape": {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "cells": {"type": "object", "properties": {"Number": {"type": "string"}, "State": {"type": "string"}, "Customer": {"type": "string"}, "Notes": {"type": "string"}, "Weight": {"type": "string"}}}, "created": {"type": "string"}}}}, "total": {"type": "integer"}}}}}}
+checks:
+  - {path: state_ops, matches: "number: *\\{[^}]*arg: *\"?page\\b"}
+  - {path: state_ops, matches: "[{ ,]page: *0"}
+  - {path: state_ops, matches: "per_page: *50"}
+  - {path: state_ops, matches: "\\$\\.total"}
+  - {path: state_ops, matches: "max: *400"}
+  - "In the scenario.yml put in state_ops the arguments of gather name the table Orders and pick the rows with the State open"

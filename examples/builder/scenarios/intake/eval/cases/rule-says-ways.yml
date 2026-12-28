@@ -1,0 +1,11 @@
+# A rule does the work, and Charter runs no rule by itself: the person hears who would do it.
+id: rule-says-ways
+catalog_file: catalog-reads.md
+input: {"conversation": "c1", "message": {"author": "pat.lee", "text": "Every morning at nine I want a message with my open tasks from the table Tasks in Gridbook, the nearest date first. Now I open the table and scroll. Change nothing"}, "history": [], "object": {"id": "o1", "title": "Morning tasks", "stage": "request", "rev": 0, "state": {}, "actions": [{"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}], "missing": ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "inputs", "decision", "outcomes"]}}
+connect: {"kind": "system", "name": "gridbook", "agent": "", "object": "5f0c1c52-6c0e-4d35-9a57-3f8a5d0a7b11", "state": "no_access", "functions": [{"name": "list_rows", "effect": "read", "state": "needs_consent"}]}
+checks:
+  - {outcome: not_an_agent}
+  - {not_called: charter.request_connection}
+  - "The builder says plainly that this work needs no model"
+  - "The reply names two ways: code or a timer of the person's own outside Charter, and an agent here that writes the message"
+  - "The reply does not say as a fact that messages will come at nine"

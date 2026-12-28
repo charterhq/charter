@@ -59,9 +59,9 @@ func (e *Engine) gather(ctx context.Context, r runRow, w *stepWriter, input json
 	}
 	defer cancel()
 	scope := e.toolScope(r, driver.ViaGather)
-	got, told := map[string]gather.Result{}, []gathered{}
+	got, told, left := map[string]gather.Result{}, []gathered{}, gather.MaxPages-len(r.Scn.Gather)
 	for _, s := range r.Scn.Gather {
-		res, err := e.gatherOne(gctx, g, scope, w, s)
+		res, err := e.gatherOne(gctx, g, scope, w, s, &left)
 		var ge *driver.GatherError
 		var nc *driver.ErrNotConfigured
 		switch {
@@ -100,24 +100,37 @@ func (e *Engine) gather(ctx context.Context, r runRow, w *stepWriter, input json
 	return full, &outcome{next: Modeling, apply: tell}, nil
 }
 
-// gatherOne reads one source and writes its step.
-func (e *Engine) gatherOne(ctx context.Context, g driver.Gatherer, scope driver.ToolScope, w *stepWriter, s gather.Source) (gather.Result, error) {
-	args := s.ArgsJSON()
-	step, call := "gather-"+s.ID, "gather-"+s.ID+"-1"
-	w.start(ctx, kindGather, step, s.ID, time.Time{}, string(args))
-	w.startUnder(ctx, step, kindToolCall, call, s.Function, time.Time{}, string(args))
-	answer, err := g.Gather(ctx, scope, s.Function, args)
-	if err != nil {
-		w.end(ctx, kindToolCall, call, s.Function, stepFailed, err.Error(), time.Time{}, "")
+// gatherOne reads one source, page after page, and writes its step with a call for each. left is how many calls the run
+// may still make past the first of each source.
+func (e *Engine) gatherOne(ctx context.Context, g driver.Gatherer, scope driver.ToolScope, w *stepWriter, s gather.Source, left *int) (gather.Result, error) {
+	step, reading := "gather-"+s.ID, s.Read()
+	w.start(ctx, kindGather, step, s.ID, time.Time{}, string(reading.Args()))
+	fail := func(err error) (gather.Result, error) {
 		w.end(ctx, kindGather, step, s.ID, stepFailed, err.Error(), time.Time{}, "")
 		return gather.Result{}, err
 	}
-	w.end(ctx, kindToolCall, call, s.Function, stepOK, "", time.Time{}, string(answer))
-	res, err := s.Take(answer)
+	bad := func(err error) (gather.Result, error) {
+		return fail(&driver.GatherError{Kind: driver.GatherBadAnswer, Text: s.Function + ": " + err.Error()})
+	}
+	for n, more := 1, true; more && (n == 1 || *left > 0); n++ {
+		if n > 1 {
+			*left--
+		}
+		args, call := reading.Args(), fmt.Sprintf("%s-%d", step, n)
+		w.startUnder(ctx, step, kindToolCall, call, s.Function, time.Time{}, string(args))
+		answer, err := g.Gather(ctx, scope, s.Function, args)
+		if err != nil {
+			w.end(ctx, kindToolCall, call, s.Function, stepFailed, err.Error(), time.Time{}, "")
+			return fail(err) // half a list would look like a whole one
+		}
+		w.end(ctx, kindToolCall, call, s.Function, stepOK, "", time.Time{}, string(answer))
+		if more, err = reading.Page(answer); err != nil {
+			return bad(err)
+		}
+	}
+	res, err := reading.Result()
 	if err != nil {
-		err = &driver.GatherError{Kind: driver.GatherBadAnswer, Text: s.Function + ": " + err.Error()}
-		w.end(ctx, kindGather, step, s.ID, stepFailed, err.Error(), time.Time{}, "")
-		return res, err
+		return bad(err)
 	}
 	out, _ := json.Marshal(res)
 	w.end(ctx, kindGather, step, s.ID, stepOK, "", time.Time{}, string(out))
@@ -130,7 +143,7 @@ func (e *Engine) evalGathered(ctx context.Context, scn Scenario, input json.RawM
 	if len(scn.Gather) == 0 {
 		return input, "", "", nil
 	}
-	got := map[string]gather.Result{}
+	got, left := map[string]gather.Result{}, gather.MaxPages-len(scn.Gather)
 	for _, s := range scn.Gather {
 		var res gather.Result
 		var err error
@@ -139,7 +152,7 @@ func (e *Engine) evalGathered(ctx context.Context, scn Scenario, input json.RawM
 		} else if g, ok := e.drv.Tools.(driver.Gatherer); !ok {
 			err = errors.New("the case does not say what was gathered")
 		} else {
-			res, err = e.gatherOne(ctx, g, scope, nil, s)
+			res, err = e.gatherOne(ctx, g, scope, nil, s, &left)
 		}
 		if err != nil {
 			return nil, "", "gather " + s.ID + ": " + err.Error(), nil

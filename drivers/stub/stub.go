@@ -58,6 +58,8 @@ type Model struct {
 	// (or fails with its entry of Errors). A call the port reports as unknown, not connected or not
 	// configured stops the step with that error, as a model driver does.
 	ToolCalls [][]ToolCall
+	// Limits and SpentTokens are TokensMax and TokensSpent of every call.
+	Limits, SpentTokens []int
 	// ToolResults are what the tools answered, per call: the result or "error: <text>".
 	ToolResults [][]string
 	// Lists are the tool lists the steps got, per call with a tools port; Done are their AlreadyDone.
@@ -132,6 +134,7 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	m.Instructions = append(m.Instructions, req.Instructions)
 	m.Schemas = append(m.Schemas, req.OutputSchema)
 	m.Spent = append(m.Spent, req.ToolCallsSpent)
+	m.Limits, m.SpentTokens = append(m.Limits, req.TokensMax), append(m.SpentTokens, req.TokensSpent)
 	m.Rejected = append(m.Rejected, req.Rejected)
 	m.Read = append(m.Read, req.Sources)
 	m.SpentSteps = append(m.SpentSteps, req.ModelCallsSpent)

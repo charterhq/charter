@@ -340,8 +340,11 @@ export const en = {
         scriptClamped: (fn: string, limit: string) => `${fn}: its ${limit} limit is above the ceiling of the installation, the ceiling applies`,
       },
       gathered: (id: string, n: number, total: number | undefined, why: string, absent: string) =>
-        `Read before the model, ${id}: ${total === undefined ? n : `${n} of ${total}`}${why === "limit" ? ", the agent takes no more" : why === "page" ? ", one page was read" : why === "unknown_total" ? ", the system does not say how many there are" : ""}${absent ? `. No record has: ${absent}` : ""}`,
-      toolsEnded: { steps: "The model was told that it has no more tool calls: the limit of steps", calls: "The model was told that it has no more tool calls: the limit of calls" } as Record<string, string>,
+        `Read before the model, ${id}: ${total === undefined ? n : `${n} of ${total}`}${why === "limit" ? ", the agent takes no more" : why === "page" ? ", the system has more" : why === "unknown_total" ? ", the system does not say how many there are" : ""}${absent ? `. No record has: ${absent}` : ""}`,
+      toolsEnded: { steps: "The model was told that it has no more tool calls: the limit of steps", calls: "The model was told that it has no more tool calls: the limit of calls", tokens: "The model was told that it has no more tool calls: the limit of tokens" } as Record<string, string>,
+      budget: (limit: string, spent: string, needed: string, at: string, installation: boolean) =>
+        `The token limit of a run, set by the ${installation ? "installation" : "agent"}: ${limit}. ${spent} are spent, the next call of the model takes about ${needed}${at ? `. Last read: ${at}` : ""}`,
+      estimated: "The provider did not report the usage: the tokens are counted by the texts",
       handedOver: "Charter was being updated: the step went to another core and goes on there",
       orphan: "Charter lost its database for a while: the step began again",
       takenOver: "A core of Charter stopped answering: another one took its step and began it again",
@@ -1988,6 +1991,7 @@ export const en = {
     thinking: "Thinking…",
     thinkingFor: (s: number) => `${s}s`,
     noAnswer: "The answer did not come. Try again or say it another way.",
+    overLimit: "The answer did not fit the limit of the agent. Write again, better ask for less at once: every answer is counted anew.",
     waitingForPerson: "Waiting for a person",
     thoughts: "Thoughts",
     offline: "No connection to the core, reconnecting",

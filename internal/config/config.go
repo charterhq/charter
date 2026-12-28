@@ -116,6 +116,20 @@ func RunChanges(def, most int) (int, error) {
 	return n, nil
 }
 
+// RunTokens reads CHARTER_RUN_TOKENS_MAX: how many tokens a run of any agent may take, whatever its package says. Unset
+// means 0: the package alone decides.
+func RunTokens() (int, error) {
+	v := strings.TrimSpace(Env("CHARTER_RUN_TOKENS_MAX"))
+	if v == "" {
+		return 0, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1000 {
+		return 0, fmt.Errorf("CHARTER_RUN_TOKENS_MAX must be a number from 1000, got %q", v)
+	}
+	return n, nil
+}
+
 // Drain reads how a core stops: CHARTER_DRAIN_TIMEOUT is how long it waits for the work it has begun before another
 // core takes it (the limit of a step when unset, 0 – not at all), CHARTER_DRAIN_NOTICE the least time from the signal
 // to the end of HTTP, for a proxy to see that the core is leaving (0 when unset).

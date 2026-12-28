@@ -21,13 +21,13 @@ func checkGather(file string, s *Scenario, agentTools map[string][]string, ps *P
 		ps.add(file, "input_schema has a field %q: Charter puts what it gathered there", gather.Field)
 	}
 	talk := slices.ContainsFunc(sp.Triggers, func(t Trigger) bool { return t.Type == "message" })
-	seen, outcome := map[string]bool{}, ""
+	seen, outcome, most := map[string]bool{}, "", 0
 	for _, g := range sp.Gather {
 		at := "gather." + g.ID
 		if seen[g.ID] {
 			ps.add(file, "%s: the id is taken", at)
 		}
-		seen[g.ID] = true
+		seen[g.ID], most = true, most+g.Max
 		for _, msg := range g.Check() {
 			ps.add(file, "%s: %s", at, msg)
 		}
@@ -54,6 +54,9 @@ func checkGather(file string, s *Scenario, agentTools map[string][]string, ps *P
 			ps.add(file, "%s.empty: another source ends with %q: the run has one result", at, outcome)
 		}
 		outcome = g.Empty.Outcome
+	}
+	if len(sp.Gather) > 1 && most > gather.MaxRecords {
+		ps.add(file, "gather: a run takes at most %d records of all its sources, max of them is %d together", gather.MaxRecords, most)
 	}
 }
 

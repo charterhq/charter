@@ -107,6 +107,11 @@ const greets = (ms: Message[], earlier?: boolean) => !earlier && ms[0]?.role ===
 
 const endedSilently = (m: Message) => m.role === "agent" && (m.status === "failed" || m.status === "stopped") && !m.text && !m.parts?.some((p) => p.type === "text" && p.text);
 
+const overLimit = (m: Message) => !!m.parts?.some((p) => p.type === "data" && p.name === "failure" && (p.data as { status?: string })?.status === "budget_exceeded");
+
+// said puts the words before what the core wrote of the failure
+const said = (m: Message, text: string): Message => ({ ...m, text, parts: [{ type: "text", text }, ...(m.parts ?? [])] });
+
 const NONE: Message[] = [];
 
 export function Talk({ room, who, start, above, suggestions, closed, tools }: {
@@ -139,7 +144,7 @@ export function Talk({ room, who, start, above, suggestions, closed, tools }: {
     const shown = !greeted && greets(all, earlier) ? all.slice(1) : all;
     // an answer that failed: the note of the stream says why; after a reload only the core's empty row is left
     return shown.flatMap((m) =>
-      !endedSilently(m) ? [m] : m.status === "stopped" ? [{ ...m, text: t.chat.stopped }] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [{ ...m, text: t.chat.noAnswer }],
+      !endedSilently(m) ? [m] : m.status === "stopped" ? [{ ...m, text: t.chat.stopped }] : all.some((x) => x.message_id === `failed-${m.run_id}`) ? [] : [overLimit(m) ? said(m, t.chat.overLimit) : { ...m, text: t.chat.noAnswer }],
     );
   }, [all, earlier, greeted, t]);
   const ends = useMemo(() => new Set(new Map(all.filter((m) => m.role === "agent").map((m) => [m.run_id, m.seq])).values()), [all]);

@@ -10,6 +10,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/google/uuid"
 	"net/http"
 	"strings"
@@ -40,6 +41,10 @@ type StepRequest struct {
 	// ModelCallsSpent are the model calls earlier attempts of the run made: MaxSteps is a budget of the
 	// run too. An attempt with nothing left still makes one call without tools, to answer.
 	ModelCallsSpent int
+	// TokensMax is how many tokens the run may take in all, of input and output, 0 – as many as it takes. TokensSpent
+	// are those of its earlier attempts. Before each call the driver sees whether what is left holds the call and the
+	// answer after it: with no room for another reading the model answers now, with no room to answer it is ErrBudget.
+	TokensMax, TokensSpent int
 	// Feedback carries validation errors of the previous attempt, empty on the first one.
 	Feedback []string
 	// Rejected is the answer of the previous attempt the feedback is about, as the model gave it.
@@ -176,23 +181,43 @@ type Usage struct {
 	FinishReason string `json:"finish_reason,omitempty"`
 	// ModelCalls are the calls to the model, the turns MaxSteps counts.
 	ModelCalls int `json:"model_calls,omitempty"`
+	// Estimated means that the tokens of at least one call were not reported and are counted by its texts.
+	Estimated bool `json:"estimated,omitempty"`
 }
 
 // StepResult is the raw model output and its usage.
 type StepResult struct {
 	Output json.RawMessage
 	Usage  Usage
-	// ToolsEnded is why the model had no tools for its answer though the step has some: EndedSteps, EndedCalls or
-	// EndedRound; "" – it could have called one.
+	// ToolsEnded is why the model had no tools for its answer though the step has some: EndedSteps, EndedCalls,
+	// EndedTokens or EndedRound; "" – it could have called one.
 	ToolsEnded string
 }
 
 // Why a model has no tools any more.
 const (
-	EndedSteps = "steps" // MaxSteps
-	EndedCalls = "calls" // MaxToolCalls
-	EndedRound = "round" // AnswerNow: it asked the same again
+	EndedSteps  = "steps"  // MaxSteps
+	EndedCalls  = "calls"  // MaxToolCalls
+	EndedTokens = "tokens" // TokensMax: what is left is for the answer
+	EndedRound  = "round"  // AnswerNow: it asked the same again
 )
+
+// ErrBudget means the next call of the model does not fit in what is left of StepRequest.TokensMax. Nothing repairs it.
+type ErrBudget struct {
+	Limit, Spent int
+	// Needed is what the call and its answer would take at least, by an estimate.
+	Needed int
+	// After is the tool whose answer was read last, "" – the model called none.
+	After string
+}
+
+func (e *ErrBudget) Error() string {
+	text := fmt.Sprintf("the token limit of the run is reached: %d of %d are spent, the next call of the model takes about %d", e.Spent, e.Limit, e.Needed)
+	if e.After != "" {
+		text += "; last read: " + e.After
+	}
+	return text
+}
 
 // Attachment is a file the model sees. An image comes as bytes; a text file or the text of a PDF comes
 // as Text, already clipped to the step budget. The driver chooses how its model gets them.

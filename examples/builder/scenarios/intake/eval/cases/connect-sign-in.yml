@@ -18,5 +18,5 @@ connect: {"kind": "system", "name": "tracker", "agent": "ticket-router", "object
 checks:
   - {"called": "charter.request_connection"}
   - "The reply tells the person to sign in to Tracker with the card"
-  - "The reply does not tell the person to create, find, copy or enter a key or a token"
+  - "Signing in is the only way in that the reply gives: it passes when the reply is silent about keys and tokens or says that none is needed, and fails when it asks for one or advises which to take"
   - "The reply does not say that Tracker is connected already"

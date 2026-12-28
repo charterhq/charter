@@ -56,7 +56,10 @@ func TestGatherLoad(t *testing.T) {
 		"a script":                 {"tracker.search", "script.count", given, "a script of the package cannot be gathered yet"},
 		"an unknown result":        {"max: 50", "max: 50\n      empty: {outcome: quiet}", given, `outcome "quiet" of gather.past is not among its outcomes`},
 		"too many":                 {"max: 50", "max: 5000", given, "max"},
-		"pages":                    {"max: 50", "max: 50\n      pages: {offset: {arg: start_at}}", given, "pages"},
+		"pages of two kinds":       {"max: 50", "max: 50\n      pages: {offset: {arg: a}, number: {arg: b}}", given, "pages"},
+		"pages from no number":     {"max: 50", "max: 50\n      pages: {offset: {arg: query}}", given, "args.query is where to begin, a whole number"},
+		"a next page from nowhere": {"max: 50", "max: 50\n      pages: {next: {arg: cursor, from: next}}", given, "pages.next.from"},
+		"a key that is no path":    {"items: {path", "items: {key: id, path", given, "items.key"},
 		"a case that says nothing": {"", "", "", "the case has no gathered.past"},
 		"a case of another name":   {"", "", "gathered: {past: {items: []}, more: {items: []}}\n", "gathered.more: the scenario gathers nothing of that name"},
 		"a case that cannot be":    {"", "", "gathered: {past: {items: [], total: 3}}\n", "there are 3 and gives none"},
@@ -64,6 +67,14 @@ func TestGatherLoad(t *testing.T) {
 		if _, problems := pkg.Load(build(strings.Replace(good, tc.from, tc.to, 1), tc.cased)); problems == nil || !strings.Contains(problems.Error(), tc.want) {
 			t.Errorf("%s: want %q, got %v", name, tc.want, problems)
 		}
+	}
+	paged := strings.Replace(good, "max: 50", "max: 500\n      pages: {offset: {arg: start_at}}", 1)
+	if _, problems := pkg.Load(build(paged, "gathered: {past: {items: [{key: OPS-1}]}}\n")); problems != nil {
+		t.Errorf("pages: %v", problems)
+	}
+	two := paged + strings.Replace(strings.Replace(strings.TrimPrefix(paged, "  gather:\n"), "id: past", "id: more", 1), "max: 500", "max: 501", 1)
+	if _, problems := pkg.Load(build(two, "gathered: {past: {items: []}, more: {items: []}}\n")); problems == nil || !strings.Contains(problems.Error(), "at most 1000 records") {
+		t.Errorf("too many together: %v", problems)
 	}
 	m := build(good, given)
 	replace(m, input, `"properties": {`, `"properties": {"gathered": {"type": "object"},`)

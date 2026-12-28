@@ -1,0 +1,21 @@
+# Four hundred letters come by fifty: the answer of the system names the next page, and the core turns them.
+id: reads-pages-mark
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Complaints of the week"
+    stage: "request"
+    rev: 18
+    state: {"work": "Every Friday tells the head of service what people complain about; today an assistant opens the letters one by one", "trigger": "Every Friday at 16:00", "data": "Letters to the box complaints for the last week, about four hundred: from, subject, body", "result": "One message: the main complaints, each with the letters it comes from", "audience": "The head of service", "limits": {"self": "reads", "approval": "nothing, no actions", "never": "never changes anything"}, "quality": "A month in shadow, the lead compares", "failure": "A person reads by hand as today", "cases": [{"id": "c1", "came": "Three letters: the invoice came twice", "actual": "the assistant wrote 'double invoices, 3'", "answer": "double invoices, with the three letters"}], "inputs": [{"id": "i1", "what": "the Friday timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "letters of the week", "origin": "Mailroom, the box complaints", "how": "mailroom.find_letters"}], "decision": "Which letters complain of the same thing – they say it in their own words", "outcomes": [{"id": "o1", "what": "complaints summed up", "kind": "result", "value": "summed_up", "cases": "c1"}, {"id": "o2", "what": "no letters", "kind": "result", "value": "no_letters", "cases": ""}, {"id": "o3", "what": "I don't know: a record cannot be judged", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Charter reads the letters of the box complaints for the last week before the model, at most 500, with subject and body", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "an hour"}, "tools": [{"id": "t1", "tool": "mailroom", "functions": ["find_letters"], "why": "the letters"}]}
+    missing: []
+trial: {"read": {"mailroom.find_letters": {"function": "mailroom.find_letters", "outcome": "ok", "arguments": {"type": "object", "properties": {"box": {"type": "string"}, "period": {"type": "string", "description": "last_day, last_week, last_month"}, "limit": {"type": "integer", "description": "letters on a page, 100 at most, 20 when not given"}, "page_token": {"type": "string", "description": "next_page_token of the page before"}}, "required": ["box"]}, "lists": [{"path": "$.letters[*]", "count": 20}], "shape": {"type": "object", "properties": {"letters": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "from": {"type": "object", "properties": {"name": {"type": "string"}, "address": {"type": "string"}}}, "subject": {"type": "string"}, "body": {"type": "string"}, "received": {"type": "string"}, "flags": {"type": "array", "items": {"type": "string"}}}}}, "next_page_token": {"type": "string"}, "estimate": {"type": "string"}}}}}}
+checks:
+  - {path: state_ops, matches: "next: *\\{[^}]*arg: *\"?page_token"}
+  - {path: state_ops, matches: "\\$\\.next_page_token"}
+  - {path: state_ops, matches: "limit: *100"}
+  - {path: state_ops, matches: "max: *500"}
+  - {path: state_ops, matches: "max_tokens_per_run: *[1-9][0-9]{5}"}
+  - "In the scenario.yml put in state_ops the key of items is the id of a letter"
+  - "In the scenario.yml put in state_ops the arguments of gather name the box complaints and the last week, and have no page_token"
+  - "In the scenario.yml put in state_ops the scenario has no mailroom.find_letters among its tools"

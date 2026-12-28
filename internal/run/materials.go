@@ -14,6 +14,7 @@ import (
 
 	"github.com/charterhq/charter/internal/driver"
 	"github.com/charterhq/charter/internal/files"
+	"github.com/charterhq/charter/internal/tokens"
 )
 
 // The texts people attach, as one answer of the model gets them: whole while they fit into the window of the model, else the
@@ -24,7 +25,7 @@ const (
 	pastMost    = 30_000  // of the files of earlier messages
 	freeUnknown = 90_000  // the window is not told
 	replyMost   = 16_000
-	imageTokens = 1_500
+	imageTokens = tokens.Image
 	partMost    = 1_000  // the beginning and the end of a text together
 	partLeast   = 100    // a shorter piece says nothing: the text is named only
 	keptEnds    = 12_000 // bytes kept of each end of a text too long to be whole
@@ -137,12 +138,12 @@ func (e *Engine) freeRoom(scn Scenario, req driver.StepRequest, images int) (fre
 }
 
 // ends is the beginning and the end of a text within so many tokens, with a mark of what is left out and where it begins.
-func (m material) ends(tokens int) string {
+func (m material) ends(room int) string {
 	head, tail := m.head, m.tail
 	if m.text != "" {
 		head, tail = m.text, m.text
 	}
-	head, tail = firstTokens(head, tokens/2), lastTokens(tail, tokens/2)
+	head, tail = firstTokens(head, room/2), lastTokens(tail, room/2)
 	if i := strings.LastIndexByte(head, '\n'); i >= 0 && len(head)-i-1 <= lineNear {
 		head = head[:i+1]
 	}
@@ -152,21 +153,21 @@ func (m material) ends(tokens int) string {
 	return fmt.Sprintf("%s\n[Charter: %d bytes left out from offset %d: %s]\n%s", head, m.size-len(head)-len(tail), len(head), ReadTool, tail)
 }
 
-func firstTokens(s string, tokens int) string {
-	left := tokens * 100
+func firstTokens(s string, room int) string {
+	left := room * 100
 	for i, r := range s {
-		if left -= runeCost(r); left < 0 {
+		if left -= tokens.Rune(r); left < 0 {
 			return s[:i]
 		}
 	}
 	return s
 }
 
-func lastTokens(s string, tokens int) string {
+func lastTokens(s string, room int) string {
 	i := len(s)
-	for left := tokens * 100; i > 0; {
+	for left := room * 100; i > 0; {
 		r, n := utf8.DecodeLastRuneInString(s[:i])
-		if left -= runeCost(r); left < 0 {
+		if left -= tokens.Rune(r); left < 0 {
 			break
 		}
 		i -= n

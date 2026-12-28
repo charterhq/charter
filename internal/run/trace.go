@@ -49,7 +49,7 @@ func (e *Engine) exportTrace(ctx context.Context, r runRow, status string, finis
 	started := r.ReceivedAt
 	e.tel.Export(telemetry.Run{
 		Trace: r.Env.Trace, Name: op + " " + r.Agent, Started: started, Finished: finished,
-		Failed: status == StatusFailed || status == StatusInvalid, Error: r.Error,
+		Failed: status == StatusFailed || status == StatusInvalid || status == StatusBudgetExceeded, Error: r.Error,
 		Steps: steps,
 		Attrs: []attribute.KeyValue{
 			attribute.String("gen_ai.operation.name", op),

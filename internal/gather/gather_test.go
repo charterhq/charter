@@ -85,7 +85,7 @@ func TestInto(t *testing.T) {
 		t.Errorf("no input: %s %v", b, err)
 	}
 	big := map[string]gather.Result{"logs": {Items: []any{strings.Repeat("x", gather.MaxBytes)}}}
-	if _, err := gather.Into(nil, big); err == nil || !strings.Contains(err.Error(), "at most 256") {
+	if _, err := gather.Into(nil, big); err == nil || !strings.Contains(err.Error(), "at most 1024") {
 		t.Errorf("too much: %v", err)
 	}
 }

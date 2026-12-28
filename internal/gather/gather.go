@@ -22,10 +22,12 @@ const Field = "gathered"
 const (
 	// Most is how many sources a scenario has.
 	Most = 5
-	// MaxRecords bounds what one source gives.
+	// MaxRecords bounds what the sources of a run give together.
 	MaxRecords = 1000
-	// MaxBytes bounds what the model gets of all the sources of a run. The tokens of a run are not limited yet: this is.
-	MaxBytes = 256 << 10
+	// MaxPages bounds the calls of all the sources of a run together.
+	MaxPages = 20
+	// MaxBytes bounds what the model gets of all the sources of a run.
+	MaxBytes = 1 << 20
 	// maxText is the longest text of a field, in characters.
 	maxText = 2000
 	cutMark = " […cut]"
@@ -39,13 +41,17 @@ type Source struct {
 	Items    Items          `json:"items"`
 	// Total is where the answer says how many there are in all; "" – it does not.
 	Total string `json:"total,omitempty"`
+	// Pages is how the next page is asked for; nil – one is read.
+	Pages *Pages `json:"pages,omitempty"`
 	Max   int    `json:"max"`
 	Empty *Empty `json:"empty,omitempty"`
 }
 
 // Items are the records: Path ends with [*]. Fields are taken out of each; without them the model gets the record whole.
 type Items struct {
-	Path   string                             `json:"path"`
+	Path string `json:"path"`
+	// Key is where the record says which one it is: a list that moves between two pages shows a record twice.
+	Key    string                             `json:"key,omitempty"`
 	Fields map[string]integration.AnswerField `json:"fields,omitempty"`
 }
 
@@ -57,7 +63,7 @@ type Empty struct {
 // Why a list is not whole.
 const (
 	WhyLimit        = "limit"         // more came than max
-	WhyPage         = "page"          // there are more than came
+	WhyPage         = "page"          // there are more than came, and Pages does not say how to get them or no more are read
 	WhyUnknownTotal = "unknown_total" // nobody says how many there are
 )
 
@@ -88,12 +94,17 @@ func (s Source) Check() []string {
 			out = append(out, "items.fields."+n+": "+err.Error())
 		}
 	}
+	if s.Items.Key != "" {
+		if err := eventmap.CheckPath(s.Items.Key); err != nil {
+			out = append(out, "items.key: "+err.Error())
+		}
+	}
 	if s.Total != "" {
 		if err := eventmap.CheckPath(s.Total); err != nil {
 			out = append(out, "total: "+err.Error())
 		}
 	}
-	return out
+	return append(out, s.Pages.check(s.Args)...)
 }
 
 // ArgsJSON are the arguments as they are sent.
@@ -105,34 +116,44 @@ func (s Source) ArgsJSON() json.RawMessage {
 	return b
 }
 
-// Take is what the answer of the function comes to.
+// Take is what the answer of the function comes to when it is the only one.
 func (s Source) Take(answer json.RawMessage) (Result, error) {
-	doc, err := Document(answer)
-	if err != nil {
+	s.Pages = nil
+	r := s.Read()
+	if _, err := r.Page(answer); err != nil {
 		return Result{}, err
 	}
+	return r.Result()
+}
+
+// list is where the records are in an answer.
+func (s Source) list(doc any) ([]any, error) {
 	// a path that leads nowhere is a wrong description and not an empty list
 	at := eventmap.SelectAll(doc, strings.TrimSuffix(s.Items.Path, "[*]"))
-	list, ok := []any(nil), false
 	if len(at) == 1 {
-		list, ok = at[0].([]any)
-	}
-	if !ok {
-		return Result{}, fmt.Errorf("there is no list at %s", s.Items.Path)
-	}
-	r := Result{Items: list}
-	if len(s.Items.Fields) > 0 && len(list) > 0 {
-		picked, notice, err := integration.PickAnswer(map[string]integration.AnswerField{"items": {Path: s.Items.Path, Fields: s.Items.Fields}}, doc)
-		if err != nil {
-			return Result{}, err
-		}
-		m, _ := picked.(map[string]any)
-		r.Items, _ = m["items"].([]any)
-		for _, n := range notice.Absent {
-			r.Absent = append(r.Absent, strings.TrimPrefix(n, "items."))
+		if list, ok := at[0].([]any); ok {
+			return list, nil
 		}
 	}
-	return s.finish(r, s.total(doc))
+	return nil, fmt.Errorf("there is no list at %s", s.Items.Path)
+}
+
+// pick leaves the fields of the records the model gets, and tells those no record has.
+func (s Source) pick(list []any) ([]any, []string, error) {
+	if len(s.Items.Fields) == 0 || len(list) == 0 {
+		return list, nil, nil
+	}
+	picked, notice, err := integration.PickAnswer(map[string]integration.AnswerField{"items": {Path: "$.r[*]", Fields: s.Items.Fields}}, map[string]any{"r": list})
+	if err != nil {
+		return nil, nil, err
+	}
+	m, _ := picked.(map[string]any)
+	out, _ := m["items"].([]any)
+	var absent []string
+	for _, n := range notice.Absent {
+		absent = append(absent, strings.TrimPrefix(n, "items."))
+	}
+	return out, absent, nil
 }
 
 // Given is what a case of an evaluation says was gathered: the records as the model gets them.
@@ -141,10 +162,13 @@ type Given struct {
 	Total *int  `json:"total,omitempty"`
 }
 
-// FromCase is Take for a case.
-func (s Source) FromCase(g Given) (Result, error) { return s.finish(Result{Items: g.Items}, g.Total) }
+// FromCase is the reading of a case: all that came, however many pages it took.
+func (s Source) FromCase(g Given) (Result, error) {
+	return s.finish(Result{Items: g.Items}, g.Total, s.Pages != nil && g.Total == nil)
+}
 
-func (s Source) finish(r Result, total *int) (Result, error) {
+// finish counts what was read. ended – the pages were over, so this is all there is though nobody told the number.
+func (s Source) finish(r Result, total *int, ended bool) (Result, error) {
 	if r.Items == nil {
 		r.Items = []any{}
 	}
@@ -158,11 +182,11 @@ func (s Source) finish(r Result, total *int) (Result, error) {
 	r.Items = short(r.Items).([]any)
 	r.Count, r.Total = len(r.Items), total
 	switch {
-	case came > s.Max:
+	case came > s.Max || s.Pages != nil && came == s.Max && total != nil && *total > came:
 		r.Why = WhyLimit
-	case total == nil:
+	case total == nil && !ended:
 		r.Why = WhyUnknownTotal
-	case *total > came:
+	case total != nil && *total > came:
 		r.Why = WhyPage
 	default:
 		r.Complete = true

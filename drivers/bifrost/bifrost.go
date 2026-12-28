@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"github.com/charterhq/charter/internal/driver"
+	"github.com/charterhq/charter/internal/tokens"
 )
 
 // Config of the driver. Classes maps a platform model class to a gateway model or alias.
@@ -266,8 +267,10 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 	// the budget is of the run: what earlier attempts called is spent already
 	maxCalls -= req.ToolCallsSpent
 	maxSteps = max(maxSteps-req.ModelCallsSpent, 1)
-	own := 0    // calls of the tools the core gives on its own
-	ended := "" // why the model has no tools any more
+	next := sizeOf(msgs, tools) // what the next call takes in
+	last := ""                  // the tool that answered last
+	own := 0                    // calls of the tools the core gives on its own
+	ended := ""                 // why the model has no tools any more
 	for step := 1; ; step++ {
 		// The last step and an exhausted call budget leave the model no tools: it must answer.
 		theirs := step < maxSteps && usage.ToolCalls-own < maxCalls
@@ -277,12 +280,25 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 		if n, ok := req.ToolPort.(driver.AnswerNow); ok && n.AnswerNow() {
 			offer, round = false, true
 		}
+		dear := false
+		if req.TokensMax > 0 {
+			spent := req.TokensSpent + usage.InputTokens + usage.OutputTokens
+			if spent+next+answerRoom > req.TokensMax {
+				return driver.StepResult{Usage: usage}, &driver.ErrBudget{Limit: req.TokensMax, Spent: spent, Needed: next + answerRoom, After: last}
+			}
+			// a reading is sent again with everything before it: there has to be room for that call too
+			if dear = offer && spent+2*(next+answerRoom) > req.TokensMax; dear {
+				offer = false
+			}
+		}
 		if len(tools) > 0 && !offer {
 			// a model that is not told goes on to call, and writes the call as its answer
 			why := driver.EndedSteps
 			switch {
 			case round:
 				why = driver.EndedRound
+			case dear:
+				why = driver.EndedTokens
 			case step < maxSteps:
 				why = driver.EndedCalls
 			}
@@ -298,14 +314,14 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			ended := &driver.ModelCall{}
 			if started {
 				// the answer began and broke: the call was made and cost something nobody reported
-				call := driver.Usage{Model: cr.Model, Provider: cr.ExtraFields.Provider, ModelCalls: 1, CostUnknown: true}
+				call := m.callUsage(cr, next)
 				addUsage(&usage, call)
 				ended.Usage = call
 			}
 			progress(req, driver.StepEvent{Kind: driver.ModelCallEnded, ID: id, Error: err.Error(), Cause: err, At: time.Now(), Call: ended})
 			return driver.StepResult{Usage: usage}, err
 		}
-		call := m.callUsage(cr)
+		call := m.callUsage(cr, next)
 		addUsage(&usage, call)
 		choice := cr.Choices[0]
 		reasoning := cmp.Or(choice.Message.Reasoning, choice.Message.ReasoningContent)
@@ -319,8 +335,14 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			return driver.StepResult{Output: json.RawMessage(out), Usage: usage, ToolsEnded: ended}, nil
 		}
 		msgs = append(msgs, chatMessage{Role: "assistant", Content: choice.Message.Content, ToolCalls: choice.Message.ToolCalls})
+		next = call.InputTokens + call.OutputTokens - call.ReasoningTokens // the thoughts are not sent again
+		most := 0                                                          // the largest answer of this round
 		for _, tc := range choice.Message.ToolCalls {
-			limit := maxCalls + own
+			limit, full := maxCalls+own, false
+			if req.TokensMax > 0 && most > 0 {
+				// several readings at once: another like the largest would leave no room for the answer
+				full = req.TokensSpent+usage.InputTokens+usage.OutputTokens+next+most+answerRoom > req.TokensMax
+			}
 			if slices.Contains(req.Extra, byFn[tc.Function.Name]) {
 				limit = usage.ToolCalls
 				if own < extraCallsMost {
@@ -329,12 +351,17 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 			} else if !theirs {
 				limit = 0
 			}
-			res, stop := m.runTool(ctx, req, byFn, tc, &usage, limit)
+			res, stop := m.runTool(ctx, req, byFn, tc, &usage, limit, full)
 			if stop != nil {
 				return driver.StepResult{Usage: usage}, stop
 			}
 			msgs = append(msgs, chatMessage{Role: "tool", ToolCallID: tc.ID, Content: res})
 			added = append(added, driver.CallMessage{Role: "tool", Source: driver.SourceTool, ToolCallID: tc.ID, Text: res})
+			size := tokens.Of(res)
+			next += size
+			if !full {
+				most, last = max(most, size), byFn[tc.Function.Name]
+			}
 		}
 	}
 }
@@ -343,7 +370,8 @@ func (m *Model) Run(ctx context.Context, req driver.StepRequest) (driver.StepRes
 // see it: left to itself a model says so in a field nobody shows.
 func lastWord(why string) string {
 	reason := map[string]string{driver.EndedSteps: "the limit of steps is reached", driver.EndedCalls: "the limit of tool calls is reached",
-		driver.EndedRound: "the same call was repeated"}[why]
+		driver.EndedTokens: "the limit of tokens is reached",
+		driver.EndedRound:  "the same call was repeated"}[why]
 	return "No more tool calls in this run: " + reason + ". Answer now from what you have, in the required form. " +
 		"If something you needed was not read, say what is missing, in every text of the answer that people will read too: they see nothing else. " +
 		"If you have everything, answer as usual."
@@ -427,7 +455,7 @@ func stops(err error) bool {
 // runTool executes one call the model asked for and returns what the model gets back.
 // Failures go back to the model as text: it may fix the arguments or answer without the tool. A failure
 // the port says ends the step comes back as the error, and the loop stops.
-func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int) (string, error) {
+func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[string]string, tc toolCall, usage *driver.Usage, maxCalls int, full bool) (string, error) {
 	args := json.RawMessage(tc.Function.Arguments)
 	if len(strings.TrimSpace(tc.Function.Arguments)) == 0 {
 		args = json.RawMessage("{}")
@@ -450,6 +478,9 @@ func (m *Model) runTool(ctx context.Context, req driver.StepRequest, byFn map[st
 	}
 	if req.ToolPort == nil {
 		return refuse(fmt.Sprintf("tool %q is not available in this step", name)), nil
+	}
+	if full {
+		return refuse("not read: the token limit of the run leaves no room for it, answer with what you have"), nil
 	}
 	if usage.ToolCalls >= maxCalls {
 		return refuse("tool call budget of the run is spent, answer with what you have"), nil
@@ -481,8 +512,36 @@ func progress(req driver.StepRequest, ev driver.StepEvent) {
 	}
 }
 
-// callUsage is what one call consumed, priced by the gateway, else by the configured prices.
-func (m *Model) callUsage(cr chatResponse) driver.Usage {
+// answerRoom is how many tokens an answer needs at least.
+const answerRoom = 1_000
+
+// sizeOf estimates the tokens of a request.
+func sizeOf(msgs []chatMessage, tools []map[string]any) int {
+	n := 0
+	for _, msg := range msgs {
+		switch c := msg.Content.(type) {
+		case string:
+			n += tokens.Of(c)
+		case []map[string]any:
+			for _, part := range c {
+				if text, ok := part["text"].(string); ok {
+					n += tokens.Of(text)
+				} else {
+					n += tokens.Image
+				}
+			}
+		}
+	}
+	if len(tools) > 0 {
+		b, _ := json.Marshal(tools)
+		n += tokens.Of(string(b))
+	}
+	return n
+}
+
+// callUsage is what one call consumed, priced by the gateway, else by the configured prices. A call nobody reported
+// the usage of is counted by its texts: sent is the estimate of what went in.
+func (m *Model) callUsage(cr chatResponse, sent int) driver.Usage {
 	call := driver.Usage{
 		InputTokens:     cr.Usage.PromptTokens,
 		OutputTokens:    cr.Usage.CompletionTokens,
@@ -497,7 +556,15 @@ func (m *Model) callUsage(cr chatResponse) driver.Usage {
 	}
 	if !cr.hasUsage {
 		// no usage reported: a price of zero tokens would say the call was free
-		call.CostUnknown = true
+		call.CostUnknown, call.Estimated, call.InputTokens = true, true, sent
+		if len(cr.Choices) > 0 {
+			said := cr.Choices[0].Message
+			call.ReasoningTokens = tokens.Of(cmp.Or(said.Reasoning, said.ReasoningContent))
+			call.OutputTokens = tokens.Of(said.Content) + call.ReasoningTokens
+			for _, tc := range said.ToolCalls {
+				call.OutputTokens += tokens.Of(tc.Function.Name + tc.Function.Arguments)
+			}
+		}
 	} else if c, ok := gatewayCost(cr.Usage.Cost); ok {
 		call.Cost = c
 	} else if p, ok := m.price(call.Provider, call.Model); ok {
@@ -517,6 +584,7 @@ func addUsage(u *driver.Usage, call driver.Usage) {
 	u.ModelCalls += call.ModelCalls
 	u.Cost += call.Cost
 	u.CostUnknown = u.CostUnknown || call.CostUnknown
+	u.Estimated = u.Estimated || call.Estimated
 	u.Model, u.Provider, u.FinishReason = call.Model, call.Provider, call.FinishReason
 }
 

@@ -159,8 +159,10 @@ type Scenario struct {
 	Gather       []gather.Source `json:"gather,omitempty"`
 	MaxSteps     int             `json:"max_steps,omitempty"`
 	MaxToolCalls int             `json:"max_tool_calls,omitempty"`
-	Autonomy     string          `json:"autonomy"` // advise, act
-	Action       string          `json:"action,omitempty"`
+	// MaxTokens is how many tokens a run may take; a version stored before the field has it in its package (load).
+	MaxTokens int    `json:"max_tokens,omitempty"`
+	Autonomy  string `json:"autonomy"` // advise, act
+	Action    string `json:"action,omitempty"`
 	// Actions are the changes of a run in their order; Changes reads them, also of a version stored before there
 	// was a list. The single fields beside it are written for a core of an earlier release (SetActions).
 	Actions []ActionStep `json:"actions,omitempty"`
