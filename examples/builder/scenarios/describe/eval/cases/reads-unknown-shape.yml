@@ -1,0 +1,18 @@
+# Nobody connected the system yet, so nobody knows what its answers look like: no path is made up, the model reads by
+# itself and the person learns of it.
+id: reads-unknown-shape
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Morning post"
+    stage: "request"
+    rev: 15
+    state: {"work": "Every morning sorts the letters of the shared box office@ that nobody has answered: complaint, request or advertising; today the secretary does it", "trigger": "Every working day at 08:30", "data": "Mailroom: unanswered letters of the box office@ – from whom, subject, text", "result": "One message: letters by kind, complaints first", "audience": "The office", "limits": {"self": "reads letters", "approval": "nothing, no actions", "never": "never answers a letter"}, "quality": "Two weeks in shadow", "failure": "The secretary sorts the box as today", "cases": [{"id": "c1", "came": "'The lift is broken for the third week'", "actual": "a complaint", "answer": "complaint"}], "inputs": [{"id": "i1", "what": "the morning timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "unanswered letters of office@", "origin": "Mailroom", "how": "mailroom.find_letters"}], "decision": "What kind a letter is", "outcomes": [{"id": "o1", "what": "letters sorted", "kind": "result", "value": "sorted", "cases": "c1"}, {"id": "o2", "what": "I don't know", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Charter reads the unanswered letters of office@ before the model, up to 100", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "an hour"}, "tools": [{"id": "t1", "tool": "mailroom", "functions": ["find_letters", "read_letter"], "why": "the letters"}]}
+    missing: []
+trial: {"read": {"mailroom.find_letters": {"function": "mailroom.find_letters", "outcome": "denied", "why": "nobody connected Mailroom yet: the owner of the agent gives a key"}}}
+checks:
+  - {path: state_ops, matches: "scenarios/[a-z-]+/scenario\\.yml"}
+  - "The scenario.yml put in state_ops has no gather under spec"
+  - "The scenario.yml put in state_ops has mailroom.find_letters, or mailroom as a whole, among the tools of the scenario"
+  - "The reply says that the model looks for the letters itself for now, or that Mailroom has to be connected first for Charter to read them"

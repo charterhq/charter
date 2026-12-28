@@ -107,7 +107,7 @@ func (s Source) ArgsJSON() json.RawMessage {
 
 // Take is what the answer of the function comes to.
 func (s Source) Take(answer json.RawMessage) (Result, error) {
-	doc, err := document(answer)
+	doc, err := Document(answer)
 	if err != nil {
 		return Result{}, err
 	}
@@ -192,8 +192,8 @@ func (s Source) total(doc any) *int {
 	return &n
 }
 
-// document reads an answer without the shells some servers put around it: {"result": "<json>"} and a text of JSON.
-func document(raw json.RawMessage) (any, error) {
+// Document reads an answer without the shells some servers put around it: {"result": "<json>"} and a text of JSON.
+func Document(raw json.RawMessage) (any, error) {
 	read := func(b []byte) (any, error) {
 		dec := json.NewDecoder(bytes.NewReader(b))
 		dec.UseNumber() // a long id stays what it is

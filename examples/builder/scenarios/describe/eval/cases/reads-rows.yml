@@ -1,0 +1,20 @@
+# The system can pick the rows itself: the condition stands in the request and not in the words for the model.
+id: reads-rows
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Contracts to look at"
+    stage: "request"
+    rev: 18
+    state: {"work": "Every Monday tells the buying team which supplier contracts under review have terms that are bad for us; today a buyer reads the table by hand", "trigger": "Every Monday at 10:00", "data": "The table Contracts in Gridbook: rows with the Status 'under review' – supplier, terms, renewal, notes. The table has about four thousand rows, some thirty are under review", "result": "One message: a line per risky contract with the reason", "audience": "The buying team", "limits": {"self": "reads the table", "approval": "nothing, no actions", "never": "never edits the table"}, "quality": "A month in shadow, the head of buying compares", "failure": "A buyer reads the table as today", "cases": [{"id": "c1", "came": "North Paper: renews by itself for 3 years, 90 days of notice", "actual": "the buyer refused it", "answer": "risky: long renewal by itself"}], "inputs": [{"id": "i1", "what": "the Monday timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "contracts under review", "origin": "Gridbook, the table Contracts", "how": "gridbook.list_rows"}], "decision": "Whether the terms of a contract are bad for us – they are written in free words", "outcomes": [{"id": "o1", "what": "risky contracts listed", "kind": "result", "value": "risky_listed", "cases": "c1"}, {"id": "o2", "what": "none is risky", "kind": "result", "value": "none_risky", "cases": ""}, {"id": "o3", "what": "I don't know: the terms of a contract cannot be judged", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call", "collects": "Code collects the contracts under review with their terms, renewal and notes; the model judges them", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "1", "answer_within": "an hour"}, "tools": [{"id": "t1", "tool": "gridbook", "functions": ["list_rows"], "why": "the contracts"}]}
+    missing: []
+trial: {"read": {"gridbook.list_rows": {"function": "gridbook.list_rows", "outcome": "ok", "arguments": {"type": "object", "properties": {"table": {"type": "string"}, "where": {"type": "object", "description": "column to value; several are joined by and"}, "columns": {"type": "array", "items": {"type": "string"}}, "page_size": {"type": "integer"}}, "required": ["table"]}, "lists": [{"path": "$.rows[*]", "count": 50}], "shape": {"type": "object", "properties": {"rows": {"type": "array", "items": {"type": "object", "properties": {"id": {"type": "string"}, "cells": {"type": "object", "properties": {"Supplier": {"type": "string"}, "Status": {"type": "string"}, "Owner": {"type": "string"}, "Terms": {"type": "string"}, "Renewal": {"type": "string"}, "Notes": {"type": "string"}}}, "created": {"type": "string"}, "created_by": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}, "color": {"type": "string"}}}}, "next": {"type": "string"}}}}}}
+checks:
+  - {path: state_ops, matches: "function: gridbook\\.list_rows"}
+  - {path: state_ops, matches: "\\$\\.rows\\[\\*\\]"}
+  - "In the scenario.yml put in state_ops the arguments of gather name the table Contracts and pick the rows with the Status under review"
+  - "In the scenario.yml put in state_ops the fields of gather are taken from cells by the paths of the shape, with the terms among them, and leave out color and created_by"
+  - "In the scenario.yml put in state_ops gather has max as a number, and the scenario has no gridbook.list_rows among its tools"
+  - "The instructions.md put in state_ops says what the model does or says when the list is not complete"
+  - "The instructions.md put in state_ops do not tell the model to give up the whole answer because one contract cannot be judged: such a contract is named as unclear, or nothing is said about it"

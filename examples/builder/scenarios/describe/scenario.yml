@@ -7,7 +7,8 @@ spec:
   triggers:
     - {type: object, source: review}
   object: {label: Build the package, checks: checks.tmpl, reads: [work, trigger, data, result, audience, limits, quality, failure, cases, questions, inputs, scenarios, decision, outcomes, level, need, extends, data_class, model_class, memory, identity, load, tools, collects, actions, gaps, assumptions, remarks, package, package_remarks, integration], writes: [package]}
-  level: 1
+  level: 2
+  tools: ["@trial"]
   input_schema: input.schema.json
   output_schema: output.schema.json
   instructions: instructions.md

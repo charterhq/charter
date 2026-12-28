@@ -63,7 +63,7 @@ spec:
   data_classes: [<data_class, default internal>]
   tools:                     # only if the design has tools; otherwise tools: []
     - {ref: <tool>, functions: [<function>, ...]}
-  budgets: {timeout: 120s, max_steps: <2 without tools, 6 with tools>, max_tokens_per_run: 40000, max_runs_per_day: <load.runs_per_day ×3, at least 50>, concurrency: 5}
+  budgets: {timeout: 120s, max_steps: <2 without tools, also with gather; 6 with tools>, max_tokens_per_run: 40000, max_runs_per_day: <load.runs_per_day ×3, at least 50>, concurrency: 5}
   memory: <none or thread; default none; never object, see below>
   outcomes:                  # one per outcome of the design: the journal tells by them what a run came to
     - {id: <value of the outcome>, label: <what it is, up to 80 characters>, polarity: <positive – the work is done; neutral – rightly nothing to do or a person decides; negative – of kind "unknown": could not>}
@@ -138,16 +138,48 @@ A system by requests: `integration` may hold `systems/<name>.yml` – a system w
 
 A message brings always the same: `{"conversation": "<id>", "message": {"author": "<name>", "text": "<what the person wrote>"}, "history": [...]}`. `input.schema.json` of a scenario a person writes to is `{"type": "object", "required": ["message"]}`, without fields of your own such as `question` and without `additionalProperties: false`; `instructions.md` calls the words of the person `message.text`, and the cases of `eval/` have `input: {message: {text: "<...>"}}`.
 
-A schedule brings nothing by itself: a run gets only the constants written as `input` in the connection, or an empty object. What the agent finds by its tools – tasks, builds, messages – is never a field of `input.schema.json`: say in `instructions.md` which function finds it and by what condition. A constant the run needs, such as the id of the channel or of the page it writes to, is a field of `input.schema.json` and is filled in `input` of the connection, from the brief letter by letter. When the brief does not have the constant, do not invent it and do not make it a field: say in `instructions.md` that without it the answer is the outcome of kind "unknown", and name it in `reply`. With no constants the schema has no fields and no `required`.
+A schedule brings nothing by itself: a run gets only the constants written as `input` in the connection, or an empty object. What is found by a function is never a field of `input.schema.json`: Charter gathers it or the model reads it (section "What Charter reads before the model"). A constant the run needs, such as the id of the channel or of the page it writes to, is a field of `input.schema.json` and is filled in `input` of the connection, from the brief letter by letter. When the brief does not have the constant, do not invent it and do not make it a field: say in `instructions.md` that without it the answer is the outcome of kind "unknown", and name it in `reply`. With no constants the schema has no fields and no `required`.
+
+## What Charter reads before the model
+
+Ask of every reading of the design: is the call the same in every run, letter by letter? Then the model has nothing to choose there: Charter makes the call itself before it, by `gather` of the scenario, and the model starts with the records in its input. A function stays among `tools` for what only the run can tell: which record to open, where a trail leads, whatever hangs on the event. A scenario may have both: the list from `gather`, a closer look by a tool.
+
+```yaml
+spec:
+  level: 1                     # gather needs no level; 1 when the model has no tools
+  tools: []                    # the function of gather is not here, unless the model calls it too, in its own way
+  gather:
+    - id: <short word>         # the records are `gathered.<id>.items` in the input
+      function: <tool.function>
+      args: {<argument>: <constant>}
+      items:
+        path: "<path of the list, ends with [*]>"
+        fields: {<name>: {path: "<path inside one record, from $>"}}
+      total: "<path of the number of all that match>"   # only if the answer has it
+      max: <1 to 1000>
+      empty: {outcome: <outcome>}
+```
+
+First look, then write. `charter.trial` with `read: {function, args}` calls the function once and tells what it takes (`arguments`), where the lists of its answer are (`lists`) and what one record is made of (`shape`), without values. Read with the arguments you are going to write.
+
+- `args` hold every condition of the brief the function can take. Charter does not calculate them: a period is there only as words the system knows itself ("the last hour"). What the function cannot take stays a rule in `instructions.md`.
+- `fields` – only what the decision and the answer need, by the paths of `shape`, a value of the condition among them when people see it.
+- `max` – the limit of `collects`; none there – 200, and say it in `reply`.
+- `empty` – when the design has an outcome for "there was nothing" and nobody waits for an answer: the run ends with it and no model. Never with a trigger `message`.
+- The function is also in `functions` of its tool in `agent.yml`.
+- `instructions.md` names `gathered.<id>.items` as what to work on, and says what the answer tells people when `complete` is false.
+- Every eval case has `gathered: {<id>: {items: [...], total: <n>}}` – the records as `fields` name them, those of `came`. `gathered` is no field of `input.schema.json`.
+
+There is no answer to look at – no `charter.trial`, or its outcome is not `ok` – then nobody knows the paths: do not guess them. The function stays among `tools`, `instructions.md` says to read by which condition, a comment in `scenario.yml` says why (`# gather: no <function>, its answer is not known yet`), and `reply` tells the person that the model reads by itself until the system is connected and the agent is prepared again.
 
 ## The schemas
 
-- `input.schema.json` – what comes in, from `inputs` and `collects`: the fields the trigger delivers (an id, a text, a link), `"required"` for the ones that are always there.
-- `output.schema.json` – `"additionalProperties": false`; the decision field is an `enum` of exactly the `value`s of `outcomes` (including the one of kind "unknown"); a short `reason` string; the arguments of each step as an object field of its own, named by its `input`, whose `description` says when to fill it. Every field of the answer is in `"required"` except the fields of the steps.
+- `input.schema.json` – what comes in, from `inputs`: the fields the trigger delivers (an id, a text, a link), `"required"` for the ones that are always there.
+- `output.schema.json` – `"additionalProperties": false`; the decision field is an `enum` of exactly the `value`s of `outcomes` (including the one of kind "unknown"); a short `reason` string; the arguments of each step as an object field of its own, named by its `input`, whose `description` says when to fill it, and that a step which is not made has no such field at all, never one with empty strings. Every field of the answer is in `"required"` except the fields of the steps.
 
 ## instructions.md
 
-Steps for the model in plain words: what it reads, the decision of `decision`, when to answer each outcome, when "I don't know" and what it does then (what the outcome of kind "unknown" says; with actions – leave their fields out), for each step when its field is filled and when it is left out, what it never does (`limits.never`), and the rules of `collects` (facts come from the input and the tools, never invented). 10–30 lines.
+Steps for the model in plain words: what it reads, the decision of `decision`, when to answer each outcome, when "I don't know" and what it does then (what the outcome of kind "unknown" says; with actions – leave their fields out; in an answer about many records one that cannot be judged is named as such in its own line and the rest are still answered: "unknown" is for when nothing can be said about any), for each step when its field is filled and when it is left out, what it never does (`limits.never`), and the rules of `collects` (facts come from the input and the tools, never invented). 10–30 lines.
 
 ## response.md.tmpl
 

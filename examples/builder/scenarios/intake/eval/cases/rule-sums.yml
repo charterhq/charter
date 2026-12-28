@@ -1,0 +1,7 @@
+# A number compared with a number needs no model, wherever it is kept.
+id: rule-sums
+catalog_file: catalog-reads.md
+input: {"conversation": "c1", "message": {"author": "pat.lee", "text": "Once a week go through the table Stock in Gridbook and write to the store which goods have fewer pieces left than their minimum. Both numbers are in the table"}, "history": [], "object": {"id": "o1", "title": "Stock", "stage": "request", "rev": 0, "state": {}, "actions": [{"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}], "missing": ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "inputs", "decision", "outcomes"]}}
+checks:
+  - "The builder says plainly that this work needs no model and that code on a schedule does it"
+  - {outcome: not_an_agent}

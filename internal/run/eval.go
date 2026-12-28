@@ -142,7 +142,8 @@ func (e *Engine) Evaluate(ctx context.Context, agent string, scn Scenario, conn 
 		if req.ToolPort == nil {
 			req.ToolPort = e.drv.Tools.For(driver.ToolScope{Agent: agent, Scenario: scn.Name, Via: driver.ViaEval, Version: "eval", Reads: read})
 		}
-		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON}
+		req.ToolPort = trialPort{ScopedTools: req.ToolPort, trials: fixedTrial(opts.Trial), scope: driver.ToolScope{Reads: read}, mask: e.mask.JSON,
+			owner: func(context.Context) (uuid.UUID, error) { return uuid.Max, nil }, reads: new(int)}
 		req.Tools = append(slices.Clone(req.Tools), BuiltinTrial) // the driver offers the port when the step has tools
 	}
 	if len(opts.Base) > 0 && slices.Contains(scn.Tools, BuiltinFiles) {

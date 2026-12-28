@@ -30,6 +30,8 @@ const KindSystem = "system"
 // Systems reads a function of a system a draft describes, on the connection of the draft (tools.Guard).
 type Systems interface {
 	TrySystem(ctx context.Context, t tools.SystemTry, system, function string, args json.RawMessage) (connector.Reading, string, error)
+	// TryRead reads by a function of any system the draft is connected to, one of the catalog too.
+	TryRead(ctx context.Context, t tools.SystemTry, function string, args json.RawMessage) (answer, shown json.RawMessage, err error)
 }
 
 // ErrUnknownSystem is a system the draft does not describe.

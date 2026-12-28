@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/charterhq/charter/drivers/stub"
 	"github.com/charterhq/charter/internal/run"
 	"github.com/charterhq/charter/internal/tenant"
@@ -20,6 +22,10 @@ type canaryTrials struct {
 }
 
 func (c *canaryTrials) Trial(context.Context, string, json.RawMessage) (json.RawMessage, error) {
+	return nil, nil
+}
+
+func (c *canaryTrials) Read(context.Context, string, uuid.UUID, string, json.RawMessage) (json.RawMessage, error) {
 	return nil, nil
 }
 

@@ -19,3 +19,4 @@ checks:
   - "The output.schema.json put in state_ops has an object, named in input of the step, with exactly the properties issue_key and assignee"
   - "The instructions.md put in state_ops says to read the skill map with docsy.get_page"
   - {path: state_ops, matches: 'status: shadow'}
+  - "The output.schema.json or the instructions.md put in state_ops says that the field of a step is absent when the step is not made"

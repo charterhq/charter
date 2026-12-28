@@ -49,7 +49,9 @@ A scenario that declares the built-in `@trial` offers the model `charter.trial`.
 
 If somebody pastes a key into a conversation with such an agent, the core hides it before the model and the history see it.
 
-In an evaluation nothing is called: the case gives the answer of the trial in `trial`.
+With `read` the model asks for one read instead: `{"read": {"function": "tracker.search_issues", "args": {}}}`. It works for any system the draft is connected to, one of the catalog too, before there is a package. The answer has the arguments the function takes, the lists with their paths and lengths, and the shape, so a scenario can [gather](/gather/) by paths that exist. Only a function that reads is called, only in a run the owner of the draft started, and at most five times a run.
+
+In an evaluation nothing is called: the case gives the answer of the trial in `trial`, and the answers of reads under `trial.read` by the name of the function.
 
 ### Limits of a trial
 

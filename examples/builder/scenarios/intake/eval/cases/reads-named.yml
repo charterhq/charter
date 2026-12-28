@@ -1,0 +1,10 @@
+# What is needed in every run is known beforehand: the design says that Charter reads it, by which condition and how
+# much.
+id: reads-named
+catalog_file: catalog-reads.md
+input: {"conversation": "c1", "message": {"author": "pat.lee", "text": "Every morning at nine I want a message with yesterday's letters to office@ that are still unanswered, sorted: complaint, request or advertising. They write in all kinds of words. The letters are in Mailroom. Yesterday a woman wrote that the lift has been broken for three weeks: that is a complaint. It only reads, it never answers anybody. The message goes to me"}, "history": [], "object": {"id": "o1", "title": "Letters", "stage": "request", "rev": 0, "state": {}, "actions": [{"scenario": "@prepare", "label": "Prepare", "ran": 0, "running": false}], "missing": ["work", "trigger", "data", "result", "audience", "limits", "quality", "failure", "cases", "inputs", "decision", "outcomes"]}}
+checks:
+  - "state_ops sets collects, and it says that Charter or code reads the letters before the model and not the model itself"
+  - "collects in state_ops names the condition of the letters: the box office@, unanswered, of yesterday"
+  - "collects or assumptions in state_ops names a limit as a number of letters or records"
+  - "The reply asks no question about who collects the letters and has no words such as gather or collects"

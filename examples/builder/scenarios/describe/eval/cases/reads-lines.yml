@@ -1,0 +1,22 @@
+# The same lines are needed in every run: Charter reads them, the condition is in the query, the fields are those of the
+# answer.
+id: reads-lines
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Checkout errors"
+    stage: "request"
+    rev: 20
+    state: {"work": "Every hour tells the checkout team which new kinds of errors appeared in the logs of the service checkout; today an engineer scrolls the logs twice a day", "trigger": "Every hour", "data": "Lumen: lines of the service checkout with the level error for the last hour – time, host, text", "result": "One message: a line per kind of error with an example and how many there were; nothing when there were no errors", "audience": "The checkout team", "limits": {"self": "reads logs", "approval": "nothing, no actions", "never": "never restarts anything"}, "quality": "The lead of the team is the backup owner. Two weeks in shadow", "failure": "An engineer looks at the logs as today", "cases": [{"id": "c1", "came": "12 lines 'card gateway timeout' and one 'null cart id'", "actual": "the gateway was slow, the cart was a bug", "answer": "two kinds: gateway timeout, 12; null cart id, 1 – new"}], "inputs": [{"id": "i1", "what": "the hourly timetable", "origin": "Charter schedule", "how": "schedule", "launch": "schedule"}, {"id": "i2", "what": "error lines of checkout for the last hour", "origin": "Lumen", "how": "lumen.query_lines"}], "decision": "Which lines are the same kind of error – the words differ every time", "outcomes": [{"id": "o1", "what": "kinds of errors listed", "kind": "result", "value": "kinds_listed", "cases": "c1"}, {"id": "o2", "what": "no errors in the hour, nothing to say", "kind": "result", "value": "quiet_hour", "cases": ""}, {"id": "o3", "what": "I don't know", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "One model call over lines Charter has picked", "collects": "Charter reads before the model: lines of the service checkout with the level error for the last hour, up to 300. The model looks for nothing itself", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning-light", "memory": "none", "load": {"runs_per_day": "24", "answer_within": "10 minutes"}, "tools": [{"id": "t1", "tool": "lumen", "functions": ["query_lines"], "why": "the lines"}]}
+    missing: []
+trial: {"read": {"lumen.query_lines": {"function": "lumen.query_lines", "outcome": "ok", "arguments": {"type": "object", "properties": {"expr": {"type": "string", "description": "a query, e.g. service=\"x\" AND level=\"warn\""}, "since": {"type": "string", "description": "how far back from now: 15m, 1h, 1d"}, "limit": {"type": "integer"}}, "required": ["expr"]}, "lists": [{"path": "$.data.entries[*]", "count": 100}], "shape": {"type": "object", "properties": {"status": {"type": "string"}, "data": {"type": "object", "properties": {"hits": {"type": "integer"}, "entries": {"type": "array", "items": {"type": "object", "properties": {"ts": {"type": "string"}, "host": {"type": "string"}, "fields": {"type": "object", "properties": {"service": {"type": "string"}, "level": {"type": "string"}, "trace": {"type": "string"}}}, "message": {"type": "string"}}}}}}}}}}}
+checks:
+  - {path: state_ops, matches: "gather:"}
+  - {path: state_ops, matches: "function: lumen\\.query_lines"}
+  - {path: state_ops, matches: "\\$\\.data\\.entries\\[\\*\\]"}
+  - "In the scenario.yml put in state_ops the arguments of gather name the service checkout and the level error and the last hour"
+  - "In the scenario.yml put in state_ops the tools of the scenario do not have lumen.query_lines"
+  - "In the scenario.yml put in state_ops the fields of gather hold the text of the line under the path $.message, and every other path there is one of $.ts, $.host, $.fields.service, $.fields.level, $.fields.trace"
+  - "In the scenario.yml put in state_ops max of gather is 300, total leads to $.data.hits, and empty names the outcome quiet_hour"
+  - "The eval case put in state_ops has gathered with the lines that came"

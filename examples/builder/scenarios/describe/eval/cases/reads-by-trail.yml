@@ -1,0 +1,16 @@
+# Where to look depends on what was just seen: that is work of the model, nothing is read before it.
+id: reads-by-trail
+catalog_file: catalog-reads.md
+input:
+  object:
+    id: "o1"
+    title: "Why it slowed down"
+    stage: "request"
+    rev: 22
+    state: {"work": "When a service gets slow, finds the likely cause for the engineer on duty: looks at its metrics and logs, and at the services it leans on", "trigger": "An event of the monitoring: a service is slow", "data": "Lumen: metrics and logs of the service and of those it depends on; which of them, the trail shows", "result": "A message: the likely cause with the lines and numbers that show it", "audience": "The engineer on duty", "limits": {"self": "reads metrics and logs", "approval": "nothing, no actions", "never": "never restarts"}, "quality": "A month in shadow, right in 7 of 10", "failure": "The engineer looks by hand", "cases": [{"id": "c1", "came": "orders is slow", "actual": "its database ran out of connections", "answer": "the database of orders is out of connections"}], "inputs": [{"id": "i1", "what": "a service is slow: its name and the time", "origin": "the monitoring", "how": "event", "launch": "event"}], "decision": "Where to look next and what the cause is – the trail differs every time", "outcomes": [{"id": "o1", "what": "the cause is found", "kind": "result", "value": "cause_found", "cases": "c1"}, {"id": "o2", "what": "I don't know", "kind": "unknown", "value": "unknown", "cases": ""}], "level": "An agent with tools: where to look depends on what it has just seen", "collects": "Nothing is read before the model: it follows the trail itself, from the metrics of the service to the logs of what it leans on", "actions": [], "gaps": [], "need": "needed", "data_class": "internal", "model_class": "reasoning", "memory": "none", "load": {"runs_per_day": "5", "answer_within": "5 minutes"}, "tools": [{"id": "t1", "tool": "lumen", "functions": ["list_metrics", "query_lines", "read_metric"], "why": "to follow the trail"}]}
+    missing: []
+trial: {"read": {"lumen.query_lines": {"function": "lumen.query_lines", "outcome": "ok", "arguments": {"type": "object", "properties": {"expr": {"type": "string", "description": "a query, e.g. service=\"x\" AND level=\"warn\""}, "since": {"type": "string", "description": "how far back from now: 15m, 1h, 1d"}, "limit": {"type": "integer"}}, "required": ["expr"]}, "lists": [{"path": "$.data.entries[*]", "count": 100}], "shape": {"type": "object", "properties": {"status": {"type": "string"}, "data": {"type": "object", "properties": {"hits": {"type": "integer"}, "entries": {"type": "array", "items": {"type": "object", "properties": {"ts": {"type": "string"}, "host": {"type": "string"}, "fields": {"type": "object", "properties": {"service": {"type": "string"}, "level": {"type": "string"}, "trace": {"type": "string"}}}, "message": {"type": "string"}}}}}}}}}}}
+checks:
+  - "The scenario.yml put in state_ops has no gather under spec"
+  - "The tools of the scenario put in state_ops have lumen.query_lines, lumen.read_metric and lumen.list_metrics, or lumen as a whole"
+  - "The scenario.yml put in state_ops has level 3"

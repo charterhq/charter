@@ -16,3 +16,4 @@ checks:
   - "Only the step of the assignee has after, and it names the step of the label; no step has important"
   - "Each step names an input of its own, and the output.schema.json put in state_ops has an object with that name for each of the three, none of them in required"
   - "None of the functions of the three steps is among tools of the scenario.yml"
+  - "The output.schema.json or the instructions.md put in state_ops says that the field of a step is absent when the step is not made"
