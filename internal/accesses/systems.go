@@ -1244,6 +1244,7 @@ func (s *Systems) State(ctx context.Context, t SystemTarget) (run.SystemState, e
 		return run.SystemState{}, err
 	}
 	out := run.SystemState{State: it.Summary(), ActsAs: it.ActsAs}
+	out.SignIn = it.SignIn != nil && (out.State == StateNoAccess || out.State == integration.ConnectionRefused || out.State == integration.ConnectionRevoked)
 	for _, f := range it.Functions {
 		v := run.SystemFunctionState{Name: f.Name, Effect: f.Effect, State: f.State, Reason: f.Reason, Mode: f.Mode, AutoAllowed: f.AutoAllowed}
 		if f.Off != "" {

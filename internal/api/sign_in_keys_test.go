@@ -80,7 +80,24 @@ func TestSignInBecomesAKey(t *testing.T) {
 	if _, m := e.ask(t, alice, "GET", "/v1/agents/sorter/systems/tracker", nil); fmt.Sprint(m["sign_in"]) != "map[host:"+strings.TrimPrefix(e.at.URL, "http://")+"]" {
 		t.Errorf("the way in: %v", m["sign_in"])
 	}
+	// a model is told that there is no key to look for, while the card asks for something
+	told := func() bool {
+		t.Helper()
+		st, err := e.systems.State(tenant.Background(), accesses.SystemTarget{Agent: "sorter", System: "tracker", Owner: e.alice})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st.SignIn
+	}
+	e.exec(t, `DELETE FROM system_connections WHERE agent = 'sorter'`)
+	e.reread(t)
+	if !told() {
+		t.Error("a model sends the person for a key")
+	}
 	key := e.agreed(t, alice)
+	if told() {
+		t.Error("a model asks to sign in again")
+	}
 	if who := e.goes("sorter"); who != "anna" {
 		t.Fatalf("the agent reads as %q", who)
 	}

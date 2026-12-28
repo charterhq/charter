@@ -46,6 +46,8 @@ type SystemState struct {
 	State     string
 	ActsAs    string
 	Functions []SystemFunctionState
+	// SignIn: the card asks for no key, the person signs in on the page of the service.
+	SignIn bool
 }
 
 // SystemFunctionState is a function the package asks for and what became of it.

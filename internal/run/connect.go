@@ -47,6 +47,8 @@ type connection struct {
 	Functions []SystemFunctionState `json:"functions,omitempty"`
 	// Keys are those the person has for the system already, while its card asks for one.
 	Keys []SavedKey `json:"keys,omitempty"`
+	// SignIn: in the card the person signs in on the page of the service, there is no key to look for.
+	SignIn bool `json:"sign_in,omitempty"`
 	// Scenario is where the system goes in the draft.
 	Scenario string `json:"scenario,omitempty"`
 	// Draft says that the draft of a published agent does not load and why: the state is of the published version.
@@ -356,7 +358,7 @@ func (e *Engine) connectionStates(ctx context.Context, agent, object string) (co
 			if err != nil {
 				return from, nil, err
 			}
-			all = append(all, connection{Kind: ConnectSystem, Name: u.System, Agent: of.Agent, Object: object, State: st.State, ActsAs: st.ActsAs, Functions: st.Functions, URL: url})
+			all = append(all, connection{Kind: ConnectSystem, Name: u.System, Agent: of.Agent, Object: object, State: st.State, ActsAs: st.ActsAs, Functions: st.Functions, SignIn: st.SignIn, URL: url})
 		}
 	}
 	return from, all, nil
@@ -435,7 +437,7 @@ func (e *Engine) wishedConnection(ctx context.Context, r runRow, in connectAsk) 
 	if err != nil {
 		return c, true, err
 	}
-	c = connection{Kind: ConnectSystem, Name: use.System, Agent: use.Agent, Object: object.String(), State: st.State, ActsAs: st.ActsAs, Functions: st.Functions}
+	c = connection{Kind: ConnectSystem, Name: use.System, Agent: use.Agent, Object: object.String(), State: st.State, ActsAs: st.ActsAs, Functions: st.Functions, SignIn: st.SignIn}
 	if c.Agent == "" {
 		c.Agent = "draft"
 	}
