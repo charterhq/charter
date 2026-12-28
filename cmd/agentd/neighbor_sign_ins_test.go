@@ -105,6 +105,13 @@ func TestNeighborSignIns(t *testing.T) {
 	if code, out := call(now, "POST", "/check", nil); code != 200 || !strings.Contains(out, `"sign_in":true`) {
 		t.Fatalf("this core: %d %s", code, out)
 	}
+	// before 0.40 there are no systems of an organization, and before 0.39 no keys of people: such a core cannot come near
+	if code, _ := call(old, "POST", "/check", nil); code == http.StatusNotFound || code == http.StatusMethodNotAllowed {
+		if state() != "ok" {
+			t.Fatalf("a core that knows no such keys: the key is %s", state())
+		}
+		t.Skip("the earlier core knows no keys of systems an organization added")
+	}
 	for range 2 {
 		if code, out := call(old, "POST", "/check", nil); code != http.StatusConflict || !strings.Contains(out, "no_value") || state() != "ok" {
 			t.Fatalf("the core before: %d %s, the key is %s", code, out, state())
