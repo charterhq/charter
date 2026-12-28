@@ -7,7 +7,7 @@ import { Select } from "../arc/select/select";
 import { useT } from "@/i18n";
 import { ApiError, type SystemItem } from "@/lib/api";
 import { accountAsked, addKey, deleteKey, loadKeys, renameKey, replaceKey, works, type AccountAsked, type Key, type KeyAgent } from "@/lib/keys";
-import { useSignIn } from "@/lib/sign-in";
+import { beginSignIn, useSignIn, type SignIn } from "@/lib/sign-in";
 import { useDraft } from "@/lib/store";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +34,7 @@ export function useKeyFields(form?: KeyForm, kept?: string, onEdit?: () => void)
   const [values, setValues] = useState<Record<string, string>>({});
   // signing in comes first where the service has a page for it; the person may still paste a key
   const [pasting, setPasting] = useState(false);
-  const signIn = useSignIn(form?.name);
+  const signIn = useSignIn(() => beginSignIn(form!.name));
   const byPage = !!form?.sign_in && !pasting;
   const known = kept && (form?.own_address || form?.addresses.includes(kept)) ? kept : undefined;
   const address = typed ?? known ?? form?.addresses[0] ?? "";
@@ -122,27 +122,17 @@ export function KeyFields({ form, state }: { form: KeyForm; state: ReturnType<ty
   );
 }
 
-// SignInFields stands where the key is entered: the main button of the form opens the page of the service, and here is what
-// goes on meanwhile. The form goes on by itself once the person is back.
-function SignInFields({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
+// SignInWait is what goes on while the person is at the page of the service, and why they came back without anything.
+export function SignInWait({ title, signIn }: { title: string; signIn: SignIn }) {
   const u = useT().signIn;
   const say = useSay(u.error);
-  const { me } = useDraft();
-  const { signIn } = state;
-  const root = useRef<HTMLDivElement>(null);
   const [address, setAddress] = useState("");
-  useEffect(() => {
-    if (signIn.came) root.current?.closest("form")?.requestSubmit();
-  }, [signIn.came]);
   const failed = signIn.error ? say(signIn.error) : signIn.ended ? u.error[signIn.ended === "expired" ? "sign_in_expired" : signIn.ended] : undefined;
   return (
-    <div ref={root} className="space-y-3">
-      <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">
-        {form.added_by && form.added_by !== me ? u.opensOf(form.sign_in!.host, form.added_by) : u.opens(form.sign_in!.host)}
-      </p>
+    <>
       {signIn.waiting && (
         <div role="status" className="space-y-2.5 rounded-[10px] border bg-muted/40 px-3 py-2.5 text-ui">
-          <p className="font-medium">{u.waiting(form.title)}</p>
+          <p className="font-medium">{u.waiting(title)}</p>
           {signIn.link && (
             <a className="block text-info underline underline-offset-2" href={signIn.link} target="_blank" rel="noopener noreferrer">
               {u.openPage}
@@ -175,6 +165,26 @@ function SignInFields({ form, state }: { form: KeyForm; state: ReturnType<typeof
         </div>
       )}
       <Failed text={failed} />
+    </>
+  );
+}
+
+// SignInFields stands where the key is entered: the main button of the form opens the page of the service. The form goes on
+// by itself once the person is back.
+function SignInFields({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
+  const u = useT().signIn;
+  const { me } = useDraft();
+  const { signIn } = state;
+  const root = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (signIn.came) root.current?.closest("form")?.requestSubmit();
+  }, [signIn.came]);
+  return (
+    <div ref={root} className="space-y-3">
+      <p className="text-ui text-muted-foreground [overflow-wrap:anywhere]">
+        {form.added_by && form.added_by !== me ? u.opensOf(form.sign_in!.host, form.added_by) : u.opens(form.sign_in!.host)}
+      </p>
+      <SignInWait title={form.title} signIn={signIn} />
       {!form.sign_in!.only && (
         <button type="button" className="text-ui text-muted-foreground underline underline-offset-2 hover:text-foreground" onClick={() => state.setByPage(false)}>
           {u.pasteKey}
@@ -342,7 +352,7 @@ export function ReplaceForm({ k, form, object, onDone, onCancel }: { k: Key; for
           {t.systems.cancel}
         </Button>
         <Button type="submit" disabled={busy || !ready || fields.signIn.opening}>
-          {busy ? t.systems.checking : fields.needsPage ? <SignInWord form={form} state={fields} /> : account.asked && sure(account.asked) ? u.replaceAnyway : u.replace}
+          {busy ? t.systems.checking : fields.needsPage ? <SignInWord title={form.title} signIn={fields.signIn} /> : account.asked && sure(account.asked) ? u.replaceAnyway : u.replace}
         </Button>
       </div>
     </form>
@@ -548,7 +558,7 @@ function AddForm({ system, form, name: start, onDone }: { system: string; form: 
           </Button>
         </DialogClose>
         <Button type="submit" disabled={busy || !fields.filled || fields.signIn.opening}>
-          {busy ? t.systems.checking : fields.needsPage ? <SignInWord form={form} state={fields} /> : u.save}
+          {busy ? t.systems.checking : fields.needsPage ? <SignInWord title={form.title} signIn={fields.signIn} /> : u.save}
         </Button>
       </div>
     </form>
@@ -596,11 +606,11 @@ export function KeyChoice({ keys, value, onValue, onReplace, legend }: { legend?
 }
 
 // SignInWord is the main button of a form while the person is to go to the page of the service, or to begin anew.
-export function SignInWord({ form, state }: { form: KeyForm; state: ReturnType<typeof useKeyFields> }) {
+export function SignInWord({ title, signIn }: { title: string; signIn: { opening: boolean; waiting: boolean } }) {
   const u = useT().signIn;
   return (
     <>
-      <LogIn size={14} /> {state.signIn.opening ? u.opening : state.signIn.waiting ? u.again : u.go(form.title)}
+      <LogIn size={14} /> {signIn.opening ? u.opening : signIn.waiting ? u.again : u.go(title)}
     </>
   );
 }

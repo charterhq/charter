@@ -136,7 +136,7 @@ function Choice({ item, form, address, keys, onReplace, onDone }: { item: LinkIt
         </DialogClose>
         <Button type="submit" disabled={busy || !ready || fields.signIn.opening}>
           {typing && fields.needsPage && !busy ? (
-            <SignInWord form={form} state={fields} />
+            <SignInWord title={form.title} signIn={fields.signIn} />
           ) : (
             <>
               <KeyRound size={14} /> {busy ? t.systems.checking : typing ? t.systems.check : t.keys.use}

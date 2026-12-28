@@ -568,7 +568,7 @@ export function SystemDialog({
               </DialogClose>
               <Button type="submit" disabled={busy || fields.signIn.opening || (asksKey ? !filled : !named)}>
                 {byPage && !busy ? (
-                  <SignInWord form={it} state={fields} />
+                  <SignInWord title={it.title} signIn={fields.signIn} />
                 ) : asksKey && it.keyless ? (
                   <>
                     <Plug size={14} /> {busy ? u.checking : u.connect}

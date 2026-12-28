@@ -5,12 +5,13 @@ import { Dialog, DialogClose, DialogContent } from "../arc/dialog/dialog";
 import { Input } from "../arc/input/input";
 import SegmentedControl from "../arc/segmented-control/segmented-control";
 import { Select } from "../arc/select/select";
-import { Failed, useSay } from "../agents/keys";
+import { Failed, SignInWait, SignInWord, useSay } from "../agents/keys";
 import { Functions } from "../agents/Systems";
 import { Collapse } from "../blocks/Collapse";
 import { useLang, useT } from "@/i18n";
 import { ApiError, type CatalogSystem } from "@/lib/api";
-import { addedSystem, addSystem, checkNewSystem, editSystem, isShortName, removeSystem, serverAt, shortName, type AddedSystem, type Checked, type Entry, type Whose } from "@/lib/org-systems";
+import { addedSystem, addSystem, beginNewSignIn, checkNewSystem, editSystem, isShortName, removeSystem, serverAt, shortName, type AddedSystem, type Checked, type Entry, type NewSystem, type Whose } from "@/lib/org-systems";
+import { useSignIn } from "@/lib/sign-in";
 import { cn } from "@/lib/utils";
 
 // The MCP server of an organization (039): it is added by its address and a key, then it is a system like the others.
@@ -115,7 +116,14 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
   const url = entry?.path ? serverAt(address, entry.path) : address;
   const [asked, setAsked] = useState<Record<string, string>>(() => Object.fromEntries((entry?.asks ?? []).flatMap((a) => (a.options ? [[a.header, a.options[0].value]] : []))));
   const [key, setKey] = useState("");
-  const [keyless, setKeyless] = useState(entry?.key === "none");
+  // how the person gets in: on the page of the service, by a key, or as everybody
+  const page = entry?.sign_in?.as === "self";
+  const [way, setWay] = useState<"page" | "header" | "none">(page ? "page" : entry?.key === "none" ? "none" : "header");
+  const keyless = way === "none";
+  const byPage = way === "page";
+  const signIn = useSignIn((s: NewSystem) => beginNewSignIn(s));
+  // the server said that it takes no pasted key
+  const [turned, setTurned] = useState(false);
   const [header, setHeader] = useState(entry?.auth?.header ?? HEADER);
   const [prefix, setPrefix] = useState(entry?.auth?.prefix ?? PREFIX);
   const [more, setMore] = useState(false);
@@ -125,7 +133,7 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
   // the function the shown answer was got with, and the one chosen for the next try
   const [tried, setTried] = useState<string>();
   const [chosen, setChosen] = useState(NONE);
-  const [whose, setWhose] = useState<Whose>("one");
+  const [whose, setWhose] = useState<Whose>(page ? "each" : "one");
   const [name, setName] = useState("");
   // a name the person wrote stays; one that was offered goes with the title it was made of
   const [named, setNamed] = useState(false);
@@ -140,7 +148,7 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
     name: called.trim() || (entry?.name ?? shortName(title)),
     title: title.trim(),
     url: url.trim(),
-    ...(keyless ? { auth: { type: "none" as const } } : { auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim(), ...(entry?.asks && { fixed: Object.fromEntries(entry.asks.map((a) => [a.header, (asked[a.header] ?? "").trim()])) }) }, values: { key: key.trim() } }),
+    ...(keyless ? { auth: { type: "none" as const } } : { auth: { type: "header" as const, header: header.trim(), prefix: prefix.trim(), ...(entry?.asks && { fixed: Object.fromEntries(entry.asks.map((a) => [a.header, (asked[a.header] ?? "").trim()])) }) }, ...(byPage ? signIn.came && { sign_in: signIn.came } : { values: { key: key.trim() } }) }),
     ...(entry && { about: entry.about[lang], category: entry.category, entry: entry.name }),
     ...(fn && { check_function: fn }),
     ...(allow && { allow_private: true }),
@@ -152,6 +160,18 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
       return;
     }
     setClosed(undefined);
+    if (!entry && !byPage && e instanceof ApiError && e.code === "sign_in_needed") {
+      setWay("page");
+      setTurned(true);
+      return;
+    }
+    if (byPage && e instanceof ApiError && ["sign_in_expired", "not_accepted"].includes(e.code)) {
+      // the sign-in is of no more use: back to where another one begins
+      if (checked) back();
+      signIn.clear();
+      setError(t.signIn.error[e.code] ?? say(e));
+      return;
+    }
     if (checked && e instanceof ApiError && e.code === "name_invalid") {
       setMore(true);
       setWrong("name");
@@ -222,12 +242,26 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
         } else throw e;
       }
     });
+  const { came, error: refused, clear: leave } = signIn;
+  // the person is back: what the server shows stands by itself
+  useEffect(() => {
+    if (came) void run(() => check(allowed));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [came]);
+  // an address that is to be allowed is asked about as with a key
+  useEffect(() => {
+    if (!(refused instanceof ApiError) || !["address_private", "invalid"].includes(refused.code)) return;
+    leave();
+    fail(refused);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refused]);
   // another address or key is another question: what was allowed or said about the one before does not hold
   const edit = (set: (v: string) => void) => (e: { target: { value: string } }) => {
     set(e.target.value);
     clear();
+    if (byPage) signIn.clear();
   };
-  const ready = title.trim() !== "" && url.trim() !== "" && (keyless || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may) && (entry?.asks ?? []).every((a) => asked[a.header]?.trim());
+  const ready = title.trim() !== "" && url.trim() !== "" && (way !== "header" || (key.trim() !== "" && header.trim() !== "")) && (!closed || closed.may) && (entry?.asks ?? []).every((a) => asked[a.header]?.trim());
 
   if (!checked)
     return (
@@ -238,6 +272,11 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
           if (!ready) return;
           const allow = allowed || !!closed?.may;
           setAllowed(allow);
+          if (byPage && !came) {
+            clear();
+            setClosed(undefined);
+            return void signIn.go(system(allow));
+          }
           void run(() => check(allow, keyless ? undefined : entry?.check));
         }}
       >
@@ -284,25 +323,30 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
             {closed.may && closed.origin.startsWith("http://") && <p className="pl-[23px] text-small text-muted-foreground">{keyless ? u.plainNoteKeyless : u.plainNote}</p>}
           </div>
         )}
-        {(!entry || entry.key === "optional") && (
+        {(!entry || entry.key === "optional" || (page && !entry.sign_in!.only)) && (
           <div className="space-y-1.5">
             <div className="text-ui font-medium">{u.way}</div>
             <SegmentedControl
               label={u.way}
-              value={keyless ? "none" : "header"}
+              value={way}
               onValueChange={(v) => {
-                setKeyless(v === "none");
+                setWay(v as typeof way);
+                setTurned(false);
+                signIn.clear();
                 clear();
               }}
               options={[
+                ...(!entry || page ? [{ value: "page", label: u.byPage }] : []),
                 { value: "header", label: u.byKey },
-                { value: "none", label: u.noKey },
+                ...(!entry || entry.key === "optional" ? [{ value: "none", label: u.noKey }] : []),
               ]}
             />
+            {byPage && <p className="text-small text-muted-foreground">{turned ? u.turnedToPage : u.byPageHint}</p>}
             {keyless && <p className="text-small text-muted-foreground">{entry ? u.optionalHint : u.noKeyHint}</p>}
           </div>
         )}
-        {!keyless && <Input label={u.key} description={entry?.hint?.[lang] ?? u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
+        {byPage && <SignInWait title={title.trim() || u.formTitle} signIn={signIn} />}
+        {way === "header" && <Input label={u.key} description={entry?.hint?.[lang] ?? u.keyHint} type="password" autoComplete="off" value={key} onChange={edit(setKey)} />}
         {!keyless &&
           entry?.asks?.map((a) =>
             a.options ? (
@@ -333,11 +377,11 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
           )}
         {entry && (
           <a href={entry.docs} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 rounded-md text-ui text-muted-foreground underline underline-offset-4 hover:text-foreground">
-            {keyless ? u.docs : u.whereKey}
+            {way !== "header" ? u.docs : u.whereKey}
             <ExternalLink size={13} aria-hidden />
           </a>
         )}
-        {!keyless && !entry && <More open={more} onOpen={setMore}>
+        {way === "header" && !entry && <More open={more} onOpen={setMore}>
           <Input label={u.header} autoComplete="off" spellCheck={false} value={header} onChange={edit(setHeader)} error={wrong === "header" ? error : undefined} />
           <Input label={u.prefix} description={u.prefixHint} autoComplete="off" spellCheck={false} value={prefix} onChange={edit(setPrefix)} error={wrong === "prefix" ? error : undefined} />
         </More>}
@@ -348,8 +392,8 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
               {t.systems.cancel}
             </Button>
           </DialogClose>
-          <Button type="submit" disabled={busy || !ready}>
-            {busy ? t.systems.checking : closed ? u.allow : u.check}
+          <Button type="submit" disabled={busy || !ready || signIn.opening}>
+            {busy ? t.systems.checking : byPage && !came && !closed ? <SignInWord title={title.trim() || "MCP"} signIn={signIn} /> : closed ? (byPage ? u.allowSignIn : u.allow) : u.check}
           </Button>
         </div>
       </form>
@@ -371,11 +415,11 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
       {checked.keyless ? (
         <Note>{alone ? u.oneAccount : t.systems.sharedAccount}</Note>
       ) : checked.proof !== "none" ? (
-        <Note good>{u.proved}</Note>
+        <Note good>{byPage ? u.signedIn : u.proved}</Note>
       ) : (
         <>
           <Note>
-            {u.unproved} {!alone && u.unprovedOne} {tried && u.stillUnproved}
+            {byPage ? u.unprovedSignIn : u.unproved} {!alone && u.unprovedOne} {tried && u.stillUnproved}
           </Note>
           {checks.length > 0 && (
             <div className="space-y-2">
@@ -401,10 +445,10 @@ function AddForm({ entry, alone, onFound, onAdded }: { entry?: Entry; alone: boo
           {(["one", "each"] as const).map((w) => (
             <label key={w} className="flex items-center gap-2 text-ui">
               <input type="radio" name="whose" className="accent-[var(--primary)]" checked={whose === w} onChange={() => setWhose(w)} />
-              {u[w]}
+              {w === "each" && byPage ? u.eachSignsIn : u[w]}
             </label>
           ))}
-          <p className="text-small text-muted-foreground">{u.whoseHint}</p>
+          {!byPage && <p className="text-small text-muted-foreground">{u.whoseHint}</p>}
         </fieldset>
       )}
       <More open={more} onOpen={setMore}>

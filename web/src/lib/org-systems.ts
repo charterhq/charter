@@ -1,4 +1,5 @@
 import { api } from "./api";
+import { returnTo, type Begun, type SignInWay } from "./sign-in";
 import type { Lang } from "@/i18n";
 
 // The systems an administrator adds to the organization by the address of an MCP server (039). A key goes with the check
@@ -16,6 +17,8 @@ export type NewSystem = {
   // the server of the catalogue it is added by
   entry?: string;
   values?: { key: string };
+  // the sign-in the person has just ended, instead of a value
+  sign_in?: string;
   // a function that tells a good key from a wrong one, when the list of the server does not
   check_function?: string;
   // the person was shown a private address and lets Charter go there
@@ -64,6 +67,8 @@ export type Entry = {
   key: "required" | "optional" | "none";
   auth?: { header: string; prefix: string };
   hint?: Words;
+  // people sign in on the page of the service; as – self: Charter introduces itself, app: somebody makes an application there
+  sign_in?: Pick<SignInWay, "only"> & { as: "self" | "app" };
   asks?: { header: string; label: Words; hint: Words; options?: { value: string; title: Words }[] }[];
   // a function that tells a good key from a wrong one, when the list does not
   check?: string;
@@ -79,6 +84,8 @@ export const catalogEntries = () => api<{ items: Entry[] }>("GET", "/organizatio
 
 const at = (name: string) => `/organization/systems/${encodeURIComponent(name)}`;
 export const checkNewSystem = (s: NewSystem) => api<Checked>("POST", "/organization/systems/check", s);
+// the page where the administrator signs in to a server that is not added yet
+export const beginNewSignIn = (s: NewSystem) => api<Begun>("POST", `/organization/systems/sign-in?return_to=${encodeURIComponent(returnTo())}`, s);
 export const addSystem = (s: NewSystem & { digest: string; keys?: Whose; key_name?: string }) => api<AddedSystem>("POST", "/organization/systems", s);
 export const addedSystem = (name: string) => api<AddedSystem>("GET", at(name));
 export const editSystem = (name: string, to: Partial<Pick<AddedSystem, "title" | "about" | "category" | "keys">>) => api<AddedSystem>("PATCH", at(name), to);
